@@ -2,15 +2,15 @@
 
 Each channel mixes its own last K positions with its own K taps (Kimi Delta Attention's ShortConv on q, k, v with
 K = 4; Mamba / Hyena / H3 short convolutions; RWKV's token shift is K = 2 with fixed taps). The parameter has dims
-(*x.dims, kernel): a vector-like parameter (no input side) with a fixed fan-in K, so optimizers treat it as a vector.
-Over a growing kernel the taps' update acts on its window as an update on its tested input: the window reading at
-`ACTIVATION_ALIGNMENT` (aligned: gain K, `rules.update_gains` at the declared P_eff = 1) states its tested-use premise
-(`rules.tested_use_stated`).
+(*x.dims, kernel): a vector-like parameter (no input side) whose fan-in is the kernel K, so optimizers treat it as a
+vector.
 
 Theory (claims.SHORTCONV_WINDOW): a window sum over K taps. Random taps at init make it a CLT sum (sigma + K/2 + x,
 whatever the inputs' correlation across positions); grown (aligned) taps a coherent one (sigma + K + x,
-Cauchy-Schwarz). K is fixed, so both read sigma + x: the op passes its input's scale times its taps'. The input
-gradient is the transposed convolution, the same window sum over the next K output gradients. The taps' gradient
+Cauchy-Schwarz). At a fixed K (every real kernel) both read sigma + x: the op passes its input's scale times its taps'.
+Over a growing K each coherent reading of the taps' update or grown taps on the window (their tested input) states its
+tested-use premise (`rules.tested_use_stated`, at the declared P_eff = 1), and each reading at `activation_alignment`
+states `ACTIVATION_ALIGNMENT`. The input gradient is the transposed convolution, the same window sum over the next K output gradients. The taps' gradient
 sums g_t x_{t-j} over positions; per position (the engine's convention, `rules.param_activation`) its entries are
 g + x, like a gain's.
 """
@@ -18,15 +18,14 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang, rules
+from .. import provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..crossover import BaseCount
-from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, Ref, Str, Sum, Term, Under, Var, claim,
-                        present_, str_eq)
+from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
+                        Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
@@ -47,10 +46,15 @@ def window(sigma: Expr, x: Expr, term: int, taps: Expr = Ref("taps")) -> Expr:
     return Term(claim("SHORTCONV_WINDOW", sigma=sigma, taps=taps, x=x), term)
 
 
-def aligned_window(sigma: Expr, x: Expr) -> Expr:
-    """The coherent term if the activations contract aligned, else the CLT one (`ACTIVATION_ALIGNMENT`)."""
-    return Under((ACTIVATION_ALIGNMENT,), If(str_eq(Str("activation_alignment"), "aligned"), window(sigma, x, 0),
-                                            window(sigma, x, 1)), over=Ref("taps"))
+def tested(sigma: Expr, taps: Expr = Ref("taps")) -> Expr:
+    """The coherent term of taps built by the parameter's updates acting on their window, its tested input."""
+    return OnTestedInput(window(sigma, X, 0, taps), fan_in=taps)
+
+
+def aligned_window(coherent: Expr, clt: Expr) -> Expr:
+    """``coherent`` if the activations contract aligned, else ``clt`` (`ACTIVATION_ALIGNMENT`)."""
+    return Under((ACTIVATION_ALIGNMENT,), If(str_eq(Str("activation_alignment"), "aligned"), coherent, clt),
+                 over=Ref("taps"))
 
 
 def with_taps(rule: Expr) -> Expr:
@@ -59,14 +63,14 @@ def with_taps(rule: Expr) -> Expr:
 
 
 # zero init: the grown taps are built from past windows, aligned with the current one; random taps: CLT
-FORWARD = If(present_(SIGMA), window(SIGMA, X, 1, TAPS), window(GROWN, X, 0, TAPS))
+FORWARD = If(present_(SIGMA), window(SIGMA, X, 1, TAPS), tested(GROWN, TAPS))
 # random taps on a change of the window: the CLT term for the part independent of the taps, and for the part built by
 # backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix by its operator norm
 INIT_ON_CHANGE = Cat(window(SIGMA, DX, 1), If(present_(SHARE), window(SIGMA, Sum(DX, SHARE), 0), NOTHING))
 DELTA = with_taps(Acting(
-    Cat(If(present_(MU), aligned_window(MU, X), NOTHING),                           # the taps' update on the window
+    Cat(If(present_(MU), aligned_window(tested(MU), window(MU, X, 1)), NOTHING),   # the taps' update on the window
         If(And(present_(DX), present_(SIGMA)), INIT_ON_CHANGE, NOTHING),
-        If(And(present_(DX), present_(GROWN)), aligned_window(GROWN, DX), NOTHING)),
+        If(And(present_(DX), present_(GROWN)), aligned_window(window(GROWN, DX, 0), window(GROWN, DX, 1)), NOTHING)),
     init=(1,), grown=(2,), decorrelates=True))
 # the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
@@ -97,13 +101,6 @@ class ShortConv(Primitive):
 
     def local_along(self, op, dim, index):
         return True                             # depthwise over a fixed window of positions
-
-    def stated(self, op, assumptions=None):
-        """The base ones, and the taps' update's tested-use premise over the kernel (`rules.tested_use_stated`)."""
-        own = super().stated(op, assumptions)
-        if assumptions is None or not op.param.trainable:
-            return own
-        return own + rules.tested_use_stated(rules.param_structure(op, assumptions), ONE, semantics.quantity(TAPS, op))
 
     @staticmethod
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:

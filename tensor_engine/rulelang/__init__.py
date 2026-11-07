@@ -276,13 +276,18 @@ class Under(Expr):
 @dataclass(frozen=True, eq=False)
 class OnTestedInput(Expr):
     """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
-    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Lean reads ``e``."""
+    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Given ``fan_in`` (and
+    ``positions``, default 1), ``e`` is any reading of the parameter's update or grown part acting coherently on its
+    tested input over ``fan_in``, at the parameter's structure. Lean reads ``e``."""
     e: Expr
     routed: Cond | None = None
+    fan_in: Expr | None = None
+    positions: Expr | None = None
+    python_only: ClassVar[tuple[str, ...]] = ("fan_in", "positions")
 
     def __post_init__(self):
-        if not isinstance(self.e, UpdateGains):
-            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains")
+        if self.fan_in is None and not isinstance(self.e, UpdateGains):
+            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains, and no fan_in")
 
 
 @dataclass(frozen=True, eq=False)

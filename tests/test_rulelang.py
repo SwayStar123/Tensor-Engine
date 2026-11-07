@@ -202,6 +202,25 @@ def test_activation_gains_state_the_alignment_over_a_growing_count_only():
     assert expr(gains) == expr(SumGains(Input(0), Str("activation_alignment")))
 
 
+def test_a_reading_is_stated_only_where_its_terms_are_used():
+    """A sum or difference with an absent part logs none of its parts' regimes; a bound value's regimes are logged
+    where a `Ref` uses it, and dropped with the absent sum that does (`semantics._used`, `_eval_Let`)."""
+    from tensor_engine.assumptions import BACKWARD_ALIGNMENT
+    from tensor_engine.claims.core import regimes_read
+    read = Under((BACKWARD_ALIGNMENT,), Input(0))
+
+    def logged(e, dxs):
+        with regimes_read(None) as log:
+            terms = run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W], dxs, None, _Ctx())
+        return terms, [r for _, r in log]
+    assert logged(Sum(Change(0), read), [None]) == ([], [])
+    assert logged(Sum(Change(0), read), [L]) == ([L + W], [BACKWARD_ALIGNMENT])
+    assert logged(Sub(Change(0), read), [None]) == ([], [])
+    assert logged(Let("r", read, Change(0)), [L]) == ([L], [])                     # bound, never used
+    assert logged(Let("r", read, Sum(Change(0), Ref("r"))), [None]) == ([], [])    # used by an absent sum
+    assert logged(Let("r", read, Sum(Change(0), Ref("r"))), [L]) == ([L + W], [BACKWARD_ALIGNMENT])
+
+
 def test_sum_adds_every_combination_first_operand_outermost():
     assert _forward(Sum(Cat(Input(0), Input(1)), Cat(ONE_, Input(0))), [W, L]) == [W, W * 2, L, W + L]
 

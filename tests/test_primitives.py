@@ -129,7 +129,7 @@ def test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_th
     """`UPDATE_INPUT_ALIGNMENT` where an aligned update (SGD) acts on its tested input over a growing fan-in, a sign
     update's statements instead under Adam, neither for Muon's flat one; `ACTIVATION_ALIGNMENT` where a growing
     activation-change sum is read (attention's scores), under every optimizer; neither over fixed fans."""
-    from tensor_engine import ADAM, MUON, SGD, Graph, derive_for
+    from tensor_engine import ADAM, MUON, SGD, Graph, derive, derive_for
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT
     alignment = {ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, TESTED_USE_NONCANCELLATION}
 
@@ -142,10 +142,17 @@ def test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_th
     def stated(graph, optimizer):
         return set(derive_for(graph, optimizer).stated) & alignment
 
+    def frozen(graph):
+        for name in list(graph.params):
+            graph.freeze(name)
+        return graph
+
     for optimizer, tested in ((SGD, {UPDATE_INPUT_ALIGNMENT}), (ADAM, {TESTED_USE_NONCANCELLATION}), (MUON, set())):
         assert stated(M.mlp(2), optimizer) == tested
         assert stated(M.attention_block(), optimizer) == tested | {ACTIVATION_ALIGNMENT}
         assert stated(fixed(), optimizer) == set()
+    # nothing trained: no change is read, so nothing rests on its alignment
+    assert ACTIVATION_ALIGNMENT not in derive(frozen(M.attention_block())).stated
 
 
 def test_coherent_tied_linear_use_does_not_report_the_clt_forward_assumption():
@@ -474,20 +481,25 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
     assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == (reached if zero_init else set())
 
 
+@pytest.mark.parametrize("zero_init", [False, True])
+@pytest.mark.parametrize("alignment", ["aligned", "independent"])
 @pytest.mark.parametrize("taps", [0, 1], ids=["fixed_kernel", "growing_kernel"])
-def test_shortconv_taps_update_states_its_premises_over_a_growing_window(taps):
-    """The taps' update read on its window over a growing kernel states its tested-use premise at the parameter's
-    structure (`rules.tested_use_stated`: aligned under SGD, sign under Adam) and the alignment the window reading takes
-    (`ACTIVATION_ALIGNMENT`); over a fixed kernel neither. Every other fan is fixed."""
+def test_shortconv_states_the_premise_of_each_window_reading(taps, alignment, zero_init):
+    """Over a growing kernel a coherent window reading of taps built by updates (the update under aligned activations,
+    zero-init grown taps in the forward) states its tested-use premise at the parameter's structure (aligned under SGD,
+    sign under Adam); a CLT reading (random taps, independent activations) states none; each reading at
+    activation_alignment states `ACTIVATION_ALIGNMENT`. Over a fixed kernel none. Every other fan is fixed."""
     from tensor_engine import ADAM, SGD, Graph, derive_for
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT
     g = Graph()
     d_in, n, out, kernel = g.dim("in"), g.dim("hidden"), g.dim("out"), g.dim("kernel", taps=taps)
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
-    g.loss(g.linear(g.shortconv(h, kernel, "S"), out, "R"))
-    for optimizer, tested in ((SGD, UPDATE_INPUT_ALIGNMENT), (ADAM, TESTED_USE_NONCANCELLATION)):
-        stated = derive_for(g, optimizer).stated
-        assert (tested in stated, ACTIVATION_ALIGNMENT in stated) == (bool(taps), bool(taps))
+    g.loss(g.linear(g.shortconv(h, kernel, "S", zero_init=zero_init), out, "R"))
+    coherent = bool(taps) and (alignment == "aligned" or zero_init)
+    for optimizer, tested in ((SGD, {UPDATE_INPUT_ALIGNMENT}), (ADAM, {TESTED_USE_NONCANCELLATION})):
+        stated = set(derive_for(g, optimizer, Assumptions(activation_alignment=alignment)).stated)
+        expected = (tested if coherent else set()) | ({ACTIVATION_ALIGNMENT} if taps else set())
+        assert stated & {ACTIVATION_ALIGNMENT, UPDATE_INPUT_ALIGNMENT, TESTED_USE_NONCANCELLATION} == expected
 
 
 def test_contract_gradient_independence_rests_on_the_parameters_upstream_of_the_scores():

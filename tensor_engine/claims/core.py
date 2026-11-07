@@ -128,8 +128,39 @@ def regimes_read(inputs: int | None):
 
 
 def regimes_active() -> bool:
-    """Whether a `regimes_read` is open: its readings must run, not be replayed from a record that lacks their regimes."""
-    return _REGIMES.get() is not None
+    """Whether a backward `regimes_read` is open: its readings must run, not be replayed (a replay holds no gradient
+    index)."""
+    state = _REGIMES.get()
+    return state is not None and state[1] is not None
+
+
+def change_regimes_active() -> bool:
+    """Whether a forward and change `regimes_read` (``inputs`` None) is open: a replay must log the regimes it holds."""
+    state = _REGIMES.get()
+    return state is not None and state[1] is None
+
+
+@contextmanager
+def held_regimes():
+    """The regimes read inside, held back from the open `regimes_read` (None if none is open): the caller logs them
+    (`log_regimes`) only where the reading is used."""
+    state = _REGIMES.get()
+    if state is None:
+        yield None
+        return
+    held: list = []
+    token = _REGIMES.set((held, state[1]))
+    try:
+        yield held
+    finally:
+        _REGIMES.reset(token)
+
+
+def log_regimes(held) -> None:
+    """Log (index, regime) pairs held back (`held_regimes`) in the open `regimes_read`, if any."""
+    state = _REGIMES.get()
+    if state is not None and held:
+        state[0].extend(held)
 
 
 @contextmanager

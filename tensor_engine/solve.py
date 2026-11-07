@@ -70,7 +70,7 @@ from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import claim_reads, claims_used, regimes_read, shifted, unlogged
+from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
@@ -4174,12 +4174,16 @@ def _grown(state: dict, growth: dict, times: int, path: tuple = ()) -> dict:
 def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
           injected, deviations: dict, forward, like, streams: dict, weak: set[str], checking: bool = True):
     """One sweep of `_sweep_changes`: (its context, forward scales, changes, the updated streams). ``checking``: whether
-    the rules' requirements are imposed (`_Channels.checking`)."""
+    the rules' requirements are imposed (`_Channels.checking`). The context keeps the regimes its forward and change
+    readings rest on (`claims.core.regimes_read`), each once: the returned pass's are the evaluation's."""
     ctx = _EvalContext(graph, assumptions, factors, like)
     ctx.deviations = deviations
     ctx.weak_params = weak
     ctx.checking = checking
-    return (ctx, *_propagate(graph, scales, ctx, streams, injected, forward))
+    with regimes_read(None) as log:
+        out = _propagate(graph, scales, ctx, streams, injected, forward)
+    ctx.regimes = tuple(dict.fromkeys(regime for _, regime in log))
+    return (ctx, *out)
 
 
 def _trained_deviations(graph: Graph, flows, fwd: dict, change: dict, scales: dict[str, ParamScales], ctx,
@@ -4210,15 +4214,6 @@ def _same_on_axes(updated: dict, streams: dict) -> bool:
         for s, by in updated.items())
 
 
-def _change_regimes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-                    ctx, streams: dict) -> tuple[Stated, ...]:
-    """The regimes the forward and change readings at ``ctx``'s fixed point rest on (`claims.core.regimes_read`): one
-    more pass from there, its reads out of any enclosing log and evaluated, not replayed."""
-    with unlogged(), regimes_read(None) as log:
-        _pass(graph, scales, assumptions, factors, None, ctx.deviations, None, ctx, streams, ctx.weak_params)
-    return tuple(dict.fromkeys(regime for _, regime in log))
-
-
 def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
     """The scales gradients multiply: at "training" scale an activation is as large as it grows (its init scale or its
     change per step, whichever is larger)."""
@@ -4233,7 +4228,6 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
-    read = _change_regimes(graph, scales, assumptions, factors, ctx, streams)
     crossovers = _crossovers(graph, ctx, assumptions)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
@@ -4285,7 +4279,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                       assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
                       factors=factors,
                       numeric_scales=ctx.numeric_records,
-                      stated=_stated(graph, assumptions, change) + read + _tied_stated(graph, assumptions)
+                      stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
                       + _copy_stated(assumptions) + _grown_starts_stated(assumptions)
                       + crossover.stated(c for cs in crossovers.values() for c in cs),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)

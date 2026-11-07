@@ -10,7 +10,6 @@ import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
-from tensor_engine.claims.core import regimes_active
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
                                    same_on_axes, swept, witness)
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -91,14 +90,13 @@ def _tried(monkeypatch) -> list:
 
 
 def _sweeps(monkeypatch) -> list:
-    """The streams each sweep's `_pass` returns (not the regimes' reading pass at the fixed point, `_change_regimes`)."""
+    """The streams each `_pass` returns."""
     states = []
     sweep = solve._pass
 
     def recorded(*args, **kwargs):
         result = sweep(*args, **kwargs)
-        if not regimes_active():
-            states.append(result[3])
+        states.append(result[3])
         return result
     monkeypatch.setattr(solve, "_pass", recorded)
     return states
@@ -368,3 +366,21 @@ def test_a_real_graphs_jumps_change_only_their_issues(monkeypatch):
     for f in fields(solve.Derivation):
         if f.name != "issues":
             assert repr(getattr(proved, f.name)) == repr(getattr(capped, f.name)), f.name
+
+
+def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
+    """A contraction of the stream's start changes only once the stream has (its second sweep): cut at one sweep, the
+    evaluation returns no change for it and states no reading of one (`ACTIVATION_ALIGNMENT`); settled, both."""
+    from tensor_engine import derive
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
+    g.freeze("embed")
+    g.contract(h, h, d, "score")
+    g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"))
+    settled = derive(g)
+    assert settled.settled and settled.delta["score"] is not None and ACTIVATION_ALIGNMENT in settled.stated
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    cut = derive(g)
+    assert not cut.settled and cut.delta["score"] is None and ACTIVATION_ALIGNMENT not in cut.stated
