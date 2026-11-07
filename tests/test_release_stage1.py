@@ -929,7 +929,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     key = ("forward", "out.weight")
     assert key not in derivation.crossovers_along("width", step=coord.STEPS)
     (first, *_) = derivation.crossovers[("delta", "out.weight")]
-    below = replace(first, quantity="delta", holds="below", crossover=crossover)
+    below = replace(first, quantity="delta", holds="below", kind="alternatives", crossover=crossover)  # a rank reading's
     derivation.crossovers[key] = (below,)
     row = _slope_criteria("mup", derivation, key, -0.5)
     assert row["local_min_widths"] == []
