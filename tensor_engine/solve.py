@@ -4136,10 +4136,11 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     def sweep(state, checking):
         return _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, state, weak, checking)
 
-    def unsettled(ctx, why: str):
+    def unsettled(ctx, why):
+        """Mark ``ctx`` unsettled with the issue ``why()`` (formatted inside `exponents.message`: it prints scales)."""
         ctx.settled = False
         with message():
-            ctx.issues.append(f"residual stream changes {why}")
+            ctx.issues.append(f"residual stream changes {why()}")
 
     for index in range(sweeps):
         try:
@@ -4148,7 +4149,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             if not streams:
                 raise
             # a geometric approach adds an envelope piece per sweep until the cap
-            unsettled(ctx, f"outgrew the scale cap ({error}) before reaching a fixed point; last state: {streams}")
+            unsettled(ctx, lambda: f"outgrew the scale cap ({error}) before reaching a fixed point; last state: "
+                                   f"{streams}")
             return ctx, fwd, change, streams
         like = ctx
         if updated == streams:
@@ -4156,25 +4158,27 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         growing = growing + 1 if _pieces(updated) > _pieces(streams) else 0
         interior = interior + 1 if _same_on_axes(updated, streams) else 0
         before, streams = streams, updated
-        if growing == INTERIOR_SWEEPS:
-            unsettled(ctx, f"gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps (a geometric approach to a "
-                           f"fixed point, e.g. through a route's flip term): {updated}")
-            return ctx, fwd, change, streams
         if interior == INTERIOR_SWEEPS:
             # e.g. a block gain (n / L)^(1/2) stepping a stream towards its cap where n > L: its fixed point jumps at
             # n = L, so no envelope is it
-            unsettled(ctx, f"still move inside the cone {INTERIOR_SWEEPS} sweeps after every axis settled: {updated}")
+            unsettled(ctx, lambda: f"still move inside the cone {INTERIOR_SWEEPS} sweeps after every axis settled: "
+                                   f"{updated}")
             return ctx, fwd, change, streams
         jump = _jump(lambda state: sweep(state, checking), lambda state: sweep(state, False)[3], before, streams,
                      index, sweeps)
         if jump is not None:
             growth, (ctx, fwd, change, streams) = jump
-            rates = "; ".join(f"{stream} {channel} by {g}" for (stream, channel), g in growth.items())
-            unsettled(ctx, f"diverge: from sweep {index + 1} on, each sweep multiplies {rates} (proved constant: "
-                           f"`_constant_growth`); state after the {sweeps}-sweep cap: {streams}")
+            unsettled(ctx, lambda: f"diverge: from sweep {index + 1} on, each sweep multiplies "
+                                   + "; ".join(f"{stream} {channel} by {g}" for (stream, channel), g in growth.items())
+                                   + f" (proved constant: `_constant_growth`); state after the {sweeps}-sweep cap: "
+                                   f"{streams}")
+            return ctx, fwd, change, streams
+        if growing == INTERIOR_SWEEPS:     # after `_jump`: a growth proved constant is named first
+            unsettled(ctx, lambda: f"gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps (a geometric "
+                                   f"approach to a fixed point, e.g. through a route's flip term): {updated}")
             return ctx, fwd, change, streams
     # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
-    unsettled(ctx, f"did not reach a fixed point within {sweeps} sweeps; last state: {streams}")
+    unsettled(ctx, lambda: f"did not reach a fixed point within {sweeps} sweeps; last state: {streams}")
     return ctx, fwd, change, streams
 
 
