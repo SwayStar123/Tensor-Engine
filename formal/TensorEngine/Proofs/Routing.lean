@@ -834,11 +834,27 @@ lemma exec_softplus_same_side {a b : ℝ} (h : a ≤ 20 ↔ b ≤ 20) :
     rw [e, abs_mul, abs_of_pos (by linarith : 0 < Real.sqrt a + Real.sqrt b)]
     nlinarith [abs_nonneg (Real.sqrt a - Real.sqrt b)]
 
-/-- |Δ| ≤ c |d| gives Δ² ≤ c² d² (+ 0: the form `meanSquare_le_mul_add` reads). -/
-lemma sq_le_of_abs_le_mul {Δ d c : ℝ} (h : |Δ| ≤ c * |d|) : Δ ^ 2 ≤ c ^ 2 * d ^ 2 + 0 := by
-  have := pow_le_pow_left₀ (abs_nonneg Δ) h 2
-  rw [sq_abs, mul_pow, sq_abs] at this
-  linarith
+/-- A straddling entry moves by at most c |d| + τ, one on one side by at most c |d|: in mean square,
+    ms Δ ≤ 2 c² ms d + 2 τ² ms s, with s the straddle indicator. -/
+lemma meanSquare_le_straddle {n : ℕ} (x d : Fin n → ℝ) {f : ℝ → ℝ} {c τ : ℝ}
+    (hgap : ∀ a b, |f a - f b| ≤ c * |a - b| + τ) (hside : ∀ {a b : ℝ}, (a ≤ 20 ↔ b ≤ 20) → |f a - f b| ≤ c * |a - b|) :
+    Ops.meanSquare n (fun i => f (x i + d i) - f (x i))
+      ≤ 2 * c ^ 2 * Ops.meanSquare n d +
+        2 * τ ^ 2 * Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) := by
+  simp only [Ops.meanSquare_eq]
+  rw [mul_div_assoc', mul_div_assoc', ← add_div]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+  rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
+  refine Finset.sum_le_sum fun i _ => ?_
+  have e : x i + d i - x i = d i := by ring
+  by_cases h : (x i ≤ 20 ↔ x i + d i ≤ 20)
+  · rw [ite_eq_left h]
+    have := pow_le_pow_left₀ (abs_nonneg _) ((hside h.symm).trans_eq (by rw [e])) 2
+    rw [sq_abs, mul_pow, sq_abs] at this
+    nlinarith [mul_nonneg (sq_nonneg c) (sq_nonneg (d i))]
+  · rw [ite_eq_right h]
+    have := sq_le_of_abs_le_add ((hgap (x i + d i) (x i)).trans_eq (by rw [e]))
+    linarith
 
 end RoutingProofs
 
@@ -848,27 +864,26 @@ theorem act_softplus_lipschitz_identity_holds : act_softplus_lipschitz_identity 
   have e1 := abs_sub_le_of_gap ideal_softplus_lipschitz exec_softplus_gap
   have e2 := abs_sub_le_of_gap ideal_sqrt_softplus_lipschitz exec_sqrt_softplus_gap
   refine ⟨⟨?_, fun z hz => by rw [Ops.softplus_real, ite_eq_left hz]⟩,
-    fun a b => ⟨by simpa using e1 a b, e2 a b⟩, fun n x d => ⟨?_, ?_⟩, fun n x d hs => ⟨?_, ?_⟩⟩
+    fun a b => ⟨by simpa using e1 a b, e2 a b⟩, fun n x d => ⟨?_, ?_⟩, fun n x d => ⟨?_, ?_⟩⟩
   · rw [Ops.softplus_real, ite_eq_right (lt_irrefl _), log_one_add_exp_eq]
   · refine meanSquare_le_mul_add _ d (by positivity) fun i => ?_
     have := sq_le_of_abs_le_add ((e1 (x i + d i) (x i)).trans_eq (by rw [add_sub_cancel_left]))
     linarith
   · exact meanSquare_le_mul_add _ d (by positivity) fun i =>
       sq_le_of_abs_le_add ((e2 (x i + d i) (x i)).trans_eq (by rw [add_sub_cancel_left]))
-  · have := meanSquare_le_mul_add (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i)) d le_rfl fun i =>
-      sq_le_of_abs_le_mul (((exec_softplus_same_side (hs i).symm).1).trans_eq
-        (by rw [add_sub_cancel_left]))
-    simpa using this
-  · have := meanSquare_le_mul_add (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i)) d le_rfl
-      fun i => sq_le_of_abs_le_mul (((exec_softplus_same_side (hs i).symm).2).trans_eq
-        (by rw [add_sub_cancel_left]))
-    simpa using this
+  · simpa using meanSquare_le_straddle x d (by simpa using e1)
+      fun h => (exec_softplus_same_side h).1
+  · exact meanSquare_le_straddle x d e2 fun h => (exec_softplus_same_side h).2
 
 theorem act_softplus_lipschitz_scaling_holds : act_softplus_lipschitz_scaling := by
-  intro N δ n x d _ hd hs
-  obtain ⟨h1, h2⟩ := act_softplus_lipschitz_identity_holds.2.2.2 n x d hs
+  intro N δ K n x d _ hd hs
+  obtain ⟨h1, h2⟩ := act_softplus_lipschitz_identity_holds.2.2.2 n x d
   rw [one_mul, ← hd]
-  exact ⟨h1, h2⟩
+  have hτ := sq_nonneg (Real.log (1 + Real.exp (-20)))
+  have hτs := sq_nonneg (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20))
+  constructor
+  · nlinarith [mul_le_mul_of_nonneg_left hs hτ]
+  · nlinarith [mul_le_mul_of_nonneg_left hs hτs]
 
 /-! ### act_softplus_backward -/
 

@@ -22,7 +22,6 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
-_TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 _REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
@@ -47,13 +46,13 @@ def attributing(recorder):
 
 @contextmanager
 def unlogged():
-    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_terms_used`, `claim_reads`
-    or `regimes_read` block (an analysis re-running a rule, `attainment.Symbolic`)."""
-    tokens = [var.set(None) for var in (_USED, _TERMS_USED, _READS, _REGIMES)]
+    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads` or `regimes_read`
+    block (an analysis re-running a rule, `attainment.Symbolic`)."""
+    tokens = [var.set(None) for var in (_USED, _READS, _REGIMES)]
     try:
         yield
     finally:
-        for var, token in zip((_REGIMES, _READS, _TERMS_USED, _USED), reversed(tokens)):
+        for var, token in zip((_REGIMES, _READS, _USED), reversed(tokens)):
             var.reset(token)
 
 
@@ -72,17 +71,6 @@ def claims_used():
         yield log
     finally:
         _USED.reset(token)
-
-
-@contextmanager
-def claim_terms_used():
-    """Record the claim terms read inside the block: (claim, ((term index, evaluated output or None), ...))."""
-    log: list = []
-    token = _TERMS_USED.set(log)
-    try:
-        yield log
-    finally:
-        _TERMS_USED.reset(token)
 
 
 @contextmanager
@@ -117,10 +105,10 @@ def reads_active() -> bool:
     return _READS.get() is not None
 
 
-def log_claim_reads(used, terms, inputs) -> None:
-    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used`,
-    `claim_terms_used` and `claim_reads` blocks."""
-    for log, reads in ((_USED.get(), used), (_TERMS_USED.get(), terms), (_READS.get(), inputs or ())):
+def log_claim_reads(used, inputs) -> None:
+    """Log claim reads made elsewhere (a recorded rule call's, `rule_memo`) in the enclosing `claims_used` and
+    `claim_reads` blocks."""
+    for log, reads in ((_USED.get(), used), (_READS.get(), inputs or ())):
         if log is not None:
             log.extend(reads)
 
@@ -273,13 +261,8 @@ class Claim:
             out = _evaluate(self, inputs)
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
-        term_log, recorder = _TERMS_USED.get(), _ATTRIBUTION.get()
-        if term_log is not None or recorder is not None:
-            read = tuple(zip(self.term_indices or tuple(range(len(out))), out))
-            if term_log is not None:
-                term_log.append((self.name, read))
-            if recorder is not None:
-                out = recorder.exponent(self, inputs, read)
+        if (recorder := _ATTRIBUTION.get()) is not None:
+            out = recorder.exponent(self, inputs, tuple(zip(self.term_indices or tuple(range(len(out))), out)))
         return out
 
     def restricted(self, indices: tuple[int, ...]) -> "Claim":
@@ -288,12 +271,8 @@ class Claim:
 
     def coef(self, term: int, name: str) -> Fraction:
         self._read_regime(None)
-        term_log, recorder = _TERMS_USED.get(), _ATTRIBUTION.get()
-        index = self.term_indices[term] if self.term_indices else term
-        if term_log is not None:
-            term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
-        if recorder is not None:
-            recorder.coef(self.name, index)
+        if (recorder := _ATTRIBUTION.get()) is not None:
+            recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
         return dict(self.terms[term]).get(name, ZERO)
 
     def _read_regime(self, inputs: Mapping[str, Mono] | None) -> None:

@@ -2,7 +2,7 @@
 - **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
   one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
 - **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the
-  threshold's 2e-9 jump, no-straddle hypothesis for [dx], `Ops.softplusVjp` / `sqrtSoftplusVjp`, Lean forward / delta /
+  threshold's 2e-9 jump, rare-straddle hypothesis (in expectation) for [dx], `Ops.softplusVjp` / `sqrtSoftplusVjp`, Lean forward / delta /
   backward links; ms(softplus x) bound proved once, read by AbsInt.
 - **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries; relu6, gelu_tanh,
   hardswish and sin forward cite new lower-moment claims (`Proofs/ActLower/Moments`) read by AbsInt. Pre-norm relu6 /

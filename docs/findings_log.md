@@ -123,13 +123,16 @@ breaks, as for linear's `W_random @ dx`: now upper_only (two shortconv change ro
 upper_only: `routed_effective_positions` (only M's law is proved, P_eff = Theta(M) is stated) and `linear_lookup`
 on an input change or gradient (a one-hot graph input has neither).
 
-## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on no straddle
+## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles
 
-`F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9;
-sqrt_softplus jumps by at most 2.3e-10. ACT_SOFTPLUS_LIPSCHITZ therefore proves |f(a) − f(b)| ≤ c|a − b| + τ_f, whose
-ms(Δ) exponent is max(2δ, 0): an entry straddling 20 moves by ~τ for any d. The delta rule's [dx] is the floor-free
-ms(Δ) ≤ c² ms(d) under no straddle, which every softplus act op states (`activations.SOFTPLUS_NO_STRADDLE`). The
-backward maps (`Ops.softplusVjp` / `sqrtSoftplusVjp`, ATen's formula) keep |vjp| ≤ |dy|, |dy| / 2. In float64 torch,
+`F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9 over ℝ
+and in float64 (in float32 log1p(e^20) rounds to 20.0: no jump); sqrt_softplus jumps by at most 2.3e-10.
+ACT_SOFTPLUS_LIPSCHITZ proves ms(Δ) ≤ 2c² ms(d) + 2τ_f² s, s the fraction of entries straddling 20. The delta rule's
+[dx] reads it with E s = O(E ms(d)) (`assumptions.SOFTPLUS_RARE_STRADDLE`, the Lean link's hypothesis, stated by every
+softplus act op). That fails with positive probability for an unbounded input: with a Gaussian pre-activation and a
+nonzero change, E s ≈ p_X(20) E|d| ~ N^δ, which beats N^{2δ} when δ < 0, so [dx] drops an expected floor
+τ² p_X(20) E|d| (~2e-105 E|d| at unit variance): the exponent rests on that approximation. The backward maps
+(`Ops.softplusVjp` / `sqrtSoftplusVjp`, ATen's formula) keep |vjp| ≤ |dy|, |dy| / 2. In float64 torch,
 softplus(−745) can underflow to 0, making sqrt_softplus' gradient inf there (the ℝ claims do not see it).
 
 ## 2026-11-06 — Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive

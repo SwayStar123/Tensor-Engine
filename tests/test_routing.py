@@ -45,7 +45,7 @@ from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import crossover, torch_ops
+from tensor_engine import claims, crossover, torch_ops
 from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
@@ -682,14 +682,17 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
 
 
 def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
-    """The act delta rule reads a softplus change through `act_softplus_lipschitz`'s floor-free bound, which holds
-    only where no entry straddles torch's threshold: every act op whose activation names such a hypothesis states it,
-    and no other graph does."""
+    """The act delta rule reads a softplus change through `act_softplus_lipschitz`'s floorless bound, which holds
+    only while threshold straddles are rare (its `Claim.regime`): every act op whose delta claim has a regime states
+    it, and no other graph does."""
+    def regime(fn):
+        return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ").regime
+
     d, _ = _moe_derived("sqrt_softplus", ADAM)
-    needed = {ACTIVATIONS[op.attrs["fn"]].lipschitz_stated for op in d.graph.ops if op.kind == "act"} - {None}
+    needed = {regime(op.attrs["fn"]) for op in d.graph.ops if op.kind == "act"} - {None}
     assert needed and needed <= set(d.stated)
     dense, _ = _moe_derived("sigmoid", ADAM)
-    assert not {a.lipschitz_stated for a in ACTIVATIONS.values()} & set(dense.stated)
+    assert not {regime(fn) for fn in ACTIVATIONS} & set(dense.stated)
 
 
 # ----- executor ----------------------------------------------------------------------------------------------------

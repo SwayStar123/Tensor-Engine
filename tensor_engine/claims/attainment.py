@@ -71,9 +71,10 @@ Form = tuple[Reading, ...]     # a scale term (or one piece of a minimum): every
 
 def attained(forms: tuple[Form, ...], found: dict) -> bool:
     """Whether every form (all needed) has each reading covered: by an attained reading (every factor has an exact or
-    lower-bound key) that shares one of its claim readings (two terms of one reading are summands of its
-    nonnegative identity, each at least the value; a reading of other claims stands in for none). ``found``: the
-    keys' (how, detail) table entries."""
+    lower-bound key) that shares one of its instances. An exact or lower key says the instance's output (one claim
+    reading, or one helper call's gain) is at least its term, whatever the claim's `terms_kind`; the readings of one
+    form have one value, so an attained one shows a shared output reaches it. A reading of other instances stands in
+    for none. ``found``: the keys' (how, detail) table entries."""
     def lower(key):
         return key in found and found[key][0] in ("exact", "lower")
 
@@ -396,8 +397,13 @@ class Symbolic:
             self.running = False
         signs = {f"dx{i}": sign for i in range(n)}
         prefix = f"{op.attrs['fn']}: " if op.kind == "act" else ""
-        return [Attributed(slot, prefix + slot + self._role(term, signs), term, t, factors, instances)
-                for slot, t in out for factors, instances, term in self._attribute(t)]
+        found = []
+        for slot, t in out:
+            for factors, instances, term in self._attribute(t):
+                role = prefix + slot + self._role(term, signs)
+                # a passthrough term is its own reading: one instance per slot and role, shared with no other term
+                found.append(Attributed(slot, role, term, t, factors, instances or frozenset({f"passthrough {role}"})))
+        return found
 
     def _role(self, t: Mono, signs: dict) -> str:
         parts = []
@@ -430,7 +436,7 @@ class Symbolic:
                     factors += tags[axis][0]
                     instances.add(tags[axis][1])
         if not factors:
-            return [((PASSTHROUGH,), frozenset({"passthrough"}), t)]
+            return [((PASSTHROUGH,), frozenset(), t)]       # its instance is keyed on slot and role (`run`)
         return [(tuple(sorted(set(factors))), frozenset(instances), t)]
 
 
@@ -460,6 +466,8 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
     for axis, p in term.powers:
         name = axis[len(SYM):] if axis.startswith(SYM) else None
         if name is not None and not name.startswith(("gain", "claim")):
+            if name not in values:
+                raise DerivationError(f"symbolic term {term}: no value for its input symbol {name!r}")
             value = values[name]
             out = out + (value if isinstance(value, Affine) else Affine(value)) * p
     return out

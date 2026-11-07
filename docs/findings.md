@@ -495,7 +495,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"](findings_log.md#2026-11-06--witness-rows-cite-by-dataflow-shortconvs-change-through-random-taps-was-wrongly-exact)
-- [Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on no straddle](findings_log.md#2026-11-06--executed-softplus-is-not-lipschitz-a-2e-9-jump-at-torchs-threshold-dx-rests-on-no-straddle)
+- [Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles](findings_log.md#2026-11-06--executed-softplus-is-not-lipschitz-a-2e-9-jump-at-torchs-threshold-dx-rests-on-rare-straddles)
 - [Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive](findings_log.md#2026-11-06--attainment-no-longer-borrows-other-roles-rows-relu6--hardswish--hardsigmoid-networks-derive)
 - [mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale](findings_log.md#2026-11-06--mhc-depth-rules-match-p21-mixing-only-gradients-are-upper-bounds-sinkhorn-ε-reads-at-depth-scale)
 - [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)

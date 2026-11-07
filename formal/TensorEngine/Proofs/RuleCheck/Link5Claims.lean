@@ -50,14 +50,24 @@ theorem act_change_le (f : String)
   · exact key (by norm_num) (by norm_num) h11
   · exact key (by norm_num) (by norm_num) h12
 
-/-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: ms(f(x + d) - f(x)) ≤ ms d when no entry straddles torch's
-    threshold 20 (activations.SOFTPLUS_NO_STRADDLE, the hypothesis the engine states). -/
-theorem act_softplus_change_le (f : String) (hf : f = "softplus" ∨ f = "sqrt_softplus") (n : ℕ) (x d : Fin n → ℝ)
-    (hs : ∀ i, (x i ≤ 20 ↔ x i + d i ≤ 20)) :
-    Ops.meanSquare n (fun i => actFn f (x i + d i) - actFn f (x i)) ≤ Ops.meanSquare n d := by
-  obtain ⟨h1, h2⟩ := act_softplus_lipschitz_identity_holds.2.2.2 n x d hs
+/-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: ms(f(x + d) - f(x)) ≤ 2 (ms d + ms s), with s the indicator
+    of the entries straddling torch's threshold 20 (τ², τ_s² ≤ 1). -/
+theorem act_softplus_change_le (f : String) (hf : f = "softplus" ∨ f = "sqrt_softplus") (n : ℕ) (x d : Fin n → ℝ) :
+    Ops.meanSquare n (fun i => actFn f (x i + d i) - actFn f (x i))
+      ≤ 2 * (Ops.meanSquare n d +
+        Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1)) := by
+  obtain ⟨h1, h2⟩ := act_softplus_lipschitz_identity_holds.2.2.2 n x d
+  have hs := Ops.meanSquare_nonneg n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1)
+  have hd := Ops.meanSquare_nonneg n d
+  set τ := Real.log (1 + Real.exp (-20))
+  have hτ0 : 0 ≤ τ := Real.log_nonneg (by linarith [Real.exp_pos (-20)])
+  have hτ1 : τ ≤ 1 := (Real.log_le_sub_one_of_pos (by positivity)).trans
+    (by linarith [Real.exp_le_one_iff.mpr (show (-20 : ℝ) ≤ 0 by norm_num)])
+  have h20 : 1 ≤ Real.sqrt 20 := Real.one_le_sqrt.mpr (by norm_num)
+  have hτs0 : 0 ≤ τ / (2 * Real.sqrt 20) := by positivity
+  have hτs1 : τ / (2 * Real.sqrt 20) ≤ 1 := (div_le_one (by positivity)).mpr (by linarith)
   rcases hf with rfl | rfl <;> simp only [actFn, actOp, Option.getD_some]
-  · exact h1
-  · nlinarith [Ops.meanSquare_nonneg n d]
+  · nlinarith [mul_le_mul_of_nonneg_right (pow_le_one₀ hτ0 hτ1 : τ ^ 2 ≤ 1) hs]
+  · nlinarith [mul_le_mul_of_nonneg_right (pow_le_one₀ hτs0 hτs1 : (τ / (2 * Real.sqrt 20)) ^ 2 ≤ 1) hs]
 
 end TensorEngine.Rules

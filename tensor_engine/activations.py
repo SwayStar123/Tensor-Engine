@@ -32,8 +32,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
-  ``lipschitz_stated``: the hypothesis its ``lipschitz_claim``'s reading rests on (None: none), stated by every act
-  op computing it (`Act.stated`).
+  The ``lipschitz_claim``'s `Claim.regime` is stated by every act op computing it (`Act.stated`).
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 
@@ -50,7 +49,6 @@ from typing import Any, Callable
 
 import numpy as np
 
-from .assumptions import Stated
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
 
@@ -218,7 +216,6 @@ class Activation:
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
-    lipschitz_stated: Stated | None = None  # the hypothesis the lipschitz_claim's reading rests on
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
     preserves_values: bool = False           # the executed activation returns its input unchanged
@@ -244,13 +241,6 @@ class Activation:
 
 # sup GELU' = GELU'(sqrt 2) = Phi(sqrt 2) + sqrt 2 phi(sqrt 2)
 GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
-
-SOFTPLUS_NO_STRADDLE = Stated(
-    "no threshold straddle",
-    "no entry of a softplus / sqrt_softplus input crosses torch's threshold 20 within a step (x_i and x_i + d_i on "
-    "the same side), so the delta rule's [dx] is claims.ACT_SOFTPLUS_LIPSCHITZ's floor-free bound; a straddling entry "
-    "moves by up to log(1 + e^-20) ~ 2e-9 whatever d, a floor above a change that shrinks faster",
-    consequence=("act_softplus_lipschitz",))
 
 ACTIVATIONS: dict[str, Activation] = {
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
@@ -326,14 +316,14 @@ ACTIVATIONS: dict[str, Activation] = {
                            functions=("torch.nn.functional.softplus",), monotone=True, one_signed=True,
                            forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
-                           lipschitz_stated=SOFTPLUS_NO_STRADDLE, backward_claim="ACT_SOFTPLUS_BACKWARD",
+                           backward_claim="ACT_SOFTPLUS_BACKWARD",
                            gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True, one_signed=True,
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
-                                lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", lipschitz_stated=SOFTPLUS_NO_STRADDLE,
+                                lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                                 backward_claim="ACT_SOFTPLUS_BACKWARD",
                                 gaussian_mean_nonzero=True, lipschitz=0.31909,
                                 magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),

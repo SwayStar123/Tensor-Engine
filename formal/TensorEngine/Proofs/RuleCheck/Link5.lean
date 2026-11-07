@@ -132,20 +132,25 @@ theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
     simp only [chq_CQ]
     exact EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
 
-/-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: its change in each channel, given that no realised entry
-    straddles torch's threshold 20 in any channel (`hs`: activations.SOFTPLUS_NO_STRADDLE, as the engine states). -/
+/-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: its change in each channel, given that the expected fraction
+    of entries straddling torch's threshold 20 is at most `K` times the change's expected mean square (`hs`:
+    assumptions.SOFTPLUS_RARE_STRADDLE, as the engine states). -/
 theorem deltaHyp_act_softplus_of_claim {op : OpInfo} (hk : op.kind = "act")
     (hf : op.fn = "softplus" ∨ op.fn = "sqrt_softplus")
     {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c))
-    (hs : ∀ c N ω i, (X N ω i ≤ 20 ↔ X N ω i + DX c N ω i ≤ 20)) :
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) (K : ℝ)
+    (hsI : ∀ c, MsInt Ω n fun N ω i => if (X N ω i ≤ 20 ↔ X N ω i + DX c N ω i ≤ 20) then (0 : ℝ) else 1)
+    (hs : ∀ c (N : ℝ), 1 ≤ N →
+      EQ Ω n (fun N ω i => if (X N ω i ≤ 20 ↔ X N ω i + DX c N ω i ≤ 20) then (0 : ℝ) else 1) N
+        ≤ K * EQ Ω n (DX c) N) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
       (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
         actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) :=
-  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => by
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) (2 * (1 + K)) (fun c N hN => by
     simp only [chq_CQ]
-    exact EQ_le_one _ (DX c) (hDX c) 1 N (fun ω => by
-      rw [one_mul]
-      exact act_softplus_change_le op.fn hf (n N) (X N ω) (DX c N ω) (hs c N ω)))
+    have h := EQ_le_two (m := n) (fun N ω i => actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) (DX c) _
+      (hDX c) (hsI c) 2 (by norm_num) N fun ω =>
+      act_softplus_change_le op.fn hf (n N) (X N ω) (DX c N ω)
+    nlinarith [hs c N hN])
 
 end TensorEngine.Rules
