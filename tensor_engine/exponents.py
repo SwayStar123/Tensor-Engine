@@ -41,9 +41,9 @@ class NotUniform(Exception):
 @contextmanager
 def swept(axes: Iterable[str]):
     """Reads of scales carrying one of ``axes`` (or an enclosing call's) checked to answer alike on every slice of
-    them (`_read`; comparisons, axes, powers, float values, hashes), and envelopes formed from such scales refused
-    (`_unswept`): a slice is the ray (r, t g(r)) of the extended axes for a ray r of the others, t >= 0 and a monomial
-    g >= 0 on every ray."""
+    them (`_read`; comparisons, axes, powers, float values, hashes, text outside a `message`), and envelopes formed
+    from such scales refused (`_unswept`): a slice is the ray (r, t g(r)) of the extended axes for a ray r of the
+    others, t >= 0 and a monomial g >= 0 on every ray."""
     token = _SWEPT.set(_SWEPT.get() | frozenset(axes))
     try:
         yield
