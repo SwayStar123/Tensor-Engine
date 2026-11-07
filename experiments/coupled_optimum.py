@@ -24,8 +24,8 @@ ROOT = Path(__file__).parents[1] / "results" / "coupled_optimum"
 DESIGNS = ("independent", "registered", "coupled")
 WIDTHS = (32, 64, 128)
 # PROTOCOL's half-octave step; pilot (1 seed, 1-octave grid) vertices at widths 32/64/128 were -3.4/-3.8/-4.2, so
-# -4.75..-2.75 centres them; 7 points would add 40% to the full run
-GRID = tuple(-3.75 + 0.5 * i for i in range(-2, 3))
+# -5.25..-2.25 keeps every width's seeds off the edge by at least two points
+GRID = tuple(-3.75 + 0.5 * i for i in range(-3, 4))
 DEPTH, VOCAB, SEQ, BATCH, STEPS = 2, 256, 32, 16, 200
 HEAD_DIM = 8    # width 32 then has the 4 heads GQA kv_heads = heads // 4 needs to scale
 SUCCESSORS = 16    # a state non-zero transitions: the source entropy is below log 16 nats
