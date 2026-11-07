@@ -181,12 +181,13 @@ class Sinkhorn(Primitive):
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:
         """The consensus part's per-block retention under the column eps-defect: exact for identical copies (a
-        copy-constant stream), a leading-order reading with disagreement. Proved for every iters: the column
-        sums are at most ``bound``; for iters >= 2 a row step precedes the final column step, so the pre-final total is
-        below n and the cap is n/(n+eps) (SINKHORN_EXECUTED's eps/(T+eps) defect floor)."""
+        copy-constant stream), a leading-order reading with disagreement. Proved special cases, which do not discharge
+        it: for every iters the column sums are at most ``bound``; for iters >= 2 the cap n/(n+eps) holds for every
+        logit (SINKHORN_LEAKAGE) and SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the
+        leading-order reading with disagreement is not proved."""
         n = rows.base_size
         bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
-        cap = bound if iters == 1 else "n/(n+eps) (pre-final total T < n after a row step)"
+        cap = bound if iters == 1 else "n/(n+eps) (SINKHORN_LEAKAGE)"
         bounds = "" if iters == 1 else f"; at most {bound} for every iters"
         size = "" if n is None else f", n={n}"
         text = (f"under bounded sinkhorn logits, per block the consensus of identical copies (a copy-constant stream; "
@@ -198,7 +199,10 @@ class Sinkhorn(Primitive):
             tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"
         else:
             tail = "; eps does not shrink with depth: the loss grows with L (depth limit zero, gpt-6-pro p21 Lemma 2)"
-        return Stated("Sinkhorn leakage over depth", text + tail)
+        if iters == 1:
+            return Stated("Sinkhorn leakage over depth", text + tail)
+        return Stated("Sinkhorn leakage over depth", text + tail,
+                      special_cases=("sinkhorn_leakage", "sinkhorn_stack_sup"))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)
