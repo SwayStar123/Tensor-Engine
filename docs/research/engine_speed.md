@@ -33,5 +33,7 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
 
 ## Engine speed (roadmap, 2026-11-05)
 
-Task 52's rulecheck branch-coverage timeouts are gone: task 89's fast tiers passed them. Task 66's brief named the remaining targets as per-stage exact duals,
+Task 52 follow-up: the rulecheck branch-coverage tests that failed in the combined fast tier were
+diagnosed as corpus-build timeouts (> 900 s under load), not isolation; #87's once-per-session parallel corpus should
+fix them: confirm on a fast tier. Task 66's brief named the remaining targets as per-stage exact duals,
 `test_lipschitz` and tp jvp / vjp.
