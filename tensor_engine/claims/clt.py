@@ -11,6 +11,8 @@ error vanishes with the particle count. The finite-particle witness checks this 
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 from .core import Claim, claim_exports
 
 AREA = "CLT"
@@ -940,8 +942,9 @@ READOUT_INIT_SECOND_MOMENT = Claim(
              "exponent): exact finite-n check of the engine's mu-P readout init exponent -1/2"),
     statement=("At every width n, under the engine's iid init `Limits.weightLaw n (d+1)` and readout multiplier "
                "m = 1/n, for measurable phi in L2(N(0, |xi|^2/d)): E f = 0 and E f^2 = (1/n) E_Z phi(Z)^2 with "
-               "Z ~ N(0, |xi|^2/d), f = Training.out phi (1/n) (Ue E) (ve E) xi."),
-    terms=(),
+               "Z ~ N(0, |xi|^2/d), f = Training.out phi (1/n) (Ue E) (ve E) xi. Exponent reading: at n = N^w, "
+               "E f^2 ∝ 1/n = (N^(c w))^2 with c = -1/2, the readout's width exponent."),
+    terms=((("width", Fraction(-1, 2)),),),
     lean_identity="""
 ∀ {n d : ℕ} {φ : ℝ → ℝ}, Measurable φ → ∀ ξ : Fin d → ℝ,
   MemLp φ 2 (gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal) →
@@ -951,18 +954,25 @@ READOUT_INIT_SECOND_MOMENT = Claim(
       ∂(Limits.weightLaw n (d + 1))
     = (∫ z, φ z ^ 2 ∂(gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal)) / n
 """,
+    lean_scaling="""
+∀ (n : ℕ) (N w : ℝ), 0 < N → (n : ℝ) = N ^ w → (1 : ℝ) / n = (N ^ ({c0_width} * w)) ^ 2
+""",
 )
 
 TRAINED_READER_TRANSCRIPT = Claim(
     name="trained_reader_transcript",
     used_by=("tp/claim_bridge.py TRAINED_READER_OPEN: after one SGD step the reader norm is observable from the "
-             "transcript; whether the trained reader's fluctuation is Gaussian stays open"),
+             "transcript, and the training-input output's fluctuation is Gaussian (phi = id); beyond that open"),
     statement=("Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, "
                "chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is "
                "f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i "
                "+ eta_u eta_v chi^2 <xi,xi'>/d f_0(xi), for n != 0, arbitrary dloss. Hence on the training input "
                "xi' = xi, eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers "
-               "with equal f_0 have equal f_1. An algebraic identity, not a statement about conditional laws."),
+               "with equal f_0 have equal f_1 (algebraic identities, not statements about conditional laws). Under "
+               "the init law `Limits.weightLaw n (d+1)`, l' continuous and differentiable at 0, g = |xi|^2/d, "
+               "c = l'(0), c2 = l''(0): sqrt(n) (f_1(xi) + (eta_u + eta_v) g c) => N(0, g (1 - (eta_u + eta_v) g c2 "
+               "+ eta_u eta_v g c^2)^2 + 2 (eta_u^2 + eta_v^2) g^2 c^2) (p24 (3.3)); the second term is the even "
+               "fluctuation of (Q(v), Q(h)), absent when c = 0."),
     terms=(),
     lean_identity="""
 (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),
@@ -985,7 +995,18 @@ TRAINED_READER_TRANSCRIPT = Claim(
 (∀ {n d : ℕ} (dloss : ℝ → ℝ) (ηv : ℝ) (U : Fin n → Fin d → ℝ) {v v' : Fin n → ℝ} (ξ : Fin d → ℝ),
     Programs.Training.out id (1 / n) U v ξ = Programs.Training.out id (1 / n) U v' ξ →
     Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) 0 (ηv * n) U v ξ ξ
-      = Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) 0 (ηv * n) U v' ξ ξ)
+      = Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) 0 (ηv * n) U v' ξ ξ) ∧
+(∀ {d : ℕ} {dloss : ℝ → ℝ}, Continuous dloss → DifferentiableAt ℝ dloss 0 → ∀ (ηu ηv : ℝ) (ξ : Fin d → ℝ),
+    TendstoInDistribution
+      (fun n (E : Fin n → Fin (d + 1) → ℝ) => Real.sqrt n *
+        (Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n)
+            (Programs.Training.Ue E) (Programs.Training.ve E) ξ ξ
+          + (ηu + ηv) * Programs.Training.gram ξ ξ * dloss 0))
+      Filter.atTop id (fun n => Limits.weightLaw n (d + 1))
+      (gaussianReal 0 (Programs.Training.gram ξ ξ
+          * (1 - (ηu + ηv) * Programs.Training.gram ξ ξ * deriv dloss 0
+            + ηu * ηv * Programs.Training.gram ξ ξ * dloss 0 ^ 2) ^ 2
+        + 2 * (ηu ^ 2 + ηv ^ 2) * Programs.Training.gram ξ ξ ^ 2 * dloss 0 ^ 2).toNNReal))
 """,
 )
 

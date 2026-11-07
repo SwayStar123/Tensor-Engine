@@ -16,7 +16,9 @@ import torch
 
 from tensor_engine import SGD, Graph, derive_for, parameterize
 from tensor_engine.claims import (INIT_MLP_READOUT_CLT, LAYERED_ENERGY_CLT, LAYERED_PSEUDOLIPSCHITZ_CLT,
-                                  MLP_GRAM_STATISTIC_JOINT_CLT, MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, NETSOR_CLT)
+                                  MLP_GRAM_STATISTIC_JOINT_CLT, MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, NETSOR_CLT,
+                                  READOUT_INIT_SECOND_MOMENT)
+from tensor_engine.exponents import Mono
 from tensor_engine.init_law import InitLaw
 from tensor_engine.primitives.base import weight_std
 from tensor_engine.torch_model import GraphModel, Shape
@@ -381,9 +383,11 @@ def _check_recursion(targets, controls, seeds, sample, covariances=(), alpha=1e-
 
 
 def test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent():
-    """READOUT_INIT_SECOND_MOMENT: E f^2 = E phi^2 / n (m = 1/n, unit-variance iid init), so f has RMS exponent -1/2."""
+    """READOUT_INIT_SECOND_MOMENT: E f^2 = E phi^2 / n (m = 1/n, unit-variance iid init); its exponent reading at
+    n = width is the engine's readout width exponent."""
     _, derivation = _witness()
-    assert derivation.forward["readout"].get("width") == HALF_ORDER
+    (claimed,) = READOUT_INIT_SECOND_MOMENT.exponent(width=Mono.of(width=1))
+    assert derivation.forward["readout"].get("width") == claimed.get("width") == HALF_ORDER
 
 
 def test_layered_clt_variances_match_the_executed_engine_mlp():

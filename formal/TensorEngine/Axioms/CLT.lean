@@ -39,6 +39,7 @@ namespace TensorEngine
 #print axioms duplicated_mlp_gram_clt_witness_identity_holds
 #print axioms readout_first_chaos_identity_holds
 #print axioms readout_init_second_moment_identity_holds
+#print axioms readout_init_second_moment_scaling_holds
 #print axioms trained_reader_transcript_identity_holds
 #print axioms CLT.first_layer_joint_clt
 #print axioms CLT.network_gram_cvp
