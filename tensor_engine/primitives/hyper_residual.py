@@ -10,7 +10,7 @@ from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, aligned_gain, claim, common_part, present, present_, str_eq)
+                        Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (ALL, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum,
                    gradient_formed, mix, passes, rescaled, stream_depth_sums)
@@ -47,7 +47,7 @@ SEEN_DEVIATION = Deviation(0, AXIS, TRAINED)
 WRITE_CHANGE = present("MUL_DELTA", a=WRITE, da=Change(2), b=BRANCH, db=Change(3))
 # the mixing's change acting on the sources: sum_j dM_jk X_j = sum_j dM_jk (X_j - m) + (sum_j dM_jk) m, the sums' part
 # eps-scaled (claims.FIXED_SUM_ANNIHILATION, claims.HYPER_STREAM_DEVIATION) and absent for exact column sums
-SOURCES = aligned_gain(STREAMS, Str("activation_alignment"))
+SOURCES = activation_gain(STREAMS)
 
 
 def mixed(deviations, means):
