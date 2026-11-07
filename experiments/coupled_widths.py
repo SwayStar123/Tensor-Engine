@@ -81,8 +81,9 @@ def analyse(record):
         if "coupled" in stats:
             for other in ("independent", "registered"):
                 if other in stats:
+                    ratio = stats[other]["differences"] / stats["coupled"]["differences"]
                     print(f"  {other}/coupled: slope x{stats[other]['slope'] / stats['coupled']['slope']:.2f}  diffs "
-                          f"{np.array2string(stats[other]['differences'] / stats['coupled']['differences'], precision=2)}")
+                          f"{np.array2string(ratio, precision=2)}")
     return out
 
 
