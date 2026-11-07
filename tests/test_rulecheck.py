@@ -214,20 +214,13 @@ _UNRESOLVED = ("an error path (the rule raises: the assumptions were not resolve
 _REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test_rulelang.py::"
                    "test_an_activation_registered_at_run_time_has_its_own_rules does")
 
-_GUARDED_BUILT = ("an error path: a part built through W^T needs a share; the linear rule reads its built part only "
-                  "when the share is present (`primitives.linear.BUILT`), so no query reaches it")
-
-_VALIDATED_PART = ("an error path: the shipped rules' parts are literals (`primitives.linear`), so no query reaches "
-                   "it; tests/test_claims_linear.py::test_gain_parts_are_validated does")
+_ATTRIBUTED = ("the attribution of a rule call's terms to claims (`claims.attainment.Symbolic`) runs in the solver's "
+               "attainment pass, never inside a differential query; it changes no exponent the model compares")
 
 UNEXERCISED_BRANCHES = {
-    ("tensor_engine/rules.py", "propagation_gain", "if", 'part == "built"', "true"): _GUARDED_BUILT,
-    ("tensor_engine/rules.py", "propagation_gain", "if", 'part not in ("whole", "built", "clt")', "true"):
-        _VALIDATED_PART,
-    ("tensor_engine/rules.py", "update_gains", "if", 'part not in ("whole", "coherent", "own")', "true"):
-        _VALIDATED_PART,
     ("tensor_engine/primitives/act.py", "_registered", "if",
      "_Registry.rules is None or _Registry.snapshot != ACTIVATIONS", "true"): _REGISTRY_CACHE,
+    ("tensor_engine/rules.py", "gain_helper.wrapped", "ifexp", "recorder is None", "false"): _ATTRIBUTED,
     ("tensor_engine/rules.py", "broadcast_mean", "if", "op.output.name not in means", "true"): _UNRESOLVED,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,

@@ -95,6 +95,7 @@ from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_p
 from tensor_engine.primitives.feature_reduce import conformance_graph as feature_reduce_graph
 from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
+from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang.vocabulary import fixes_sums
 from tests.lean_runner import build_exe, requires_lean, run_exe
@@ -393,6 +394,34 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
     return g
 
 
+def sqrt_of_floored_graph() -> Graph:
+    """A square root of a floored input (a sigmoid of a tanh), the one input the sqrt activation's rules read."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="cap"), "sigmoid", name="floor")
+    g.loss(g.linear(g.act(h, "sqrt", name="root"), d_out, "W_out"))
+    return g
+
+
+def upstream_tails_graph() -> Graph:
+    """The upstream of a bounded-range activation (exp) holds each kind of op its entry tail reads: an uncapped
+    activation, an exp of a sub-Gaussian input (no tail) and of a bounded one, a weight used transposed, and a
+    pretrained weight (no tail) with a linear map after it."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_b")
+    rect = g.act(h, "relu", name="rect")
+    wild = g.act(rect, "exp", name="wild")
+    back = g.add(g.linear(rect, d_in, "W_b_t", shared="W_b"), g.linear(g.act(wild, "tanh", name="cap"), d_in, "W_f"),
+                 "back")
+    down = g.act(back, "tanh", name="cap2")
+    kept = g.linear(g.linear(down, n, "W_c"), n, "W_e")
+    g.freeze("W_c", pretrained=True)
+    tame = g.act(g.act(kept, "tanh", name="cap3"), "exp", name="tame")
+    g.loss(g.linear(g.act(g.act(tame, "tanh", name="cap4"), "exp", name="bounded"), d_out, "W_out"))
+    return g
+
+
 def _tie_blocks(g: Graph) -> Graph:
     """``g`` with every block parameter shared across depth (`Graph.tie_depth`)."""
     g.tie_depth(*{op.param.name for block in roles.blocks(g).values() for op in block.ops if op.param is not None})
@@ -436,6 +465,7 @@ GRAPHS = {
     "frontier_feature_reduce": feature_reduce_graph,
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
+    "frontier_scan": scan_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -477,6 +507,10 @@ GRAPHS = {
     "mlp2_relu6": lambda: M.mlp(2, "relu6"),
     "mlp2_hardsigmoid": lambda: M.mlp(2, "hardsigmoid"),
     "mlp2_hardswish": lambda: M.mlp(2, "hardswish"),
+    "mlp2_abs": lambda: M.mlp(2, "abs"),
+    "mlp2_leaky_relu": lambda: M.mlp(2, "leaky_relu"),
+    "mlp2_sqrt": sqrt_of_floored_graph,
+    "upstream_tails": upstream_tails_graph,
     "shared_qk_attention": shared_qk_attention,
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
@@ -583,7 +617,7 @@ def _assumption_fields(a: Assumptions) -> dict:
 
 
 def _dims(d) -> tuple:
-    return d if isinstance(d, tuple) else (d,)       # a norm's `over` is a Reduction, rope's a Dim: each has a `.size`
+    return d if isinstance(d, tuple) else (d,)       # a norm's `over` is a Reduction, rope's a Dim: each has a `.size` (a scan's is None along a position axis)
 
 
 def _op_fields(op) -> dict:
@@ -591,7 +625,7 @@ def _op_fields(op) -> dict:
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
+         "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
@@ -2940,7 +2974,7 @@ def _encoding_witness(key, args, owner, values, fields):
             pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                     graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
         else:
-            pair = values.get(attr, (Mono(), Mono.of(width=1)))
+            pair = values.get(key, values.get(attr, (Mono(), Mono.of(width=1))))
         if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
             pair = tuple(Reduction((value,)) if owner.kind == "norm" else
                          (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
@@ -3000,6 +3034,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
+        ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
