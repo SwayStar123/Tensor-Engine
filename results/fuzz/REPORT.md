@@ -384,8 +384,8 @@ seeds (0–4, 6, 8, 9, 11, 14, 15, 19, 23, 25, 26, 30, 31, 36, 37; chosen for A2
 | A12 | KeyError | derives; dead parameters unstepped |
 | A8 | `sgd_clipped` mismatch | Undetermined where the clip may bind (also under wrappers) |
 | A1, A7, A13, C2 | silent | read or stated (`RANK_READING` / `FULL_RANK_GRADIENT`, `ROUTED_SELECTION`, `TRAINING_GRADIENT_LR`, `UNIT_LOSS_GRADIENT`) |
-| A5 | offset quadratic −3/2 vs −2 | unchanged; Δ = Θ(1) now stated in `ISO_HORIZON` |
-| A9 | input reading mismatch | Undetermined (no family); the reading documented |
+| A5 | offset quadratic −3/2 vs −2 | derived (`TrainingScale.displacement`): −2, residual +0.002 vs the exact optimum |
+| A9 | input reading mismatch | Undetermined (no family); the absolute reading is the only correct one |
 | M9 | slow `Dual(sign)` derived | refused |
 | A10, A11 | open | open (fixed-memory Lion / Muon Undetermined; depth-read seeds 4, 8, 9 fire `delta` + depth) |
 

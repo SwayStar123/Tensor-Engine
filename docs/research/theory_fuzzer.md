@@ -5,7 +5,9 @@ IDs (A1-A13, B1, C1-C2, V1-V8, Q1-Q2) and minimal cases are in `results/fuzz/REP
 
 ## Open after task 77
 Task 77 fixed A1-A9, A12, A13, B1, M9 (A3 also refuses the fixed-force K^0 case, A8 also through wrappers; A5 is
-derived: `TrainingScale.displacement`); C1 is A13 plus finite size, C2 is stated (`UNIT_LOSS_GRADIENT`). Open:
+derived: `TrainingScale.displacement`); C1 is A13 plus finite size, C2 is stated (`UNIT_LOSS_GRADIENT`). A9 has nothing left to derive: the absolute
+reading is the only one with constant-free noise candidates, and the crossover at K* = r² (`_dominant` refuses it inside the
+ranges) is not a monomial; r is a property of the loss, a user input. Open:
 - C2: not reachable with one exponent per tensor. g = p − onehot has RMS C^-1/2, l1 ≤ 2, peak Θ(1)
   (`cross_entropy_uniform_gradient`); CLT and g-built aligned sums need the RMS, aligned sums against a dense partner not
   built from g need Hölder l1(g) × peak(partner), the readout's maximal update needs the peak. Seeding the RMS alone
