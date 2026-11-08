@@ -4536,7 +4536,9 @@ class _Builder:
             bound = inspect.signature(multiplier).bind(*n1.args, **n1.kwargs).arguments
             x, name = self.val(bound["x"]), bound["name"]
             self.traced.multiplier_names.append(name)
-            return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=tuple(self.axes)))
+            # free along every traced axis: the width-like builds' and the stacks' depth axes
+            free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
+            return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)

@@ -23,7 +23,7 @@ from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import _build_check_graph, trace
+from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -844,6 +844,54 @@ def test_mhc_derives_and_leaves_its_mixing_reads_unknown(opt):
     assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono() and d.params["h.0.hc_attn.alpha_res"].mu == Mono()
     assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
+
+
+class MarkedBlock(nn.Module):
+    """`conformance_graph`'s block in torch, its branch under a `multiplier` marker in place of the free scale."""
+
+    def __init__(self, n: int, d: int):
+        super().__init__()
+        self.n = n
+        self.pre, self.post, self.res = nn.Linear(n * d, n), nn.Linear(n * d, n), nn.Linear(n * d, n * n)
+        for gate in (self.pre, self.post, self.res):
+            nn.init.zeros_(gate.bias)
+        self.ln = nn.RMSNorm(d)
+        self.up, self.down = nn.Linear(d, 2 * d, bias=False), nn.Linear(2 * d, d, bias=False)
+
+    def forward(self, X):
+        xh = F.rms_norm(X.flatten(-2), (X.shape[-2] * X.shape[-1],))
+        mixing = sinkhorn(self.res(xh).reshape(X.shape[0], X.shape[1], self.n, self.n))
+        branch = self.down(F.relu(self.up(self.ln(mix(torch.sigmoid(self.pre(xh)), X)))))
+        return hyper_residual(X, mixing, torch.sigmoid(self.post(xh)), multiplier(branch, "res"))
+
+
+class MarkedMHC(nn.Module):
+    def __init__(self, width: int, depth: int, n: int = 4, vocab: int = 64):
+        super().__init__()
+        self.n = n
+        self.embed = nn.Embedding(vocab, width)
+        self.h = nn.ModuleList([MarkedBlock(n, width) for _ in range(depth)])
+        self.head_pre = nn.Linear(n * width, n)
+        nn.init.zeros_(self.head_pre.bias)
+        self.ln_f = nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, self.n, -1)
+        for block in self.h:
+            X = block(X)
+        pre = torch.sigmoid(self.head_pre(F.rms_norm(X.flatten(-2), (X.shape[-2] * X.shape[-1],))))
+        return self.head(self.ln_f(mix(pre, X)))
+
+
+@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
+def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale(opt):
+    """A `multiplier` marker repeated in every block may depend on depth: it derives the depth exponent the graph's
+    own free hyper-residual scale gets."""
+    traced = trace(MarkedMHC, TOKENS, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    reference = conformance_derivation(opt).factors["res"]
+    assert "depth" in reference.axes
+    assert derive_for(traced.graph, opt).factors == {"res": reference}
 
 
 class MLAKey(nn.Module):
