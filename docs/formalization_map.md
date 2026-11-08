@@ -55,15 +55,15 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (28110 of 329694 lines); **claim-count share: 20%** (210 of 1028 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46254 of 329694 lines).
+- **single-source (claims the engine reads): 9%** (28111 of 329695 lines); **claim-count share: 20%** (210 of 1028 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46254 of 329695 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37204 lines, of which 19828 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 28105 | 8.5% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 28106 | 8.5% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 46254 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
@@ -126,7 +126,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | RuleModel | 1523 | 99% | rule model | - | - | 953 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 491 (0) |
-| Elementwise | 1375 | 77% | rule | 37 / 42 | activations, assumptions, constants, min_width, primitives | 618 (0) |
+| Elementwise | 1376 | 77% | rule | 37 / 42 | activations, assumptions, constants, min_width, primitives | 618 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
 | ActLower | 1345 | 24% | cited | 0 / 13 | - | 173 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
