@@ -9,6 +9,7 @@ from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO,
 from tensor_engine.step_damping import Estimate, _built_deficit, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.onset import untrained
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import Balanced, UnitRMS
 
@@ -249,7 +250,10 @@ def test_uncertain_updates_do_not_taint_an_independent_branch():
 
 
 def test_undamped_steps_reproduce_the_derivation():
+    """gpt's key biases are untrained (`onset.untrained`): like frozen parameters, they take no damped steps."""
     d = derive_for(gpt(), ADAM)
     r = damping(d, ADAM, 2)
     assert r.damped == {}
+    assert set(r.steps) == {name for name, p in d.params.items() if p.mu is not None}
+    assert "b_q0" in r.steps and "b_k0" in untrained(d.graph) and "b_k0" not in r.steps
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}

@@ -24,7 +24,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X, Attr, Expr, Need, Sum, Term, claim
-from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
 
 
@@ -53,6 +53,9 @@ class DepthStack(Gather, Primitive):
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     builders = ("depth_stack",)
 

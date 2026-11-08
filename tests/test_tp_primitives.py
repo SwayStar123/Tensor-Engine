@@ -17,7 +17,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 
 from .cached import cache
-from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite
+from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
 from .tp_models import lerp_offset, shared_kv_attention
 
@@ -471,10 +471,11 @@ def test_the_cached_mhc_comparison_equals_a_fresh_one():
 
 
 def test_ready_copy_deviation_orders_are_reported():
-    """Ready copy deviations agree with the engine except the stream-fed `xh`, whose first-step TP order is smaller."""
+    """Ready copy deviations (the stream start's is a convention row, kept for audit) agree with the engine except the
+    stream-fed `xh`, whose first-step TP order is smaller."""
     _, rows = _mhc_compare()
     deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
-                  for row in rows if row.quantity == "deviation"]
+                  for row in rows if row.quantity == "deviation" and row.kind != "convention"]
     assert deviations == [
         ("copies@n", 1, None, None, "agree"),
         ("copies@n", 2, None, None, "agree"),
@@ -509,6 +510,21 @@ def test_ready_copy_deviation_orders_are_reported():
         ("head_pre@n", 1, Fraction(0), Fraction(0), "agree"),
         ("head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
     ]
+
+
+def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
+    """A real deviation row cites `TRAINED_ALIGNMENT` exactly when a dependency's order rests on it
+    (`Orders.rests_on_alignment`): planted on every order, the stream-fed `xh` row cites it, the agreeing rows do not."""
+    from tensor_engine.onset import Orders
+    from tensor_engine.tp.compare import ALIGNMENT_NOTE
+
+    def deviations(rows):
+        return {(r.name, r.step): r for r in rows if r.quantity == "deviation" and r.kind != "convention"}
+    assert not any(ALIGNMENT_NOTE in r.note for r in deviations(_mhc_compare()[1]).values())
+    monkeypatch.setattr(Orders, "rests_on_alignment", lambda self, quantity, name: True)
+    planted = deviations(_mhc_compare.__wrapped__()[1])
+    assert {key for key, r in planted.items() if ALIGNMENT_NOTE in r.note} == {
+        key for key, r in planted.items() if r.kind == "real"} == {("xh@n", 1)}
 
 
 @pytest.mark.slow
@@ -553,7 +569,8 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
         return {("update", "required"): None, ("delta", "moving"): None, ("delta", "late"): 5}.get(
             (quantity, name), 1 if name not in {"settled"} else None)
 
-    ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,))
+    ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,),
+                            rests_on_alignment=lambda quantity, name: False)
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
@@ -831,34 +848,185 @@ def test_feature_softmax_limit(normalize, optimizer):
     assert trained and all(large < small for small, large in errors), errors
 
 
+def _feature_reduce_graph(act):
+    g = Graph()
+    width, one, out = g.dim("width", width=1), g.dim("one", base_size=1), g.dim("out")
+    hidden = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    if act is not None:
+        hidden = g.act(hidden, act, "act")
+    for operation in ("mean", "sum"):
+        reduced = g.feature_reduce(hidden, width, one, operation, operation, (2,), True)
+        g.loss(g.linear(reduced, out, f"W_{operation}"))
+    return g
+
+
+@pytest.mark.parametrize("act", [None, "relu"], ids=["centred", "non-centred"])
+def test_feature_reduce_limit(act):
+    """A mean and a sum over the growing width of a centred input (a CLT sum: its LLN limit is exactly zero, kept as its
+    fluctuation) and of a non-centred one (an LLN sum): the limit's leading order is the engine's and its values match
+    finite width at both ratios (one of them the particle count, where a missing count factor cancels); the gradients
+    too where the readouts' gradient converges (non-centred: logits O(1); centred they vanish like r^-1/2)."""
+    from tensor_engine.tp.program import LimitModel
+
+    g = _feature_reduce_graph(act)
+    tokens, targets, inputs = data(batch=8, positions=4, dense=8)
+    base = {"in": 16, "width": 16, "one": 1, "out": 8}
+    d = derive_for(g, SGD, init_independent_of=("depth",))
+    values = LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=32).forward(tokens, inputs=inputs)
+    assert {name: values[(name, 0)].value.lead for name in ("mean", "sum")} == {
+        name: d.forward[name].get("width") for name in ("mean", "sum")}
+    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 1, inputs=inputs, derivation=d, limit_seeds=8,
+                          finite_seeds=16, gradients=act is not None)
+    for ratio in cmp.ratios:
+        assert_matches(cmp, ratio, names=["mean", "sum"], at_least=2 if act is None else 4)
+    if act is not None:
+        assert_matches(cmp, 32, names=["grad act", "grad mean", "grad sum"], at_least=3)
+
+
 @pytest.mark.parametrize("operation", ["mean", "sum"])
-def test_feature_reduce_limit(operation):
-    from tensor_engine import Graph
+def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its_source(operation):
+    """A centred hidden vector copied along a second growing dim and reduced over both: a CLT sum along width (its odd
+    source varies there), a law of large numbers along the copies (`Layout.sum_of`), matching finite width."""
+    g = Graph()
+    width, copies, one = g.dim("width", width=1), g.dim("copies", width=1), g.dim("one", base_size=1)
+    hidden = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    copied = g.expand(hidden, (width, copies), "copied")
+    reduced = g.feature_reduce(copied, (width, copies), (one, one), "reduced", operation, (2, 3), True)
+    g.loss(g.linear(reduced, g.dim("out"), "W_out"))
+    tokens, targets, inputs = data(batch=8, positions=4, dense=8)
+    cmp = limit_vs_finite(g, SGD, {"in": 16, "width": 16, "copies": 8, "one": 1, "out": 8}, tokens, targets, 0,
+                          inputs=inputs, limit_seeds=8, finite_seeds=16)
+    for ratio in cmp.ratios:
+        assert_matches(cmp, ratio, names=["reduced"], at_least=1)
+
+
+@pytest.mark.parametrize("branch", [None, "regroup", "regroup and a weight onto b", "regroup read by a square matrix"])
+def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(branch):
+    """A sum over b of a centred source of a copied along b is n times it (LLN), also when another branch reshapes an
+    a-tensor into b: that regroup maps only the tensors it carries (`Layout.regrouped`), not every source of a, also
+    beside a weight onto b, and when a square b x b matrix reads it (its output side is another index space,
+    `spaces.split`). The limit matches finite width, and the engine's order."""
+    from experiments.tp_engine_check import base_lr
+    from tensor_engine import limit_reference
+
+    g = Graph()
+    a, b, one, out = g.dim("a", width=1), g.dim("b", width=1), g.dim("one", base_size=1), g.dim("out")
+    x = g.input("x", g.dim("in"), encoding="dense")
+    copied = g.expand(g.linear(x, a, "W_in"), (a, b), "copied")
+    logits = g.linear(g.feature_reduce(copied, (b,), (a, one), "reduced", "sum", (3,), True), out, "W_out")
+    if branch:
+        r = g.reshape(g.linear(x, a, "W_r"), (b,), "r")
+        r = g.linear(r, b, "W_bb") if branch == "regroup read by a square matrix" else r
+        logits = g.add(logits, g.linear(r, out, "W_rout"), "logits")
+    if branch == "regroup and a weight onto b":
+        logits = g.add(logits, g.linear(g.linear(x, b, "W_b"), out, "W_bout"), "both")
+    g.loss(logits)
+    base = {"in": 16, "a": 8, "b": 8, "one": 1, "out": 8}
+    tokens, targets, inputs = data(batch=8, positions=4, dense=8)
+    cmp = limit_vs_finite(g, SGD, base, tokens, targets, 0, inputs=inputs, limit_seeds=8, finite_seeds=16)
+    for ratio in cmp.ratios:
+        assert_matches(cmp, ratio, names=["reduced"], at_least=1)
+    d = derive_for(g, SGD)
+    result = limit_reference(d, base, lr=base_lr(g, SGD), steps=1, robust=0, virtual=32, sample=128)
+    rows = [r for r in result.rows if r.name == "reduced"]
+    assert {r.quantity for r in rows} == {"forward", "grad", "delta"}
+    assert all(r.kind == "agree" for r in rows), rows
+
+
+def test_feature_reduce_gradient_copies_the_true_sums():
+    """The input's gradient in the limit is the mean's gradient over n = base r plus the sum's, copied along width."""
+    from tensor_engine.tp.program import LimitModel
+
+    g = _feature_reduce_graph(None)
+    tokens, targets, inputs = data(positions=3, dense=8)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 4, "one": 1, "out": 8}, virtual=4)
+    values = model.forward(tokens, inputs=inputs)
+    model.backward(targets)
+    hidden, mean, total = (values[(name, 0)] for name in ("W_in", "mean", "sum"))
+    for r in (1.0, 8.0):
+        expected = (series_at(mean.grad, r) / (4 * r) + series_at(total.grad, r)).expand(hidden.shape)
+        torch.testing.assert_close(series_at(hidden.grad, r), expected)
+
+
+def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_carries_one_alike():
+    """Without fluctuations in the series, the centred sums over width are exactly zero and record their CLT fluctuation:
+    the order and RMS (over seeds) the full limit gives them. Carrying the input's own per-coordinate fluctuation
+    through the op (`limit_fluctuation`, the independent-coordinates reading, exact for W x across width) gives the
+    same."""
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import INDEPENDENT_COORDINATES, LimitModel
+
+    g = _feature_reduce_graph(None)
+    tokens, _, inputs = data(batch=8, positions=4, dense=8)
+    d = derive_for(g, SGD)
+
+    def model(fluctuations, seed=0):
+        return LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 16, "one": 1, "out": 8}, virtual=32,
+                          seed=seed, fluctuations=fluctuations)
+    lln = model(False)
+    values = lln.forward(tokens, inputs=inputs)
+    hidden = values[("W_in", 0)].value
+    fulls = [model(True, seed).forward(tokens, inputs=inputs) for seed in range(8)]
+    for name in ("mean", "sum"):
+        assert values[(name, 0)].value.is_zero
+        exponent, coef = lln.fluctuations[f"{name}@0"]
+        full = [v[(name, 0)].value for v in fulls]
+        assert {value.lead for value in full} == {exponent}
+        assert coef == pytest.approx((sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5, rel=0.2)
+        op = g.tensors[name].producer
+        carried = of(op).limit_fluctuation(op, lln, 0, hidden.lead, hidden.rms()[hidden.lead])
+        assert carried[0] == exponent
+        assert carried[1] == pytest.approx(coef, rel=1e-9)
+    assert sorted(lln.issues) == sorted(f"{name}: {INDEPENDENT_COORDINATES.statement}"
+                                        for name in ("mean@0", "sum@0", "mean", "sum"))
+
+
+def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent_sum():
+    """Without fluctuations in the series, a mean over the fixed logits of a muP readout (zero LLN limit) carries their
+    recorded fluctuation as a mean of independent coordinates: the order and RMS (over seeds) the full limit gives it."""
+    from tensor_engine.tp.program import INDEPENDENT_COORDINATES, LimitModel
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    logits = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), g.dim("out"), "W_out")
+    g.loss(g.feature_reduce(logits, logits.dims[0], g.dim("one", base_size=1), "mean", "mean", (2,), True))
+    tokens, _, inputs = data(positions=3, dense=8)
+    d = derive_for(g, SGD)
+
+    def model(fluctuations, seed=0):
+        return LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 16, "out": 8, "one": 1}, virtual=32,
+                          seed=seed, fluctuations=fluctuations)
+    carried = model(False)
+    assert carried.forward(tokens, inputs=inputs)[("mean", 0)].value.is_zero
+    exponent, coef = carried.fluctuations["mean@0"]
+    assert f"mean: {INDEPENDENT_COORDINATES.statement}" in carried.issues
+    full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(8)]
+    assert {value.lead for value in full} == {exponent}
+    rms = (sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5
+    assert coef == pytest.approx(rms, rel=0.2)
+
+
+def test_feature_reduce_of_a_centred_normalised_tensor_is_exactly_zero():
+    """A layer norm's output has mean zero over its features exactly: the limit reads it as zero (every entry counted as
+    roundoff), not as a CLT sum, and records no init fluctuation for it, with or without fluctuations."""
     from tensor_engine.tp.program import LimitModel
 
     g = Graph()
     width, one = g.dim("width", width=1), g.dim("one", base_size=1)
-    source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
-    reduced = g.feature_reduce(source, width, one, operation, operation, (2,), True)
-    g.loss(g.linear(reduced, g.dim("out"), "W_out"))
-    derivation = derive_for(g, SGD)
-    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
-                       {"in": 4, "width": 4, "one": 1, "out": 3}, virtual=4, sample=16, seed=0)
-    tokens = torch.zeros(2, 3, dtype=torch.long)
-    inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
-    values = model.forward(tokens, inputs=inputs)
-    actual, expected = values[(operation, 0)], values[("W_in", 0)]
-    assert actual.shape == (2, 3, 1)
-    factor = model.factor(reduced.producer)
-    assert (factor.coef, factor.exp) == (1.0, -1.0 if operation == "mean" else 0.0)
-    for exponent, term in expected.value.terms.items():
-        reduced_value = getattr(term.coef, operation)(-1, keepdim=True)
-        torch.testing.assert_close(actual.value.coef(exponent), reduced_value)
-    model.backward(tokens)
-    assert expected.grad is not None
-    for exponent, term in actual.grad.terms.items():
-        scale = expected.shape[-1] if operation == "mean" else 1
-        torch.testing.assert_close(expected.grad.coef(exponent), term.coef.expand(expected.shape) / scale)
+    hidden = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "ln", gain=False,
+                    kind="layer")
+    g.loss(g.linear(g.feature_reduce(hidden, width, one, "mean", "mean", (2,), True), g.dim("out"), "W_out"))
+    tokens, _, inputs = data(positions=3, dense=8)
+    d = derive_for(g, SGD)
+    for fluctuations in (True, False):
+        model = LimitModel(g, d, parameterize(d, SGD), SGD, {"in": 16, "width": 16, "one": 1, "out": 8}, virtual=32,
+                           fluctuations=fluctuations)
+        values = model.forward(tokens, inputs=inputs)
+        assert not values[("ln", 0)].value.is_zero
+        assert values[("mean", 0)].value.is_zero
+        assert "mean@0" not in model.fluctuations and model.issues == []
+        assert model.resolution.roundoff["mean@0"] == values[("mean", 0)].shape[0] * values[("mean", 0)].shape[1]
 
 
 @pytest.mark.parametrize("axis", [0, 1])
