@@ -30,20 +30,21 @@ def _positions_kept(before, after) -> bool:
         isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
 
 
-def _executed(t) -> tuple:
-    """A tensor's executed layout: its recorded one, else the canonical (batch, position, *dims)."""
-    return tuple(t.physical_layout) if t.physical_layout is not None else ("batch", "position", *t.dims)
+_CHANGED = object()     # an extent `_row_major_kept` matches with nothing (a selected axis)
 
 
 def _row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
     """(input, output) executed axes a row-major regroup of ``before`` into ``after`` keeps: the leading and trailing
-    axes of identical extent (the same entry), up to the first that differs from either end."""
+    axes of identical extent (the same entry; never "infer", whose extent each side infers), up to the first that
+    differs from either end."""
+    def same(a, b) -> bool:
+        return a is not _CHANGED and a != "infer" and a == b
     pairs, left = [], 0
-    while left < min(len(before), len(after)) and before[left] == after[left]:
+    while left < min(len(before), len(after)) and same(before[left], after[left]):
         pairs.append((left, left))
         left += 1
     right = 1
-    while right <= min(len(before), len(after)) - left and before[-right] == after[-right]:
+    while right <= min(len(before), len(after)) - left and same(before[-right], after[-right]):
         pairs.append((len(before) - right, len(after) - right))
         right += 1
     return pairs
@@ -91,36 +92,51 @@ class Reshape(Gather, Primitive):
     affine = True
 
     def axis_links(self, op):
-        """From the executed index map (`run`), on the recorded layouts or the canonical (batch, position, *dims): a
-        permutation moves axes, a select removes one, the regroups (a traced ``physical_shape``, the feature reshape,
-        a ``physical_identity`` view of unchanged storage) keep the leading and trailing axes of identical extent,
-        row-major. Refused where the recorded layouts do not
-        place a feature the map moves (which coordinates it holds is not recorded)."""
+        """From the executed index map (`run`): a permutation moves the executed axes, a select removes one, a traced
+        ``physical_shape`` regroups the whole executed array row-major, keeping its leading and trailing axes of
+        identical extent. On the recorded layout; an unrecorded one is read as the canonical (batch, position, *dims)
+        only where that reading keeps every feature axis, each a distinct dim (a permutation keeps a feature's coordinate
+        wherever it lands; a regroup then moves positions only), else refused: an unrecorded layout may execute as
+        (batch, channel, *positions), a conv's output. The feature reshape regroups the trailing
+        len(dims) axes as `run` does (a selected axis is not kept), and a ``physical_identity`` view relates two
+        row-major views of unchanged storage. A pair placing a feature on another axis is refused."""
         x, y = op.inputs[0], op.output
-        before = _executed(x)
-        if op.attrs.get("physical_identity"):   # the storage unchanged: two row-major views of it, by their features
+        if op.attrs.get("physical_identity"):
             return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(x.dims, y.dims)]
+        if not {"order", "physical_shape", "physical_index"} & set(op.attrs):
+            # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
+            selected = set(op.attrs.get("select") or ())
+            features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
+            return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(features, y.dims)]
+        if x.physical_layout is not None:
+            return self._executed_links(op, tuple(x.physical_layout))
+        why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
+        if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
+            raise NotImplementedError(f"{why}cannot tell its repeated dims apart")
+        try:
+            links = self._executed_links(op, ("batch", "position", *x.dims))
+        except NotImplementedError as error:
+            raise NotImplementedError(f"{why}contradicts it ({error})") from error
+        if {s[2] for group in links for s in group if s[0] == "in"} != set(range(len(x.dims))):
+            raise NotImplementedError(f"{why}would move a feature axis")
+        return links
+
+    def _executed_links(self, op, before: tuple) -> list[list]:
+        """`axis_links` of a permutation, a select or a traced regroup, on the executed input layout ``before``."""
+        y = op.output
         if "order" in op.attrs:
-            after, order = _executed(y), op.attrs["order"]
-            if len(order) != len(before) or len(after) != len(before):
-                raise NotImplementedError(f"{y.name}: the layouts {before} -> {after} do not record its axes")
+            order = op.attrs["order"]
+            if len(order) != len(before):
+                raise NotImplementedError(f"{y.name}: order {order} does not permute {before}")
+            after = tuple(before[i] for i in order)
             return _linked(op, before, after, [(order[m], m) for m in range(len(after))])
         if "physical_shape" in op.attrs:       # the output's executed layout: its feature entries are its axes
             after = tuple(op.attrs["physical_shape"])
             placed = [[("out", k), ("attr", "physical_shape", q)] for q, k in _features(y, after).items()]
             return _linked(op, before, after, _row_major_kept(before, after)) + placed
-        if "physical_index" in op.attrs:
-            removed = op.attrs["physical_index"][0] % len(before)
-            after = before[:removed] + before[removed + 1:]
-            return _linked(op, before, after, [(p if p < removed else p + 1, p) for p in range(len(after))])
-        # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major (after any select)
-        if before[len(before) - len(x.dims):] != x.dims:
-            raise NotImplementedError(f"{y.name}: {x.name}'s features are not its trailing axes in {before}")
-        lead = len(before) - len(x.dims)
-        selected = set(op.attrs.get("select") or ())
-        after = before[:lead] + y.dims
-        pairs = [(p, q) for p, q in _row_major_kept(before, after) if p < lead or p - lead not in selected]
-        return _linked(op, before, after, pairs)
+        removed = op.attrs["physical_index"][0] % len(before)        # a select
+        after = before[:removed] + before[removed + 1:]
+        return _linked(op, before, after, [(p if p < removed else p + 1, p) for p in range(len(after))])
 
     builders = ("reshape", "slice")
 
@@ -358,7 +374,7 @@ class Reshape(Gather, Primitive):
             kept[axis] = index
             value = value[tuple(kept)]
         if "position_index" in op.attrs or select:
-            shape = (*value.shape[:-len(sizes)], *sizes)
+            shape = (*value.shape[:value.ndim - len(op.inputs[0].dims)], *sizes)
             if math.prod(shape) != value.numel():
                 raise ValueError(f"{op.output.name}: sliced feature reshape requires {shape}, "
                                  f"but the input has {value.numel()} elements")

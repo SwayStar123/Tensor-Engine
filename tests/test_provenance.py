@@ -511,7 +511,7 @@ def test_traced_selects_and_grouped_convs_link_by_position():
         assert (conv.inputs[0].dims == conv.param.group_dims) == (groups is None)
 
 
-SIZES = {"a": 2, "b": 4, "c": 5, "in": 3, "d": 8}
+SIZES = {"a": 2, "b": 4, "c": 5, "in": 3, "d": 8, "h": 2, "taps": 2}
 
 
 def _executed_shape(layout) -> tuple:
@@ -521,21 +521,21 @@ def _executed_shape(layout) -> tuple:
 
 
 def _kept_coordinates(op, layout) -> set[tuple[int, int]]:
-    """Run the reshape on an input in its executed ``layout`` whose entries are their own flat index: the (output
-    feature axis, input feature axis) pairs along which every output entry sits at its source's coordinate."""
+    """Run the op on an input in its executed ``layout`` whose entries are their own flat index: the (output feature
+    axis, input feature axis) pairs along which every output entry sits at its source's coordinate. The output's
+    feature axes are where its primitive lays them (`output_layout`), else trailing (`Reshape.run`'s feature reshape)."""
     import torch
     from types import SimpleNamespace
     from tensor_engine.graph import Dim
     from tensor_engine.primitives import of
-    from tensor_engine.primitives.reshape import _executed
 
     shape = _executed_shape(layout)
     x = torch.arange(math.prod(shape)).reshape(shape)
-    ctx = SimpleNamespace(size=lambda d: SIZES[d.name], runtime_size=None)
-    y = of(op).run(op, [x], None, ctx)
-    out_layout = _executed(op.output) if "physical_shape" not in op.attrs else op.attrs["physical_shape"]
+    y = of(op).run(op, [x], None, SimpleNamespace(size=lambda d: SIZES[d.name], runtime_size=None))
+    out_layout = of(op).output_layout(op)
+    y_at = ([i for i, e in enumerate(out_layout) if isinstance(e, Dim)] if out_layout is not None
+            else list(range(y.ndim - len(op.output.dims), y.ndim)))
     x_at = [i for i, e in enumerate(layout) if isinstance(e, Dim)]
-    y_at = [i for i, e in enumerate(out_layout) if isinstance(e, Dim)]
     source = torch.stack(torch.unravel_index(y.reshape(-1), shape))          # (input axis, output entry)
     target = torch.stack(torch.unravel_index(torch.arange(y.numel()), y.shape))
     return {(j, k) for j, q in enumerate(y_at) for k, p in enumerate(x_at) if bool((source[p] == target[q]).all())}
@@ -552,58 +552,65 @@ def _declared(op) -> set[tuple[int, int]]:
 
 
 def test_reshape_links_are_the_executed_index_map():
-    """Every declared reshape link (`Reshape.axis_links`) is an axis along which the executed op (`Reshape.run`, on an
-    input whose entries are their flat indices) keeps each entry's coordinate: a feature swap (also of two b axes,
-    crosswise), an unbind of one of two b axes, a row-major regroup keeping its leading dim, and a traced
-    ``physical_shape`` moving a past the position axis, (B, T, a, b) -> (B, a, T, b), which keeps b only (a's
-    coordinate is not kept: a link by its unchanged logical dims would join two spaces). Contradictory layout
-    information is refused: a permutation that moves a position into the features, a select whose declared
-    output is not what the executed select leaves. Without a recorded layout the canonical (batch, position, *dims)
-    is the executed one (the executor's and the limit's)."""
+    """Every declared reshape link (`Reshape.axis_links`, `Unfold.axis_links`) is an axis along which the executed op
+    (`run`, on an input whose entries are their flat indices) keeps each entry's coordinate: a feature swap (also of
+    two b axes, crosswise), an unbind of one of two b axes, a row-major regroup keeping its leading dim, a select
+    regroup (the selected axis kept by none), a tensor unfold, and a traced ``physical_shape`` moving a past the
+    position axis, (B, T, a, b) -> (B, a, T, b), which keeps b only (a's coordinate is not kept: a link by its
+    unchanged logical dims would join two spaces). An input whose executed layout is not recorded is read as the
+    canonical (batch, position, *dims) only where that keeps every feature, each a distinct dim (a traced regroup of
+    the positions): a permutation the canonical reading contradicts (its declared output is not the permuted dims) or
+    of repeated dims, a select or a regroup that would move a feature there is refused, and so is a select whose
+    declared output is not what it leaves."""
+    from fractions import Fraction as F
+
     g = Graph()
     a, b, c, d = g.dim("a", width=1), g.dim("b", width=1), g.dim("c", width=1), g.dim("d", width=2)
+    h, taps = g.dim("h", width=1), g.dim("taps", base_size=2)
 
     def source(dims, layout=None):
         t = g.linear(g.input(f"x{len(g.tensors)}", g.dim(f"in{len(g.tensors)}", base_size=3)), dims,
                      f"W{len(g.tensors)}")
-        if layout is not None:
-            t.layout = layout
+        t.layout = layout if layout is not None else t.layout
         return t
 
-    cases = []
-    x = source((a, b))
-    cases.append((g.reshape(x, (b, a), "swap", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}))
-    x = source((b, b))
-    cases.append((g.reshape(x, (b, b), "same", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}))
+    cases = [(g.reshape(source((a, b)), (b, a), "swap", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
+             (g.reshape(source((b, b)), (b, b), "same", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
+             (g.reshape(source((c, a, b)), (c, d), "merge").producer, {(0, 0)}),
+             (g.slice(source((c, a, b)), (c, a, h), "half", select={2: (F(0), F(1, 2))}).producer, {(0, 0), (1, 1)}),
+             (g.unfold(source((a,), ("batch", 3, a)), (a, taps), "windows",
+                       {"kind": "tensor", "dimension": 1, "size": 2, "step": 1}).producer, {(0, 0)})]
     unbind = g.slice(source((b, b)), (b,), "unbind").producer
     unbind.attrs["physical_index"] = (2, 0)
-    unbind.output.layout = ("batch", 1, b)
-    cases.append((unbind, {(0, 1)}))
-    x = source((c, a, b))
-    cases.append((g.reshape(x, (c, d), "merge").producer, {(0, 0)}))
-    x = source((a, b), layout=("batch", 3, a, b))
-    moved = g.reshape(x, (a, b), "moved").producer
+    moved = g.reshape(source((a, b), ("batch", 3, a, b)), (a, b), "moved").producer
     moved.attrs.update(physical_shape=("batch", a, 3, b), source_batch_axis=0)
-    cases.append((moved, {(1, 1)}))
+    cases += [(unbind, {(0, 1)}), (moved, {(1, 1)})]
     for op, links in cases:
         kept = _kept_coordinates(op, op.inputs[0].physical_layout)
         assert _declared(op) == links and links <= kept, (op.output.name, _declared(op), kept)
     assert (0, 0) not in _kept_coordinates(moved, moved.inputs[0].physical_layout)
+    from tensor_engine.primitives.reshape import _row_major_kept
+    assert _row_major_kept(("infer", a, b), ("infer", a, d)) == []     # each side infers its own extent
 
-    x = source((a, b))
-    x.layout = None                         # the canonical layout: (batch, position, a, b)
-    with pytest.raises(NotImplementedError, match="becomes"):
-        _declared(g.reshape(x, (a, b), "into", order=(0, 2, 1, 3)).producer)
-    x = source((a, b))
-    x.layout = None
-    select = g.slice(x, (a,), "select").producer         # executed, axis 2 (a) goes: b is left, not the declared a
-    select.attrs["physical_index"] = (2, 0)
+    positions = g.slice(source((a, b)), (a, b), "positions").producer
+    positions.inputs[0].layout = None
+    positions.attrs.update(physical_shape=("batch", 3, a, b), source_batch_axis=0)
+    assert _declared(positions) == {(0, 0), (1, 1)} <= _kept_coordinates(positions, ("batch", 3, a, b))
+    for dims, attrs in (((a, b), {"order": (0, 1, 3, 2)}), ((b, b), {"order": (0, 2, 1, 3)}),
+                        ((a, b), {"physical_index": (2, 0)}), ((a, b), {"physical_shape": ("batch", a, 3, b)})):
+        op = g.slice(source(dims, ()), dims, f"unrecorded{len(g.tensors)}").producer
+        op.inputs[0].layout = None
+        op.attrs.update(attrs)
+        with pytest.raises(NotImplementedError, match="executed layout is not recorded"):
+            _declared(op)
+    wrong = g.slice(source((a, b)), (a,), "wrong").producer          # executed, axis 2 (a) goes: b is left
+    wrong.attrs["physical_index"] = (2, 0)
     with pytest.raises(NotImplementedError, match="does not hold its dims"):
-        _declared(select)
+        _declared(wrong)
 
 
 def test_a_feature_reduction_pairs_each_reduced_dim_with_its_own_axis():
-    """``over`` (a, b) reduced at physical axes (3, 2), in the other order: each entry names the axis holding its dim,
+    """``over`` (b, c) reduced at physical axes (4, 3), which select (c, b): each entry names the axis holding its dim,
     so the split graph's ``over`` is those axes' spaces; the retained c is linked to the output, and executed the output
     varies along it exactly as the input's c does."""
     import torch
@@ -614,13 +621,13 @@ def test_a_feature_reduction_pairs_each_reduced_dim_with_its_own_axis():
     g = Graph()
     a, b, c = g.dim("a", width=1), g.dim("b", width=1), g.dim("c", width=1)
     x = g.linear(g.input("x", g.dim("in")), (a, b, c), "W")
-    reduced = g.feature_reduce(x, (c, b), (a,), "reduced", "sum", (4, 3), False)
+    reduced = g.feature_reduce(x, (b, c), (a,), "reduced", "sum", (4, 3), False)
     g.loss(g.linear(reduced, g.dim("out"), "W_out"))
     op = reduced.producer
     assert _declared(op) == {(0, 0)}
     split_graph, _ = split(g, {"in": 3, "a": 2, "b": 4, "c": 5, "out": 3})
     new = split_graph.tensors["reduced"].producer
-    assert new.attrs["over"] == (new.inputs[0].dims[2], new.inputs[0].dims[1])
+    assert new.attrs["over"] == (new.inputs[0].dims[1], new.inputs[0].dims[2])
     shape = (2, 1, 2, 4, 5)
     along = torch.arange(2.0).reshape(1, 1, 2, 1, 1).expand(shape)          # the input's a coordinate
     ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": 1.0}, numel=lambda dims: math.prod(SIZES[d.name] for d in dims))

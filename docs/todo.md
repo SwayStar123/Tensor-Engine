@@ -58,7 +58,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
   per-index-space keys cost transformer limit runs 1.1-1.6x (`series.smooth`); the sweep runner's worker crashes on
   forward-AD state after a cap overrun; the frontend records no executed layout for a conv's output or a permute's
-  input, so the limit refuses whisper, timm-ViT and the UNet at their canonicalising permutes (`Reshape.axis_links`).
+  input, so `Reshape.axis_links` refuses hf_vit, timm-ViT and the UNet at a regroup of an unrecorded layout.
   → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
