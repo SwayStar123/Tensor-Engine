@@ -205,10 +205,33 @@ def _non_monotone_held(x, y):
 
 
 def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lower_one(monkeypatch):
-    """The held channel y is not monotone in x: the stream settles at the Kleene limit 11/5, never at x = 2."""
+    """The held channel y is not monotone in x: the solver is tried and refuses (y's map, solved too, decreases in x),
+    and the stream settles at the Kleene limit 11/5, never at x = 2."""
+    solves = _spy_solver(monkeypatch)
+    tried = []
+    spied = solve._least_fixed_point
+    monkeypatch.setattr(solve, "_least_fixed_point", lambda *args: tried.append(args[2]) or spied(*args))
     ctx, state = _swept_channels(_non_monotone_held, monkeypatch)
-    assert ctx.settled
+    assert ctx.settled and tried and not solves
     assert state == {"x": n(width="11/5"), "y": n(width=1)}
+
+
+def _falling(x, y, keep_x: bool):
+    """x' = max([x,] 1 + x/2, 40y - 42), y' = max(1, min(x - 1/2, 23/8 - x)[, x - 15/8]): y rises to 9/8 at x = 15/8
+    and falls back, so the iterate (15/8, 9/8) is not below its sweep. (3, 9/8) is a fixed point the solver would take
+    for the limit."""
+    bump = (x - n(width="1/2")).min(n(width="23/8") - x)
+    return (mono_max(([x] if keep_x else []) + [n(width=1) + x / 2, y * 40 - n(width=42)]),
+            mono_max([n(width=1), bump] + ([] if keep_x else [x - n(width="15/8")])))
+
+
+def test_an_iterate_above_its_sweep_is_refused_not_solved(monkeypatch):
+    """Non-inflationary writes: with x kept the sweeps settle at (3, 1); without it they oscillate between (3, 1) and
+    (5/2, 9/8) and stay unsettled. Neither reads (3, 9/8) off the solver: it refuses the falling iterate."""
+    ctx, state = _swept_channels(lambda x, y: _falling(x, y, True), monkeypatch)
+    assert ctx.settled and state == {"x": n(width=3), "y": n(width=1)}
+    ctx, state = _swept_channels(lambda x, y: _falling(x, y, False), monkeypatch)
+    assert not ctx.settled and "the iterate is not below its sweep" in ctx.unsettled[0]
 
 
 def test_a_held_channel_that_moves_later_is_solved_with_the_others(monkeypatch):

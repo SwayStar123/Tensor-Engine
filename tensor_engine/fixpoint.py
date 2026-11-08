@@ -38,11 +38,11 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     solved, remaining = [], dict(system)
     for v in system:
         closed = _least(v, remaining.pop(v))
-        remaining = {w: _substituted(scale, {v: closed}) for w, scale in remaining.items()}
+        remaining = {w: substituted(scale, {v: closed}) for w, scale in remaining.items()}
         solved.append((v, closed))
     values: dict[str, Scale] = {}
     for v, closed in reversed(solved):
-        values[v] = _substituted(closed, values)
+        values[v] = substituted(closed, values)
     return {v: values[v] for v in system}
 
 
@@ -89,7 +89,7 @@ def _least(v: str, scale: Scale) -> Scale:
     return lower
 
 
-def _substituted(scale: Scale, values: dict[str, Scale]) -> Scale:
+def substituted(scale: Scale, values: dict[str, Scale]) -> Scale:
     """``scale`` with each variable of ``values`` replaced by its value (powers >= 0: monotone in each)."""
     def piece(m: Mono) -> Scale:
         powers = {v: m.get(v) for v in values if m.get(v)}

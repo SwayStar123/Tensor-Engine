@@ -87,12 +87,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/frontier_primitives.md`
   - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
     gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
-    muon derivation TIMING); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
-    `_constant_growth`'s premises and a monotone sweep; the rule is stated, not formalised in Lean.
+    muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
+    `_constant_growth`'s premises; the rule is stated, not formalised in Lean.
   - route flips (task 86): boundary avoidance after training (stated; task 95 measured the tie surviving on a vanishing
     ray with N - k >= 2, not certified from structure); `first_block_null` / `invariant_params` read only the first
-    block, though a constant mixing
-    makes later blocks start as copies (their mixing gradient then vanishes at step 1: onset orders); a Sinkhorn of logits
+    block, though a constant mixing makes later blocks start as copies (their mixing gradient then vanishes at step 1:
+    onset orders); a Sinkhorn of logits
     constant along one index only is constant too (consensus), which name-keyed copy sets cannot express (missed: no
     refusal); the growing-k
     swap count (needs the Gaussian margin lemmas #131 left
