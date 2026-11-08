@@ -511,7 +511,7 @@ def test_traced_selects_and_grouped_convs_link_by_position():
         assert (conv.inputs[0].dims == conv.param.group_dims) == (groups is None)
 
 
-SIZES = {"a": 2, "b": 4, "c": 5, "in": 3, "d": 8, "h": 2, "taps": 2}
+SIZES = {"a": 2, "b": 4, "c": 5, "in": 3, "d": 8, "h": 2, "taps": 2, "e": 6, "e2": 3}
 
 
 def _executed_shape(layout) -> tuple:
@@ -567,6 +567,7 @@ def test_reshape_links_are_the_executed_index_map():
     g = Graph()
     a, b, c, d = g.dim("a", width=1), g.dim("b", width=1), g.dim("c", width=1), g.dim("d", width=2)
     h, taps = g.dim("h", width=1), g.dim("taps", base_size=2)
+    e, e2 = g.dim("e", width=1), g.dim("e2", width=1)
 
     def source(dims, layout=None):
         t = g.linear(g.input(f"x{len(g.tensors)}", g.dim(f"in{len(g.tensors)}", base_size=3)), dims,
@@ -578,6 +579,7 @@ def test_reshape_links_are_the_executed_index_map():
              (g.reshape(source((b, b)), (b, b), "same", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
              (g.reshape(source((c, a, b)), (c, d), "merge").producer, {(0, 0)}),
              (g.slice(source((c, a, b)), (c, a, h), "half", select={2: (F(0), F(1, 2))}).producer, {(0, 0), (1, 1)}),
+             (g.slice(source((c, h, b, e)), (c, h, b, e2), "past", select={1: (F(0), F(1, 2))}).producer, {(0, 0)}),
              (g.unfold(source((a,), ("batch", 3, a)), (a, taps), "windows",
                        {"kind": "tensor", "dimension": 1, "size": 2, "step": 1}).producer, {(0, 0)})]
     unbind = g.slice(source((b, b)), (b,), "unbind").producer
@@ -603,6 +605,9 @@ def test_reshape_links_are_the_executed_index_map():
         op.attrs.update(attrs)
         with pytest.raises(NotImplementedError, match="executed layout is not recorded"):
             _declared(op)
+    trailing = g.reshape(source((a, d), ("batch", a, 2, d)), (a, b, a), "trailing").producer     # a non-feature last
+    with pytest.raises(NotImplementedError, match="not its trailing axes"):
+        _declared(trailing)
     wrong = g.slice(source((a, b)), (a,), "wrong").producer          # executed, axis 2 (a) goes: b is left
     wrong.attrs["physical_index"] = (2, 0)
     with pytest.raises(NotImplementedError, match="does not hold its dims"):

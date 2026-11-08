@@ -92,19 +92,19 @@ class Reshape(Gather, Primitive):
     affine = True
 
     def axis_links(self, op):
-        """From the executed index map (`run`): a permutation moves the executed axes, a select removes one, a traced
-        ``physical_shape`` regroups the whole executed array row-major, keeping its leading and trailing axes of
-        identical extent. On the recorded layout; an unrecorded one is read as the canonical (batch, position, *dims)
-        only where that reading keeps every feature axis, each a distinct dim (a permutation keeps a feature's coordinate
-        wherever it lands; a regroup then moves positions only), else refused: an unrecorded layout may execute as
-        (batch, channel, *positions), a conv's output. The feature reshape regroups the trailing
-        len(dims) axes as `run` does (a selected axis is not kept), and a ``physical_identity`` view relates two
-        row-major views of unchanged storage. A pair placing a feature on another axis is refused."""
+        """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
+        keeping its end axes of identical extent) reads the recorded layout, or, unrecorded, the canonical (batch,
+        position, *dims) only where that keeps every distinct feature (an unrecorded conv output executes otherwise).
+        The feature reshape regroups the trailing len(dims) axes (refused if a recorded layout does not end in them);
+        a ``physical_identity`` view relates two row-major views of one storage."""
         x, y = op.inputs[0], op.output
         if op.attrs.get("physical_identity"):
             return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(x.dims, y.dims)]
         if not {"order", "physical_shape", "physical_index"} & set(op.attrs):
             # `run`'s feature reshape: the trailing len(dims) axes regrouped, row-major, a selected axis changed
+            layout = x.physical_layout
+            if layout is not None and tuple(layout[len(layout) - len(x.dims):]) != x.dims:
+                raise NotImplementedError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             selected = set(op.attrs.get("select") or ())
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
             return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(features, y.dims)]
@@ -118,7 +118,7 @@ class Reshape(Gather, Primitive):
         except NotImplementedError as error:
             raise NotImplementedError(f"{why}contradicts it ({error})") from error
         if {s[2] for group in links for s in group if s[0] == "in"} != set(range(len(x.dims))):
-            raise NotImplementedError(f"{why}would move a feature axis")
+            raise NotImplementedError(f"{why}would not keep every feature (a conv's output, e.g., is not canonical)")
         return links
 
     def _executed_links(self, op, before: tuple) -> list[list]:
