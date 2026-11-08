@@ -423,10 +423,10 @@ def _coverage(draws: int, covered: int, along=0, dropped=Fraction(-1)) -> Crosso
                      covered ** (-1 / float(dropped)), 1, 1.0, (), False, holds="below")
 
 
-def _first_departure(draws, covered, along, dropped, tolerance):
+def _first_departure(draws, covered, along, dropped, tolerance, decades=8):
     """Independently: the first ratio, on a grid log-spaced from where q = 1 or P = 1 ends the ray (or from r = e^-60),
     at which the slope of log(1 - (1 - q)^P) in log r (mpmath, 40 digits) exceeds ``tolerance``, refined by
-    bisection; inf when none up to r = 1e8."""
+    bisection; inf when none up to r = 10^decades."""
     with mp.workdps(40):
         a = mp.mpf(along.numerator) / along.denominator
         b = mp.mpf(dropped.numerator) / dropped.denominator - a
@@ -438,13 +438,13 @@ def _first_departure(draws, covered, along, dropped, tolerance):
             return abs(mp.diff(log_p, u)) - tolerance
         ends = [(mp.log(q0) / -b, b)] + ([(mp.log(draws) / -a, -a)] if a else [])
         low = max([end for end, rate in ends if rate < 0], default=mp.mpf(-60))
-        high = min([end for end, rate in ends if rate > 0], default=mp.log(mp.mpf(10) ** 8))
+        high = min([end for end, rate in ends if rate > 0], default=mp.log(mp.mpf(10) ** decades))
         grid = [low + (high - low) * mp.mpf(10) ** (-30 + 30 * mp.mpf(k) / 3000) for k in range(3001)]
         assert excess(grid[0]) < 0
         for left, right in zip(grid, grid[1:]):
             if excess(right) > 0:
                 return float(mp.exp(mp.findroot(excess, (left, right), solver="bisect", tol=1e-30)))
-        return float(mp.exp(high)) if high < mp.log(mp.mpf(10) ** 8) else math.inf
+        return float(mp.exp(high)) if high < mp.log(mp.mpf(10) ** decades) else math.inf
 
 
 @pytest.mark.parametrize("draws, covered, along, dropped", [
@@ -484,6 +484,14 @@ def test_a_coverage_search_survives_overflow_and_a_certain_cover(draws, covered,
     if expected is None:
         expected = _first_departure(draws, covered, along, Fraction(dropped), TOLERANCE)
     assert _coverage(draws, covered, along, dropped).max_ratio(TOLERANCE) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_departure_just_below_float_overflow_is_finite():
+    """A departure at r ~ 1.0038e308 (representable, log r = 709.7 > 709) is found, not read as inf."""
+    tolerance = 0.0008597369002496463
+    expected = _first_departure(2, 1, 0, Fraction(-1, 1000), tolerance, decades=309)
+    assert expected < math.inf
+    assert _coverage(2, 1, 0, Fraction(-1, 1000)).max_ratio(tolerance) == pytest.approx(expected, rel=1e-6)
 
 
 def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():

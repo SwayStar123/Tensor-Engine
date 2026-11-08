@@ -300,8 +300,11 @@ def _log_expm1(z: float) -> float:
 
 
 def _exp(u: float) -> float:
-    """e^u, inf beyond the float range."""
-    return math.exp(u) if u < 709 else math.inf
+    """e^u, inf only where it overflows (u beyond log of the largest float)."""
+    try:
+        return math.exp(u)
+    except OverflowError:
+        return math.inf
 
 
 def _psi(z: float) -> float:
@@ -324,7 +327,7 @@ COVERAGE_RESOLUTION = 1e-12     # in log ratio: the search's last undecided inte
 def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     """The ratio along ``c``'s axis up to which its coverage p = 1 - (1 - q)^P keeps its local slope within
     ``tolerance`` of 0 (None: a base unknown, or the search undetermined within `COVERAGE_STEPS` / its left tail
-    uncertified; inf: it holds beyond every representable ratio; below 1: the base is already past the departure). On the ray r (log r = u) P = P0 r^a, q = q0 r^b (a: P's exponent, b =
+    uncertified; inf: it holds beyond every representable ratio, i.e. the departure's log ratio exceeds log of the largest float; below 1: the base is already past the departure). On the ray r (log r = u) P = P0 r^a, q = q0 r^b (a: P's exponent, b =
     ``c.dropped`` - a, P q shrinking: a + b < 0), y = -log(1 - q), the slope d log p / du = a psi(P y) + b h(P, y)
     (`_psi`, `_h`), over the ray where q <= 1 and P >= 1. It is not monotone in general (P growing: it can rise past
     |a + b| and fall back), so the first departure is found by a sound left-to-right search: an interval is certified
