@@ -198,6 +198,10 @@ class Route(Primitive):
     output_factor = True
     assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
+    def axis_links(self, op):
+        # scores (over,), values (over, *d), output (*d)
+        return [[("in", 0, 0), ("in", 1, 0)]] + [[("out", k), ("in", 1, k + 1)] for k in range(len(op.output.dims))]
+
     rule_set = rulelang.RuleSet(
         "route",
         forward=FORWARD,
@@ -303,6 +307,13 @@ class Route(Primitive):
                         selection_bias=selection_bias, **_exposure(name, k, over, support_base))
         refresh_routed_support(graph)
         return out
+
+    def issues(self, op):
+        if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1:
+            return (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router gets "
+                    "no gradient there (nor along any axis k does not grow with) and its base constants cannot be "
+                    "tuned at the reference; declare a reference k >= 2",)
+        return ()
 
     def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members
@@ -734,9 +745,10 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
-    # base sizes 1: the exact exposure constant k/N is for the unit reference point
-    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
-    topk = g.dim("topk", base_size=1, granularity=1)
+    # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router
+    # has a gradient there (`Route.issues`)
+    experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
+    topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
     shared_ff = g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")

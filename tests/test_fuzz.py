@@ -10,6 +10,7 @@ import pytest
 from experiments.fuzz import gate, mutants, run
 from experiments.fuzz.graphs import Recipe, RecipeError, build, check, random_recipe, refusal_family
 from tensor_engine.calculus import ADAM, SGD
+from tensor_engine.tp.compare import OPEN_KINDS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -150,9 +151,11 @@ def test_summary_is_consistent_with_the_records(swept):
         assert all(f"  seed {seed}: " in text for seed in s["clusters"])
         assert all(f"  {key}: x{len(g['occurrences'])} in seeds" in text for key, g in s["mismatches"].items())
         assert "TP rows: " + ", ".join(f"{o}/{k} {n}" for (o, k), n in sorted(s["tp_rows"].items())) in text
-        assert s["tp_rows"] == Counter((t["optimizer"], row["kind"] or "agree") for r in records for t in r["tp"]
+        assert s["tp_rows"] == Counter((t["optimizer"], row["kind"]) for r in records for t in r["tp"]
                                        for row in t.get("rows", []))
         assert s["tp_status"] == Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
+        assert len(s["tp_open"]) == sum(n for (_, kind), n in s["tp_rows"].items() if kind in OPEN_KINDS)
+        assert all(f"TP {r['tp']}: {r['note']}" in text for r in s["tp_open"])
         assert s["tp_no_width"] == {}
 
 

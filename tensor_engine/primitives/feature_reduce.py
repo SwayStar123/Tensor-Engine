@@ -12,7 +12,9 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
-from .base import POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
+from ..tp.claim_bridge import sum_power
+from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled,
+                   feature_axis)
 
 
 ALIGNED_CHANGES = Stated(
@@ -47,6 +49,19 @@ class FeatureReduce(Primitive):
     assumes = (ALIGNED_CHANGES,)
     # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
+
+    def axis_links(self, op):
+        x = op.inputs[0]
+        layout = x.physical_layout
+        reduced = [feature_axis(layout, x.dims, a) for a in op.attrs["reduce_axes"]]
+        retained = [k for k in range(len(x.dims)) if k not in reduced]
+        outputs = ([k for k in range(len(x.dims)) if k not in reduced] if op.attrs["keepdim"]
+                   else list(range(len(op.output.dims))))
+        # each entry of ``over`` names one reduced axis holding its dim (the builder checks them as a multiset)
+        free = list(reduced)
+        over = [free.pop(next(i for i, k in enumerate(free) if x.dims[k] == d)) for d in op.attrs["over"]]
+        return ([[("out", o), ("in", 0, k)] for o, k in zip(outputs, retained)]
+                + [[("in", 0, k), ("attr", "over", j)] for j, k in enumerate(over)])
 
     sums = Sums.DECLARED
 
@@ -188,21 +203,41 @@ class FeatureReduce(Primitive):
         return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
-        fn = getattr(xs[0], op.attrs["operation"])
-        return fn(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+        over = op.attrs["over"]
+        total = xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+        return total * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
 
     def predict(self, op, xs, ctx):
-        n = ctx.numel(op.attrs["over"])
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op), xs[0][1]
+        # a CLT sum of n entries (a coherent one is `unpredicted`)
+        over = op.attrs["over"]
+        n = ctx.numel(over)
+        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
     def first_step(self, op, xs, y, sc):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.linear_map(op, xs[0], model.fn(op), name)
+        # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s
+        # multiplier
+        import torch
+        from ..tp.series import Series
+        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
+
+        def total(c):
+            return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+        node = model.tape.reduce(xs[0], total, model.map_axes(op, xs[0], name), grows, name)
+        s = multiplier(op, model)
+        unit = Series.of(torch.ones((), dtype=model.tape.dtype))
+        model.record_fluctuation(name, lambda a, _: total(a), xs[0].value, unit, grows, s)
+        return model.tape.scale(node, s, name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent + model.factor(op).exp, coef * abs(model.factor(op).coef)
+        over = op.attrs["over"]
+        model.read_independent(op.output.name)
+        count = math.prod(model.layout.base[d.name] for d in over)
+        s = multiplier(op, model)
+        power = sum_power(sum(map(model.layout.grows, over)), zero_mean=True)
+        return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, Deviation
@@ -213,6 +248,19 @@ class FeatureReduce(Primitive):
                                        ("seq", 4), ("batch", 4), ("seeds", 10)),
                                deviations=lambda: tuple(Deviation("param", name, "upper", slow)
                                                         for name in ("W_mean", "W_sum")))
+
+
+def per_count(op, scale: float, count: int) -> float:
+    """A fixed reduction's multiplier on its sum over its fused factor: a mean's ``scale`` / ``count``, the executed
+    count over the value of its declared 1 / count scale; 1 for a sum."""
+    return scale / count if op.attrs["operation"] == "mean" else 1.0
+
+
+def multiplier(op, model):
+    """`run`'s multiplier on the true sum at width ratio r (base count, scale 1 at the base)."""
+    from ..tp.series import Scalar
+    f = model.factor(op)
+    return Scalar(f.coef * per_count(op, 1.0, math.prod(model.layout.base[d.name] for d in op.attrs["over"])), f.exp)
 
 
 # finite-size allowance (`validate.off`): widths 64-1024 through a reduction over two groups, whose subleading 1/n terms

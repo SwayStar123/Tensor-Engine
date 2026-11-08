@@ -458,6 +458,12 @@ LOSS_INVARIANT_PARAMETER = Stated(
     "clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a scale-invariant step would "
     "make the rounding residue full-size (`exact cancellation`).")
 
+GRADIENT_CUT_PARAMETER = Stated(
+    "gradient-cut parameter",
+    "Every gradient path from the loss to the parameter is cut (a stop-gradient, a detached use) or passes a tensor "
+    "the loss ignores (`onset.gradient_free`): its gradient is exactly zero, so it is not stepped (no lr, eps, decay "
+    "or beta clocks) and keeps its init, as a frozen one.")
+
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "

@@ -200,17 +200,16 @@ def test_normalised_top1_router_is_loss_invariant_with_zero_gradient():
     assert gradients[2] > 1e-6 and gradients[1] < 1e-12 * gradients[2], gradients
 
 
-@pytest.mark.xfail(strict=True, raises=OffBand, reason=(
-    "the loss-invariant router is not stepped, but the logits' change through its input crosses its init map read "
-    "aligned (Theta(1), the local channel), while no backward reaches the router (its scores' gradient is zero), so "
-    "executed the input change is independent of it (CLT, n^-1/2)"))
 def test_top1_router_logits_change_as_derived():
+    """The loss-invariant router is not stepped and no backward reaches it: the logits change only through its input,
+    across its init map (CLT), which is the change the derivation reads (the through-input reading coincides)."""
     derivation, table, held_out = width(1)
     router = next(op for op in derivation.graph.ops if op.param is not None and op.param.name == ROUTER)
     source = router.inputs[0].name
     through_input = _along(derivation.forward[ROUTER] + derivation.delta[source] - derivation.forward[source], "width")
-    _check(route_flips.WIDTHS, table["score_step"], held_out["score_step"], _along(derivation.delta[ROUTER], "width"),
-           [through_input])
+    expected = _along(derivation.delta[ROUTER], "width")
+    assert through_input == expected
+    _check(route_flips.WIDTHS, table["score_step"], held_out["score_step"], expected)
 
 
 def test_top1_routed_change_keeps_the_engines_exponent():

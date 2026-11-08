@@ -41,6 +41,17 @@ class Grouped(Linear):
 
     builders = ("grouped", "grouped_conv")
 
+    def axis_links(self, op):
+        # output (group, *out); weight (group | out | in). A conv's input is its merged channels (group x inp): the
+        # group's own axis only where it is the group (depthwise), its members' channels not one of the weight's sides
+        out = [[("out", 1 + j), ("param", "out_dims", j)] for j in range(len(op.output.dims) - 1)]
+        x, group = op.inputs[0].dims, op.param.group_dims[0]
+        if "kernel" in op.attrs:
+            return [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if x == (group,) else ())]] + out
+        lead = 1 if op.attrs["batched"] else 0           # batched: x (group, *in); else x (*in)
+        links = [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if lead else ())]]
+        return links + [[("in", 0, lead + j), ("param", "in_dims", j)] for j in range(len(x) - lead)] + out
+
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
                 positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None) -> Tensor:

@@ -320,7 +320,7 @@ def _starved(graph, rules, training) -> list[Finding]:
     from .primitives.route import support_stated
     by_exposure: dict = {}
     for name, rule in rules.items():
-        if graph.params[name].trainable:
+        if rule.lr is not None:         # stepped: not frozen or untrained
             by_exposure.setdefault(rule.exposure, []).append(name)
     found = []
     for exposure, names in by_exposure.items():

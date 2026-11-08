@@ -48,7 +48,8 @@ class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above"); "below": a min's exponent ``leading`` holds only below it (the rank reading's,
-    `calculus.RankReading.bounds`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
+    `calculus.RankReading.bounds`), a sum's whose leading term falls to the dropped one (a norm's eps,
+    `solve._eps_crossovers`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
     chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`: its law is exact, so ``power`` is
     not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown);
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's: the
@@ -77,8 +78,8 @@ class Crossover:
             raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
         if self.regime not in REGIMES:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
-        if self.holds == "below" and self.kind not in ("alternatives", "coverage"):
-            raise ValueError(f"a below crossover's terms are alternatives or a coverage, not {self.kind!r}")
+        if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
+            raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
@@ -106,13 +107,19 @@ class Crossover:
 
     def max_ratio(self, tolerance: float | None = None) -> float | None:
         """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
-        one its crossover (None: unknown), or, for a coverage given a slope ``tolerance``, where its exact local slope
-        departs from ``leading`` by it (`coverage_max_ratio`)."""
+        one its crossover (None: unknown), or, given a slope ``tolerance``, where the local slope departs from
+        ``leading`` by it: an identity's (a sum whose leading term falls below the dropped one, `min_ratio` mirrored),
+        a coverage's exact one (`coverage_max_ratio`)."""
         if self.holds != "below":
             return math.inf
         if self.kind == "alternatives" or self.crossover is None or tolerance is None:
             return self.crossover
-        return coverage_max_ratio(self, tolerance)
+        if self.kind == "coverage":
+            return coverage_max_ratio(self, tolerance)
+        gap = float(self.leading - self.dropped)
+        if gap > -tolerance:        # the leading term never falls far enough below the dropped one
+            return math.inf
+        return self.crossover * (-gap / tolerance - 1) ** (1 / (self.power * gap))
 
     def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
@@ -129,8 +136,9 @@ class Crossover:
 
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
-                           + (" (an upper bound)" if c.bound else "") for c in self.base)
-        at = "unknown" if self.crossover is None else f"{self.crossover:.4g}x the base {self.axis}"
+                           + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
+        at = ("unknown" if self.crossover is None else f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"
+              if self.unit else f"{self.crossover:.4g}x the base {self.axis}")    # a unit reading: its magnitude only
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
@@ -138,7 +146,7 @@ class Crossover:
         steps = "" if self.regime == "any" else f", {self.regime}"
         if self.holds == "below":
             return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
-                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{steps})")
+                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{unit}{steps})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'}{steps})")

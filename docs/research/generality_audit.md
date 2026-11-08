@@ -6,7 +6,6 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
-- **A2-3** trained c moves W's SGD lr / wd in Wᵀ(W c) from 1, 1 to n^-1/2, n^1/2; cause open. xfail primitives_a. M.
 - **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
 
 ## 2. Silent overreach
@@ -75,7 +74,8 @@ Effort: S < 1 day, M days, L a week+.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
 ## Closed
-- A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
+- A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
+- A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
 - Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1
   (`Primitive.derived_invariance` from `rescaling`), L-1 forward, L-2.
 - Task 92 (#132): L-1 (every routed activation's executed op), L-1b, L-2 / L-2b (symbolic attribution), L-3, L-5

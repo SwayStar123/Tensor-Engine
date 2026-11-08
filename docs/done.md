@@ -1,6 +1,14 @@
 # Done
 - **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
-  generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Open: `research/theory_fuzzer.md`.
+  generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Merged with task 81's untrained parameters: one mechanism, `solve.unstepped_graph`
+  freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
+- **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
+  exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
+  (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
+  coherence, untrained parameters held at init (dead normalised top-1 routers, softmax-cancelled key biases), onset's
+  step forward (zero-init parameters at zero), per-row norm eps crossovers held by the limit, built parts stopping at
+  fixed-size tensors, the rank-regime and RoPE / regroup / no-rule refusals; open rows (nondegeneracy, bound,
+  crossover) are listed, never agreement.
 - **Coupled widths measured (task 94, 2026-11-07).** Independent / registered / coupled designs on gates 1a.1 and
   2.1 (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`, `nested_init.py`); findings
   2026-11-07. No gate, count or engine code changed.

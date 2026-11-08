@@ -64,14 +64,14 @@ def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
 
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
-    """Each trainable parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
+    """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     exposures = parameter_exposures(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
-        if not r.param.trainable:
+        if r.mu is None:         # frozen or untrained: no step
             continue
         if isinstance(training, Mapping) and name not in training:
             raise ValueError(f"{name}: missing batch/duration assumptions")

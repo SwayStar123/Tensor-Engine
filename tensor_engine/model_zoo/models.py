@@ -533,7 +533,7 @@ def gated_residual(broadcast: bool = False) -> Graph:
     """A single-stream gated residual stack, x + g(x) f(x): the gate per feature (sigmoid of a linear map) or, with
     ``broadcast``, one scalar per position broadcast over the features (``expand``)."""
     g = Graph()
-    vocab, d, d_ff, one = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1), g.dim("one")
+    vocab, d, d_ff, one = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1), g.dim("one", base_size=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
     x = g.norm(h, "ln")
     f = g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down")
@@ -594,20 +594,22 @@ def two_stage_stack() -> Graph:
     return g
 
 
-def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False):
-    """The same top-k MoE with independently fixed or growing expert and active counts."""
+def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False, normalize: bool = False, top: int = 1):
+    """The same top-k MoE with independently fixed or growing expert and active counts (both ``top`` at the reference);
+    the sigmoid gates weight the selected experts as they are (MSSP's, `docs/papers/moe_mss.md`) or renormalised over
+    them (``normalize``, Complete-μE's)."""
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts = g.dim("experts", base_size=8, width=1) if growing_experts else g.dim("experts", base_size=8)
+    experts = g.dim("experts", base_size=top, width=1) if growing_experts else g.dim("experts", base_size=top)
     ff = g.dim("ff", width=1)
-    topk = g.dim("topk", base_size=2, width=1) if growing_topk else g.dim("topk", base_size=2)
+    topk = g.dim("topk", base_size=top, width=1) if growing_topk else g.dim("topk", base_size=top)
     h = g.linear(g.input("tokens", vocab), d, names["embed"])
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
     hidden = g.act(g.grouped(x, experts, ff, names["expert_up"]), "relu", "expert_hidden")
     values = g.grouped(hidden, experts, d, names["expert_down"])
-    routed = g.route(scores, values, experts, topk, "routed")
+    routed = g.route(scores, values, experts, topk, "routed", normalize=normalize)
     h = g.add(h, routed, "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]))
     return g

@@ -11,7 +11,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from .graph import Graph, Param
-from .parameterization import Rule
+from .parameterization import Rule, rule_for
 from .sde import Undetermined
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
@@ -52,7 +52,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if not p.requires_grad:
             continue        # frozen in torch (e.g. a LoRA base weight): not optimised, so no group
         name = engine_name(key)
-        rule = rules[name]
+        rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
         for coefficient in ("lr", "eps", "weight_decay"):

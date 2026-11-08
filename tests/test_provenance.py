@@ -5,19 +5,25 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for, rules
+from experiments.tp_engine_check import base_lr
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
+                           limit_reference, rules)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
+from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _without_pruned, evaluate_resolved, unstepped_graph
-from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
-                                 orders)
-from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
-                                      init_provenance, broadcast_parameter_means,
-                                      odd_product, par_merge, par_mul, update_structures)
+from tensor_engine.tp.tape import Layout, regroup
+from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _without_pruned, evaluate_resolved,
+                                 unstepped_graph)
+from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
+                                 linearized_logarithmic_onset, onset, orders)
+from tensor_engine import provenance
+from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, first_steps,
+                                      init_coherence, init_provenance, broadcast_parameter_means, odd_product,
+                                      par_merge, par_mul, source_mask, update_structures)
 
-from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip, transformer
 from tests.cached import copied
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
@@ -173,8 +179,8 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     assert derivation.params["key_bias"].grad == Mono.of(width=1)
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
     assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == (
-        "training-time mean loss-gradient contribution over queries at key_shift is Theta(1); "
-        "this loss/data statistic is not forced by graph structure"
+        "training-time mean loss-gradient contribution over queries at key_shift is at most O(1); "
+        "this loss/data statistic is not forced by graph structure" + UPPER_BOUND_MEAN
     )
 
 
@@ -212,7 +218,7 @@ def test_assumptions_naming_what_no_loss_reaches_are_reported_as_dropped():
     unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
     supplied = Assumptions(update_ranks=(("W_unused", Mono()),), depth_tied=(unused.name,))
     issues = derive(graph, supplied).issues
-    assert issues == ["parameter W_unused does not affect the loss",
+    assert issues == ["parameter W_unused does not reach the loss",
                       "assumption update_ranks names W_unused, which no loss reaches; dropped",
                       f"assumption depth_tied names {unused.name}, which no loss reaches; dropped"]
 
@@ -398,11 +404,416 @@ def test_transpose_after_matrix_is_a_z_dot_site():
     assert init_provenance(mlp_autoencoder_tied()).zdot == ["W_dec"]
 
 
+READS = {    # a code-sized output of the sum over hidden of a, b (target "s")
+    "contract": lambda g, a, b, x, code: g.attend(g.softmax(g.contract(a, b, a.dims, "s"), "probs"),
+                                                  g.linear(x, code, "Vv"), "o"),
+    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o"),
+    "delta_rule": lambda g, a, b, x, code: g.delta_rule(a, b, g.linear(x, code, "Vv"), None, None, "s"),
+}
+
+
+def shared_code_sum(read: str, tied: bool = True) -> Graph:
+    """A sum over W's growing side of W^T c1 with W^T c2, c1, c2 fixed-size codes of their own weights."""
+    g = Graph()
+    d_in, n, code = g.dim("in"), g.dim("hidden", width=1), g.dim("code")
+    x = g.input("x", d_in)
+    z = g.linear(g.act(g.linear(x, n, "V0"), "relu", name="h0"), code, "W")
+    a = g.linear(g.linear(x, code, "V1"), n, "Wa", shared="W")
+    b = g.linear(g.linear(x, code, "V2"), n, "Wb", shared="W" if tied else None)
+    g.loss(g.add(z, READS[read](g, a, b, x, code), "logits"))
+    return g
+
+
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "untied"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("build,target", [(tied_roundtrip, "Wf")] + [
+    (lambda tied, read=read: shared_code_sum(read, tied), "s") for read in READS], ids=["linear", *READS])
+def test_a_round_trip_through_a_fixed_side_reads_the_limits_forward_order(build, target, tied, optimizer):
+    """Sums over W's growing side of W^T c's, c fixed-size: given c, sum_i W_ki W_ji c_j has the coherent diagonal
+    n sigma^2 c_k, though c's sources make the whole product odd. The target's init order is the TP limit's (untied: the
+    CLT control)."""
+    d = derive_for(build(tied), optimizer)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, optimizer), steps=1,
+                             robust=0, virtual=32, sample=128)
+    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", target, 0)]
+    assert (row.kind, row.engine) == ("agree", row.tp)
+
+
+def head_scores(merged: bool) -> Graph:
+    """Scores of q, k from independent maps onto (heads, hd), heads growing: summed over (heads, hd), or over d_model
+    after a reshape merges them (a source of heads read over a dim that does not name it)."""
+    g = Graph()
+    d_in, hd, code = g.dim("in"), g.dim("hd"), g.dim("code")
+    heads, d = g.dim("heads", width=1), g.dim("d_model", width=1)
+    x = g.input("x", d_in)
+    q, k = (g.linear(x, (heads, hd), name) for name in ("Wq", "Wk"))
+    if merged:
+        q, k = g.reshape(q, (d,), "q"), g.reshape(k, (d,), "k")
+    s = g.contract(q, k, (d,) if merged else (heads, hd), "s")
+    g.loss(g.attend(g.softmax(s, "probs"), g.linear(x, code, "Vv"), "o"))
+    return g
+
+
+def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
+    """Merging the summed dims by a reshape leaves the scores' verdict and order as without it, and both are the TP
+    limit's (whose sums read a source of heads as varying along the d_model a regroup merges it into,
+    `Layout.regrouped`).
+    Planted mutant: dropping sources by the summed dims' names reads the merged sum coherent."""
+    base = {"in": 8, "heads": 4, "hd": 4, "d_model": 16, "code": 8, "ctx": 4}
+    plain, merged = (derive_for(head_scores(m), SGD) for m in (False, True))
+    for d in (plain, merged):
+        result = limit_reference(d, base, lr=base_lr(d.graph, SGD), steps=1, robust=0, virtual=32, sample=128)
+        (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "s", 0)]
+        assert (row.kind, row.engine) == ("agree", row.tp)
+    assert merged.forward["s"] == plain.forward["s"]
+
+    def verdict(graph):
+        return [c.coherent for c in init_provenance(graph).contractions if c.op == "s"]
+    expected = verdict(plain.graph)
+    assert verdict(merged.graph) == expected
+    graph = head_scores(True)
+    by_name = source_mask(k for name, p in graph.params.items() if "d_model" not in {d.name for d in p.shape}
+                          for k in (name, name + OWN))
+    monkeypatch.setattr(provenance, "without_fixed", lambda parity, out: Parity.of(parity).without(by_name))
+    assert verdict(graph) != expected
+
+
+@pytest.mark.parametrize("op", ["scale", "permute"])
+def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
+    """A constant scale (or a permutation) of an (a, b) tensor maps no dim onto another: a sum over b of a part odd
+    only in a source of a reads as without it (LLN), while a reshape merging (h, f) into d carries a source of h to one
+    varying along d (`Layout.regrouped`), which a sum over d reads as a sum over h reads the source, and which is the
+    source's own draw: its product with the unmerged source is even."""
+    g = Graph()
+    d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
+    h, f, d = g.dim("h", width=1), g.dim("f"), g.dim("d", width=1)
+    x = g.input("x", d_in)
+    y = g.linear(x, (a, b), "W")
+    y = g.scale(y, Mono.of(), "y") if op == "scale" else g.reshape(y, (b, a), "y", order=(1, 0))
+    z = g.reshape(g.linear(x, (h, f), "Q"), (d,), "z")
+    g.loss(g.add(g.linear(y, d_in, "head"), g.linear(z, d_in, "h2"), "l"))
+    base = {"in": 4, "a": 2, "b": 2, "h": 4, "f": 4, "d": 16}
+    layout = Layout(g, base, 8)
+    layout.add_source("V", [a])
+    layout.add_source("U", [h])
+    kept, merged = (regroup(t.producer, base) for t in (y, z))
+    assert layout.regrouped({"V": -1}, kept) == {"V": -1}
+    assert layout.sum_of(layout.regrouped({"V": -1}, kept), [b])[1:] == layout.sum_of({}, [b])[1:]
+    assert layout.sum_of(layout.regrouped({"U": -1}, merged), [d])[1:] == layout.sum_of({"U": -1}, [h])[1:]
+    assert layout.sum_of({"U": -1}, [d])[1:] == layout.sum_of({}, [d])[1:]        # a source of h left unmerged
+    carried = layout.regrouped({"U": -1}, merged)
+    assert layout.sum_of(par_mul(carried, {"U": -1}), [d])[1:] == layout.sum_of({}, [d])[1:]   # one draw: U U is even
+
+
+def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
+    """attnres merges heads into d_model and W_o (d_model x d_model) reads it: W_o's input side is another index space
+    than the residual's, so `spaces.split` gives it its own dim (W_o's sides then differ), the merge maps a source of
+    heads onto that space only, and a residual source (unembed) is unchanged by the merge's gradient map. A graph with
+    one space per name is returned as is."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    from tensor_engine.tp.spaces import SPACE, split
+
+    graph = attnres_graph(layers=1)
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    split_graph, split_base = split(graph, base)
+    merged = f"d_model{SPACE}2"
+    w_o = split_graph.params["W_o0"]
+    assert [d.name for d in w_o.out_dims + w_o.in_dims] == ["d_model", merged] and split_base[merged] == 16
+    assert [d.name for d in split_graph.tensors["merge0"].dims] == [merged]
+    layout = Layout(split_graph, split_base, 2)
+    layout.add_source("V", [split_graph.dims["heads"]])
+    layout.add_source("U", [split_graph.dims["d_model"]])
+    segments = regroup(split_graph.tensors["merge0"].producer, split_base)
+    assert layout.dims(next(iter(layout.regrouped({"V": -1}, segments)))) == {merged}
+    inverse = tuple((after, before) for before, after in segments)
+    assert layout.regrouped({"U": -1}, inverse) == {"U": -1}
+    plain = mlp(depth=1)
+    assert split(plain, {n: 8 for n in plain.dims})[0] is plain
+
+    g = Graph()             # a traced square weight records its stored shape: its axes are the weight's two sides
+    b = g.dim("b", width=1)
+    h = g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W")
+    h.producer.attrs["parameter_shape"] = (b, b)
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    split_graph, _ = split(g, {"in": 4, "b": 8, "out": 4})
+    w = split_graph.params["W"]
+    assert {d.name for d in w.shape} == {"b", f"b{SPACE}2"}
+    assert sorted(d.name for d in split_graph.tensors["W"].producer.attrs["parameter_shape"]) == sorted(
+        d.name for d in w.shape)
+
+    g = Graph()             # a transposed use reads the out side: W^T maps W's output space back to its input space
+    b = g.dim("b", width=1)
+    h = g.linear(g.input("x", g.dim("in")), b, "W_in")
+    back = g.linear(g.linear(h, b, "W"), b, "W_t", shared="W", parameter_transpose=True)
+    g.loss(g.linear(back, g.dim("out"), "W_out"))
+    split_graph, _ = split(g, {"in": 4, "b": 8, "out": 4})
+    names = {t: split_graph.tensors[t].dims[0].name for t in ("W_in", "W", "W_t")}
+    assert names["W_in"] == names["W_t"] != names["W"]
+
+    g = Graph()             # a dim already named as a split one would be reused: refused
+    b, taken = g.dim("b", width=1), g.dim(f"b{SPACE}2", width=1)
+    g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"))
+    with pytest.raises(ValueError, match="separates a dim's name"):
+        split(g, {"in": 4, "b": 8, f"b{SPACE}2": 8})
+
+
+@pytest.mark.parametrize("copies", ["b", "c"])
+def test_axes_are_linked_by_position_not_by_name(copies):
+    """A vector of a expanded to (copies, a), then a linear of a to b, summed over physical axis 2 (the copies): the
+    output's two axes are the copies and W's output rows (two spaces even when both are named b), linked by the
+    expand's and the linear's declarations (`Primitive.axis_links`). The sum over the copies reads W's source as not
+    varying (a law of large numbers, r^1), over the rows as varying (CLT, r^1/2), and the reduction's ``over`` names
+    the copies' space; the same for the copy axis named c. A weight with two axes of one name on one side keeps them
+    apart, and a contraction links its operands' summed axes (q, k) but not the values' (v)."""
+    from tensor_engine.tp.spaces import split
+
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    c = b if copies == "b" else g.dim("c", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    rows = g.linear(g.expand(g.linear(x, a, "W_in"), (c, a), "copied"), b, "W", over=(a,))
+    summed = g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False)
+    g.loss(g.linear(summed, g.dim("out"), "W_out"))
+    split_graph, base = split(g, {"in": 4, "a": 8, "b": 8, "c": 8, "out": 4})
+    copy_axis, row_axis = split_graph.tensors["W"].dims
+    assert copy_axis != row_axis and split_graph.params["W"].out_dims == (row_axis,)
+    assert split_graph.tensors["summed"].producer.attrs["over"] == (copy_axis,)
+    layout = Layout(split_graph, base, 2)
+    layout.add_source("W", split_graph.params["W"].shape)
+    assert layout.sum_of({"W": -1}, [copy_axis])[1:] == (Fraction(1), False)
+    assert layout.sum_of({"W": -1}, [row_axis])[1:] == (Fraction(1, 2), True)
+
+    g = Graph()             # a weight's output side of two b axes: each its own space, the reader's prefix the first
+    b = g.dim("b", width=1)
+    wide = g.linear(g.input("x", g.dim("in")), (b, b), "W_in")
+    g.loss(g.linear(g.linear(wide, b, "W", over=(b,)), g.dim("out"), "W_out"))
+    split_graph, _ = split(g, {"in": 4, "b": 8, "out": 4})
+    first, second = split_graph.params["W_in"].out_dims
+    assert first != second and split_graph.params["W"].in_dims == (second,)
+    assert split_graph.tensors["W"].dims[0] == first and split_graph.tensors["W"].dims[1] not in (first, second)
+
+    attention, _ = split(*(lambda t: (t, {n: 8 for n in t.dims}))(transformer(n_layers=1)))
+    head_dim = {w: attention.params[w].out_dims[-1] for w in ("W_q0", "W_k0", "W_v0")}
+    assert head_dim["W_q0"] == head_dim["W_k0"] != head_dim["W_v0"]
+
+
+def test_traced_selects_and_grouped_convs_link_by_position():
+    """Traced: (w, w) unbound along its first axis keeps the second (the frontend names both n8; the kept axis is the
+    second's space, not the removed one's), and a grouped conv's merged channels are not its group axis (it splits;
+    a depthwise conv's channels are)."""
+    import torch
+    from torch import nn
+    from tensor_engine.frontend import trace
+    from tensor_engine.tp.spaces import split
+
+    class Unbind(nn.Module):
+        def __init__(self, w):
+            super().__init__()
+            self.w, self.a, self.b = w, nn.Linear(4, w * w, bias=False), nn.Linear(w, 3, bias=False)
+
+        def forward(self, x):
+            return self.b(self.a(x).view(*x.shape[:2], self.w, self.w).unbind(2)[0])
+
+    graph = trace(Unbind, lambda m: (torch.randn(2, 5, 4),), (8, 16), {"x": "BTC"}).graph
+    split_graph, _ = split(graph, {n: 8 for n in graph.dims})
+    viewed = next(op for op in split_graph.ops if "physical_index" in op.attrs)
+    assert viewed.output.dims == viewed.inputs[0].dims[1:] and viewed.inputs[0].dims[0] != viewed.inputs[0].dims[1]
+
+    class Conv(nn.Module):
+        def __init__(self, w, groups):
+            super().__init__()
+            self.conv = nn.Conv2d(w, 2 * w, 3, groups=groups or w, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    for groups in (2, None):
+        graph = trace(lambda w: Conv(w, groups), lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),), (8, 16),
+                      {"x": "BCHW"}).graph
+        conv = next(op for op in split(graph, {n: 8 for n in graph.dims})[0].ops if op.param is not None)
+        assert (conv.inputs[0].dims == conv.param.group_dims) == (groups is None)
+
+
+SIZES = {"a": 2, "b": 4, "c": 5, "in": 3, "d": 8, "h": 2, "taps": 2, "e": 6, "e2": 3}
+
+
+def _executed_shape(layout) -> tuple:
+    from tensor_engine.graph import Dim
+    return tuple(2 if e == "batch" else SIZES[e.name] if isinstance(e, Dim) else e if isinstance(e, int) else 3
+                 for e in layout)          # a position axis: 3 (its count, a Mono or "position" when canonical)
+
+
+def _kept_coordinates(op, layout) -> set[tuple[int, int]]:
+    """Run the op on an input in its executed ``layout`` whose entries are their own flat index: the (output feature
+    axis, input feature axis) pairs along which every output entry sits at its source's coordinate. The output's
+    feature axes are where its primitive lays them (`output_layout`), else trailing (`Reshape.run`'s feature reshape)."""
+    import torch
+    from types import SimpleNamespace
+    from tensor_engine.graph import Dim
+    from tensor_engine.primitives import of
+
+    shape = _executed_shape(layout)
+    x = torch.arange(math.prod(shape)).reshape(shape)
+    y = of(op).run(op, [x], None, SimpleNamespace(size=lambda d: SIZES[d.name], runtime_size=None))
+    out_layout = of(op).output_layout(op)
+    y_at = ([i for i, e in enumerate(out_layout) if isinstance(e, Dim)] if out_layout is not None
+            else list(range(y.ndim - len(op.output.dims), y.ndim)))
+    x_at = [i for i, e in enumerate(layout) if isinstance(e, Dim)]
+    source = torch.stack(torch.unravel_index(y.reshape(-1), shape))          # (input axis, output entry)
+    target = torch.stack(torch.unravel_index(torch.arange(y.numel()), y.shape))
+    return {(j, k) for j, q in enumerate(y_at) for k, p in enumerate(x_at) if bool((source[p] == target[q]).all())}
+
+
+def _declared(op) -> set[tuple[int, int]]:
+    """The (output axis, input axis) pairs the op's links join (`Primitive.axis_links`)."""
+    from tensor_engine.primitives import of
+    pairs = set()
+    for group in of(op).axis_links(op):
+        outs, ins = [s[1] for s in group if s[0] == "out"], [s[2] for s in group if s[0] == "in"]
+        pairs |= {(j, k) for j in outs for k in ins}
+    return pairs
+
+
+def test_reshape_links_are_the_executed_index_map():
+    """Every declared reshape link (`Reshape.axis_links`, `Unfold.axis_links`) is an axis along which the executed op
+    (`run`, on an input whose entries are their flat indices) keeps each entry's coordinate: a feature swap (also of
+    two b axes, crosswise), an unbind of one of two b axes, row-major regroups keeping their end dims (a split and a
+    merge in the middle), select regroups (the selected axis kept by none; one changing the feature rank), a tensor
+    unfold, a traced (B, a, T, b) -> (B, T, a b) keeping none, and a traced ``physical_shape`` moving a past the
+    position axis, (B, T, a, b) -> (B, a, T, b), which keeps b only (a's coordinate is not kept: a link by its
+    unchanged logical dims would join two spaces). An input whose executed layout is not recorded is read as the
+    canonical (batch, position, *dims) only where that keeps every feature, each a distinct dim (a traced regroup of
+    the positions): a permutation the canonical reading contradicts (its declared output is not the permuted dims) or
+    of repeated dims, a select or a regroup that would move a feature there is refused, and so is a select whose
+    declared output is not what it leaves."""
+    from fractions import Fraction as F
+
+    g = Graph()
+    a, b, c, d = g.dim("a", width=1), g.dim("b", width=1), g.dim("c", width=1), g.dim("d", width=2)
+    h, taps = g.dim("h", width=1), g.dim("taps", base_size=2)
+    e, e2 = g.dim("e", width=1), g.dim("e2", width=1)
+
+    def source(dims, layout=None):
+        t = g.linear(g.input(f"x{len(g.tensors)}", g.dim(f"in{len(g.tensors)}", base_size=3)), dims,
+                     f"W{len(g.tensors)}")
+        t.layout = layout if layout is not None else t.layout
+        return t
+
+    cases = [(g.reshape(source((a, b)), (b, a), "swap", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
+             (g.reshape(source((b, b)), (b, b), "same", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
+             (g.reshape(source((c, a, b)), (c, d), "merge").producer, {(0, 0)}),
+             (g.reshape(source((c, d, e)), (c, a, b, e), "middle split").producer, {(0, 0), (3, 2)}),
+             (g.reshape(source((c, a, b, e)), (c, d, e), "middle merge").producer, {(0, 0), (2, 3)}),
+             (g.slice(source((a, b)), (b,), "fewer", select={0: (F(0), F(1, 2))}).producer, {(0, 1)}),
+             (g.slice(source((c, a, b)), (c, a, h), "half", select={2: (F(0), F(1, 2))}).producer, {(0, 0), (1, 1)}),
+             (g.slice(source((c, h, b, e)), (c, h, b, e2), "past", select={1: (F(0), F(1, 2))}).producer, {(0, 0)}),
+             (g.unfold(source((a,), ("batch", 3, a)), (a, taps), "windows",
+                       {"kind": "tensor", "dimension": 1, "size": 2, "step": 1}).producer, {(0, 0)})]
+    unbind = g.slice(source((b, b)), (b,), "unbind").producer
+    unbind.attrs["physical_index"] = (2, 0)
+    moved = g.reshape(source((a, b), ("batch", 3, a, b)), (a, b), "moved").producer
+    moved.attrs.update(physical_shape=("batch", a, 3, b), source_batch_axis=0)
+    merged = g.reshape(source((a, b), ("batch", a, 3, b)), (d,), "merged").producer      # (B, a, T, b) -> (B, T, a b)
+    merged.attrs.update(physical_shape=("batch", 3, d), source_batch_axis=0)
+    cases += [(unbind, {(0, 1)}), (moved, {(1, 1)}), (merged, set())]
+    for op, links in cases:
+        kept = _kept_coordinates(op, op.inputs[0].physical_layout)
+        assert _declared(op) == links and links <= kept, (op.output.name, _declared(op), kept)
+    assert (0, 0) not in _kept_coordinates(moved, moved.inputs[0].physical_layout)
+    from tensor_engine.primitives.reshape import _row_major_kept
+    assert _row_major_kept(("infer", a, b), ("infer", a, d)) == []     # each side infers its own extent
+
+    positions = g.slice(source((a, b)), (a, b), "positions").producer
+    positions.inputs[0].layout = None
+    positions.attrs.update(physical_shape=("batch", 3, a, b), source_batch_axis=0)
+    assert _declared(positions) == {(0, 0), (1, 1)} <= _kept_coordinates(positions, ("batch", 3, a, b))
+    for dims, attrs in (((a, b), {"order": (0, 1, 3, 2)}), ((b, b), {"order": (0, 2, 1, 3)}),
+                        ((a, b), {"physical_index": (2, 0)}), ((a, b), {"physical_shape": ("batch", a, 3, b)})):
+        op = g.slice(source(dims, ()), dims, f"unrecorded{len(g.tensors)}").producer
+        op.inputs[0].layout = None
+        op.attrs.update(attrs)
+        with pytest.raises(NotImplementedError, match="executed layout is not recorded"):
+            _declared(op)
+    trailing = g.reshape(source((a, d), ("batch", a, 2, d)), (a, b, a), "trailing").producer     # a non-feature last
+    with pytest.raises(NotImplementedError, match="not its trailing axes"):
+        _declared(trailing)
+    wrong = g.slice(source((a, b)), (a,), "wrong").producer          # executed, axis 2 (a) goes: b is left
+    wrong.attrs["physical_index"] = (2, 0)
+    with pytest.raises(NotImplementedError, match="does not hold its dims"):
+        _declared(wrong)
+
+
+def test_a_feature_reduction_pairs_each_reduced_dim_with_its_own_axis():
+    """``over`` (b, c) reduced at physical axes (4, 3), which select (c, b): each entry names the axis holding its dim,
+    so the split graph's ``over`` is those axes' spaces; the retained a is linked to the output, and executed the output
+    varies along it exactly as the input's a does."""
+    import torch
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.spaces import split
+
+    g = Graph()
+    a, b, c = g.dim("a", width=1), g.dim("b", width=1), g.dim("c", width=1)
+    x = g.linear(g.input("x", g.dim("in")), (a, b, c), "W")
+    reduced = g.feature_reduce(x, (b, c), (a,), "reduced", "sum", (4, 3), False)
+    g.loss(g.linear(reduced, g.dim("out"), "W_out"))
+    op = reduced.producer
+    assert _declared(op) == {(0, 0)}
+    split_graph, _ = split(g, {"in": 3, "a": 2, "b": 4, "c": 5, "out": 3})
+    new = split_graph.tensors["reduced"].producer
+    assert new.attrs["over"] == (new.inputs[0].dims[1], new.inputs[0].dims[2])
+    shape = (2, 1, 2, 4, 5)
+    along = torch.arange(2.0).reshape(1, 1, 2, 1, 1).expand(shape)          # the input's a coordinate
+    ctx = SimpleNamespace(factor=lambda op: 1.0, ratios={"width": 1.0}, numel=lambda dims: math.prod(SIZES[d.name] for d in dims))
+    y = of(op).run(op, [along], None, ctx)
+    torch.testing.assert_close(y / y[..., 1:].mean(), torch.arange(2.0).expand_as(y))
+
+
+def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
+    """A source carried by regroups onto b and onto c, multiplied with itself (S S#b S#c, all odd): `along` folds them
+    into one view varying along a, b and c before it reads its masks, so a sum over an unrelated dim e is a law of
+    large numbers on the first call too (masks read first kept the new view as varying: CLT, mean read as zero)."""
+    g = Graph()
+    a, b, c, e = (g.dim(n, width=1) for n in "abce")
+    layout = Layout(g, {"a": 4, "b": 4, "c": 4, "e": 4}, 8)
+    layout.add_source("S", [a])
+    parity = par_mul(par_mul({"S": -1}, layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))),
+                     layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("c")),)))
+    lln = layout.sum_of({}, [e])
+    assert layout.sum_of(parity, [e]) == lln
+    assert layout.sum_of(parity, [e]) == lln
+    assert layout.sum_of(parity, [a])[2]
+
+
+def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
+    """A basis column odd in a source of a, against a vector odd in that source's view on b (`Layout.regrouped`), over
+    b's coordinates: one draw squared, so their moment is not a parity zero; `along` reads their product, not each
+    side (on the column alone it drops the source, which does not vary along b). An independent source of b is."""
+    import torch
+    from tensor_engine.tp.gaussian import _Basis
+
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    layout = Layout(g, {"a": 4, "b": 4}, 2)
+    layout.add_source("S", [a])
+    layout.add_source("T", [b])
+    view = layout.regrouped({"S": -1}, ((frozenset("a"), frozenset("b")),))
+    basis = _Basis(8, torch.float64, zero_odd=True, along=lambda parity: layout.along(parity, [b]))
+    x = torch.randn(8, 1, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    basis.extend(x, {"S": -1}, basis.gram_with(x, {"S": -1}), x.T @ x / 8, 1e-9)
+    assert basis.odd(view).tolist() == [False]
+    assert basis.odd({"T": -1}).tolist() == [True]
+
+
 def test_muon_hidden_updates_are_finite_rank():
     rows = {u.param: u for u in update_structures(mlp(depth=2), MUON)}
     assert not rows["W_h1"].agrees               # configured flat (rank ~ n); TP: rank B*P
     assert rows["W_in"].agrees and rows["W_out"].agrees     # a fixed side caps the rank either way
 
+
+def only_transient(orders) -> bool:
+    """`orders` states the transient reading and, where some order rests on it, the training-scale alignment only."""
+    return orders.stated == (TRANSIENT_PROPAGATION, *((TRAINED_ALIGNMENT,) if orders.trained_alignment else ()))
 
 def test_first_steps_of_zero_init_readout():
     f = first_steps(mlp_zero_readout())
@@ -414,7 +825,7 @@ def test_rank_bottleneck_onset_from_the_graph():
     """Rank-bottleneck transient orders for normalised and gradient-linear steps."""
     g = lora_stack()
     sign = orders(derive_for(g, ADAM), ADAM, damping=False)
-    assert [item.name for item in sign.stated] == ["steady-state transient propagation"]
+    assert only_transient(sign)
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
@@ -423,7 +834,7 @@ def test_rank_bottleneck_onset_from_the_graph():
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
     for opt, damping in ((SGD, True), (ADAM, True)):
         o = orders(derive_for(g, opt), opt, damping=damping)
-        assert [item.name for item in o.stated] == ["steady-state transient propagation"]
+        assert only_transient(o)
         assert adapters.isdisjoint(first_steps(g, orders=o)["update_order"])
         # The final two entries are the independently witnessed fixed point, not merely a late transient.
         for quantity in ("grad", "update", "tensor_grad", "delta"):
@@ -464,10 +875,10 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         replace(derivation.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def deficient_state(derived, scales, assumptions):
+    def deficient_state(derived, scales, assumptions, forward=None):
         nonlocal calls
         calls += 1
-        change, tensor_grad, grads = real_state(derived, scales, assumptions)
+        change, tensor_grad, grads = real_state(derived, scales, assumptions, forward)
         if calls > 2:
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
@@ -479,7 +890,7 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
 
     assert result.first("update", "W_h1") is None
     assert result.at("update", "W_h1", 100) == result.steady["update"]["W_h1"] - n(width=1)
-    assert [item.name for item in result.stated] == ["steady-state transient propagation"]
+    assert only_transient(result)
     assert not hasattr(result, "logarithmic_onset_coefficient")
 
 
@@ -656,7 +1067,7 @@ def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     late = [(q, name) for q in ("grad", "update", "tensor_grad", "delta") for name in o.steady[q]
             if o.first(q, name) is None and o.steady[q][name] is not None]
     assert late == []
-    assert [item.name for item in o.stated] == ["steady-state transient propagation"]
+    assert only_transient(o)
 
 
 def test_orders_read_zero_inits_from_the_derivation():
@@ -665,6 +1076,46 @@ def test_orders_read_zero_inits_from_the_derivation():
     d = derive_for(mlp(depth=2, biases=False), ADAM, init={"W_out": "zero"})
     o = orders(d, ADAM, damping=False)
     assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
+
+
+def _bias_after(bias: bool) -> Graph:
+    """x -> W_in -> relu -> W_h1 [-> + zero-init b_h1] -> relu -> W_out, W_h1 summing over a dim growing in width and
+    depth."""
+    g = Graph()
+    d_in, m, h_dim, d_out = g.dim("in"), g.dim("mid", width=1, depth=1), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.act(g.linear(g.input("x", d_in), m, "W_in"), "relu", name="h0"), h_dim, "W_h1")
+    h = g.bias(h, "b_h1") if bias else h
+    g.loss(g.linear(g.act(h, "relu", name="h1"), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_step_one_reads_a_zero_bias_on_every_axis(opt):
+    """At step 1 the zero-init bias is zero, so the readout's input is the bias-free graph's (width and depth), and the
+    readout's step-1 gradient falls below its steady one by exactly that."""
+    init = {"W_h1": n(width=-1, depth=-1)}
+    d = derive_for(_bias_after(True), opt, init=init)
+    twin = derive_for(_bias_after(False), opt, init=init)
+    shift = twin.forward["h1"] - d.forward["h1"]
+    assert shift.get("depth") < 0 and shift.get("width") < 0
+    o = orders(d, opt)
+    assert o.at("grad", "W_out", 1) == o.steady["grad"]["W_out"] + shift
+
+
+def test_a_zero_parameter_limit_drops_vanishing_groups_and_refuses_rising_ones():
+    """`onset._vanishing`, zeta -> infinity faster than every axis: a min group with a falling monomial vanishes, a
+    rising monomial leaves its group, and a forward rising alone (a division by the zero parameter) or falling in one
+    zeta while rising in another has no limit."""
+    from tensor_engine.exponents import mono_max, mono_min
+    from tensor_engine.onset import _vanishing
+
+    z, w = {"z"}, {"z", "w"}
+    assert _vanishing(mono_max([n(width=-1), n(z=-1)]), z) == (n(width=-1), ONE)
+    assert _vanishing(mono_min([n(width=1), n(z=1, width=-2)]), z) == (n(width=1), mono_min([n(width=1), n(width=-2)]))
+    assert _vanishing(n(z=-1, width=2), z) == (None, n(width=2))
+    for rising in (n(z=1), n(z=-1, w=1)):
+        with pytest.raises(DerivationError, match="no limit"):
+            _vanishing(rising, w)
 
 
 def test_orders_follow_structural_onset_past_sixteen_steps():
@@ -691,11 +1142,11 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
     at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def increasing_state(derivation, scales, assumptions):
+    def increasing_state(derivation, scales, assumptions, forward=None):
         nonlocal calls
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
-        change, tensor_grad, grads = real_state(derivation, scales, assumptions)
+        change, tensor_grad, grads = real_state(derivation, scales, assumptions, forward)
         if calls <= 2:
             return change, tensor_grad, grads
         for p in training:

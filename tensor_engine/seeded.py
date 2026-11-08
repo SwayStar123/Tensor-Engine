@@ -156,13 +156,15 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     path = pair_path(d.graph, left, right)
     for name in (left, right):
         if name not in d.params:
-            raise ValueError(f"{name}: lambda is undetermined: the derivation leaves it out (no gradient reaches it)")
+            why = "it does not reach the loss" if name in d.unreached else "unstepped, zero at init: its op dropped"
+            raise ValueError(f"{name}: lambda is undetermined: the derivation leaves it out ({why})")
         r = d.params[name]
         if not optimizer.gradient_linear(r.param, r.geometry):
             raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
         if d.scales[name].mu is None:
-            raise ValueError(f"{name}: lambda is undetermined: it has no update (frozen)")
+            held = "no gradient reaches it: held at its init" if name in d.unstepped else "frozen"
+            raise ValueError(f"{name}: lambda is undetermined: it has no update ({held})")
         if optimizer.manifold_for(r.param, r.geometry) is not None:
             raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
                              "tangent space")
@@ -270,19 +272,19 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     no rounding seeds a product with an exact zero."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
+    stepped = {name for name, r in d.params.items() if r.mu is not None}
     found = []
     for first in graph.ops:
         for last in graph.ops:
-            # a trainable parameter the derivation leaves out gets no gradient (a blocked path): it never moves
+            # a parameter the derivation leaves out or gives no update (frozen, unstepped) never moves
             if first.param is None or last.param is None or first.param is last.param or not all(
-                    op.param.trainable and op.param.name in d.params for op in (first, last)):
+                    op.param.name in stepped for op in (first, last)):
                 continue
             equal = d.params[last.param.name].sigma is None or of(last).constant_param
             axes = {dim.name for dim in first.param.shape} & {dim.name for dim in last.param.shape}
             axes -= {dim.name for dim in last.output.dims}
             for axis in sorted(copied.get(first.output.name, frozenset()) & axes if equal else ()):
-                carriers = {name for name, p in graph.params.items()
-                            if p.trainable and name in d.params and axis in {dim.name for dim in p.shape}}
+                carriers = {name for name in stepped if axis in {dim.name for dim in graph.params[name].shape}}
                 if carriers != {first.param.name, last.param.name}:
                     continue
                 try:

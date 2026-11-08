@@ -433,6 +433,8 @@ class Encoding:
     # probability that two uses in different sequences hold the identical input (given the input's size and the
     # sequence length): a token id repeats with chance 1/size, a position index at the same position of two sequences
     identical_across: Callable[[int, int], float] = lambda size, seq_len: 0.0
+    # the indices a sequence of seq_len uses holds, when the encoding fixes them (None: the data does): its least size
+    indices: Callable[[int], int | None] = lambda seq_len: None
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
@@ -447,7 +449,8 @@ ENCODINGS: dict[str, Encoding] = {
                         from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
     # different positions never share an index
     "position_index": Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0),
-                               identical_across=lambda size, seq_len: 1.0 / min(seq_len, size)),
+                               identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
+                               indices=lambda seq_len: seq_len),
     # assumed unit RMS, independent and zero-mean across positions
     "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0)),
 }

@@ -20,7 +20,7 @@ from ..lipschitz import OpBound, const
 from ..rulelang import G, Cat, Change, Do, Input, Need, Require, Str, Sub, Sum, SumGains, Var
 from ..rulelang import semantics
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, DepthShare, Primitive, Sums, backward_sum,
-                   gradient_formed, own_sum)
+                   gradient_formed, own_sum, same_axes)
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start, uniform_weight
 
@@ -33,6 +33,9 @@ class DepthPush(Gather, Primitive):
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
+
+    def axis_links(self, op):
+        return same_axes(op, [0, 1])
 
     builders = ("depth_push",)
 

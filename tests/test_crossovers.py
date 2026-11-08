@@ -138,9 +138,9 @@ def test_crossovers_refuse_a_sweep_that_read_its_init_scales():
     """A sweep given the init scales runs no forward rule: its readings, so its crossovers, are not there."""
     g = head()
     d = derive_for(g, ADAM)
-    ctx, _, _, _ = solve._sweep(g, d.scales, d.assumptions, d.evaluated_factors, forward=d.forward)
+    ctx, fwd, _, _ = solve._sweep(g, d.scales, d.assumptions, d.evaluated_factors, forward=d.forward)
     with pytest.raises(RuntimeError, match="crossovers would be dropped"):
-        solve._crossovers(g, ctx, d.assumptions)
+        solve._crossovers(g, ctx, d.assumptions, fwd)
 
 
 def test_a_claim_states_the_assumption_its_identity_holds_under():
@@ -470,8 +470,21 @@ def test_coverage_edge_cases():
     with pytest.raises(ValueError, match="needs P >= 1"):
         coverage_max_ratio(replace(c, base=(BaseCount("covered", "P q", Mono.of(n=-1), 1),
                                             BaseCount("draws", "P", Mono(), Fraction(1, 2)))), TOLERANCE)
-    with pytest.raises(ValueError, match="below crossover's terms are alternatives or a coverage"):
-        replace(c, kind="identity")
+    with pytest.raises(ValueError, match="below crossover's terms are alternatives, an identity or a coverage"):
+        replace(c, kind="bound")
+
+
+def test_a_below_identity_departs_where_the_dropped_term_reaches_its_share():
+    """A sum m r^g + e (a norm's eps, g = -1, crossover where m r^g = e): its log slope g m r^g / (m r^g + e) departs
+    from g by ``tolerance`` where e / (m r^g) = tolerance / (|g| - tolerance), i.e. at crossover / 9 for 0.1; a gap
+    within the tolerance never departs."""
+    c = Crossover("t", "forward", "n", "c", "identity", Fraction(-1), Fraction(0), (), 100.0, 1, 1.0, (), False,
+                  holds="below")
+    ratio = c.max_ratio(0.1)
+    assert ratio == pytest.approx(100.0 / 9)
+    slope = -1 / (1 + ratio / 100.0)        # m r^-1 / (m r^-1 + e) with m r^-1 = e at r = 100
+    assert slope == pytest.approx(-0.9)
+    assert c.max_ratio() == 100.0 and replace(c, leading=Fraction(-1, 20)).max_ratio(0.1) == math.inf
 
 
 @pytest.mark.parametrize("draws, covered, along, dropped, expected", [

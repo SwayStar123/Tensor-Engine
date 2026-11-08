@@ -291,7 +291,7 @@ def test_no_norm_before_the_tied_head_is_no_placement():
     placement."""
     model = traced(norm=False)
     default = derive_for(model.graph, ADAM)
-    assert placements(default, ADAM) == NoPlacement("the vanishing reads, issues, eps notes differ", True)
+    assert placements(default, ADAM) == NoPlacement("the vanishing reads, issues, eps crossovers differ", True)
     kinds = {f.kind: f for f in lint(model, ADAM, derivation=default)}
     assert kinds["vanishing"].params == ("emb.weight",) and "unchecked" not in kinds
 

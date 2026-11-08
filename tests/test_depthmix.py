@@ -342,10 +342,11 @@ GRAPH_NORMS = {"ln_attn0", "ln_attn1", "ln_mlp0", "ln_mlp1", "ln_f"}
 
 
 def eps_notes(d) -> set[str]:
-    """The ops of d's notes, which must all be fixed-eps notes along depth (and d has no issue): every norm reads a
-    convex combination of the L blocks' outputs (L^-1/2 at init), whose second moment the norm's fixed eps outgrows."""
-    assert d.issues == [] and all("fixed eps" in i and "along depth" in i for i in d.assumed), (d.issues, d.assumed)
-    return {i.split()[0] for i in d.assumed}
+    """The ops of d's eps crossovers, which must all be along depth (and d has no issue): every norm reads a convex
+    combination of the L blocks' outputs (L^-1/2 at init), whose second moment the norm's fixed eps outgrows."""
+    found = d.eps_crossovers()
+    assert d.issues == [] and {axis for _, axis in found} <= {"depth"}, (d.issues, found)
+    return {tensor for tensor, _ in found}
 
 
 def test_block_attnres_needs_no_depth_factor_under_either_depth_coherence(monkeypatch):

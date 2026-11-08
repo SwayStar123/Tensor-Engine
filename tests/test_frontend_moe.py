@@ -13,6 +13,7 @@ from torch import nn
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine import topk_dispatch
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
@@ -116,7 +117,7 @@ def _trace(**options):
 
 
 CASES = [("batched", 2, True, True), ("batched", 1, False, False), ("batched", 2, False, False),
-         ("scattered", 2, False, True), ("scattered", 1, True, False)]
+         ("scattered", 2, False, True), ("scattered", 1, True, False), ("batched", 1, True, True)]
 
 
 @pytest.mark.parametrize("dispatch, k, normalize, gated", CASES)
@@ -130,8 +131,14 @@ def test_topk_dispatch_traces_as_a_route_over_grouped_members(dispatch, k, norma
     assert routed.attrs["normalize"] is normalize and routed.attrs["top_dim"].base_size == k
     assert routed.inputs[0].producer.kind == "act" and routed.inputs[1] is grouped[1].output
     assert any(op.kind == "mul" for op in ops) is gated
-    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
     assert set(rules) == set(traced.graph.params) == {"embed.weight", "router.weight", "up", "down", "head.weight"}
+    # top-1 renormalised over the selection (the experts' gating aside): the weight s / s is 1, so the router gets no
+    # gradient and is not stepped (`Derivation.unstepped`)
+    dead = normalize and k == 1
+    assert (rules["router.weight"].lr is None) is dead and rules["router.weight"].init_std is not None
+    assert (d.unstepped.get("router.weight", ())[:1] == (LOSS_INVARIANT_PARAMETER,)) is dead
 
 
 @pytest.mark.parametrize("dispatch", ["batched", "scattered"])

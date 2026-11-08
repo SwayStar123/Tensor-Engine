@@ -46,6 +46,7 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 def derivation() -> str:
     from tensor_engine import Mono, MultiplierFree, TrainingScale, UnitInit, derive_for, format_table, parameterize
     from tensor_engine import rules, sde
+    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
     from tensor_engine.update_norms import Clipped
@@ -63,6 +64,8 @@ def derivation() -> str:
         out.append(f"  stated={[s.name for s in d.stated]}")
         if d.assumed:
             out.append(f"  assumed={d.assumed}")
+        out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
+                if c.tensor == tensor and c.claim == NORM_EPS_DOMINANCE.name]
         out.append(f"  factors={dict(d.factors)}")
         out.append(f"  coupled={list(d.coupled.values())}")
         out.append(f"  joint_optimality_unchecked={d.joint_optimality_unchecked}")

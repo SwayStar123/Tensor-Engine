@@ -6,7 +6,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
-from .base import POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled
+from .base import POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
 from .dependence import pointwise
 
 
@@ -17,6 +17,9 @@ class Stream(Primitive):
     affine = True
     elementwise = True
     stream_role = "start"
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     builders = ("stream",)
 
