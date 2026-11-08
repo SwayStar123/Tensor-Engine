@@ -221,15 +221,14 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
-def attained_change_uncancelled(reads) -> Stated:
-    """Nondegeneracy reads met through the attained part of a change whose unattained part is not shown smaller
-    (`solve._uncancelled_reads`); ``reads``: (reader, tensor) pairs."""
-    listed = ", ".join(f"{tensor} (read by {reader})" for reader, tensor in sorted(reads))
+def attained_change_uncancelled(uses) -> Stated:
+    """Readings of an attained change whose unattained part is not shown smaller (`solve.unattained_below`); ``uses``:
+    a description of each (a read, a measured floor)."""
     return Stated("attained change not cancelled",
-                  f"The reads of {listed} reach Theta(1) through the attained part of a change that also has a part "
-                  "resting on an unattained claim or update, of equal or larger size on some ray "
-                  "(`Derivation.unattained_delta`): the attained part is read as a lower bound of the whole change, "
-                  "assuming the unattained part does not cancel it; where it does, the read can fall below Theta(1).")
+                  f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
+                  "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
+                  "(`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
+                  "can fall below its attained part.")
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
