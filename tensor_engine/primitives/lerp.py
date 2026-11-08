@@ -12,7 +12,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from .base import POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient
+from .base import (POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, param_axes,
+                   same_axes, suffix_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -29,6 +30,10 @@ class Lerp(Primitive):
     affine = True
     sums_operands = True
 
+    def axis_links(self, op):
+        # the executor broadcasts the weight against a's trailing axes
+        return same_axes(op, [0, 1]) + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
+
     builders = ("lerp",)
 
     def position_map(self, op):
@@ -42,6 +47,7 @@ class Lerp(Primitive):
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
         """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
         graph._same(a, b)
+        dims = graph._suffix(a, dims) if dims else ()        # broadcast against a's trailing axes when executed
         p = graph.params.get(param_name) or graph._param(param_name, dims)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))

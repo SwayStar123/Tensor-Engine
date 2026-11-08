@@ -8,7 +8,7 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (KEPT, MASKED, POSITION_WISE, RELEASED, SHIFTS, ZERO, Dependence, Primitive, Sums, equal, mix,
-                   own_sum, passes, released_zeros_stated, rescaled, union_restrictions, visible_keys)
+                   own_sum, passes, released_zeros_stated, rescaled, union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
 
 
@@ -19,6 +19,9 @@ class Add(Primitive):
     equivariant = True
     affine = True
     sums_operands = True
+
+    def axis_links(self, op):
+        return same_axes(op, [0, 1])
 
     builders = ("add",)
 

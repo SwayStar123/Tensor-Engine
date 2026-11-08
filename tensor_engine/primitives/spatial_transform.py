@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..exponents import ONE
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import MOVES_COORDINATES, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
+from .base import MOVES_COORDINATES, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled, same_axes
 from .dependence import Gather
 
 
@@ -19,6 +19,9 @@ class SpatialTransform(Gather, Primitive):
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     sums = Sums.NONE  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
 

@@ -19,7 +19,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
                    backward_sum, derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared,
-                   weight_gradient)
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 UNCORRELATED_WRITES = Stated(
@@ -62,6 +62,12 @@ class Residual(Primitive):
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
+
+    def axis_links(self, op):
+        links = same_axes(op, [0, 1])
+        if op.param is None:
+            return links
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))     # broadcast by suffix
 
     rule_set = rulelang.RuleSet(
         "residual",
@@ -242,7 +248,8 @@ class Residual(Primitive):
         return (0, 1) if _normalized(op) else (1,)
 
     def eps_moment(self, op, ins):
-        return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)
+        from ..torch_ops import NORMALIZED_EPS
+        return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
 
     def renormalises_output(self, op):
         return _normalized(op)

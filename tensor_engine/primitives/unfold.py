@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from .base import Dependence, PositionMap, Primitive, Sums, passes
-from .reshape import Reshape
+from .reshape import Reshape, _linked
 from .spatial_pool import _pair
 
 EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
@@ -27,6 +27,18 @@ class Unfold(Reshape):
     @staticmethod
     def unfold(graph, x, dims, name, config):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
+
+    def axis_links(self, op):
+        """From the executed map (`output_layout`): a tensor unfold keeps every axis but the unfolded one (now the window
+        count) in place and appends the taps; a spatial one with split taps keeps batch and channel. Refused where the
+        layouts are not recorded (a merged-taps spatial unfold)."""
+        before, after = op.inputs[0].physical_layout, self.output_layout(op)
+        if before is None or after is None:
+            raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
+        config = op.attrs["unfold"]
+        kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)] if config["kind"] == "tensor" \
+            else [0, 1]
+        return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
 
     def output_layout(self, op):
         # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the

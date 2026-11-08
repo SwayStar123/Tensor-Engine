@@ -82,7 +82,7 @@ def test_the_limit_agrees_a_pretrained_head_starts_at_order_one():
 
     from experiments.tp_frozen_order import limit_model
     from tensor_engine import parameterize
-    from tensor_engine.tp.compare import convention, engine_orders, tp_orders, verdicts
+    from tensor_engine.tp.compare import conventions, engine_orders, tp_orders, verdicts
 
     from tensor_engine.model_zoo.models import mlp
 
@@ -95,7 +95,8 @@ def test_the_limit_agrees_a_pretrained_head_starts_at_order_one():
                             targets[[2, 3, 0, 1]], 3)
         trace = model.train(tokens, targets, 2)
         assert trace.values[0][("W_out", 0)].lead == order
-        rows = [r for r in verdicts(tp_orders(trace, 2), engine_orders(d)) if not convention(r, g)]
+        is_convention = conventions(d)
+        rows = [r for r in verdicts(tp_orders(trace, 2), engine_orders(d)) if not is_convention(r)]
         assert [str(r) for r in rows if r.verdict != "agree" and r.name != "x"] == []
 
 

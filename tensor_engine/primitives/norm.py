@@ -16,7 +16,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient)
+                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient, param_axes,
+                   same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -50,11 +51,12 @@ L2_LENGTH = Sub(ONE_, L2_SHIFT)
 OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 
 
-def _eps(op, ctx):
-    if op.attrs.get("default_eps"):
+def _eps(op, ctx=None) -> float:
+    """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
+    if op.attrs.get("default_eps") and ctx is not None:
         import torch
         return torch.finfo(ctx.dtype).eps
-    return op.attrs.get("eps", 1e-12)
+    return op.attrs["eps"]
 
 
 class Norm(Primitive):
@@ -69,6 +71,12 @@ class Norm(Primitive):
                       "output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the "
                       "output's magnitude at a higher order than its direction (a loss on it) breaks this: "
                       "over-estimate, stable"))
+
+    def axis_links(self, op):
+        links = same_axes(op, [0])
+        if op.param is None:
+            return links
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
 
     rule_set = rulelang.RuleSet(
         "norm",
@@ -246,10 +254,15 @@ class Norm(Primitive):
 
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
-        if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
+        eps = _eps(op)
+        if not op.attrs.get("default_eps") and eps == 0:
             return None
-        moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
-        return moment + op.attrs["over"].size if op.attrs.get("norm_kind", "rms") == "l2" else moment
+        eps = eps * eps if op.attrs.get("clamp") else eps
+        moment, over = ins[0] * 2, op.attrs["over"]       # the second moment; an L2 norm sums it over its dims
+        if op.attrs.get("norm_kind", "rms") != "l2":
+            return moment, eps
+        sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
+        return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
@@ -393,27 +406,44 @@ class Norm(Primitive):
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx, 0.0 if clamp else None)
-        if op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
+        held = model.eps_moments.get(op.output.name)
+        dims = tuple(range(len(axes) - len(over), len(axes)))
+        if held is not None and lead is not None and op.attrs.get("norm_kind", "rms") != "l2":
+            out = _held_eps(op, model, xs[0], axes, dims, name, held)
+        elif op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
                                shift=Fraction(-power, 2))
         else:       # its exact input gradient (`Tape.smooth`'s radial; none for a clamp, which needs lead > 0)
-            dims = tuple(range(len(axes) - len(over), len(axes)))
             out = model.smooth(normalise, op, xs[0], axes, name,
-                               radial=None if clamp else (lambda a: radial_share(op, a, model.ctx), dims))
+                               radial=None if clamp else (lambda a: radial_share(op, a, _eps(op, model.ctx)), dims))
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
 
-def radial_share(op, x, ctx):
+def _held_eps(op, model, x, axes, dims, name, held):
+    """The norm with its eps held at its moment's derived scale r^held (`LimitModel.eps_moments`: the derivation's
+    regime, eps a fixed fraction of the moment at every width). The input is read at its own lead (eps negligible past
+    the held scale, eps itself at it); an input below the held scale (a run off the derivation) is read at it, where
+    eps dominates."""
+    lead = x.value.lead
+    shift = -lead if 2 * lead >= held else -held / 2
+    eps = _eps(op, model.ctx) if 2 * lead <= held else 0.0
+    model.held.add(op.output.name)
+    scaled = model.tape.smooth(lambda a: a, [x], [1], axes, shift=shift, odd=True, name=f"{name} held eps")
+    return model.tape.smooth(lambda a: _normalise(op, a, None, model.ctx, eps), [scaled],
+                             [0 if 2 * lead >= held else None], axes, odd=True, name=name,
+                             radial=(lambda a: radial_share(op, a, eps), dims))
+
+
+def radial_share(op, x, eps):
     """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
     dims = tuple(range(x.dim() - len(op.attrs["over"].extents), x.dim()))
     kind = op.attrs.get("norm_kind", "rms")
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
-    eps = _eps(op, ctx)
     return eps / (ms + eps)
 
 

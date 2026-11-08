@@ -306,11 +306,11 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
 
 
 def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False,
-                every: bool = False) -> Graph:
+                every: bool = False, members_base: int = 1) -> Graph:
     """``values_act``: the values an activation of the members' matrix use (not member-private values); ``every``: k = N
-    (`selects_all`)."""
+    (`selects_all`); ``members_base``: N at the reference (k = N = 1 there leaves a normalised router no gradient)."""
     g = Graph()
-    members = g.dim("members", base_size=1, experts=1)
+    members = g.dim("members", base_size=members_base, experts=1)
     top = members.size if every else Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
@@ -320,7 +320,8 @@ def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bo
     values = g.linear(source, (members, hidden), "W_values")
     if values_act:
         values = g.act(values, "silu", "values")
-    routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
+    routed = g.route(scores, values, members, top, "routed", normalize=normalize,
+                     top_base_size=members_base if every else 1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
