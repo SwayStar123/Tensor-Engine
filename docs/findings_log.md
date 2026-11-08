@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps
+
+The sweep's map on stream changes, read off one swept pass, is a monotone max-min of affine pieces in the state
+(slopes seen: 1/4, 1/2, 1; `fixpoint`). Route-flip streams (slope 1/2) and random routed variants are solved exactly,
+at the plain sweeps' limit. Every DeepSeek-V4.1 (reduced) unsettled run stays refused: the swept pass outgrows the
+scale cap, or a slope-1 piece min(s + (n/L)^(1/2), cap) or min(s + n^(1/2), cap) leaves the least fixed point at the
+cap inside the cone and lower on a face, a jump no exponent is (task 98 expected slow approaches). Its derivations
+still settle and pay one swept pass per such run. The rule is sufficient, not a characterisation of representable
+least fixed points: x = max(0, min(x + w, 2w)) in exponents has the least fixed point 2w but is refused.
+
 ## 2026-11-08 — A random linear map of a sub-Gaussian input is not sub-Gaussian at every size
 
 The sub-Gaussian induction behind `subgaussian_input` accepted a Gaussian linear map of a sub-Gaussian input over a

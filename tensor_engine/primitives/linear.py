@@ -248,11 +248,13 @@ class Linear(Primitive):
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
-             positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None) -> Tensor:
+             positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
+             param_name: str | None = None) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
         applied at every spatial position (positions are implicit, like token positions); ``uses`` and ``base_uses``
-        as `linear`'s."""
-        p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
+        as `linear`'s, ``param_name``: the declared weight read again."""
+        p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
+                         shared=param_name is not None)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
