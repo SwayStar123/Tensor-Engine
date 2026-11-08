@@ -53,6 +53,8 @@ class Reshape(Gather, Primitive):
         layout = op.inputs[0].physical_layout
         if "order" in op.attrs:                           # the executed axes permuted: each output feature's source
             rank, order = len(op.attrs["order"]), op.attrs["order"]
+            if layout is not None and len(layout) != rank:
+                raise NotImplementedError(f"{op.output.name}: order {order} does not permute {layout}")
             source = {a: k for k, a in enumerate(feature_axes(op.inputs[0]))}
             moved = [order[rank + a] - rank for a in feature_axes(op.output)]
             if all(a in source for a in moved):
@@ -71,7 +73,8 @@ class Reshape(Gather, Primitive):
             kept = [k for k in range(len(x)) if k != removed]
             return [[("out", j), ("in", 0, k)] for j, k in enumerate(kept)]
         # a row-major regroup keeps the dims it leaves alone at either end; the rest are regrouped (`tp.tape.regroup`);
-        # read on the logical dims, as the executor's row-major reshape of trailing features in dims order
+        # read on the logical dims: it assumes the executed regroup groups those end dims alone (not checked against a
+        # recorded `physical_shape`)
         links, left = [], 0
         while left < min(len(x), len(out)) and x[left] == out[left]:
             links.append([("out", left), ("in", 0, left)])

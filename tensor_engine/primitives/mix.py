@@ -171,6 +171,8 @@ class Mix(Primitive):
         them) while the weights are per query position (default None: both per position). ``scale=None``: a free
         multiplier for the engine to derive, varying only along ``free_axes``."""
         over = as_dims(over)
+        if not over:
+            raise ValueError(f"mix {name}: nothing to sum over")
         if weights.dims[:len(over)] != over:
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the weights' dims {weights.dims}")
         if values.dims[:len(over)] != over:

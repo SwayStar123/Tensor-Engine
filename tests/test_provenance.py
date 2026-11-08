@@ -511,6 +511,30 @@ def test_traced_selects_and_grouped_convs_link_by_position():
         assert (conv.inputs[0].dims == conv.param.group_dims) == (groups is None)
 
 
+def test_a_permutation_links_its_executed_places_else_its_own_dims():
+    """A permutation (``order`` over the executed (batch, position, *features) axes) links each output feature to the
+    input feature it moves, by executed place: a swap of two b axes links them crosswise. Where the order moves a
+    position axis into the features (the input's places are not the recorded ones) the output's dims are the input's,
+    each its own, refused where a dim repeats."""
+    from tensor_engine.primitives import of
+
+    def links(dims, out, order, recorded=True):
+        g = Graph()
+        x = g.linear(g.input("x", g.dim("in")), dims, "W")
+        op = g.reshape(x, out, "p", order=order).producer
+        if not recorded:                    # places not recorded (as a traced permute of a conv's output)
+            x.layout = op.output.layout = None
+        return of(op).axis_links(op)
+
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    swap = [[("out", 0), ("in", 0, 1)], [("out", 1), ("in", 0, 0)]]
+    assert links((b, b), (b, b), (0, 1, 3, 2)) == links((a, b), (b, a), (0, 1, 3, 2)) == swap
+    assert links((a, b), (b, a), (0, 2, 1, 3), recorded=False) == swap      # by the output's own dims
+    with pytest.raises(NotImplementedError, match="occurs 2 times"):
+        links((b, b), (b, b), (0, 2, 1, 3), recorded=False)
+
+
 def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     """A source carried by regroups onto b and onto c, multiplied with itself (S S#b S#c, all odd): `along` folds them
     into one view varying along a, b and c before it reads its masks, so a sum over an unrelated dim e is a law of
