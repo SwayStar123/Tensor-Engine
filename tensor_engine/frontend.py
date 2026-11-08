@@ -6661,9 +6661,10 @@ class _Builder:
         new axes of copies are the axes that become features (axis provenance, never their sizes)."""
         features = [k for k, axis in enumerate(axes) if axis.role == "feat"]
         new = tuple(j for j, k in enumerate(features) if x.axes[k].role != "feat")
-        if x.physical_axes is not None:
-            copied = [k for k, (before, after) in enumerate(zip(x.axes, axes))
-                      if before.role == "pos" and after.role == "feat"]
+        copied = [k for k, (before, after) in enumerate(zip(x.axes, axes))
+                  if before.role == "pos" and after.role == "feat"]
+        # executed as laid out: a recorded order, or (batch, its one position axis, features)
+        if x.physical_axes is not None or copied and self.standard_layout(x):
             if not copied:
                 return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes,
                              physical_axes=list(x.physical_axes))

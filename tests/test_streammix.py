@@ -962,12 +962,12 @@ class Pooled(nn.Module):
     def __init__(self, width: int, inserted: bool):
         super().__init__()
         self.inserted = inserted
-        self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
+        self.emb, self.head = nn.Embedding(64, width), nn.Linear(4 * width, 64)
 
     def forward(self, idx):
         h = self.emb(idx)                                # no position axis left after the pooling
         x = h.mean(dim=1).unsqueeze(1) if self.inserted else h.mean(dim=1, keepdim=True)
-        return self.head(x.expand(-1, 4, -1).sum(1))
+        return self.head(x.expand(-1, 4, -1).flatten(1))
 
 
 def test_copies_along_an_inserted_axis_are_features_and_along_a_pooled_position_refused():
