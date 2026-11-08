@@ -617,6 +617,16 @@ def test_a_tied_head_s_own_row_refusal_names_what_is_missing(build, kw, expected
                             "execution do not read it)"), refusal
 
 
+def test_a_tied_head_reading_per_block_copies_of_its_rows_refuses_its_moment():
+    """Rows each block looks up for itself: the model keys own coefficients by op, not by layer, so it refuses."""
+    from tests.tp_models import tied_depth_writes
+    graph = tied_depth_writes(in_block=True)
+    deriv = derive_for(graph, ADAM)
+    model = GraphModel(graph, deriv, parameterize(deriv, ADAM),
+                       Shape({"vocab": 8, "d": 16, "feat": 8}, {"width": 1.0, "depth": 1.0}, {"st": 2}))
+    assert "embed has a copy per block of stream st" in model.unpredicted["head"]
+
+
 def test_a_tied_head_with_two_sources_has_no_own_row_rule():
     """Two lookups of the head's weight feed its input: no single source (read off `own_rows`, structure only)."""
     from tensor_engine.own_rows import own_rows
@@ -653,9 +663,10 @@ def test_a_tied_head_notes_its_crossover_only_where_its_own_row_is_derived():
         assert len(_own_row_notes_of(graph)) == derived
 
 
-def test_a_tied_head_notes_no_crossover_where_the_reading_is_overestimated_or_not_coherent():
-    """No note for an own row the check against the propagated own component finds overestimated (the embedding scaled
-    by n^-1/2 before a stream of unit scale), nor for a derived own row the user reads as a CLT sum."""
+def test_a_tied_head_notes_no_crossover_where_its_coherent_term_is_not_above_the_remainder_or_not_coherent():
+    """No note for an own row whose coherent term does not exceed the remainder's CLT sum (the embedding scaled by
+    n^-1/2 before a stream of unit scale: `solve.OwnFraction`), nor for a derived own row the user reads as a CLT
+    sum."""
     from tensor_engine import Assumptions
     from tensor_engine.own_rows import own_rows
     from tensor_engine.provenance import init_provenance
@@ -666,7 +677,8 @@ def test_a_tied_head_notes_no_crossover_where_the_reading_is_overestimated_or_no
     g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
     (row,) = own_rows(g, init_provenance(g)).values()
     assert row.missing is None
-    assert any("the coherent init reading overestimates" in i for i in derive_for(g, ADAM).issues)
+    f = derive_for(g, ADAM).own_fractions["unembed"]
+    assert f.coherent.le(f.remainder)
     assert _own_row_notes_of(g) == []
     tied = _tied_head(_normed)
     assert len(_own_row_notes_of(tied)) == 1

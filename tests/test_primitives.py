@@ -158,14 +158,15 @@ def test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_th
     assert ACTIVATION_ALIGNMENT not in derive(frozen(M.attention_block())).stated
 
 
-def test_coherent_tied_linear_use_does_not_report_the_clt_forward_assumption():
+def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_remainder():
+    """A coherent use's input beside its own rows is a CLT sum (`solve._forward`'s remainder): it rests on the vanishing
+    Z-dot reading as any random-matrix forward does."""
     from tensor_engine import ADAM, derive_for
     g = M.deep_transformer(tied=True)
     derivation = derive_for(g, ADAM)
-    assert VANISHING_Z_DOT in derivation.stated       # the graph's other dense layers use CLT forward
     readout = next(op for op in g.ops if op.output.name == "unembed")
     assert primitives.of(readout).stated(readout, derivation.assumptions) == (
-        TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
+        VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
 
 
 def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):

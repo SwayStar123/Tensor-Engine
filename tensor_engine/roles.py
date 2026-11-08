@@ -78,6 +78,14 @@ def blocks(graph: Graph) -> dict[str, Block]:
     return out
 
 
+def per_block_copy(graph: Graph, op: Op, stream_blocks: dict[str, Block]) -> str | None:
+    """The stream whose blocks hold their own copy of the parameter ``op`` uses, ``op`` in its block (not shared across
+    depth, its copies differing at init): each block's use reads other entries. None: one copy."""
+    if op.param.name in graph.depth_tied or not differs_at_init(op):
+        return None
+    return next((name for name, block in stream_blocks.items() if op in block.ops), None)
+
+
 def depth_tied_streams(graph: Graph) -> list[str]:
     """The streams whose repeated block has the SAME weights at every layer: every parameter used in the block is shared
     across depth (`Graph.tie_depth`), and there is one. The layers' Jacobians then coincide, J_l = J, so what the blocks

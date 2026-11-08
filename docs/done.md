@@ -3,6 +3,11 @@
   a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
   tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
   MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
+- **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
+  (`Primitive.own_gains`, on the LP's affine forms, over a stream's depth) and the coherent reading takes it beside
+  the remainder's CLT sum (`Derivation.own_fractions` names the active term and
+  its threshold); `_proved` no longer proves a term row through its own variable. Gemma's init logits agree with the limit (its shape also at finite width); σ stays n^-1 by
+  `non_lazy`.
 - **Copy information by position (task 99, 2026-11-08).** Copy sets are axis positions from each primitive's
   `axis_links` (`Primitive.copy_flow`; Sinkhorn, hyper_residual and expand state their own); cancellations and
   `onset.block_null` read every block's starts until they repeat; `seeded.symmetric_pairs` matches parameters by index
