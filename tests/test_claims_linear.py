@@ -442,22 +442,46 @@ def test_an_own_component_above_its_tensors_scale_is_a_violation():
     assert d.unsound[("forward", "head")]
 
 
-def test_an_own_component_above_its_input_only_through_a_random_factor_is_an_upper_bound_not_a_violation():
-    """Each block writes the rows times its own random gate: the blocks' coefficients differ in sign, so the aligned
-    depth sum is an upper bound (the mul's exponent reading), not attained: above the input's scale it is an
-    overestimate the derivation reports, not a violation its forward rests on."""
+def _gated_writes(gate, init=None):
+    """Rows looked up before a unit-scale stream, written in every block through ``gate`` (g, rows) -> tensor beside
+    W norm(stream), read by the tied head after a final norm; ``init``: pinned inits."""
     from tensor_engine import ADAM, derive_for
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
     rows = g.linear(g.input("tokens", vocab), d, "embed")
     s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
-    s = g.residual(s, g.mul(rows, g.linear(g.input("z", feat), d, "Wg"), name="w"), "r", scale=Mono())
+    s = g.residual(s, g.add(gate(g, rows), g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
     g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
-    d = derive_for(g, ADAM, init={"embed": Mono.of(depth=F(-1, 2)), "Wg": Mono.of(width=F(-1, 2))})
+    return derive_for(g, ADAM, init=init or {})
+
+
+def _scalar_gate(g, rows):
+    """A scalar per-block random gate: a block's linear map of an independent input onto one coordinate."""
+    one = g.dim("one")
+    return g.mul(rows, g.expand(g.linear(g.input("z", g.dims["feat"]), one, "Wg"), rows.dims, "gx"), name="gated")
+
+
+def _random_gain(g, rows):
+    g.init_laws["gate"] = "normal"
+    return g.gain(rows, "gated", dims=(), param_name="gate")
+
+
+@pytest.mark.parametrize("gate, init, attained", [
+    (lambda g, rows: rows, None, True),
+    (lambda g, rows: g.bias(rows, "gated", zero_init=False), None, True),     # adds, the rows' coefficient untouched
+    (lambda g, rows: g.gain(rows, "gated", dims=(), param_name="gate"), {"gate": Mono()}, True),     # ones
+    (_random_gain, {"gate": Mono()}, False),
+    (_scalar_gate, {"Wg": Mono()}, False)],
+    ids=["plain", "random_bias", "constant_gain", "random_gain", "random_scalar_gate"])
+def test_an_own_component_above_its_input_is_a_violation_only_where_attained(gate, init, attained):
+    """Rows written in every block (aligned over depth) above the head's input's scale: a violation of its forward
+    where the path's coefficients have a certified sign (exact rules reading no random draw: attained); through a
+    random gate or a randomly drawn gain the blocks' signs differ, an upper bound only, reported as undetermined."""
+    d = _gated_writes(gate, init)
     assert not d.own_fractions["head"].fraction.le(ONE)
-    assert any("an upper bound only" in i and "mul w" in i for i in d.issues)
-    assert not any(i.startswith("violated: head's input's own component") for i in d.issues)
-    assert ("forward", "head") not in d.unsound
+    violated = any(i.startswith("violated: head's input's own component") for i in d.issues)
+    assert violated == attained == (("forward", "head") in d.unsound)
+    assert any("undetermined" in i for i in d.issues) != attained
 
 
 def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation():

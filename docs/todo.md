@@ -84,11 +84,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
   Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
   is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
-  master defect: `primitives/residual.py` (~79, `RESIDUAL_FORWARD`) reads a write with a block-invariant part as a CLT
-  sum over depth, e.g. w = E[token] + W norm(stream) (`test_an_own_component_above_its_tensors_scale_is_a_violation`):
-  master and this branch derive σ(E) = L^-1/2 and a unit stream, while E[token] repeats in every block, so the stream
-  grows Θ(L^1/2); this branch reports it (an attained own component above its input, a `Violation`); derive the
-  block-invariant part coherently; uses reading copies of the rows from different blocks are underived (issue, full
+  `primitives/residual.py` (~79, `RESIDUAL_FORWARD`) reads a write with a block-invariant part as a CLT sum over
+  depth, e.g. w = E[token] + W norm(stream) (`test_an_own_component_above_its_tensors_scale_is_a_violation`): the
+  engine derives σ(E) = L^-1/2 and a unit stream, while E[token] repeats in every block, so the stream grows
+  Θ(L^1/2); it reports this (an attained own component above its input, a `Violation`); derive the block-invariant
+  part coherently. Conversely `primitives.differs_at_init` ignores a traced random init law (`Param.init_law`) on a
+  constant-param primitive, so writes g_l E[token] through per-block random gains count as identical (coherent, L)
+  where they add as √L; uses reading copies of the rows from different blocks are underived (issue, full
   reading); own rows written over depth through hyper-residual streams untested.
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task

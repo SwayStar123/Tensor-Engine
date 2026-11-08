@@ -1276,15 +1276,22 @@ def random_sources(t) -> frozenset:
     return frozenset() if t.producer is None else out[t.producer]
 
 
+def drawn_at_random(op: Op) -> bool:
+    """Whether ``op``'s parameter is drawn at random at init (not zero, constant or pretrained)."""
+    from . import of
+    p = op.param
+    return (p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const"
+            and (p.init_law is not None or not of(op).constant_param))
+
+
 def _draws(op: Op) -> frozenset:
-    """``op``'s own random draws at init: its parameter if drawn at random (not zero, constant or pretrained; tied uses
-    share its name), a fresh noise draw (`Primitive.noise_channel`), and for a residual stream op the draws of the
-    layers before its typical one and what they read (`STREAMED`, which the graph does not list)."""
+    """``op``'s own random draws at init: its parameter if drawn at random (`drawn_at_random`; tied uses share its
+    name), a fresh noise draw (`Primitive.noise_channel`), and for a residual stream op the draws of the layers before
+    its typical one and what they read (`STREAMED`, which the graph does not list)."""
     from . import of
     primitive, p = of(op), op.param
     own = set()
-    if p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const" \
-            and (p.init_law is not None or not primitive.constant_param):
+    if drawn_at_random(op):
         own.add(("param", p.name))
     if primitive.noise_channel(op) is not None:
         own.add(("noise", op.output.name))
