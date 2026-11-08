@@ -353,6 +353,35 @@ def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_
     assert any("LINEAR_INIT_COHERENT" in i and "with no own rule" in i for i in d.issues)
 
 
+@pytest.mark.parametrize("variant", [{}, {"prefix": "m_"}, {"writes": 2}, {"final_norm": False}, {"in_block": True},
+                                     {"in_block": True, "writes": 2}],
+                         ids=["plain", "renamed", "two_writes", "no_final_norm", "in_block", "in_block_two_writes"])
+def test_own_rows_every_block_writes_add_over_its_depth(variant):
+    """A tied embedding's token row written into the stream by each of its L blocks: where every block writes the same
+    rows (looked up before the stream) the head reads L aligned copies, the own scale the write's times the stream's
+    depth (`OwnExponents.blocks`); where each block looks up its own copy, one. Whatever the names, the writes per
+    block or the final norm."""
+    from tensor_engine import ADAM, derive_for
+    from tests.tp_models import tied_depth_writes
+    g = tied_depth_writes(**variant)
+    d = derive_for(g, ADAM)
+    p = variant.get("prefix", "")
+    head, write = g.tensors[p + "head"].producer, g.tensors[p + "r0"].producer
+    stream = d.forward[head.inputs[0].producer.inputs[0].name if variant.get("final_norm", True) else head.inputs[0].name]
+    copies = ONE if variant.get("in_block") else write.attrs["depth"]
+    assert d.own_fractions[p + "head"].fraction == d.forward[p + "embed"] + copies - stream
+    f = d.own_fractions[p + "head"]
+    assert d.forward[p + "head"] == mono_max([f.coherent, f.remainder])
+    assert not d.issues
+
+
+def test_an_untied_head_beside_depth_written_embeddings_reads_no_own_rows():
+    from tensor_engine import ADAM, derive_for
+    from tests.tp_models import tied_depth_writes
+    for final_norm in (True, False):
+        assert not derive_for(tied_depth_writes(final_norm=final_norm, tied=False), ADAM).own_fractions
+
+
 def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
     """The tied transformer's head reads its embedding's own rows at its input's full scale: the coherent term alone."""
     from tensor_engine import ADAM, derive_for

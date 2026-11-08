@@ -8,10 +8,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Task 97. The coherent reading of a tied head now takes its own component's derived scale (through the sqrt(d) factor,
 the stream and the final norm: fraction n^-1/2 on Gemma) beside the remainder's CLT sum: init logits r^-1/2, agreeing
 with the limit (hf_gemma, hf_gemma3, SGD and Adam) and finite width (`tests/test_own_fraction_finite.py`, Gemma's
-shape, r = 2..256, 6 seeds, the final norm's divisor B sqrt(1 + c r^(2e)) fitted beside the slope: own logit's mean
-−0.503 ± 0.010, other logits −0.495 ± 0.003). tp_calculator's σ n^-1 → n^-3/4 does not happen: `non_lazy` holds
+shape, r = 2..256, held-out seeds 1000-1005: own logit's mean −0.514 ± 0.010, other logits −0.501 ± 0.004). The own
+logit's fit carries the final norm's divisor as B sqrt(1 + c r^(2e)), e the derived fraction's exponent (an
+approximation: B and the own part independent, log of the mean read as mean of the log), a form chosen on seeds 0-5
+after a plain and a first-order fit failed there. tp_calculator's σ n^-1 → n^-3/4 does not happen: `non_lazy` holds
 the embedding's init at its update, n^-1 by the head's coherent update. At stability alone σ = n^-3/4 with the
-coherent term active (logits Θ(1); own logit +0.010 ± 0.008, others −0.246 ± 0.003 against −1/4). Found on the
+coherent term active (logits Θ(1); own logit −0.021 ± 0.018, others −0.252 ± 0.004 against −1/4). Rows written into
+a stream by every block add over its depth: L aligned copies where every block writes the same rows (`tied_depth_writes`,
+width = depth = r: own logit −0.000 ± 0.006 against 0), one where each block writes its own copy (−0.98 ± 0.05
+against −1); review found the first missing (fraction L^-1, logits max(L^-1, n^-1/2) against Θ(1)). Found on the
 way: the LP proved a term row reading a forward scale negatively through its own variable (circular), so the norm's
 divisor was never held; on a scaled-down block the derived parameterization then violated O(1) logits
 (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).

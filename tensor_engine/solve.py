@@ -4905,6 +4905,7 @@ class OwnExponents:
     scales: dict[str, ParamScales]
     ctx: _EvalContext | _LPContext
     one = ONE
+    fresh: frozenset[str] = frozenset()     # streams whose every block writes its own copy of the rows (`_own_walk`)
 
     def factor(self, op: Op):
         return self.ctx.factor(op)
@@ -4917,6 +4918,12 @@ class OwnExponents:
 
     def sign(self, gain: Mono | None) -> Mono:
         return ONE
+
+    def blocks(self, op: Op) -> Mono:
+        """The stream's depth where every block writes the same rows (one graph pass reads all their writes: an aligned
+        sum, an upper bound where their coefficients' signs differ); one where each block writes its own copy (the
+        others are independent of the rows read)."""
+        return ONE if op.attrs["stream"] in self.fresh else op.attrs["depth"]
 
     def mul(self, *gains):
         return None if None in gains else sum(gains, ONE)
@@ -5200,12 +5207,36 @@ def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> O
 def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> Own | str:
     """``target``'s input's own component: its weight's rows, the whole output of an upstream use of the same parameter,
     carried along the tensors `provenance` marks with the weight's own key (a tensor without it has none) by
-    `Primitive.own_gains` read on exponents. In the LP a norm's division is a negative forward read
-    (`_LPContext.sound`). A string: why it is not derived (an op carrying the key with no own rule, or no carrier)."""
+    `Primitive.own_gains` read on exponents. A stream's start, read at a typical layer, also carries what its blocks
+    wrote: a fixed point of `_own_walk` (a second pass that changes the writes again is not one). In the LP a norm's
+    division is a negative forward read (`_LPContext.sound`). A string: why it is not derived (an op carrying the key
+    with no own rule, no carrier, or blocks feeding their own writes back)."""
+    carried: dict[Tensor, frozenset] = {}
+    for _ in range(2):
+        walked = _own_walk(graph, target, fwd, algebra, carried)
+        if isinstance(walked, str):
+            return walked
+        own, inexact, written = walked
+        if written == carried:
+            found = own.get(target.inputs[0])
+            return Own(tuple(found), inexact) if found else "no op path carries it"
+        carried = written
+    return "its stream's blocks feed their own writes back (no fixed point)"
+
+
+def _own_walk(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents, carried: dict[Tensor, frozenset]):
+    """One pass of `_own_component` with each stream start also carrying ``carried``: (the own scales by tensor, the
+    inexact rules read, each stream start's blocks' writes), or why it is not derived."""
     from .provenance import OWN, init_provenance      # cycle: provenance imports solve
+    from .roles import blocks                           # (roles imports the primitives, as this module does)
     parity, key = init_provenance(graph).parity, target.param.name + OWN
+    p = target.param
+    algebra = replace(algebra, fresh=frozenset(
+        name for name, block in blocks(graph).items()
+        if p.name not in graph.depth_tied and any(op.param is p for op in block.ops)))  # a copy per block
     own: dict[Tensor, list] = {}
     inexact: dict[str, None] = {}
+    written: dict[Tensor, frozenset] = {}
     upstream = {id(op) for op in Graph.upstream_ops(target.inputs)}
     for op in (op for op in graph.ops if id(op) in upstream and key in parity[op.output.name]):
         if op.param is target.param:
@@ -5214,12 +5245,14 @@ def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"
         gains = rule.gains([fwd[t] for t in op.inputs], fwd[op.output], algebra)
-        own[op.output] = list(dict.fromkeys(c + g for t, g in zip(op.inputs, gains) if g is not None
-                                            for c in own.get(t, ())))
+        own[op.output] = list(dict.fromkeys([c + g for t, g in zip(op.inputs, gains) if g is not None
+                                             for c in own.get(t, ())] + list(carried.get(op.output, ()))))
         if rule.inexact:
             inexact[f"{op.kind} {op.output.name}: {rule.inexact}"] = None
-    found = own.get(target.inputs[0])
-    return Own(tuple(found), tuple(inexact)) if found else "no op path carries it"
+        if primitives.of(op).stream_role == "update" and own[op.output]:
+            start = graph.stream_of(op.output)
+            written[start] = written.get(start, frozenset()) | frozenset(own[op.output])
+    return own, tuple(inexact), written
 
 
 def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None) -> list:
@@ -5261,7 +5294,7 @@ def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: di
 class OwnFraction:
     """An init-coherent use's own component (`_own_scales`) at ``fraction`` of its input's scale. Its output is the
     larger of the coherent mean at the own scale and the remainder's CLT sum at the input's (`_forward`); the
-    coherent term is the larger along an axis while ``fraction`` is at least ``threshold`` there."""
+    coherent term is the larger along an axis while fraction >= ``threshold`` there."""
     fraction: Mono
     threshold: Mono
     coherent: Mono       # the coherent term at the own scale
@@ -5273,7 +5306,7 @@ class OwnFraction:
         active = {(True, True): "both", (True, False): "coherent", (False, True): "remainder",
                   (False, False): "coherent on some rays, remainder on others"}[wins]
         rests = f"; resting on {'; '.join(self.inexact)}" if self.inexact else ""
-        return (f"own fraction {self.fraction} (coherent term {self.coherent} while it is >= {self.threshold}; "
+        return (f"own fraction {self.fraction} (coherent term {self.coherent} while the fraction >= {self.threshold}; "
                 f"remainder {self.remainder}): {active}{rests}")
 
 
