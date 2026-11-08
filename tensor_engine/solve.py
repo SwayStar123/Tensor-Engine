@@ -4197,16 +4197,12 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             if moving != changes:
                 _least_fixed_point(sweep, streams, moving)
             least = _least_fixed_point(sweep, streams, changes)
-        except (NotUniform, Unsolved) as error:
+            results = sweep(least, checking)
+        except (NotUniform, Unsolved, ScaleTooComplex) as error:     # the last: the solution outgrew the scale cap
             if sweeping() and final:
                 raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
             if not sweeping():
                 refusal.append(error)
-            return None
-        try:
-            results = sweep(least, checking)
-        except ScaleTooComplex as error:     # the solution can carry more pieces than any iterate
-            refusal.append(Unsolved(f"the sweep at the solution outgrew the scale cap ({error})"))
             return None
         if results[3] != least:
             with message():
@@ -4270,9 +4266,10 @@ def _least_fixed_point(sweep, streams: dict, solved: set) -> dict:
     would carry x_j's pieces through the pass) and s_j an `exponents.free` axis. One sweep of that state (requirements
     off) computes the sweep's map on every state above b at once, as scales over the axes and the s_j, on the premises
     of `_constant_growth` (a read answering differently on some state raises `NotUniform`; requirements only record
-    issues; no branch reads a message's text); the map read off is checked monotone (`fixpoint`). With the iterate below its sweep (checked: then the sweeps rise from it inside that domain), the least fixed
-    point above it is, in s = x - b, that of s_j = max(x_j - b_j, sweep_j - b_j), solved by
-    `fixpoint.least_fixed_point` or refused (`Unsolved`; `NotUniform` from the pass)."""
+    issues; no branch reads a message's text); the map read off is checked monotone (`fixpoint`). With the iterate
+    below its sweep (checked: then the sweeps rise from it, above b), the least fixed point above it is, in s = x - b,
+    that of s_j = max(x_j - b_j, sweep_j - b_j), solved by `fixpoint.least_fixed_point` or refused (`Unsolved`;
+    `NotUniform` from the pass)."""
     current = _leaves(streams)
     solved = sorted(solved, key=str)        # the elimination order: deterministic
     axes = {path: f":free {len(sweeping())}.{i}" for i, path in enumerate(solved)}

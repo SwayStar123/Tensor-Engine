@@ -218,8 +218,8 @@ def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lo
 
 def _falling(x, y, keep_x: bool):
     """x' = max([x,] 1 + x/2, 40y - 42), y' = max(1, min(x - 1/2, 23/8 - x)[, x - 15/8]): y rises to 9/8 at x = 15/8
-    and falls back, so the iterate (15/8, 9/8) is not below its sweep. (3, 9/8) is a fixed point the solver would take
-    for the limit."""
+    and falls back, so the iterate (15/8, 9/8) is not below its sweep. Without x kept, (3, 9/8) is a fixed point the
+    solver took for the limit; with it, the solver's (3, 9/8) is no fixed point (the check sweep raised)."""
     bump = (x - n(width="1/2")).min(n(width="23/8") - x)
     return (mono_max(([x] if keep_x else []) + [n(width=1) + x / 2, y * 40 - n(width=42)]),
             mono_max([n(width=1), bump] + ([] if keep_x else [x - n(width="15/8")])))
