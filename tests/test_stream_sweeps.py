@@ -472,6 +472,7 @@ UNGUARDED_FORM_READS = {
     ("claims/core.py", "type(m) is Mono"): "behind `not sweeping()`: never on a free pass",
     ("claims/core.py", "type(m) is Envelope"): "behind `not sweeping()`: never on a free pass",
     ("claims/core.py", "type(key) is tuple"): "a memo key, not a scale",
+    ("primitives/spatial_transform.py", "type(amount) is not int"): "torch execution's pad amounts (`run`), not a scale",
 }
 
 
