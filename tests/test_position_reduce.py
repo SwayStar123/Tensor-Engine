@@ -250,10 +250,11 @@ def _position_mean(fn: str):
     graph.loss(graph.position_reduce(graph.act(graph.input("x", graph.dim("feats"), encoding="dense"), fn, "y"),
                                      "mean", keepdim=True))
     d = derive_for(graph, ADAM)
-    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"feats": 8}, {}, {}))
+    rules = parameterize(d, ADAM)
     ratios = (1, 4, 16)
-    rms = [[float(model(None, inputs={"x": torch.randn(4, 64 * r, 8, generator=torch.Generator().manual_seed(seed),
-                                                        dtype=torch.float64)})[0][0].pow(2).mean().sqrt())
+    models = {r: GraphModel(graph, d, rules, Shape({"feats": 8}, {"seq": r}, {})) for r in ratios}
+    rms = [[float(models[r](None, inputs={"x": torch.randn(4, 64 * r, 8, generator=torch.Generator().manual_seed(seed),
+                                                            dtype=torch.float64)})[0][0].pow(2).mean().sqrt())
             for seed in range(POSITION_MEAN_SEEDS)] for r in ratios]
     return slope_check("forward", f"mean of {fn}", engine_slope(d.forward["mean"], "seq", ratios), ratios,
                        np.array(rms).tolist())
