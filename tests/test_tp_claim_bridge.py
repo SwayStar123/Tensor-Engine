@@ -263,8 +263,8 @@ def test_the_particle_fluctuation_contraction_is_applied_after_step_zero(monkeyp
 
     def record(*args, **kwargs):
         out = bilinear(*args, **kwargs)
-        if kwargs.get("fluctuation") is not None:
-            lln = bilinear(*args, **{**kwargs, "fluctuation": None})
+        if kwargs.get("fluctuations") and kwargs.get("moment") is not None:     # the contraction kept (`series.bilinear`)
+            lln = bilinear(*args, **{**kwargs, "fluctuations": False, "dropped": None})
             clt = {e: t.coef for e, t in out.terms.items()
                    if e not in lln.terms or not torch.equal(t.coef, lln.terms[e].coef)}
             if any(c.abs().sum() > 0 for c in clt.values()):
