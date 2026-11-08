@@ -157,7 +157,7 @@ class Bias(Primitive):
 
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw of its own (mean zero over it); any other b (a traced
-        # constant or kept law, a pretrained value, one shared by other uses or blocks) breaks x's oddness
+        # constant or kept law, a pretrained value, one shared by every layer) breaks x's oddness, and x's law
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def law(self, op, ins, sweep):
@@ -253,6 +253,8 @@ def _init_std(op, ctx) -> tuple[float, float]:
 
 def _shifts(op, sweep) -> bool:
     """Whether the bias is neither zero nor a sign-symmetric draw of its own at init (a traced "const" or "rescaled"
-    law, a pretrained value, one read by other uses or at every layer: `Param.tied`)."""
+    law, a pretrained value, one shared by every layer: `Graph.tie_depth`). Slices of one draw read by several uses (a
+    packed q/k/v bias) stay draws: disjoint entries."""
     p = op.param
-    return p.name not in sweep.out.zero and (p.pretrained is not None or p.tied or p.init_law not in (None, "normal"))
+    return p.name not in sweep.out.zero and (p.pretrained is not None or p.name in sweep.out.depth_tied
+                                             or p.init_law not in (None, "normal"))

@@ -234,6 +234,7 @@ class InitProvenance:
     contractions: list[Contraction] = field(default_factory=list)
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
+    depth_tied: frozenset = frozenset()                              # parameters shared by every layer (`tie_depth`)
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
@@ -386,6 +387,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
+                         depth_tied=frozenset(graph.depth_tied),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)))
     deterministic = set(zeros)
