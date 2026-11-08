@@ -61,6 +61,7 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
 
 class Keymask(Primitive):
     kind = "keymask"
+    carries_copies = True                   # one mask per position pair for every slice of the dims
     affine = True
     first_step_excluded = None
 

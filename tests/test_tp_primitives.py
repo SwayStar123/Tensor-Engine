@@ -433,8 +433,8 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
                        seed=0, base_eps=None).train(tokens, targets, 2)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
-    from tensor_engine.onset import first_block_null
-    null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and, with exact
+    from tensor_engine.onset import block_null
+    null = block_null(graph)          # derived by the engine from the graph (`onset`): the read and, with exact
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}     # column sums (eps = 0), the mixing gates
     for grads in trace.grads:
         assert all((name, 0) not in grads for name in ("S_res", "W_res"))
@@ -1141,7 +1141,9 @@ VALUE_CHECKED = {
 # primitives with no limit, with the reason (empty: every registered primitive has one)
 NO_LIMIT: dict[str, str] = {
     "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
-                  "the pairs, which the tape's per-axis series do not carry"}
+                  "the pairs, which the tape's per-axis series do not carry",
+    "scan": "a prefix sum or product along an axis needs the covariance statistics along that axis, which the tape's "
+            "per-axis series do not carry"}
 
 
 def test_every_primitive_has_a_limit_or_a_justified_exclusion():

@@ -21,6 +21,7 @@ from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, s
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    carries_copies = True                   # the identity forward
     elementwise = True
     layout_preserving = True
     affine = True

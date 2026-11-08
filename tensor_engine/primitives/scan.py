@@ -6,8 +6,8 @@ from ..assumptions import Stated
 from ..exponents import ONE, Mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
-from .base import (POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, own_first, passes,
-                   rescaled, same_axes)
+from .base import (POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, feature_axis, own_first,
+                   passes, rescaled, same_axes)
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
 
@@ -44,6 +44,15 @@ class Scan(Primitive):
 
     builders = ("scan",)
     layout_preserving = True
+    carries_copies = True                   # every slice of the other axes is scanned alike
+
+    def copy_flow(self, op, copies, shared):
+        """Copies along every axis but a scanned feature axis (prefix sums or products of equal slices differ)."""
+        keep = super().copy_flow(op, copies, shared)
+        if op.attrs["over"] is None:                    # along positions: no feature axis is scanned
+            return keep
+        x = op.inputs[0]
+        return keep - {feature_axis(x.physical_layout, x.dims, op.attrs["axis"])}
     assumes = (PREFIX_PRODUCT_ROWS,)
     rule_set = RULE_SET
 
@@ -143,9 +152,6 @@ class Scan(Primitive):
 
     def first_step(self, op, xs, y, sc):
         raise NotImplementedError(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
-
-    def limit(self, op, model, xs, layer, name):
-        raise NotImplementedError(f"{name}: scan TP requires covariance statistics along its axis")
 
     def lipschitz(self, op, xs, weight, ctx):
         from ..lipschitz import no_rule

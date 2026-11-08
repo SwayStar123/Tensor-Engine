@@ -94,6 +94,17 @@ class Sinkhorn(Primitive):
         """A square matrix is equivariant only to the same permutation on both axes."""
         return op.attrs["rows"] == op.attrs["cols"]
 
+    def copy_flow(self, op, copies, shared):
+        """Each normalisation treats identical slices alike, so the leading axes and the rows stay copies. Logits
+        constant along the column axis are the matrix 1/n after the first softmax, whatever they are, and each later
+        step maps a constant c to c/(n c + eps): one matrix at every index of every axis. Logits constant along the row
+        axis are that too at eps = 0 (every column normalises to 1/n); eps > 0 leaves each column its own value."""
+        c, = copies
+        rank = len(op.output.dims)
+        if rank - 1 in c or (rank - 2 in c and op.attrs["eps"] == 0):
+            return frozenset(range(rank))
+        return frozenset(c)
+
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
                  eps: float = 1e-6) -> Tensor:
