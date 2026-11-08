@@ -1,7 +1,7 @@
 """Gate 1a.1's seed-count options (PROTOCOL change log 2026-11-07, seed-count options) from a pilot, re-judged with this
 checkout's `coord.criteria`: the count `seeds.seed_count` derives under (b) a fraction of ERROR_RATE to the rows' tests,
-slope checks and low-side fits (`coord.n_row_tests`; the rest to module_conformance) and (c) the seed-noise variance scaled, beside the registered split; option (a), a
-sixth width, is a pilot at those widths. Optionally Σ and the spread of a from a better-determined record (a
+slope checks and low-side fits (`coord.n_row_tests`; the rest to module_conformance) and (c) the seed-noise variance
+scaled, beside the registered split; option (a), a sixth width, is a pilot at those widths. Optionally Σ and the spread of a from a better-determined record (a
 `coupled_widths` record's design, same law and effect). Each count is `seeds.seed_count`'s upper confidence bound,
 the pilot's estimates plugged in beside it; ``--coverage`` checks the bound's coverage by simulation (`coverage`)."""
 
@@ -9,8 +9,11 @@ import argparse
 import json
 import math
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
