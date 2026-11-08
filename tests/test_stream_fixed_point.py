@@ -72,8 +72,8 @@ def test_a_route_flip_stream_settles_at_its_least_fixed_point(monkeypatch):
 
 @pytest.mark.parametrize("seed", range(8))
 def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
-    """Random route and step exponents: solved or reached, at the plain sweeps' limit."""
-    _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
+    """Random route and step exponents: solved exactly, at the plain sweeps' limit."""
+    assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
 def test_an_unsettled_derivation_s_coefficients_are_refused():
@@ -82,7 +82,7 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
     g, scales = slow_stream(-5)
     d = solve.evaluate(g, scales, unsettled=True)
     assert not d.settled
-    assert "least solution is not decided on every ray" in d.unsettled[0]
+    assert "least solution is not decided by the threshold rule" in d.unsettled[0]
     with pytest.raises(ValueError, match="coefficients not derived: the derivation's fixed points did not settle "
                                          r"\(residual stream changes still move inside the cone"):
         parameterize(d, ADAM)

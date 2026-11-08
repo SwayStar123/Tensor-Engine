@@ -177,8 +177,8 @@ compositions are errors rather than a clock inferred from only one component.
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
-unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly where it is a scale (`fixpoint`); it can jump inside the cone
-(a block gain crossing 1 at n = L), which is refused; such built shares are read per axis.
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly where `fixpoint`'s rule decides it; it can jump inside the
+cone (a block gain crossing 1 at n = L), which is refused; such built shares are read per axis.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.

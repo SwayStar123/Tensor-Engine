@@ -35,6 +35,11 @@ def test_a_two_variable_cycle_with_slopes_one_half():
     assert solved == {"x": mono_max([a, b / 2]), "y": mono_max([b, a / 2])}
 
 
+def test_an_expansive_piece_whose_down_set_holds_the_floor_cuts_nothing():
+    """x = max(n, 2x - n): 2x - n <= x iff x <= n, so the floor n is a fixed point, the least."""
+    assert least_fixed_point({"x": mono_max([n(width=1), x * 2 - n(width=1)])}) == {"x": n(width=1)}
+
+
 def test_an_identity_piece_leaves_the_range_floor():
     """x = max(x, a): every x >= 0 with a <= x is a fixed point, the least one is max(0, a)."""
     a = n(width=1)
@@ -52,24 +57,27 @@ def test_a_hidden_slope_two_branch_does_not_raise_the_least_fixed_point_to_two()
 @pytest.mark.parametrize("system, why", [
     ({"x": mono_max([ONE, x + n(width=1)])}, "slope-1 piece of undecided sign"),
     ({"x": n(x=-1, width=1)}, "not monotone"),
-    ({"x": mono_max([n(width=1), x * 2 - n(width=1)])}, "least solution is not decided on every ray"),
+    ({"x": mono_max([n(width=1), x * 2 - n(depth=1)])}, "not decided by the threshold rule: .* an expansive piece"),
 ])
 def test_systems_outside_the_class_are_refused_with_their_reason(system, why):
     """A slope-1 piece with a positive constant (x = max(1, x + n)), a negative variable power, and an expansive
-    piece (2x - n) no other group covers."""
+    piece (2x - L) whose down-set (x <= L) misses the floor n on the width ray."""
     with pytest.raises(Unsolved, match=why):
         least_fixed_point(system)
 
 
-def _random_system(rng: random.Random) -> dict[str, list[list[tuple[dict, dict]]]]:
-    """variable -> groups of monomials (axis powers, variable powers), each monomial's variable powers summing to at
-    most 3/4 (slope < 1 in the sup norm), plus the variable's identity piece and the floor 0."""
+def _random_system(rng: random.Random, steep: bool) -> dict[str, list[list[tuple[dict, dict]]]]:
+    """variable -> groups of monomials (axis powers, variable powers), plus the variable's identity piece and the floor
+    0: each monomial's variable powers sum to at most 3/4 (a contraction), or, ``steep``, a monomial can carry one
+    slope of 1, 3/2 or 2 (slope-1 and expansive pieces)."""
     names = ["x", "y", "z"][:rng.randint(1, 3)]
     powers = [Fraction(k, 4) for k in range(4)]
     axis_powers = [Fraction(k, 2) for k in range(-2, 3)]
 
     def monomial():
         axes = {a: rng.choice(axis_powers) for a in ("width", "depth")}
+        if steep and rng.random() < 0.3:
+            return axes, {rng.choice(names): rng.choice([Fraction(1), Fraction(3, 2), Fraction(2)])}
         slopes = {v: rng.choice(powers) for v in names}
         return axes, (slopes if sum(slopes.values()) <= Fraction(3, 4) else {})
 
@@ -92,15 +100,36 @@ def _applied(system, ray, values):
                        for axes, slopes in g) for g in groups) for v, groups in system.items()}
 
 
-@pytest.mark.parametrize("seed", range(30))
-def test_random_systems_match_a_long_exact_kleene_iteration(seed):
-    system = _random_system(random.Random(seed))
-    solved = least_fixed_point({v: _scale(groups) for v, groups in system.items()})
+def _matches_kleene(system, solved, steps: int) -> None:
+    """On each ray: the solution is an exact fixed point and bounds the exact Kleene iterates from 0, which reach
+    within 2^-40 of it."""
     for ray in RAYS:
         star = {v: solved[v].at(ray) for v in system}
         assert _applied(system, ray, star) == star
         iterate = dict.fromkeys(system, Fraction(0))
-        for _ in range(200):
+        for _ in range(steps):
             iterate = _applied(system, ray, iterate)
             assert all(iterate[v] <= star[v] for v in system)
         assert all(star[v] - iterate[v] < Fraction(1, 2 ** 40) for v in system)
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_random_contractions_match_a_long_exact_kleene_iteration(seed):
+    """Slopes below 1: always solved."""
+    system = _random_system(random.Random(seed), steep=False)
+    _matches_kleene(system, least_fixed_point({v: _scale(groups) for v, groups in system.items()}), 200)
+
+
+def test_random_steep_systems_are_solved_at_the_kleene_limit_or_refused():
+    """Slope-1 and expansive pieces too: each system is refused (`Unsolved`) or its solution is the Kleene limit
+    (a slope-1 piece settles in finitely many steps; the contracting parts converge geometrically)."""
+    solved = 0
+    for seed in range(200):
+        system = _random_system(random.Random(seed), steep=True)
+        try:
+            found = least_fixed_point({v: _scale(groups) for v, groups in system.items()})
+        except Unsolved:
+            continue
+        _matches_kleene(system, found, 300)
+        solved += 1
+    assert 0 < solved < 200     # both outcomes occur: the steep pieces are exercised either way

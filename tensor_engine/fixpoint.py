@@ -8,13 +8,12 @@ fixed point of each variable taken in turn, the others held), and back-substitut
 
 One equation v = max_g min_{m in g} (c_m + a_m v), v >= 0 (rays are nonnegative): its pre-fixed points are the
 intersection over groups of the union over g's monomials of {v : c_m + a_m v <= v}: [c_m / (1 - a_m), oo) for
-a_m < 1, everything (a_m = 1, c_m <= 0 on every ray), nothing or everything by ray (a_m = 1 otherwise: undecided), or
-(-oo, c_m / (1 - a_m)] (a_m > 1). So the least pre-fixed point (the least fixed point, Knaster-Tarski) is
-max(0, max_g T_g), T_g = min_m c_m / (1 - a_m) over groups whose monomials all have a_m < 1; a group with an a_m = 1,
-c_m <= 0 monomial constrains nothing; any other group's set contains [T_g, oo) (T_g over its a_m < 1 monomials) and
-is dropped where an expansive monomial's down-set reaches T_g (the union is everything) or T_g is at most that max (it
-cuts nothing above it); else the system is refused (`Unsolved`): its least fixed point can jump between rays (a
-slope-1 piece whose constant changes sign), so no scale is it."""
+a_m < 1, everything for a_m = 1 with c_m <= 0 on every ray, everything or nothing by ray otherwise (undecided), and
+(-oo, c_m / (1 - a_m)] for a_m > 1. The least pre-fixed point (the least fixed point, Knaster-Tarski) is
+lower = max(0, max_g T_g), T_g = min_m c_m / (1 - a_m), over the groups whose monomials all have a_m < 1, provided
+lower lies on every ray in each other group's set (its union of up- and down-sets contains it); a group with an
+a_m = 1, c_m <= 0 monomial constrains nothing. Otherwise the system is refused (`Unsolved`): this rule does not decide
+it (its least fixed point can jump between rays, e.g. a slope-1 piece whose constant changes sign)."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -61,7 +60,7 @@ def _least(v: str, scale: Scale) -> Scale:
     """The least v with scale(v) <= v, the other variables as parameters (the module docstring's rule)."""
     decided, undecided = [ONE], []     # ONE: v >= 0, the variables' range (rays are nonnegative)
     for group in _groups(scale):
-        ups, downs, open_ = [], [], False
+        ups, downs, kinds = [], [], set()
         for m in group:
             a, c = _split(m, v)
             if a < 1:
@@ -69,22 +68,25 @@ def _least(v: str, scale: Scale) -> Scale:
             elif a == 1 and c.le(ONE):
                 break                                   # every v: the group constrains nothing
             elif a == 1:
-                open_ = True                            # everything or nothing, by ray or parameters
+                kinds.add("a slope-1 piece of undecided sign")
             else:
+                kinds.add("an expansive piece")
                 downs.append(c / (1 - a))
         else:
-            threshold = mono_min(ups)
-            if not open_ and not downs:
-                decided.append(threshold)
-            elif threshold is None or not any(threshold.le(u) for u in downs):
-                undecided.append((group, threshold))
+            if kinds:
+                undecided.append((group, mono_min(ups), mono_max(downs), kinds))
+            else:
+                decided.append(mono_min(ups))
     lower = mono_max(decided)
-    for group, threshold in undecided:
-        if threshold is None or not threshold.le(lower):
+    for group, threshold, down, kinds in undecided:
+        # lower is in the group's set on every ray: at or above its threshold, or at or below a down-set's bound
+        gaps = [gap for gap in (None if threshold is None else threshold - lower, None if down is None else lower - down)
+                if gap is not None]
+        if not gaps or not mono_min(gaps).le(ONE):
             with message():
-                raise Unsolved(f"{v}'s least solution is not decided on every ray: its group min({', '.join(map(str, group))}) "
-                               f"holds a slope-1 piece of undecided sign or an expansive piece (slope > 1) and "
-                               f"its threshold {threshold} does not stay at or below {lower}")
+                raise Unsolved(f"{v}'s least solution is not decided by the threshold rule: its group "
+                               f"min({', '.join(map(str, group))}) holds {' and '.join(sorted(kinds))}, and the "
+                               f"decided groups' max {lower} is not in its set on every ray")
     return lower
 
 
