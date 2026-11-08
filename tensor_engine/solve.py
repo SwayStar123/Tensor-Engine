@@ -952,8 +952,9 @@ def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, d
     def tag(claim, inputs, out):
         if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph)):
             return out
-        issued.extend(f"{UNATTAINED_MARK}{len(issued) + i}" for i in range(len(out)))
-        return [t + Mono.of(**{axis: 1}) for t, axis in zip(out, issued[-len(out):])]
+        axes = [f"{UNATTAINED_MARK}{len(issued) + i}" for i in range(len(out))]      # one fresh axis per term
+        issued.extend(axes)
+        return [t + Mono.of(**{axis: 1}) for t, axis in zip(out, axes)]
     with shifted(tag):
         tagged = run()
     if {c: [_unmarked(t) for t in tagged[c]] for c in CHANNELS} != plain:

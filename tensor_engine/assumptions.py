@@ -223,7 +223,7 @@ def attained_divisors(names) -> Stated:
 
 def attained_change_uncancelled(uses) -> Stated:
     """Readings of an attained change whose unattained part is not shown smaller (`solve.unattained_below`); ``uses``:
-    a description of each (a read, a measured floor)."""
+    a description of each read."""
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
                   "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
