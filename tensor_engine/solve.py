@@ -68,13 +68,14 @@ import numpy as np
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
+from .findings import nearest_params
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           NORM_EPS_DOMINANCE, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
-                          GradientScale, Propagation, Stated, Structure, attained_divisors,
+                          GradientScale, Propagation, Stated, Structure, attained_change_uncancelled, attained_divisors,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, carries_axis, exact_key, free, freed, message,
@@ -302,6 +303,9 @@ class Derivation(DesiderataReport):
     grad: dict[str, Mono | None]
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
+    # a change with an unattained part (beside `attained_delta`): a bound on that part, its unattained claims' terms
+    # where those alone are unattained, else the whole change (`solve._propagate`)
+    unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`_EvalContext.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param. The noise sweep's, gradient rules' and the checks after the
@@ -930,11 +934,11 @@ def _unmarked(term):
     return without_axes(term, UNATTAINED_MARK)
 
 
-def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> dict | None:
+def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, dict] | None:
     """The terms per channel of ``run()`` (a delta rule call) that rest on no claim unattained for ``op``
-    (`_unattained_inputs`): re-run with every term of such a claim's readings tagged by a fresh axis, the untagged terms
-    kept. A tag survives sums, scalings and the maxes and minimums a rule takes (which keep their members); None where
-    the tags moved the rule's result (a branch read a tagged term), so no part is read attained."""
+    (`_unattained_inputs`), and those that do: re-run with every term of such a claim's readings tagged by a fresh axis.
+    A tag survives sums, scalings and the maxes and minimums a rule takes (which keep their members); None where the
+    tags moved the rule's result (a branch read a tagged term), so no part is read attained."""
     plain = run()
     tags = itertools.count()
 
@@ -946,7 +950,14 @@ def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> dict | Non
         tagged = run()
     if {c: [_unmarked(t) for t in tagged[c]] for c in CHANNELS} != plain:
         return None
-    return {c: [t for t in tagged[c] if not _marked(t)] for c in CHANNELS}
+    return ({c: [t for t in tagged[c] if not _marked(t)] for c in CHANNELS},
+            {c: [_unmarked(t) for t in tagged[c] if _marked(t)] for c in CHANNELS})
+
+
+def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> dict | None:
+    """`_split_terms`' attained terms."""
+    split = _split_terms(graph, op, run)
+    return None if split is None else split[0]
 
 
 def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
@@ -955,6 +966,32 @@ def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
     grown part, a fused weight's rows in that region, the part of an input change built through a use's transpose
     seeded by that gradient), and the attained parts upstream may rest on them: the inputs contribute none."""
     return op.output not in unattained
+
+
+def _uncancelled_reads(d: Derivation) -> list[Read]:
+    """The reads whose Theta(1) rests on the attained part of a change whose unattained part
+    (`Derivation.unattained_delta`) is not strictly below it on every axis either grows on (`Mono.strictly_below`):
+    where it is, it cannot cancel the leading attained term; otherwise the reading is `attained_change_uncancelled`. A
+    read its attained forward scale already meets rests on neither."""
+    found = []
+    for read in d.reads:
+        if read.parameter or read.ratio or read.tensor not in d.unattained_delta:
+            continue
+        attained, rest = d.attained_delta.get(read.tensor), d.unattained_delta[read.tensor]
+        if attained is None or not ONE.le(attained + read.gain) or rest is None:
+            continue
+        if read.forward_attained and ONE.le(d.forward[read.tensor] + read.gain):
+            continue
+        if not _strictly_below(rest, attained):
+            found.append(read)
+    return found
+
+
+def _strictly_below(low, high) -> bool:
+    """Whether ``low`` (a scale or envelope) grows strictly slower than ``high`` on every axis either grows on: each of
+    ``low``'s groups has a member strictly below every member of one of ``high``'s groups (a lower bound of it)."""
+    lows, highs = (x.groups if isinstance(x, Envelope) else ((x,),) for x in (low, high))
+    return any(all(any(all(m.strictly_below(h) for h in floor) for m in group) for group in lows) for floor in highs)
 
 
 def _attained_change(graph, op, xs, change, live, frozen, partial, carried, update_ok, claims_ok, a, known, ctx,
@@ -3364,6 +3401,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
+    uncancelled = _uncancelled_reads(derivation)
+    if uncancelled:
+        statement = attained_change_uncancelled({(read.op, read.tensor) for read in uncancelled})
+        derivation.stated += (statement,)
+        for name in sorted({p for read in uncancelled for p in nearest_params(graph, read.tensor)}):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     if built.frozen_reads:
         fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
@@ -3932,6 +3975,7 @@ class _EvalContext(_Channels):
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
+        self.unattained_change: dict[str, Mono | None] = {}   # `_propagate`: a bound on a change's unattained part
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a pass on `exponents.free` axes through the rule language only (`_pass`)
@@ -4565,7 +4609,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     d = Derivation(graph, assumptions, params,
                    forward={t.name: v for t, v in fwd.items()},
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
-                   attained_delta=ctx.attained_change,
+                   attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
@@ -5241,10 +5285,10 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                                for c, w in writes.items()}
             selected = streams.get(stream, updated[stream])
             change[out] = {**NO_CHANGE, **selected}
-            attained = change[out] if whole else NO_CHANGE
+            attained, rest = change[out] if whole else NO_CHANGE, change[out]
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
-            attained = change[out]
+            attained = rest = change[out]
             if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
                 carried = _carries_attained(op, ctx.unattained)
                 inputs = {t: change[t] if t not in partial else partial[t] if carried else NO_CHANGE
@@ -5256,10 +5300,15 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     return rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
                                                  scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
                                                  scratch)
-                again = run() if claims_ok else _attained_terms(graph, op, run)
-                attained = NO_CHANGE if again is None else {c: mono_max(again[c]) for c in CHANNELS}
+                split = (run(), None) if claims_ok else _split_terms(graph, op, run)
+                attained = NO_CHANGE if split is None else {c: mono_max(split[0][c]) for c in CHANNELS}
+                if split is not None and split[1] is not None and update_ok and not any(t in partial for t in inputs):
+                    # only its unattained claims' terms are unattained: they bound that part (else the whole change)
+                    rest = {c: mono_max(split[1][c]) if split[1][c] else None for c in CHANNELS}
         if not whole:
             partial[out] = attained
+            bounds = [v for v in rest.values() if v is not None]
+            ctx.unattained_change[out.name] = mono_max(bounds) if bounds else None
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None
     return fwd, change, updated
