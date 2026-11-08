@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from functools import reduce
 
 from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, GradientScale
+from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
@@ -149,7 +150,7 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
     geometry = param_geometry(graph)
     training = evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
     at_init = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
-                                d.evaluated_factors)
+                                 d.evaluated_factors)
     on = onset_of(d, strict=False)
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
@@ -198,6 +199,9 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
         evaluated = evaluate_with_shares(
             graph, scales, replace(d.assumptions, gradient_scale=reading, propagation=None), d.evaluated_factors)
+        if not evaluated.settled:       # its shares iterate over unsettled steps; the result read must not be one
+            raise DerivationError(f"step damping at step {k}: the damped evaluation did not settle: "
+                                  + "; ".join(evaluated.unsettled))
         uncertain_updates.update(p for p, history_p in history.items()
                                  if history_p[-1].deficit is not None and history_p[-1].status == "upper_bound")
         step = {t: Estimate(v, "upper_bound" if update_dependencies[t] & uncertain_updates else "exact")

@@ -1,7 +1,8 @@
 /- Proofs of the RouteFlips claims (`tensor_engine/claims/route_flips.py`): the identity of each claim is the tuple of
    the theorems in `Proofs/RouteFlips/` it states. -/
 import TensorEngine.Generated.RouteFlips
-import TensorEngine.Proofs.RouteFlips.Bridge
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.RouteFlips.Crossing
 import TensorEngine.Proofs.RouteFlips.FlipRms
 
 namespace TensorEngine
@@ -20,5 +21,26 @@ theorem route_flip_rms_identity_holds : route_flip_rms_identity :=
 theorem route_flip_probability_identity_holds : route_flip_probability_identity :=
   ⟨RouteFlips.flip_iff, RouteFlips.flip_gap_lt, RouteFlips.oscillation_le_two_mul_maxAbs,
     RouteFlips.conditional_flip_exponent, RouteFlips.route_flip_probability_actual⟩
+
+theorem route_flip_identity_holds : route_flip_identity :=
+  ⟨fun _ _ _ _ _ => Finset.sum_sdiff_sub_sum_sdiff.symm, fun S K hS => RouteFlips.infDist_le_of_ne S K hS,
+    fun μ _ _ S K x u r hS => RouteFlips.flip_measure_le μ S K x u r hS,
+    fun _ _ hk => ⟨RouteFlips.sel_eventually_eq hk,
+      RouteFlips.infDist_le_of_ne _ _ (RouteFlips.sel_eventually_eq hk)⟩,
+    route_change_split_identity_holds,
+    route_flip_rms_identity_holds, route_flip_probability_identity_holds⟩
+
+theorem route_flip_scaling_holds : route_flip_scaling := by
+  intro N j r τ β hN hβ
+  have hN0 : 0 < N := one_pos.trans_le hN
+  -- the swapped fraction min(1, (r / tau)^beta) is N to beta min(0, r - tau)
+  have hfrac : min 1 ((N ^ r / N ^ τ) ^ β) = N ^ (β * min 0 (r - τ)) := by
+    rw [← Real.rpow_sub hN0, ← Real.rpow_mul hN0.le, mul_comm (r - τ) β, mul_min_of_nonneg _ _ hβ.le, mul_zero]
+    rcases le_total 0 (β * (r - τ)) with h | h
+    · rw [min_eq_left h, Real.rpow_zero, min_eq_left (Real.one_le_rpow hN h)]
+    · rw [min_eq_right h, min_eq_right (Real.rpow_le_one_of_one_le_of_nonpos hN h)]
+  rw [hfrac, rpow_sq_eq hN0, rpow_sq_eq hN0, ← Real.rpow_add hN0]
+  congr 1
+  ring
 
 end TensorEngine

@@ -13,8 +13,8 @@ The router scores: softplus z = log(1 + e^z) and its square root (DeepSeek-V4's 
 O(1) input, and Lipschitz with constants 1 and 1/2 (`act_softplus_*`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, proofs in
-`formal/TensorEngine/Proofs/Routing.lean`; self-contained Mathlib statements (no `Ops.*`: softplus is written out as
-`Real.log (1 + Real.exp z)`)."""
+`formal/TensorEngine/Proofs/Routing.lean`; Mathlib statements (softplus is written out as `Real.log (1 + Real.exp z)`).
+The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
 from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
@@ -371,11 +371,10 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 """,
 )
 
-CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_RMS,
-          SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
+CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT,
+          SPARSE_RMS, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
-# further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 # the attainment bookkeeping of the terms the grouped / route rules and the softplus activations return
