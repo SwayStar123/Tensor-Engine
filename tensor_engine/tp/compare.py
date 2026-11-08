@@ -1,30 +1,21 @@
 """The engine's width exponents against the Tensor Programs limit.
 
-For every tensor the engine claims an init scale (`Derivation.forward`), a per-step change
-(`Derivation.delta`) and a gradient scale (`Derivation.grad`); for every parameter an effective
-update size (`ParamResult.mu`). The limit run gives, for each of these at each step, the leading
-order of the width series (the largest exponent with a nonzero term) and its coefficient. Verdicts:
+Each row is one claim at one step: a tensor's forward (step 0, against the init-time forward `onset.init_forward`),
+change (`Derivation.delta`) or gradient (`Derivation.grad`), a parameter's update (`ParamResult.mu`), noise and copy
+deviations; the limit gives the leading order of its width series. Kinds (`Row.kind`):
 
-* agree:       TP's leading order is the engine's exponent (a finite nonzero limit after scaling);
-* TP larger:   a nonzero term above the engine's exponent (the quantity blows up relative to it);
-* TP smaller:  no term at or above the engine's exponent (it vanishes relative to it). The report adds the
-               engine's own prediction for that step (`onset.orders`: an exact zero forced by structure, as a
-               zero-init readout's first step, or a gradient still below its training scale): from which step
-               the engine's order is reached, that it is reached at no fixed step, or the order it predicts
-               when the limit's differs;
-* saturation:  the run leaves the domain of a bounded map (a sigmoid whose input grows with the width): the rows up to
-               that step are reported, then one row "LIMIT SATURATES" with the op and the growth (the engine's rules
-               take the network out of the regime the limit describes);
-* noise:       a row read larger than the engine's order whose leading term the particle error is told to dominate
-               at the run's particle count N (a residue of a zero that parity bookkeeping did not catch, or a term
-               too small to resolve at this N), from ``robust`` independent replica seeds at N and `FEWER_SEEDS` times
-               as many at N / `FEWER` (particles and coordinate sample; `particle_noise`, `nulltest`); the row keeps
-               its verdict after the prefix; only with ``robust``;
-* unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
-               that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
+* agree: the limit's order is the engine's.
+* real: a disagreement (TP LARGER / TP smaller / exactly zero), or the run saturating ("LIMIT SATURATES").
+* onset: TP smaller where the engine's own per-step orders (`onset.orders`) predict it at that step.
+* noise: larger than the engine's, told to be particle error at this particle count (`particle_noise`, ``robust``).
+* unresolved: a full-count replica seed leads the row at exactly the engine's order (seeds disagree).
+* convention: a row that is no claim (a graph input, a stream start's noise or copy deviation): kept for audit.
+* open, neither confirmed nor refuted (`OPEN_KINDS`): nondegeneracy (a stated training-built mean the run's sums did
+  not tell from zero, `_nondegeneracy`), bound (an init forward below an upper bound where `onset.init_forward` refuses,
+  `_bound_rows`: a too-small init there shows only in later rows), crossover (a row recorded past a crossover the run
+  did not hold, `_past_crossovers`).
 
-Init values of moments whose LLN limit is exactly zero (logits, scores) are checked against their
-r^-1/2 fluctuation (`Trace.fluctuations`), which is exact at init.
+Passes in order: `verdicts`, conventions, `_first_steps`, `_bound_rows`, `_past_crossovers`, `_nondegeneracy`.
 """
 from __future__ import annotations
 
@@ -33,10 +24,14 @@ from fractions import Fraction
 
 import numpy
 
+from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
+from ..calculus import RANK_ONE_GRADIENT, counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
-from ..onset import orders
+from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
+                     zero_init_params)
 from ..primitives import of
+from ..solve import DerivationError
 from . import BASE_EPS
 from .nulltest import particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
@@ -62,6 +57,7 @@ class Row:
     t: float | None = None       # its particle-noise statistic (`nulltest.particle_t`), where `particle_noise` ran it
     tested: int | None = None    # the particle-noise summary row: the rows its t test ran on (`particle_noise`)
     family: int | None = None    # the particle-noise summary row: its Bonferroni family (rows larger than the engine's)
+    kind: str = "agree"     # agree, real, noise, unresolved, onset, or an open kind (`OPEN_KINDS`, module docstring)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
@@ -100,6 +96,8 @@ def by_tensor(d: dict) -> dict[str, list]:
 
 def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | None, float]]:
     """(quantity, name, step, leading exponent or None for zero, coefficient) for everything recorded."""
+    if not trace.values:        # saturated at step 0: no state recorded
+        return []
     rows = []
     fluct = {}
     for key, (e, c) in trace.fluctuations.items():
@@ -144,7 +142,10 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
 
 
 def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | None = None) -> list[Row]:
-    """Compare each centered TP series once its producing dependencies reach their fixed points."""
+    """Compare each centered TP series once its producing dependencies reach their fixed points; a real row whose
+    dependency's order rests on the training-built alignment (`Orders.rests_on_alignment`) cites `TRAINED_ALIGNMENT`."""
+    if not trace.values:        # saturated at step 0: no state recorded
+        return []
     rows = []
     last = len(trace.values) - 1
     copy_flows, residuals = flows(graph), stream_updates(graph)
@@ -174,13 +175,14 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             unavailable = ", ".join(f"{quantity} {dependency}" for quantity, dependency in missing)
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"fixed point unavailable: {unavailable} do not reach their steady orders at a fixed step; "
-                            f"{_transient(ahead)}"))
+                            f"{_transient(ahead)}", kind="unresolved"))
             continue
         first = max((step for _, _, step in first_steps), default=1)
+        aligned = any(ahead.rests_on_alignment(quantity, dependency) for quantity, dependency in dependencies)
         if first > last:
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"dependencies reach their steady orders at step {first}, after trace step {last}; "
-                            f"{_transient(ahead)}"))
+                            f"{_transient(ahead)}", kind="unresolved"))
             continue
         for step, step_values in enumerate(trace.values[first:], start=first):
             series = []
@@ -194,8 +196,12 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                 actual, coefficient = None, 0.0
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
-            rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
-                            _transient(ahead) if dependencies else ""))   # reads the engine's transient orders
+            row = Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
+                      _transient(ahead) if dependencies else "",     # reads the engine's transient orders
+                      kind="agree" if verdict == "agree" else "real")
+            if row.kind == "real" and aligned:
+                _add_note(row, ALIGNMENT_NOTE)
+            rows.append(row)
     return rows
 
 
@@ -222,6 +228,20 @@ def engine_orders(d, ratios: dict | None = None) -> dict[tuple[str, str], Fracti
         out[("grad", name)] = scalar_exp(m, ratios)
     for name, r in d.params.items():
         out[("update", name)] = scalar_exp(r.mu, ratios)
+    return out
+
+
+def rank_regime_mismatches(derivation, ratios: dict | None = None) -> dict[str, str]:
+    """{parameter: why} for the trained parameters whose flat update's counted rank min(R, fan_in, fan_out) (the
+    derivation's ``structures`` and ``update_ranks``) grows with the width; the limit's fixed batch has R <= t B P."""
+    caps = dict(derivation.assumptions.update_ranks)
+    out = {}
+    for name, r in derivation.params.items():
+        if r.mu is None or r.structure != Structure.FLAT:
+            continue
+        grows = scalar_exp(counted_rank(caps.get(name), r.geometry.read_fan_in, r.geometry.fan_out), ratios)
+        if grows != 0:
+            out[name] = f"counted rank r^{grows}, the limit's R <= t B P ({RANK_ONE_GRADIENT.name})"
     return out
 
 
@@ -312,26 +332,31 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
         tag = (quantity, name, step)
         if noise is not None:
             row.t = noise.t.get(tag)
-        if noise is not None and tag in noise.larger:
-            seen = noise.larger[tag]
-            row.verdict = ("TP LARGER" if claim is None or seen > claim else "unresolved") + \
-                f": seeds disagree on the order (r^{e} here, r^{seen} at a full-count replica)"
+        seen = noise.larger.get(tag) if noise is not None else None
+        disagree = f"seeds disagree on the order (r^{e} here, r^{seen} at a full-count replica)"
+        if seen is not None and (claim is None or seen >= claim):
+            row.kind = "real" if claim is None or seen > claim else "unresolved"
+            row.verdict = ("TP LARGER" if row.kind == "real" else "unresolved") + ": " + disagree
             if tag in noise.untested:
                 _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
             out.append(row)
             continue
+        if seen is not None:        # every seed below the engine's order: judged at the largest
+            e = row.tp = seen
+            _add_note(row, disagree)
+        row.kind = "real"
         if claim is None:
-            row.verdict = "TP larger (engine: no change)"
+            row.verdict = "TP larger (engine: exactly zero)"
         elif e is None:
             row.verdict = "TP smaller (exactly zero)"
         elif e == claim:
-            row.verdict = "agree"
+            row.verdict, row.kind = "agree", "agree"
         elif e > claim:
             row.verdict = "TP LARGER"
         elif shifts and e == claim + shifts.get(key, 0) and shifts.get(key, 0) != 0:
-            row.verdict = "agree"
-            row.note = ("at the init-scale gradient: an update linear in the gradient; the training scale "
-                        "(`Assumptions.gradient_scale`) needs alignment")
+            row.verdict, row.kind = "agree", "agree"
+            _add_note(row, "at the init-scale gradient: an update linear in the gradient; the training scale "
+                      "(`Assumptions.gradient_scale`) needs alignment")
         else:
             row.verdict = "TP smaller"
             if quantity == "update" and c > UNPHYSICAL and e < 0:
@@ -339,17 +364,21 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
                 # expansion (g / eps, `adam_direction`) is asymptotic, valid only once r^e c has fallen below the step bound
                 crossover = c ** (1 / float(-e))
                 if crossover > UNREACHABLE:
-                    row.verdict = "agree"
-                    row.note = (f"up to r ~ {crossover:.0e}: the engine's damping exceeds this (smaller, init-scale) "
-                                f"gradient only beyond it (`Assumptions.gradient_scale`)")
+                    row.verdict, row.kind = "agree", "agree"
+                    _add_note(row, f"up to r ~ {crossover:.0e}: the engine's damping exceeds this (smaller, "
+                              "init-scale) gradient only beyond it (`Assumptions.gradient_scale`)")
                 else:
                     row.verdict += f"; eps-dominated expansion, valid only for r > {crossover:.0e}"
         if noise is not None and tag in noise.flagged:
-            row.verdict = f"noise ({PARTICLE_DOMINATED}): {row.verdict}"
+            row.verdict, row.kind = f"noise ({PARTICLE_DOMINATED}): {row.verdict}", "noise"
         if noise is not None and tag in noise.untested:
             _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
         out.append(row)
     return out
+
+
+ALIGNMENT_NOTE = (f"{TRAINED_ALIGNMENT.name}: the fixed point's order rests on the training-built alignment, built "
+                  "by a step not derived")
 
 
 def _add_note(row: Row, note: str) -> None:
@@ -361,31 +390,166 @@ STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("ten
 
 
 def _transient(ahead) -> str:
-    """What a row reading the engine's transient orders (`onset.orders`) rests on."""
-    return "; ".join(s.name for s in ahead.stated)
+    """What a row reading the engine's transient orders (`onset.orders`) rests on, but `TRAINED_ALIGNMENT` (cited on
+    the rows resting on it, `_first_steps`)."""
+    return "; ".join(s.name for s in ahead.stated if s is not TRAINED_ALIGNMENT)
 
 
-def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row]:
-    """Annotate the rows smaller than the engine's order with the engine's own prediction for that step
-    (`onset.orders`): "engine's order from step k" where the limit has the predicted order and the engine predicts
-    its order from step k, else what the engine predicts at this step."""
+OPEN_KINDS = ("nondegeneracy", "bound", "crossover")     # rows neither agreement nor a disagreement (module docstring)
+
+
+def init_bounds(derivation) -> frozenset[str]:
+    """The tensors whose init forward `Derivation.forward` reads at a finite upper bound, exponents having no additive
+    zero: an exact zero (`Primitive.forward_zero`), the output of an op reading a zero-init parameter (`rules.forward`:
+    at its grown size) and what is computed from them. A stream start (its input plus the blocks' outputs) only
+    through a block output above its input: one at most its input does not set the start's max."""
+    graph, forward = derivation.graph, derivation.forward
+    zero, exact = zero_at_init(graph, zero_init_params(derivation))
+
+    def rule(op, flags) -> bool:
+        reads_zero = op.param is not None and op.param.name in zero
+        return exact[op.output.name] or reads_zero or any(flags[t.name] for t in op.inputs)
+
+    def combine(x: bool, previous: dict, start, ops) -> bool:
+        stream = forward[start.inputs[0].name]
+        return x or any(previous[r.output.name] and not forward[r.output.name].le(stream) for r in ops)
+    return frozenset(name for name, flag in forward_sweep(graph, rule, lambda name: False, combine).items() if flag)
+
+
+def _bound_rows(rows: list[Row], derivation, refused: str) -> list[Row]:
+    """Kind "bound" (open, not agreement) for each init forward row smaller than `Derivation.forward` where that is an
+    upper bound (`init_bounds`) and the init forward has no zeta limit (`onset.init_forward` refused: ``refused``):
+    checked from above only; a too-small init there shows in the later delta, gradient and update rows."""
+    bounds = init_bounds(derivation)
     for r in rows:
-        if r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
+        smaller = r.verdict.startswith("TP smaller")
+        if r.kind == "real" and r.quantity.startswith("forward") and r.name in bounds and smaller:
+            r.kind = "bound"
+            _add_note(r, f"checked from above only: the engine's forward here is an upper bound at init ({refused})")
+    return rows
+
+
+def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_stated: dict | None = None) -> list[Row]:
+    """Annotate the rows smaller than the engine's order with the engine's own prediction for that step
+    (`onset.orders`, compared on the width exponent): "engine's order from step k" where the limit has the predicted
+    order and the engine predicts its order from step k, else what the engine predicts at this step. An update the
+    engine predicts exactly zero at every step against a nonzero steady order is onset only where its parameter states
+    the cancellation (``param_stated``, `EXACT_CANCELLATION`). A row from onset's fixed point on whose order rests on
+    the training-built alignment (`Orders.rests_on_alignment`) cites `TRAINED_ALIGNMENT` and stays real."""
+    fixed = ahead.fixed_point()
+    for r in rows:
+        if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
-        predicted = scalar_exp(ahead.at(quantity, r.name, r.step - shift), ratios)
-        first = ahead.first(quantity, r.name)
+        k = r.step - shift
+        predicted = scalar_exp(ahead.at(quantity, r.name, k), ratios)
+        first = ahead.first(quantity, r.name, lambda order: scalar_exp(order, ratios))
         if predicted != r.tp:
             order = "exactly zero" if predicted is None else f"r^{predicted}"
             r.verdict += f"; the engine predicts {order} at this step"
+        elif first is None and predicted is None:
+            if r.quantity == "update" and EXACT_CANCELLATION in (param_stated or {}).get(r.name, ()):
+                r.verdict += f"; as the engine predicts (exactly zero at every step: {EXACT_CANCELLATION.name})"
+                r.kind = "onset"
+            else:
+                r.verdict += "; the engine predicts exactly zero at every step, against its steady order"
         elif first is None:
-            if predicted is None:
-                continue
             r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
+            r.kind = "onset"
         else:
             r.verdict += f"; engine's order from step {first + shift}"
+            r.kind = "onset"
         _add_note(r, _transient(ahead))
+        if k >= fixed and ahead.rests_on_alignment(quantity, r.name):
+            _add_note(r, ALIGNMENT_NOTE)
     return rows
+
+
+def _summed(node: str) -> tuple[str, str]:
+    """The `Orders` quantity and name of a tested node: ``t@layer`` a tensor, ``p__layer`` a parameter
+    (`LimitModel._param_key`, also as ``p__layer.map`` through a parameter map)."""
+    return ("tensor_grad", node.rsplit("@", 1)[0]) if "@" in node else ("grad", node.rsplit("__", 1)[0])
+
+
+def _tested(floors: dict, step: int, tensors=(), params=()) -> dict:
+    """The run's null tests at training state ``step`` of the sums of these tensors' or parameters' gradients (key:
+    floor, `Resolution.floors`, nodes read by `_summed`): kind "tensor" only, a forward reduction ("forward") and an
+    update applied to an input ("param", Delta W y) being other sums than the gradient's."""
+    def named(node: str) -> bool:
+        quantity, name = _summed(node)
+        return name in (tensors if quantity == "tensor_grad" else params)
+    return {key: f for key, f in floors.items() if key[0] == "tensor" and key[2] == step and named(key[1])}
+
+
+def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:
+    """The weakest mean the run's null tests at ``step`` resolve in these sums (`_tested`); None: none was tested."""
+    return max(_tested(floors, step, tensors, params).values(), default=None)
+
+
+def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors: dict, told: dict,
+                   ratios: dict | None = None) -> list[Row]:
+    """Kind "nondegeneracy" (open, not agreement) for each real row smaller than the engine's order where the engine's
+    order rests on a training-built mean it states on its parameters (`onset.common_parts`): the engine's own orders
+    with that mean zero give the limit's order, and the limit tested the sums reading the mean at the gradient's
+    training state (a resolution floor there, not a parity zero) and told none of their entries from zero at the order
+    the engine gives those sums (``told``, `Resolution.told`: a mean detected there is the engine's common part present
+    in the limit, so the row is real). The run cannot tell such a mean from zero below its floor, so the row is
+    neither confirmed nor refuted. Any floor qualifies: the mean's size is not derived, so no floor is known to lie
+    below it."""
+    parts = common_parts(derivation)
+    own = orders(derivation, optimizer, damping)
+    alternatives: dict[str, Orders] = {}
+
+    def detected(key, k: int) -> bool:      # a mean told at (or above) the engine's order of the sum at step k
+        sum_order = own.at(*_summed(key[1]), k)
+        return key in told and (sum_order is None or told[key] >= scalar_exp(sum_order, ratios))
+    for r in rows:
+        if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
+            continue
+        quantity, shift = STEP_QUANTITIES[r.quantity]
+        k = r.step - shift              # the step whose gradient, at theta_(k-1), the row reads
+        for part in parts:
+            tested = _tested(floors, k - 1, part.tensors, part.params_summed)
+            if not tested or any(detected(key, k) for key in tested):
+                continue
+            floor = max(tested.values())
+            if part.stated not in alternatives:
+                alternatives[part.stated] = orders(derivation, optimizer, damping, reading=part.without)
+            alternative = alternatives[part.stated]
+            if scalar_exp(alternative.at(quantity, r.name, k), ratios) == r.tp:
+                r.kind = "nondegeneracy"
+                below = ("cannot resolve any mean of its sums at this particle count" if floor == float("inf") else
+                         f"does not tell its mean from zero below {floor:.2g} sd at this step")
+                _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
+                for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
+                    if s is not TRAINED_ALIGNMENT:
+                        _add_note(r, f"{s.name}: {s.statement}")
+                break
+    return rows
+
+
+def _past_crossovers(rows: list[Row], derivation, held: set[str]) -> list[Row]:
+    """Forward and change rows "real" whose exponent the derivation records as holding only below a crossover along
+    width (`Derivation.crossovers`, `Crossover.holds`) become "crossover": the limit reads past it, where the derivation
+    claims nothing (no gradient or update row: none is recorded, so a fault there stays real). A norm eps the run held
+    at its moment's scale (``held``, `LimitModel.eps_moments`) is no such crossover: its rows are judged."""
+    for r in rows:
+        found = [c for c in derivation.crossovers.get((r.quantity.rstrip("*"), r.name), ())
+                 if c.holds == "below" and c.axis == "width"
+                 and not (c.claim == NORM_EPS_DOMINANCE.name and c.tensor in held)]
+        if r.kind == "real" and found:
+            r.kind = "crossover"
+            _add_note(r, "the limit reads past " + "; ".join(map(str, found)))
+    return rows
+
+
+def check_robust(robust, counts: dict | None = None) -> None:
+    """Refuse a ``robust`` that is no count of replica seeds (0: no particle-noise test, or at least 2) and, with it,
+    particle ``counts`` (virtual, sample) the 1 / `FEWER`-count replicas cannot divide."""
+    if isinstance(robust, bool) or not isinstance(robust, int) or robust < 0 or robust == 1:
+        raise ValueError(f"robust={robust!r}: a count of replica seeds, 0 (no particle-noise test) or at least 2")
+    if robust and counts is not None and any(n % FEWER for n in counts.values()):
+        raise ValueError(f"robust: the particle counts {counts} are not multiples of {FEWER}")
 
 
 def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *, tokens, targets, steps, inputs, noise,
@@ -418,8 +582,11 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     step-0 gradient rows are judged against it, every other row against ``derivation``. ``robust``: the full-count
     replica seeds of the particle-noise test (`particle_noise`, on the rows larger than the engine's order), 0 for
     none."""
-    if isinstance(robust, bool) or not isinstance(robust, int) or robust < 0 or robust == 1:
-        raise ValueError(f"robust={robust!r}: a count of replica seeds, 0 (no particle-noise test) or at least 2")
+    check_robust(robust)
+    mismatched = rank_regime_mismatches(derivation, ratios)
+    if mismatched:
+        raise NotImplementedError("rank regime mismatch: " + "; ".join(f"{name}: {why}"
+                                                                      for name, why in mismatched.items()))
     limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
     data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}
     model, trace, rows = limit_rows(*limit, **data, **limit_kwargs)
@@ -427,43 +594,52 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     later = [row for row in rows if row not in at_init]
     ahead = orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None)
     engine = engine_orders(derivation, ratios)
+    try:        # step-0 forward rows against the init-time forward (`onset.init_forward`), not the trained bound
+        engine.update({("forward", name): scalar_exp(v, ratios) for name, v in init_forward(derivation).items()})
+        refused = None
+    except DerivationError as e:
+        refused = f"`onset.init_forward`: {e}"
     init_engine = {} if init_derivation is None else {("grad", name): scalar_exp(m, ratios)
                                                       for name, m in init_derivation.grad.items()}
     shifts = init_gradient_shifts(graph, derivation, init_derivation, optimizer)
+    is_convention = conventions(derivation)
 
     def judged(noise: ParticleNoise | None) -> tuple[list[Row], list[Row]]:
-        return tuple([r for r in judged_rows if not convention(r, graph)] for judged_rows in
+        return tuple(_conventions_marked(judged_rows, is_convention) for judged_rows in
                      (verdicts(later, engine, noise, shifts), verdicts(at_init, init_engine, noise)))
     flagged = None
     if robust:
         counts = {"virtual": model.layout.virtual, "sample": model.sample}
-        if any(n % FEWER for n in counts.values()):
-            raise ValueError(f"robust: the particle counts {counts} are not multiples of {FEWER}")
+        check_robust(robust, counts)
 
         def run(seed: int, fewer: int) -> list:
             sizes = {k: n // fewer for k, n in counts.items()}
             return limit_rows(*limit, **data, **{**limit_kwargs, "seed": seed, **sizes})[2]
         family = {(r.quantity, r.name, r.step) for r in sum(judged(None), [])
-                  if r.verdict.startswith(("TP LARGER", "TP larger"))}
+                  if r.kind != "convention" and r.verdict.startswith(("TP LARGER", "TP larger"))}
         flagged = particle_noise(rows, run, limit_kwargs.get("seed", 0), robust, family)
     out, init_rows = judged(flagged)
-    out += [r for r in copy_deviation_rows(graph, trace, derivation, ahead, ratios)
-            if r.verdict == "unavailable" or not convention(r, graph)]
+    out += _conventions_marked([r for r in copy_deviation_rows(graph, trace, derivation, ahead, ratios)],
+                               lambda r: r.verdict != "unavailable" and is_convention(r))
     if at_init:
         out += init_rows
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
-            if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
+            if (r.kind == "real" and r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
                     and init_engine.get(("grad", r.name)) == r.tp):
-                r.verdict = "agree"
+                r.verdict, r.kind = "agree", "agree"
                 _add_note(r, "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs "
                           "alignment")
-    out = _first_steps(out, ahead, ratios)
+    out = _first_steps(out, ahead, ratios, derivation.param_stated)
+    if refused is not None:
+        out = _bound_rows(out, derivation, refused)
+    out = _past_crossovers(out, derivation, model.held)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors
-        for r in out:       # the floor of the sums that built a tensor's gradient
-            r.floor = max((f for node, f in floors.items() if node.rsplit("@", 1)[0] == r.name), default=None) \
-                if r.quantity == "grad" else None
+        for r in out:       # the floor of the sums that built a tensor's gradient at that step
+            r.floor = _floor(floors, r.step, tensors=(r.name,)) if r.quantity == "grad" else None
+        out = _nondegeneracy(out, derivation, optimizer, limit_kwargs.get("base_eps", BASE_EPS) is not None, floors,
+                             trace.resolution.told, ratios)
     if robust:
         out.append(flagged.summary())
     if trace.crossover is not None:
@@ -489,7 +665,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                            f"{record.direction} application {record.application}, regression term {term}, "
                            f"output column {column}; pre-whitening cross-product mean only"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
-        out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
+        out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1],
+                       kind="real"))
     return out
 
 
@@ -505,7 +682,7 @@ def init_gradient_shifts(graph, derivation, init_derivation, optimizer) -> dict:
     from .limits import Linear
     geometry, out = param_geometry(graph), {}
     for name, p in graph.params.items():
-        if not p.trainable or name not in derivation.params or name not in init_derivation.params:
+        if name not in derivation.params or name not in init_derivation.params or derivation.params[name].mu is None:
             continue
         if not isinstance(optimizer.transform_for(p, geometry[name]).limit_rule(), Linear):
             continue
@@ -518,18 +695,26 @@ def init_gradient_shifts(graph, derivation, init_derivation, optimizer) -> dict:
     return out
 
 
-def convention(row: Row, graph) -> bool:
-    """Rows that are engine conventions, not claims about values: graph inputs (their gradients are not
-    used), the noise of a stream's start (the engine's stands for the stream at a typical layer, the limit's is the
-    first layer's), and the init value of an op with a zero-init parameter, for which the engine reports the size
-    the parameter grows to (`rules.forward`)."""
-    name = row.name.rsplit("@", 1)[0] if row.quantity == "deviation" else row.name
-    t = graph.tensors.get(name)
-    if t is None:
-        return False
-    if t.producer is None:
-        return True
-    if row.quantity in ("noise", "deviation") and of(t.producer).stream_role == "start":
-        return True          # the engine's stream start stands for the stream at a typical layer; the limit's is layer 0
-    p = t.producer.param
-    return row.quantity.startswith("forward") and p is not None and p.zero_init
+def conventions(derivation):
+    """The predicate of the rows that are engine conventions, not claims about values: graph inputs (their gradients
+    are not used) and the noise or copy deviation of a stream's start (the engine's stands for the stream at a typical
+    layer, the limit's is the first layer's)."""
+    graph = derivation.graph
+
+    def is_convention(row: Row) -> bool:
+        name = row.name.rsplit("@", 1)[0] if row.quantity == "deviation" else row.name
+        t = graph.tensors.get(name)
+        if t is None:
+            return False
+        if t.producer is None:
+            return True
+        return row.quantity in ("noise", "deviation") and of(t.producer).stream_role == "start"
+    return is_convention
+
+
+def _conventions_marked(rows: list[Row], is_convention) -> list[Row]:
+    """``rows`` with the conventions' kind "convention": kept for audit, neither agreement nor a disagreement."""
+    for r in rows:
+        if is_convention(r):
+            r.kind = "convention"
+    return rows

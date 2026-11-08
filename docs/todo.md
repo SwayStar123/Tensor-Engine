@@ -33,7 +33,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
   - missing preconditions A1, A5, A7, A8, A9, A13 (+ C1 / C2), an active clip on SGD;
-  - then validator V2–V5 and fuzzer calibration (band 0.23 not re-measured).
+  - then validator V2 (V3, V5 fixed and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
@@ -46,16 +46,21 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, a refuted vanishing
-  Z-dot, delta-rule memory, unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their
-  domain; each has a strict xfail. → `research/generality_audit.md` "1.", "2."
+- **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
+  unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
+  xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
   → `research/scg_batch.md` "Open (todo, 2026-11-05)"
-- **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` program on the fuzzer's
-  graphs; where they disagree the program wins and the rule gets a precondition; nondegeneracy to certified
-  quadrature. → `research/tp_calculator.md`
+- **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
+  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
+  axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
+  per-index-space keys cost transformer limit runs 1.1-1.6x (`series.smooth`); the sweep runner's worker crashes on
+  forward-AD state after a cap overrun; the frontend records no executed layout for a conv's output or a permute's
+  input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
+  limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
+  → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads

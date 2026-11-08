@@ -14,9 +14,10 @@ from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.onset import orders
-from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
+from tensor_engine.tp.compare import STEP_QUANTITIES, _tested, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.limits import ADAM_ENTRYWISE, LINEAR, ORTHOGONAL
+from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.subleading import SubleadingUndefined, rms_truncation
 from tensor_engine.tp.series import Origin, Series, bilinear, smooth
@@ -106,6 +107,21 @@ def test_algebraic_correction_below_clt_leading_value_is_not_a_clt_shift(operati
         rms_truncation(expanded, (4,))
 
 
+def test_a_forward_reduction_is_tested_apart_from_gradient_sums():
+    """A forward reduction's null tests are kind "forward", not the "tensor" key of the gradient sums into a tape node
+    of the same name; `compare._tested` reads gradient sums only, not those nor an update applied to an input."""
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    resolution = Resolution()
+    tape = Tape(Layout(graph, {"width": 1}, 8), resolution=resolution)
+    node = Node(Series.of(torch.linspace(1, 2, 8, dtype=torch.float64)), (width,), (8,), "x")
+    tape.reduce(node, lambda value: value.sum(0), (), (width,), name="x")
+    assert resolution.floors and {key[0] for key in resolution.floors} == {"forward"}
+    assert _tested(resolution.floors, resolution.step, tensors=("x",)) == {}
+    floors = {("param", "W__0", 0): 1.0, ("tensor", "W__0", 0): 2.0}
+    assert _tested(floors, 0, params=("W",)) == {("tensor", "W__0", 0): 2.0}
+
+
 def test_clt_derivation_survives_reverse_and_sum_paths():
     graph = Graph()
     width = graph.dim("width", width=1)
@@ -130,7 +146,7 @@ def test_clt_derivation_survives_reverse_and_sum_paths():
 
     class Resolved:
         @staticmethod
-        def resolved(name, total, second, terms):
+        def resolved(kind, name, total, second, terms, order):
             return torch.ones_like(total, dtype=torch.bool)
 
     scalar = Node(Series.of(torch.tensor(1.0, dtype=torch.float64)), (), (), "scalar")
@@ -141,8 +157,12 @@ def test_clt_derivation_survives_reverse_and_sum_paths():
 
     class Unresolved:
         @staticmethod
-        def resolved(name, total, second, terms):
+        def resolved(kind, name, total, second, terms, order):
             return torch.zeros_like(total, dtype=torch.bool)
+
+        @staticmethod
+        def nonzero(name, total, second, terms):        # no roundoff zero: the CLT part is kept
+            return torch.ones_like(total, dtype=torch.bool)
 
     tape = Tape(layout, resolution=Unresolved())
     split = Series()
@@ -294,8 +314,8 @@ def _stack_rows(opt, steps, lr):
 def _assert_representative_stream_exclusions(excluded):
     """Pin the rows omitted because ``stream`` records the frozen layer-0 embedding, not a typical stack layer."""
     assert all(r.name in ("tokens", "stream") for r, _ in excluded)
-    assert all(r.verdict == "agree" for r, _ in excluded if r.name == "tokens")
-    assert all(r.verdict == "agree" for r, _ in excluded if r.quantity != "delta")
+    assert all(r.kind == "convention" for r, _ in excluded if r.name == "tokens")
+    assert all(r.verdict == "agree" for r, _ in excluded if r.quantity != "delta" and r.kind != "convention")
     stream_delta = [(r, predicted) for r, predicted in excluded if r.name == "stream" and r.quantity == "delta"]
     assert stream_delta
     assert all(r.tp is None and r.coef == 0 and "exactly zero" in r.verdict for r, _ in stream_delta)
@@ -307,7 +327,7 @@ def test_engine_agrees_with_the_limit_on_a_lora_stack():
     ahead, rows, excluded = _stack_rows(ADAM, 4, 0.02)
     _assert_representative_stream_exclusions(excluded)
     assert [str(r) for r, predicted in rows if r.tp != predicted] == []
-    assert {(r.quantity, r.name, r.step) for r, _ in rows if r.verdict != "agree"} == {
+    assert {(r.quantity, r.name, r.step) for r, _ in rows if r.verdict != "agree" and r.kind != "convention"} == {
         *(("delta", name, 1) for name in ("W_down", "W_down_A", "W_down_B", "W_down_sum", "W_up", "W_up_A", "W_up_B",
                                           "W_up_sum", "ln", "ln_f", "res", "u", "unembed")),
         ("grad", "W_down_A", 0), ("grad", "W_up_A", 0), ("update", "W_down_A", 1), ("update", "W_up_A", 1),

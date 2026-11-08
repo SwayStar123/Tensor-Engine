@@ -47,8 +47,8 @@ def test_the_slow_stream_converges_within_the_cap():
     d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
     assert d.issues == ["degenerate: norm ln reads its input stream below its own O(1) scale on the ray width=1: the read "
                         "(trained: init scale or change) n^(-1/8) vanishes there"]
-    (note,) = d.assumed         # its norm's fixed eps outgrows the n^-1/2 input
-    assert note.startswith("ln adds a fixed eps") and "along width" in note
+    # its fixed eps outgrows the input
+    assert d.eps_crossovers() == {("ln", "width")}
     assert d.delta["stream"] == n(width="-1/8")
 
 

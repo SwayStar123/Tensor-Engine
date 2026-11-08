@@ -153,7 +153,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         for regime, scale in effective.items():
             out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name))
             out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
-        if not r.param.trainable:
+        if r.mu is None:         # frozen or untrained: no step
             continue
         batch, step, axes, moments, schedule = Mono(), Mono(), (), (), ()
         if name in schedules:

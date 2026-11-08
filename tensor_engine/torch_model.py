@@ -33,7 +33,7 @@ from .exponents import Mono
 from .graph import Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
-from .parameterization import Rule
+from .parameterization import Rule, rule_for
 from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
@@ -212,11 +212,9 @@ class GraphModel(torch.nn.Module):
         return self.shape.base[d.name]
 
     def _init_scale(self, op: Op) -> float | None:
-        rule = self.rules.get(op.param.name)
-        if rule is None:
-            if op.param.trainable:
-                raise ValueError(f"missing rule for trainable parameter {op.param.name!r}")
+        if op.param.name not in self.rules and not op.param.trainable:
             return 1.0
+        rule = rule_for(self.rules, op.param.name, op.param.trainable)
         return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:

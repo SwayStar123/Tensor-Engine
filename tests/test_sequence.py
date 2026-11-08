@@ -56,8 +56,8 @@ def test_static_unit_scaling_of_attention_costs_learning():
 def test_norm_on_attention_output_gives_unit_scale_without_laziness():
     for beta in ("1", "13/20"):
         d = derive(attention_block("norm", unit=True, own_values=True), Assumptions(value_independence=beta))
-        (note,) = d.assumed         # the attention output starts at seq^-1/2: unit scale below an eps crossover
-        assert d.issues == [] and note.startswith("attn_norm adds a fixed eps") and "along seq" in note
+        # the attention output starts at seq^-1/2: unit scale below an eps crossover
+        assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}
         assert d.lazy() == {}
         assert d.forward["attn_norm"] == Mono()
 

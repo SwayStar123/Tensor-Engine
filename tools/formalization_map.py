@@ -246,6 +246,11 @@ ASSUMPTION_DISPOSITIONS = {
                              "an upper bound, independent (CLT) a typical reading that understates aligned changes"),
     "backward alignment": "conditional modelling assumption — a grown part's output side need not be aligned with the current backward signal; Lean proves only the exact rank-one identity",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
+    "attainment step undetermined": ("conditional modelling assumption — onset reads the training-scale alignment "
+                                     "as built by the first update; the step it is built by is not derived and "
+                                     "can grow with the width (fuzz 25 / 34, experiments/onset_attainment.py)"),
+    "attainment unknown: recurrence refused": ("conditional modelling assumption — onset's recurrence refuses a "
+                                               "state, so no order's attainment step is derived"),
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
     "exact zero products": "conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py)",
@@ -327,6 +332,13 @@ ASSUMPTION_DISPOSITIONS = {
                                        "unverified and its error bound eps_K is not derived"),
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "values-gradient independence": "conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`)",
+    "independent summed coordinates": ("limit-calculator approximation, not a derivation rule — without "
+                                      "fluctuations, an init fluctuation recorded for a zero-limit sum, or carried "
+                                      "through a reduction, is an RMS estimate reading the summed coordinates as "
+                                      "independent and centred (sqrt(n)), not derived from their covariance"),
+    "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
+                               "the built shares; where they do not settle it reads the whole change as built and "
+                               "says so on the reference's row (`tp.compare._nondegeneracy`)"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
                          "`desiderata.DesiderataReport.unmet`)"),
@@ -479,9 +491,9 @@ ASSUMPTION_DISPOSITIONS = {
     "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
                                                   "the graph does not force (`provenance.broadcast_parameter_means`)"),
     "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",
-    "common part of copy sums": ("conditional modelling assumption — a structural, necessary but not sufficient "
-                                 "criterion (`provenance.copy_common`) reads a sum over copies as coherent; the common "
-                                 "part's size is not derived"),
+    "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
+                                                  "not sufficient criterion (`provenance.copy_common`) reads a sum "
+                                                  "over copies as coherent; the common part's size is not derived"),
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
@@ -582,8 +594,9 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "constant-key rows unconfirmed",
-    "masked-row effects unconfirmed", "query cross-row correlation unconfirmed"})
+    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
+    "query cross-row correlation unconfirmed"})
 
 RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",

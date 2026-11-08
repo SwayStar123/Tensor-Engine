@@ -5,18 +5,18 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 
 ## Open PRs and running leads
 - #134 (task 80c, squirtle): self-check + Lean statement review, then merge.
-- #135 merged. Task 98 running (exact least fixed points of the sweep). Open from #135: copy sets keyed by dim
+- #135 merged. #149 (task 98, exact least fixed points): review fixes (certified extraction, the solver's floor). Open from #135: copy sets keyed by dim
   name (a one-index-constant Sinkhorn consensus missed; onset orders read the first block only): needs per-position
   copy information, the same root as #142's per-primitive axis alignment.
 - #141 (task 77b, eevee): review fixes (M9 clock from fitted powers, pruned shares, route selection slope). Audit
   groups 1, 2, 3, 5 wait on it; group 7 on #134; group 9 after them.
-- #142 (task 81b, psyduck): per-primitive positional axis alignment in tp/spaces.py (review round 3). Then task 97.
+- #142 merged. Task 97 (Gemma's own fraction) and task 99 (copy information by position) running.
 - Task 95 (moonshots 3, chansey): #146 merged. #145 (p27 + frozen parameters: keep them in d.params) and #147
   (p26, pool, attention option A: missed dense shrinking-score rays, stale Lean Attn model, θ ≡ 1 aliasing) in
   review fixes; #143 (prompts) to merge after them.
 - Task 96 (squirtle): exact Hotelling lack-of-fit for 1a.1, gate 2.1's drift TOST, toy optimum drift; JUPITER seed
   budgets go to the user after its re-derived counts.
-- Merged this round: #135, #138, #139, #144, #146; bd03b7805 (master fix after #135).
+- Merged this round: #135, #138, #139, #142, #144, #146; bd03b7805 (master fix after #135).
 - Master defect (from #138's run, plausible per review, not yet confirmed): RuleCheck
   `test_every_branch_of_a_modelled_rule_is_exercised` fails; `rules.py` `gain_helper.wrapped` arm has no recorder.
 - Fast tier at #139's head: 39 min on a loaded box (29 earlier); watch it.

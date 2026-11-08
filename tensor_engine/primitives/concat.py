@@ -14,7 +14,7 @@ from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, 
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
                    PositionMap, Primitive, Sums, UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes,
-                   rescaled, union_restrictions, visible_keys)
+                   rescaled, union_restrictions, visible_keys, same_axes)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -42,6 +42,14 @@ class Concat(Gather, Primitive):
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
         "position axis with several parts carrying signal: needs the joint cross-part-use law and the changed position count"
     )
+
+    def axis_links(self, op):
+        if op.attrs["along"] == "positions":
+            return same_axes(op, list(range(len(op.inputs))))
+        dims = op.output.dims                             # every part has the output's dims but the joined axis
+        joined = next(k for k in range(len(dims)) if any(t.dims[k] != dims[k] for t in op.inputs))
+        return [[("out", joined), ("attr", "axis", 0)]] + [
+            [("out", k), *(("in", i, k) for i in range(len(op.inputs)))] for k in range(len(dims)) if k != joined]
 
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,

@@ -3,6 +3,41 @@
 The calculator is `tensor_engine/tp/` (with `provenance.py`); the done parts are in `docs/done.md`. Statements worth
 proving in Lean are in `docs/formalization.md` "Tensor Programs limit calculator (wave 2, T12)".
 
+## The limit as the reference (task 81)
+`tp.reference.limit_reference` compares a derivation with the limit per row (kinds: real, open = nondegeneracy / bound /
+crossover, onset, noise, unresolved, convention) and lists what is out of reach; `experiments/tp_reference.py` sweeps
+the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open:
+- step-1 transients: onset over-predicts a key-query product's step-1 change in layer 0 only (F8 / fuzz V4); transient
+  orders need step-k copy deviations and propagation shares (F11, gate / router step-1 `delta` rows);
+- steady scan / depth-read value sums (REPORT pass 2): fuzz 25's delta-rule and fuzz 34's depth-read rows sit at
+  onset's fixed point on the training-scale alignment, read as built by step 1's update: stated
+  (`onset.TRAINED_ALIGNMENT`, cited on those rows; they stay real), also on attention W_q / W_k and q/k-norm gains,
+  which the limit shows attained at step 2. `experiments/onset_attainment.py`: finite width sides with the engine for
+  fuzz 25 and moves from the limit toward the engine for fuzz 34 (open). fuzz 34's `read3`: findings 2026-11-07;
+- nondegeneracy rows (F3, q/k-norm gains): the stated training-built means are not certified (a joint law through
+  softmax, norm and sigmoid; no low-dimensional quadrature); a row is open only where the limit told no entry of the
+  mean's sum from zero at the engine's order (`Resolution.told`), so a fault at the mean-zero order stays real where
+  the mean is resolved;
+- Gemma's init `logits` (engine r^0, TP and finite width r^-1/2; the engine flags it, `_own_component_issues`): the LP
+  reads `LINEAR_INIT_COHERENT`'s own row at the head input's full scale, but the final norm leaves an own fraction
+  n^-1/2 beside Θ(1) blocks. Root fix: the own fraction as an LP term (non-convex, a case split; σ n^-1 → n^-3/4);
+- open at onset's fixed point, neither shown attained nor stated (REPORT pass 2, 54 rows): parallel_block / qwen3-MoE
+  rows reading earlier steps' deficit through the eps-damped copy chain (finite width trends toward the engine by step
+  5), fuzz 28's Sinkhorn mixer and its init gradient (F11);
+- the limit's eps regime is `program.symmetry`'s rtol, not `REACH`; unheld below-crossovers (l2 norms, normalised
+  residual, depth_read, rank readings) stay "crossover", with no derived prediction past them;
+- out of reach: buffer RoPE (no module at virtual size), `score_bias`, feature `concat`, `unfold`, inputs with a growing
+  dim, rank "auto" on traced graphs (no base uses: every corpus graph under Muon), dead branches (refused, not pruned);
+- regroups map the dims of the keys each tensor carries (`Layout.regrouped`), sliced reshapes none; dims are per index
+  space (`spaces.split`, from each primitive's positional `axis_links`); compare-internal
+  ValueErrors are triaged as limit refusals; SIGALRM cannot stop native ops (two sweep workers hung past the cap);
+- engine follow-ups the sweep exposed: a feature reduction's coherence per summed dim (one flag reads a copied centred
+  sum LLN over all dims: an upper bound); constant output at extent 1 for softmax / norms (generalising the route's
+  untrained-ray refusal); rules that read an absent zero-init parameter as nothing (an untrained one keeps a stand-in
+  update variable); audit the remaining `param.trainable` reads meaning "takes a step" (primitives, provenance,
+  roles, torch_model) for untrained parameters; slice-level cancellation (a fused parameter's cancelled slice, e.g. the
+  key slice of `b_qkv`, is never stated, so Adam turns its residue into a full step).
+
 ## Rank regime
 Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calculus.read_rank`, task 64, `done.md`
 "One `rank="auto"` rule"); defaults are "full". Parts (c), (d) and the TP check against `Structure.FLAT` are done
@@ -130,8 +165,6 @@ limit's per-step cost is constant. Open:
   one-row family. Open: agreements are untested (a residue at the engine's order over a smaller true term); the level
   at a multi-row family's per-row quantile ALPHA / m; a distribution-free bound (Student's law is assumed); re-run the
   tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 48 replicas of 7-minute runs);
-- **`compare`'s `Row.floor`** never reaches parameter-gradient rows: their sums are keyed `<param>__<layer>`, matched
-  against the row name without the layer suffix;
 - **Frontier replicas:** run at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
   re-measure the DeepSeek replicas;
 - **SGD tail.** SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`);
