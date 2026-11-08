@@ -46,15 +46,11 @@ def test_se_is_not_estimable_from_one_seed():
     assert "se 0.250" in str(Check("forward", "w", 0.0, 0.1, 0.25))
 
 
-def _assert_se(checks, seeds, deterministic=()):
-    """``deterministic``: checks whose value is the same for every seed (the summed loss's gradient is 1), whose
-    spread, hence SE, is exactly 0."""
+def _assert_se(checks, seeds):
     assert checks
     for check in checks:
         if seeds == 1:
             assert math.isnan(check.se), check
-        elif (check.quantity, check.name) in deterministic:
-            assert check.se == 0, check
         else:
             assert math.isfinite(check.se) and check.se > 0, check
 
@@ -72,4 +68,4 @@ def test_module_conformance_reports_the_slope_se(seeds):
     result = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 seeds=seeds)
     for checks in result.values():
-        _assert_se(checks, seeds, deterministic={("grad", "down.weight")})
+        _assert_se(checks, seeds)
