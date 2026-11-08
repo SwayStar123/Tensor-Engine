@@ -152,8 +152,8 @@ theorem variance_firstChaos {f : (Fin k → ℝ) → ℝ} (hf : MemLp f 2 (stdPi
   rw [show (∫ ξ, f ξ ∂(stdPi k)) = chaosB f from rfl, h]
   ring
 
-/-- **The L² criterion (p24 Lemma 4.1).** f is within δ of some affine functional of ξ in L²(N(0, I_k)) iff
-    E R² ≤ δ². -/
+/-- **The L² criterion (p24 Lemma 4.1), in squared error:** some affine functional of ξ has mean squared error
+    ≤ δ² against f in L²(N(0, I_k)) iff E R² ≤ δ² (for δ ≥ 0 this is L² distance ≤ δ). -/
 theorem firstChaos_criterion {f : (Fin k → ℝ) → ℝ} (hf : MemLp f 2 (stdPi k)) (δ : ℝ) :
     (∃ c e, ∫ ξ, (f ξ - aff c e ξ) ^ 2 ∂(stdPi k) ≤ δ ^ 2) ↔ ∫ ξ, chaosR f ξ ^ 2 ∂(stdPi k) ≤ δ ^ 2 := by
   constructor

@@ -21,9 +21,11 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
 
 TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True), but its "
                        "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0 only; trained readers are "
-                       "open (p24; claims.TRAINED_READER_TRANSCRIPT: one step makes the reader norm observable from "
-                       "the transcript and, for phi = id, the training-input output is Gaussian; general trained "
-                       "readers stay open)")
+                       "open (p24; claims.TRAINED_READER_TRANSCRIPT, phi = id: one step makes the reader norm "
+                       "observable from the transcript when eta_u chi |xi|^2/d != 0 (a sufficient condition), and "
+                       "under the Gaussian init law with l' continuous and differentiable at 0 the centred, "
+                       "sqrt(n)-scaled training-input output converges to a Gaussian; general trained readers stay "
+                       "open)")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (

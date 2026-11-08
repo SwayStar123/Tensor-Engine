@@ -939,7 +939,7 @@ READOUT_FIRST_CHAOS = Claim(
 READOUT_INIT_SECOND_MOMENT = Claim(
     name="readout_init_second_moment",
     used_by=("validation (tests/test_claims_clt.py::test_engine_readout_init_exponent_is_the_claimed_second_moment_"
-             "exponent): exact finite-n check of the engine's mu-P readout init exponent -1/2"),
+             "exponent): exponent equality only: the engine's mu-P readout init exponent is the claim's -1/2"),
     statement=("At every width n, under the engine's iid init `Limits.weightLaw n (d+1)` and readout multiplier "
                "m = 1/n, for measurable phi in L2(N(0, |xi|^2/d)): E f = 0 and E f^2 = (1/n) E_Z phi(Z)^2 with "
                "Z ~ N(0, |xi|^2/d), f = Training.out phi (1/n) (Ue E) (ve E) xi. Exponent reading: at n = N^w, "
@@ -961,8 +961,10 @@ READOUT_INIT_SECOND_MOMENT = Claim(
 
 TRAINED_READER_TRANSCRIPT = Claim(
     name="trained_reader_transcript",
-    used_by=("tp/claim_bridge.py TRAINED_READER_OPEN: after one SGD step the reader norm is observable from the "
-             "transcript, and the training-input output's fluctuation is Gaussian (phi = id); beyond that open"),
+    used_by=("tp/claim_bridge.py TRAINED_READER_OPEN: for phi = id, after one SGD step the reader norm is observable "
+             "from the transcript when eta_u chi |xi|^2/d != 0 (sufficient, not necessary), and under the Gaussian "
+             "init law with l' continuous and differentiable at 0 the centred sqrt(n)-scaled training-input output "
+             "converges to a Gaussian; beyond that open"),
     statement=("Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, "
                "chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is "
                "f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i "
@@ -971,8 +973,11 @@ TRAINED_READER_TRANSCRIPT = Claim(
                "with equal f_0 have equal f_1 (algebraic identities, not statements about conditional laws). Under "
                "the init law `Limits.weightLaw n (d+1)`, l' continuous and differentiable at 0, g = |xi|^2/d, "
                "c = l'(0), c2 = l''(0): sqrt(n) (f_1(xi) + (eta_u + eta_v) g c) => N(0, g (1 - (eta_u + eta_v) g c2 "
-               "+ eta_u eta_v g c^2)^2 + 2 (eta_u^2 + eta_v^2) g^2 c^2) (p24 (3.3)); the second term is the even "
-               "fluctuation of (Q(v), Q(h)), absent when c = 0."),
+               "+ eta_u eta_v g c^2)^2 + 2 (eta_u^2 + eta_v^2) g^2 c^2); the second term is the even "
+               "fluctuation of (Q(v), Q(h)), absent when c = 0. This is the engine's mu-P (1/n readout) extension "
+               "of p24 (3.3), which states z_1 => (1 - eta_u - eta_x) G for a 1/sqrt(n) readout z and loss z^2/2: "
+               "z = sqrt(n) f, and SGD at lr eta n on l(f) = f^2/2 is SGD at lr eta on z^2/2, so l = f^2/2 "
+               "(c = 0, c2 = 1) and g = 1 recover it."),
     terms=(),
     lean_identity="""
 (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),

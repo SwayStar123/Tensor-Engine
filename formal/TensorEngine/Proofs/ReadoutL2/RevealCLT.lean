@@ -1,10 +1,13 @@
-/- The executed one-step output on the training input is Gaussian around its limit (gpt-6-pro p24 (3.3)), under the
-   engine's init law (`Limits.weightLaw`). Linear-feature network (φ = id), m = 1/n, lrU = η_u n, lrV = η_v n; with
-   g = ‖ξ‖²/d, c = ℓ'(0), c₂ = ℓ''(0) and ℓ' continuous and differentiable at 0:
+/- The executed one-step output on the training input is Gaussian around its limit, under the engine's init law
+   (`Limits.weightLaw`): the engine's μP (1/n readout) extension of gpt-6-pro p24 (3.3). Linear-feature network
+   (φ = id), m = 1/n, lrU = η_u n, lrV = η_v n; with g = ‖ξ‖²/d, c = ℓ'(0), c₂ = ℓ''(0) and ℓ' continuous and
+   differentiable at 0:
      √n (f₁(ξ) + (η_u + η_v) g c) ⇒ N(0, g (1 − (η_u + η_v) g c₂ + η_u η_v g c²)² + 2 (η_u² + η_v²) g² c²)
    (`reveal_step_clt`). Route: the joint iid CLT of the row statistics (v h, v², h²) (`CLT.iid_joint_clt`), then
    Slutsky through `reveal_out_one`. The first variance term is f₀'s fluctuation, the second the even fluctuation of
-   (Q(v), Q(h)), which vanishes when c = 0. Witness: `reveal_step_clt_witness`. -/
+   (Q(v), Q(h)), which vanishes when c = 0. Witness: `reveal_step_clt_witness`. p24 (3.3) is z₁ ⇒ (1 − η_u − η_x) G
+   for a 1/√n readout z and loss z²/2; with z = √n f, SGD at lr η n on ℓ(f) = f²/2 is SGD at lr η on z²/2, so
+   ℓ = f²/2 (c = 0, c₂ = 1) and g = 1 recover it. -/
 import TensorEngine.Proofs.CLT.IidVector
 import TensorEngine.Proofs.ReadoutL2.Moment
 import TensorEngine.Proofs.ReadoutL2.Reveal
@@ -95,7 +98,7 @@ lemma revealStats_cov (ξ : Fin d → ℝ) :
   all_goals norm_num [g2, g4, hg]
   all_goals ring_nf
 
-/-- The p24 (3.3) limit variance; `c2` is ℓ''(0). -/
+/-- The one-step limit variance (p24 (3.3)'s (1 − η_u − η_x)² at c = 0, c2 = 1, g = 1); `c2` is ℓ''(0). -/
 def revealVar (c c2 ηu ηv g : ℝ) : ℝ :=
   g * (1 - (ηu + ηv) * g * c2 + ηu * ηv * g * c ^ 2) ^ 2 + 2 * (ηu ^ 2 + ηv ^ 2) * g ^ 2 * c ^ 2
 
@@ -186,7 +189,8 @@ lemma reveal_limit_law (dloss : ℝ → ℝ) (ηu ηv : ℝ) (ξ : Fin d → ℝ
     simp [w, revealVar, dotProduct, Matrix.mulVec, Fin.sum_univ_three, g]
     ring_nf
 
-/-- **The one-step transcript CLT (p24 (3.3)), on the executed SGD step:** under `Limits.weightLaw n (d+1)`,
+/-- **The one-step transcript CLT (μP extension of p24 (3.3)), on the executed SGD step:** under
+    `Limits.weightLaw n (d+1)`,
     √n (f₁(ξ) + (η_u + η_v) g ℓ'(0)) ⇒ N(0, revealVar), g = ‖ξ‖²/d, for ℓ' continuous and differentiable at 0. -/
 theorem reveal_step_clt {dloss : ℝ → ℝ} (hc : Continuous dloss) (hd : DifferentiableAt ℝ dloss 0) (ηu ηv : ℝ)
     (ξ : Fin d → ℝ) :
