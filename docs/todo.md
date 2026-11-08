@@ -88,7 +88,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - route flips (task 86): boundary avoidance after training (stated; task 95 measured the tie surviving on a vanishing
     ray with N - k >= 2, not certified from structure); a geometrically converging stream's exact least fixed point
     (refused now: task 98); `first_block_null` / `invariant_params` read only the first block, though a constant mixing
-    makes later blocks start as copies (their mixing gradient then vanishes at step 1: onset orders); the growing-k
+    makes later blocks start as copies (their mixing gradient then vanishes at step 1: onset orders); a Sinkhorn of logits
+    constant along one index only is constant too (consensus), which name-keyed copy sets cannot express (missed: no
+    refusal); the growing-k
     swap count (needs the Gaussian margin lemmas #131 left
     open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
     would span keymask -> softmax -> attend).
