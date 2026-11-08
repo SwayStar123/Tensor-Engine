@@ -481,7 +481,8 @@ def read_graph(distinct: bool, normalised: bool = True) -> Graph:
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     tokens = g.input("tokens", vocab)
-    start = g.linear(tokens, (n, d), "embed") if distinct else g.expand(g.linear(tokens, d, "embed"), (n, d), "copies")
+    start = (g.linear(tokens, (n, d), "embed") if distinct
+             else g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,)))
     streams = g.stream(start, "stream", depth=Mono.of(depth=1))
     xh = g.norm(streams, "xh", over=(n, d))
     weights = g.act(g.linear(xh, (n,), "W_gate"), "sigmoid", name="A")

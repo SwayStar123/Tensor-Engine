@@ -629,7 +629,7 @@ def test_a_layout_step_aliases_its_node_only_for_the_quantities_it_keeps_exactly
     cut = g.slice(x, (half,), "cut", select={"f": (0, 0.5)})
     scaled = g.scale(x, Mono.of(width="-1/2"), "scaled")
     shifted = g.offset(x, "shifted", value=0.7)
-    repeated = g.expand(x, (copies, f), "repeated")
+    repeated = g.expand(x, (copies, f), "repeated", new=(0,))
     builder = SimpleNamespace(traced=SimpleNamespace(tensor_nodes={"x": "node_x"}, layout_nodes={}, unobservable={}))
     builder.hide = partial(_Builder.hide, builder)
     for op in g.ops:

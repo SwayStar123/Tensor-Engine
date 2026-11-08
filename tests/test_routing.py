@@ -665,8 +665,9 @@ def _locality(build):
     (lambda g, x, e: (g.rope(x, "r", x.dims[1]).producer, 0), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res").producer, 1), True),
     (lambda g, x, e: (g.residual(g.stream(x, "s", Mono.of(depth=1)), x, "res", normalized="step").producer, 1), False),
-    (lambda g, x, e: (g.expand(x, (g.dim("n", base_size=2), *x.dims), "copies").producer, 0), True),
-    (lambda g, x, e: (g.expand(g.input("y", x.dims[1], encoding="dense"), x.dims, "spread").producer, 0), False),
+    (lambda g, x, e: (g.expand(x, (g.dim("n", base_size=2), *x.dims), "copies", new=(0,)).producer, 0), True),
+    (lambda g, x, e: (g.expand(g.input("y", x.dims[1], encoding="dense"), x.dims, "spread", new=(0,)).producer, 0),
+     False),
     (lambda g, x, e: (g.reshape(x, (g.dim("flat", base_size=8 * 1, experts=1, width=1),), "flat").producer, 0), False),
 ], ids=["contract query", "contract key", "norm over features", "norm over members", "batch statistics",
         "linear over members", "rope", "residual", "normalised residual", "expand kept",
@@ -990,7 +991,7 @@ def test_a_route_ranking_copied_across_the_members_is_refused():
         g = Graph()
         members = g.dim("members", base_size=4, experts=1)
         source = g.input("source", g.dim("in", width=1), encoding="dense")
-        logits = g.expand(g.linear(source, (), "W_s"), (members,), "copies") if copied else g.linear(
+        logits = g.expand(g.linear(source, (), "W_s"), (members,), "copies", new=(0,)) if copied else g.linear(
             source, members, "W_s")
         values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
         routed = g.route(g.act(logits, "sigmoid", "scores"), values, members, g.dim("top", base_size=1), "routed")
@@ -1010,11 +1011,11 @@ def test_a_ranking_copied_in_the_first_block_is_refused(copied_write):
     cannot establish boundary avoidance at an earlier query (`onset._init_blocks` reads every block's)."""
     g = Graph()
     members, hidden = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1)
-    start = g.expand(g.linear(g.input("tokens", g.dim("vocab")), (), "embed"), (members,), "copies")
+    start = g.expand(g.linear(g.input("tokens", g.dim("vocab")), (), "embed"), (members,), "copies", new=(0,))
     h = g.stream(start, "stream", depth=Mono.of(depth=1))
     routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(h, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
-    y = (g.expand(g.linear(routed, (), "W_back"), (members,), "write") if copied_write
+    y = (g.expand(g.linear(routed, (), "W_back"), (members,), "write", new=(0,)) if copied_write
          else g.linear(routed, members, "W_back"))
     g.loss(g.linear(g.residual(h, y, "res"), g.dim("classes"), "W_out"))
     with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members'"):
