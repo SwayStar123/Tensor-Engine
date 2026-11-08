@@ -16,7 +16,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, X
-from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first
+from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
 
 
 class StopGradient(Primitive):
@@ -24,6 +24,9 @@ class StopGradient(Primitive):
     elementwise = True
     layout_preserving = True
     affine = True
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     builders = ("stop_gradient",)
 

@@ -93,19 +93,22 @@ def test_a_fixed_norm_eps_outgrowing_its_moment_is_reported():
     """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys), so its fixed eps
     outgrows the second moment along seq; deep_transformer's norms read order-one inputs."""
     d = derive_for(attention_block(output="norm", unit=True), ADAM)
-    assert d.issues == [] and len(d.assumed) == 1
-    assert d.assumed[0].startswith("attn_norm adds a fixed eps") and "along seq" in d.assumed[0]
-    assert derive_for(deep_transformer(), ADAM).assumed == []
+    assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}
+    d = derive_for(deep_transformer(), ADAM)
+    assert d.eps_crossovers() == set()
 
 
-@pytest.mark.parametrize("kind, grows, moment", [("rms", True, "n^-1"), ("l2", True, "1"), ("l2", False, "n^-1")])
-def test_a_norm_adds_eps_to_the_mean_or_the_sum_of_squares(kind, grows, moment):
-    """RMS adds eps to the mean square, L2 to the sum over the normalised dims: over a growing dim the sum keeps an
-    n^-1/2 input's moment at order one."""
+@pytest.mark.parametrize("kind, clamp, grows, moment, eps", [
+    ("rms", False, True, "n^-1", 1e-3), ("l2", False, True, "1", 1e-3 / 8), ("l2", False, False, "n^-1", 1e-3 / 8),
+    ("l2", True, False, "n^-1", 1e-6 / 8)])
+def test_a_norm_adds_eps_to_the_mean_or_the_sum_of_squares(kind, clamp, grows, moment, eps):
+    """RMS adds eps to the mean square, L2 to the sum over the normalised dims (eps per base entry), a clamp weighs eps^2
+    against it: over a growing dim the sum keeps an n^-1/2 input's moment at order one."""
     g = Graph()
-    over = g.dim("d", width=1) if grows else g.dim("d")
-    op = g.norm(g.input("x", over, encoding="dense"), "y", gain=False, kind=kind).producer
-    assert str(primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")])) == moment
+    over = g.dim("d", width=int(grows), base_size=8)
+    op = g.norm(g.input("x", over, encoding="dense"), "y", gain=False, kind=kind, eps=1e-3, clamp=clamp).producer
+    found, ratio = primitives.of(op).eps_moment(op, [Mono.of(width="-1/2")])
+    assert str(found) == moment and ratio == pytest.approx(eps, rel=1e-12)
 
 
 def test_renormalising_ops_add_eps_to_their_sources_moments():
@@ -117,8 +120,8 @@ def test_renormalising_ops_add_eps_to_their_sources_moments():
     read = next(op for op in attnres_graph().ops if op.kind == "depth_read" and len(op.inputs) == 2)
     g = Graph()
     exact = g.norm(g.input("x", g.dim("d", width=1), encoding="dense"), "y", gain=False, eps=0).producer
-    assert str(primitives.of(normalized).eps_moment(normalized, [small, unit])) == "n^-1"
-    assert str(primitives.of(read).eps_moment(read, [unit, small])) == "n^-1"
+    assert str(primitives.of(normalized).eps_moment(normalized, [small, unit])[0]) == "n^-1"
+    assert str(primitives.of(read).eps_moment(read, [unit, small])[0]) == "n^-1"
     assert primitives.of(plain).eps_moment(plain, [small, unit]) is None
     assert primitives.of(exact).eps_moment(exact, [small]) is None
 
@@ -419,8 +422,9 @@ def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph
 # ----- invariances: a loss shift-invariant parameter never moves -------------------------------------------------------
 def test_a_key_bias_is_invariant_through_the_softmax():
     """A bias on the keys adds q . b0 to every score of a query: softmax shift invariance, so its gradient is exactly zero
-    (the executed graph agrees); the query and value biases are not invariant, and neither is a key bias that is rotated
-    (rope) or normalised after the bias."""
+    (the executed graph agrees) and it is held at its init with no lr, as a frozen parameter (`onset.untrained`); the
+    query and value biases are not invariant, and neither is a key bias that is rotated (rope) or normalised after the
+    bias."""
     import torch
 
     from tensor_engine.parameterization import parameterize
@@ -430,6 +434,11 @@ def test_a_key_bias_is_invariant_through_the_softmax():
     graph = gpt(2)
     assert nd.onset(graph).unused == ["b_k0", "b_k1"]
     d = derive_for(graph, ADAM)
+    held = parameterize(d, ADAM)
+    for name in ("b_k0", "b_k1"):
+        assert d.params[name].mu is None and d.params[name].grad is None and held[name].lr is None
+        assert f"parameter {name} gets an identically zero gradient: held at its init (no step)" in d.issues
+    assert all(held[name].lr is not None for name in ("b_q0", "b_v0", "b_q1", "b_v1"))
     base = {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {})).double()

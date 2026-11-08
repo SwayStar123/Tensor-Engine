@@ -47,23 +47,32 @@ import torch
 import torch.nn.functional as F
 
 from .. import roles
-from ..param_geometry import param_geometry
 from .. import torch_ops as ops
+from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..calculus import Transform, with_settings
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
+from ..param_geometry import param_geometry
+from ..parameterization import rule_for
 from ..primitives import of
 from ..primitives.base import weight_std
+from ..provenance import source
+from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
-from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
-from ..provenance import source
-from .series import Saturated, Scalar, Series, Term, par_generic
+from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .tape import Layout, Node, Tape
+from .series import Saturated, Scalar, Series, Term, par_generic, par_mul
+from .spaces import split
+from .tape import Layout, Node, Tape, regroup
 from .updates import Hyper, take_unreached
-from ..sde import Undetermined
+
+
+INDEPENDENT_COORDINATES = Stated(
+    "independent summed coordinates",
+    "without fluctuations, an init fluctuation recorded for a zero-limit sum, or carried through a reduction, is an RMS "
+    "estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance")
 
 
 def to_scalar(m, ratios: dict) -> Scalar:
@@ -245,7 +254,8 @@ class LimitModel:
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
     `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
-    mean-field network, every mask replaced by its mean)."""
+    mean-field network, every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
+    (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's)."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
@@ -257,6 +267,7 @@ class LimitModel:
         if any(p.ball is not None for p in graph.params.values()):
             raise NotImplementedError("a parameter with a norm ball: the limit does not execute the forward-time "
                                       "renormalisation")
+        graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
@@ -270,12 +281,17 @@ class LimitModel:
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}
+        # op -> the width exponent of the moment its fixed eps outgrows (`Derivation.eps_crossovers`): a limit rule
+        # that can hold eps at that scale (the derivation's regime) and adds the op to ``held``
+        self.eps_moments = {c.tensor: c.leading for (_, name), found in derivation.crossovers.items() for c in found
+                            if c.claim == NORM_EPS_DOMINANCE.name and c.axis == "width" and c.tensor == name}
+        self.held: set[str] = set()
         self.hyper = {}
         geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
-            r = rules[name]
-            if r.lr is None:            # frozen, or no gradient reaches it: kept at its init, never stepped (`step`)
+            r = rule_for(rules, name, p.trainable)
+            if r.lr is None:                # frozen, untrained or no gradient reaches it: kept at its init (`step`)
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
@@ -288,7 +304,7 @@ class LimitModel:
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
                                base_residuals=self._base_residuals, base_std={}, training=training,
-                               runtime_size=self._runtime_size)
+                               runtime_size=self._runtime_size, ratios=self.shape.ratios)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
@@ -453,11 +469,12 @@ class LimitModel:
 
     def param(self, op: Op, layer: int):
         """The op's parameter in this layer (a tape node, a `GrownMatrix` or a `GroupedMatrix`)."""
-        value = self.params[self._param_key(op, layer)]
+        key = self._param_key(op, layer)
+        value = self.params[key]
         if op.attrs.get("parameter_detached"):
             if self.is_grown(value):
                 raise NotImplementedError(f"detached use of grown parameter {op.param.name!r}")
-            value = self.tape.detach(value, f"{op.param.name}.detach")
+            value = self.tape.detach(value, f"{key}.detach")       # named per layer, like the map node below
         parameter_map = op.attrs.get("parameter_map")
         if parameter_map is None:
             return value
@@ -466,7 +483,7 @@ class LimitModel:
         fn = parameter_map.apply
         degree, odd = symmetry(fn, value.shape, self.dtype)
         return self.tape.smooth(fn, [value], [degree], self._mapped_axes(op, value.axes), odd=odd,
-                                name=f"{op.param.name}.map")
+                                name=f"{key}.map")     # `compare._floor` reads the parameter off the key
 
     @staticmethod
     def _mapped_axes(op: Op, stored: tuple) -> tuple:
@@ -512,20 +529,25 @@ class LimitModel:
                              f"{node.axes}, expected {expected}")
 
     def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
-        """Apply a fixed map after checking its traced input and carrying its traced output layout."""
+        """Apply a fixed map after checking its traced input and carrying its traced output layout (a regroup's keys
+        mapped onto its output dims, `tape.regroup`)."""
+        axes = self.map_axes(op, x, name, axes)
+        return self.fixed_map(x, fn, axes, name, sums, segments=regroup(op, self.layout.base))
+
+    def map_axes(self, op: Op, x: Node, name: str, axes: tuple | None = None) -> tuple:
+        """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
         self.validate_axes(x, op.inputs[0], op, name)
         if axes is None and op.inputs[0].physical_layout is not None and op.output.physical_layout is None:
             raise ValueError(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
-        output_axes = self.act_axes(op.output) if axes is None else axes
-        return self.fixed_map(x, fn, output_axes, name, sums)
+        return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
-                  expected_axes: tuple | None = None, what: str = "fixed map") -> Node:
+                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = ()) -> Node:
         """The single checked path for fixed maps, including maps of internal tape nodes."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -593,15 +615,38 @@ class LimitModel:
         if message not in self.issues:
             self.issues.append(message)
 
+    def record_fluctuation(self, name: str, fn, a: Series, b: Series, summed, scale: Scalar) -> None:
+        """At init, a moment the tape dropped a nonzero CLT part of (`Tape.dropped`: no fluctuations) records its RMS
+        estimate (`moment_fluctuation`) times ``scale`` in `fluctuations`; a sum read as exactly zero records none."""
+        if not (self.at_init and name in self.tape.dropped):
+            return
+        best = self.moment_fluctuation(fn, a, b, summed)
+        if best is not None:
+            self.read_independent(name)
+            self.fluctuations[name] = (best[0] + scale.exp, best[1] * abs(scale.coef))
+
+    def read_independent(self, name: str) -> None:
+        """Record (`issue`) that ``name``'s init fluctuation rests on `INDEPENDENT_COORDINATES`."""
+        self.issue(f"{name}: {INDEPENDENT_COORDINATES.statement}")
+
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
         """Estimate the CLT-order exponent and RMS coefficient of a zero-limit moment at init.
         The RMS formula assumes independent centered coordinate products with finite second moment;
-        parity alone does not establish those assumptions or a Gaussian limit."""
+        parity alone does not establish those assumptions or a Gaussian limit, nor a sum coherent along some of its
+        dims (`Layout.sum_of`), which is rejected."""
         coef, power = self.layout.sum_factor(summed)
+        independent = sum_power(power, zero_mean=True)
         best = None
         for ea, ta in a.terms.items():
             for eb, tb in b.terms.items():
-                e = ea + eb + sum_power(power, zero_mean=True)
+                for _, pa, _ in ta.parts():
+                    for _, pb, _ in tb.parts():
+                        _, shift, clt = self.layout.sum_of(par_mul(pa, pb), summed)
+                        if clt and shift != independent:
+                            raise NotImplementedError(
+                                f"an init fluctuation coherent along some of the summed dims {sorted(map(str, summed))}:"
+                                " its RMS is not the independent-coordinates estimate")
+                e = ea + eb + independent
                 if best is None or e > best[0]:
                     best = (e, (fn(ta.coef ** 2, tb.coef ** 2) * coef).mean().sqrt().item())
         return best
@@ -799,6 +844,7 @@ class LimitModel:
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
         for t in range(steps + 1):
+            self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:
                 values = self.forward(tokens, step=t, inputs=inputs)
             except Saturated as e:       # the run left the regime of bounded maps: report it and stop

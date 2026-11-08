@@ -11,7 +11,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
-                                       GradientScale)
+                                       GradientScale, NORM_EPS_DOMINANCE)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
@@ -525,14 +525,15 @@ def test_existing_propagation_share_is_also_flipped():
 
 
 def test_a_derivation_note_does_not_block_provenance():
-    """A note (`Derivation.assumed`: here `attn_norm`'s fixed eps along seq) is no failure of an ablation: none is
-    blocked by it, and the coefficients keep their dependencies."""
+    """An eps crossover (here `attn_norm`'s fixed eps along seq) is no failure of an ablation: none is blocked by it,
+    and the coefficients keep their dependencies."""
     from tensor_engine.model_zoo.models import attention_block
     d = derive_for(attention_block(output="norm", unit=True), ADAM)
-    assert d.assumed
+    assert d.eps_crossovers()
     data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8},
                         include_provenance=True)
-    assert not [why for whys in data["provenance"]["requires"].values() for why in whys if "fixed eps" in why]
+    assert not [why for whys in data["provenance"]["requires"].values() for why in whys
+                if NORM_EPS_DOMINANCE.name in why]
     assert any(entry["depends_on"] for p in data["parameters"].values() for entry in p["entries"].values())
 
 
@@ -656,7 +657,8 @@ def test_default_export_does_not_derive_again(monkeypatch):
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     assert calls == 0
     assert data["provenance"]["computed"] is False
-    assert not [why for whys in data["provenance"]["requires"].values() for why in whys if "fixed eps" in why]
+    assert not [why for whys in data["provenance"]["requires"].values() for why in whys
+                if NORM_EPS_DOMINANCE.name in why]
 
 
 @pytest.mark.parametrize("error", [ValueError("implementation bug"), CertificateValidationError("bad certificate")])

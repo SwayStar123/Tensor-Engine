@@ -19,7 +19,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, St
                         averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled)
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled, same_axes)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -32,6 +32,12 @@ class Attend(Primitive):
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
+
+    def axis_links(self, op):
+        links = same_axes(op, [1])                       # the output has v's dims; probs prefix them
+        for k in range(len(op.inputs[0].dims)):
+            links[k].append(("in", 0, k))
+        return links
 
     builders = ("attend",)
 

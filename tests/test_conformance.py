@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
 from functools import partial
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -64,6 +65,14 @@ class _FixedFactor:
         return op.factor
 
 
+RATIOS = {"seq": 1.0}
+
+
+def _base_ctx():
+    """The execution context at the base shape: a fused factor at ratio 1."""
+    return SimpleNamespace(ratios=RATIOS, factor=lambda op: op.factor.value(RATIOS))
+
+
 def _reduction(operation):
     from tensor_engine.primitives import of
 
@@ -104,7 +113,7 @@ def test_growing_position_reduction_forward_conformance(operation):
     def measure(count, seed):
         torch.manual_seed(seed)
         inputs = torch.randn(4096, count, 4)
-        return primitive.run(op, [inputs], None, None).square().mean().sqrt().item()
+        return primitive.run(op, [inputs], None, _base_ctx()).square().mean().sqrt().item()
 
     slope = _slope_mean(measure)
     assert not slope.rejects(forward, at=competing)
@@ -130,7 +139,7 @@ def test_growing_position_reduction_coherent_change_conformance(operation):
         base = torch.randn(256, count, 4)
         step = torch.randn(256, 1, 4) if coherent_step else torch.randn(256, count, 4)
         step = step.expand(-1, count, -1) * 1e-3
-        moved = primitive.run(op, [base + step], None, None) - primitive.run(op, [base], None, None)
+        moved = primitive.run(op, [base + step], None, _base_ctx()) - primitive.run(op, [base], None, _base_ctx())
         return moved.square().mean().sqrt().item()
 
     aligned = _slope_mean(lambda count, seed: change(count, seed, True))
@@ -150,7 +159,7 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     op = reduced.producer
     inputs = torch.randn(2, 6, 3, requires_grad=True)
 
-    output = of(op).run(op, [inputs], None, None)
+    output = of(op).run(op, [inputs], None, _base_ctx())
     gradient = torch.autograd.grad(output.sum(), inputs)[0]
 
     torch.testing.assert_close(gradient, torch.full_like(inputs, factor(inputs.shape[1])))
@@ -426,19 +435,21 @@ def test_measurement_keeps_a_fixed_dims_exact_extent():
 
 
 def test_measurement_rederives_the_route_exposure():
-    """A route's exposure k / N is fixed at build from its dims' base sizes (`moe_block`: 1 / 1); measured at
-    `MOE_BASE` the members read the measurement's k / N (`sde.parameter_exposures`, `Linear.base_counts`'s "top")."""
+    """A route's exposure k / N is fixed at build from its dims' base sizes (`moe_block`: `MOE_BASE`'s 2 / 4); measured
+    at another base the members read the measurement's k / N (`sde.parameter_exposures`, `Linear.base_counts`'s
+    "top")."""
     from tensor_engine.primitives import of
     from tensor_engine.primitives.route import MOE_BASE, moe_block
     from tensor_engine.sde import parameter_exposures
     g = moe_block()
-    k, n = MOE_BASE["topk"], MOE_BASE["experts"]
+    base = {**MOE_BASE, "experts": 2 * MOE_BASE["experts"]}
+    k, n = base["topk"], base["experts"]
     members = {op.param.name for op in g.ops if "support_over" in op.attrs}
     assert {"W_gate", "W_up", "W_down"} <= members
     built = parameter_exposures(g)
     declared = Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)
     assert {built[name].constant for name in members} == {declared}
-    measured_graph = validate.at_measurement(g, MOE_BASE, {}, batch=2, seq=16)
+    measured_graph = validate.at_measurement(g, base, {}, batch=2, seq=16)
     assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
     exposures = parameter_exposures(measured_graph)
     assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}
@@ -1312,12 +1323,12 @@ EVIDENCE = ("certificates", "row_steps", "pruning", "rises")
 
 def _differences(base_d, d) -> list[tuple[str, object]]:
     """(field, key) of every difference between two derivations, over all their fields but the graphs (``graph``,
-    ``source``), `derived_with`, the `EVIDENCE` fields and closures: key is the entry of a dict field that differs, None
-    for another field."""
+    ``source``), `derived_with`, the orders memo, the `EVIDENCE` fields and closures: key is the entry of a dict field
+    that differs, None for another field."""
     out = []
     for f in dataclasses.fields(d):
         before, after = getattr(base_d, f.name), getattr(d, f.name)
-        if f.name in ("graph", "source", "derived_with", *EVIDENCE) or callable(after):
+        if f.name in ("graph", "source", "derived_with", "orders_memo", *EVIDENCE) or callable(after):
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]

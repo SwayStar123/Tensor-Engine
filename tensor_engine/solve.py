@@ -74,9 +74,9 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived,
-                          Propagation, Stated, Structure, attained_divisors, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence)
+                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
+                          GradientScale, Propagation, Stated, Structure, attained_divisors,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, message, mono_max, mono_min,
                         ray_label, same_on_axes, swept, sweeping)
@@ -182,6 +182,10 @@ class DesiderataConflict:
         return f"the stated desiderata conflict with stability ({reason}){self.frozen}"
 
 
+class InvalidState(DerivationError):
+    """A state's rules raise issues (`state`, `forward_scales`): no scales to read there."""
+
+
 class Unbounded(DerivationError):
     """A maximised objective has no upper bound over the rows: it does not affect any constrained tensor. ``ray``: the
     variables a direction of unbounded increase moves."""
@@ -252,8 +256,8 @@ class Build:
 class ParamResult:
     param: Param
     sigma: Mono | None   # effective weight entries at init (None: zero init)
-    mu: Mono | None      # effective weight entry change per step (None: frozen, `Param.trainable`)
-    grad_out: Mono | None    # loss-gradient scale of the op's output (None: no gradient reaches it, derived frozen)
+    mu: Mono | None      # effective weight entry change per step (None: frozen or `onset.untrained`)
+    grad_out: Mono | None    # loss-gradient scale of the op's output (None: none reaches it, derived frozen or untrained)
     activation: Mono     # activation multiplying the parameter in its gradient
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
@@ -308,7 +312,7 @@ class Derivation(DesiderataReport):
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
-    # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
+    # own rows read over a fixed count: the CLT exponent holds below a crossover (`_own_row_notes`)
     assumed: list[str] = field(default_factory=list)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     # Numeric op attributes whose value must transfer with the graph axes: (output, attribute) -> (scale, reason).
@@ -343,6 +347,8 @@ class Derivation(DesiderataReport):
     # `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
+    # `onset.orders` results by what they read (held, so the identities in the keys stay theirs), shared by its copies
+    orders_memo: dict = field(default_factory=dict, repr=False, compare=False)
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
@@ -378,6 +384,11 @@ class Derivation(DesiderataReport):
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
         return {key: rests for key, rests in along.items() if rests}
+
+    def eps_crossovers(self) -> set[tuple[str, str]]:
+        """(op, axis) of every op whose fixed eps outgrows its moment along the axis (`_eps_crossovers`)."""
+        return {(c.tensor, c.axis) for found in self.crossovers.values() for c in found
+                if c.claim == NORM_EPS_DOMINANCE.name}
 
     def crossovers_along(self, axis: str, *, step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """`crossovers` along ``axis`` that bound a measurement of optimizer step ``step`` (`Crossover.applies`)."""
@@ -893,11 +904,12 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
+    stepped = _stepped(graph, zero)
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
         if op.param is not None:
-            p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.trainable else None, None)
+            p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.name in stepped else None, None)
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         reached = op.output in attained
@@ -1006,9 +1018,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
-    live, mapped = {}, graph.fixed_inits
+    live, mapped, stepped = {}, graph.fixed_inits, _stepped(graph, zero)
     for name, p in graph.params.items():
-        mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
+        mu = Affine.var(Var("mu", name)) if name in stepped else None      # a frozen parameter has no updates
         sigma = None if name in zero else Affine.var(Var("sigma", name))
         live[name] = _scales(p, sigma, mu, Affine(grown[name]) if name in grown else None)
         if name in mapped and mu is not None:      # a map f(p) reads p as a power law only for O(1) steps
@@ -1402,12 +1414,12 @@ def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> li
     that writes."""
     deferred = _deferred_params(graph)
     late = {name for names in deferred.values() for name in names}
-    segments, seen = [], set()
+    segments, seen, stepped = [], set(), _stepped(graph, zero)
 
     def add(order, p) -> None:
         if p.name not in zero:
             order.append(Var("sigma", p.name))
-        if p.trainable:
+        if p.name in stepped:
             order.append(Var("mu", p.name))
 
     for op in graph.canonical_ops():
@@ -2344,21 +2356,13 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             r.grad_init = at_init.params[name].grad
-            if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
+            if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                 read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
                 d.param_stated[name] = tuple(dict.fromkeys(read))
-    from .onset import cancelled, invariant_params, onset
+    from .onset import alignment_params, cancelled, onset, untrained
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
-    updates, cancels = onset(graph, zero).update, cancelled(graph)
-    # a gradient identically zero wherever defined (`onset.invariant_params`): the rules below still print a step for it
-    globally = invariant_params(graph, finite=True)
-    d.issues.extend(NotDerived(
-        f"coefficients not derived: {name}'s gradient is identically zero ("
-        + ("the loss is invariant to it" if name in globally
-           else "the loss is invariant to its small changes; a finite step can change the output")
-        + "): the lr and weight decay printed for it are not derived, until the derivation stops stepping such "
-        "parameters", (name,))
-        for name in sorted(invariant_params(graph)) if graph.params[name].trainable)
+    # an untrained parameter takes no step, so no residue is amplified: the statement is the stepped ones'
+    updates, cancels = onset(graph, zero).update, cancelled(graph) - untrained(graph)
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above
@@ -2369,7 +2373,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
-    for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
+    for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
+                              *_copy_param_stated(d).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -2380,6 +2385,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
+    aligned, attainment = alignment_params(d, optimizer)
+    for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates, param_input_laws, require_input_laws
     laws = param_input_laws(d, updates)
@@ -2402,7 +2410,7 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
     readers = {}
     for name in sorted(weak):
         p, r = d.graph.params[name], d.params.get(name)
-        if r is None or not p.trainable:
+        if r is None or r.mu is None:       # frozen or untrained (`onset.untrained`): no step reads the gradient
             continue
         lr = not optimizer.transform_for(p, geometry[name]).gradient_free_step
         coefficients = (("lr",) if lr else ()) + (
@@ -2437,7 +2445,7 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
 
 def _rank_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers of the trained parameters' rank readings (`Optimizer.rank_reading`) at each use's
-    change row, closed like the rules' (`_rests_on`); what each parameter's reading rests on (`_derive_for` states
+    change row, closed like the rules' (`rests_on`); what each parameter's reading rests on (`_derive_for` states
     it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
@@ -2446,7 +2454,7 @@ def _rank_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stat
         if op.param is not None and op.param.name in readings:
             if found := readings[op.param.name].crossovers_at(op.output.name):
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
-    for key, found in _rests_on(d.graph, own, d.assumptions).items():
+    for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
     return {name: reading.stated for name, reading in readings.items()}
@@ -2468,6 +2476,9 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
 
 
 BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
+# a training-built mean read at its largest order, not derived: below it, the coefficients read off the gradient are off
+UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an upper bound: where the mean is "
+                    "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
@@ -2479,10 +2490,12 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         if (not op.has_copies or mean is None or mean.statistic is None
                 or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
             continue
-        value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
+        built = mean.training_only and mean.exponent is not None
+        value = ("exactly zero" if mean.exponent is None else f"at most O({mean.exponent})" if built
+                 else f"Theta({mean.exponent})")
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                        "structure")
+                        f"structure{UPPER_BOUND_MEAN if built else ''}")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
@@ -2671,6 +2684,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
                                          hold_inits),
             floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
     with rule_memo.scope():         # one memo for both attempts
+        _check_gradient_free_rays(graph)
         try:
             return held(False)
         except _UnverifiedInits as error:
@@ -2915,6 +2929,33 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
     return d
 
 
+def _check_gradient_free_rays(graph: Graph) -> None:
+    """Refuse parameters, frozen or not, with an identically zero gradient (`onset.gradient_free`) where one axis grows
+    alone but not on the whole graph: their gradient, and a trainable one's rule, is not one power law (e.g. a
+    renormalised route at reference k = 1 whose k grows on other axes only). A check of the graph's ignored-tensor
+    structure, not of training: refusing a frozen parameter there is intended."""
+    from .onset import gradient_free, loss_ignored        # cycle: onset imports solve
+    full, ignored = gradient_free(graph), loss_ignored(graph)
+    for axis in sorted(graph.scaling_axes):
+        along = along_graph(graph, {axis: Fraction(1)})
+        mixed = gradient_free(along) - full
+        if mixed:
+            newly = loss_ignored(along) - ignored
+            ops = sorted({op.output.name for op in along.ops
+                          if op.output.name not in newly and any(t.name in newly for t in op.inputs)})
+            raise DerivationError(f"parameters {sorted(mixed)} get an identically zero gradient where only {axis} "
+                                  f"grows (the loss ignores {sorted(newly)} through {ops} there), but not on the whole "
+                                  "graph: no single power law; change the reference sizes (e.g. a route's reference k)")
+
+
+def _stepped(graph: Graph, zero) -> frozenset[str]:
+    """The parameters with an update variable: trainable and not `onset.untrained` (identically zero gradient), except
+    a zero-initialised untrained one, whose exact zero has no scale: the rules read its update as a stand-in (an upper
+    bound), and the result reports none (`evaluate_resolved`)."""
+    from .onset import untrained        # cycle: onset imports solve
+    return frozenset(name for name, p in graph.params.items() if p.trainable) - (untrained(graph) - set(zero))
+
+
 def _same_scales(a: Derivation, b: Derivation) -> bool:
     return a.factors == b.factors and all((r.sigma, r.mu) == (b.params[k].sigma, b.params[k].mu)
                                           for k, r in a.params.items())
@@ -3136,9 +3177,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         (``rates``) the graph and the exponent-valued assumptions are both mapped to its single axis."""
         g = graph if rates is None else along_graph(graph, rates)
         a = assumptions if rates is None else _along_assumptions(assumptions, rates, graph, g)
-        solved = {}
+        solved, stepped = {}, _stepped(g, zero)
         for name, p in g.params.items():
-            mu = Mono.from_dict(solution[Var("mu", name)]) if p.trainable else None
+            mu = Mono.from_dict(solution[Var("mu", name)]) if name in stepped else None
             part = grown.get(name) if rates is None or name not in grown else along_scale(grown[name], rates)
             solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, part)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
@@ -4039,7 +4080,18 @@ def _evaluation(graph: Graph, scales: dict[str, ParamScales], assumptions: Assum
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:
         raise DerivationError(f"free multipliers need values to evaluate: {missing}")
+    return evaluate_with_shares(graph, scales, assumptions, factors)
+
+
+def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
+                         factors: dict[str, Mono]) -> Derivation:
+    """`evaluate_resolved` at the built shares its result implies where ``assumptions`` leave them None
+    (`_derived_propagation`; unsettled shares are an issue starting `UNSETTLED_SHARES`), returned unsettled as a
+    diagnostic (`Derivation.unsettled`): the caller reads `Derivation.settled`."""
     return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+
+
+UNSETTLED_SHARES = "the built shares of the changes "
 
 
 @rule_memo.scope()
@@ -4128,8 +4180,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = final(replace(assumptions, propagation=Propagation()))
-    derivation.issues.append(f"the built shares of the changes {why}: read as the whole change built (the "
-                             "operator-norm bound)")
+    derivation.issues.append(f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm bound)")
     return derivation
 
 
@@ -4371,7 +4422,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
-    crossovers = _crossovers(graph, ctx, assumptions)     # before the gradients' deviation runs (`copies`)
+    crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
             continue
@@ -4398,17 +4449,22 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
     param_grads = {name: mono_max(values) for name, values in uses.items()}
+    from .onset import gradient_free, untrained            # cycle: onset imports solve
+    held, free = untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
         s = scales[name]
-        if name not in param_grads:      # its init only, no step (`derive` froze it)
+        if name not in param_grads and name not in held:      # its init only, no step (`derive` froze it)
             ctx.issues.append(f"parameter {name} gets no gradient from the loss: derived frozen")
             params[name] = ParamResult(param, s.sigma, None, None, ONE, geometry[name])
             continue
+        if name in held:
+            ctx.issues.append(f"parameter {name} gets an identically zero gradient: held at its init (no step)")
         if name in null:
             ctx.issues.append(f"parameter {name}'s gradient is identically zero at the copies' symmetric point "
                               "(`copies`): its rule is the copies-broken reading")
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure)
+        params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if name in free
+                        else ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure))
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
@@ -4420,11 +4476,11 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    grad={t.name: v for t, v in grad.items()},
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
                    crossovers=crossovers,
-                   assumed=_eps_notes(graph, fwd) + _own_row_notes(graph, fwd, assumptions, overestimated.keys()),
+                   assumed=_own_row_notes(graph, fwd, assumptions, overestimated.keys()),
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
                    stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
-                   + _copy_stated(assumptions) + _grown_starts_stated(assumptions)
+                   + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + crossover.stated(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -4483,18 +4539,36 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dic
     return {name: mono_max(values) for name, values in uses.items()}
 
 
-def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> tuple[dict, dict, dict]:
+def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
+          forward: dict[str, Mono] | None = None) -> tuple[dict, dict, dict]:
     """(change, tensor gradient, parameter gradient) scales by name of a training state of ``d``'s parameterization
     under ``a``. ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None:
-    none; a zero-init parameter with neither is exactly zero). The init forward scales are ``d``'s (`onset.orders`)."""
-    ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=d.forward)
+    none; a zero-init parameter with neither is exactly zero). ``forward``: the state's forward scales (default
+    ``d``'s; `onset.orders` passes each step's, `forward_scales`)."""
+    forward = d.forward if forward is None else forward
+    ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     param_grads = _param_grads(d.graph, grad, acts, ctx)
     if ctx.issues:
-        raise DerivationError("invalid training state: " + "; ".join(ctx.issues))
+        raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads)
+
+
+def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> dict[str, Mono]:
+    """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
+    `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules alone (`_propagate`'s forward: an update op's
+    stream read imposes requirements only)."""
+    ctx = _EvalContext(d.graph, a, d.evaluated_factors)
+    fwd = {t: ONE for t in d.graph.tensors.values() if t.producer is None}
+    for op in d.graph.ops:
+        with ctx.rule(op, "forward"):
+            fwd[op.output] = mono_max(rule_memo.forward_terms(rules.forward, op, [fwd[t] for t in op.inputs],
+                                                              scales.get(op.param.name if op.param else None), ctx))
+    if ctx.issues:
+        raise InvalidState("invalid forward state: " + "; ".join(ctx.issues))
+    return {t.name: v for t, v in fwd.items()}
 
 
 def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[str, Mono]:
@@ -4570,16 +4644,39 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     return tuple(stated)
 
 
-def _copy_stated(a: Assumptions) -> tuple:
-    """What the derivation reads for the sums over copies it takes as having a common part, stated (never silently)."""
-    if not a.copy_common:
-        return ()
-    return (Stated("common part of copy sums", f"{', '.join(a.copy_common)}: a trainable weight on or after the copies' consumers "
-                   "(`provenance.copy_common`) is taken to build a part of the copies' gradients that they share, so the sum "
-                   "is read as coherent at the training gradient scale. The criterion is structural and necessary, not "
-                   "sufficient: it holds for per-copy nonlinear consumers with a trained readout (measured, and the Tensor "
-                   "Programs limit agrees) but the limit's SGD runs of a shared K / V attended by growing heads give "
-                   "gradients and updates smaller than this reading; the part's size is not derived"),)
+COPY_COMMON_PREFIX = "common part of copy sum at "
+
+
+def _copy_stated(site: str) -> Stated:
+    """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
+    return Stated(f"{COPY_COMMON_PREFIX}{site}",
+                  "the copies' gradients' mean (exactly zero at init: each is odd in independent per-copy factors) is "
+                  "taken nonzero once a trainable weight on or after their consumers has moved "
+                  "(`provenance.copy_common`), so the sum is read as coherent at the training gradient scale; "
+                  f"necessary, not sufficient: the mean's size is not derived{UPPER_BOUND_MEAN}")
+
+
+def _copies_stated(a: Assumptions) -> tuple:
+    """`_copy_stated` for each sum over copies the derivation reads as coherent (never silently)."""
+    return tuple(_copy_stated(site) for site in a.copy_common or ())
+
+
+def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`_copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
+    its gradient's order changes when that sum alone is read as independent (CLT). One evaluation per such sum; none
+    off an unsettled derivation, and every trained parameter where that reading does not settle (`Unsettled`)."""
+    a = d.assumptions
+    result: dict[str, tuple[Stated, ...]] = {}
+    if a.gradient_scale == GradientScale.INIT or not d.settled:
+        return result
+    for site in a.copy_common or ():
+        alone = replace(a, copy_common=tuple(s for s in a.copy_common if s != site))
+        evaluated = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors, unsettled=True)
+        without = evaluated.params
+        for name in sorted(n for n, r in d.params.items()
+                           if n in without and (not evaluated.settled or without[n].grad != r.grad)):
+            result[name] = result.get(name, ()) + (_copy_stated(site),)
+    return result
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
@@ -4634,18 +4731,22 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     return tuple(dict.fromkeys(stated))
 
 
-def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:
-    """Where a fixed epsilon outgrows, along an axis, the init scale of the quantity it is added to
-    (`Primitive.eps_moment`): the stated `norm eps dominance` then holds only below a crossover set by base constants."""
-    notes = []
+def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
+    (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
+    the moment (its base value read at 1) falls to eps; past it eps sets the scale. Read at init, the smallest moment
+    when the input's change adds to it: for later steps the crossover is an early (conservative) one."""
+    out = {}
     for op in graph.ops:
-        moment = primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])
-        axes = sorted(a for a in (moment.axes if moment is not None else ()) if moment.get(a) < 0)
-        if axes:
-            notes.append(f"{op.output.name} adds a fixed eps to a moment of init scale {moment}, which it outgrows "
-                         f"along {', '.join(axes)} (stated `norm eps dominance`): its rules hold at init only below a "
-                         "crossover set by base constants")
-    return notes
+        if (found := primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])) is None:
+            continue
+        moment, eps = found
+        out["forward", op.output.name] = tuple(
+            Crossover(op.output.name, "forward", axis, NORM_EPS_DOMINANCE.name, "identity", moment.get(axis),
+                      Fraction(0), (), None if eps is None else eps ** (1 / float(moment.get(axis))), 1, None,
+                      ("the moment's base value",), False, holds="below")
+            for axis in sorted(moment.axes) if moment.get(axis) < 0)
+    return {key: found for key, found in out.items() if found}
 
 
 def _own_row_notes(graph: Graph, fwd: dict[Tensor, Mono], assumptions: Assumptions,
@@ -4700,30 +4801,30 @@ class OwnExponents:
 
 
 def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions) -> dict:
-    """By (quantity, name) the violations an exponent rests on (`_rests_on`)."""
+    """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own: dict[tuple[str, str], tuple] = {}
     for v in violations:
         own[v.quantity, v.tensor] = _union(own.get((v.quantity, v.tensor), ()), (v,))
-    return _rests_on(graph, own, assumptions)
+    return rests_on(graph, own, assumptions)
 
 
-def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions) -> dict:
+def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
     """By (quantity, name), forward and change rows only, the crossovers (`crossover.crossovers` of each rule's claim
-    readings, with its primitive's `base_counts`) its exponent rests on: `_rests_on`'s closure, which over-includes (a
-    rule's crossovers reach every row reading it, whether or not they move it there: `_reach` is precise). A copy
-    deviation run (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded. Every rule must
-    have run (`_propagate` reads given init scales without running their rules)."""
+    readings, with its primitive's `base_counts`, and `_eps_crossovers`) its exponent rests on: `rests_on`'s closure,
+    which over-includes (a rule's crossovers reach every row reading it, whether or not they move it there: `_reach` is
+    precise). A copy deviation run (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded.
+    Every rule must have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
     if missing:
         raise RuntimeError(f"no claim readings of the rules of {missing[:3]}: their crossovers would be dropped")
     counts = {op.output.name: primitives.of(op).base_counts(op, graph) for op in graph.ops}
-    own: dict[tuple[str, str], tuple] = {}
+    own: dict[tuple[str, str], tuple] = _eps_crossovers(graph, fwd)
     for (quantity, name), reads in ctx.claim_reads.items():
         if found := tuple(crossover.crossovers(name, quantity, reads, counts[name])):
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
-    return {key: found for key, found in _rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
+    return {key: found for key, found in rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
 
 
 # the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
@@ -4745,7 +4846,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS is hopped
     (`_hop_rates`, `crossover.CYCLE_RATE`), else gives the sign of the rows' response only (`crossover.reach`,
     ``diverging``). The premises are stated (`crossover.CROSSOVER_PROBE`, recorded in ``d.stated``). Where another
-    probe's sweep fails or does not settle, the crossover reaches the rows of its `_rests_on` closure, mixed; so do
+    probe's sweep fails or does not settle, the crossover reaches the rows of its `rests_on` closure, mixed; so do
     all, where the derivation or its unprobed re-run does not settle (`Reach.why` says which). The sweep re-run
     unprobed must give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis and c.holds == "above"))
@@ -4892,7 +4993,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
     return _rows(fwd, change), ctx.settled
 
 
-def _rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions) -> dict:
+def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -4946,7 +5047,7 @@ def _union(*parts: tuple) -> tuple:
 
 def _scale_free(op: Op) -> set[int]:
     """The inputs op's output is invariant to rescaling (`Primitive.rescaling`: a free slot of degree 0, a norm's under
-    its stated eps dominance), so its forward scale reads none of theirs."""
+    its stated eps dominance, which its own eps crossover covers), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
     return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
 
@@ -5176,7 +5277,9 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     """Gradient scale of every tensor (the max of its consumers' contributions), and with ``symmetry``
     (`copies.Symmetry`) by (tensor, copy axis) the centered part of every gradient on a copy flow (None: copy-constant;
     else empty). ``seeds``: gradients entering at given tensors instead of the loss's (O(1) at the loss inputs): what is
-    then returned is the part of the gradient that comes from those seeds (`provenance.derive_propagation`).
+    then returned is the part of the gradient that comes from those seeds (`provenance.derive_propagation`); a
+    tensor with no growing dim passes none of it on (in the limit a sum over growing coordinates depends on the seeds'
+    W0 only through moments: Z-dot of a scalar, claims.NETSOR_YANG_ZDOT).
 
     Two facts of the unrolled network that a representative block's single consumer does not show:
     * a tensor computed outside a stream's block and read by an op inside it (e.g. a global KV read by every decoder
@@ -5186,12 +5289,15 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
       (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
       update passing the stream's gradient on to the tensor it writes)."""
+    from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     streams: dict = {}               # stream -> gradient; (stream, axis) -> centered part
     growth = None
+    ignored = loss_ignored(graph)
     for _ in range(MAX_STREAM_ITERATIONS):
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, seeds, symmetry)
+        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
+                                         symmetry)
         updated: dict = {}
         for op, stream in stream_of.items():
             values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
@@ -5214,11 +5320,13 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 
 
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
-                    seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None):
-    """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep."""
+                    ignored: frozenset[str], seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None):
+    """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
+    tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
+    seeded = seeds is not None
     if seeds is None:
         seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
     for t, values in seeds.items():
@@ -5228,8 +5336,16 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     grad: dict[Tensor, Mono | None] = {}
     centered: dict[tuple, Mono | None] = {}
     for op in reversed(graph.ops):
+        if op.output.name in ignored:
+            grad[op.output] = None
+            centered.update({(op.output, a): None for a in axes(op.output)})
+            continue
         typical = streams.get(stream_of[op]) if op in stream_of else None
         g = mono_max(contributions[op.output] + ([typical] if typical is not None else []))
+        if seeded and total_size(op.output.dims) == ONE:
+            # finitely many sums over growing coordinates: their dependence on the seeds' W0 vanishes; a tensor fixed
+            # along some axes only keeps it (the conservative reading on every axis)
+            g = None
         grad[op.output] = g
         for a in axes(op.output):
             typical = streams.get((stream_of[op], a)) if op in stream_of else None

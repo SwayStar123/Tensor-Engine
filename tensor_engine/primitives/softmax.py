@@ -20,7 +20,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..rulelang import semantics
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
                    UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, passes,
-                   visible_counts, visible_keys)
+                   visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -63,6 +63,9 @@ class Softmax(Primitive):
     sums = Sums.DECLARED
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     builders = ("softmax",)
 

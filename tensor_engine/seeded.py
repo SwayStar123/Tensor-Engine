@@ -270,18 +270,19 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     no rounding seeds a product with an exact zero."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
+    stepped = {name for name, r in d.params.items() if r.mu is not None}
     found = []
     for first in graph.ops:
         for last in graph.ops:
+            # a parameter given no update (frozen, untrained, no gradient) never moves
             if first.param is None or last.param is None or first.param is last.param or not all(
-                    op.param.trainable for op in (first, last)):
+                    op.param.name in stepped for op in (first, last)):
                 continue
             equal = d.params[last.param.name].sigma is None or of(last).constant_param
             axes = {dim.name for dim in first.param.shape} & {dim.name for dim in last.param.shape}
             axes -= {dim.name for dim in last.output.dims}
             for axis in sorted(copied.get(first.output.name, frozenset()) & axes if equal else ()):
-                carriers = {name for name, p in graph.params.items()
-                            if p.trainable and axis in {dim.name for dim in p.shape}}
+                carriers = {name for name in stepped if axis in {dim.name for dim in graph.params[name].shape}}
                 if carriers != {first.param.name, last.param.name}:
                     continue
                 try:

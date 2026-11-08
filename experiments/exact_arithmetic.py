@@ -8,8 +8,8 @@
 * breaking: copies through one linear map under a per-copy random summation order (GPU atomics, emulated) in fp32 and
   with fp32 accumulation rounded to bf16, and under stochastic rounding to bf16: the fraction of entries that differ from
   the first copy and the largest difference in units of u sum_k |x_k w_k|;
-* cancellation: gpt's key bias (softmax shift invariance) and mHC's first-block gates, their gradient relative to a live
-  parameter's in fp32 / fp64, and the key bias's first Adam / Lion step relative to a live bias's (three seeds).
+* cancellation: gpt's key bias (softmax shift invariance, untrained) and mHC's first-block gates (stepped), their
+  gradient and first Adam / Lion step relative to a live parameter's in fp32 / fp64 (three seeds).
 """
 from __future__ import annotations
 
@@ -104,8 +104,8 @@ def derived(model_name: str, optimizer):
 
 
 def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float]:
-    """One step of gpt(2) under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``): the key bias's (a
-    cancelled gradient) largest gradient and step entry relative to the live query bias's."""
+    """One step of gpt(2) (base lr 1e-2, base ``eps``): the untrained key bias's largest gradient and step entry
+    relative to the live query bias's."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ENCODINGS
@@ -118,29 +118,37 @@ def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float
     ids = torch.randint(0, 16, (3, 8))
     inputs = {"tokens": ENCODINGS["one_hot"].build(ids, 16).to(dtype),
               "positions": ENCODINGS["position_index"].build(torch.zeros(3, 8, dtype=torch.long), 8).to(dtype)}
-    before = {k: p.detach().clone() for k, p in model.params.items()}
     (logits,), _ = model(None, inputs=inputs)
     torch.nn.functional.cross_entropy(logits.reshape(-1, 16), torch.randint(0, 16, (24,))).backward()
-    grad = [model.params[k].grad.abs().max().item() for k in ("b_k0__0", "b_q0__0")]
-    executor.step()
-    step = [(model.params[k].detach() - before[k]).abs().max().item() for k in ("b_k0__0", "b_q0__0")]
-    return grad[0] / grad[1], step[0] / step[1]
+    grads, steps = _step(model, executor, ("b_k0__0", "b_q0__0"))
+    return grads["b_k0__0"] / grads["b_q0__0"], steps["b_k0__0"] / steps["b_q0__0"]
 
 
-def first_block_ratios(dtype, seed: int) -> dict[str, float]:
-    """mHC's first-block gates (cancelled at identical copies, exact column sums): their largest gradient entry relative
-    to the live write gate's."""
-    from tensor_engine import ADAM
+def first_block_step(dtype, seed: int, eps: float, optimizer) -> tuple[dict[str, float], dict[str, float]]:
+    """One step of mHC (base lr 1e-2, base ``eps``): its stepped first-block gates' (`onset.first_block_null`) largest
+    gradient and step entries relative to the live write gate's, by name."""
     from tensor_engine.parameterization import parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
-    graph, d = derived("mhc", ADAM)
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    graph, d = derived("mhc", optimizer)
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
-                                                              {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
+                                                                  {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
+    executor = EngineOptimizer(param_groups(model, 1e-2, eps, optimizer=optimizer, base_betas=(0.9, 0.99)))
     (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=dtype)})
     torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
-    live = model.params["W_post__0"].grad.abs().max().item()
-    return {name: model.params[f"{name}__0"].grad.abs().max().item() / live for name in ("W_pre", "W_res")}
+    grads, steps = _step(model, executor, ("W_pre__0", "W_res__0", "W_post__0"))
+    return ({name: grads[f"{name}__0"] / grads["W_post__0"] for name in ("W_pre", "W_res")},
+            {name: steps[f"{name}__0"] / steps["W_post__0"] for name in ("W_pre", "W_res")})
+
+
+def _step(model, executor, keys) -> tuple[dict[str, float], dict[str, float]]:
+    """The largest gradient entry of each of ``keys`` (after a backward), then its largest change in one ``executor``
+    step."""
+    before = {k: model.params[k].detach().clone() for k in keys}
+    grads = {k: model.params[k].grad.abs().max().item() for k in keys}
+    executor.step()
+    return grads, {k: (model.params[k].detach() - before[k]).abs().max().item() for k in keys}
 
 
 def cancellation(seeds=(0, 1, 2)):
@@ -152,10 +160,10 @@ def cancellation(seeds=(0, 1, 2)):
             grad, step = key_bias_step(dtype, seed, eps, optimizer)
             print(f"key bias seed {seed} {str(dtype):13s} {label} base eps {eps:g}: |g_bk|/|g_bq| = {grad:.3g} "
                   f"({grad / U[dtype]:.3g} u), step ratio {step:.3g}")
-        for dtype in (torch.float32, torch.float64):
-            ratios = first_block_ratios(dtype, seed)
-            print(f"mHC first block seed {seed} {str(dtype):13s} " +
-                  ", ".join(f"|g_{name}|/|g_W_post| = {r:.3g} ({r / U[dtype]:.3g} u)" for name, r in ratios.items()))
+            grads, steps = first_block_step(dtype, seed, eps, optimizer)
+            print(f"mHC first block seed {seed} {str(dtype):13s} {label} base eps {eps:g}: " + ", ".join(
+                f"|g_{name}|/|g_W_post| = {r:.3g} ({r / U[dtype]:.3g} u), step ratio {steps[name]:.3g}"
+                for name, r in grads.items()))
 
 
 if __name__ == "__main__":

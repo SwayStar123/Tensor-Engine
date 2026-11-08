@@ -339,8 +339,8 @@ def test_coupling_exponents_follow_the_derivation():
 
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
     """Each failure of `blocks`' training state is a reported undetermined lambda, as `path_change`'s is: a factor
-    the derivation leaves out (no gradient reaches it), a frozen one, a state without its gradient, and the state's own
-    `DerivationError` (also through lint)."""
+    no gradient reaches (derived frozen), a frozen one, a state without its gradient, and the
+    state's own `DerivationError` (also through lint)."""
     def chain(stop: bool, freeze: str | None = None):
         g = Graph()
         d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
@@ -352,7 +352,7 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
 
     with pytest.raises(ValueError, match="W_1: lambda is undetermined: no gradient reaches it$"):
         blocks(chain(stop=True), SGD, "W_1", "W_2")
-    with pytest.raises(ValueError, match="W_2: lambda is undetermined: it has no update"):
+    with pytest.raises(ValueError, match=r"W_2: lambda is undetermined: it has no update \(frozen\)"):
         blocks(chain(stop=False, freeze="W_2"), SGD, "W_1", "W_2")
 
     def failing(*args):

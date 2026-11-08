@@ -164,6 +164,17 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
+    def axis_links(self, op):
+        x, out = len(op.inputs[0].dims), len(op.output.dims)
+        if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
+            return ([[("in", 0, k), ("param", "in_dims", k)] for k in range(x)]
+                    + [[("out", k), ("param", "out_dims", k)] for k in range(out)])
+        read, other = ("out_dims", "in_dims") if op.attrs.get("transpose") else ("in_dims", "out_dims")
+        prefix = x - len(getattr(op.param, read))        # x: (*prefix, *read side); output: (*prefix, *other side)
+        return ([[("out", k), ("in", 0, k)] for k in range(prefix)]
+                + [[("in", 0, prefix + j), ("param", read, j)] for j in range(x - prefix)]
+                + [[("out", prefix + j), ("param", other, j)] for j in range(out - prefix)])
+
     builders = ("linear", "conv")
 
     def position_map(self, op):
@@ -347,7 +358,7 @@ class Linear(Primitive):
                 y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
             return y
         if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            coherent = not provenance.odd_product(src, x)
+            coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out))
             reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
             return {}                                          # an LLN limit is deterministic
@@ -540,14 +551,8 @@ class Linear(Primitive):
         return StepRule(backward, gradient=gradient, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
-        out = _product(op, model, xs[0], layer, name)
         f = model.factor(op)
-        if (f.coef, f.exp) != (1.0, 0):
-            out = model.tape.scale(out, f, name)
-            if model.at_init and name in model.fluctuations:     # once: forward runs at every step
-                e, c = model.fluctuations[name]
-                model.fluctuations[name] = (e + f.exp, c * abs(f.coef))
-        return out
+        return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
 def _selects(op) -> bool:
@@ -555,8 +560,9 @@ def _selects(op) -> bool:
     return is_lookup_input(op.inputs[0])
 
 
-def _product(op, model, x, layer: int, name: str):
-    """W x at factor 1: a Gaussian matrix with its updates (both sides grow), or a moment over the growing side."""
+def _product(op, model, x, layer: int, name: str, factor):
+    """W x at factor 1: a Gaussian matrix with its updates (both sides grow), or a moment over the growing side (its
+    dropped init fluctuation recorded times ``factor``)."""
     p = op.param
     transpose = bool(op.attrs.get("transpose"))
     out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
@@ -571,10 +577,7 @@ def _product(op, model, x, layer: int, name: str):
     def moment(ww, xx):
         return fn(xx, ww)
     node = model.tape.bilinear(moment, w, x, axes, moment=summed, name=name)
-    if summed and model.at_init and node.value.is_zero:
-        out = model.moment_fluctuation(moment, w.value, x.value, summed)
-        if out is not None:
-            model.fluctuations[node.name] = out
+    model.record_fluctuation(name, moment, w.value, x.value, summed, factor)
     return node
 
 
