@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import enum
 import functools
 import inspect
 import itertools
@@ -75,7 +76,7 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
                      identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
                           out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
-from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
+from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
@@ -83,7 +84,6 @@ from .parameterization import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
-from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
 from .sde import B
 from .topk_dispatch import canonical_routes
@@ -229,7 +229,7 @@ class Value:
     # to fixed places, `_Builder.gathered_lookup`)
     kind: str = "float"
     param: str | None = None   # parameter name, for kinds "param" and "gathered"
-    encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
+    encoding: str = ONE_HOT  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
     parameter_map: ParameterMap | None = None
     detached: bool = False
     physical_axes: list[str] | None = None  # recorded executor order
@@ -320,6 +320,36 @@ _LAYOUT_LETTERS = ", ".join(f"{'/'.join(letter for letter, r in LAYOUT_ROLES.ite
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 # methods whose other arguments give only a dtype, device or shape
+class Layout(enum.Enum):
+    """What an op needs of a physical (executor-order) input layout."""
+    ANY = "any"
+    TOKEN_ORDER = "(batch, pos, feat) order"
+    TRAILING_FEAT = "feature axis last"
+
+
+@dataclass(frozen=True)
+class LayoutOps:
+    names: frozenset = frozenset()          # traced function or method names
+    targets: tuple = ()                     # traced callables
+    keys: frozenset = frozenset()           # `op_key`s
+
+
+# The ops the frontend lowers on a physical layout, by what they need of it (`Frontend.handles_layout`); also any
+# function a primitive traces (`_leaf_functions`), a pad and an interpolate.
+LAYOUT_OPS = {
+    Layout.ANY: LayoutOps(
+        frozenset({"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute",
+                   "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
+                   "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE}),
+        (*POOL_FUNCTIONS, F.unfold, F.group_norm, operator.matmul, torch.matmul, F.scaled_dot_product_attention,
+         torch.cat),
+        frozenset({"mul", "truediv", "div", *SEGMENT_SUMS})),
+    Layout.TOKEN_ORDER: LayoutOps(frozenset({"cos", "neg", "clone", "detach", "cat", "repeat_interleave"})),
+    Layout.TRAILING_FEAT: LayoutOps(
+        frozenset({"chunk", "split", "tensor_split", "unbind"}),
+        (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp), frozenset(ARITHMETIC)),
+}
+
 FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
 SCORE_CONTRACTIONS = {"matmul", "bmm", "einsum", "baddbmm"}
 
@@ -2078,7 +2108,7 @@ def _rope_tables(law: dict, positions: int, width: int, record) -> tuple | None:
     frequencies = law.get("frequencies")
     if frequencies is not None and tuple(record[frequencies.name].shape) != (width // 2,):
         return None
-    source = {"base": law.get("base", ROPE_BASE)} if frequencies is None else \
+    source = {"base": law["base"]} if frequencies is None else \
         {"frequencies": record[frequencies.name]}
     angles = ops.rope_angles(positions, width, position_scale=law["position_scale"], **source).repeat(1, 2)
     factor = law["factor"]
@@ -3157,13 +3187,36 @@ class _Builder:
         law, x = match["law"], self.val(match["x"])
         options = {"inverse": match["sign"] < 0, "position_scale": law["position_scale"]}
         if "frequencies" not in law:
-            options["base"] = law.get("base", ROPE_BASE)
+            options["base"] = law["base"]
         else:
             options.update(self.frequency_options(n, law["frequencies"], self.sizes(match["x"], -1)))
         tensor = self.g.rope(x.tensor, n.name, x.tensor.dims[-1], **options)
         if law["factor"] != 1:
             tensor = self.g.scale(tensor, Mono(), name=n.name + "_factor", base_factor=law["factor"])
         return replace(x, tensor=tensor)
+
+    def handles_layout(self, n1, target: str, operands, tensors, physical, token_order: bool) -> bool:
+        """Whether node ``n1`` acts on its inputs' physical (executor-order) layouts (`LAYOUT_OPS`)."""
+        if n1.op == "output":
+            return True
+        called = n1.op in ("call_function", "call_method")
+        trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
+        for needs, ops_of in LAYOUT_OPS.items():
+            if needs is Layout.TOKEN_ORDER and not token_order or needs is Layout.TRAILING_FEAT and not trailing:
+                continue
+            if called and target in ops_of.names or n1.target in ops_of.targets or op_key(n1) in ops_of.keys:
+                return True
+        if n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target) \
+                or _is_interpolate_target(n1.target):
+            return True
+        if op_key(n1) == "add" and (len(tensors) == 2 and physical and all(
+                value.axes == physical[0].axes for value in tensors)
+                or any(isinstance(value, Value) and value.kind == "const" for value in operands)):
+            return True      # same layouts, or a fixed table added (`add_table`)
+        if target == "cat" and physical:
+            dim = node_argument(n1, "dim", 1, 0) % len(physical[0].axes)
+            return physical[0].axes[dim].role == "feat"
+        return False
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
@@ -3174,8 +3227,6 @@ class _Builder:
         tensors = [value for value in operands if isinstance(value, Value) and value.kind == "float"]
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
-        allowed = {"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose", "movedim", "size",
-                   "sym_size.int", "getattr", "get_attribute", "t", *VALUE_FREE}      # VALUE_FREE: reads only a shape
         entrywise = (n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
                      or n1.target in (operator.neg, torch.neg)
                      or target in {"neg", "clone"} or n1.op == "call_method" and target in IDENTITY_METHODS)
@@ -3184,38 +3235,13 @@ class _Builder:
                 isinstance(modules[n1.target], nn.Dropout) and (modules[n1.target].p == 0
                                                                 or not modules[n1.target].training)
                 for modules in self.modules)          # an identity dropout
-        handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
-        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target in (F.unfold, F.group_norm) \
-            or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
-            or _is_interpolate_target(n1.target) or target in {
-            "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod"}
-        handles_layout = (handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention)
-                          or n1.op == "call_method" and target == "matmul")
-        handles_layout = handles_layout or op_key(n1) in {"mul", "truediv", "div"} | SEGMENT_SUMS \
-            or n1.target is torch.cat
-        handles_layout = handles_layout or n1.op == "call_function" and n1.target in _leaf_functions()
         token_order = physical and all(
             tuple(axis.role for axis in value.axes) == tuple(
                 axis.role for role in ("batch", "pos", "feat")
                 for axis in value.axes if axis.role == role)
             and len(value.axes) > 1 and value.axes[0].role == "batch" and value.axes[1].role == "pos"
             and value.axes[-1].role == "feat" for value in physical)
-        if token_order:
-            handles_layout = handles_layout or target in {"cos", "neg", "clone", "detach", "cat",
-                                                         "repeat_interleave"}
-        trailing = physical and all(value.axes[-1].role == "feat" for value in physical)
-        if trailing:
-            handles_layout = handles_layout or n1.target in (F.layer_norm, F.rms_norm, F.normalize, F.linear,
-                                                            torch.lerp) or op_key(n1) in ARITHMETIC or target in {
-                "chunk", "split", "tensor_split", "unbind"}
-        handles_layout = handles_layout or op_key(n1) == "add" and len(tensors) == 2 and physical and all(
-            value.axes == physical[0].axes for value in tensors)
-        handles_layout = handles_layout or op_key(n1) == "add" and any(       # a fixed table added (`add_table`)
-            isinstance(value, Value) and value.kind == "const" for value in operands)
-        if target == "cat" and physical:
-            dim = node_argument(n1, "dim", 1, 0) % len(physical[0].axes)
-            if physical[0].axes[dim].role == "feat":
-                handles_layout = True
+        handles_layout = self.handles_layout(n1, target, operands, tensors, physical, token_order)
         if target == "dropout" and n1.op == "call_function":
             entrywise = entrywise or all(rate == 0 for rate in self.literal(n1, 1, "p", 0.5))
         if physical and not token_order and target == "repeat_interleave":
@@ -3291,14 +3317,14 @@ class _Builder:
                       for node, v in zip(operand_nodes, tensor_args))
         if values and scalars and target in VALUE_FREE or not values and scalars and n1.target in FACTORIES:
             return Value(None, [], "const")   # values independent of the operands', e.g. new_ones, torch.ones(n)
-        integer = any(v.kind == "ids" and v.encoding != "position_index" for v in values)
+        integer = any(v.kind == "ids" and ops.ENCODINGS[v.encoding].from_ids for v in values)
         feature_map = any(v.kind == "feature_map" for v in values)
         if scalars and all(v.kind in ("const", "ids", "feature_map") for v in values) and (
                 feature_map or integer and any(v.kind == "const" for v in values)):
             return Value(None, [], "feature_map")
         if feature_map and n1.target is not F.linear:
             raise FrontendError(f"{n1.name}: {EMBEDDED_FEATURE_MAP if n1.target is F.embedding else FEATURE_MAP_USE}")
-        positions = [v for v in values if v.kind == "ids" and v.encoding == "position_index"]
+        positions = [v for v in values if v.kind == "ids" and v.encoding == POSITION_INDEX]
         tables = [v for v in values if v.kind == "const"]
         # A function of position indices and fixed tables only is a fixed table (a causal or window mask, rotary
         # angles). Shifting or viewing position indices keeps them indices (`call_function`).
@@ -3581,7 +3607,7 @@ class _Builder:
         features = self.dim(*self.sizes(node, 1))
         origin = ("data" if _placeholder_view(node) else "capped_map" if _capped_node(node, self.modules[0])
                   else "fixed_map")
-        return Value(self.g.input(node.name, (features,), encoding="dense", origin=origin),
+        return Value(self.g.input(node.name, (features,), encoding=DENSE, origin=origin),
                      [Axis("batch"), Axis("feat", features)])
 
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
@@ -3776,7 +3802,7 @@ class _Builder:
         roles = [axis.role for axis in axes]
         if not {"feat", "pos"} & set(roles):
             return Value(None, axes, "feature_map")    # a per-sample scalar (a diffusion timestep), read as features
-        value = Value(self.g.input(n.name, self.feat_dims(axes), encoding="dense"), axes)
+        value = Value(self.g.input(n.name, self.feat_dims(axes), encoding=DENSE), axes)
         if not self.standard_layout(value) and roles != ["batch", "feat"]:
             value.physical_axes = [axis.role for axis in axes]
             value.tensor.layout = tuple("batch" if axis.role == "batch" else axis.dim if axis.role == "feat"
@@ -4773,7 +4799,7 @@ class _Builder:
                                         f"{reason}, not a batch or position axis")
             return replace(args[0], axes=axes)
         if t is torch.arange:
-            return Value(None, [Axis("pos")], "ids", encoding="position_index")
+            return Value(None, [Axis("pos")], "ids", encoding=POSITION_INDEX)
         if t in RANDOM_OPS:
             raise FrontendError(f"unsupported op {t!r} at {n1.name}: a hand-written random mask. Dropout traces as "
                                 "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
@@ -4949,7 +4975,7 @@ class _Builder:
         if len(shifts) != len(dims) or not all(isinstance(v, int) for v in shifts + dims):
             raise FrontendError(f"{n.name}: roll needs one integer shift per rolled dim")
         dims = tuple(self.along(n, x, dim, "roll") for dim in dims)
-        if x.kind == "ids" and x.encoding == "one_hot":
+        if x.kind == "ids" and ops.ENCODINGS[x.encoding].from_ids:
             source, rolls = x.rolled or (n.args[0].name, ())
             return replace(x, rolled=(source, rolls + ((shifts, dims),)))       # executed on the lookup's rows
         if x.kind != "float":
@@ -5108,7 +5134,7 @@ class _Builder:
         positions = [offset + k for k, (a, v) in enumerate(variation) if v and a.role == "pos"]
         tables = tuple(math.prod(s[k - offset] for k in positions) for s in self.shapes(p_node))
         ids = self.g.input(f"{n.name}_{p.param}_ids", self.dim(*tables),
-                           encoding="position_index" if positions else "one_hot")
+                           encoding=POSITION_INDEX if positions else ONE_HOT)
         source = next((arg for arg in n.args if isinstance(arg, fx.Node)
                        and isinstance(self.values.get(arg.name), Value)
                        and self.values[arg.name].tensor is like.tensor), n)
@@ -5839,7 +5865,7 @@ class _Builder:
                                     f"new input of assumed O(1) scale, dropping the scale the engine derives for "
                                     f"{derived!r} (and its gradient, if trained)")
             out = self.dim(*self.sizes(n, -1))
-            return Value(self.g.input(n.name, (out,), encoding="dense", origin="fixed_map"),
+            return Value(self.g.input(n.name, (out,), encoding=DENSE, origin="fixed_map"),
                          a.axes[:-1] + [Axis("feat", out)])
         if [axis.role for axis in a.axes] == ["batch", "feat"] and [axis.role for axis in b.axes] == ["feat", "batch"]:
             return self.batch_scores(n, a, b)
@@ -6118,7 +6144,7 @@ class _Builder:
     def regroup(self, n, x: Value, axes: list[Axis], select: dict | None = None) -> Value:
         if x.kind == "ids":
             roles = [axis.role for axis in axes]
-            canonical = roles == ["batch", "pos"] or (x.encoding == "position_index"
+            canonical = roles == ["batch", "pos"] or (x.encoding == POSITION_INDEX
                 and all(role == "pos" for role in roles)
                 and sum(any(size != 1 for size in self.sizes(n, k)) for k in range(len(axes))) == 1)
             if select is not None or not canonical:
