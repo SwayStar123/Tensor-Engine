@@ -1,6 +1,7 @@
 """A tied head's own logit and other logits at init, measured at finite width against `Derivation.own_fractions`."""
 import numpy as np
 import pytest
+from scipy.optimize import curve_fit
 import torch
 
 from tensor_engine import ADAM, Assumptions, derive_for, parameterize
@@ -37,11 +38,15 @@ def _measure(graph, derivation):
     return np.array(own), np.array(other)
 
 
-def _slope(logs, corrections=()):
-    """Per-seed log-log slope over `RATIOS`, fitted beside r**c for each of ``corrections`` (finite-size terms);
-    returns (mean, standard error over seeds)."""
-    cols = [np.ones(len(RATIOS)), np.log(RATIOS)] + [RATIOS ** c for c in corrections]
-    slopes = np.array([np.linalg.lstsq(np.stack(cols, 1), row, rcond=None)[0][1] for row in logs])
+def _slope(logs, e=None):
+    """Per-seed slope of log y over log r (``e``: beside the final norm's divisor, log y = a + b log r
+    - log(1 + c r**(2e)) / 2, the divisor B sqrt(1 + u) with u ~ fraction^2); its mean and standard error over seeds."""
+    def fit(row):
+        if e is None:
+            return np.polyfit(np.log(RATIOS), row, 1)[0]
+        model = lambda r, a, b, c: a + b * np.log(r) - np.log1p(c * r ** (2 * e)) / 2
+        return curve_fit(model, RATIOS, row, p0=(row[-1], 0.0, 1.0), bounds=((-np.inf, -np.inf, 0), np.inf))[0][1]
+    slopes = np.array([fit(row) for row in logs])
     return slopes.mean(), slopes.std(ddof=1) / np.sqrt(len(slopes))
 
 
@@ -53,9 +58,7 @@ def measured():
         d = derive_for(graph, ADAM) if assumptions is None else derive_for(graph, ADAM, assumptions)
         f = d.own_fractions["head"]
         own, other = _measure(graph, d)
-        # the final norm's divisor rms(s) = B sqrt(1 + u), u ~ fraction^2 = r**(2e): its log expanded through u^2
-        e = float(f.fraction.get("width"))
-        out[name] = {"own": (float(f.coherent.get("width")), *_slope(own, (2 * e, 4 * e))),
+        out[name] = {"own": (float(f.coherent.get("width")), *_slope(own, float(f.fraction.get("width")))),
                      "other": (float(f.remainder.get("width")), *_slope(other))}
     return out
 

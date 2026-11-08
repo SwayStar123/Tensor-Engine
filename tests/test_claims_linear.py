@@ -350,7 +350,7 @@ def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_
     d = derive_for(_tied_through(between), ADAM)
     assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
     assert "unembed" not in d.own_fractions
-    assert any("LINEAR_INIT_COHERENT" in i and "no own rule derives" in i for i in d.issues)
+    assert any("LINEAR_INIT_COHERENT" in i and "with no own rule" in i for i in d.issues)
 
 
 def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
@@ -363,27 +363,33 @@ def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
     assert not derive_for(deep_transformer(tied=False), ADAM).own_fractions
 
 
-@pytest.mark.parametrize("readout", [
-    lambda g, head: g.norm(head, "z", gain=False),               # read negatively: its terms' attainment is read
-    lambda g, head: g.residual(g.stream(g.input("u", head.dims[-1]), "st", depth=Mono.of(depth=1)), head, "r",
-                               scale=Mono.of(depth=-1))],        # an imposed scale: its terms' paths are expanded
-    ids=["divided", "imposed"])
-def test_a_split_readout_derives_where_its_output_is_read(readout):
-    """The own fraction's terms read tensors upstream of the head's input; a readout divided by a later op or under an
-    imposed scale derives with its fraction."""
+def test_a_split_readout_divided_by_a_later_op_derives():
+    """The own fraction's terms read tensors upstream of the head's input; their attainment is read where a later op
+    divides by the head."""
     from tensor_engine import ADAM, derive_for
-    d = derive_for(_tied_through(_small, readout), ADAM)
+    d = derive_for(_tied_through(_small, lambda g, head: g.norm(head, "z", gain=False)), ADAM)
     assert not ONE.le(d.own_fractions["unembed"].fraction)
+
+
+@pytest.mark.parametrize("axis", ["depth", "width"])
+def test_a_split_readout_under_an_imposed_scale_is_unit_along_it(axis):
+    """A tied head as a residual branch under a fixed multiplier: the branch is unit along the multiplier's axes, the
+    own-row term's divisor read at its upper bound there (not expanded over its alternatives, a min)."""
+    from tensor_engine import ADAM, derive_for
+    scale = Mono.of(**{axis: F(-1, 2)})
+    d = derive_for(_tied_through(_small, lambda g, head: g.residual(
+        g.stream(g.input("u", head.dims[-1]), "st", depth=Mono.of(depth=1)), head, "r", scale=scale)), ADAM)
+    assert "unembed" in d.own_fractions
+    assert d.forward["unembed"].get(axis) == 0
 
 
 @pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
 def test_a_unit_tied_head_is_unit_through_one_of_its_terms(desiderata):
     """A required-unit tied head: its forward is a max of the own fraction's terms, one of which is unit (a case
-    split); the undiluted transformer's and, at stability alone, Gemma's shape's both derive unit."""
+    split); the undiluted transformer's and Gemma's shape's both derive unit."""
     from tensor_engine import ADAM, Assumptions, derive_for
     from tests.tp_models import diluted_tied_head
-    graphs = [(deep_transformer(tied=True), "unembed")] + ([(diluted_tied_head(), "head")] if desiderata == () else [])
-    for g, head in graphs:
+    for g, head in ((deep_transformer(tied=True), "unembed"), (diluted_tied_head(), "head")):
         g.require_unit(g.tensors[head])
         d = derive_for(g, ADAM) if desiderata is None else derive_for(g, ADAM, Assumptions(desiderata=desiderata))
         assert d.forward[head] == ONE and head in d.own_fractions

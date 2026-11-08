@@ -687,12 +687,12 @@ def _symbolic_readings(op: Op, concrete: ParamScales | None, a: Assumptions, ctx
     return [({**values, "x0": o}, found) for o in own.scales] + [(at_input, rest)]
 
 
-def _reading_of(role: Affine, readings: list) -> tuple:
-    """The (values, attributed terms) of ``readings`` with a term equal to ``role`` (the first: `forward_attained`
-    then names what is missing)."""
-    return next(((values, found) for values, found in readings
-                 if any(concrete(f.term, values) == role or concrete(f.returned, values) == role for f in found or ())),
-                readings[0])
+def _readings_of(role: Affine, readings: list) -> list:
+    """The (values, attributed terms) of ``readings`` with a term equal to ``role`` (none: the first, where
+    `forward_attained` names what is missing)."""
+    return [(values, found) for values, found in readings
+            if any(concrete(f.term, values) == role or concrete(f.returned, values) == role for f in found or ())
+            ] or readings[:1]
 
 
 def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int,
@@ -873,7 +873,9 @@ def _forward_paths(op: Op, terms: list[Affine], paths_of: dict[Tensor, list[Affi
             if var.owner not in by_name:
                 raise DerivationError(
                     f"{op.kind} op {op.output.name!r} has forward term referring to unknown tensor {var.owner!r}")
-            paths = [path + coefficient * alternative for path in paths for alternative in by_name[var.owner]]
+            # a negative read is a min of its alternatives: its upper-bound variable is the lower bound kept
+            reads = by_name[var.owner] if coefficient > 0 else [Affine.var(var)]
+            paths = [path + coefficient * alternative for path in paths for alternative in reads]
         alternatives.extend(paths)
     return list(dict.fromkeys(alternatives))
 
@@ -1120,17 +1122,18 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
                 # Use the exact expression when there is one, else the previous solve's exact scales.
                 if exact[out] is None:
-                    at_known = _KnownReads(known, fwd)
+                    at_known = _KnownReads(exact, known, fwd)
                     own = None if own_of.get(out) is None else _own_scales(graph, op, at_known,
                                                                             OwnExponents(live, ctx))
-                    fallback = _forward(op, [at_known[t] for t in op.inputs], live.get(name), ctx, own)
+                    fallback = _forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx,
+                                        own)
                     why = f"{out.name} is exactly unit scale at init"
                     if len(fallback) == 1:
                         ctx.frozen = True               # built from the previous solve's scales
                         ctx.le(-fallback[0], ONE, why)
                         ctx.frozen = False
                     elif own is not None:           # a max of terms: one of them is unit
-                        ctx.disjunctions.append(Desideratum("stability", tuple(-_affine(t) for t in fallback), why,
+                        ctx.disjunctions.append(Desideratum("stability", tuple(Affine(ONE) - t for t in fallback), why,
                                                                  True))
                     else:
                         raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
@@ -1272,8 +1275,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     for out, roles in role_terms_of.items():
         op, terms, claims_attained = forward_metadata[out]
         readings = _symbolic_readings(op, live.get(op.param.name if op.param else None), a, ctx, own_of.get(out))
-        term_attained = [forward_attained(op, role, *_reading_of(role, readings), positivity, structure)
-                         for role in roles]
+        term_attained = [any(forward_attained(op, role, values, found, positivity, structure)
+                             for values, found in _readings_of(role, readings)) for role in roles]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
     binding = _binding_reads(ctx)
@@ -1367,18 +1370,15 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     return memo[key][1]
 
 
-def _affine(term) -> Affine:
-    return term if isinstance(term, Affine) else Affine(term)
-
-
 class _KnownReads(dict):
-    """Forward scales by tensor: the previous solve's (``known``, by name) where it has one, else the build's."""
-    def __init__(self, known: dict[str, Mono], fwd: dict):
+    """Forward scales by tensor: the exact affine form where there is one, else the previous solve's (``known``, by
+    name), else the build's."""
+    def __init__(self, exact: dict, known: dict[str, Mono], fwd: dict):
         super().__init__()
-        self.known, self.fwd = known, fwd
+        self.exact, self.known, self.fwd = exact, known, fwd
 
     def __missing__(self, t: Tensor):
-        return self.known.get(t.name, self.fwd[t])
+        return self.exact[t] if self.exact[t] is not None else self.known.get(t.name, self.fwd[t])
 
 
 class _Recorded(dict):
@@ -4788,10 +4788,10 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
 
 
 def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:
-    """Where a linear use reads the own rows its structure derives (`own_rows`) over a
-    fixed count V of outputs (a tied head on V tokens) with its coherent term active (`OwnFraction`): that term is one
-    output's, so the RMS over all of them exceeds the remainder's CLT sum only past a crossover in their ratio
-    (~ sqrt V, a base size), below which the CLT exponent holds."""
+    """Where a linear use reads the own rows its structure derives (`own_rows`) over a fixed count V of outputs (a tied
+    head on V tokens) with its coherent term active (`OwnFraction`): that term is one output's, so the RMS over all of
+    them exceeds the remainder's CLT sum only past a crossover in their ratio (~ sqrt V, a base size), below which the
+    CLT exponent holds."""
     from .own_rows import own_rows
     from .provenance import init_provenance     # cycle: provenance imports solve
     rows = own_rows(graph, init_provenance(graph))
@@ -5099,15 +5099,21 @@ def reads_own_row(op: Op, a: Assumptions) -> bool:
 class Own:
     """A use's input's own component (`_own_scales`): its ``scales``, one per path (their max), and the reasons the
     `Primitive.own_gains` read on the way are exponent readings only."""
-    scales: tuple
+    scales: tuple[Mono | Affine, ...]
     inexact: tuple[str, ...]
 
 
 def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> Own | None:
+    """`_own_component`, None where it is not derived."""
+    own = _own_component(graph, target, fwd, algebra)
+    return own if isinstance(own, Own) else None
+
+
+def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> Own | str:
     """``target``'s input's own component: its weight's rows, the whole output of an upstream use of the same parameter,
     carried along the tensors `provenance` marks with the weight's own key (a tensor without it has none) by
     `Primitive.own_gains` read on exponents. In the LP a norm's division is a negative forward read
-    (`_LPContext.sound`). None: no rule derives it (an op carrying the key with no own rule, or no carrier)."""
+    (`_LPContext.sound`). A string: why it is not derived (an op carrying the key with no own rule, or no carrier)."""
     from .provenance import OWN, init_provenance      # cycle: provenance imports solve
     parity, key = init_provenance(graph).parity, target.param.name + OWN
     own: dict[Tensor, list] = {}
@@ -5118,14 +5124,13 @@ def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> O
             own[op.output] = [fwd[op.output]]
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
-            return None
+            return f"{op.kind} {op.output.name} carries it with no own rule"
         gains = rule.gains([fwd[t] for t in op.inputs], fwd[op.output], algebra)
-        own[op.output] = list(dict.fromkeys(c + g for t, g in zip(op.inputs, gains) if g is not None
-                                            for c in own.get(t, ())))
+        own[op.output] = [c + g for t, g in zip(op.inputs, gains) if g is not None for c in own.get(t, ())]
         if rule.inexact:
             inexact[f"{op.kind} {op.output.name}: {rule.inexact}"] = None
     found = own.get(target.inputs[0])
-    return Own(tuple(found), tuple(inexact)) if found else None
+    return Own(tuple(found), tuple(inexact)) if found else "no op path carries it"
 
 
 def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None) -> list:
@@ -5193,11 +5198,11 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
         if not reads_own_row(target, ctx.assumptions):
             continue
         x, p = fwd[target.inputs[0]], scales[target.param.name]
-        own = _own_scales(graph, target, fwd, algebra)
-        if own is None:
+        own = _own_component(graph, target, fwd, algebra)
+        if isinstance(own, str):
             issues[target.output.name] = (
                 f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's scale "
-                f"{x} (claims.LINEAR_INIT_COHERENT), but no own rule derives its own component's scale: the "
+                f"{x} (claims.LINEAR_INIT_COHERENT), but its own component's scale is not derived ({own}): the "
                 "coherent init reading overestimates")
             continue
         o, xs = mono_max(own.scales), [fwd[t] for t in target.inputs]

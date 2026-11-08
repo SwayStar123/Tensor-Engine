@@ -53,9 +53,10 @@ LINEAR_INIT_COHERENT = Claim(
     name="linear_init_coherent",
     used_by=("rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' "
              "own row, e.g. a tied unembedding acting on a stream holding its token's embedding; "
-             "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), with the own "
-             "row at the input's full scale; `solve.evaluate` reports an issue when the propagated own component is "
-             "smaller"),
+             "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own "
+             "component's scale `solve._own_scales` derives, beside the remainder's CLT sum (`linear_init_forward`, "
+             "`solve._forward`); where no own rule derives it, at the input's full scale, an overestimate "
+             "`solve.evaluate` reports"),
     statement=("A random linear map at init whose input contains the weights' own row, as executed (`Ops.linear`: "
                "y_i = (sum_j W_ij x_j) * k with the fused factor k). Model: x_j = c W_ij + z_j, the row's own "
                "component with a deterministic coefficient c plus a remainder z. Hypotheses (exactly what the proof "

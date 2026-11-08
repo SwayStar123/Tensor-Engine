@@ -18,9 +18,6 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
   softmax, norm and sigmoid; no low-dimensional quadrature); a row is open only where the limit told no entry of the
   mean's sum from zero at the engine's order (`Resolution.told`), so a fault at the mean-zero order stays real where
   the mean is resolved;
-- a tied readout's own fraction is an LP term (task 97, `solve.OwnFraction`): Gemma's init `logits` now derive r^-1/2
-  and agree with the limit. σ stays n^-1 under the default desiderata (`non_lazy` holds it at the embedding's update,
-  n^-1 through the head); at stability alone it is n^-3/4 with the coherent term active, as predicted here;
 - open at onset's fixed point, neither shown attained nor stated (REPORT pass 2, 54 rows): parallel_block / qwen3-MoE
   rows reading earlier steps' deficit through the eps-damped copy chain (finite width trends toward the engine by step
   5), fuzz 28's Sinkhorn mixer and its init gradient (F11);
