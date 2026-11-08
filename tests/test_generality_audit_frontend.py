@@ -28,6 +28,7 @@ class _Body(nn.Module):
         self.a = nn.Linear(width, width, bias=False)
         self.b = nn.Linear(width, width, bias=False)
         self.biased = nn.Linear(width, width)
+        self.norm = nn.LayerNorm(width)
         self.gate = nn.Linear(width, 1, bias=False)
         self.out = nn.Linear(width, 5, bias=False)
         self.softmax = nn.Softmax(-1)
@@ -51,6 +52,8 @@ class _Body(nn.Module):
             return F.softmax(self.out(h), dim=-1)
         elif how == "shared_biased_linear":
             h = self.biased(self.biased(h))
+        elif how == "shared_layer_norm":
+            h = self.norm(self.b(self.norm(h)))
         elif how == "token_gate":
             h = h * torch.sigmoid(self.gate(h))
         elif how == "buffer_product":
@@ -90,9 +93,9 @@ def _fails(reason):
 
 
 @pytest.mark.parametrize("how, kind", [
-    pytest.param("sub", "add", marks=_fails("GA2-F-3: float subtraction is unsupported though add and neg are")),
-    pytest.param("shared_biased_linear", "bias",
-                 marks=_fails("GA2-F-7: a module applied twice is refused when it has a bias (weights share, biases do not)")),
+    ("sub", "add"),
+    ("shared_biased_linear", "bias"),
+    ("shared_layer_norm", "norm"),
     ("token_gate", "mul"),
     pytest.param("buffer_product", "mul",
                  marks=_fails("GA2-F-10 (rank 4): a growing fixed table is accepted added but refused multiplied")),
@@ -104,13 +107,39 @@ def test_variation_traces_to_its_op(how, kind):
 
 
 def test_softmax_module_traces_like_the_function():
-    """GA2-F-5's demonstration, fixed by mapping nn.Softmax (task 80); other leaf modules stay open."""
+    """GA2-F-5's demonstration: nn.Softmax has no module rule, so the trace goes through its forward."""
     assert _kinds(_body("softmax_function"))           # the function spelling traces today
     assert _kinds(_body("softmax_module")) == _kinds(_body("softmax_function"))
 
 
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-6: a stack is found only through an integer in a module name")
+class _Applied(nn.Module):
+    def __init__(self, width, f):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.f = f
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        return self.out(self.f(self.a(x)))
+
+
+@pytest.mark.parametrize("module, function", [
+    (nn.Softplus, lambda: F.softplus),
+    (lambda: nn.Sequential(nn.Softplus(), nn.Sequential(nn.Softplus())), lambda: lambda h: F.softplus(F.softplus(h))),
+], ids=["softplus", "nested-containers"])
+def test_a_torch_module_without_a_rule_traces_like_its_forward(module, function):
+    """GA2-F-5: a torch.nn module the frontend has no module rule for is traced through, so it gives its forward's
+    functional ops and rules."""
+    traced = [trace(lambda width: _Applied(width, f()), TOKENS, (16, 32), {"x": "BTF"}) for f in (function, module)]
+    assert "act" in [op.kind for op in traced[0].graph.ops]
+    assert [(op.kind, op.attrs) for op in traced[1].graph.ops] == [(op.kind, op.attrs) for op in traced[0].graph.ops]
+
+
+def test_a_torch_module_without_a_rule_whose_forward_does_not_trace_is_named():
+    with pytest.raises(FrontendError, match="gru: GRU has no module rule and its forward does not trace"):
+        trace(_body("gru"), TOKENS, (16, 32), {"x": "BTF"})
+
+
 def test_depth_stack_found_by_structure_not_by_numbered_names():
     names = ("alpha", "beta", "gamma")
 
@@ -163,12 +192,35 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
 
 
 @pytest.mark.parametrize("how, what", [
-    pytest.param("gru", "an unsupported module with a tuple output", marks=pytest.mark.xfail(
-        strict=True, raises=AttributeError, reason="GA2-F-11: an unsupported tuple-output module crashes with AttributeError")),
-    pytest.param("position_numbers", "position numbers used as data", marks=pytest.mark.xfail(
-        strict=True, raises=AttributeError, reason="GA2-F-11: position numbers used as data crash with AttributeError")),
+    ("gru", "an unsupported module with a tuple output"),
+    ("position_numbers", "position numbers used as data"),
 ])
 def test_unsupported_construct_is_a_frontend_error(how, what):
     """``what`` is refused with a FrontendError, not an AttributeError."""
     with pytest.raises(FrontendError):
         trace(_body(how), TOKENS, (16, 32), {"x": "BTF"})
+
+
+class _SharedTensors(nn.Module):
+    """One bias tensor in two Linear modules, one gain tensor in two LayerNorms."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.p, self.q = nn.Linear(width, width), nn.Linear(width, width)
+        self.q.bias = self.p.bias
+        self.n1, self.n2 = nn.LayerNorm(width), nn.LayerNorm(width)
+        self.n2.weight = self.n1.weight
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        return self.out(self.n2(self.q(self.n1(self.p(self.a(x))))))
+
+
+def test_a_bias_or_gain_tensor_read_by_two_modules_is_one_parameter():
+    """GA2-F-7: a parameter tensor is one engine parameter whatever op reads it, under its first reader's name."""
+    traced = trace(_SharedTensors, TOKENS, (16, 32), {"x": "BTF"})
+    readers = [op.param.name for op in traced.graph.ops if op.param is not None]
+    assert (readers.count("p.bias"), readers.count("n1.weight")) == (2, 2)
+    assert {"q.bias", "n2.weight"}.isdisjoint(traced.graph.params)
+    assert traced.aliases == {"q.bias": "p.bias", "n2.weight": "n1.weight"}

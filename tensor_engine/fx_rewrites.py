@@ -1,6 +1,7 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
-batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call."""
+batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call, a float
+subtraction as an addition of a negation."""
 from __future__ import annotations
 
 import functools
@@ -39,6 +40,33 @@ def out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> boo
     if augmented:
         gm.recompile()
     return bool(augmented)
+
+
+def float_subtractions_as_add(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite each float tensor ``a - alpha * b`` (``-``, ``torch.sub``, ``.sub``, ``torch.rsub``, any number operand)
+    to ``a + (-alpha * b)``, a negation and an addition, keeping the node's name. Returns whether it rewrote."""
+    rewrote = False
+    for node in list(gm.graph.nodes):
+        value = record.get(node.name)
+        key = op_key(node)
+        if key not in ("sub", "rsub") or not isinstance(value, torch.Tensor) or not value.is_floating_point() \
+                or node.kwargs.keys() - {"alpha", "other", "input"}:
+            continue
+        operands = [node_argument(node, name, k) for k, name in enumerate(("input", "other"))]
+        first, second = operands[::-1] if key == "rsub" else operands
+        alpha = node.kwargs.get("alpha", 1)
+        with gm.graph.inserting_before(node):
+            if not isinstance(second, fx.Node):
+                second = -alpha * second
+            elif alpha == 1:
+                second = gm.graph.call_function(operator.neg, (second,))
+            else:
+                second = gm.graph.call_function(operator.mul, (second, -alpha))
+        node.op, node.target, node.args, node.kwargs = "call_function", operator.add, (first, second), {}
+        rewrote = True
+    if rewrote:
+        gm.recompile()
+    return rewrote
 
 
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:

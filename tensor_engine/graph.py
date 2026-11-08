@@ -311,7 +311,8 @@ class Op:
 # through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
 BOUNDED_INPUT = of_scale("bounded_input")
 
-INPUT_ENCODINGS = ("one_hot", "position_index", "dense")    # `Graph.input`
+ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
+INPUT_ENCODINGS = (ONE_HOT, POSITION_INDEX, DENSE)    # `Graph.input`
 # what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
 # projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
 INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
@@ -374,7 +375,7 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = "one_hot", origin: str = "data") -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
@@ -488,9 +489,15 @@ class Graph:
         return t
 
     def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = (),
-               zero_init: bool = False, group_dims: tuple[Dim, ...] = ()) -> Param:
+               zero_init: bool = False, group_dims: tuple[Dim, ...] = (), shared: bool = False) -> Param:
+        """A new parameter, or with ``shared`` the declared one of that name (a tied use; its dims must match)."""
+        if shared and name in self.params:
+            p = self.params[name]
+            if (p.out_dims, p.in_dims) != (out_dims, in_dims):
+                raise ValueError(f"shared parameter {name!r} has dims {p.shape}, not {out_dims + in_dims}")
+            return p
         if name in self.params:
-            raise ValueError(f"duplicate parameter {name!r} (use linear(..., shared=name) to share weights)")
+            raise ValueError(f"duplicate parameter {name!r} (share it with linear's shared= or a builder's param_name=)")
         p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
         self.params[name] = p
         return p

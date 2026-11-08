@@ -282,6 +282,48 @@ def test_nested_stacks_are_refused(stacks):
         trace(lambda width: _Stacked(width, inner=1), TOKENS, (8, 16), {"x": "BTF"}, stacks=stacks, check=False)
 
 
+class _RootBlocks(nn.Module):
+    """``depth`` residual blocks registered directly on the model, beside its input and output layers."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.width = width
+        self.inp, self.out = nn.Linear(width, width), nn.Linear(width, 4)
+        for i in range(depth):
+            setattr(self, f"layer{i}", _Residual(width))
+
+    def forward(self, x):
+        x = self.inp(x)
+        for i in range(sum(name.startswith("layer") for name, _ in self.named_children())):
+            x = getattr(self, f"layer{i}")(x)
+        return self.out(x)
+
+
+class _PairedTwice(nn.Module):
+    """A container holding ``depth`` residual blocks beside a parameter-owning child that executes the same ops."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.width = width
+        self.body = nn.ModuleDict({"twin": _Residual(width)} | {f"b{i}": _Residual(width) for i in range(depth)})
+
+    def forward(self, x):
+        for block in self.body.values():
+            x = block(x)
+        return x
+
+
+def test_found_stack_blocks_at_the_model_root_are_refused():
+    with pytest.raises(FrontendError, match=re.escape("repeated blocks ['layer1'] sit at the model root")):
+        trace(_RootBlocks, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)}, check=False)
+
+
+def test_an_added_block_pairing_with_two_base_children_is_refused():
+    with pytest.raises(FrontendError, match=re.escape("stack 'body': trace one block per stack (added block 'b1' "
+                                                      "pairs ambiguously with base blocks ['twin', 'b0'])")):
+        trace(_PairedTwice, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)}, check=False)
+
+
 def test_a_chunk_of_a_parameter_is_refused():
     """``W.chunk(2)[0]`` is a parameter view the frontend does not select (it raised ZeroDivisionError)."""
     with pytest.raises(FrontendError, match=r"^getitem: chunk of parameter 'q.weight' is not supported: a parameter "
