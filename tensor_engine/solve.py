@@ -77,8 +77,8 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           GradientScale, Propagation, Stated, Structure, attained_change_uncancelled, attained_divisors,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, carries_axis, exact_key, free, freed, message,
-                        mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
+                        freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -959,11 +959,9 @@ def _unmarked(term):
     return without_axes(term, UNATTAINED_MARK)
 
 
-def _tags(term) -> set[str]:
-    """The `UNATTAINED_MARK` axes any monomial of ``term`` carries."""
-    scale = term.const if isinstance(term, Affine) else term
-    groups = scale.groups if isinstance(scale, Envelope) else ((scale,),)
-    return {axis for group in groups for m in group for axis, _ in m.powers if axis.startswith(UNATTAINED_MARK)}
+def _tags(term) -> frozenset[str]:
+    """The `UNATTAINED_MARK` axes ``term`` carries (`axes_carried`)."""
+    return axes_carried(term.const if isinstance(term, Affine) else term, UNATTAINED_MARK)
 
 
 def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, dict] | None:
