@@ -995,3 +995,12 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
     assert found["visible"] == 1 / 256
     wide = {**fit, "null": {"lo": [-0.05] * 5, "hi": [0.05] * 5}}
     assert coupled_widths.visible_decay(wide) > coord.DECAY
+
+
+@pytest.mark.parametrize("name", coupled_optimum.CALIBRATION_LAWS)
+def test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs(name):
+    law = coupled_optimum.calibration_law(name, 0.0)
+    assert law.widths == tuple(sweep.PROTOCOL["widths"]) and law.mean.shape == (4, len(coupled_optimum.law_offsets()))
+    rows = coupled_optimum.calibration_rows([name], [2, 3], 4)
+    assert len(rows) == 1 and rows[0].startswith(f"| {name} | ")
+    assert rows[0].count("/") == 2    # the size pair, the two counts' power

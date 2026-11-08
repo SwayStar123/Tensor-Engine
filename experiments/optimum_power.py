@@ -3,8 +3,9 @@
 Runs the protocol's own estimator on a synthetic quadratic landscape L = κ(x − x*)²/2 in log2 lr (κ = 1, x* = d)
 with independent per-run loss noise σ = r·κh² and a per-seed common loss shift of std offset·σ: a 7-point half-octave
 grid (2-point edge extension), seed 1 on the full grid, the other seeds at seed 1's best point ± 1, seeds averaged,
-`analyze.parabola_fit`; gate 2.1 through the weighted `verdicts.drift_fixed` / `drift_negative` (each fit's offset from its
-centre point weights it) at `analyze.drift_tolerance`.
+`analyze.parabola_fit`; the replaced gate 2.1 residual-SE test, the weighted `verdicts.drift_fixed` / `drift_negative` (each fit's offset
+from its centre point weights it), at `analyze.drift_tolerance`: kept as the record behind HDiT's power (and
+`hf_transfer` / `hdit`, which still use `drift_fixed`); gate 2.1 is now `verdicts.optimum_drift`.
 Also HDiT's drift test (`hdit_power`): the shipped `hf_transfer` path (grid centring, shifts, extensions, edge ->
 undetermined, `arm_stats`, `engine_verdict`) on synthetic per-condition losses at its sweeps' coordinates and τ = h/(2D),
 and the chance that all nine sweeps pass at a fixed optimum.
@@ -137,9 +138,9 @@ GATE_RATIOS = (0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0)
 
 
 def gate_21_table(rng, ratios, draws=DRAWS):
-    """Gate 2.1 at s = 3, offset 1σ, four widths (2 df), optima through the protocol's estimator: the engine's pass rate of
-    `drift_fixed` at slope β per doubling (null edge ±τ: size; 0: power; 2τ: mutant) and SP's of `drift_negative` at
-    β = 0 (size) and −0.5 (realistic)."""
+    """The replaced gate 2.1 (now `verdicts.optimum_drift`) at s = 3, offset 1σ, four widths (2 df), optima through the
+    protocol's estimator: the engine's pass rate of `drift_fixed` at slope β per doubling (null edge ±τ: size; 0: power; 2τ: mutant)
+    and SP's of `drift_negative` at β = 0 (size) and −0.5 (realistic)."""
     axis = [math.log2(width) for width in WIDTHS]
     centred = [x - sum(axis) / len(axis) for x in axis]
     taus = {arch: drift_tolerance(arch) for arch in ("llama", "deepseek")}

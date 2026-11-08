@@ -13,10 +13,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     100 / 18. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Gate 2.1 (task 96): the exact argmin bounds give a drift-0 engine 0.00 at the registered 2 compared seeds, 0.81
-    at 8, 1.00 at 16 on the toy (PROTOCOL "Gate 2.1,
-    size and power"): the count is the user's decision; a test using the widths' joint law instead of Bonferroni would
-    need fewer seeds. It tests the spline argmin's drift, the true argmin's only up to unbounded interpolation errors;
+  - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): at the registered 2 compared seeds a drift-0 Engine
+    passes 0.00 under every calibrated law, so as registered the release stops at 2.1; the compared-seed count (9–16 on
+    the toy, 32–64 on the synthetic laws for 0.95) is the user's decision before any stage runs. A test using the widths' joint law instead of Bonferroni
+    would need fewer seeds. It tests the spline argmin's drift, the true argmin's only up to unbounded interpolation errors;
     the toy optimum drift's open items (findings 2026-11-07).
     Master's residual-SE `verdicts.drift_fixed` (over-passes 6.7–7.3 % on correlated widths) stays in: `hf_transfer`
     (pre-registered: 3 fixed seeds on seed-1-centred windows per condition; moving it changes the registration),
@@ -34,8 +34,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
   run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /
   36980 at r = 0.1 / 0.25 / 0.5 / 1 (true-Δ n: 35 / 210 / 834 / 3328). r is measured from Stage 2's P runs first,
-  `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then. Gate 2.1's weighted TOST is
-  calibrated (size ≤ 0.064, mostly ≤ 0.060) but has low power at 4 widths; HDiT's six 3-condition sweeps have 1 df
+  `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then. HDiT's six 3-condition sweeps have 1 df
   (shipped-path power 0.29 / 0.08 / 0.03 at r = 0.25 / 0.5 / 1, 0.82 / 0.24 / 0.05 with 4). Decision: more widths, more
   seeds, a wider τ with a source, or a pooled SE; `python -m experiments.optimum_power --options` gives each option's
   power, size and added GPU-h.
