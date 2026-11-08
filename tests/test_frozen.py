@@ -334,7 +334,7 @@ def test_a_gradientless_parameter_beside_coupled_rules():
     """The coupled rules' evaluation at the returned rules keeps a gradientless parameter's init; the rest are
     hourglass's own."""
     derived = derive_for(hourglass_with_cut(), ADAM)
-    assert derived.coupled and "W_cut" not in derived.params
+    assert derived.coupled and (derived.params["W_cut"].mu, derived.params["W_cut"].grad) == (None, None)
     assert derived.issues == ["parameter W_cut gets no gradient from the loss: derived frozen"]
     rules = parameterize(derived, ADAM)
     assert rules == parameterize(derive_for(hourglass_with_cut(frozen=True), ADAM), ADAM)

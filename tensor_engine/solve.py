@@ -253,7 +253,7 @@ class ParamResult:
     param: Param
     sigma: Mono | None   # effective weight entries at init (None: zero init)
     mu: Mono | None      # effective weight entry change per step (None: frozen, `Param.trainable`)
-    grad_out: Mono       # loss-gradient scale of the op's output
+    grad_out: Mono | None    # loss-gradient scale of the op's output (None: no gradient reaches it, derived frozen)
     activation: Mono     # activation multiplying the parameter in its gradient
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
@@ -264,16 +264,16 @@ class ParamResult:
     eps_gradient: Mono | Envelope | None = None
 
     @property
-    def grad(self) -> Mono:
-        """Entry scale of the gradient w.r.t. the *effective* parameter."""
-        return self.grad_out + self.activation
+    def grad(self) -> Mono | None:
+        """Entry scale of the gradient w.r.t. the *effective* parameter (None: none reaches it)."""
+        return None if self.grad_out is None else self.grad_out + self.activation
 
     @property
-    def grad_peak(self) -> Mono:
+    def grad_peak(self) -> Mono | None:
         """The largest gradient entry scale of the run, training scale or init scale. A gradient that divides by an
         activation (a normaliser) is *larger* at init, where the activation has not yet grown to its trained scale, so the
         training scale is not always the larger one; an update that grows with the gradient is bounded by this one."""
-        return self.grad if self.grad_init is None else self.grad.max(self.grad_init)
+        return self.grad if self.grad is None or self.grad_init is None else self.grad.max(self.grad_init)
 
 
 @dataclass(frozen=True)
@@ -697,7 +697,8 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
         if variable.kind == "alpha":
             return d.evaluated_factors[variable.owner]
         if variable.kind in ("sigma", "mu", "grown"):
-            scale = getattr(d.scales[variable.owner], variable.kind)
+            source = d.scales[variable.owner] if variable.kind == "grown" else d.params[variable.owner]
+            scale = getattr(source, variable.kind)
             if scale is None:     # the symbolic pass only names scales the concrete rule read, so a parameter has them
                 raise DerivationError(f"forward alternative reads absent {variable}")
             return scale
@@ -2342,11 +2343,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
         init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
-            if name in at_init.params:
-                r.grad_init = at_init.params[name].grad
-                if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
-                    d.param_stated[name] = tuple(dict.fromkeys(read))
+            r.grad_init = at_init.params[name].grad
+            if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
+                read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
+                d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import cancelled, invariant_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
     updates, cancels = onset(graph, zero).update, cancelled(graph)
@@ -2640,8 +2640,6 @@ def _returned(derivation: Derivation, label: str):
     kind, name = label[:-1].split("[", 1)
     if kind == "alpha":
         return derivation.factors.get(name)
-    if name not in derivation.params:
-        return None
     return derivation.params[name].grad if kind == "grad" else getattr(derivation.params[name], kind)
 
 
@@ -2881,10 +2879,9 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
     with ``refuse``, the rules are refused (`_UnverifiedInits`: a crossed fan's coupled init is not returned)."""
     if not d.coupled:
         return d
-    scales = dict(d.scales)
-    for name, r in d.params.items():                # a gradientless parameter (no result) keeps its init's scales
-        s = scales[name]
-        scales[name] = replace(s, sigma=r.sigma) if s.mu is None else replace(s, sigma=r.sigma, mu=r.mu, grown=r.mu)
+    scales = {name: replace(s, sigma=d.params[name].sigma) if s.mu is None else
+              replace(s, sigma=d.params[name].sigma, mu=d.params[name].mu, grown=d.params[name].mu)
+              for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
         failed = list(returned.unsettled) + [
@@ -2968,9 +2965,9 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
-            if name not in d.params:
-                raise DerivationError(f"pretrained {name} receives no gradient from the loss, so it was never trained")
             r = d.params[name]
+            if r.grad is None:
+                raise DerivationError(f"pretrained {name} receives no gradient from the loss, so it was never trained")
             if not isinstance(r.mu, Mono) or not (r.sigma is None or isinstance(r.sigma, Mono)):
                 raise DerivationError(f"pretrained {name}: its trained scales ({r.sigma}, {r.mu}) are not single power "
                                       "laws (coupled axes); not supported")
@@ -3370,7 +3367,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
-        elif name in derivation.params:
+        else:
             setattr(derivation.params[name], kind, envelope)
     held = sorted(set(axes) & set(init_independent_of))
     unchecked += [f"sigma[{name}]: a crossed fan's init, held on the rays along {', '.join(held)} "
@@ -3827,7 +3824,7 @@ def _gradient_sampler(graph, variables, evaluate_at, w, solution, evaluated):
     labels = [f"grad[{name}]" for name in graph.params]
 
     def gradients(d):
-        return {f"grad[{name}]": d.params[name].grad.get("t") if name in d.params else Fraction(0)
+        return {f"grad[{name}]": Fraction(0) if (g := d.params[name].grad) is None else g.get("t")
                 for name in graph.params}
 
     cache = {tuple(solution[variables[i]] for i in rule): gradients(evaluated)}
@@ -4402,13 +4399,14 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
         uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
     param_grads = {name: mono_max(values) for name, values in uses.items()}
     for name, param in graph.params.items():
-        if name not in param_grads:
+        s = scales[name]
+        if name not in param_grads:      # its init only, no step (`derive` froze it)
             ctx.issues.append(f"parameter {name} gets no gradient from the loss: derived frozen")
+            params[name] = ParamResult(param, s.sigma, None, None, ONE, geometry[name])
             continue
         if name in null:
             ctx.issues.append(f"parameter {name}'s gradient is identically zero at the copies' symmetric point "
                               "(`copies`): its rule is the copies-broken reading")
-        s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
         params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure)
     def combined(t, channels):

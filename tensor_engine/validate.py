@@ -791,8 +791,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         elif quantity == "delta":
             m = d.delta.get(name)
         else:
-            r = grads.params.get(name)
-            m = None if r is None else rules[name].multiplier + r.grad
+            g = grads.params[name].grad          # None: no gradient reaches it
+            m = None if g is None else rules[name].multiplier + g
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         if key in unsound:

@@ -19,7 +19,7 @@ from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import unstepped
-from .solve import Derivation, steps_grow_with_gradient
+from .solve import Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
 
 
@@ -28,8 +28,7 @@ from .roles import ParamRole, parameter_roles
 class Gauge:
     name = "gauge"
 
-    def multiplier(self, sigma: Mono | None) -> Mono:
-        """The multiplier of a parameter whose effective init scale is ``sigma`` (None: zero init)."""
+    def multiplier(self, r: ParamResult) -> Mono:
         raise NotImplementedError
 
 
@@ -38,7 +37,7 @@ class MultiplierFree(Gauge):
     `docs/papers/tp5.md:67-76`)."""
     name = "mup"
 
-    def multiplier(self, sigma: Mono | None) -> Mono:
+    def multiplier(self, r: ParamResult) -> Mono:
         return ONE
 
 
@@ -46,8 +45,8 @@ class UnitInit(Gauge):
     """Every stored weight has unit-scale init; the multiplier carries sigma (u-muP style)."""
     name = "unit"
 
-    def multiplier(self, sigma: Mono | None) -> Mono:
-        return ONE if sigma is None else sigma
+    def multiplier(self, r: ParamResult) -> Mono:
+        return ONE if r.sigma is None else r.sigma
 
 
 def _schedule_factor(base, factor):
@@ -138,14 +137,12 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         if r.sigma is None:
             raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
-        d, optimizer, training, {name: r.sigma - gauge.multiplier(r.sigma) for name, r in coupled.items()})
-    for name, p in d.graph.params.items():
-        r = d.params.get(name)         # None: no gradient reaches it, so it was derived frozen (`derive`)
-        sigma = d.scales[name].sigma if r is None else r.sigma
-        alpha = gauge.multiplier(sigma)
-        shape = " x ".join(dim.name for dim in p.shape)
-        init = None if sigma is None else sigma - alpha
-        if not p.trainable:
+        d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    for name, r in d.params.items():
+        alpha = gauge.multiplier(r)
+        shape = " x ".join(dim.name for dim in r.param.shape)
+        init = None if r.sigma is None else r.sigma - alpha
+        if not r.param.trainable:
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
                                exposure=exposures[name], role=roles[name], plain_step=False)
             continue

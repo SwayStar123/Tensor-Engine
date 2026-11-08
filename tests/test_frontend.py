@@ -1951,7 +1951,7 @@ def test_detached_parameter_use_does_not_reach_the_designated_loss():
     traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
     assert "parameter gain gets no gradient from the loss: derived frozen" in derivation.issues
-    assert "gain" not in derivation.params
+    assert (derivation.params["gain"].mu, derivation.params["gain"].grad) == (None, None)
 
 
 def test_graph_model_executes_parameter_map_chains_after_perturbation():

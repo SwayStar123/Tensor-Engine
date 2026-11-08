@@ -274,7 +274,7 @@ class LimitModel:
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
             r = rules[name]
-            if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
+            if r.lr is None:            # frozen, or no gradient reaches it: kept at its init, never stepped (`step`)
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
@@ -454,6 +454,8 @@ class LimitModel:
         """The op's parameter in this layer (a tape node, a `GrownMatrix` or a `GroupedMatrix`)."""
         value = self.params[self._param_key(op, layer)]
         if op.attrs.get("parameter_detached"):
+            if self.is_grown(value):
+                raise NotImplementedError(f"detached use of grown parameter {op.param.name!r}")
             value = self.tape.detach(value, f"{op.param.name}.detach")
         parameter_map = op.attrs.get("parameter_map")
         if parameter_map is None:

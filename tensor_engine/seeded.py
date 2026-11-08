@@ -155,9 +155,9 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     curved, `PATH_CURVATURE`)."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
-        if name not in d.params:
-            raise ValueError(f"{name}: lambda is undetermined: the derivation leaves it out (no gradient reaches it)")
         r = d.params[name]
+        if r.grad is None:
+            raise ValueError(f"{name}: lambda is undetermined: no gradient reaches it")
         if not optimizer.gradient_linear(r.param, r.geometry):
             raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
@@ -273,16 +273,15 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     found = []
     for first in graph.ops:
         for last in graph.ops:
-            # a trainable parameter the derivation leaves out gets no gradient (a blocked path): it never moves
             if first.param is None or last.param is None or first.param is last.param or not all(
-                    op.param.trainable and op.param.name in d.params for op in (first, last)):
+                    op.param.trainable for op in (first, last)):
                 continue
             equal = d.params[last.param.name].sigma is None or of(last).constant_param
             axes = {dim.name for dim in first.param.shape} & {dim.name for dim in last.param.shape}
             axes -= {dim.name for dim in last.output.dims}
             for axis in sorted(copied.get(first.output.name, frozenset()) & axes if equal else ()):
                 carriers = {name for name, p in graph.params.items()
-                            if p.trainable and name in d.params and axis in {dim.name for dim in p.shape}}
+                            if p.trainable and axis in {dim.name for dim in p.shape}}
                 if carriers != {first.param.name, last.param.name}:
                     continue
                 try:

@@ -446,7 +446,7 @@ def orders(derivation, optimizer, damping: bool = True) -> Orders:
     """Stepwise orders through the fixed point; ``damping`` places eps at the training gradient's scale."""
     graph = derivation.graph
     geometry = param_geometry(graph)
-    trained = [p for p, r in derivation.params.items() if r.param.trainable]      # not those the loss ignores
+    trained = [p for p, r in derivation.params.items() if r.param.trainable]   # a gradientless one is frozen (`derive`)
     on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
     scales, a = derivation.scales, derivation.assumptions
     prop = a.propagation or Propagation()

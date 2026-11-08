@@ -278,7 +278,7 @@ class Detached(Attention):
 def test_a_gradientless_sliced_parameter_takes_no_row_block_step(optimizer):
     """A fused projection no gradient reaches is derived frozen: no row-block step, an init-only rule."""
     _, d = derived(Detached, optimizer)
-    assert [s.param for s in sliced(d.graph)] == ["qkv.weight"] and "qkv.weight" not in d.params
+    assert [s.param for s in sliced(d.graph)] == ["qkv.weight"] and d.params["qkv.weight"].grad is None
     assert "parameter qkv.weight gets no gradient from the loss: derived frozen" in d.issues
     rule = parameterize(d, optimizer)["qkv.weight"]
     assert (rule.init_std, rule.lr) == (d.scales["qkv.weight"].sigma, None)

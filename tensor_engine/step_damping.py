@@ -154,7 +154,7 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
     on = onset_of(d, strict=False)
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
-    trained = [p for p, prm in graph.params.items() if prm.trainable and p in training.params]
+    trained = [p for p, prm in graph.params.items() if prm.trainable]
     E = {p: training.params[p].grad for p in trained}
     G0 = {p: at_init.params[p].grad for p in trained}
     # the gradient each lr is sized by (`Optimizer.step_gradient`): the run's peak only for a step growing with it

@@ -111,15 +111,16 @@ def test_second_moment_only_where_the_transform_keeps_one():
 
 
 def test_a_gradientless_weight_is_stored_without_gradient_or_update():
-    """W_a, W_b behind a stop_gradient are derived frozen (no `Derivation.params` entry): still stored weights, at
-    their derived init, with no gradient, v or update row."""
+    """W_a, W_b behind a stop_gradient are derived frozen (no gradient, no step): still stored weights, at their derived
+    init, with no gradient, v or update row."""
     g = Graph()
     d_model, ff = g.dim("d_model", width=1), g.dim("d_ff", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d_model, "W_e")
     cut = g.stop_gradient(g.linear(g.act(g.linear(h, ff, "W_a"), "relu", name="act"), d_model, "W_b"), "sg")
     g.loss(g.linear(g.add(h, cut, "sum"), g.dim("out"), "W_out"))
     d = derive_for(g, ADAM)
-    assert {"W_a", "W_b"}.isdisjoint(d.params)
+    assert {name: (d.params[name].mu, d.params[name].grad) for name in ("W_a", "W_b")} == dict.fromkeys(
+        ("W_a", "W_b"), (None, None))
     for unit in (MultiplierFree(), UnitInit()):
         stored = stored_tensors(d, ADAM, unit)[0]
         rows = by_key(stored)
