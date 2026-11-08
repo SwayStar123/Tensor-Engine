@@ -364,8 +364,18 @@ class _Derived(NamedTuple):
     make: Callable     # the argument's value from the call's bound arguments (the graph first)
 
 
+def _fixed_positions(g: Graph) -> Tensor:
+    """A linear map of an input whose position axis has a fixed extent (a table maps only such an axis)."""
+    x = g.input("fixed_x", g.dim("fixed_in"), encoding="dense")
+    x.layout = ("batch", Mono(), x.dims[0])
+    return g.linear(x, g.dim("fixed_hidden", width=1), "W_fixed")
+
+
 # what a Literal value's companion arguments must be for the builder to accept it
 COMPANIONS = {
+    # a fixed table over a fixed position axis
+    ("position_reduce", "operation", "table"): {"x": _Derived(lambda a: _fixed_positions(a["graph"])), "axes": (1,),
+                                                "input_shape": None, "table": ((1.0, 1.0), (0.0, 1.0))},
     # reduce one dim of a two-dim map (the other is retained), so the output is not a scalar
     ("feature_reduce", "keepdim", False): {
         "x": _Derived(lambda a: a["graph"].linear(a["x"], (a["graph"].dim("kept"), a["over"]), "W_kept")),
@@ -603,7 +613,8 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
     paired = {key[4].split(":")[0] for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
     assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid"}
-    assert (SYMMETRIC_ACT_INPUT in derive_for(_act(fn), ADAM).stated) == (fn in paired)
+    assert all((SYMMETRIC_ACT_INPUT in derive_for(_act(fn, before), ADAM).stated) == (fn in paired)
+               for before in _act_inputs(fn))
 
 
 GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in REFUSED]

@@ -18,9 +18,9 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 # the planted-mutant recipe (seed 30 at the registry it was written for), frozen: a registry change reshuffles seeds
 MUTANT_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_tanh_block.json").read_text())
 
-# seed 2 is refused (a positivity-classification family); 30 derives and exposes only width
-SEEDS = (2, 30)
-FULL_SEEDS = (2, 5, 30)     # seed 5 (width only too) adds the mismatch groups a zero band shows; its TP run is slow
+# seed 125 is refused (an imposed stream scale no parameterization honours); 30 derives and exposes only width
+SEEDS = (125, 30)
+FULL_SEEDS = (125, 5, 30)     # seed 5 (width only too) adds the mismatch groups a zero band shows; its TP run is slow
 STATUSES = {"derived", "rejected", "crashed"}
 
 
