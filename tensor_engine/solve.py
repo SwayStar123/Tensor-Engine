@@ -2404,7 +2404,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     from .onset import alignment_params, cancelled, onset, untrained
     zero = [name for name, value in (init or {}).items() if value == "zero"]     # with the graph's (`onset.zero_params`)
     # an untrained parameter takes no step, so no residue is amplified: the statement is the stepped ones'
-    updates, cancels = onset(graph, zero).update, cancelled(graph) - untrained(graph)
+    updates, cancels = onset(graph, zero).update, cancelled(graph, zero) - untrained(graph)
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above

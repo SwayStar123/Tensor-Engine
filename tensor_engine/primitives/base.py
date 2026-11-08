@@ -798,6 +798,9 @@ class Primitive:
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
     equivariant: bool = False
+    # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
+    # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
+    carries_copies: bool = False
 
     def fixed_sums(self, op: Op) -> frozenset[str]:
         """Axes whose sum is exactly input-independent in the executed output."""
@@ -823,33 +826,38 @@ class Primitive:
         """`equivariant` for this op (a variant of the kind may not be)."""
         return self.equivariant
 
-    def copy_flow(self, op: Op, copies: list[frozenset[str]]) -> frozenset[str]:
-        """The dim names along which the output's slices are identical, given ``copies`` per input (the names along which
-        its slices are). An equivariant op keeps an axis when every input is a copy along it or lacks it (the same for
-        every slice) and no parameter is indexed by it (its slices would differ); another op keeps none."""
-        if not self.equivariant_at(op):
+    def copy_flow(self, op: Op, copies: list[frozenset[int]], shared: bool) -> frozenset[int]:
+        """The output axes (positions) along which its slices are identical, given ``copies`` per input (its axes along
+        which its slices are) and whether the parameter is ``shared`` (identical along every axis at init: zero or
+        constant, `copies.shared`). An equivariant or copy-carrying op keeps an output axis an input carries
+        (`axis_links`) when every input axis linked to it is a copy and, unless shared, no parameter axis is linked to
+        it; an axis no input carries is none (an op creating copies says so itself, e.g. `expand`); another op keeps
+        none."""
+        if not (self.carries_copies or self.equivariant_at(op)) or not any(copies):
             return frozenset()
-        out = {d.name for d in op.output.dims}
-        keep = set(out)
-        for t, c in zip(op.inputs, copies):
-            keep &= set(c) | (out - {d.name for d in t.dims})
-        if op.param is not None and not self.constant_param:
-            keep -= {d.name for d in op.param.shape}
+        linked = linked_slots(op, self.axis_links(op))
+        keep = set()
+        for k in range(len(op.output.dims)):
+            slots = linked.get(("out", k), ())
+            ins = [s for s in slots if s[0] == "in"]
+            if ins and (shared or not any(s[0] == "param" for s in slots)) and all(s[2] in copies[s[1]] for s in ins):
+                keep.add(k)
         return frozenset(keep)
 
-    def invariance(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
-        """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given those
-        of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the dims along which each input's slices
-        are identical (``copies``): an operand whose every change is one of the output's invariances (or none at all, for
-        the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
-        ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an operand at out={o}
-        means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
-        ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this holds of small changes
-        only (locally constant), which `liveness` and the gradient readers take and finite ones (`rescaling`) do not.
-        A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds what ``out`` carries."""
+    def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
+        """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
+        those of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the axes (positions) along which
+        each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
+        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
+        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
+        operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
+        all), and the rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
+        holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
+        (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
+        what ``out`` carries."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
-    def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+    def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances (not
         ignored at out=∅): those hold of small changes only."""
         own = self.invariance(op, frozenset(), copies)
@@ -1553,6 +1561,18 @@ def mix(a: Moments, b: Moments) -> Moments:
     (ra, pa), (rb, pb) = a, b
     power = ra * ra + rb * rb
     return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
+
+
+def linked_slots(op: Op, groups) -> dict:
+    """Each slot of ``groups`` (`Primitive.axis_links`) -> every slot of the op linked to it, itself included."""
+    from ..tp.spaces import Union
+    union = Union()
+    for group in groups:
+        union.join(group)
+    members: dict = {}
+    for slot in union.parent:
+        members.setdefault(union.find(slot), []).append(slot)
+    return {slot: members[union.find(slot)] for slot in union.parent}
 
 
 def same_axes(op: Op, inputs) -> list[list]:

@@ -36,6 +36,7 @@ SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
 
 class Concat(Gather, Primitive):
     kind = "concat"
+    carries_copies = True                   # the parts' slices along each kept axis are joined alike
     affine = True
     joins_operands = True
     first_step_excluded = (

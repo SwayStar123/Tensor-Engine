@@ -89,6 +89,7 @@ def _keeps_positions(op) -> bool:
 
 class Reshape(Gather, Primitive):
     kind = "reshape"
+    carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
     def axis_links(self, op):

@@ -27,6 +27,17 @@ reading a forward scale negatively through its own variable (circular), so the n
 scaled-down block the derived parameterization then violated O(1) logits
 (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
 
+## 2026-11-08 — Copy axes are positions; a row-constant Sinkhorn is constant only at eps = 0
+
+Task 99. #135 read logits constant along one index as a constant Sinkhorn matrix. Executed (`torch_ops.sinkhorn`,
+softmax over columns first, last a column normalisation): column-constant logits give a constant matrix at any eps
+(1/n at eps = 0; ≈ 0.2250008 at n = 4, eps = 0.1, 3 iterations); row-constant logits z_jk = v_k give 1/n at eps = 0
+but a column-dependent matrix for eps > 0 (spread ~3e-4 at eps = 0.1), so a hyper-residual's target k reads m_k sum_j X_j: no
+consensus. The positional rule (`Sinkhorn.copy_flow`) matches the executed projection axis by axis
+(`test_sinkhorn_copy_rule_matches_the_executed_projection`). Name-keyed sets also claimed a repeated axis (kv heads ->
+heads) as copies (zoo `parallel_block`'s k_rep / v_rep); no other zoo, corpus or replica copy set, cancellation or flow
+changed.
+
 ## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps
 
 The sweep's map on stream changes, read off one swept pass, is a monotone max-min of affine pieces in the state
