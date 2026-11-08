@@ -931,9 +931,8 @@ def _node_positions(gm, stacks):
         for prefix in prefixes:
             for path in paths:
                 rest = path.removeprefix(prefix + ".")
-                block = rest.split(".", 1)[0]
-                if rest != path and block.isdigit():
-                    found = (prefix, int(block))
+                if rest != path:
+                    found = (prefix, rest.split(".", 1)[0])
                     break
             if found:
                 break
@@ -948,7 +947,7 @@ def _node_positions(gm, stacks):
             target = str(node.target).replace(f"{prefix}.{block}.", f"{prefix}.*.")
             block_ops.setdefault(found, []).append((node.op, target))
     for prefix in stacks:
-        blocks = sorted((block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix)
+        blocks = [(block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix]
         if blocks and any(ops != blocks[0][1] for _, ops in blocks[1:]):
             summary = {block: [op for op, _ in ops] for block, ops in blocks}
             raise ValueError(f"stack {prefix!r}: blocks differ in node count or op sequence: {summary}")
