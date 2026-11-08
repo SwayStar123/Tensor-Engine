@@ -286,10 +286,10 @@ def define_tests(namespace):
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
             routers = {name for name in d.params if ".router." in name}
-            kept = {note.split(":")[0] for note in d.joint_optimality_unchecked
-                    if "coupled-rule evaluation failed" in note
-                    and note.endswith("per-axis product kept, joint optimality is not checked")}
-            assert kept == {f"mu[{name}]" for name in routers}
+            # its own coupled rule's note, or one over every rule of an axis group with no stable point
+            kept = {name for name, items in d.param_stated.items()
+                    if any(s.name == "per-axis product kept" for s in items)}
+            assert routers and routers <= kept
         rep = registry(replica_tier)[model]
         names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
         assert set(r) == names

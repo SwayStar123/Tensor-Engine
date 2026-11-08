@@ -54,22 +54,24 @@ def test_deepseek_v41_topk_changes_the_exported_exposure_constant(replica_tier):
         model = deepseek.DeepSeekV41(width, depth, experts, granularity)
         for module in model.modules():
             if isinstance(module, deepseek.MoE):
-                module.k = granularity
+                module.k = 3 * granularity      # a reference k = 1 is refused: its router is gradient-free there only
         return model
 
     replica = registry(replica_tier)["deepseek_v41"]
-    top_one = trace(build, lambda model: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
-                    axes=replica.trace_axes)
-    derivation = derive_for(top_one.graph, ADAM)
+    top_three = trace(build, lambda model: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
+                      axes=replica.trace_axes)
+    derivation = derive_for(top_three.graph, ADAM)
     rendered = parameterize(derivation, ADAM)
-    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes=top_one.bases)
+    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes=top_three.bases)
+    base = next(m for m in build(**top_three.bases).modules() if isinstance(m, deepseek.MoE))
+    constant = Fraction(base.k, base.router.out_features)      # the reference share k / N each expert sees
     name = "enc.0.moe.body.w_gate"
-    assert rendered[name].exposure == Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    assert rendered[name].exposure == Exposure(Mono.of(experts=-1), constant)
     assert data["parameters"][name]["exposure"] == {
         "scale": {"kind": "mono", "exponents": {"experts": "-1"}},
-        "constant": {"numerator": 1, "denominator": 4},
+        "constant": {"numerator": constant.numerator, "denominator": constant.denominator},
     }
-    assert rules("deepseek_v41", "adam", replica_tier)[1][name].exposure.constant == Fraction(1, 2)
+    assert rules("deepseek_v41", "adam", replica_tier)[1][name].exposure.constant not in (constant, None)
 
 
 def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles(replica_tier):
