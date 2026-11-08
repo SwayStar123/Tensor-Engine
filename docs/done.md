@@ -1,4 +1,9 @@
 # Done
+- **Copy information by position (task 99, 2026-11-08).** Copy sets are axis positions from each primitive's
+  `axis_links` (`Primitive.copy_flow`; Sinkhorn, hyper_residual and expand state their own); cancellations and
+  `onset.block_null` read every block's starts until they repeat; `seeded.symmetric_pairs` matches parameters by index
+  space. Fixed: an expanded member vector's Sinkhorn consensus at eps = 0 is refused, later-block nulls are found, a
+  repeated axis is no copy axis. Goldens unchanged.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)

@@ -11,6 +11,7 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
+from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -277,17 +278,27 @@ def test_positive_epsilon_sinkhorn_has_no_fixed_sum_derivative():
         assert logits.grad.norm() > 1e-8
 
 
-def test_sinkhorn_copy_flow_requires_a_simultaneous_axis_permutation():
-    graph = Graph()
-    rows = graph.dim("rows")
-    cols = graph.dim("cols")
-    distinct = graph.sinkhorn(graph.input("z", (rows, cols), encoding="dense"), rows, cols, "distinct").producer
-    assert Sinkhorn().copy_flow(distinct, [frozenset({"rows", "cols"})]) == frozenset()
+def _spread(x: torch.Tensor, axis: int) -> float:
+    """The largest difference between x's slices along ``axis``."""
+    return (x - x.narrow(axis, 0, 1)).abs().max().item()
 
-    streams = graph.dim("streams")
-    joint = graph.sinkhorn(graph.input("joint_z", (streams, streams), encoding="dense"),
-                           streams, streams, "joint").producer
-    assert Sinkhorn().copy_flow(joint, [frozenset({"streams"})]) == frozenset({"streams"})
+
+@pytest.mark.parametrize("eps", [0.0, 0.1])
+@pytest.mark.parametrize("given", [(), (0,), (1,), (2,), (1, 2)])
+def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
+    """The positional copy rule (batch axis 0, rows 1, cols 2; distinct row and column dims) predicts exactly the axes
+    along which the executed projection of logits that are copies along ``given`` has identical slices (up to rounding,
+    `assumptions.EXACT_COPIES`; the others differ, at O(eps) where eps alone splits them)."""
+    g = Graph()
+    batch, rows, cols = g.dim("batch"), g.dim("rows"), g.dim("cols")
+    op = g.sinkhorn(g.input("z", (batch, rows, cols), encoding="dense"), rows, cols, "s", iters=3, eps=eps).producer
+    predicted = Sinkhorn().copy_flow(op, [frozenset(given)])
+    size = [3, 4, 4]
+    logits = torch.randn([1 if k in given else n for k, n in enumerate(size)], generator=torch.Generator().manual_seed(0),
+                         dtype=torch.float64).expand(size)
+    spread = [_spread(sinkhorn(logits, iters=3, eps=eps), k) for k in range(3)]
+    assert {k for k in range(3) if spread[k] < 1e-15} == predicted
+    assert min((spread[k] for k in range(3) if k not in predicted), default=1) > 1e-5
 
 
 @pytest.mark.parametrize("distinct_axes", [True, False])
@@ -581,17 +592,26 @@ def test_a_single_stream_gated_residual_needs_no_copy_term(broadcast, monkeypatc
         assert (a.forward, a.delta, a.grad) == (b.forward, b.delta, b.grad)
 
 
-def test_an_expand_reusing_a_kept_dim_name_adds_no_copy_axis():
-    """(n,) -> (n, n) varies along the kept n, and a copy set's name means identical along every dim of that name, so
-    the expand claims no copies (it once did: a feature reduce over its rows read a vector n v_k as a copy); a new
-    axis of its own name is one."""
+def test_copy_axes_are_positions_not_names():
+    """Copy axes are positions: (n,) -> (n, n) is a copy along its new axis 0, not its kept axis 1 (a name-keyed set
+    could say neither); a shared weight whose output dim is named like the copy axis keeps the copies along the prefix
+    (a name-keyed set dropped them); a repeated axis (kv heads -> heads, groups of equal slices) is no copy axis (a
+    name-keyed set claimed one). Each checked on the executed expand."""
     g = Graph()
-    n, d = g.dim("n", base_size=4), g.dim("d", width=1)
+    n, d, kv, heads = g.dim("n", base_size=4), g.dim("d", width=1), g.dim("kv", base_size=2), g.dim("heads", base_size=4)
     v = g.linear(g.input("tokens", g.dim("vocab")), n, "W_v")
-    g.expand(v, (n, n), "rows")
-    g.expand(v, (d, n), "copies")
+    rows = g.expand(v, (n, n), "rows")
+    start = g.expand(g.linear(g.input("x", d, encoding="dense"), d, "embed"), (n, d), "copies")
+    g.linear(start, n, "W_shared", over=(d,))
+    repeated = g.expand(g.linear(g.input("y", d, encoding="dense"), (kv, d), "W_kv"), (heads, d), "repeated")
     exact = copies.exact_axes(g)
-    assert exact["rows"] == frozenset() and exact["copies"] == {"d"}
+    assert (exact["rows"], exact["copies"], exact["W_shared"], exact["repeated"]) == ({0}, {0}, {0}, frozenset())
+    assert copies.computed(g) == {"W_shared": {0}}     # computed from copies, not created: the repeat claims none
+    sizes = {"n": 4, "d": 3, "kv": 2, "heads": 4}
+    for tensor in (rows, repeated):
+        x = torch.randn(2, 1, *(sizes[dim.name] for dim in tensor.producer.inputs[0].dims), dtype=torch.float64)
+        y = expand_copies(x, tensor.producer.inputs[0].dims, tensor.dims, lambda dim: sizes[dim.name])
+        assert {k for k in range(len(tensor.dims)) if _spread(y, 2 + k) == 0} == exact[tensor.name]
 
 
 def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():

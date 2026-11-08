@@ -95,16 +95,15 @@ class Sinkhorn(Primitive):
         return op.attrs["rows"] == op.attrs["cols"]
 
     def copy_flow(self, op, copies):
-        """Each normalisation treats identical slices alike, so the batch axes and the rows stay copies. Logits one
-        along the columns are a constant matrix after the first softmax (each later step maps a constant c to
-        c/(n c + eps)); logits one along the rows are one too at eps = 0 (every column then normalises to 1/n), while
-        eps > 0 leaves column j at its own s_j/(n s_j + eps)."""
+        """Each normalisation treats identical slices alike, so the leading axes and the rows stay copies. Logits one
+        along the columns are the constant matrix 1/n after the first softmax, whatever they are, and each later step
+        maps a constant c to c/(n c + eps): one matrix at every index of every axis. Logits one along the rows are that
+        too at eps = 0 (every column normalises to 1/n), while eps > 0 leaves column j at its own s_j/(n s_j + eps)."""
         c, = copies
-        rows, cols = len(op.output.dims) - 2, len(op.output.dims) - 1
-        keep = set(c) - {cols}
-        if cols in c or (rows in c and op.attrs["eps"] == 0):
-            keep |= {rows, cols}
-        return frozenset(keep)
+        rank = len(op.output.dims)
+        if rank - 1 in c or (rank - 2 in c and op.attrs["eps"] == 0):
+            return frozenset(range(rank))
+        return frozenset(c)
 
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,

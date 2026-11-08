@@ -461,8 +461,8 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
-- **mHC copy flow:** simultaneous row/column permutations flow through executed Sinkhorn (including a repeated matrix
-  axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
+- **mHC copy flow:** copy axes are positions; executed Sinkhorn keeps row copies, makes column-constant logits a
+  constant matrix at any eps and row-constant ones only at eps = 0 ([log](findings_log.md#2026-11-08--copy-axes-are-positions-a-row-constant-sinkhorn-is-constant-only-at-eps--0)). Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
   source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
   `mix` / `copy_backward` combination semantics remain open. At zero epsilon the two-step TP fixture agrees on the
