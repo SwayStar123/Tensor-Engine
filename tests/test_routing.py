@@ -38,22 +38,31 @@ from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.graph import Count, Reduction
+from tensor_engine.claims import attainment
+from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.desiderata import _vanishing_ray
+from tensor_engine.exponents import ray_label
+from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
+from tensor_engine import onset
+from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import crossover, torch_ops
+from tensor_engine import crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
-from tensor_engine.solve import evaluate
-from tensor_engine.validate import SMALL_SIZES, compare, expected_quantities, gate, measure, powered_seeds
+from tensor_engine.solve import evaluate, evaluate_resolved
+from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
+                                     powered_seeds)
 from tests import references as ref
 from tests import slope_null
+from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
 
 F_ = Fraction
@@ -433,6 +442,106 @@ def test_router_support_needs_every_consumer_and_op_to_keep_the_selection(extra)
     assert _positions(expert) == Mono() and rules_by_param["expert"].exposure != Exposure()   # routed count 1
 
 
+def _top_router(top, normalize=True, readout=False):
+    """A sigmoid router over 8 experts selecting ``top`` (a Dim), into a loss; ``readout``: also a dense read of the
+    scores (an auxiliary path)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, top(g), "routed", normalize=normalize)
+    g.loss(g.add(routed, g.linear(scores, d, "readout"), "out") if readout else routed)
+    return g
+
+
+@pytest.mark.parametrize("top, normalize, readout, ignored, executed", [
+    (lambda g: g.dim("top", base_size=1), True, False, True, 1),
+    (lambda g: g.dim("top", base_size=2), True, False, False, 2),
+    (lambda g: g.dim("top", base_size=1), False, False, False, 1),
+    (lambda g: g.dim("top", base_size=1, experts=1), True, False, False, 2),     # executed at twice the experts
+    (lambda g: g.dim("top", base_size=1), True, True, False, 1),
+], ids=["normalised k=1", "k=2", "unnormalised", "k grows", "auxiliary readout"])
+def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top, normalize, readout, ignored,
+                                                                            executed):
+    """Normalised weights over a fixed selection vary on a (k - 1)-simplex: where k is one member at every size they
+    are locally constant, the scores' gradient is identically zero and the router is invariant
+    (`onset.invariant_params`), only locally (a finite change re-selects: not ``finite``); its coefficients are reported
+    not derived. Executed, its gradient is 0 up to rounding (float64: ~1e-16 of its
+    terms) exactly where the structure says so, and not elsewhere."""
+    from tensor_engine.onset import invariant_params
+    graph = _top_router(top, normalize, readout)
+    assert ("router" in invariant_params(graph)) == ignored
+    assert "router" not in invariant_params(graph, finite=True)
+    # the parameter's own: not derived (lint reports it), until the derivation stops stepping it (task 77)
+    from tensor_engine.assumptions import NotDerived
+    flagged = [i.params for i in derive_for(graph, ADAM).issues if isinstance(i, NotDerived) and "router" in i.params]
+    assert flagged == ([("router",)] if ignored else [])
+    torch.manual_seed(0)
+    x, router = torch.randn(64, 16, dtype=torch.float64), torch.randn(16, 8, dtype=torch.float64, requires_grad=True)
+    values = torch.einsum("pd,edf->pef", x, torch.randn(8, 16, 16, dtype=torch.float64))
+    out = route(torch.sigmoid(x @ router), values, executed, normalize)
+    if readout:
+        out = out + torch.sigmoid(x @ router) @ torch.randn(8, 16, dtype=torch.float64)
+    out.square().mean().backward()
+    largest = router.grad.abs().max().item()
+    assert largest < 1e-12 if ignored else largest > 1e-3
+
+
+@pytest.mark.parametrize("bias", [False, True])
+def test_a_locally_invariant_router_keeps_its_gauge(bias):
+    """A top-1 router before its selection is invariant only locally, so `rescaling` keeps it in the gauge it carries
+    (W1 c, router and expert 1 / c): projected out, W1's rescaling would move the logits xW + b off their ranking."""
+    from tensor_engine.calculus import ADAM as adam
+    from tensor_engine.rescaling import gauges
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W1")
+    logits = g.linear(h, experts, "router")
+    if bias:
+        logits = g.bias(logits, "router_bias", zero_init=False)
+    g.loss(g.route(g.act(logits, "sigmoid", "scores"), g.grouped(h, experts, d, "expert"), experts,
+                   g.dim("top", base_size=1), "routed"))
+    (gauge,) = gauges(g, adam)
+    assert gauge.basis == ({"W1": 1, "expert": -1, "router": -1},)
+
+
+def _top1_scores(router: bool):
+    """A normalised top-1 route whose scores are sigmoid(b + l): l a dense input, or (``router``) a linear of it."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    h = g.input("x", d, encoding="dense")
+    logits = g.linear(h, experts, "router") if router else g.input("l", experts, encoding="dense")
+    scores = g.act(g.bias(logits, "router_bias", zero_init=False), "sigmoid", "scores")
+    g.loss(g.route(scores, g.grouped(h, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed"))
+    return g
+
+
+@pytest.mark.parametrize("router", [False, True])
+def test_locality_reaches_every_parameter_behind_a_top1_route(router):
+    """A bias (and router) behind a normalised top-1 route is invariant only locally (a finite change re-selects),
+    though the bias's own rule ignores it outright once its output's position shifts are: `finite` drops both, and
+    `rescaling`, keeping them, finds no exact gauge."""
+    from tensor_engine.onset import invariant_params
+    from tensor_engine.rescaling import gauges
+    graph = _top1_scores(router)
+    assert invariant_params(graph) == ({"router_bias", "router"} if router else {"router_bias"})
+    assert invariant_params(graph, finite=True) == frozenset()
+    assert gauges(graph, ADAM) == []
+
+
+def test_an_exactly_invariant_key_bias_stays_finite():
+    """A key bias before a softmax is ignored whatever its value (an exact shift invariance, no `LOCAL`)."""
+    from tensor_engine.onset import invariant_params
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
+    h = g.input("x", d, encoding="dense")
+    k = g.bias(g.linear(h, hd, "W_k"), "b_k")
+    probs = g.softmax(g.contract(g.linear(h, hd, "W_q"), k, over=hd, name="scores"), "probs")
+    g.loss(g.attend(probs, g.linear(h, d, "W_v"), "att"))
+    assert invariant_params(g) == invariant_params(g, finite=True) == {"b_k"}
+
+
 def test_member_vectors_and_detached_reads_keep_routed_support():
     """A member's bias is routed like its matrix (its gradient sums over the positions selecting the member); a
     detached read of the scores passes them no gradient, so the router stays routed."""
@@ -708,8 +817,243 @@ def test_derived_route_scale(normalize, alignment, scale):
 def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
-    assert {"spread routing weights", "uncorrelated selected members", "selection fixed over a step",
-            "balanced exposure", "aligned members"} <= names
+    assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
+            "expert contrast", "router's own maximality", "boundary avoidance", "balanced exposure",
+            "aligned members"} <= names
+
+
+@pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
+def test_a_route_selecting_every_member_has_no_flip_term(every):
+    """k = N at every size has no selection boundary: the change has no flip term (`route.FLIP`, the held reading's
+    terms) and states none of what it rests on; k < N adds both."""
+    graph = route_graph(every=every)
+    op = next(op for op in graph.ops if op.kind == "route")
+    xs = [Mono.of(width=F_(-1, 2 + i)) for i in range(3)]
+    dxs = [Mono.of(width=F_(-1, 5)), None, Mono.of(width=F_(-2, 3))]
+
+    def terms(held):
+        return rules.delta(op, xs, dxs, None, _Context(Assumptions(held_selection=held), factor=Mono()))
+
+    assert op.attrs["selects_all"] == every
+    assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
+    flips = {"route margin", "route crossing", "expert contrast"}
+    names = {s.name for s in of(op).stated(op, Assumptions())}
+    if every:
+        assert flips.isdisjoint(names) and "boundary avoidance" not in names
+    else:
+        assert flips | {"boundary avoidance"} <= names
+
+
+def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
+    """`validate.held_reading`: the held evaluation's change rows and statements (no flip term, none of what it rests
+    on), the derivation's forward and gradient rows. A bias stepping width^-1 depth^-1 over scores of width^-1 +
+    depth^-1 re-selects (as test_piecewise's routing counterexample), so the flip term moves the routed change."""
+    g = Graph()
+    experts = g.dim("experts", base_size=3)
+    x = g.input("x", experts)
+    width, depth = Mono.of(width=1), Mono.of(depth=1)
+    scores = g.add(g.scale(x, -width, "small_width"), g.scale(x, -depth, "small_depth"), "scores")
+    g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, g.dim("fixed"))), experts, Mono(), "routed",
+                   top_base_size=2))
+    d = evaluate(g, {"b": rules.ParamScales(None, -width - depth)})
+    held = held_reading(d)
+    alone = evaluate_resolved(d.graph, d.scales, held.assumptions, d.evaluated_factors)
+    assert held.assumptions.held_selection and held_reading(held) is held
+    assert (held.delta, held.attained_delta, held.own) == (alone.delta, alone.attained_delta, alone.own)
+    assert held.delta["routed"] != d.delta["routed"]
+    assert (held.forward, held.grad, held.params) == (d.forward, d.grad, d.params)
+    names = {s.name for s in held.stated}
+    assert "route margin" in {s.name for s in d.stated} and "route margin" not in names
+    assert {s.name for s in d.stated} - names == {"route margin", "route crossing", "expert contrast"}
+
+
+def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
+    """The flip term rests on route_flip, unattained (`Claim.unattained`): the routed change's attained part is the held
+    reading's, the flip's terms left out (`solve._attained_terms`), at any margin exponent; at beta = 2, whose flip
+    roles are not beta = 1's, its rows read upper_only (`attainment.Table`), where a table without that default
+    leaves them uncited."""
+    held = derive_for(moe_block(), ADAM, Assumptions(held_selection=True)).attained_delta["routed"]
+    assert held is not None
+    assert derive_for(moe_block(), ADAM).attained_delta["routed"] == held
+    d, sets = nondegeneracy.witnesses(lambda: derive_for(moe_block(), ADAM, Assumptions(route_margin_exponent=2)))
+    assert d.attained_delta["routed"] == held
+    flips = [r for s in sets for r in s.rows if any(key.source == ROUTE_FLIP.name for key in r.cited)]
+    assert flips and {key.role for r in flips for key in r.cited} & {"dx2+factor+x0+x1-x2", "dx2+factor+x1-x2"}
+    assert {nondegeneracy.row_status(r)[0] for r in flips} == {"upper_only"}
+    listed = dict(attainment.attains_table())
+    assert {nondegeneracy.row_status(r, listed)[0] for r in flips} == {"uncited"}
+
+
+def _margin_reads(d):
+    """The derivation's selection-margin reads (`primitives.base.margin_reads`) with their regime (`regimes`)."""
+    return {r: ray for r, ray in d.regimes().items() if r.what == "selection margin"}
+
+
+def test_a_route_ranking_identically_zero_at_init_is_refused():
+    """A zero-init router ties every position: the selection's margin is 0 surely (p22 eq. 38), refused as an exact
+    degeneracy at init (`onset.Onset.tied`); k = N has no selection boundary, so the same init derives."""
+    with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at "
+                                             r"init in some block"):
+        derive_for(moe_block("sigmoid"), ADAM, init={"W_router": "zero"})
+    every = derive_for(route_graph(every=True), ADAM, init={"W_scores": "zero"})
+    assert not _margin_reads(every) and "boundary avoidance" not in {s.name for s in every.stated}
+
+
+def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
+    """With a selection bias b the ranking is scores + b, b outside the graph: a zero router ties every position only
+    while b is equal across members at init, and the refusal says so. It names the zero parameters the ranking is
+    computed from (the router), not every zero one (an expert's down projection)."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    hidden = g.dim("hidden", width=1)
+    source = g.input("source", g.dim("in", width=1), encoding="dense")
+    scores = g.act(g.linear(source, members, "W_scores"), "sigmoid", "scores")
+    values = g.linear(source, (members, hidden), "W_values")
+    routed = g.route(scores, values, members, g.dim("top", base_size=1), "routed", selection_bias=True)
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    with pytest.raises(DegenerateInit) as refused:
+        derive_for(g, ADAM, init={"W_scores": "zero", "W_values": "zero"})
+    message = str(refused.value)
+    assert message.startswith("zero-initialised parameters ['W_scores'] make the ranking of ['routed']")
+    assert "with a selection bias b: while b is equal across members at init" in message
+
+
+def test_a_route_ranking_copied_across_the_members_is_refused():
+    """One score per position broadcast to every member (an expand along the members dim) ties every position at any
+    init: refused like a zero ranking (`onset.Onset.copied`), naming the copies; member-specific scores derive."""
+    def graph(copied):
+        g = Graph()
+        members = g.dim("members", base_size=4, experts=1)
+        source = g.input("source", g.dim("in", width=1), encoding="dense")
+        logits = g.expand(g.linear(source, (), "W_s"), (members,), "copies") if copied else g.linear(
+            source, members, "W_s")
+        values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
+        routed = g.route(g.act(logits, "sigmoid", "scores"), values, members, g.dim("top", base_size=1), "routed")
+        g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+        return g
+
+    with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members' at init "
+                                             r".*every position ties"):
+        derive_for(graph(True), ADAM)
+    derive_for(graph(False), ADAM)
+
+
+@pytest.mark.parametrize("copied_write", [False, True], ids=["member-specific write", "copied write"])
+def test_a_ranking_copied_in_the_first_block_is_refused(copied_write):
+    """A stream started as copies along the members, ranked directly: the first block's query ties whatever the later
+    blocks write (a member-specific write makes only their rankings differ), so it is refused either way: a later block
+    cannot establish boundary avoidance at an earlier query (`onset._init_blocks` reads every block's)."""
+    g = Graph()
+    members, hidden = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1)
+    start = g.expand(g.linear(g.input("tokens", g.dim("vocab")), (), "embed"), (members,), "copies")
+    h = g.stream(start, "stream", depth=Mono.of(depth=1))
+    routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(h, (members, hidden), "W_values"), members,
+                     g.dim("top", base_size=1), "routed")
+    y = (g.expand(g.linear(routed, (), "W_back"), (members,), "write") if copied_write
+         else g.linear(routed, members, "W_back"))
+    g.loss(g.linear(g.residual(h, y, "res"), g.dim("classes"), "W_out"))
+    with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members'"):
+        derive_for(g, ADAM)
+
+
+def _consensus_stream(zero_mixing: bool, eps: float) -> Graph:
+    """Member-specific streams mixed by a hyper-residual whose Sinkhorn logits are a ``zero_mixing`` (zero-init)
+    projection and whose write coefficients are sigmoids of zero logits; block two's routing scores are one projection
+    shared by the members."""
+    g = Graph()
+    members, hidden = g.dim("members", base_size=4), g.dim("hidden", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("vocab")), (members, hidden), "embed"), "stream",
+                 depth=Mono.of(depth=1))
+    x = g.norm(h, "xh", gain=False)
+    mixing = g.sinkhorn(g.linear(x, (members, members), "W_mix", zero_init=zero_mixing), members, members, "M",
+                        eps=eps)
+    write = g.act(g.linear(x, (members,), "W_write", zero_init=True), "sigmoid", name="C")
+    scores = g.act(g.linear(x, (), "W_scores", over=(hidden,)), "sigmoid", name="scores")
+    routed = g.route(scores, g.linear(x, hidden, "W_values", over=(hidden,)), members, g.dim("top", base_size=2),
+                     "routed")
+    out = g.hyper_residual(h, mixing, write, g.linear(routed, hidden, "W_branch"), "res")
+    g.loss(g.linear(g.norm(out, "xf", gain=False), g.dim("classes"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("zero_mixing,eps,consensus", [(True, 0.0, True), (True, 0.1, True), (False, 0.0, False)],
+                         ids=["uniform mixing", "uniform mixing, positive eps", "random mixing"])
+def test_a_ranking_tied_only_after_a_consensus_block_is_refused(zero_mixing, eps, consensus):
+    """The first block's streams differ, so its scores do; with zero logits the mixing is constant (at any eps: its
+    column sums only scale the consensus) and the writes equal, so every stream is the same after one block and block
+    two's scores tie: refused at that query (a first-block check misses it). A random mixing makes no consensus, and it
+    derives."""
+    g = _consensus_stream(zero_mixing, eps)
+    assert "members" not in onset._copies(g)["scores"]
+    if consensus:
+        with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members' at "
+                                                 "init in some block"):
+            derive_for(g, ADAM)
+    else:
+        assert onset.onset(g, strict=False).copied == {}
+        assert derive_for(g, ADAM).params
+
+
+@pytest.mark.parametrize("zero_embed", [True, False], ids=["zero start", "random start"])
+def test_a_ranking_zero_only_in_the_first_block_is_refused(zero_embed):
+    """A zero-initialised stream ranked directly, written by a block whose values do not read it: block one's ranking is
+    zero (every member ties) though the later blocks' are not, so the stream is not zero at every block, and the first
+    query is refused; started random, it derives."""
+    g = Graph()
+    members, hidden = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1)
+    tokens = g.input("tokens", g.dim("vocab"))
+    h = g.stream(g.linear(tokens, members, "embed", zero_init=zero_embed), "stream", depth=Mono.of(depth=1))
+    routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(tokens, (members, hidden), "W_values"), members,
+                     g.dim("top", base_size=1), "routed")
+    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
+    assert not onset._zeros(g, {p: p == "embed" and zero_embed for p in g.params})["stream"]
+    if zero_embed:
+        with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at "
+                                                 r"init in some block"):
+            derive_for(g, ADAM)
+    else:
+        assert derive_for(g, ADAM).params
+
+
+def test_a_ranking_member_specific_at_every_query_derives():
+    """The same stream started member-specific (a member-indexed embedding): no query's ranking is copies, so it
+    derives, and boundary avoidance stays stated."""
+    g = Graph()
+    members, hidden = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1)
+    h = g.stream(g.linear(g.input("tokens", g.dim("vocab")), members, "embed"), "stream", depth=Mono.of(depth=1))
+    routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(h, (members, hidden), "W_values"), members,
+                     g.dim("top", base_size=1), "routed")
+    g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
+    assert "members" not in onset._copies(g)["scores"]
+    assert "boundary avoidance" in {s.name for s in derive_for(g, ADAM).stated}
+
+
+def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
+    """The MoE block's router is output-like (its fan-out, the experts, fixed in width): its logits' init scale vanishes
+    against their trained scale along width, the singular lr -> 0 limit of p22 Counterexample B. `lint` reports it as a
+    diagnostic, read from the derivation, apart from the derivation's failures (not enforced)."""
+    d, _ = _moe_derived("sigmoid")
+    op = next(op for op in d.graph.ops if op.kind == "route")
+    ranking = rules.operands(op)[-1].name
+    ratio = d.forward[ranking] - d.trained(ranking)
+    assert ratio.get("width") < 0
+    (read, ray), = _margin_reads(d).items()
+    assert read.diagnostic and not read.enforced and read.tensor == ranking and ray == _vanishing_ray(ratio)
+    (found,) = [f for f in lint(d.graph, ADAM, derivation=d)
+                if f.kind == "vanishing" and "selection margin" in f.reason]
+    assert found.scaling == f"the read is {ratio}, vanishing on the ray {ray_label(ray)}"
+    assert [i for i in d.diagnostic_issues() if "selection margin" in i] and not d.degenerate_issues()
+
+
+@pytest.mark.parametrize("graph", [lambda: topk_moe(True), lambda: route_graph(every=True)],
+                         ids=["O(1) logits", "k=N"])
+def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(graph):
+    """A hidden-like router (experts growing with width) keeps its logits' init at their trained scale on every ray: its
+    margin read is nondegenerate; k = N selects every member at every size and reads no margin."""
+    d = derive_for(graph(), ADAM)
+    reads = _margin_reads(d)
+    assert all(ray is None for ray in reads.values()) and bool(reads) == any(map(rules.reselects, d.graph.ops))
+    assert not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
 
 
 def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
@@ -740,7 +1084,7 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
     scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
-    product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items()}
+    product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items() if not read.ratio}
     assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
     assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 
@@ -1065,9 +1409,12 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.attrs["base_scale"] == 1.5 and route_op.inputs[0].dims[0].size == Mono.of(experts=1)
     assert any(op.kind == "act" and op.attrs["fn"] == router for op in t.graph.ops)
+    # it selects on scores + its balancing buffer: the flip term reads the margin at the scores, stated
+    assert route_op.attrs["selection_bias"] and rules.operands(route_op)[2] is route_op.inputs[0]
     for opt in (ADAM, MUON, HYPERP):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)
+        assert "selection bias" in {s.name for s in d.stated}
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 
@@ -1208,8 +1555,9 @@ def _judged(check, derivation, axis: str, ratios, data):
     judged low-side fit, None where no crossover moves it) by the gate's own rule (`coord.row_law`, `coord.slope_check`,
     `coord.law_fit`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
     it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
-    fitted per seed (a mix's against its stated null set; a mix of several gaps undetermined)."""
-    reached = derivation.crossover_reach(axis).get((check.quantity, check.name), ())
+    fitted per seed (a mix's against its stated null set; a mix of several gaps undetermined). The measured passes hold
+    the selections, so the rows are ``derivation``'s held reading (`validate.held_reading`)."""
+    reached = held_reading(derivation).crossover_reach(axis).get((check.quantity, check.name), ())
     direction, _, _, undetermined, _ = row_law(reached)
     if undetermined:
         return undetermined, False, None
@@ -1423,7 +1771,8 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     and the rest adds as sqrt(k) (claims.ROUTE_WEIGHTS_SPLIT): normalised, along width x granularity (D and k grow
     together) the change conforms and the training reading's aligned one (the derivation under
     `gradient_scale="training"`) fails; unnormalised weights grow with k, the router's lr follows and both readings
-    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test."""
+    agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test. The measured passes hold the
+    selection, so the rows are the derivation's held reading (`validate.held_reading`)."""
     ratios = (1, 2, 4)
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]

@@ -1213,7 +1213,7 @@ ATTAIN_KINDS = ("exact", "lower", "upper_only")
 
 def attains(kind: str, direction: str, source: str, term: int, role: str) -> tuple[str, str]:
     """(how, detail): how in ATTAIN_KINDS; detail = the lower-bound claim's name or the reason (for exact: empty, or
-    "given <a primitive's stated assumption>")."""
+    "given <the entry's primitive's stated assumptions, joined by '; '>")."""
     value = ATTAINS[(kind, direction, source, term, role)]
     how, _, detail = value.partition(":")
     return how.strip(), detail.strip()

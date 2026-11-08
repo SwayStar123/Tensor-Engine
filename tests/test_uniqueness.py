@@ -260,7 +260,7 @@ def test_certified_forward_rule_declaring_a_regime_read_is_rejected(monkeypatch,
     output = (graph.stream(x, "out", depth=Mono()) if kind == "stream" else
               graph.depth_stack(x, "out", depth=Mono()) if kind == "depth_stack" else
               graph.stop_gradient(x, "out"))
-    monkeypatch.setattr(primitives.PRIMITIVES[kind], "regime_reads",
+    monkeypatch.setattr(primitives.PRIMITIVES[kind], "declared_regime_reads",
                         lambda op: (RegimeRead(0, "probe", False, Mono()),))
     with pytest.raises(RuntimeError, match=rf"^{kind} out: certified forward rule declares regime reads, "
                                            rf"inconsistent with {theorem}$"):
@@ -563,6 +563,21 @@ def test_the_residual_multipliers_are_determined_on_depth():
     assert depth.pivots == [] and {Var("alpha", "res_attn"), Var("alpha", "res_mlp")} <= set(depth.determined)
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=-1)
     assert d.undetermined() == [] and d.unmet() == {}
+
+
+def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
+    """`effects_at`, `exact_at` and `symmetry_problems` read rows off the shared guarded evaluation (`solve._evaluated`):
+    with one stream sweep allowed the deep transformer's evaluation does not settle, so each reports it unavailable
+    (None, or why) instead of reading the last iterate (`effects_at` once returned {} there)."""
+    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
+    call = next(c for c in sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
+                if c.axis == "depth")
+    assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    assert uq.effects_at(d, call, {}) is None and uq.exact_at(d, call, {}) is None
+    (problem,) = uq.symmetry_problems(d, call, {})
+    assert problem.startswith("does not evaluate: an evaluation did not settle; no reading is taken off it: residual "
+                              "stream"), problem
 
 
 def test_a_rescaling_that_moves_a_norm_input_is_a_choice_not_a_gauge():

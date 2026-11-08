@@ -1,8 +1,10 @@
-"""Route-flip claims (`Proofs/RouteFlips/`): what `route.FIXED_SELECTION` leaves out. Tied to the executed `Ops.route`
+"""Route-flip claims (`Proofs/RouteFlips/`): what the route's flip term (`route.FLIP`) reads. Tied to the executed
+`Ops.route`
 (normalised, exp scores, no bias) only where a statement names it; bias and `normalize = False` are not covered."""
 from __future__ import annotations
 
-from .core import Claim, claim_exports
+from ..assumptions import ROUTE_MARGIN
+from .core import F, Claim, claim_exports
 
 AREA = "RouteFlips"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
@@ -10,11 +12,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
                                  "TensorEngine.OpsReal.Route",
                                  "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
-EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness",)
+EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness")
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
-    used_by=("route.FIXED_SELECTION (what holding the selection fixed leaves out, and its size; unbiased selection "
+    used_by=("route.FLIP (the flip part over the change at the selection held, and its size; unbiased selection "
              "only)"),
     statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N), its output a Euclidean "
                "vector of features, is scale times routed(A, s, v) for its selection A, a top-k set of s, and its "
@@ -29,8 +31,6 @@ ROUTE_CHANGE_SPLIT = Claim(
                "tie s a = s b = z over common set C the branches differ by w (F b - F a), with 0 < w, w <= 1/k when "
                "all common scores are at least z, and e^-B0 / k <= w when they exceed z by at most B0 >= 0. The "
                "single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. "
-               "No rule counts flips yet: `route.FIXED_SELECTION` still holds the selection fixed, and its claimed "
-               "vanishing fraction of positions is unproved (the Gaussian margin lemmas are open). "
                "How often flips occur is `route_flip_probability`."),
     terms=(),
     lean_identity="""
@@ -92,8 +92,7 @@ ROUTE_CHANGE_SPLIT = Claim(
 
 ROUTE_FLIP_RMS = Claim(
     name="route_flip_rms",
-    used_by=("route.FIXED_SELECTION (the size of the uncounted flip part: RMS proportional to sqrt p; unbiased "
-             "selection only)"),
+    used_by=("route.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only)"),
     statement=("The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within "
                "[jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, "
                "E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the post-step "
@@ -193,8 +192,8 @@ ROUTE_FLIP_RMS = Claim(
 
 ROUTE_FLIP_PROBABILITY = Claim(
     name="route_flip_probability",
-    used_by=("route.FIXED_SELECTION (when the selection flips: the event and its probability bracket; unbiased "
-             "selection only)"),
+    used_by=("route.FLIP (when the selection flips: the event and its probability bracket; unbiased selection "
+             "only)"),
     statement=("With no cutoff ties before or after the step, the selection (size k) changes iff some selected i and "
                "unselected j have s i - s j < u j - u i; a flip forces every cutoff gap G below 2 M when |u| <= M. "
                "For events smallGap x with c- x^b <= P(smallGap x) <= c+ x^b for 0 < x <= x0, flip within "
@@ -251,7 +250,59 @@ ROUTE_FLIP_PROBABILITY = Claim(
 """,
 )
 
-CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY)
+# why the flip reading is an upper bound only (`Claim.unattained`): its readings read upper_only whatever their role,
+# which the margin exponent scales (`attainment.Table`)
+_UNATTAINED = ("the jump is read at the swapped members' routed sum (`uncorrelated selected members`), attained only "
+               "under route_flip_rms's Gram hypothesis (`expert contrast`, not checked; impossible where the value "
+               "dimension D < |A u B| - 1) and the crossing's lower side (`route crossing`)")
+
+ROUTE_FLIP = Claim(
+    name="route_flip",
+    used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
+             "change at the selection held"),
+    statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "
+               "before and after, H the change at A held and J = R_B(s', F') - R_A(s', F') the flip part (p22 Lemma "
+               "1). Proved here: unnormalised weights give J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F'; for any "
+               "selection map S locally constant off a set K (p22 Theorem 16), S(s + u) != S(s) forces dist(s, K) <= "
+               "|u|, so P(flip) <= P(dist(s, K) <= r) + P(|u| > r); its top-k instance on the executed selection "
+               "(`Ops.routeSel` on exp s, k <= N, K the cutoff ties). Conjoined: `route_change_split` (dy = H + J), "
+               "`route_flip_probability` (P(flip) within a power bracket (r / tau)^b) and `route_flip_rms` (RMS J = "
+               "conditional jump times sqrt P(flip)). Exponent reading: jump + excess / 2, the excess log_N of the "
+               "swapped fraction min(1, (r / tau)^beta) = beta min(0, step - margin) for N >= 1, beta > 0 (the scaling "
+               "below), beta the stated margin law's (`route margin`: route_flip_probability's b). The jump = the "
+               "routed sum over the swapped members (route_forward's when all k swap) is a stated reading "
+               "(`uncorrelated selected members`), not proved: route_flip_rms bounds the conditional jump above by "
+               "the Gram form, below only under its Gram hypothesis (`expert contrast`). Stated, not proved: the "
+               "margin law, the crossing (the probability's lower side) and that jump scale."),
+    terms=((("jump", F(1)), ("excess", F(1, 2))),),
+    regime=ROUTE_MARGIN,
+    unattained=_UNATTAINED,
+    lean_identity="""(
+∀ {E : Type*} [AddCommGroup E] [Module ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
+    (F : Fin n → E),
+  (∑ e ∈ B, s e • F e) - ∑ e ∈ A, s e • F e
+    = (∑ e ∈ B \\ A, s e • F e) - ∑ e ∈ A \\ B, s e • F e) ∧
+(∀ {X ι : Type*} [NormedAddCommGroup X] [NormedSpace ℝ X] (S : X → ι) (K : Set X),
+  (∀ x ∉ K, ∀ᶠ y in nhds x, S y = S x) →
+  ∀ x u, S (x + u) ≠ S x → Metric.infDist x K ≤ ‖u‖) ∧
+(∀ {Ω X ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [NormedAddCommGroup X] [NormedSpace ℝ X]
+    (S : X → ι) (K : Set X) (x u : Ω → X) (r : ℝ),
+  (∀ y ∉ K, ∀ᶠ z in nhds y, S z = S y) →
+  μ {ω | S (x ω + u ω) ≠ S (x ω)} ≤ μ {ω | Metric.infDist (x ω) K ≤ r} + μ {ω | r < ‖u ω‖}) ∧
+(∀ (N k : ℕ), k ≤ N →
+  let S := fun t : Fin N → ℝ => Ops.routeSel (fun e => Real.exp (t e)) k none
+  let K := {t : Fin N → ℝ | ∃ A, RouteFlips.TopK k A t ∧ ∃ i ∈ A, ∃ j ∉ A, t j = t i}
+  (∀ t ∉ K, ∀ᶠ y in nhds t, S y = S t) ∧ ∀ s u, S (s + u) ≠ S s → Metric.infDist s K ≤ ‖u‖) ∧
+route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0, 0, 0, 0, 0, 0, 0, 0} ∧
+  route_flip_probability_identity.{0, 0}
+""",
+    lean_scaling="""
+∀ (N j r τ β : ℝ), 1 ≤ N → 0 < β →
+  (N ^ j) ^ 2 * min 1 ((N ^ r / N ^ τ) ^ β) = (N ^ ({c0_jump} * j + {c0_excess} * (β * min 0 (r - τ)))) ^ 2
+""",
+)
+
+CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP)
 
 __all__ = claim_exports(globals())
 

@@ -231,6 +231,9 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
+    ("tensor_engine/rules.py", "ranked", "ifexp", "rs is None or rs.ranks is None", "false"):
+        "query construction: a ranking op's ranking operand is appended to its inputs where the query is recorded "
+        "(`rules.operands`, solve.py); the replayed rule, Python and Lean, receives it as an input",
 }
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate

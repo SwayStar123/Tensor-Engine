@@ -20,7 +20,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare, gate, n_tests)
+                                    _structural_position, compare, gate, held_reading, n_tests)
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
@@ -514,7 +514,9 @@ def criteria(arm, derivation, widths, rms, steps, scales=None):
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
     are reported, not gated: they bound nothing about the row. ``scales``: {(quantity, tensor): the pilot's normaliser
     of the row's fit (`low_side`)}, a gate's; a fitted row missing from it is undetermined. None: each fit normalised by
-    its own seeds (a pilot or a diagnostic). ``passed`` is set by `judge`."""
+    its own seeds (a pilot or a diagnostic). ``passed`` is set by `judge`. `measure` holds the selections, so every row
+    reads the derivation's `held_reading`."""
+    derivation = held_reading(derivation)
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
@@ -758,6 +760,7 @@ def main():
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
         traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
+        derivation = held_reading(derivation)   # as `measure` executes it
         derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
         issues[arm] = [str(issue) for issue in derivation.issues]    # reported: an arm's issues do not block its exponents
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
