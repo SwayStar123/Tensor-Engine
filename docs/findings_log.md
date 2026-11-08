@@ -20,9 +20,10 @@ logit −0.001 ± 0.008 against 0; review found it missing: fraction L^-1, logit
 block looks up itself are a copy per block: a use in that block reads its block's one write; uses reading copies from
 different blocks are left underived (the full-scale reading, reported; a path-by-path count proved unsound where writes
 mix copies). Where the residual's forward reads such a write as a CLT sum (it also varies per block), the own component
-exceeds its tensor's scale: a violation, the forward under-read (open). Found on the way: the LP proved a term row
-reading a forward scale negatively through its own variable (circular), so the norm's divisor was never held; on a
-scaled-down block the derived parameterization then violated O(1) logits
+exceeds its tensor's scale: a violation where its path's rules are exact (attained), the forward under-read (open);
+through a random factor (a per-block gate) the aligned sum is an upper bound only, reported as such. Found on the way:
+the LP proved a term row reading a forward scale negatively through its own variable (circular), so the norm's divisor
+was never held; on a scaled-down block the derived parameterization then violated O(1) logits
 (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
 
 ## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps

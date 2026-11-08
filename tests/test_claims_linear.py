@@ -442,6 +442,24 @@ def test_an_own_component_above_its_tensors_scale_is_a_violation():
     assert d.unsound[("forward", "head")]
 
 
+def test_an_own_component_above_its_input_only_through_a_random_factor_is_an_upper_bound_not_a_violation():
+    """Each block writes the rows times its own random gate: the blocks' coefficients differ in sign, so the aligned
+    depth sum is an upper bound (the mul's exponent reading), not attained: above the input's scale it is an
+    overestimate the derivation reports, not a violation its forward rests on."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    rows = g.linear(g.input("tokens", vocab), d, "embed")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.mul(rows, g.linear(g.input("z", feat), d, "Wg"), name="w"), "r", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
+    d = derive_for(g, ADAM, init={"embed": Mono.of(depth=F(-1, 2)), "Wg": Mono.of(width=F(-1, 2))})
+    assert not d.own_fractions["head"].fraction.le(ONE)
+    assert any("an upper bound only" in i and "mul w" in i for i in d.issues)
+    assert not any(i.startswith("violated: head's input's own component") for i in d.issues)
+    assert ("forward", "head") not in d.unsound
+
+
 def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation():
     """The over-unit write beside a per-block copy of the rows: not derived, but the part every block writes already
     exceeds the head's input, so the full-scale reading is no upper bound: a violation, not an overestimate."""
