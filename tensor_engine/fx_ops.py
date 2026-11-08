@@ -12,7 +12,8 @@ from .activations import traced_functions, traced_methods
 ACTIVATION_FUNCTIONS = traced_functions()
 ACTIVATION_METHODS = traced_methods()
 VALUE_FREE = {"new_ones", "new_zeros", "new_full", "ones_like", "zeros_like", "full_like"}
-ARITHMETIC = {"add", "mul", "truediv", "div"}
+SUBTRACTIONS = {"sub", "subtract", "rsub"}
+ARITHMETIC = {"add", "mul", "truediv", "div", *SUBTRACTIONS}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 SHAPE_READS = {"size", "dim", "numel", "sym_size", "sym_size.int"}       # metadata reads: no values flow through
 METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}

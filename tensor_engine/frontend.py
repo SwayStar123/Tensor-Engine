@@ -72,11 +72,10 @@ from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structu
 from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
-from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, Written,
-                     identity_root, node_argument, op_key, overwritten, size_read, storages)
+from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
+                     Written, identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          float_subtractions_as_add, out_of_place_augmented, parameter_matmuls_as_linear,
-                          stacks_as_cat)
+                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1080,8 +1079,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if out_of_place_augmented(gm, record):
             record = _record(gm, inputs)
         if canonical_routes(gm, record):
-            record = _record(gm, inputs)
-        if float_subtractions_as_add(gm, record):
             record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
             record = _record(gm, inputs)
@@ -2944,7 +2941,7 @@ class _Builder:
             prefix = self.stack_of(n)
             if prefix is None or prefix in self.stream_input:
                 continue
-            if n.op == "call_function" and n.target in (operator.add, torch.add, operator.iadd):
+            if op_key(n) in ("add", "iadd", *SUBTRACTIONS):
                 outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
                 if len(outside) == 1:
                     self.stream_input[prefix] = outside[0].name
@@ -3234,7 +3231,7 @@ class _Builder:
         if n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target) \
                 or _is_interpolate_target(n1.target):
             return True
-        if op_key(n1) == "add" and (len(tensors) == 2 and physical and all(
+        if op_key(n1) in ("add", *SUBTRACTIONS) and (len(tensors) == 2 and physical and all(
                 value.axes == physical[0].axes for value in tensors)
                 or any(isinstance(value, Value) and value.kind == "const" for value in operands)):
             return True      # same layouts, or a fixed table added (`add_table`)
@@ -3333,7 +3330,7 @@ class _Builder:
                 return self.gathered_view(n1, operand_nodes)
             attended = [self.val(node_argument(n1, key, k))
                         for k, key in enumerate(("query", "key", "value"))]          # SDPA reads it as its mask only
-            if not (target in ("add", "iadd") or target == "scaled_dot_product_attention" and not any(
+            if not (target in ("add", "iadd", *SUBTRACTIONS) or target == "scaled_dot_product_attention" and not any(
                     isinstance(v, Value) and v.kind == "gathered" for v in attended)):
                 raise FrontendError(f"{n1.name}: {GATHERED_USE}")
         # scalar arguments: an expand's sizes, or numbers that are not a runtime extent
@@ -4759,9 +4756,8 @@ class _Builder:
             return self.repeat(n1, args[0])
         if t in (operator.add, torch.add, operator.iadd) or t == "add":
             return self.add(n1, args)
-        if t in (operator.sub, torch.sub) and isinstance(args[0], Value) and args[0].kind == "ids" \
-                and isinstance(n1.args[1], numbers.Number):
-            return args[0]                  # shifted ids stay ids (`add_constant`)
+        if op_key(n1) in SUBTRACTIONS:
+            return self.subtract(n1, args)
         if t in (operator.mul, torch.mul, operator.truediv, torch.div) or t in ("mul", "div"):
             return self.multiply(n1, args, divide=t in (operator.truediv, torch.div) or t == "div")
         if t in (operator.matmul, torch.matmul) or t == "matmul":
@@ -5107,9 +5103,45 @@ class _Builder:
                                 f"{op_key(n)}; embed them (nn.Embedding, a table) or build a fixed table of them")
 
     def add(self, n, args) -> Value:
-        a, b = args
         if n.kwargs.get("alpha", 1) != 1:
             raise FrontendError(f"{n.name}: torch.add with alpha is not supported")
+        return self.addition(n, *args)
+
+    def subtract(self, n, args) -> Value:
+        """a - alpha * b (``-``, ``torch.sub``, ``.sub``, ``torch.rsub``) as the `addition` a + (-alpha * b), or
+        -alpha * (-a / alpha + b) when `addition` reads b from its node (a fixed table, a parameter, a score table).
+        Lowered here, not rewritten in FX, so validation's trace of the module has the same nodes. Ids shifted by a
+        number stay ids."""
+        alphas = {node.kwargs.get("alpha", 1) for node in self.groups[n.name]}
+        alpha = alphas.pop()
+        if alphas or not isinstance(alpha, numbers.Real) or isinstance(alpha, bool) or alpha == 0:
+            raise FrontendError(f"{n.name}: subtraction needs alpha to be one nonzero python number in every build")
+        if n.kwargs.keys() - {"alpha"} or len(n.args) != 2:
+            raise FrontendError(f"{n.name}: a subtraction is read with its two operands passed positionally")
+        k = 0 if op_key(n) == "rsub" else 1                 # the subtrahend's argument position
+        a, b = args[1 - k], args[k]
+        output = self.records[0][n.name]
+        if not (isinstance(output, torch.Tensor) and output.is_floating_point()):
+            if isinstance(a, Value) and a.kind == "ids" and not isinstance(b, Value):
+                return a                    # shifted ids stay ids (`add_constant`)
+            raise FrontendError(f"{n.name}: an integer subtraction other than ids shifted by a number is not supported")
+        if not isinstance(b, Value):
+            return self.add_constant(n, a, tuple(-alpha * c for c in self.literal(n, k)))
+        self.refuse_ids_as_data(n, a, b)
+        operands = list(args)
+        if b.kind in ("const", "param", "gathered"):
+            operands[1 - k] = self.scaled(n, a, -1 / alpha, "_minuend")
+            return self.scaled(n, self.addition(n, *operands), -alpha, "_difference")
+        operands[k] = self.scaled(n, b, -alpha, "_subtrahend")
+        if role := operand_role(n, k, usable_roles(n)[0]):          # measured on the subtraction's reference path
+            self.traced.internal_nodes[operands[k].tensor.name] = (n.name, role)
+        return self.addition(n, *operands)
+
+    def scaled(self, n, x: Value, factor: float, suffix: str) -> Value:
+        """``factor * x`` for a python number ``factor``."""
+        return replace(x, tensor=self.g.scale(x.tensor, Mono(), n.name + suffix, base_factor=factor))
+
+    def addition(self, n, a, b) -> Value:
         for k, x, c in ((1, a, b), (0, b, a)):          # k: the constant's argument position
             if isinstance(x, Value) and isinstance(c, Value) and c.kind == "gathered":
                 return self.add_score_bias(n, x, n.args[1 - k], c)

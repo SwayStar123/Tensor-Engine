@@ -12,8 +12,8 @@ from torch import nn
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
-from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, VALUE_SHARED,
-                                           matmul, sdpa, usable_roles)
+from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
+                                           VALUE_SHARED, matmul, reverse_subtract, sdpa, subtract, usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
@@ -337,6 +337,35 @@ def test_the_broadcast_operands_of_a_matmul_attention_are_measured_by_a_referenc
     names = ["matmul_key_shared", "matmul_1_value_shared"]
     assert {name: traced.internal_nodes[name][1] for name in names} == dict.fromkeys(names, OPERAND_SHARED)
     _assert_internals_measured_and_conform(traced, result, names)
+
+
+class SubtractingMLP(BiaslessMLP):
+    def __init__(self, width):
+        super().__init__(width)
+        self.mid = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        return self.down(torch.sub(h, self.mid(h), alpha=0.5))
+
+
+def test_the_subtraction_reference_adds_the_negated_subtrahend():
+    torch.manual_seed(0)
+    a, b = torch.randn(3, 4), torch.randn(3, 4)
+    for run, out, subtrahend in ((subtract, a - 2 * b, b), (reverse_subtract, b - 2 * a, a)):
+        value, roles = run(a, b, alpha=2)
+        torch.testing.assert_close(value, out)
+        assert roles == {SUBTRAHEND: roles[SUBTRAHEND]} and torch.equal(roles[SUBTRAHEND], -2 * subtrahend)
+
+
+def test_a_float_subtraction_is_measured_through_its_node_and_its_negated_subtrahend_and_conforms():
+    """GA2-F-3: the module's FX nodes are the trace's (no inserted nodes), the negated subtrahend is measured on the
+    subtraction's reference path, and every quantity conforms."""
+    traced, result = _conformance(SubtractingMLP, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    assert traced.internal_nodes == {"sub_subtrahend": ("sub", SUBTRAHEND)}
+    _assert_internals_measured_and_conform(traced, result, ["sub_subtrahend"])
+    assert expected_quantities(traced.graph) <= measured(result["width"])
+    assert off(result["width"], MODULE_SIZES) == []
 
 
 class DroppedAttention(SharedHeadsAttention):
