@@ -16,8 +16,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient,
+                   param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -343,8 +343,7 @@ class Norm(Primitive):
         return gain, xs[0][1]
 
     def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.ones(shape) * scale        # gains start at their scale
+        return constant_start(op, shape, scale)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

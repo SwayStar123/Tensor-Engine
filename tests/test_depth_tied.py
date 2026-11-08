@@ -480,3 +480,63 @@ def test_an_exactly_unit_stream_with_a_repeated_write_derives():
     g.require_unit(g.tensors["res"])
     d = derive_for(g, ADAM)
     assert d.forward["res"] == Mono() and not d.issues
+
+
+@pytest.mark.parametrize("kind", ["table", "const bias"])
+def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coherently(kind):
+    """A fixed table (or a bias whose traced law is constant) added in every block to each block's own projection: the
+    added term is the same vector in every block, read coherently at its op's output scale (an upper bound, stated):
+    held within the stream at L^-1, refused at L^-1/2."""
+    def graph(scale):
+        g = Graph()
+        d = g.dim("d", width=1)
+        h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+        rest = g.linear(g.norm(h, "ln", gain=False), d, "W")
+        if kind == "table":
+            w = g.offset(rest, "w", table="shift")
+        else:
+            g.init_laws["b"] = "const"
+            w = g.bias(rest, "w", zero_init=False, param_name="b")
+        g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=scale), "ln_f"), g.dim("out"), "W_out"))
+        return g
+    g = graph(Mono.of(depth=-1))
+    assert roles.mean_zero_writes(g) == [] and "adds a term identical in every block" in roles.unproved_writes(g)["res"]
+    assert not derive_for(g, ADAM).issues
+    with pytest.raises(DerivationError, match="'res' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(graph(HALF), ADAM)
+
+
+def test_a_hyper_residual_reads_its_branchs_identical_part_coherently():
+    """A hyper-residual branch adding the stream's input (computed before it) to each block's MLP: its write's identical
+    part is summed coherently in the forward and in the blocks' share, and its per-block write weights are stated."""
+    g = Graph()
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    c = g.act(g.bias(g.linear(x, (n,), "W_post"), "S_post", zero_init=True), "sigmoid", name="C")
+    b = g.sinkhorn(g.bias(g.linear(x, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B")
+    branch = g.add(x, g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down"), "w")
+    h = g.hyper_residual(h, b, c, branch, "res", scale=Mono.of(depth=-1))
+    pre = g.act(g.bias(g.linear(g.norm(h, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre", zero_init=True),
+                "sigmoid", name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, h, n, "collapse"), "ln_f"), vocab, "head"))
+    d = derive_for(g, ADAM)
+    op = g.tensors["res"].producer
+    share = of(op).depth_share(op, d)
+    assert d.write_means["res"] + Mono.of(depth=-1) + op.attrs["depth"] == share.init
+    assert "weighs its writes by inputs that differ per block" in roles.unproved_writes(g)["res"]
+
+
+def test_a_traced_normal_law_draws_a_constant_parameter_at_init():
+    """A norm gain or gain with a traced "normal" law is drawn at its scale (`constant_start`), as the derivation reads
+    it (differing per block); otherwise it starts at its ones."""
+    import torch
+    from tensor_engine.primitives.base import constant_start
+    g = Graph()
+    g.init_laws["drawn"] = "normal"
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    drawn = g.gain(x, "a", dims=(), param_name="drawn").producer
+    ones = g.gain(x, "b", dims=(), param_name="ones").producer
+    torch.manual_seed(0)
+    assert not torch.equal(constant_start(drawn, (64,), 2.0), torch.full((64,), 2.0))
+    assert torch.equal(constant_start(ones, (64,), 2.0), torch.full((64,), 2.0))

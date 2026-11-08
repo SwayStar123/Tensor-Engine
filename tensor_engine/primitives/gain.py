@@ -7,8 +7,8 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
-                   bounded, derived_scale_tail, init_value, mapped_parameter, param_along, passes, rescaled,
-                   weight_gradient, same_axes)
+                   bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
+                   rescaled, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -154,9 +154,7 @@ class Gain(Primitive):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
-        import torch
-        # gains start at their scale; a traced "normal" law draws them at that std (`Param.init_law`)
-        return (torch.randn(shape) if op.param.init_law == "normal" else torch.ones(shape)) * scale
+        return constant_start(op, shape, scale)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

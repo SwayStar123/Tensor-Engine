@@ -1130,6 +1130,25 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
 
 
+IDENTICAL_PART = ("the writes' part identical in every block coherently, the mean-zero rest a CLT sum "
+                  "(claims.SUM_OF_MEAN_PLUS_NOISE, `Derivation.write_means`)")
+
+
+def identical_share(op: Op, d: Derivation) -> Mono | None:
+    """At init, the depth sum of the stream update's writes' part identical in every block (`Derivation.write_means`):
+    its forward rule's depth bound read as for one vector, at that part's scale, plus the stream (None: no such part)."""
+    from .. import roles
+    from . import of
+    mean = d.write_means.get(op.output.name)
+    if mean is None:
+        return None
+    one_vector = replace(d.assumptions, depth_tied=(*(d.assumptions.depth_tied or ()), op.output.name))
+    forward = {**d.forward, **{op.inputs[i].name: mean for i in roles.summed_writes(op)}}
+    required, _ = of(op).depth_rules(op, replace(d, assumptions=one_vector, forward=forward),
+                                               [None] * len(op.inputs))
+    return mono_max(required) + d.forward[op.inputs[0].name]
+
+
 def derived_factor(op: Op, d: Derivation) -> Mono:
     """The op's multiplier exponent: its fixed one, else the derivation's."""
     return op.factor if op.factor is not None else d.evaluated_factors[op.output.name]
@@ -1171,6 +1190,13 @@ def init_value(op: Op, ctx) -> float:
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
+
+
+def constant_start(op: Op, shape, scale):
+    """A constant-param primitive's start: ones times ``scale``, or a traced "normal" law's draw at that std
+    (`Param.init_law`)."""
+    import torch
+    return (torch.randn(shape) if op.param.init_law == "normal" else torch.ones(shape)) * scale
 
 
 def base_std(op: Op, ctx) -> float:

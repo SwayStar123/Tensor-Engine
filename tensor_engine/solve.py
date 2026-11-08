@@ -4779,7 +4779,8 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                 if name not in (a.depth_tied or ())]
     if unproved:
         stated.append(Stated("writes mean zero over depth", f"{'; '.join(unproved)}: a part of these writes carried "
-                             "through a per-block value is read coherently over depth (L, an upper bound); any other "
+                             "through a per-block value, or added at an upper bound of its scale, is read coherently "
+                             "over depth (L, an upper bound); any other "
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
                              "across blocks would add coherently"))
@@ -5379,8 +5380,9 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents) -> dict
             continue
         gains = primitives.of(o).own_gains(o).gains([fwd[t] for t in o.inputs], fwd[o.output], algebra)
         scales[o.output] = tuple(dict.fromkeys(
-            c + g for t, g in zip(o.inputs, gains) if g is not None
-            for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())))
+            [c + g for t, g in zip(o.inputs, gains) if g is not None
+             for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())]
+            + [fwd[o.output]] * mean.adds))      # an added constant at the output's scale, an upper bound
     return {i: scales.get(op.inputs[i], (fwd[op.inputs[i]],)) for i in indices}
 
 

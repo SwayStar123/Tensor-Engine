@@ -90,9 +90,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   `solve._write_means`; solve-side like the own split, not in the Lean rule model). Not derived, stated as "writes mean
   zero over depth" and read as a CLT sum: a write reading the stream other than through a per-block draw (e.g.
   gain · norm(stream)), a nonlinear op of a varying input (relu(W x) written directly keeps a mean), an identical part
-  through a depth-tied matrix or a hyper-residual's stream-dependent write weights (no carrying rule), a per-layer
-  buffer. `GraphModel` runs a gain at its ones whatever its traced law (`Gain.init`), so a graph-built random
-  gate executes as a constant one (`tests/test_coherent_writes_finite.py` draws it itself).
+  through a depth-tied matrix (no carrying rule), a per-layer buffer; a hyper-residual's per-block write weights and
+  an added constant (a bias, a table: read at its op's output scale) bound the identical part from above.
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
