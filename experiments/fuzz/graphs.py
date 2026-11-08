@@ -364,7 +364,15 @@ class _Writer:
         return self("bias", y, name + "_b", zero_init=self.p(0.5)) if self.p(0.2) else y
 
     def act(self, x: _V, fn: str | None = None) -> _V:
-        return self("act", x, fn or self.rng.choice(ACTIVATIONS), self.name("act"))
+        fn = fn or self.rng.choice(ACTIVATIONS)
+        # an on-range activation's input bounded first (`primitives.base.entry_tail`): its sub-Gaussian
+        # (expectation-only) rule is left out on purpose, as below a width crossover its base constant sets the gate
+        # fires on a correct rule (`tests/test_conformance.py`, `assumptions.subgaussian_input`)
+        if ACTIVATION_TABLE[fn].on_range is not None or ACTIVATION_TABLE[fn].floored:
+            x = self("act", x, "tanh", self.name("act"))
+        if ACTIVATION_TABLE[fn].floored:      # a positive floor at every step: a sigmoid of a capped input
+            x = self("act", x, "sigmoid", self.name("act"))
+        return self("act", x, fn, self.name("act"))
 
     def width_dim(self, stem: str, base: int) -> _D:
         return self.dim(stem, base, width=1)
@@ -600,7 +608,10 @@ def _laid_out(w: _Writer, h: _V, out: _D, ctx) -> _V:
 
 
 def _position_mean(w: _Writer, h: _V, D: _D, ctx) -> None:
-    mean = w("position_reduce", _laid_out(w, h, D, ctx), w.name("mean"), keepdim=True)
+    laid = _laid_out(w, h, D, ctx)
+    if w.p(0.5):        # a prefix sum or product over the fixed positions
+        laid = w("scan", laid, w.name("prefix"), w.rng.choice(("sum", "prod")), 1)
+    mean = w("position_reduce", laid, w.name("mean"), keepdim=True)
     w("loss", w("linear", mean, w.dim("classes", 8), w.name("W_out")))
 
 

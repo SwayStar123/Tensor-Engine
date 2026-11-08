@@ -2,28 +2,114 @@
 from __future__ import annotations
 
 import functools
+import math
 from fractions import Fraction
 
 from .. import claims, provenance, rulelang, rules
-from ..activations import ACTIVATIONS
+from ..activations import ACTIVATIONS, key, member
+from ..assumptions import Stated, bounded_data, bounded_input_range, positive_input_floor, subgaussian_input
 from ..capture import Law
+from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const, least
+from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import ALL, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
+from .base import (ALL, BOUNDED, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums, Tail,
+                   bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian, same_axes)
 from .dependence import pointwise
 
 FN = Str("fn")
+SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 
 
-def _by_fn(table: tuple, read, body) -> Case:
-    """One case per claim the activations name (``read(activation)``), each listing the activations that name it."""
+def executed(op) -> str:
+    """The registry key of the function ``op`` executes (a family member at its parameter, `activations.key`)."""
+    fn = op.attrs["fn"]
+    parameter = ACTIVATIONS[fn].parameter
+    return key(fn, {} if parameter is None or parameter.option not in op.attrs
+               else {parameter.option: op.attrs[parameter.option]})
+
+
+def range_claims(fn: str) -> tuple[str, ...]:
+    """The names of ``fn``'s forward, Lipschitz and backward claims, which an on-range or floored activation's input
+    premises name (`assumptions.bounded_input_range`, `positive_input_floor`; `subgaussian_input` names
+    `subgaussian_claims` beside them)."""
+    a = ACTIVATIONS[fn]
+    return tuple(getattr(claims, c).name for c in (a.forward_claim, a.lipschitz_claim or "ACT_LIPSCHITZ",
+                                                   a.backward_claim or "ACT_BACKWARD"))
+
+
+def subgaussian_claims(fn: str) -> tuple[str, ...]:
+    """The names of an on-range ``fn``'s forward, change and backward claims on a sub-Gaussian input
+    (`Activation.subgaussian_claims`), which its rules cite there (`_by_fn`)."""
+    return tuple(getattr(claims, c).name for c in ACTIVATIONS[fn].subgaussian_claims)
+
+
+def _range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
+    """The premises an on-range activation's rules read its input under (`Activation.on_range`): a bounded range, or a
+    sub-Gaussian law at init (`entry_tail`), with the data assumptions that rests on (`data_premises`); a floored one's
+    (`Activation.floored`): a positive floor (`entry_floor`). None for any other input, which no rule reads
+    (`_unranged`)."""
+    if ACTIVATIONS[fn].floored:
+        return (positive_input_floor(name, fn, range_claims(fn)),) if entry_floor(x) == POSITIVE else None
+    tail = entry_tail(x)
+    if tail is None or subgaussian(tail) and ACTIVATIONS[fn].subgaussian_claims is None:
+        return None
+    premise = (bounded_input_range if bounded(tail) else subgaussian_input)(name, fn, range_claims(fn))
+    return (premise, *map(bounded_data, data_premises(x)))
+
+
+def subgaussian_read(op) -> bool:
+    """Whether an act op reads its input under `assumptions.subgaussian_input` (`_range_premises`): its rules then cite
+    its sub-Gaussian claims in place of its range claims, whose statements hypothesise a bounded range (`_by_fn`)."""
+    return ACTIVATIONS[op.attrs["fn"]].on_range is not None and subgaussian(entry_tail(op.inputs[0]))
+
+
+def _capped(x: Tensor) -> bool:
+    """Whether an activation with a cap (`Activation.magnitude`) produces ``x``: its entries are bounded at every size
+    and step, whatever its input's training does (a bounded range at init, `entry_tail`, may drift)."""
+    op = x.producer
+    return op is not None and op.kind == Act.kind and _cap(op.attrs["fn"]) is not None
+
+
+def _cap(fn: str) -> float | None:
+    magnitude = ACTIVATIONS[fn].magnitude
+    return None if magnitude is None else magnitude[2]
+
+
+def _unranged(name: str, fn: str, x: Tensor) -> str:
+    if ACTIVATIONS[fn].floored:
+        return (f"{name}: {fn} is Lipschitz only on inputs at least a positive constant (its derivative blows up at "
+                f"0), and the graph derives no positive floor for its input {x.name}: floor it, e.g. var + eps (a "
+                "nonnegative value plus a positive constant) or a strictly positive activation of a capped "
+                "activation's output, e.g. sigmoid(tanh(x)) (`primitives.base.entry_floor`)")
+    return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
+            f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a random "
+            "linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are "
+            "infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded "
+            "factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent "
+            "along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of "
+            "operands that share a random source), so no rule reads it; bound "
+            "the input first (e.g. through a tanh or a sigmoid)")
+
+
+def _ranged(fn: str) -> bool:
+    """Whether ``fn``'s rules hold only on a derived input range (`Activation.on_range`, `Activation.floored`)."""
+    return ACTIVATIONS[fn].on_range is not None or ACTIVATIONS[fn].floored
+
+
+def _by_fn(table: tuple, read, body, which: int) -> Case:
+    """One case per claim the activations name (``read(activation)``), each listing the activations that name it; an
+    on-range one's reads its sub-Gaussian claim ``which`` (`Activation.subgaussian_claims`) instead on a sub-Gaussian
+    input, where its range claims do not hold (`subgaussian_read`)."""
     groups: dict = {}
     for fn, activation in table:
-        groups.setdefault(read(activation), []).append(fn)
-    return Case(FN, tuple((tuple(fns), body(name)) for name, fns in groups.items()))
+        sg = activation.subgaussian_claims
+        groups.setdefault((read(activation), None if sg is None else sg[which]), []).append(fn)
+    return Case(FN, tuple((tuple(fns), body(name) if sg is None
+                           else rulelang.If(SUBGAUSSIAN_INPUT, body(sg), body(name)))
+                          for (name, sg), fns in groups.items()))
 
 
 def _lipschitz_claim(fn: str):
@@ -44,10 +130,11 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
         "act",
         # no forward claim: output ~ input (identity; sin at an O(1) input)
         forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
-                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)))),
+                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)), 0)),
         delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
-                                        lambda c: present(c, dx=rulelang.DX))),
-        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad"))),))
+                                        lambda c: present(c, dx=rulelang.DX), 1)),
+        backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad")),
+                         2),))
 
 
 class _Registry:
@@ -105,11 +192,16 @@ class Act(Primitive):
         return grads, centered
 
     @staticmethod
-    def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:
-        """An elementwise nonlinearity from the activation registry (`activations.ACTIVATIONS`)."""
+    def act(graph: Graph, x: Tensor, fn: str, name: str | None = None, **params) -> Tensor:
+        """An elementwise nonlinearity from the activation registry (`activations.ACTIVATIONS`); ``params``: a family's
+        parameter (leaky_relu's ``negative_slope``), in its range (`activations.member`)."""
         if fn not in ACTIVATIONS:
             raise ValueError(f"unsupported activation {fn!r}")
-        return graph._op(Act.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
+        fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
+        name = name or f"{fn}({x.name})"
+        if _ranged(fn) and _range_premises(name, fn, x) is None:
+            raise ValueError(_unranged(name, fn, x))
+        return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
@@ -127,12 +219,40 @@ class Act(Primitive):
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
-    def stated(self, op, assumptions=None):
-        regime = _lipschitz_claim(op.attrs["fn"]).regime        # what its delta claim's reading rests on
-        return super().stated(op, assumptions) + (() if regime is None else (regime,))
-
     def variant(self, op):
-        return op.attrs["fn"]
+        return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
+
+    def stated(self, op, assumptions=None):
+        fn = op.attrs["fn"]
+        regime = _lipschitz_claim(fn).regime        # what its delta claim's reading rests on
+        own = super().stated(op, assumptions) + (() if regime is None else (regime,))
+        if not _ranged(fn):
+            return own
+        premises = _range_premises(op.output.name, fn, op.inputs[0])
+        if premises is None:     # a graph rewritten after its build (a freed multiplier)
+            raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
+        return own + premises
+
+    def entry_floor(self, op, floors):
+        # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
+        # activation bounds by M at every step, `_capped`), else nonnegative as declared; sqrt keeps its input's floor
+        a = ACTIVATIONS[op.attrs["fn"]]
+        if a.floored:
+            return floors[0]
+        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and _capped(op.inputs[0]):
+            return POSITIVE
+        return NONNEGATIVE if a.nonnegative else None
+
+    def entry_tail(self, op, tails):
+        # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry); |phi(x)| <= a + b |x|
+        # keeps the input's tail; an on-range phi keeps only a bounded range (exp of a sub-Gaussian entry is
+        # lognormal-like)
+        a = ACTIVATIONS[op.attrs["fn"]]
+        if _cap(op.attrs["fn"]) is not None:
+            return Tail(BOUNDED, frozenset() if tails[0] is None else tails[0].along)
+        if a.on_range is not None:
+            return tails[0] if bounded(tails[0]) else None
+        return tails[0]
 
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
@@ -147,7 +267,8 @@ class Act(Primitive):
         return ACTIVATIONS[op.attrs["fn"]].strictly_monotone
 
     def noncancelling(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].strictly_positive
+        # positive entries: a strictly positive phi, or a floored one on its positive floor (sqrt(0) = 0)
+        return ACTIVATIONS[op.attrs["fn"]].strictly_positive or entry_floor(op.output) == POSITIVE
 
     def invariance(self, op, out, copies):
         # an activation returning its input unchanged passes every change as it is
@@ -202,7 +323,20 @@ class Act(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
+        if act.floored:
+            return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
+                               "certificate does not track")
         norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
+        if act.on_range is not None:
+            # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
+            m = x.size_in("max")
+            known = m.evaluate(dict.fromkeys(m.symbols(), math.inf))      # M whatever the weights and data
+            overflow = act.overflow(ctx.dtype)
+            if math.isfinite(known) and known >= overflow:
+                return no_rule(op, f"{op.attrs['fn']}'s input range M = {known:g} reaches its {ctx.dtype} overflow "
+                                   f"{overflow:.4g}: the executed output is inf")
+            c = act.on_range(m)
+            return OpBound((norm,), (c,), c, norm, also={} if norm == "max" else {"max": c})
         a, b, cap = act.magnitude
 
         def size(n):
@@ -217,8 +351,8 @@ class Act(Primitive):
         lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
         if lipschitz is None:
             return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        phi0 = abs(float(ACTIVATIONS[fn].numpy(0.0)))
-        return Nonlin(fn, lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
+        phi0 = abs(float(ACTIVATIONS[executed(op)].numpy(0.0)))
+        return Nonlin(executed(op), lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
@@ -230,12 +364,12 @@ class Act(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.act(xs[0], op.attrs["fn"])
+        return torch_ops.act(xs[0], executed(op))
 
     def predict(self, op, xs, ctx):
         from ..constants import act_corr, act_rms
         x, rho = xs[0]
-        return act_rms(op.attrs["fn"], x), act_corr(op.attrs["fn"], x, rho)
+        return act_rms(executed(op), x), act_corr(executed(op), x, rho)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -247,7 +381,7 @@ class Act(Primitive):
                                  act_kurtosis)
         from ..step_constants import StepRule
         from ..use_kernels import Uses, mean_offdiagonal
-        fn, r = op.attrs["fn"], xs[0].rms
+        fn, r = executed(op), xs[0].rms
         h, hd = act_corr_map(fn, r), act_corr_map(fn, r, derivative=True)
         z = sc.uses_of(xs[0])
 

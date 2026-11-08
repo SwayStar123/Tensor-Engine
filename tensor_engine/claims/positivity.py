@@ -670,25 +670,42 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
+    ('act', 'forward', 'act_abs_forward', 0, 'abs: x0'): 'exact',
+    ('act', 'forward', 'act_leaky_relu_forward', 0, 'leaky_relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
+    ('act', 'forward', 'act_exp_forward', 0, 'exp: 1'): 'lower: act_exp_forward',          # read on a bounded input
+    # on a sub-Gaussian input (`assumptions.subgaussian_input`): E exp(x)^2 >= e^(2 E x) >= e^(-2v) (Jensen; the
+    # MGF bound at -2 gives E x >= -v), Theta(1) for v = O(1) whatever the mean; likewise the gradient's e^(2 E x) E g^2
+    ('act', 'forward', 'act_exp_subgaussian_forward', 0, 'exp (subgaussian): 1'):
+        'lower: act_exp_subgaussian_forward',
+    ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
     ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
     ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'lower: act_sin_lower',              # x <= 0 (BOUNDED_INPUT)
+    ('act', 'delta', 'act_lipschitz', 0, 'abs: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
     ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
+    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
     ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
     ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # read on a bounded input
+    # E d^2 <= 2 k e^(4v) E (exp(x + d) - exp x)^2 (the MGF bound at -4 and the change's kurtosis)
+    ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'): 'lower: act_exp_subgaussian_change',
+    ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
+        "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER.format('abs'),
     ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
     ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
     ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),
+    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): _NO_BACKWARD_LOWER.format('leaky_relu'),
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
@@ -698,6 +715,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):
         "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',  # read on a bounded input
+    # e^(2 E x) E g^2 <= E expVjp(g, x)^2 with E x >= -v (the MGF bound at -2)
+    ('act', 'backward', 'act_exp_subgaussian_backward', 0, 'exp (subgaussian): in0: g'):
+        'lower: act_exp_subgaussian_backward',
+    ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
+        "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
@@ -1106,6 +1129,21 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('position_reduce', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain'):
         'upper_only: the coherent count rests on trained changes aligning across the reduced positions',
     ('position_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
+    # ----- scan -----
+    # a prefix sum over a fixed extent is a fixed map C (lower-triangular ones) with C^-1 = I - shift, so |C v| >=
+    # |v| / 2 for any v: its output, change and (C^T) input gradient attain their inputs'. A prefix product's row 0 is
+    # its input's row 0, but later rows shrink with shrinking factors (`PREFIX_PRODUCT_ROWS`) and can cancel
+    ('scan', 'forward', 'passthrough', 0, 'sum: x0'): 'exact',
+    ('scan', 'forward', 'passthrough', 0, 'prod: x0'):
+        'upper_only: row q of a prefix product of factors of size N^e (e < 0) has size N^((q+1)e) '
+        '(PREFIX_PRODUCT_ROWS)',
+    ('scan', 'delta', 'passthrough', 0, 'sum: dx0'): 'exact',
+    ('scan', 'delta', 'passthrough', 0, 'prod: dx0'):
+        'upper_only: a row\'s change sums the factors\' changes times products of the others, which can cancel',
+    ('scan', 'backward', 'passthrough', 0, 'sum: in0: g'): 'exact',
+    ('scan', 'backward', 'passthrough', 0, 'prod: in0: g'):
+        'upper_only: an entry gradient sums the later rows\' gradients times products of the other factors, which '
+        'can cancel',
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
     # attained (both terms of the sum model have size sqrt(n))

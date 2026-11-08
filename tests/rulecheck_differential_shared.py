@@ -62,6 +62,7 @@ import pytest
 
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
@@ -88,12 +89,15 @@ from tensor_engine.primitives.sink_softmax import conformance_graph as sink_soft
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.primitives.delta_rule import conformance_graph as delta_rule_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
+from tensor_engine.primitives.act import subgaussian_read
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
 from tensor_engine.primitives.feature_reduce import conformance_graph as feature_reduce_graph
 from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
+from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
+from tensor_engine.rulelang.lean import camel
 from tensor_engine.rulelang.vocabulary import fixes_sums
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
@@ -250,6 +254,20 @@ def structural() -> Graph:
     return g
 
 
+def range_graph() -> Graph:
+    """Every on-range activation on a tanh's bounded output (its range claims) and on a linear map of it, sub-Gaussian
+    (its sub-Gaussian claims: `act.subgaussian_read`)."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, n, "W_in")
+    for fn in (fn for fn, a in ACTIVATIONS.items() if a.on_range is not None):
+        t = g.act(h, "tanh", f"t_{fn}")
+        h = g.add(g.act(t, fn, f"bounded_{fn}"), g.act(g.linear(t, n, f"W_{fn}"), fn, fn), f"sum_{fn}")
+    g.loss(g.linear(h, g.dim("classes"), "W_out"))
+    return g
+
+
 def zero_init_tied_graph() -> Graph:
     """A zero-initialised weight also used transposed, on parallel paths (in sequence the two zeros would be an exact
     saddle): the transposed use's forward reads the transposed fans for the grown size."""
@@ -306,9 +324,10 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
 
 
 def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False,
-                every: bool = False, members_base: int = 1) -> Graph:
+                every: bool = False, members_base: int = 4, top_base: int = 2) -> Graph:
     """``values_act``: the values an activation of the members' matrix use (not member-private values); ``every``: k = N
-    (`selects_all`); ``members_base``: N at the reference (k = N = 1 there leaves a normalised router no gradient)."""
+    (`selects_all`); ``members_base`` / ``top_base``: N / k at the reference (k = 1 there leaves a normalised router no
+    gradient, `solve._check_gradient_free_rays`)."""
     g = Graph()
     members = g.dim("members", base_size=members_base, experts=1)
     top = members.size if every else Mono.of(experts=Fraction(1, 2))
@@ -321,22 +340,23 @@ def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bo
     if values_act:
         values = g.act(values, "silu", "values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize,
-                     top_base_size=members_base if every else 1,
+                     top_base_size=members_base if every else top_base,
                      scale=Mono.of(experts=Fraction(-1, 3)))
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
 
 def private_route_graph() -> Graph:
-    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use)."""
+    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use), at
+    reference k = 2 of N = 4 (as `route_graph`)."""
     g = Graph()
-    members = g.dim("members", base_size=1, experts=1)
+    members = g.dim("members", base_size=4, experts=1)
     hidden, out = g.dim("hidden", width=1), g.dim("out", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
     up = g.act(g.grouped(source, members, hidden, "W_up"), "silu", "up")
     routed = g.route(scores, g.grouped(up, members, out, "W_down"), members, Mono.of(experts=Fraction(1, 2)), "routed",
-                     top_base_size=1)
+                     top_base_size=2)
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
@@ -377,6 +397,34 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
     out = g.delta_rule(q, k, v, gate, beta, "scan", memory=None if unbounded or erase else Mono.of(width=1),
                       erase=erase)
     g.loss(out)
+    return g
+
+
+def sqrt_of_floored_graph() -> Graph:
+    """A square root of a floored input (a sigmoid of a tanh), the one input the sqrt activation's rules read."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="cap"), "sigmoid", name="floor")
+    g.loss(g.linear(g.act(h, "sqrt", name="root"), d_out, "W_out"))
+    return g
+
+
+def upstream_tails_graph() -> Graph:
+    """The upstream of a bounded-range activation (exp) holds each kind of op its entry tail reads: an uncapped
+    activation, an exp of a sub-Gaussian input and of a bounded one, a tied weight used transposed (no tail, capped
+    before any exp), and a pretrained weight (no tail) with a linear map after it."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.input("x", d_in, encoding="dense")
+    rect = g.act(g.linear(x, n, "W_a"), "relu", name="rect")
+    wild = g.act(rect, "exp", name="wild")
+    tied = g.linear(g.act(g.linear(x, n, "W_t"), "tanh", name="cap0"), d_in, "W_t_t", shared="W_t")
+    back = g.add(tied, g.linear(g.act(wild, "tanh", name="cap"), d_in, "W_f"), "back")
+    down = g.act(back, "tanh", name="cap2")
+    kept = g.linear(g.linear(down, n, "W_c"), n, "W_e")
+    g.freeze("W_c", pretrained=True)
+    tame = g.act(g.act(kept, "tanh", name="cap3"), "exp", name="tame")
+    g.loss(g.linear(g.act(g.act(tame, "tanh", name="cap4"), "exp", name="bounded"), d_out, "W_out"))
     return g
 
 
@@ -423,6 +471,7 @@ GRAPHS = {
     "frontier_feature_reduce": feature_reduce_graph,
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
+    "frontier_scan": scan_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -435,6 +484,7 @@ GRAPHS = {
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,
     "zero_init_tied": zero_init_tied_graph,
+    "act_ranges": range_graph,
     "l2_norm_gain": l2_norm_gain_graph,
     # two readouts of one hidden state (the share of each is what the derivation sets; `init_grads` and `weak_shares` below
     # set the rule-level shares directly). The stop-gradient variant is not in the rule model.
@@ -463,6 +513,10 @@ GRAPHS = {
     "mlp2_relu6": lambda: M.mlp(2, "relu6"),
     "mlp2_hardsigmoid": lambda: M.mlp(2, "hardsigmoid"),
     "mlp2_hardswish": lambda: M.mlp(2, "hardswish"),
+    "mlp2_abs": lambda: M.mlp(2, "abs"),
+    "mlp2_leaky_relu": lambda: M.mlp(2, "leaky_relu"),
+    "mlp2_sqrt": sqrt_of_floored_graph,
+    "upstream_tails": upstream_tails_graph,
     "shared_qk_attention": shared_qk_attention,
     "dropout_both_kinds": dropout_both_kinds,
     "rope_fixed_input": rope_on_fixed_input,
@@ -569,7 +623,8 @@ def _assumption_fields(a: Assumptions) -> dict:
 
 
 def _dims(d) -> tuple:
-    return d if isinstance(d, tuple) else (d,)       # a norm's `over` is a Reduction, rope's a Dim: each has a `.size`
+    # a norm's `over` is a Reduction, rope's a Dim: each has a `.size` (a scan's is None along a position axis)
+    return d if isinstance(d, tuple) else (d,)
 
 
 def _op_fields(op) -> dict:
@@ -577,7 +632,7 @@ def _op_fields(op) -> dict:
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
+         "over": _m(total_size(_dims(at["over"]))) if at.get("over") is not None else "_",
          "normalized": "1" if at.get("normalized") else "0",
          # defined for an op with a transform (`vocabulary._inserts_constant`)
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
@@ -585,6 +640,7 @@ def _op_fields(op) -> dict:
          "member_values": "1" if at.get("member_values") else "0",
          "selects_all": "1" if at.get("selects_all") else "0",
          "private_input": "1" if at.get("private_input") else "0",
+         "subgaussian_input": "1" if op.kind == "act" and subgaussian_read(op) else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -724,14 +780,12 @@ def _rule_window():
                 sink |= taken
 
 
-def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-          deviation_axis="", deviations=None):
-    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
-    has_factor = "factor" in op.attrs
+def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
+    """The fields of `_call`'s query."""
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
     if fn in ("forward", "delta"):
         fields.update(_param_fields(p), channel=channel,
-                      factor=_o(factor if has_factor else None), exact=_o(exact),
+                      factor=_o(factor if "factor" in op.attrs else None), exact=_o(exact),
                       deviation_axis=deviation_axis or "-", deviations=_devs(op, deviations))
         if fn == "delta":
             fields.update(dxs=_l(dxs))
@@ -739,8 +793,12 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
     else:
         fields.update(factor=_m(factor))
-    return _query(fn, fields), _expected_answer(impl, fn, op, xs, dxs, g, p, factor, exact, a, channel,
-                                                deviation_axis, deviations)
+    return fields
+
+
+def _call(impl: dict, fn: str, *args):
+    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
+    return _query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
@@ -1639,6 +1697,69 @@ def test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain():
     assert not _mismatches(dict((saturating, nonsaturating, missing_gain)))
 
 
+def _flag_queries(graphs) -> dict[str, tuple[str, dict]]:
+    """A `flags` query per rule call of ``graphs``' corpus -> (the rule, the flags it read and their values): an answer
+    agreeing on every flag takes each flag-guarded arm the Python rule took."""
+    module = importlib.import_module(__name__)
+    real_call, real_flags = _call, dict(vocabulary.FLAGS)
+    read: dict = {}
+    calling = [False]       # only a query's own rule call records (the derivation's calls do not)
+    queries: dict = {}
+
+    def reading(name):
+        def flag(env):
+            value = real_flags[name](env)
+            assert not calling[0] or read.setdefault(name, value) == value, name
+            return value
+        return flag
+
+    def call(impl, fn, *args):
+        read.clear()
+        calling[0] = True
+        try:
+            return real_call(impl, fn, *args)
+        finally:
+            calling[0] = False
+            if read and fn in ("forward", "delta", "backward"):
+                names = sorted(read)
+                fields = {**_call_fields(fn, *args), "names": "|".join(map(camel, names))}
+                queries[_query("flags", fields)] = (fn, {n: read[n] for n in names})
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_call", call)
+        for name in real_flags:
+            patch.setitem(vocabulary.FLAGS, name, reading(name))
+        collect(graphs, builtin=False)
+    return queries
+
+
+def _flag_mismatches(queries: dict) -> list[str]:
+    expected = {q: "ok flags=" + "|".join(f"{camel(n)}:{int(v)}" for n, v in read.items())
+                for q, (_, read) in queries.items()}
+    return [f"{q[:300]}\n  python: {expected[q]}\n  lean:   {ans}"
+            for q, ans in zip(expected, _run_lean(list(expected))) if ans != expected[q]]
+
+
+@requires_lean
+def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
+    """Lean reads every flag of every rule call on `range_graph` as Python does, each on-range activation's
+    `subgaussian_input` both ways in each rule (its arms' claims read alike, so only this tells them apart); a field
+    Lean misreads fails."""
+    queries = _flag_queries(("act_ranges",))
+    on_range = {fn for fn, a in ACTIVATIONS.items() if a.on_range is not None}
+    seen = {(rule, re.search(r" fn=(\w+) ", q).group(1), read["subgaussian_input"])
+            for q, (rule, read) in queries.items() if "subgaussian_input" in read}
+    assert seen == {(rule, fn, value) for rule in ("forward", "delta", "backward") for fn in on_range
+                    for value in (False, True)}, seen
+    mismatches = _flag_mismatches(queries)
+    assert not mismatches, "\n".join(mismatches[:10])
+    module = importlib.import_module(__name__)
+    real = _op_fields
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_op_fields", lambda op: {**real(op), "subgaussian_input": "0"})
+        assert _flag_mismatches(_flag_queries(("act_ranges",)))
+
+
 @requires_lean
 @READS
 def test_lean_rule_model_equals_rules_py():
@@ -2535,10 +2656,21 @@ def _attribute_accesses(active_reads):
     ``active_reads`` is set, through a descriptor only on that name: every other attribute access keeps the
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
+    flag = vocabulary.FLAGS["subgaussian_input"]
+
+    def unrecorded(env):
+        # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
+        # (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`)
+        saved, active_reads[0] = active_reads[0], None
+        try:
+            return flag(env)
+        finally:
+            active_reads[0] = saved
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
+        patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
         yield
 
 
@@ -2932,7 +3064,7 @@ def _encoding_witness(key, args, owner, values, fields):
             pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                     graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
         else:
-            pair = values.get(attr, (Mono(), Mono.of(width=1)))
+            pair = values.get(key, values.get(attr, (Mono(), Mono.of(width=1))))
         if attr in {"over", "targets"}:          # mutated in the representation the op stores (a dim, or dims)
             pair = tuple(Reduction((value,)) if owner.kind == "norm" else
                          (value,) if isinstance(saved.get(attr), tuple) else value for value in pair)
@@ -2992,6 +3124,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
+        ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which

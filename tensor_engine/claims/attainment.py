@@ -95,8 +95,9 @@ def operand_names(op: Op) -> tuple[str, ...]:
 
 
 def role_prefix(op: Op) -> str:
-    """What every role of op's terms starts with: an activation's function."""
-    return f"{op.attrs['fn']}: " if op.kind == "act" else ""
+    """What every role of op's terms starts with: the op's variant, where its claims differ by one."""
+    variant = primitives.of(op).variant(op)
+    return "" if variant is None else f"{variant}: "
 
 
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:

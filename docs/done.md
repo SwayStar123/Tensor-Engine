@@ -1,4 +1,9 @@
 # Done
+- **Exact least fixed points of the stream sweep (task 98, 2026-11-08).** A sweep run that does not settle in four
+  sweeps reads the sweep's map off one swept pass (`exponents.free`: envelopes over fresh state axes, rule-language
+  rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,
+  closed-form one-equation thresholds), checked by a concrete sweep; refused with the reason where the rule does not
+  decide it. Route-flip streams settle; the derivation golden is unchanged.
 - **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
   generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Merged with task 81's untrained parameters: one mechanism, `solve.unstepped_graph`
   freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
@@ -19,6 +24,12 @@
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state
   `sde.OPTIMUM_TRANSFER`.
+- **Reach R1 (task 80, 2026-11-06).** Elementwise `exp` (on a stated range or a sub-Gaussian input, both cited), `abs`,
+  `leaky_relu`, `sqrt` on a derived floor, integer powers; act claims name every executed op (audit L-1..L-3, L-5, L-7).
+  `roll`, new `scan` primitive, channel gain / stack / zero tables / size-1 broadcasts, einsum as one matmul,
+  fixed-fraction feature pads, runtime-extent pads and slices, `nn.Softmax`; in-place writes another node reads and one
+  coordinate of a width-scaling axis are refused. Trace, conformance open (findings 2026-11-07): in-batch scores
+  (`IN_BATCH_SCORES`), Swin window partition / patch merging, fixed-index maps and GAT.
 - **Route flips (task 86, 2026-11-06).** The route's change adds the re-selection part (claims.ROUTE_FLIP, Lean,
   over #131's executed-route claims) at the margin law's β (`Assumptions.route_margin_exponent`), an upper reading;
   measured passes read it held; a stream it makes converge geometrically is refused, and every reader of an unsettled

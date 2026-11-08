@@ -41,6 +41,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import Tensor, total_size
 from tensor_engine.solve import resolve_assumptions
+from tensor_engine.primitives.base import entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
@@ -454,8 +455,16 @@ def _divided(build) -> Graph:
     return g
 
 
-def _act(fn: str) -> Graph:
-    return _divided(lambda g, h: g.act(h, fn, "act"))
+def _act(fn: str, before: str | None = None) -> Graph:
+    """fn on a linear map's sub-Gaussian output, or on activation ``before``'s (an on-range one's bounded input, a
+    floored one's floored input)."""
+    return _divided(lambda g, h: g.act(h if before is None else g.act(h, before, "before"), fn, "act"))
+
+
+def _act_inputs(fn: str) -> tuple:
+    """The input laws ``fn``'s claims differ by: an on-range one reads a bounded and a sub-Gaussian input."""
+    a = ACTIVATIONS[fn]
+    return ("tanh", None) if a.on_range is not None else ("bounded_decay",) if a.floored else (None,)
 
 
 def _delta_rule(beta: bool, decay: str, shared: bool, erase: bool) -> Graph:
@@ -492,7 +501,8 @@ def _signature_configurations() -> tuple[dict, frozenset]:
 SIGNATURE_CONFIGURATIONS, UNCALLED_BUILDERS = _signature_configurations()
 CONFIGURATIONS = (
     SIGNATURE_CONFIGURATIONS
-    | {f"act-{fn}": partial(_act, fn) for fn in ACTIVATIONS}
+    | {f"act-{fn}" + ("" if before is None else f"-after-{before}"): partial(_act, fn, before)
+       for fn in ACTIVATIONS for before in _act_inputs(fn)}
     | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}": partial(_delta_rule, beta, decay, shared, erase)
        for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
        for shared in (False, True) for erase in (True, False)})
@@ -620,12 +630,14 @@ def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, 
 
 def op_signature(op) -> tuple:
     """Everything the rules can see of an op but its names: kind, wiring (which inputs are the same tensor), parameter
-    flags, sizes and attributes. Ops with equal signatures return the same keys (checked on the whole GRAPHS set:
-    `rule_keys` of every op and of one op per signature give equal dicts), so the fixture runs one of each."""
+    flags, sizes, attributes and the inputs' entry laws (`act.subgaussian_read`). Ops with equal signatures return the
+    same keys (checked on the whole GRAPHS set: `rule_keys` of every op and of one op per signature give equal dicts),
+    so the fixture runs one of each."""
     p = op.param
     return (op.kind, len(op.inputs), tuple(min(i for i, y in enumerate(op.inputs) if y is x) for x in op.inputs),
             None if p is None else (p.zero_init, p.trainable, repr(p.pretrained), p.is_matrix, bool(p.group_dims)),
-            str(op.output.size), tuple(str(x.size) for x in op.inputs), repr(sorted(op.attrs.items())))
+            str(op.output.size), tuple(str(x.size) for x in op.inputs), repr(sorted(op.attrs.items())),
+            tuple(None if (tail := entry_tail(x)) is None else tail.law for x in op.inputs))
 
 
 def distinct_ops(ops) -> list:
@@ -886,6 +898,25 @@ def test_normalized_residual_lower_matches_the_rule():
     assert NORMALIZED_RESIDUAL_FORWARD_LOWER.exponent() == rules.forward(op, [X, X], rules.ParamScales(SIGMA, None),
                                                                          _Ctx())
     assert set(positivity.STRUCTURAL[NORMALIZED_KEY]) == ALL_MET
+
+
+@pytest.mark.parametrize("bounded", [True, False])
+def test_exp_terms_read_the_claims_of_its_input_law(bounded):
+    """exp's terms read its range claims (e^-R lower bounds, |x| <= R) on a tanh's bounded output
+    (`assumptions.bounded_input_range`), all attained; on a sub-Gaussian linear map (`assumptions.subgaussian_input`)
+    its sub-Gaussian claims, all attained (Jensen, E x >= -v; the change by the MGF bound at -4)."""
+    g = Graph()
+    d_in, n = g.dim("in"), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", d_in), n, "W")
+    e = g.act(g.act(h, "tanh", name="t") if bounded else h, "exp", name="e")
+    g.loss(g.linear(e, d_in, "W_out"))
+    keys = {key for key in rule_keys([(e.producer, g)])}
+    claims = (("act_exp_forward", "act_exp_lipschitz", "act_exp_backward") if bounded else
+              ("act_exp_subgaussian_forward", "act_exp_subgaussian_change", "act_exp_subgaussian_backward"))
+    table = attainment.attains_table()
+    assert {key[1:3] for key in keys} == set(zip(("forward", "delta", "backward"), claims))
+    assert {key[1]: table[key][0] for key in keys} == {
+        "forward": "lower", "delta": "lower", "backward": "lower"}
 
 
 def test_normalized_residual_side_conditions_follow_the_graph():

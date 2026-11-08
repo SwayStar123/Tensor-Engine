@@ -75,6 +75,11 @@ def _inserts_constant(env):
     return inserts_constant(env.op.attrs["transform"])
 
 
+def _subgaussian_input(env):
+    from ..primitives.act import subgaussian_read
+    return subgaussian_read(env.op)
+
+
 def _dominant_input_size(env):
     """The leading order of the inputs' summed sizes (`leading`)."""
     return leading([t.size for t in env.op.inputs], f"{env.op.kind} {env.op.output.name}")
@@ -209,4 +214,6 @@ FLAGS: dict[str, Callable] = {
     "selects_all": lambda env: bool(env.op.attrs.get("selects_all")),
     # the step's top-k selections are held (`Assumptions.held_selection`)
     "held_selection": lambda env: env.a.held_selection,
+    # act: an on-range activation reads its input under `assumptions.subgaussian_input` (`act.subgaussian_read`)
+    "subgaussian_input": _subgaussian_input,
 }

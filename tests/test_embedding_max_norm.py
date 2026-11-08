@@ -175,6 +175,20 @@ def test_a_head_viewing_the_table_before_its_renormalisation_passes_the_full_che
     assert "constrained parameter 'embed.weight' after the forward pass" in compared
 
 
+class RescaledTable(ViewedHead):
+    def forward(self, tokens):
+        head = self.embed.weight.view(7, -1)
+        y = self.embed(tokens)
+        self.embed.weight.data.mul_(0.5)
+        return F.linear(y, head)
+
+
+def test_another_write_to_a_renormalised_table_is_refused():
+    """Only the lookup's own renormalisation is modelled (a `NormBall`); any other write to its table is not."""
+    with pytest.raises(FrontendError, match=r"\(mul_\) writes in place while another node reads it"):
+        trace(RescaledTable, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+
+
 class BlockWithTable(nn.Module):
     def __init__(self, width):
         super().__init__()

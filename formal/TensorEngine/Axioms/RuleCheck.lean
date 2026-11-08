@@ -160,6 +160,9 @@ namespace TensorEngine
 #print axioms Rules.backward_graph_sound
 #print axioms Rules.forward_act_pass_sound
 #print axioms Rules.forward_act_affine_sound
+#print axioms Rules.upper_one_of_affine
+#print axioms Rules.forward_act_abs_sound
+#print axioms Rules.forward_act_range_sound
 #print axioms Rules.forward_norm_l2_nogain_sound
 #print axioms Rules.forward_linear_zero_init_sound
 #print axioms Rules.concat_slot_upper
@@ -250,6 +253,9 @@ namespace TensorEngine
 #print axioms Rules.fwdHyp_act_pass_of_claim
 #print axioms Rules.fwdHyp_act_softplus_of_claim
 #print axioms Rules.fwdHyp_act_sqrt_softplus_of_claim
+#print axioms Rules.fwdHyp_act_abs_of_claim
+#print axioms Rules.fwdHyp_act_exp_of_claim
+#print axioms Rules.fwdHyp_act_sqrt_of_claim
 #print axioms Rules.fwdHyp_act_hardsigmoid_of_claim
 #print axioms Rules.fwdHyp_act_bounded_decay_of_claim
 #print axioms Rules.fwdHyp_normRms_of_claim
@@ -283,6 +289,8 @@ namespace TensorEngine
 #print axioms Rules.deltaHyp_act_of_claim
 #print axioms Rules.act_softplus_change_le
 #print axioms Rules.deltaHyp_act_softplus_of_claim
+#print axioms Rules.deltaHyp_act_exp_of_claim
+#print axioms Rules.deltaHyp_act_sqrt_of_claim
 #print axioms Rules.deltaHyp_gain_of_claim
 #print axioms Rules.EQ_softmaxBack_le
 #print axioms Rules.deltaHyp_softmax_of_claim
@@ -303,6 +311,14 @@ namespace TensorEngine
 #print axioms Rules.bwdHyp_lerp_of_claim
 #print axioms Rules.act_vjp_le
 #print axioms Rules.bwdHyp_act_of_claim
+#print axioms Rules.bwdHyp_act_exp_of_claim
+#print axioms Rules.bwdHyp_act_sqrt_of_claim
+#print axioms Rules.EQ_le_of_entries
+#print axioms Rules.integrable_sq_of_four
+#print axioms Rules.exp_sq_eq
+#print axioms Rules.fwdHyp_act_exp_subgaussian_of_claim
+#print axioms Rules.deltaHyp_act_exp_subgaussian_of_claim
+#print axioms Rules.bwdHyp_act_exp_subgaussian_of_claim
 #print axioms Rules.bwdHyp_identity_of_claim
 #print axioms Rules.bwdHyp_add_of_claim
 #print axioms Rules.bwdHyp_residual_of_claim

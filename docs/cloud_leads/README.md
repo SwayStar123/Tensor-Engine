@@ -94,6 +94,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 97 | a tied readout's own fraction as an LP term (Gemma's init logits, r^0 vs r^-1/2) |
 | 98 | exact least fixed points of the stream sweep (policy iteration), in place of the unsettled refusal |
 | 99 | copy information by position, from the primitives' axis links (#135's opens) |
+| 100 | generality audit group 7: frontend reach (F-1, F-3, F-5…F-9, F-11…F-13, UD5) |
+| 101 | a residual stream's repeated (block-invariant) writes accumulate coherently, not as a CLT sum |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

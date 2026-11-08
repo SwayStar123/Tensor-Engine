@@ -76,10 +76,11 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     build = _body("none")
     traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
     model = build(16)
-    positions = _node_positions(_symbolic_trace(model), traced.stacks)
+    inputs = (torch.randn(4, 8, 16),)
+    positions = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
-    recorder = _ModuleRecorder(model, traced.stacks)
-    recorder.run(torch.randn(4, 8, 16))
+    recorder = _ModuleRecorder(model, inputs, traced.stacks)
+    recorder.run(*inputs)
     recorder.loss(roles_at).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
 
@@ -92,21 +93,18 @@ def _fails(reason):
     pytest.param("sub", "add", marks=_fails("GA2-F-3: float subtraction is unsupported though add and neg are")),
     pytest.param("shared_biased_linear", "bias",
                  marks=_fails("GA2-F-7: a module applied twice is refused when it has a bias (weights share, biases do not)")),
-    pytest.param("token_gate", "mul",
-                 marks=_fails("GA2-F-8: a per-token scalar (size-1 feature axis) cannot broadcast over features")),
+    ("token_gate", "mul"),
     pytest.param("buffer_product", "mul",
                  marks=_fails("GA2-F-10 (rank 4): a growing fixed table is accepted added but refused multiplied")),
-    pytest.param("leaky_relu", "act",
-                 marks=_fails("GA2-F-12 (overlaps task 80): an elementwise map is recognised only if listed")),
+    ("leaky_relu", "act"),        # GA2-F-12's demonstration: leaky_relu is a registry family (task 80)
 ])
 def test_variation_traces_to_its_op(how, kind):
     """Each variation of the hidden state traces to its op kind (values come from the graph-equals-model check)."""
     assert kind in _kinds(_body(how))
 
 
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-5: nn.Softmax is an unsupported module though F.softmax traces")
 def test_softmax_module_traces_like_the_function():
+    """GA2-F-5's demonstration, fixed by mapping nn.Softmax (task 80); other leaf modules stay open."""
     assert _kinds(_body("softmax_function"))           # the function spelling traces today
     assert _kinds(_body("softmax_module")) == _kinds(_body("softmax_function"))
 

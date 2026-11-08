@@ -2,7 +2,8 @@
    bounded_decay): the rule's exponent is 0 and it requires ξ ≤ 0, the upper constant from
    `φ² ≤ a + b|z| + c z²`, the lower one from the symmetry of Gaussian-mixture entries. Further
    `Pre.ActMoments` witnesses for `Pre.actExec` from the proved claims (act_relu6_lower, act_gelu_tanh_lower,
-   act_hardswish_lower, act_sin_lower), one constructor (`quadMoments`) from their shared quadratic-minorant form. -/
+   act_hardswish_lower, act_sin_lower), one constructor (`quadMoments`) from their shared quadratic-minorant form, and
+   abs's (act_abs_forward). Activations bounded only on a bounded range (`actRangeExec`: exp, act_exp_forward). -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
 import TensorEngine.Proofs.Routing
@@ -34,11 +35,12 @@ theorem actOffset_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List 
   split at hφ <;> rename_i hf
   all_goals try (simp at hφ; done)
   all_goals try (obtain rfl := Option.some.inj hφ
-                 simp [Ops.silu_real, Ops.gelu_real, Ops.geluTanh_real] at h0
+                 simp [Ops.silu_real, Ops.gelu_real, Ops.geluTanh_real, Ops.absAct_real, Ops.sqrtAct_real] at h0
                  done)
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_SIGMOID_FORWARD,
-      Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD, Claims.BOUNDED_DECAY_FORWARD] at hrun
+      Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD, Claims.BOUNDED_DECAY_FORWARD,
+      Claims.ACT_EXP_FORWARD, Claims.ACT_EXP_SUBGAUSSIAN_FORWARD] at hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, Option.some.injEq] at hm
     subst hm
@@ -226,6 +228,116 @@ theorem actOffset_kindSound {fn : String} (w : ActOffsetMoments fn) : KindSound 
     rfl
   rw [hout, hκ, hlaw]
   exact actOffset_local hr w n hk hng hfn hpos h0 he (stated_sub (List.Subset.refl _))
+
+/-! ### Activations bounded only on a bounded range (exp) -/
+
+/-- Such a witness's activation is nonzero at 0 (`0` lies in the range, `lo ≤ φ(0)²`). -/
+theorem Pre.ActRangeMoments.map_zero_ne {fn : String} (w : ActRangeMoments fn) : w.φ 0 ≠ 0 := fun h => by
+  have := (w.range 0 (by simpa using w.M_nonneg)).1
+  rw [h] at this
+  linarith [w.lo_pos]
+
+/-- `lo ≤ ms(φ ∘ x) ≤ hi` for a nonempty vector with every entry in the range. -/
+theorem ms_actRange {fn : String} (w : ActRangeMoments fn) {d : ℕ} (hd : 0 < d) {x : ℕ → ℝ}
+    (hx : ∀ i < d, |x i| ≤ w.M) : w.lo ≤ ms d (fun i => w.φ (x i)) ∧ ms d (fun i => w.φ (x i)) ≤ w.hi := by
+  unfold ms
+  have hd' : (0 : ℝ) < d := Nat.cast_pos.mpr hd
+  constructor
+  · rw [le_div_iff₀ hd']
+    calc w.lo * d = ∑ j ∈ Finset.range d, w.lo := by simp [mul_comm]
+      _ ≤ _ := Finset.sum_le_sum fun j hj => (w.range _ (hx j (Finset.mem_range.mp hj))).1
+  · rw [div_le_iff₀ hd']
+    calc ∑ j ∈ Finset.range d, w.φ (x j) ^ 2 ≤ ∑ j ∈ Finset.range d, w.hi :=
+          Finset.sum_le_sum fun j hj => (w.range _ (hx j (Finset.mem_range.mp hj))).2
+      _ = w.hi * d := by simp [mul_comm]
+
+/-- **The activation's mean square within `[lo, hi]` at scale 1** at every `N ≥ 1`, integrable, on an input almost
+    surely in the range. -/
+theorem actRange_holds {fn : String} (w : ActRangeMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ} (hm : VecMeas (fun _ => ‹_›) d x) (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N)
+    (hx : ∀ N : ℝ, 1 ≤ N → ∀ᵐ ω ∂μ, ∀ i < d N, |x N ω i| ≤ w.M) (N0 : ℝ) :
+    (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) fun i => w.φ (x N ω i)) μ) ∧
+      Within w.hi (some w.lo) N0 (fun _ => 1) (ems μ d fun N ω i => w.φ (x N ω i)) := by
+  have hb := fun N hN => (hx N hN).mono fun ω h => ms_actRange w (hd N hN) h
+  have hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) fun i => w.φ (x N ω i)) μ := fun N hN =>
+    Integrable.of_bound (measurable_ms (measurable_comp_vec w.meas (hm N hN))).aestronglyMeasurable w.hi
+      ((hb N hN).mono fun ω h => by rw [Real.norm_eq_abs, abs_of_nonneg (ms_nonneg _ _)]; exact h.2)
+  refine ⟨hint, fun l hl => ?_, fun N hN _ => ⟨?_, fun l hl => ?_⟩⟩
+  · cases hl
+    exact w.lo_pos
+  · show ∫ ω, ms (d N) (fun i => w.φ (x N ω i)) ∂μ ≤ w.hi * 1
+    rw [mul_one]
+    calc ∫ ω, ms (d N) (fun i => w.φ (x N ω i)) ∂μ ≤ ∫ _ω, w.hi ∂μ :=
+          integral_mono_ae (hint N hN) (integrable_const _) ((hb N hN).mono fun ω h => h.2)
+      _ = w.hi := by simp
+  · cases hl
+    show w.lo * 1 ≤ ∫ ω, ms (d N) (fun i => w.φ (x N ω i)) ∂μ
+    rw [mul_one]
+    calc w.lo = ∫ _ω, w.lo ∂μ := by simp
+      _ ≤ _ := integral_mono_ae (integrable_const _) (hint N hN) ((hb N hN).mono fun ω h => h.1)
+
+/-- **`act` bounded only on a range, at init, on the node's own data**: the rule's exponent is 0
+    (claims.ACT_EXP_FORWARD) and the output is within `Cert.of e (actRangeκ w [c]) st {} (n.deps [c])`. -/
+theorem actRange_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActRangeMoments fn) (n : Node Ω) {op : OpInfo}
+    {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx} (hk : op.kind = "act") (hng : pretrainedShape p = false)
+    (hf : op.fn = fn) {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω}
+    [IsProbabilityMeasure μ] {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) {x : ℝ → Ω → ℕ → ℝ}
+    (hx : ∀ N : ℝ, 1 ≤ N → ∀ᵐ ω ∂μ, ∀ i < d N, |x N ω i| ≤ w.M) {c : Cert}
+    (hc : ConcF A r asm S μ d x c) {e : Exp} (he : (forwardNode op inputs p ctx).rule [c.exp] = some e)
+    {st : List String} (hst : ∀ s ∈ c.stated, s ∈ st) :
+    ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (actRangeκ w [c]) st {} (n.deps [c])) := by
+  obtain ⟨hv, -⟩ := actOffset_rule_val (A := A) hr hk hng (by rw [hf]; exact w.exec) w.map_zero_ne he
+  have hin : (∀ s ∈ st, asm s) → ∀ s ∈ c.stated, asm s := fun h s hs => h s (hst s hs)
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  all_goals
+    obtain ⟨hl, hdeps, hm⟩ := hc.2 (hin h)
+  · obtain ⟨hint, hw⟩ := actRange_holds w hm hd hx c.N0
+    refine ⟨fun N hN _ => hint N hN, ?_⟩
+    show Within _ _ _ (fun N => N ^ (2 * val A r e)) _
+    simp only [hv, mul_zero, Real.rpow_zero]
+    exact hw
+  · exact ⟨lawHolds_unknown _ _ _ _ _,
+      n.facts_of_outMeas (outMeas_one fun N _ hx => measurable_comp_vec w.meas hx) (.cons ⟨hdeps, hm⟩ .nil)⟩
+
+/-- **`act` bounded only on a range is sound at init** (`Pre.actRangeExec w`). -/
+theorem actRange_kindSound {fn : String} (w : ActRangeMoments fn) : KindSound "act" (actRangeExec (Ω := Ω) w) := by
+  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod, hμ, hpos, hrange⟩ cs c hcs _ hc
+  subst od
+  obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hx hcs hc
+  have hout : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω i => w.φ (x N ω i) := by
+    rw [hexec, hx]
+    rfl
+  rw [hout, hκ, hlaw]
+  exact actRange_local hr w n hk hng hfn hpos hrange h0 he (stated_sub (List.Subset.refl _))
+
+/-- exp on `|z| ≤ M`: `e^(−2M) ≤ exp(z)² ≤ e^(2M)` (claims.ACT_EXP_FORWARD). -/
+noncomputable def expRange (M : ℝ) (hM : 0 ≤ M) : ActRangeMoments "exp" where
+  φ := Real.exp
+  exec := by simp; funext z; exact Ops.exp_real z
+  meas := Real.measurable_exp
+  M := M
+  M_nonneg := hM
+  lo := Real.exp (-M) ^ 2
+  hi := Real.exp M ^ 2
+  lo_pos := by positivity
+  range z hz := ⟨pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le hz)) 2,
+    pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le hz)) 2⟩
+
+/-- abs, exact: `E |Z|² = v` (claims.ACT_ABS_FORWARD). -/
+noncomputable def absMoments : ActMoments "abs" where
+  φ := fun z => |z|
+  exec := by simp; funext z; exact Ops.absAct_real z
+  meas := continuous_abs.measurable
+  hi := 1
+  upper := ActLower.gauss_sq_le continuous_abs.measurable fun z => by simp [sq_abs]
+  lip := 1
+  lip_nonneg := zero_le_one
+  lip_sq z := by simp [sq_abs]
+  lo := some fun _ => 1
+  lower m hm _ _ := by
+    cases hm
+    exact ⟨one_pos, fun ρ _ _ => lower_of_pointwise zero_le_one
+      (fun v => by simp [sq_abs, integral_sq_gaussianReal_zero]) ρ⟩
 
 /-! ### Witnesses nonzero at 0 -/
 

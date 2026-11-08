@@ -30,13 +30,15 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
+from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count
-from tensor_engine.assumptions import UNIFORM_IDS, GradientScale
+from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
+                                       subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -56,8 +58,14 @@ L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correc
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
 POSITION_TABLE_SIZES = 0.1  # 8-128 positions at d 32: a position row's B-term sum has no position-count correction
+GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrated max |slope - exponent| (seeds 0-63,
+                            # GAT 0-612 / held-out 1000+): GCN 0.06 / 0.08, GAT 0.15 / 0.11 (findings 2026-11-07).
+# GAT's max, delta gelu, is -0.154 / -0.111 / -0.135 se 0.02 on seeds 0 / 1000 / 2000 (+612): pooled 0.133 se 0.011,
+# below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
+GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
+GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 
@@ -479,12 +487,121 @@ def test_mlp_width_tangent_step(opt):
     assert off(checks, MLP_SIZES) == []
 
 
-@pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
-def test_mlp_width_bounded_activation(activation):
-    """Frontend-relevant bounded-input activations are numerically measured like relu."""
+@pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs", "leaky_relu"])
+def test_mlp_width_activation(activation):
+    """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation))
     assert off(checks, MLP_SIZES) == []
+
+
+@pytest.mark.parametrize("slope", [0.3, 0.7])
+def test_mlp_width_leaky_relu(slope):
+    """leaky_relu at negative slopes s (one registry family: positively homogeneous for s >= 0) is measured like
+    relu."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(2):
+        h = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "leaky_relu", f"h{i}", negative_slope=slope)
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    checks = conformance(g, ADAM, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(g)
+    assert off(checks, MLP_SIZES) == []
+
+
+def _floored_sqrt() -> Graph:
+    """An MLP whose hidden layers are sqrt(h * h + 1): sqrt's input floored at 1
+    (`assumptions.positive_input_floor`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(2):
+        z = g.bias(g.linear(h, n, f"W{i}"), f"b{i}")
+        h = g.act(g.offset(g.mul(z, z, f"sq{i}"), f"one{i}", value=1.0), "sqrt", f"s{i}")
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
+def test_mlp_width_sqrt_on_a_floored_input(opt):
+    """sqrt of an input the graph floors at a positive constant (stated at each sqrt, derived from the graph) is
+    measured as derived (forward 0, change dx, gradient g); unfloored, it is refused."""
+    claims = range_claims("sqrt")
+    assert {s for s in derive(_floored_sqrt()).stated if s.name.startswith("positive input floor")} == {
+        positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
+    checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(_floored_sqrt())
+    assert off(checks, MLP_SIZES) == []
+    with pytest.raises(ValueError, match="no positive floor for its input"):
+        mlp(act="sqrt")
+
+
+def _ranged_exp(depth: int = 2) -> Graph:
+    """An MLP whose hidden layers are exp(tanh(.)): exp's input lies in [-1, 1] (`assumptions.bounded_input_range`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(depth):
+        h = g.bias(g.linear(h, n, f"W{i}"), f"b{i}")
+        h = g.act(g.act(h, "tanh", name=f"t{i}"), "exp", name=f"e{i}")
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    return g
+
+
+def _exp_premises(graph) -> set:
+    """The input premises its exp ops state (`assumptions.bounded_input_range` or `subgaussian_input`)."""
+    return {s for s in derive(graph).stated if s.name.startswith(("bounded input range", "sub-Gaussian input"))}
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
+def test_mlp_width_exp_on_a_bounded_range(opt):
+    """exp on a bounded input range (stated at each exp, derived from the graph) is measured as derived (forward 0,
+    change dx, gradient g)."""
+    claims = range_claims("exp")
+    assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
+    checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(_ranged_exp())
+    assert off(checks, MLP_SIZES) == []
+
+
+def test_mlp_width_exp_of_a_sub_gaussian_input():
+    """exp of a lookup of a one-hot input (each entry one Gaussian init weight, of variance v = 1) holds in expectation
+    only (`assumptions.subgaussian_input`, stated at the exp, no data premise: the input is one-hot); at v = 1 the
+    widths are past its crossover e^(2v), and it is measured as derived."""
+    graph = mlp(depth=1, act="exp")
+    assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
+    assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
+    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
+    assert measured(checks) == expected_quantities(graph)
+    assert off(checks, MLP_SIZES) == []
+
+
+@pytest.mark.parametrize("factor", (1.0, 3.0))
+def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
+    """``factor`` times a lookup (entries of variance ~1) is sub-Gaussian of variance proxy v ~ factor^2
+    (`assumptions.subgaussian_input`). At v ~ 9 (crossover N ~ e^(2v) ~ 10^8) exp's mean square at widths 64-1024 is set
+    by its largest entries and grows with the width: the gate fires. At v ~ 1 (the null, same graph, shrink and seeds)
+    it is clean. The output is shrunk by e^-9 so the readout's cross-entropy does not saturate at v ~ 9. 50 seeds: the
+    smallest of 16 / 24 / 32 / 50 at which the gate fires on seeds 0-49 (none below; the null is clean from 24),
+    confirmed on held-out seeds 1000-1049 (fires, null clean; at 32 it fires there but not on 0-31)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "scaled", base_factor=factor), "exp", name="h0")
+    g.loss(g.linear(g.scale(h, Mono(), "shrunk", base_factor=math.exp(-9.0)), d_out, "W_out"))
+    assert _exp_premises(g) == {subgaussian_input("h0", "exp", range_claims("exp"))}
+    checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
+    if factor == 1.0:
+        assert off(checks, MLP_SIZES) == []
+    else:
+        assert _fired(checks, MLP_SIZES, "forward h0")
+
+
+def test_exp_of_an_exp_is_refused():
+    """The second exp of an exp MLP reads W exp(W' x): given exp(W' x) a Gaussian of variance ~ |exp(W' x)|^2 / n,
+    unconditionally a Gaussian mixture of lognormal variance (E e^(2y) infinite), which no rule reads."""
+    with pytest.raises(ValueError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
+        mlp(act="exp")
 
 
 SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow),
@@ -575,6 +692,162 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
+def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
+    """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
+    from tests.test_frontend_gather import EXAMPLES, MessagePassing
+
+    def build(width):
+        return MessagePassing(width, aggregate, **options)
+
+    traced = trace(build, EXAMPLES["TF"], (32, 64), {"x": "TF"})
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation,
+                                         edit(parameterize(derivation, ADAM)), ADAM, ratios=(1, 2, 4),
+                                         seeds=seeds, device="cpu", allow_unobservable=options.get("bias", False))
+    return traced, checks["width"]
+
+
+@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+def test_frontend_fixed_node_map_conformance(aggregate):
+    """Message passing over a fixed graph, its nodes positions: the measured slopes across width are the derivation's,
+    the gather a selection of positions and the segment sum or dense adjacency a fixed table (`PositionReduce`)."""
+    traced, checks = _node_map_checks(aggregate)
+    assert expected_quantities(traced.graph) <= measured(checks)
+    assert off(checks, GRAPH_SIZES) == []
+
+
+@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+def test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule(aggregate):
+    """The same measurement at the same allowance flags the map after the aggregation with its lr raised by n^1/2."""
+    def mutate(rules):
+        rule = rules["lin2.weight"]
+        rules["lin2.weight"] = replace(rule, lr=rule.lr + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    _, checks = _node_map_checks(aggregate, mutate)
+    assert any(f.startswith("delta   lin2.weight ") for f in validate.fired(checks, GRAPH_SIZES))
+
+
+# a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
+BIASED = {"bias": True, "outputs": 2}
+BIASED_SEEDS = powered_seeds(200)   # 191 needed at 63 seeds (forward head.bias: an RMS over two bias entries)
+
+
+@pytest.mark.slow           # ~20 s: 250 seeds (`powered_seeds(200)`, POWER_MARGIN 1.25)
+def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
+    """The node map with a two-feature biased readout (the probe's GCN), its bias drawn at std 1 so that it leads W h
+    (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
+    traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
+    assert expected_quantities(traced.graph) - set(traced.unobservable) <= measured(checks)
+    assert off(checks, GRAPH_SIZES) == []
+
+
+BIASED_MUTANT_SEEDS = powered_seeds(192)   # 192 needed at 63 held-out seeds (187 at the default ones)
+
+
+@pytest.mark.slow           # ~13 s: 240 seeds
+def test_frontend_fixed_node_map_conformance_of_a_biased_readout_fires_on_a_mutated_rule():
+    """The same readout flags its bias's init lowered by n^-1/2 (head.bias forward -0.60 se 0.04, held-out -0.49)."""
+    def mutate(rules):
+        rules["head.bias"] = replace(rules["head.bias"],
+                                     init_std=rules["head.bias"].init_std + Mono.of(width=Fraction(-1, 2)))
+        return rules
+
+    _, checks = _node_map_checks("index_add", mutate, BIASED_MUTANT_SEEDS, bias_std=1.0, **BIASED)
+    assert any(f.startswith("forward head.bias ") for f in validate.fired(checks, GRAPH_SIZES))
+
+
+def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():
+    """Under torch's default bias the base std read from its two entries is 0.008 against W h's 0.09 at width 32, so
+    over widths 32-128 the readout's output scales as W h, the derivation's head.weight forward (n^-1/2), not as the
+    bias (n^0; the probe's -0.48 miss, findings 2026-11-07): a finite-size crossover, near width 4000."""
+    traced, checks = _node_map_checks("index_add", **BIASED)
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "head.bias"))
+    weight = validate.engine_slope(derive(traced.graph).forward["head.weight"], "width", (1, 2, 4))
+    margin = check.margin(validate.ERROR_RATE / 2)
+    assert abs(check.measured - weight) < margin, (check, weight, margin)
+    assert abs(check.measured - check.engine) > margin, (check, margin)
+
+
+def _measured_module(build, example, layout, sizes, seeds, ratios, edit=lambda rules: rules):
+    """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
+    the derivation predicts but no FX node observes."""
+    traced = trace(build, example, sizes, layout)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)),
+                                         ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
+                                         allow_unobservable=True)
+    assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
+        <= measured(checks["width"])
+    return checks["width"]
+
+
+class _TokenGate(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc, self.gate = nn.Linear(16, width, bias=False), nn.Linear(width, 1, bias=False)
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        h = torch.tanh(self.fc(x))
+        return self.head(h * torch.sigmoid(self.gate(h)))
+
+
+def _token_gate_checks(edit=lambda rules: rules):
+    return _measured_module(_TokenGate, lambda m: (torch.randn(4, 6, 16),), {"x": "BTF"}, (32, 64), GATE_SEEDS,
+                            (1, 4, 16), edit)
+
+
+def test_frontend_token_gate_mul_conformance():
+    """A per-token gate times the hidden state (a size-1 feature axis copied over the features, `expand`, then `mul`) is
+    measured as derived."""
+    assert off(_token_gate_checks(), MLP_SIZES) == []
+
+
+def test_frontend_token_gate_mul_conformance_fires_on_a_mutated_rule():
+    """The same measurement flags the gate's map with its init raised by n^1/2 (its readout scale)."""
+    def mutate(rules):
+        rules["gate.weight"] = replace(rules["gate.weight"],
+                                       init_std=rules["gate.weight"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    assert any(f.startswith("forward gate.weight ") for f in validate.fired(_token_gate_checks(mutate), MLP_SIZES))
+
+
+def _attention_checks(edit=lambda rules: rules):
+    from tests.test_frontend_gather import EXAMPLES, Attending
+    return _measured_module(Attending, EXAMPLES["TF"], {"x": "TF"}, (32, 64), GRAPH_ATTENTION_SEEDS, (1, 2, 4), edit)
+
+
+@pytest.mark.slow           # ~50 s: 613 seeds
+def test_frontend_grouped_softmax_node_map_conformance():
+    """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
+    edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
+    assert off(_attention_checks(), GRAPH_SIZES) == []
+
+
+@pytest.mark.slow           # ~50 s: 613 seeds
+def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule():
+    """The same measurement flags the score vector with its init raised by n^1/2."""
+    def mutate(rules):
+        rules["att"] = replace(rules["att"], init_std=rules["att"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    assert any(f.startswith("forward sum_1 ") for f in validate.fired(_attention_checks(mutate), GRAPH_SIZES))
+
+
+@pytest.mark.slow           # ~50 s: 613 seeds
+def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
+    """The same measurement flags the grouped softmax's own forward rule lowered by n^1/2, at its weights."""
+    from experiments.fuzz.mutants import Mutant, planted
+    from tests.test_frontend_gather import EXAMPLES, Attending
+    traced = trace(Attending, EXAMPLES["TF"], (32, 64), {"x": "TF"})
+    (weights,) = [op.output.name for op in traced.graph.ops if op.kind == "feature_softmax"]
+    with planted(Mutant("feature_softmax", "forward", Fraction(-1, 2))):
+        checks = _attention_checks()
+    assert any(f.startswith(f"forward {weights} ") for f in validate.fired(checks, GRAPH_SIZES))
+
+
 @pytest.mark.parametrize("rank", [1, 3])
 def test_frontend_strided_convolution_conformance(rank):
     """A zero-padded strided convolution over one and three spatial axes (Whisper's front end; volumes) has the
@@ -601,6 +874,32 @@ def test_frontend_strided_convolution_conformance(rank):
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
         assert off(checks[axis], CONVOLUTION_SIZES) == []
+
+
+@pytest.mark.parametrize("power", [2, 3])
+def test_frontend_integer_power_conformance(power):
+    """x ** k traced as the product of k copies (`mul` of correlated operands) is measured as derived; the chain's inner
+    products have no FX node of their own."""
+    class Power(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.mid = nn.Linear(16, width, bias=False), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 4, bias=False)
+
+        def forward(self, x):
+            return self.head(self.mid(torch.tanh(self.fc(x))) ** power)
+
+    def example(model):
+        return (torch.randn(4, 16),)
+
+    traced = trace(Power, example, (32, 64), {"x": "BF"}, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                         ratios=(1, 4, 16), seeds=24, allow_unobservable=True)
+    assert {u.name for u in checks.unobservable} == {f"pow_1_power{i}" for i in range(2, power)}
+    assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
+        <= measured(checks["width"])
+    assert off(checks["width"], MLP_SIZES) == []
 
 
 def _physical_l2(dim):

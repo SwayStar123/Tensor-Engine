@@ -2,15 +2,26 @@
    (`Primitive.rule_set`, `tensor_engine/rulelang`). Do not edit: change the rule and regenerate.
    `tests/test_rulelang.py` checks this file is fresh. -/
 import TensorEngine.Rules.Lang
+import TensorEngine.Rules.Claims.ActAbsForward
 import TensorEngine.Rules.Claims.ActBackward
 import TensorEngine.Rules.Claims.ActBoundedForward
+import TensorEngine.Rules.Claims.ActExpBackward
+import TensorEngine.Rules.Claims.ActExpForward
+import TensorEngine.Rules.Claims.ActExpLipschitz
+import TensorEngine.Rules.Claims.ActExpSubgaussianBackward
+import TensorEngine.Rules.Claims.ActExpSubgaussianChange
+import TensorEngine.Rules.Claims.ActExpSubgaussianForward
 import TensorEngine.Rules.Claims.ActHardsigmoidForward
+import TensorEngine.Rules.Claims.ActLeakyReluForward
 import TensorEngine.Rules.Claims.ActLipschitz
 import TensorEngine.Rules.Claims.ActReluForward
 import TensorEngine.Rules.Claims.ActSigmoidForward
 import TensorEngine.Rules.Claims.ActSoftplusBackward
 import TensorEngine.Rules.Claims.ActSoftplusForward
 import TensorEngine.Rules.Claims.ActSoftplusLipschitz
+import TensorEngine.Rules.Claims.ActSqrtBackward
+import TensorEngine.Rules.Claims.ActSqrtForward
+import TensorEngine.Rules.Claims.ActSqrtLipschitz
 import TensorEngine.Rules.Claims.AddBackward
 import TensorEngine.Rules.Claims.AddBound
 import TensorEngine.Rules.Claims.AddForward
@@ -483,9 +494,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `act` -/
 @[simp] def act : RuleSet where
-  forward := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]) (.regime (.input 0) .unit true) .none) (.case (.var .fn) (.cons ["bounded_decay"] (.claim Claims.BOUNDED_DECAY_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu", "hardswish", "relu6", "silu", "tanh"] (.claim Claims.ACT_BOUNDED_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu_tanh", "identity", "sin"] (.input 0) (.cons ["hardsigmoid"] (.claim Claims.ACT_HARDSIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["relu"] (.claim Claims.ACT_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sigmoid"] (.claim Claims.ACT_SIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_FORWARD (.cons "x" (.input 0) .nil) false) .nil)))))))))
-  delta := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]) (.ite (.absent (.change 0)) .none (.require (.change 0) .unit)) .none) (.case (.var .fn) (.cons ["bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) .nil))))
-  backward := .inputs [(.case (.var .fn) (.cons ["bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_BACKWARD (.cons "g" (.var .grad) .nil) false) .nil)))]
+  forward := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.regime (.input 0) .unit true) .none) (.case (.var .fn) (.cons ["abs"] (.claim Claims.ACT_ABS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["bounded_decay"] (.claim Claims.BOUNDED_DECAY_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["exp"] (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_FORWARD (.cons "x" (.input 0) .nil) false) (.claim Claims.ACT_EXP_FORWARD (.cons "x" (.input 0) .nil) false)) (.cons ["gelu", "hardswish", "relu6", "silu", "tanh"] (.claim Claims.ACT_BOUNDED_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["gelu_tanh", "identity", "sin"] (.input 0) (.cons ["hardsigmoid"] (.claim Claims.ACT_HARDSIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["leaky_relu"] (.claim Claims.ACT_LEAKY_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["relu"] (.claim Claims.ACT_RELU_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sigmoid"] (.claim Claims.ACT_SIGMOID_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_FORWARD (.cons "x" (.input 0) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_FORWARD (.cons "x" (.input 0) .nil) false) .nil)))))))))))))
+  delta := (.seq (.ite (.strIn (.var .fn) ["bounded_decay", "exp", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus", "tanh"]) (.ite (.absent (.change 0)) .none (.require (.change 0) .unit)) .none) (.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["exp"] (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_CHANGE (.cons "dx" (.change 0) .nil) true) (.claim Claims.ACT_EXP_LIPSCHITZ (.cons "dx" (.change 0) .nil) true)) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_LIPSCHITZ (.cons "dx" (.change 0) .nil) true) .nil))))))
+  backward := .inputs [(.case (.var .fn) (.cons ["abs", "bounded_decay", "gelu", "gelu_tanh", "hardsigmoid", "hardswish", "identity", "leaky_relu", "relu", "relu6", "sigmoid", "silu", "sin", "tanh"] (.claim Claims.ACT_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["exp"] (.ite (.flag .subgaussianInput) (.claim Claims.ACT_EXP_SUBGAUSSIAN_BACKWARD (.cons "g" (.var .grad) .nil) false) (.claim Claims.ACT_EXP_BACKWARD (.cons "g" (.var .grad) .nil) false)) (.cons ["softplus", "sqrt_softplus"] (.claim Claims.ACT_SOFTPLUS_BACKWARD (.cons "g" (.var .grad) .nil) false) (.cons ["sqrt"] (.claim Claims.ACT_SQRT_BACKWARD (.cons "g" (.var .grad) .nil) false) .nil)))))]
   paramActivation := none
 
 /-- `add` -/
@@ -698,6 +709,13 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.var .factor) .nil)) false)]
   paramActivation := none
 
+/-- `scan` -/
+@[simp] def scan : RuleSet where
+  forward := (.seq (.ite (.strIn (.var .fn) ["prod"]) (.regime (.input 0) .unit true) .none) (.input 0))
+  delta := (.ite (.strIn (.var .fn) ["prod"]) (.seq (.require (.change 0) .unit) (.change 0)) (.change 0))
+  backward := .inputs [(.var .grad)]
+  paramActivation := none
+
 /-- `shortconv` -/
 @[simp] def shortconv : RuleSet where
   forward := shortconvForward
@@ -776,8 +794,8 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("score_bias", bias), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
    unfold), ("zero", zero)]
 
@@ -791,8 +809,8 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("score_bias", bias), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
    unfold), ("zero", zero)]
 
@@ -806,8 +824,8 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("score_bias", bias), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
    unfold), ("zero", zero)]
 

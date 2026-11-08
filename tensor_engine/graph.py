@@ -80,6 +80,8 @@ def count_value(expr: CountExpr, leaf) -> int:
         return math.prod(values)
     if kind == "floordiv":
         return values[0] // values[1]
+    if kind == "mod":
+        return values[0] % values[1]
     if kind == "conv":
         source, kernel, stride, padding, dilation = values
         return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
@@ -195,6 +197,9 @@ class Param:
     # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
     group_dims: tuple[Dim, ...] = ()
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
+    # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
+    init_law: str | None = None
+    tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
 
     @property
     def is_matrix(self) -> bool:
@@ -233,6 +238,7 @@ class Tensor:
     producer: "Op | None" = None
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
     layout: tuple | None = None     # verified physical axes; None until established by the producer
+    origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
@@ -306,6 +312,9 @@ class Op:
 BOUNDED_INPUT = of_scale("bounded_input")
 
 INPUT_ENCODINGS = ("one_hot", "position_index", "dense")    # `Graph.input`
+# what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
+# projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
+INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
 
 
 def as_dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
@@ -352,6 +361,7 @@ class Graph:
         # stream (its start tensor's name) -> its blocks there
         self.base_uses: dict[str, int] = {}
         self.base_depths: dict[str, int] = {}
+        self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
@@ -364,15 +374,19 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = "one_hot") -> Tensor:
-        """A data input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = "one_hot", origin: str = "data") -> Tensor:
+        """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
-        of a learned position embedding) or "dense" (features). The derivation only needs O(1) entries;
-        the executor (`GraphModel`) builds the input and its base constants from the encoding."""
+        of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
+        derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
+        the encoding."""
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
+        if origin not in INPUT_ORIGINS:
+            raise ValueError(f"unknown input origin {origin!r}; one of {INPUT_ORIGINS}")
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
+        t.origin = origin
         t.layout = ("batch", self.seq, *t.dims)
         return t
 
@@ -398,6 +412,8 @@ class Graph:
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
         self.depth_tied |= set(names)
+        for name in names:
+            self.params[name].tied = True
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
@@ -475,7 +491,7 @@ class Graph:
                zero_init: bool = False, group_dims: tuple[Dim, ...] = ()) -> Param:
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (use linear(..., shared=name) to share weights)")
-        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims)
+        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
         self.params[name] = p
         return p
 
@@ -493,6 +509,8 @@ class Graph:
                 f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
                 "downstream parameter-gradient position counts are not represented"
             )
+        if param is not None and any(o.param is param for o in self.ops):
+            param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)

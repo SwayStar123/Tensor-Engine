@@ -49,7 +49,7 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
                   "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero",
-                  "score_bias", "feature_softmax"}
+                  "score_bias", "feature_softmax", "scan"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS"}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {
@@ -62,8 +62,9 @@ NOT_EXPONENT_READS = {
 # The registered activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md P0.8.1),
 # not a silent one; a new primitive must be added to the model, a new activation to the model or this list
 # (test_every_kind_is_modelled).
-MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
-                        "gelu_tanh", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
+MODELLED_ACTIVATIONS = {"abs", "bounded_decay", "exp", "gelu", "hardsigmoid", "hardswish", "identity", "leaky_relu",
+                        "relu", "relu6", "gelu_tanh", "sigmoid", "silu", "sin", "softplus", "sqrt", "sqrt_softplus",
+                        "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
 
 # Frontier optimizer-calculus features checked before their outputs enter the rule-model corpus. ScoreClip is an
