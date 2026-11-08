@@ -975,7 +975,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
         solve._propagate = propagate
-        solve._evaluated(*args)
+        solve._evaluated(*args, unsettled=True)     # its rule calls are recorded, settled or not
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
@@ -990,7 +990,7 @@ def _pinned(args):
     if args[2].propagation is not None:
         return args
     graph = args[0]
-    derived = solve._evaluated(*args)
+    derived = solve._evaluated(*args, unsettled=True)
     return (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
@@ -1010,7 +1010,7 @@ def _propagate_calls(args) -> list:
 
     solve._propagate = spy
     try:
-        solve._evaluated(*args)
+        solve._evaluated(*args, unsettled=True)
     finally:
         solve._propagate = real
     return captured
@@ -1197,10 +1197,10 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
     captured = []
     real = solve._evaluated
 
-    def spy(g, scales, assumptions=Assumptions(), factors=None):
+    def spy(g, scales, assumptions=Assumptions(), factors=None, unsettled=False):
         if g is graph:
             captured.append((g, scales, assumptions, factors))
-        return real(g, scales, assumptions, factors)
+        return real(g, scales, assumptions, factors, unsettled)
 
     solve._evaluated = spy
     try:

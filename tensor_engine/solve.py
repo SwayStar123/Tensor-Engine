@@ -3973,6 +3973,9 @@ class Unsettled(DerivationError):
         super().__init__("an evaluation did not settle; no reading is taken off it: " + "; ".join(unsettled))
         self.unsettled = unsettled
 
+    def __reduce__(self):       # rebuilt from its reasons (across processes), not from its message
+        return Unsettled, (self.unsettled,)
+
 
 def _settled(d: Derivation, unsettled: bool) -> Derivation:
     """``d``, refused (`Unsettled`) where it did not settle unless the caller reads `Derivation.settled` itself."""
