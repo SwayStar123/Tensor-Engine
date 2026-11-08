@@ -16,7 +16,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments import coupling_stats as cs
-from experiments.release import arms, coord
+from experiments.release import arms, coord, seed_options
 from experiments.release import seeds as release_seeds
 from experiments.release.arms import predicted
 from experiments.release.coord import (ARCHS, ARMS, STEPS, WIDTHS, _config, _publish, append_sample, criteria,
@@ -250,24 +250,31 @@ def law_arguments(fit):
 
 def rejections(fit, means, n, level, reps, seed=0):
     """{name: (rate, Monte Carlo se)}: how often the shipped lack-of-fit test (`coord.low_side` of ``fit``'s law and null
-    set, D² past `coord.lack_of_fit_threshold` at ``level``) rejects over ``reps`` draws of ``n`` seeds of
-    RMS^power = mean (1 + ε), ε ~ N(0, ``fit["sigma"]``), per named mean of ``means``. The noise is common across the
-    means and nested across ``n`` (common random numbers)."""
+    set, normalised by a pilot of `coord.pilot_seeds` seeds drawn from the same law; `coord.lack_of_fit` at ``level``)
+    rejects over ``reps`` draws of ``n`` seeds of RMS^power = mean (1 + ε), ε ~ N(0, ``fit["sigma"]``), per named mean
+    of ``means``. The noise is common across the means and nested across ``n`` (common random numbers)."""
     e, drops = law_arguments(fit)
     sigma = np.asarray(fit["sigma"], dtype=float)
     u, s, _ = np.linalg.svd(sigma)
     root = (u * np.sqrt(s)).T
+    pilot = len(coord.pilot_seeds(len(sigma)))
     hits = dict.fromkeys(means, 0)
     for start in range(0, reps, CHUNK):
-        noise = np.random.default_rng([seed, start]).standard_normal((n, min(CHUNK, reps - start), len(sigma))) @ root
-        if (noise <= -1).any():
+        chunk = min(CHUNK, reps - start)
+        noise = np.random.default_rng([seed, start]).standard_normal((n, chunk, len(sigma))) @ root
+        pilots = np.random.default_rng([seed, start, 1]).standard_normal((pilot, chunk, len(sigma))) @ root
+        if (noise <= -1).any() or (pilots <= -1).any():
             raise ValueError("a draw of RMS^power is not positive: multiplicative Gaussian noise does not fit this sigma")
         for name, mean in means.items():
-            for draw in (np.asarray(mean, dtype=float) * (1 + noise)).transpose(1, 0, 2):
-                found = coord.low_side(e, fit["power"], drops, fit["ratios"], draw ** (1 / fit["power"]), fit["null"])
+            mean = np.asarray(mean, dtype=float)
+            for draw, ys in zip((mean * (1 + noise)).transpose(1, 0, 2), (mean * (1 + pilots)).transpose(1, 0, 2)):
+                scale = {"mean": ys.mean(axis=0).tolist(), "sd": ys.std(axis=0, ddof=1).tolist(), "seeds": pilot}
+                found = coord.low_side(e, fit["power"], drops, fit["ratios"], draw ** (1 / fit["power"]), fit["null"],
+                                       scale)
                 if "unidentifiable" in found:
                     raise ValueError(found["unidentifiable"])
-                hits[name] += found["D2"] > coord.lack_of_fit_threshold(level, found["p"], n)
+                d2, threshold = coord.lack_of_fit(found, level)
+                hits[name] += d2 > threshold
     return {name: (h / reps, math.sqrt(h / reps * (1 - h / reps) / reps)) for name, h in hits.items()}
 
 
@@ -325,6 +332,22 @@ def rows_by_key(designs):
         if len({len(rows[key]["low_side"]) for rows in keyed.values()}) != 1:
             raise ValueError(f"{key}: the designs fit a different number of low-side laws")
     return keyed
+
+
+def refit(row):
+    """``row`` re-measured on its recorded RMS by this checkout (`seed_options.resampled`: each low-side fit normalised
+    by the row's own seeds, a gated row's slope); an undetermined row as recorded, without a slope."""
+    if row["undetermined"] is not None:
+        return {**row, "slope": None}
+    (found,) = seed_options.resampled([row], np.log(np.array(list(row["rms"].values())).T)[:, None])
+    return {**found, "low_side": [{**fit, "order": old["order"]} for fit, old in zip(found["low_side"],
+                                                                                   row["low_side"], strict=True)]}
+
+
+def refitted(record):
+    """``record`` with every design's rows `refit`."""
+    return {**record, "designs": {design: {**data, "criteria": [refit(row) for row in data["criteria"]]}
+                                  for design, data in record["designs"].items()}}
 
 
 def merge_records(records):
@@ -612,12 +635,14 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
     at each of ``counts`` seeds on the null set (`null_means`: ≤ CALIBRATION_LEVEL); ``mutants``, at the gate's level
     (`coord.test_level` of the record's row tests plus ``conformance_tests``) for each decay of MUTANTS, the shipped test's
     rejection rate at ``curve_counts`` (common random numbers across counts and mutants) beside `seeds.decay_power`'s
-    exact (z̄, S) law and that law's crossing of POWER (`seeds.estimate`, ``draws`` draws); ``visible``,
+    exact (z̄, S) law (the null box a pilot of `coord.pilot_seeds` seeds at the record's spread widens) and that law's
+    crossing of POWER (`seeds.estimate`, ``draws`` draws); ``visible``,
     `visible_decay`."""
     level = coord.test_level(coord.n_row_tests(record["designs"][design]["criteria"]) + conformance_tests)
 
     def decay_power(fit, decay, n):
-        return release_seeds.decay_power(release_seeds.decayed(fit, decay), fit["null"], n, level, draws)
+        null, at = release_seeds.gate_fit({**fit, "df": len(coord.pilot_seeds(len(fit["ratios"]))) - 1}, level)
+        return release_seeds.decay_power(release_seeds.decayed(fit, decay), null, n, at, draws)
 
     out = []
     for row in record["designs"][design]["criteria"]:
@@ -707,13 +732,14 @@ def main():
     if args.analyse:
         records = [json.loads(Path(path).read_text()) for path in args.analyse]
         controls = json.loads(Path(args.with_controls).read_text()) if args.with_controls else None
-        print(render(analyse(merge_records(records), args.reps, controls=controls,
+        print(render(analyse(refitted(merge_records(records)), args.reps, controls=controls,
                              conformance_tests=args.conformance_tests, count_reps=args.count_reps)))
         return 0
     if args.operating_point:
         if not (args.counts and args.curve_counts):
             parser.error("--counts and --curve-counts are required with --operating-point")
-        result = operating_point(merge_records([json.loads(Path(path).read_text()) for path in args.operating_point]),
+        result = operating_point(refitted(merge_records([json.loads(Path(path).read_text())
+                                                          for path in args.operating_point])),
                                  args.design, [int(n) for n in args.counts.split(",")],
                                  [int(n) for n in args.curve_counts.split(",")], args.conformance_tests, args.reps,
                                  args.count_reps)

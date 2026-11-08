@@ -20,12 +20,11 @@ The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction 
 derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
 (`slurm/coord_chain.sh`); the current counts from CPU pilots are PROTOCOL change log 2026-11-07, seed-count options.
-- Open (user, 2026-11-04: recorded, nothing changed): (i) the count is now an upper 95 % confidence bound over the
+- Open (user, 2026-11-04: recorded, nothing changed): (i) the count is an upper 95 % confidence bound over the
   pilot's sampling error (PROTOCOL change log 2026-11-07, count bound; the plug-in undercounts in about half of
-  pilots and moves 205 / 7922 between two 6-seed Llama pilots); at the registered 6-seed pilot it is undetermined in
-  71 % of simulated Llama pilots and otherwise ×2–1000 the true count; finite in 99 % from 48 seeds (median ×4.9),
-  ×1.5–7.7 at 96: the pilot size is the user's choice; (ii) power is per row, not joint
-  (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
+  pilots); against the shipped gate's simulated count it is undetermined in 93 % of simulated 6-seed Llama pilots,
+  finite in 94 % at 48 seeds (median ×8.1 the truth): the pilot size is the user's choice; (ii) power is per row,
+  not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
 ## DeepSeek is not release-ready
 Module conformance, 273 checks (P0.10.2; task 38, `docs/cloud_leads/38.md`). Its stream rows read as path mixes and
@@ -33,11 +32,13 @@ pass on CPU (Engine, μP), but its decoder stream's change cannot be shown free 
 
 ## Mix law (task 78, done)
 Tied and gain-1-cycle rows are fitted as RMS² in u to the highest order the widths identify (third at 128–2048), the
-lack-of-fit tested as the Hotelling distance to the null set K of its stated remainder box (level ≤ α at any
-covariance within `crossover.PATH_MIX`'s family), and the seed count powers it against n^−0.3 (PROTOCOL change log
+lack-of-fit tested as the Hotelling distance to the null set K of its stated remainder box, normalised by the
+pilot's mean with K widened by that mean's error bound (level ≤ α at any covariance within `crossover.PATH_MIX`'s
+family), and the seed count powers it against n^−0.3 (PROTOCOL change log
 2026-11-06, mix law, decay; 2026-11-07, lack of fit; findings 2026-11-06). Open:
 - the seed count, pending the user's choice (PROTOCOL change log 2026-11-07, seed-count options): Llama no bound at
-  128–2048 from a 6-seed pilot, 174 with (a); (a) needs DeepSeek measured at 4096, (c) a derived means of cutting the noise;
+  128–2048 from a 6-seed pilot (plug-in 461028: the normaliser bound brings μP's decayed logit mean to K's edge),
+  274 with (a); (a) needs DeepSeek measured at 4096, (c) a derived means of cutting the noise;
 - DeepSeek's dec.stream change cannot be shown free of a slow decay at any count (its decayed mean lies inside K): it
   keeps its other low-side tests, unpowered against slow decay;
 - a path mix of several gaps is undetermined (the remainder bound is derived for one gap): the routing tests' moe /

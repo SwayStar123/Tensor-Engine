@@ -21,41 +21,52 @@ point), Bonferroni over widths: level ≤ 0.05 at any curve and covariance (Gaus
 collector ≤ 0.003 on the toy, cubic, double-well, grid-edge and divergence laws at 2–256 seeds; it never passes the
 counterexample. Its price is power: a drift-0 toy engine passes 0.81 at 8 compared seeds (the score t 0.96 at 4). The rejected candidates' rates and the fourth differences come from scratch drivers only.
 
-## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds
+## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds
 
-Task 96, CPU, Llama's 32-seed registered record as the truth (`seed_options --coverage`, 400 simulated pilots per size,
-truth count 773). The plug-in count reaches the truth's in 40–51 % of pilots at every pilot size (6–96 seeds). The
-upper 95 % bound (PROTOCOL change log 2026-11-07, count bound) reaches it in ≥ 0.986 of pilots whenever finite, but at
-the registered 6 seeds it is finite in only 29 % (median ×32 the truth): the binding μP logit row's decayed distance to
-K (0.20 per seed) is small against its law curve's sampling sd (0.31 per seed). Finite in 99 % at 48 seeds (median
-×4.9), ×1.5–7.7 at 96. A synthetic truth (`test_release_seeds`) agrees: coverage 1.0, plug-in 0.62–0.65.
+Task 96, CPU. Truth: Llama's 32-seed registered record (its mean put on each row's law); the true count is measured on
+the shipped gate (`seed_options.gate_rates`: `coord.low_side` and the gate's decision on draws from the truth, each
+normaliser from its own pilot, every rate ≥ 0.95): 1553 / 1009 / 946 / 885 seeds with 6 / 12 / 24 / 48-seed pilots
+(a larger pilot widens K less). Over 400 pilots each, the upper 95 % bound (PROTOCOL change log 2026-11-07, count
+bound) reaches the truth in ≥ 0.993 of pilots, but is finite in 7 / 24 / 58 / 94 % (median ×29 / 15 / 14 / 8.1 the
+truth); the plug-in reaches it in 30–49 %. A first version exempted a decay test wherever the pilot's decayed mean lay
+in K; a review's case (K just inside the true decayed residual) then gave finite bounds of 3–6 seeds where no count
+within 2²⁴ seeds suffices, in about half of 6-seed pilots; the region rule gives none. A synthetic truth
+(`test_release_seeds`) agrees: coverage ≥ 0.95, plug-in below.
 
-## 2026-11-07 — Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves up to 15×
+## 2026-11-07 — Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×
 
 Task 96, CPU Llama (registered design, 32 seeds, 128–2048) and 6-seed pilots. The distance-to-K Hotelling test (PROTOCOL
-change log 2026-11-07, lack of fit) rejects ≤ 0.017 on the law and 0.021–0.032 at K's corners at level 0.05 (≈ α/2 per
-active end, as theory gives at p = 1), at 3 to 6780 seeds; it fires on n^−0.3 and n^−0.15 at different counts on every
-row. The power rule's count is set by the binding row's decayed-mean distance to K, which the pilot's law estimate
-sets: at the 32-seed covariance it is 443 / 774 / 6780 with the law from the 6-seed pilot / 32 seeds / the 3-seed
-pilot (up to 15×); swapping the covariance at one law moves it ~2× (204 / 443). A signed or β-union K is invalid or gains nothing on Llama's multi-claim rows; a positive-semidefinite
-path Gram would shrink K by 1 − 1/N, but N is not stated for them.
+change log 2026-11-07, lack of fit) first normalised each seed's residual by the gate's own seed means, whose variance S
+omits: a review's probe (a tie at K's extreme corner, almost all noise common across widths, 100 seeds) rejected 0.50 at
+nominal 0.05 and at 1.15·10⁻⁴ (on Llama's covariance it had measured 0.021–0.032 at K's corners: no proof). Normalised
+by a disjoint pilot's mean, with K widened by that mean's error bound and the level split, the probe rejects 0.0018 / 0,
+and on Llama's covariance ≤ 0.007 on the law and 0.001–0.013 at K's corners at level 0.05 (3 to 1000 seeds); it fires on
+n^−0.3 and n^−0.15 at different counts on every row. The widening costs power where a decayed mean sits near K: μP's
+logit change needs 1476 seeds against n^−0.3 (774 before). The plug-in count is set by the binding row's decayed-mean
+distance to K, which the pilot's law estimate sets: at the 32-seed covariance it was 443 / 774 / 6780 with the law from
+the 6-seed pilot / 32 seeds / the 3-seed pilot (up to 15×, seed-mean normaliser). A signed or β-union K is invalid or
+gains nothing on Llama's multi-claim rows; a positive-semidefinite path Gram would shrink K by 1 − 1/N, but N is not
+stated for them.
 
-## 2026-11-07 — The toy's engine optimum drift is a finite-width correction that decays above width 128; weight decay is part of it only at 200 steps
+## 2026-11-07 — The toy's engine optimum drift shrinks with width and decays above 128 at 800 steps; weight decay explains it only partly
 
 Task 96 Goal 2, CPU, the gate-2.1 toy (`coupled_optimum`: Llama depth 2, vocab 256, registered design), 3–4 seeds, every
-seed-mean vertex interior; scratch drivers, not in the repo. Local slopes (octave per doubling) over 32→64→128→256→512:
-- Engine 200 steps: −0.58 / −0.39 / −0.22 / −0.16; v∞ + b n^−0.66 fits (v∞ −4.72 ± 0.03). 100 steps: +0.09 / −0.07 /
-  −0.26 / −0.11. 800 steps: −0.52 / −0.51 / −0.20 [−0.23, −0.18] / −0.08 [−0.09, −0.07]: the drift decays above 128.
-- μP (`arms.predicted` derives the same width rows) 200 steps: flat over 64–512 (−0.04 [−0.07, 0.005]); SP −1.26 (≈ −1).
+seed-mean vertex interior; `python -m experiments.toy_optimum_drift run ...` (`--tag=-nowd --set '{"weight_decay":
+0.0}'` for wd 0), then `analyse` prints the vertices, slopes and wd decomposition. Local slopes (octave per doubling)
+over 32→64→128→256→512:
+- Engine 200 steps: −0.58 / −0.39 / −0.22 / −0.16. 100 steps: +0.09 / −0.07 / −0.26 / −0.11. 800 steps: −0.52 / −0.51 /
+  −0.20 [−0.23, −0.18] / −0.08 [−0.09, −0.07]: the drift decays above 128.
+- μP (`arms.predicted` derives the same width rows) 200 steps: flat over 64–512 (−0.03 [−0.07, 0.005]); SP −1.26 (≈ −1).
 - Engine, weight decay 0: 200 steps −0.31 / −0.15 / −0.08 / −0.08; 800 steps −0.54 / −0.45 / −0.33 / −0.26.
 The arms differ along width only in weight decay (the engine's wd ∝ n keeps lr·wd fixed; μP's falls as 1/n) and in base
 constants. Weight decay's part of the drift (engine − wd 0) is −0.25 / −0.25 / −0.13 / −0.05 at 200 steps, shrinking but
-inside every 3-seed CI, and ≈ 0 to +0.18 at 800 steps, where it lowers the optimum ≈ 1.2 octaves at every width; so at
-800 steps the drift is not weight decay, and the wd = 0 drift's limit is unsettled. The derivation's width crossovers
-all predict an upward drift: the opposite sign. The 200-step schedule violates the stated "decay equilibrium" (1/(ηλ)
-≈ 135 steps). No exponent defect found: μP shares every width exponent and does not drift. Settling the rest: wd 0 at
-200 and 800 steps with 6–8 seeds at widths 256 / 512 on a quarter-octave grid, wd 0 at width 1024, μP at 800 steps.
-Open: why `crossed_along("width", ...)` reports no crossing at the ratio-12.6 coherence crossover inside 32–512.
+inside every 3-seed CI, and −0.06 to +0.18 at 800 steps (the 256→512 CI, [+0.06, +0.32], excludes 0, with the opposite
+sign), where it lowers the optimum 1.0–1.3 octaves at every width; so at 800 steps the drift is not weight decay, and
+the wd = 0 drift's limit is unsettled. The derivation's width crossovers all predict an upward drift: the opposite sign.
+The 200-step schedule violates the stated "decay equilibrium" (1/(ηλ) ≈ 135 steps). No exponent defect found: μP shares
+every width exponent and does not drift. Settling the rest: wd 0 at 200 and 800 steps with 6–8 seeds at widths 256 / 512
+on a quarter-octave grid, wd 0 at width 1024, μP at 800 steps. Open: why `crossed_along("width", ...)` reports no
+crossing at the ratio-12.6 coherence crossover inside 32–512.
 
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
