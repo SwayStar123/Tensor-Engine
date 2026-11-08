@@ -294,10 +294,10 @@ def _target_gates(runs):
 
 
 def _seed_curves(runs, arch, arm, compared):
-    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
-    block around its best point (`sweep.finite_block`); the ``compared`` seeds' losses there); Pending while runs are
-    missing (seed 1's grid included), ValueError (naming the curve) when a compared seed's run diverged or their mean's
-    spline has no interior minimum (`verdicts.spline_optimum`)."""
+    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the block
+    around its best point where seed 1 and every ``compared`` seed are finite (`sweep.finite_block`); the compared seeds'
+    losses there); Pending while runs are missing, ValueError (naming the curve) when their mean's spline has no
+    interior minimum (`verdicts.spline_optimum`)."""
     curves = []
     for width in sweep.PROTOCOL["widths"]:
         name = f"{arch} {arm} W d{width}"
@@ -314,8 +314,12 @@ def _seed_curves(runs, arch, arm, compared):
             raise analyze.Pending(f"{name}: seed 1's grid is incomplete")
         if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
             raise analyze.Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run")
-        grid = sweep.finite_block(first, [losses[x, 1] for x in first])
-        table = verdicts.anchor_table(losses, grid, compared, name)
+        block = sweep.finite_block(first, [losses[x, 1] for x in first])
+        if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
+            raise analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing)
+        grid = sweep.finite_block(block, [losses[x, 1] if all(math.isfinite(losses[x, seed]) for seed in compared)
+                                          else math.inf for x in block])
+        table = [[losses[x, seed] for x in grid] for seed in compared]
         try:
             verdicts.spline_optimum(grid, [sum(column) / len(column) for column in zip(*table)])
         except ValueError as error:
@@ -326,7 +330,7 @@ def _seed_curves(runs, arch, arm, compared):
 
 def _gate21(runs):
     """Gate 2.1 as (status, detail): per architecture, the compared seeds (2.. of the registered seeds) on each W width's
-    seed-1 grid, each width's optimum the minimum of the spline through their mean curve (a width without an interior
+    seed-1 grid (cut at any seed's divergence), each width's optimum the minimum of the spline through their mean curve (a width without an interior
     one fails); the Engine's drift slope shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: score t, approximate,
     PROTOCOL 2.1). An arm that fails fails the architecture even while the other's runs are missing (MISSING)."""
     compared = sweep.PROTOCOL["seeds"][1:]

@@ -13,8 +13,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     37 / 75. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Gate 2.1 (task 96): the registered 2 compared seeds give a drift-0 engine 26 % on the toy (0.95 at 4; user
-    decision, PROTOCOL change log 2026-11-07, drift test); the toy optimum drift's open items (findings 2026-11-07).
+  - Gate 2.1 (task 96): the registered 2 compared seeds give a drift-0 engine 0.25 on the toy (shipped-path
+    calibration; 0.95 at 4; user decision, PROTOCOL change log 2026-11-07, drift test); it tests the spline optimum's
+    drift, the true argmin's only up to unbounded interpolation errors; the toy optimum drift's open items (findings
+    2026-11-07).
     Master's residual-SE `verdicts.drift_fixed` (over-passes 6.7–7.3 % on correlated widths) stays in: `hf_transfer`
     (pre-registered: 3 fixed seeds on seed-1-centred windows per condition; moving it changes the registration),
     `hdit_transfer` (`hf_transfer`'s logic and registration), `optimum_power` (the record behind PROTOCOL's "Gate 2.1,

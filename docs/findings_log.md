@@ -13,7 +13,11 @@ point all grow too (the cubic fit only on the toy, whose per-seed fourth differe
 curves are not locally polynomial, so no data bound on the bias exists without a shape assumption). The minimum of the
 not-a-knot spline through the seed-mean grid losses is a fixed functional of observable means (exact for curves cubic
 over the grid; ≤ 0.035 octave off a smooth curve on the toy); with a score t its size is 0.041–0.056 on the toy and
-≤ 0.052 on cubics at every count from 2 to 256, while a delta-method t on the same optima reaches 0.067.
+≤ 0.052 on cubics at every count from 2 to 256 (`coupled_optimum.gate_rates` at each n, 4000 draws, from a scratch
+loop), while a delta-method t on the same optima reaches 0.067. The rejected candidates' rates, the delta-method t's
+and the fourth differences come from scratch drivers only (vectorised reimplementations, not in the repo). The gate
+then tests the spline optimum's drift; the true argmin's differs by the slope of the interpolation errors, which the
+data do not bound.
 
 ## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds
 

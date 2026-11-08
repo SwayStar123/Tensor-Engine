@@ -349,6 +349,9 @@ def test_spline_optimum_is_a_cubics_argmin():
     for flat in ([1 - x / 100 for x in GRID], cubic(GRID, -9.6, 0.0)):    # monotone; a minimum past the edge
         with pytest.raises(ValueError, match="no interior minimum"):
             verdicts.spline_optimum(GRID, flat)
+    for short in (GRID[:1], GRID[:2]):    # a block cut down by divergences
+        with pytest.raises(ValueError, match=f"has {len(short)} finite point"):
+            verdicts.spline_optimum(short, cubic(short, -8.0, 0.0))
 
 
 def drifting_seeds(rng, slope, seeds, noise):

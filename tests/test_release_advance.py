@@ -67,10 +67,12 @@ def test_diverged_high_edge_is_a_result_not_a_minimum(tmp_path):
     state, due, _, _ = advance.decide(tmp_path, "small")
     assert (state, due.key) == ("submit", "seeds")    # interior minima: no extension, and no failure
     seeds = advance.expected(due, "small", tmp_path)
-    offsets = lambda stage: {c["log2_lr"] - sweep.PROTOCOL["centres"][c["arch"]][c["arm"]] for c in seeds
-                             if (c["stage"] == "W") == (stage == "W")}
-    assert offsets("other") == {-0.5, 0.0, 0.5}
-    assert offsets("W") == {-1.5, -1.0, -0.5, 0.0, 0.5, 1.0}    # gate 2.1: seed 1's grid up to its diverged edge
+    gated = lambda c: c["stage"] == "W" and c["arm"] in ("engine", "sp")    # gate 2.1's arms
+    offsets = lambda chosen: {c["log2_lr"] - sweep.PROTOCOL["centres"][c["arch"]][c["arm"]] for c in seeds
+                              if gated(c) == chosen}
+    assert offsets(False) == {-0.5, 0.0, 0.5}    # other stages, and W's muP
+    assert offsets(True) == {-1.5, -1.0, -0.5, 0.0, 0.5, 1.0}    # seed 1's grid up to its diverged edge
+    assert any(c["stage"] == "W" and c["arm"] == "mup" for c in seeds)
 
 
 def test_diverged_high_edge_with_a_low_edge_minimum_extends_downwards(tmp_path):
@@ -567,7 +569,7 @@ def test_a_diverged_anchor_seed_stops_the_ladder_with_its_reason(tmp_path, monke
     monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == phase else [])
     state, due, reason, _ = advance.decide(tmp_path, "small")
     assert (state, due.key) == ("failed", phase)
-    assert "llama" in reason and "a diverged seed among its runs" in reason
+    assert "llama" in reason and "diverged seed at its anchor" in reason
 
 
 def test_the_kappa_looks_name_only_runs_the_seeds_phase_did_not_run(tmp_path):
