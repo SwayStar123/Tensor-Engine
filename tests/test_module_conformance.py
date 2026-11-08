@@ -441,10 +441,11 @@ def _recorded_sdpa(cls):
     """The traced module, and its recorder after one run on the reference path with the node reading the operands."""
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = cls(16)
-    positions = _node_positions(_symbolic_trace(model), traced.stacks)
-    recorder = _ModuleRecorder(model, traced.stacks,
+    inputs = SDPA_EXAMPLE(model)
+    positions = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
+    recorder = _ModuleRecorder(model, inputs, traced.stacks,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
-    recorder.run(*SDPA_EXAMPLE(model))
+    recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
     return traced, recorder, node
 
@@ -697,8 +698,9 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
 def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
-    recorder = _ModuleRecorder(model, traced.stacks)
-    out = recorder.run(*SDPA_EXAMPLE(model))
+    inputs = SDPA_EXAMPLE(model)
+    recorder = _ModuleRecorder(model, inputs, traced.stacks)
+    out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
     assert traced.loss_roles[index] == ("batch", "pos", "key")
@@ -722,8 +724,9 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     """The merged axis is (query, key) pairs: neither the queries a pairwise loss averages over nor plain positions."""
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
-    recorder = _ModuleRecorder(FlatScores(16), traced.stacks)
-    recorder.run(*SDPA_EXAMPLE(None))
+    inputs = SDPA_EXAMPLE(None)
+    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stacks)
+    recorder.run(*inputs)
     with pytest.raises(ValueError, match="no traced axis roles"):
         recorder.rows({})
 

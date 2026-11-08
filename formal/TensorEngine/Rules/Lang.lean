@@ -35,7 +35,7 @@ inductive StrVar
 inductive Flag
   | hasParam | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize | erase | batched
   | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput | memberValues
-  | heldSelection | selectsAll
+  | heldSelection | selectsAll | subgaussianInput
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -265,6 +265,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .memberValues => env.op.memberValues
   | .heldSelection => env.ctx.assumptions.heldSelection
   | .selectsAll => env.op.selectsAll
+  | .subgaussianInput => env.op.subgaussianInput
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

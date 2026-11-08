@@ -1,5 +1,7 @@
 """`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent; a growth
 proved constant (`solve._constant_growth`) is reported and extrapolated to the cap exactly."""
+import builtins
+import threading
 from collections import defaultdict
 from dataclasses import fields
 from fractions import Fraction
@@ -10,7 +12,8 @@ import pytest
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
-                                   same_on_axes, swept, witness)
+                                   same_on_axes, swept, sweeping, witness)
+from tensor_engine.exponents import carries_axis, free, without_axes
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.frontier_replicas_shared import traced
@@ -90,13 +93,14 @@ def _tried(monkeypatch) -> list:
 
 
 def _sweeps(monkeypatch) -> list:
-    """The streams each `_pass` returns."""
+    """The streams each `_pass` returns, but `solve._least_fixed_point`'s swept one."""
     states = []
     sweep = solve._pass
 
     def recorded(*args, **kwargs):
         result = sweep(*args, **kwargs)
-        states.append(result[3])
+        if not sweeping():
+            states.append(result[3])
         return result
     monkeypatch.setattr(solve, "_pass", recorded)
     return states
@@ -387,3 +391,106 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     cut = derive(g)
     assert not cut.settled and cut.delta["score"] is None and ACTIVATION_ALIGNMENT not in cut.stated
+
+
+def _is_mono(x) -> bool:
+    """A type test from outside `exponents`, as a rule's would be."""
+    return isinstance(x, Mono)
+
+
+def test_free_refuses_a_type_test_that_tells_mono_from_envelope_on_a_carrying_scale():
+    """Inside `free`, `Mono` vs `Envelope` on a scale carrying the axis raises; testing both classes or a scale without
+    the axis answers normally."""
+    carrying, plain = n(**{":f": 1}) + n(width=1), n(width=1)
+    with free([":f"]):
+        with pytest.raises(NotUniform, match="type test"):
+            _is_mono(carrying)
+        assert isinstance(carrying, (Mono, Envelope))
+        assert _is_mono(plain)
+
+
+def test_free_restores_isinstance_when_it_exits_or_raises_and_nested_blocks_keep_the_hook():
+    """The builtin is back after the block, also after an exception; an inner block's exit leaves the outer hook."""
+    original = builtins.isinstance
+    with pytest.raises(ZeroDivisionError), free([":f"]):
+        assert builtins.isinstance is not original
+        1 / 0
+    assert builtins.isinstance is original
+    with free([":f"]):
+        hooked = builtins.isinstance
+        with free([":g"]):
+            assert builtins.isinstance is hooked
+        assert builtins.isinstance is hooked
+        with pytest.raises(NotUniform):
+            _is_mono(n(**{":f": 1}) + n(width=1))
+    assert builtins.isinstance is original
+
+
+def test_another_thread_s_type_tests_answer_as_usual_while_a_free_block_is_open():
+    """The hook is global but each thread's free axes are its own: a thread outside `free` gets ordinary answers."""
+    inside, done = threading.Event(), threading.Event()
+    answers = []
+
+    def other():
+        inside.wait()
+        answers.append(_is_mono(n(**{":f": 1}) + n(width=1)))
+        done.set()
+
+    thread = threading.Thread(target=other)
+    thread.start()
+    with free([":f"]):
+        inside.set()
+        assert done.wait(10)
+    thread.join()
+    assert answers == [True]
+
+
+def test_carries_axis_refuses_a_mixed_scale_only_while_its_axis_is_swept():
+    """Under `swept`, a scale carrying ":t" in only some monomials raises; all or none answer True / False; outside the
+    sweep the mixed case answers True."""
+    mixed = Envelope(((n(**{":t": 1}),), (n(width=1),)))
+    every = Envelope(((n(**{":t": 1}),), (n(**{":t": 1}) + n(width=1),)))
+    with swept([":t"]):
+        with pytest.raises(NotUniform):
+            carries_axis(mixed, ":t")
+        assert carries_axis(every, ":t")
+        assert not carries_axis(n(width=1), ":t")
+    assert carries_axis(mixed, ":t")
+
+
+def test_without_axes_drops_the_prefixed_axes():
+    """Every axis named with the prefix is zeroed, the others kept."""
+    scale = n(**{":t": 2, ":u": 1, "width": 3}) + n(depth=1)
+    assert without_axes(scale, ":t") == n(**{":u": 1, "width": 3, "depth": 1})
+
+
+# A free pass (`exponents.free`) runs these modules' Python on swept scales: a read of a scale's form that bypasses
+# `isinstance` (the guarded test) would answer by representation unseen, so none may appear but the reviewed ones.
+FREE_PATH = ("solve.py", "rules.py", "crossover.py", "provenance.py", "copies.py", "rule_memo.py", "assumptions.py",
+             "claims", "rulelang", "primitives")
+UNGUARDED_FORM_READS = {
+    ("claims/core.py", "type(m) is Mono"): "behind `not sweeping()`: never on a free pass",
+    ("claims/core.py", "type(m) is Envelope"): "behind `not sweeping()`: never on a free pass",
+    ("claims/core.py", "type(key) is tuple"): "a memo key, not a scale",
+    ("primitives/spatial_transform.py", "type(amount) is not int"): "torch execution's pad amounts (`run`), not a scale",
+}
+
+
+def test_the_free_path_reads_no_scale_s_form_past_the_guard():
+    """No `type(x) is` / `==` comparison, `match` statement or `.__class__` read in the modules a free pass runs, but
+    the reviewed ones (`UNGUARDED_FORM_READS`, keyed by source text): the extraction's certificate covers them."""
+    import ast
+    from pathlib import Path
+    root = Path(solve.__file__).parent
+    found = set()
+    for path in sorted(p for name in FREE_PATH for p in ([root / name] if name.endswith(".py")
+                                                         else (root / name).rglob("*.py"))):
+        where = path.relative_to(root).as_posix()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq))
+                                                     for o in node.ops):
+                found |= {(where, ast.unparse(node)) for side in (node.left, *node.comparators)
+                          if isinstance(side, ast.Call) and getattr(side.func, "id", None) == "type"}
+            elif isinstance(node, ast.Match) or isinstance(node, ast.Attribute) and node.attr == "__class__":
+                found.add((where, ast.unparse(node).splitlines()[0]))
+    assert found == set(UNGUARDED_FORM_READS)
