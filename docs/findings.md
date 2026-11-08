@@ -74,6 +74,8 @@ missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-03--a
 
 A tied head's init logits carry a derived own-row term, d / V of their mean square; its coherent exponent at a fixed V
 holds only past d ~ V, below which the logits follow the CLT exponent ([findings_log](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)).
+The own row is read at its derived fraction of the head's input (Gemma: n^-1/2, init logits r^-1/2 as the limit and
+finite width); Gemma's embedding init n^-1 is set by `non_lazy`, not by the logits ([findings_log](findings_log.md#2026-11-08--a-tied-heads-own-fraction-fixes-gemmas-init-logits-its-embedding-init-is-set-by-non_lazy)).
 
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
@@ -529,6 +531,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy](findings_log.md#2026-11-08--a-tied-heads-own-fraction-fixes-gemmas-init-logits-its-embedding-init-is-set-by-non_lazy)
 - [The TP limit reads dims per index space, not per name](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)
 - [A one-source depth read's query takes no step; the engine reads it nonzero](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)
 - [The q/k-norm gains' common part is attained under SGD, not shown under Adam](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)

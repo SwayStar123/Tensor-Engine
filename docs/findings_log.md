@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
+
+Task 97. The coherent reading of a tied head now takes its own component's derived scale (through the sqrt(d) factor,
+the stream and the final norm: fraction n^-1/2 on Gemma) beside the remainder's CLT sum: init logits r^-1/2, agreeing
+with the limit (hf_gemma, hf_gemma3, SGD and Adam) and finite width (`tests/test_own_fraction_finite.py`, Gemma's
+shape, r = 4..256: own logit −0.495 ± 0.012, others −0.505 ± 0.036). tp_calculator's σ n^-1 → n^-3/4 does not
+happen: `non_lazy` holds the embedding's init at its update, n^-1 by the head's coherent update. At stability alone
+σ = n^-3/4 with the coherent term active (logits Θ(1); measured own logit +0.048 ± 0.006, still falling at r = 256,
+others −0.253 ± 0.041 against −1/4). Found on the way: the LP proved a term row reading a forward scale negatively
+through its own variable (circular), so the norm's divisor was never held; on a scaled-down block the derived
+parameterization then violated O(1) logits (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
+
 ## 2026-11-07 — The TP limit reads dims per index space, not per name
 
 TP limit, attnres (heads merged into d_model, read by W_o of d_model x d_model): with keys read by dim name, mapping

@@ -1,4 +1,8 @@
 # Done
+- **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
+  (`Primitive.own_gains`, on the LP's affine forms) and the coherent reading takes it beside the remainder's CLT sum
+  (`Derivation.own_fractions` names the active term and its threshold); `_proved` no longer proves a term row through
+  its own variable. Gemma's init logits agree with the limit and finite width; σ stays n^-1 by `non_lazy`.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
