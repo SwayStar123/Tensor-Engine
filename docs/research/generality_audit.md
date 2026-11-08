@@ -23,6 +23,8 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
 - **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
+- **L-9** rule-check links miss the leaky_relu family (`OpInfo` carries no slope) and exp on a sub-Gaussian input.
+  Open list `L9_OPEN` in lean tests. M.
 - **S-1** stream fixed point iterated under a 200 cap (`solve.py:3795`). M.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
@@ -34,9 +36,9 @@ Effort: S < 1 day, M days, L a week+.
 - **F-5** every `torch.nn` module is an fx leaf. xfail frontend. M.
 - **F-6** stacks found only via integers in parameter paths. xfail frontend. M.
 - **F-7** a reused module shares weights, not bias / norm gain. xfail frontend. S.
-- **F-8** size-1 feature axis does not broadcast (task 80). xfail frontend. M.
 - **F-9** `repeat_kv` with n_kv == n_rep misread. xfail frontend. S.
-- **F-12** elementwise maps by registry name (task 80). xfail frontend. M.
+- **F-12** elementwise maps by registry name (leaky_relu now a registry family, task 80). Open: classifying unknown
+  maps by probe, which would leave them with no proved claim (L-1). M.
 - **UD5** `frontend.multiplier` along depth axes (`frontier_primitives.md`; task 87). M.
 - **T-1** attention-mask zero-slot rule has no powered check (`test_attention_mask_signals.py:546`). M.
 - **T-2** ~144 slope asserts with hand tolerances (`test_rule_findings.py:104`). L.
@@ -79,6 +81,7 @@ Effort: S < 1 day, M days, L a week+.
 ## Closed
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
+- Task 80: F-8 (size-1 feature broadcasts).
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
   under a stated law, a growing state refused.

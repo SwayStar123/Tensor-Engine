@@ -379,7 +379,7 @@ def spatial_pooling(net: Net):
 
 
 def spatial_transform(net: Net):
-    """Nearest-neighbour upsampling, then a crop / pad with a constant."""
+    """Nearest-neighbour upsampling, then a crop / pad with a constant, then a cyclic roll."""
     x = net.pick(lambda p: p.n % 2 == 0 and p.n >= 2)
     g, (h, w) = net.g, (2, x.n // 2)
     scale = net.rng.choice(((1, 2), (2, 1), (2, 2)))
@@ -390,6 +390,8 @@ def spatial_transform(net: Net):
     out = g.spatial_transform(up, net.fresh("crop_pad"), ("pad", (left, right, top, bottom), 0.25),
                               input_shape=("batch", net.d, h, w), input_sizes=(BATCH, D, h, w))
     h, w = h + top + bottom, w + left + right
+    out = g.spatial_transform(out, net.fresh("roll"), ("roll", (1, -1), (2, 3)), input_shape=("batch", net.d, h, w),
+                              input_sizes=(BATCH, D, h, w))
     return Pos(tokens(net, out, (h, w)), h * w)
 
 
@@ -404,10 +406,24 @@ def unfolding(net: Net):
     return Pos(net.linear(positions, net.d), x.n // 2 - 1)
 
 
+def scan(net: Net):
+    """A prefix sum, or a prefix product of a sigmoid's bounded factors, along the positions; its input is at times
+    padded with exact zeros before or after (a sum over leading zeros is zero, a product is zero after a zero)."""
+    x, g = net.pick(lambda p: p.t.physical_layout is not None), net.g
+    prod = net.rng.random() < 0.5
+    t, n = (net.act(x.t, "sigmoid") if prod else x.t), x.n
+    if net.rng.random() < 0.5:
+        pad = net.pick(lambda p: p.t.physical_layout is not None)
+        zeros = g.zero(pad.t, net.fresh("zeros"))
+        parts = [zeros, t] if net.rng.random() < 0.5 else [t, zeros]
+        t, n = g.concat(parts, (net.d,), net.fresh("padded"), along="positions"), n + pad.n
+    return Pos(g.scan(t, net.fresh("cumprod" if prod else "cumsum"), "prod" if prod else "sum", 1), n)
+
+
 BLOCKS = [linear, activation, normalise, affine, blocked, rotary, combine, mixture, reduction, feature_pieces,
           hyper_stream, residual_stream, depth_stack, position_slice, position_concat, pooling, position_reduction,
           short_convolution, attention, window_attention, blocks_attention, topk_attention, delta_rule, experts,
-          spatial_pooling, spatial_transform, unfolding]
+          spatial_pooling, spatial_transform, unfolding, scan]
 
 
 def random_graph(seed: int):

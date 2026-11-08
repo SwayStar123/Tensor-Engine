@@ -428,4 +428,53 @@ theorem fwdHyp_act_sqrt_softplus_of_claim [∀ N, IsProbabilityMeasure (volume :
       have h := (act_softplus_forward_identity_holds.2.1 (n N) (X N ω)).2
       nlinarith [Real.log_le_sub_one_of_pos (two_pos (α := ℝ)), Ops.meanSquare_nonneg (n N) (X N ω)]))
 
+/-- abs, from claims.ACT_ABS_FORWARD: positively homogeneous with |±1| = 1, so abs(z)² = z² and ms(abs x) = ms x for
+    every input. -/
+theorem fwdHyp_act_abs_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "abs")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.absAct (X N ω i)) := by
+  have hsq : ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2 := fun z => by
+    have h := act_abs_forward_identity_holds.1
+    rcases le_or_gt 0 z with hz | hz
+    · have e := h z 1 hz
+      rw [mul_one, show Ops.absAct (1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
+      rw [e]
+    · have e := h (-z) (-1) (by linarith)
+      rw [neg_mul_neg, mul_one, show Ops.absAct (-1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
+      rw [e, neg_sq]
+  exact FwdHypPrim.actAbs hk hf (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+    simp only [one_mul, Ops.meanSquare_eq, hsq, le_refl]))
+
+/-- exp, from claims.ACT_EXP_FORWARD: ms(exp x) ≤ e^(2R) ≤ e^(2R) (ms x + 1), given every input entry in [-R, R] at
+    every N ≥ 1 (`hR`: assumptions.bounded_input_range, as the engine states; an empty vector has mean square 0). -/
+theorem fwdHyp_act_exp_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "exp") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
+    (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (R : ℝ) (hR : ∀ N : ℝ, 1 ≤ N → ∀ ω i, |X N ω i| ≤ R) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
+  FwdHypPrim.actRange hk (Or.inl hf) (EQ_nonneg n X) (Real.exp R ^ 2) (fun N hN => by
+    simp only [hf, actFn, actOp, Option.getD_some]
+    have hle := EQ_le_const (fun N ω i => Ops.Scalar.exp (X N ω i)) (Real.exp R ^ 2) N (fun ω => by
+      rcases Nat.eq_zero_or_pos (n N) with h0 | h0
+      · simpa [Ops.meanSquare_eq, h0] using sq_nonneg (Real.exp R)
+      · exact (act_exp_forward_identity_holds.2.2 (n N) R (X N ω) h0 (hR N hN ω)).2)
+    nlinarith [mul_nonneg (sq_nonneg (Real.exp R)) (EQ_nonneg n X N hN)])
+
+/-- sqrt, from claims.ACT_SQRT_FORWARD: ms(sqrt x)² ≤ ms x, so ms(sqrt x) ≤ ms x + 1, given every input entry at least
+    m > 0 at every N ≥ 1 (`hm`: assumptions.positive_input_floor, as the engine states; an empty vector has mean
+    square 0). -/
+theorem fwdHyp_act_sqrt_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "sqrt") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
+    (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (m : ℝ) (hm0 : 0 < m)
+    (hm : ∀ N : ℝ, 1 ≤ N → ∀ ω i, m ≤ X N ω i) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
+  FwdHypPrim.actRange hk (Or.inr hf) (EQ_nonneg n X) 1 (fun N hN => by
+    simp only [hf, actFn, actOp, Option.getD_some]
+    exact EQ_le_add_const _ X hX 1 1 zero_le_one N (fun ω => by
+      rcases Nat.eq_zero_or_pos (n N) with h0 | h0
+      · simp only [Ops.meanSquare_eq, h0, Nat.cast_zero, div_zero, zero_add, one_mul, zero_le_one]
+      · have h := (act_sqrt_forward_identity_holds.2 (n N) m (X N ω) h0 hm0 (hm N hN ω)).2
+        nlinarith [sq_nonneg (Ops.meanSquare (n N) (fun i => Ops.sqrtAct (X N ω i)) - 1),
+          Ops.meanSquare_nonneg (n N) (X N ω)]))
+
 end TensorEngine.Rules
