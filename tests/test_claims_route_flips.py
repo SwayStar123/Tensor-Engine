@@ -6,17 +6,22 @@ normalised, float64, so it is the restricted softmax gate over the selection).
     case, the boundary jump and weight bounds, and the single-swap formula;
 (c) `route_flip_probability`: the flip event as a pair condition and its margin consequence;
 (d) `route_flip_rms`: per flip token, the executed route's vector flip part within the scale^2 Gram/span bracket, which
-    is vacuous with one feature; the batch RMS within the bracket times sqrt(flip fraction).
+    is vacuous with one feature; the batch RMS within the bracket times sqrt(flip fraction);
+(e) `route_flip`: its exponent reading and scaling template, its terms upper readings, the unnormalised flip identity,
+    and the crossing bound on the executed selection.
 """
 from __future__ import annotations
 
 import math
+import random
+from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import torch_ops
-from tensor_engine.claims.route_flips import CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS
+from tensor_engine import Mono, torch_ops
+from tensor_engine.claims import attainment
+from tensor_engine.claims.route_flips import AREA, CLAIMS, ROUTE_CHANGE_SPLIT, ROUTE_FLIP, ROUTE_FLIP_RMS
 
 DT = torch.float64
 
@@ -61,6 +66,12 @@ def test_lean_templates_fill_and_name_the_executed_op():
     assert "WithLp.toLp 2 (Ops.route (fun e => Real.exp (s e)) v k true scale none)" in ROUTE_CHANGE_SPLIT.lean()
     assert "RouteFlips.TopK k (Ops.routeSel" in ROUTE_CHANGE_SPLIT.lean()
     assert "WithLp.toLp 2 (Ops.route (fun e => Real.exp (s' ω e)) (v' ω) k true scale none)" in ROUTE_FLIP_RMS.lean()
+
+
+def test_area_and_claim_names():
+    assert AREA == "RouteFlips"
+    assert [c.name for c in CLAIMS] == ["route_change_split", "route_flip_rms", "route_flip_probability", "route_flip"]
+    assert all(not c.terms for c in CLAIMS if c is not ROUTE_FLIP)
 
 
 # ----- (b) the change split -----------------------------------------------------------------------------------------
@@ -204,3 +215,51 @@ def test_flip_part_within_gram_span_bracket_and_batch_rms(seed):
     assert 0 < flips < T
     frac, rms = flips / T, float((size ** 2).mean().sqrt())
     assert min(lower) * frac ** 0.5 <= rms <= max(upper) * frac ** 0.5
+
+
+# ----- (e) route_flip ------------------------------------------------------------------------------------------------
+
+def test_route_flip_reading_and_scaling_template():
+    jump, score = Mono.of(v=Fraction(1, 3)), Mono.of(width=Fraction(-1, 2))
+    assert ROUTE_FLIP.exponent(jump=jump, excess=-score) == [jump - score / 2]
+    assert "{c" not in ROUTE_FLIP._fill(ROUTE_FLIP.lean_scaling)
+    assert all(f"{{c0_{name}}}" in ROUTE_FLIP.lean_scaling for name, _ in ROUTE_FLIP.terms[0])
+    assert "Ops.routeSel (fun e => Real.exp (t e)) k none" in ROUTE_FLIP.lean()
+
+
+def test_flip_terms_are_upper_readings_until_the_gram_hypothesis_is_checked():
+    """route_flip_rms bounds the jump below only under its Gram hypothesis, which the engine does not check (and which
+    one value feature cannot meet: see the bracket test above): the flip terms are upper_only, and the solver's
+    desiderata rest on none of them (`Claim.unattained`). Their readings are upper_only whatever their role (the margin
+    exponent scales it): unlisted, as an unattained claim's (`attainment.Table`)."""
+    from tensor_engine.claims.positivity import ATTAINS
+    assert "Gram hypothesis" in ROUTE_FLIP.unattained
+    assert not any(key[2] == ROUTE_FLIP.name for key in ATTAINS)
+    table = attainment.attains_table()
+    for role in ("1/2*dx2+factor+x0+x1-1/2*x2", "dx2+factor+x0+x1-x2", "factor+x1"):
+        key = attainment.Key("route", "delta", ROUTE_FLIP.name, 0, role)
+        assert table.defaulted(key) and table[key] == ("upper_only", ROUTE_FLIP.unattained)
+    assert ("route", "delta", ROUTE_CHANGE_SPLIT.name, 0, "factor+x1") not in table      # a claim with no default
+
+
+def test_unnormalised_flip_is_the_swapped_members_and_a_flip_crosses_the_cutoff_ties():
+    rng, g, flips = random.Random(3), torch.Generator().manual_seed(3), 0
+    for _ in range(200):
+        n, dim = rng.randint(2, 6), rng.randint(1, 4)
+        s = torch.tensor([rng.gauss(0, 1) for _ in range(n)], dtype=DT)
+        u = torch.tensor([rng.gauss(0, 0.5) for _ in range(n)], dtype=DT)
+        F = torch.randn(n, dim, generator=g, dtype=DT)
+        k = rng.randint(1, n - 1)
+        A, B = top(s, k), top(s + u, k)
+        w = torch.exp(s + u)
+        held = torch_ops.route(w, F, k, normalize=False, index=torch.tensor(A))
+        J = torch_ops.route(w, F, k, normalize=False) - held
+        wF = w[:, None] * F
+        swapped = wF[[e for e in B if e not in A]].sum(0) - wF[[e for e in A if e not in B]].sum(0)
+        assert torch.allclose(J, swapped, rtol=1e-12, atol=1e-13)
+        # the sup-norm distance to the cutoff ties is half the gap between the k-th and (k+1)-th scores
+        ranked = s.sort(descending=True).values
+        if A != B:
+            flips += 1
+            assert float(ranked[k - 1] - ranked[k]) / 2 <= float(u.abs().max())
+    assert 0 < flips < 200

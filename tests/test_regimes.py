@@ -594,7 +594,8 @@ def test_the_mhc_gate_fires_on_a_shifted_init():
 def test_a_primitive_declares_only_diagnostic_reads():
     """The reads a forward applies are `Regime` effects of its rule set; what a primitive declares by hand is a
     diagnostic (`ratio_of`), which no forward applies."""
-    graphs = {"attend": attention_graph(scale_heads=False)}      # a graph where the kind's diagnostic read exists
+    # a graph where the kind's diagnostic read exists
+    graphs = {"attend": attention_graph(scale_heads=False)}
     for kind, primitive in PRIMITIVES.items():
         if type(primitive).declared_regime_reads is not Primitive.declared_regime_reads:
             assert kind in graphs, f"{kind}: declares reads; add a graph where they exist"

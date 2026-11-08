@@ -254,6 +254,13 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+- A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
+  (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
+  along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
+  fraction, so the old "vanishing fraction" was false; whether the routed exponent 0 holds is not resolved at CPU widths
+  32-256 (+0.085, preasymptotic). Boundary avoidance on such a vanishing-margin ray with N - k >= 2 stays stated, with
+  task 95's measured caveat (the tie survives on the engine's own router); not certified: biases or a common update
+  keep the margin, a task-loss probe separated it (2026-11-06).
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
@@ -528,6 +535,7 @@ before they are relied on.
 - [The positions-incoherent SGD step's P^-1/2 is not derived](findings_log.md#2026-11-06--the-positions-incoherent-sgd-steps-p-12-is-not-derived)
 - [Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)
 - [The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law](findings_log.md#2026-11-07--the-first-test-of-the-engines-weak-force-duration-rule-033-against-one-half-unresolved-between-p23s-cap-and-spectrum-law)
+- [Top-k flips set the routed change where the score step vanishes over a fixed margin](findings_log.md#2026-11-06--top-k-flips-set-the-routed-change-where-the-score-step-vanishes-over-a-fixed-margin)
 - [Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"](findings_log.md#2026-11-06--witness-rows-cite-by-dataflow-shortconvs-change-through-random-taps-was-wrongly-exact)
 - [Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles](findings_log.md#2026-11-06--executed-softplus-is-not-lipschitz-a-2e-9-jump-at-torchs-threshold-dx-rests-on-rare-straddles)
 - [Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive](findings_log.md#2026-11-06--attainment-no-longer-borrows-other-roles-rows-relu6--hardswish--hardsigmoid-networks-derive)

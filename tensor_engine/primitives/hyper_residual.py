@@ -205,12 +205,12 @@ class HyperResidual(Primitive):
         return frozenset({1}) if op.attrs["copy_axis"].name in starts else frozenset()
 
     def copy_flow(self, op, copies):
-        """Identical streams stay identical when the mixing's columns sum to one and keep that if the
-        write vector and the branch are also identical along the stream axis."""
-        if op.attrs["defect"] is not None:
-            return frozenset()
+        """Identical streams stay identical when the mixing's columns sum to one, and a constant mixing (copies along
+        the stream axis: both its dims) makes any streams identical; either if the write and branch are copies too."""
+        n = op.output.dims[0].name
+        streams = set(copies[0]) if op.attrs["defect"] is None else set()
+        keep = streams | ({n} & copies[1])
         out = {d.name for d in op.output.dims}
-        keep = set(copies[0])
         for i in (2, 3):
             keep &= set(copies[i]) | (out - {d.name for d in op.inputs[i].dims})
         return frozenset(keep & out)

@@ -19,6 +19,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
 * ``monotone`` / ``one_signed``: phi is monotone / never changes sign, which keeps a readout's coherence coefficient
   (`assumptions.readout_coherence`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
+  ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
 * ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
   0), which the structural-zero analysis reads (`onset`).
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
@@ -207,6 +208,7 @@ class Activation:
     formulas: tuple[Callable, ...] = ()
     odd: bool = False
     monotone: bool = False
+    strictly_monotone: bool = False
     one_signed: bool = False
     forward_claim: str | None = None
     zero_at_zero: bool = True
@@ -244,7 +246,8 @@ GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
 
 ACTIVATIONS: dict[str, Activation] = {
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
-                           monotone=True, preserves_values=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
+                           monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
+                           magnitude=(0.0, 1.0, None)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, forward_claim="ACT_RELU_FORWARD",
@@ -267,6 +270,7 @@ ACTIVATIONS: dict[str, Activation] = {
                             gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
+                       strictly_monotone=True,
                        forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
@@ -293,7 +297,8 @@ ACTIVATIONS: dict[str, Activation] = {
                        gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None)),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
-                          methods=("sigmoid",), monotone=True, one_signed=True, forward_claim="ACT_SIGMOID_FORWARD",
+                          methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
+                          forward_claim="ACT_SIGMOID_FORWARD",
                           zero_at_zero=False,
                           derivative_at_zero=0.25, strictly_positive=True, gaussian_mean_nonzero=True,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
@@ -304,7 +309,8 @@ ACTIVATIONS: dict[str, Activation] = {
                       lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
-                                functions=("tensor_engine.activations.bounded_decay",), monotone=True, one_signed=True,
+                                functions=("tensor_engine.activations.bounded_decay",), monotone=True,
+                                strictly_monotone=True, one_signed=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
                                 gaussian_mean_nonzero=True, lipschitz=0.30197, magnitude=(1.0, 0.0, 1.0)),
@@ -313,14 +319,16 @@ ACTIVATIONS: dict[str, Activation] = {
     # O(1)-input requirement. Executed as F.softplus (beta 1; x itself above its threshold 20, jumping by
     # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
-                           functions=("torch.nn.functional.softplus",), monotone=True, one_signed=True,
+                           functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
+                           one_signed=True,
                            forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD",
                            gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
-                                functions=("tensor_engine.activations.sqrt_softplus",), monotone=True, one_signed=True,
+                                functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
+                                strictly_monotone=True, one_signed=True,
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",

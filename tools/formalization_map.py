@@ -407,12 +407,30 @@ ASSUMPTION_DISPOSITIONS = {
                                 "mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's "
                                 "contribution to the rise at a small base, not the total rise); the part along the "
                                 "output gradient is proved only for an update linear in the gradient"),
+    "route margin": ("conditional modelling assumption — the flip fraction's power modulus (beta: "
+                     "`Assumptions.route_margin_exponent`, default 1) at the ranking tensor; Lean proves the flip "
+                     "probability's power bracket and its exponent reading (claims.ROUTE_FLIP), not the margin's law "
+                     "(p22 Lemmas 8-9, unverified)"),
+    "route crossing": ("conditional modelling assumption, not proved — the flip term's lower side: a step within the "
+                       "margin reverses the cutoff pair with probability bounded below (p22 eq. 19)"),
+    "expert contrast": ("conditional modelling assumption, not checked — the flip term's lower side: "
+                        "route_flip_rms's Gram hypothesis on zero-sum weights over A u B (p22 eq. 13), impossible "
+                        "where the value dimension D < |A u B| - 1; the flip terms are upper_only"),
+    "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
+                                "output's maximality does not force it (p22 Theorem 13)"),
+    "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
+                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); task 95 measured the tie "
+                           "surviving on a vanishing ray with N - k >= 2, not certified from structure"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
     "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
                              "step's exponents, the part along the output gradient as an upper bound not derived"),
-    "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
+    "selection fixed over a step": ("conditional modelling assumption — a top-k key mask omits its re-selection term "
+                                    "(a route's claims.ROUTE_FLIP), which dominates at a vanishing step over a fixed "
+                                    "margin"),
+    "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
+                       "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
@@ -599,7 +617,6 @@ RESEARCH_AREA_REASONS = {
     "Readouts": ("aligned-update exponent at a readout, a consequence of the stated update-input alignment that "
                  "`rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule "
                  "computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
-    "RouteFlips": "top-k selection flips on the executed route: size and event, what route.FIXED_SELECTION leaves out; no rule counts them",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",

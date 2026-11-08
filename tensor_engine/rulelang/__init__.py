@@ -72,6 +72,12 @@ class Scale(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Times(Expr):
+    e: Expr
+    by: Any                     # a `Str` naming a positive rational (`STRS`): e's terms times it
+
+
+@dataclass(frozen=True, eq=False)
 class Cat(Expr):
     parts: tuple[Expr, ...]     # the terms of every part, in order (a max of maxes)
 
@@ -482,6 +488,11 @@ class RuleSet:
     backward: tuple[Expr, ...] | Each
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
+    # an input the op ranks along its last dim (a top-k): its delta also reads, after the inputs, the tensor where that
+    # ranking is formed (`rules.operands`); such an op declares ``attrs["selects_all"]`` (k = N at every size: its
+    # selection never changes, `rules.reselects`), ``attrs["top"]`` (how k grows, a `Mono`) and
+    # ``attrs["exposure_constant"]`` (k / N at the base build)
+    ranks: int | None = None
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:
