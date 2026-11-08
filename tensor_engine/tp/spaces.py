@@ -13,7 +13,7 @@ from ..graph import Dim, Graph
 SPACE = "'"     # separates a dim's name from its space's index (`split`)
 
 
-class _Union:
+class Union:
     def __init__(self):
         self.parent: dict = {}
 
@@ -34,7 +34,7 @@ def _grows(d: Dim) -> bool:
     return bool(d.size.powers)
 
 
-def _global(op, slot) -> tuple:
+def graph_slot(op, slot) -> tuple:
     """A declared slot (`Primitive.axis_links`) as a graph slot: ("t", tensor, axis), ("p", parameter, side, axis) or
     ("a", op, attribute, entry)."""
     if slot[0] == "in":
@@ -58,10 +58,10 @@ def _dim(graph: Graph, ops: dict, slot) -> Dim:
     return _attr_dims(ops[slot[1]].attrs[slot[2]])[slot[3]]
 
 
-def _spaces(graph: Graph) -> tuple[_Union, dict]:
+def index_spaces(graph: Graph) -> tuple[Union, dict]:
     """(the union of the slots every op links, op id -> op); raises where a declaration links two different dims."""
     from ..primitives import of
-    union, ops = _Union(), {id(op): op for op in graph.ops}
+    union, ops = Union(), {id(op): op for op in graph.ops}
     for t in graph.tensors.values():
         for i in range(len(t.dims)):
             union.find(("t", t.name, i))
@@ -71,7 +71,7 @@ def _spaces(graph: Graph) -> tuple[_Union, dict]:
                 union.find(("p", p.name, side, i))
     for op in graph.ops:
         for group in of(op).axis_links(op):
-            slots = [_global(op, s) for s in group]
+            slots = [graph_slot(op, s) for s in group]
             dims = {_dim(graph, ops, s) for s in slots}
             if len(dims) > 1:
                 raise ValueError(f"{op.kind} {op.output.name}: its axis links join different dims "
@@ -80,13 +80,19 @@ def _spaces(graph: Graph) -> tuple[_Union, dict]:
     return union, ops
 
 
+def param_spaces(union: Union, param) -> frozenset:
+    """The index spaces of a parameter's axes (``union``: `index_spaces`')."""
+    return frozenset(union.find(("p", param.name, side, k)) for side in ("group_dims", "out_dims", "in_dims")
+                     for k in range(len(getattr(param, side))))
+
+
 def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     """(``graph`` with one dim per index space, ``base`` with each new dim at its name's base size); the graph itself
     where no name labels two spaces. A dim an op attribute or a tensor layout names where no link places it, while the
     op or tensor holds two spaces of that name, is refused (NotImplementedError)."""
     if any(SPACE in name for name in graph.dims):
         raise ValueError(f"{SPACE!r} separates a dim's name from its index space's (`split`)")
-    union, ops = _spaces(graph)
+    union, ops = index_spaces(graph)
     position = {t.name: i for i, t in enumerate(graph.tensors.values())}
     first: dict = {}        # space -> where it first appears (its first tensor in graph order, then parameters)
     for slot in union.parent:
