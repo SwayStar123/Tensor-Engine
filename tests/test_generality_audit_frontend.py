@@ -82,9 +82,9 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
     model = build(16)
     inputs = (torch.randn(4, 8, 16),)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_siblings)
+    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
-    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
     recorder.run(*inputs)
     recorder.loss(roles_at).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
@@ -257,7 +257,7 @@ def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, 
     """Blocks found by structure in a module that also holds non-block children trace as one stack whose members are
     the blocks only: the same rules, and parameter groups at depth 4, as the blocks in a container of their own."""
     traced, reference = _found(build), _found(_Listed)
-    assert traced.stacks == {stack: "depth"} and traced.stack_siblings == {stack: frozenset(siblings)}
+    assert traced.stacks == {stack: "depth"} and traced.stack_outside == {stack: frozenset(siblings)}
     assert traced.stack_members == {stack: ("layer0", "layer1")} and traced.stack_blocks == {stack: "layer0"}
     assert traced.engine_name(block.replace("layer0", "layer3") + ".f.weight") == block + ".f.weight"
     assert traced.graph.tensors[stack_stream(stack)].producer.kind == "stream"
@@ -278,6 +278,98 @@ def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, 
         model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=(0.9, 0.99))]
         for t, model, rules in ((traced, build(32, 4), derived[0]), (reference, _Listed(32, 4), derived[1]))]
     assert groups[0] == groups[1]
+
+
+class _RootTensors(_AtRoot):
+    """``_AtRoot`` reading a parameter and a buffer registered on the model itself, beside its blocks."""
+
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.pos = nn.Parameter(torch.randn(width))
+        self.register_buffer("shift", torch.ones(width))
+
+    def forward(self, x):
+        h = self.a(x) + self.pos + self.shift
+        for name in self.layers:
+            h = getattr(self, name)(h)
+        return self.out(self.norm(h))
+
+
+class _BodyTensor(_LayersAndNorm):
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.scale = nn.Parameter(torch.ones(width))
+
+    def forward(self, h):
+        return super().forward(h) * self.scale
+
+
+class _BodyWithTensor(_BodyWithNorm):
+    """``_BodyWithNorm`` whose stack container also holds a parameter it reads after its blocks."""
+
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.body = _BodyTensor(width, depth)
+
+
+@pytest.mark.parametrize("build, stack, outside", [
+    (_RootTensors, "", ("pos", "shift")),
+    (_BodyWithTensor, "body", ("body.scale",)),
+], ids=["model-root", "container"])
+def test_parameters_and_buffers_on_a_stack_container_are_outside_its_blocks(build, stack, outside):
+    """A block is a child module of the stack's container; tensors registered on the container itself are not."""
+    traced = _found(build)
+    assert traced.stack_members == {stack: ("layer0", "layer1")}
+    assert all(traced.engine_name(name) == name for name in outside)
+    model = build(32, 4)
+    rules = parameterize(derive(traced.graph), ADAM)
+    groups = traced.param_groups(model, rules, {"width": 32, "depth": 4}, base_lr=1e-2, base_eps=1e-8,
+                                 base_betas=(0.9, 0.99))
+    assert {id(p) for group in groups for p in group["params"]} == {id(p) for p in model.parameters()}
+
+
+class _Stem(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.lin = nn.Linear(width, width, bias=False)
+
+    def forward(self, x, project=True):
+        return self.lin(x) if project else x       # alone, fx makes ``project`` a proxy it cannot branch on
+
+
+class _UntraceableSibling(_AtRoot):
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.stem = _Stem(width)
+
+    def forward(self, x):
+        h = self.stem(self.a(x), True)
+        for name in self.layers:
+            h = getattr(self, name)(h)
+        return self.out(self.norm(h))
+
+
+def test_a_sibling_that_does_not_trace_alone_does_not_block_stack_discovery():
+    traced = _found(_UntraceableSibling)
+    assert traced.stack_members == {"": ("layer0", "layer1")} and traced.stack_blocks == {"": "layer0"}
+
+
+class _StreamChild(_AtRoot):
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.stream = nn.GELU()
+
+    def forward(self, x):
+        h = self.stream(self.a(x))
+        for name in self.layers:
+            h = getattr(self, name)(h)
+        return self.out(self.norm(h))
+
+
+def test_a_root_stack_stream_does_not_collide_with_a_node_named_stream():
+    traced = _found(_StreamChild)
+    assert traced.graph.tensors[stack_stream("")].producer.kind == "stream"
+    assert "stream" in traced.tensor_nodes.values()
 
 
 def test_repeat_kv_expand_with_equal_group_and_repeat_counts():

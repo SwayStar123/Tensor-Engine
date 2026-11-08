@@ -635,8 +635,8 @@ class Traced:
     free_modules: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # stack container -> depth axis
-    # stack container -> its children that are not blocks (`stack_member`)
-    stack_siblings: dict[str, frozenset[str]] = field(default_factory=dict)
+    # stack container -> the names on it that are not blocks: other children, its own parameters and buffers
+    stack_outside: dict[str, frozenset[str]] = field(default_factory=dict)
     stack_members: dict[str, tuple[str, ...]] = field(default_factory=dict)  # container -> blocks in execution order
     stack_blocks: dict[str, str] = field(default_factory=dict)   # stack container -> the traced block's name
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
@@ -664,7 +664,7 @@ class Traced:
 
     def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
-        member = stack_member(self.stack_siblings, torch_name)
+        member = stack_member(self.stack_outside, torch_name)
         if member is None:
             return torch_name
         prefix, block = member
@@ -807,8 +807,8 @@ class Traced:
         if absent:
             raise ValueError(f"the model has no parameter for engine parameters {absent}: it is not the traced model")
         for prefix, axis in self.stacks.items():
-            blocks = {member for name, _ in named
-                      if (member := stack_member({prefix: self.stack_siblings[prefix]}, name)) is not None}
+            blocks = {block for name, _ in named
+                      if (block := stack_block(prefix, self.stack_outside[prefix], name)) is not None}
             if len(blocks) != ratios[axis]:
                 raise ValueError(f"stack {prefix!r} has {len(blocks)} blocks, not {axis} = {scale[axis]}")
         return built, ratios
@@ -1063,7 +1063,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
                             "traced (the module uses a computed tensor, not its stored parameter)")
     found: dict[str, str] = {}
-    siblings: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
+    outside: dict[str, frozenset[str]] = {prefix: frozenset() for prefix in stacks or {}}
     stack_members: dict[str, tuple[str, ...]] = {}
     for a in axes:
         repeated = repeated_blocks(built[None], built[a])
@@ -1074,13 +1074,15 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             if found.setdefault(prefix, a) != a:
                 raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
             stack_members[prefix] = order[prefix]
-        siblings = {**repeated, **siblings}
+        outside = {**repeated, **outside}
     axes = {a: (*v, _third_value(a, *v)) for a, v in axes.items() if a not in found.values()}
     stacks = {**found, **(stacks or {})}
     with _fixed_rng(2):     # the other builds' draws and examples are those of a trace without third builds
         thirds = [call({**base, a: v[2]}) for a, v in axes.items() if v[2] != v[1]]
     models = [built[None]] + [built[a] for a in axes] + thirds
-    _check_stacks(siblings, models)
+    _check_stacks(outside, models)
+    # a container's own parameters and buffers are not blocks (`repeated_blocks` adds them for the stacks it finds)
+    outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
     examples = [example(m) for m in models]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     for gm, model in zip(gms, models):
@@ -1108,11 +1110,11 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         exact_records.append(_exact_record(gm, inputs))
     with _fixed_rng(1):
         redraw = dict(call(base).named_parameters(remove_duplicate=False))
-    builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, siblings,
+    builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
                        _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
-                                                if name not in siblings[prefix]) for prefix in stacks}
+                                                if name not in outside[prefix]) for prefix in stacks}
     builder.run()
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
@@ -1120,8 +1122,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
         stack_members.setdefault(prefix, tuple(dict.fromkeys(
-            member[1] for model in models for name, _ in model.named_parameters()
-            if (member := stack_member({prefix: siblings[prefix]}, name)) is not None)))
+            block for model in models for name, _ in model.named_parameters()
+            if (block := stack_block(prefix, outside[prefix], name)) is not None)))
         if not stack_members[prefix]:
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
@@ -1292,7 +1294,7 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
 
 def _stack_layer(traced: Traced, name: str, members: Mapping[str, tuple[str, ...]] | None = None) -> int:
     """The concrete repeated-block index represented by a module parameter name."""
-    found = stack_member(traced.stack_siblings, name)
+    found = stack_member(traced.stack_outside, name)
     if found is None:
         return 0
     prefix, member = found
@@ -1303,13 +1305,13 @@ def _stack_layer(traced: Traced, name: str, members: Mapping[str, tuple[str, ...
 
 
 def _concrete_stack_members(traced: Traced, gm: fx.GraphModule) -> dict[str, tuple[str, ...]]:
-    """Repeated siblings in concrete FX execution order, not registration order."""
+    """Stack blocks in concrete FX execution order, not registration order."""
     order: dict[str, list[str]] = {prefix: [] for prefix in traced.stacks}
     for node in gm.graph.nodes:
         paths = [str(node.target)] if node.op in ("call_module", "get_attr") else []
         paths += [str(path) for path in node.meta.get("nn_module_stack", {})]
         for path in paths:
-            member = stack_member(traced.stack_siblings, path)
+            member = stack_member(traced.stack_outside, path)
             if member is not None and member[1] not in order[member[0]]:
                 order[member[0]].append(member[1])
     for prefix, members in order.items():
@@ -1363,7 +1365,7 @@ def _load_check_buffers(traced: Traced, model: nn.Module, engine,
             # a buffer outside every stack (e.g. a rotary frequency buffer on the top module) serves every layer
             candidates = [name for name in buffers if traced.engine_name(name) == graph_name
                           and (_stack_layer(traced, name, members) == layer
-                               or stack_member(traced.stack_siblings, name) is None)]
+                               or stack_member(traced.stack_outside, name) is None)]
             if not candidates:
                 raise FrontendError(f"graph check: no module buffer maps to {graph_name!r} at layer {layer}")
             values = [buffers[name] for name in candidates]
@@ -2429,30 +2431,38 @@ def child_path(prefix: str, child: str) -> str:
 
 
 def stack_stream(prefix: str) -> str:
-    """The engine tensor of stack ``prefix``'s residual stream."""
-    return child_path(prefix, "stream")
+    """The engine tensor of stack ``prefix``'s residual stream (a name with a '.', which no FX node has)."""
+    return f"{prefix}.stream"
 
 
-def stack_member(siblings: Mapping[str, frozenset[str]], path: str) -> tuple[str, str] | None:
-    """(stack, block) for a module or parameter ``path`` inside a stack's block: a child of the stack's container that
-    is not one of its non-block children (``siblings``, keyed by every stack)."""
-    for prefix, others in siblings.items():
-        if prefix and not path.startswith(prefix + "."):
-            continue
-        block = path[len(prefix) + 1 if prefix else 0:].split(".", 1)[0]
-        if block and block not in others:
-            return prefix, block
-    return None
+def stack_block(prefix: str, outside: frozenset[str], path: str) -> str | None:
+    """The block of stack ``prefix`` holding module, parameter or buffer ``path``: the child of the stack's container
+    it lies in, unless that name is ``outside`` the blocks (`Traced.stack_outside`)."""
+    if prefix and not path.startswith(prefix + "."):
+        return None
+    block = path[len(prefix) + 1 if prefix else 0:].split(".", 1)[0]
+    return block if block and block not in outside else None
 
 
-def _check_stacks(siblings: Mapping[str, frozenset[str]], models: list[nn.Module]) -> None:
+def stack_member(outside: Mapping[str, frozenset[str]], path: str) -> tuple[str, str] | None:
+    """(stack, block) for a ``path`` inside a block of one of the stacks ``outside`` is keyed by (`stack_block`)."""
+    return next(((prefix, block) for prefix, names in outside.items()
+                 if (block := stack_block(prefix, names, path)) is not None), None)
+
+
+def _own_tensors(module: nn.Module) -> frozenset[str]:
+    """The names of the parameters and buffers registered on ``module`` itself."""
+    return frozenset(name for name, _ in (*module.named_parameters(recurse=False), *module.named_buffers(recurse=False)))
+
+
+def _check_stacks(outside: Mapping[str, frozenset[str]], models: list[nn.Module]) -> None:
     """Each stack's container holds exactly one block in every traced build, and no stack lies inside another's block."""
-    nested = next(((outer, inner) for outer in siblings for inner in siblings
-                   if inner != outer and stack_member({outer: siblings[outer]}, inner) is not None), None)
+    nested = next(((outer, inner) for outer in outside for inner in outside
+                   if inner != outer and stack_block(outer, outside[outer], inner) is not None), None)
     if nested is not None:
         raise FrontendError(f"stacks {nested[0]!r} and {nested[1]!r} are nested: a stack inside another stack's block "
                             "is not traced")
-    for prefix, others in siblings.items():
+    for prefix, others in outside.items():
         for model in models:
             try:
                 container = model.get_submodule(prefix)
@@ -2465,10 +2475,11 @@ def _check_stacks(siblings: Mapping[str, frozenset[str]], models: list[nn.Module
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[str]]:
-    """The stacks a deeper build repeats, as `Traced.stack_siblings`: each parameter it adds over ``base`` lies in a new
+    """The stacks a deeper build repeats, as `Traced.stack_outside`: each parameter it adds over ``base`` lies in a new
     child of a module both builds have (the stack's container, "" for the root), paired by structure with the one
-    parameter-owning child of the base container that executes the same operations (`_block_graph`); the container's
-    other children are not blocks. Empty when the builds have the same parameters (a width axis)."""
+    parameter-owning child of the base container that executes the same operations (`_block_graph`; a child that does
+    not trace alone pairs with none); the container's other children and own tensors are not blocks. Empty when the
+    builds have the same parameters (a width axis)."""
     old = {name for name, _ in base.named_parameters(remove_duplicate=False)}
     new = {name for name, _ in deeper.named_parameters(remove_duplicate=False)}
     if old - new:
@@ -2484,8 +2495,13 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
     found = {}
     for prefix, children in added.items():
         container = base.get_submodule(prefix)
-        blocks = {child: _block_graph(module) for child, module in container.named_children()
-                  if next(module.parameters(), None) is not None}
+        blocks, untraced = {}, []
+        for child, module in container.named_children():
+            if next(module.parameters(), None) is not None:
+                try:
+                    blocks[child] = _block_graph(module)
+                except FrontendError:
+                    untraced.append(child)
         paired = {}
         for child in sorted(children):
             signature = _block_graph(deeper.get_submodule(child_path(prefix, child)))
@@ -2495,45 +2511,45 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
                                     f"ambiguously with base blocks {pairs})")
             if not pairs:
                 raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
-                                    f"block ({child!r} pairs with none of {sorted(blocks)})")
+                                    f"block ({child!r} pairs with none of {sorted(blocks)}; children that do not "
+                                    f"trace alone pair with none: {untraced})")
             paired.setdefault(pairs[0], []).append(child)
         if len(paired) > 1:
             raise FrontendError(f"module {prefix!r} holds the blocks of {len(paired)} stacks (added blocks pair with "
                                 f"{paired}): put each stack in its own container module")
         (block,) = paired
-        found[prefix] = frozenset(name for name, _ in container.named_children()) - {block}
+        found[prefix] = (frozenset(name for name, _ in container.named_children()) - {block}) | _own_tensors(container)
         if any(_block_graph(module) != blocks[block] for name, module in deeper.get_submodule(prefix).named_children()
                if name not in found[prefix]):
             raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base block")
-        stack = {prefix: found[prefix]}
         for model in (base, deeper):
-            named = [(name, parameter_identity(parameter), stack_member(stack, name))
+            named = [(name, parameter_identity(parameter), stack_block(prefix, found[prefix], name))
                      for name, parameter in model.named_parameters(remove_duplicate=False)]
-            outside = {identity for _, identity, member in named if member is None}
+            outside = {identity for _, identity, block in named if block is None}
             owners = {}
-            for name, identity, member in named:
-                if member is None:
+            for name, identity, block in named:
+                if block is None:
                     continue
                 if identity in outside:
                     raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared outside the repeated stack")
-                if owners.setdefault(identity, member) != member:
+                if owners.setdefault(identity, block) != block:
                     raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared between repeated blocks")
     return found
 
 
-def _validate_stack_connections(base, deeper, siblings):
+def _validate_stack_connections(base, deeper, outside):
     """Collapse sequential block calls and compare the surrounding connections and returns; each stack's blocks in the
     deeper build's execution order."""
     signatures, order = [], {}
     for model in (base, deeper):
         members = {prefix: [child_path(prefix, name) for name, _ in model.get_submodule(prefix).named_children()
-                            if name not in others] for prefix, others in siblings.items()}
+                            if name not in others] for prefix, others in outside.items()}
         try:
             leaves = tuple(path for paths in members.values() for path in paths)
             graph = _symbolic_trace(copy.deepcopy(model), leaf_modules=leaves).graph
         except Exception as exc:
-            raise FrontendError(f"stacks {sorted(siblings)!r}: cannot validate sequential connections: {exc}") from exc
-        for prefix in sorted(siblings):
+            raise FrontendError(f"stacks {sorted(outside)!r}: cannot validate sequential connections: {exc}") from exc
+        for prefix in sorted(outside):
             blocks = [node for node in graph.nodes if node.op == "call_module" and node.target in members[prefix]]
             if len(blocks) != len(members[prefix]) or {node.target for node in blocks} != set(members[prefix]):
                 raise FrontendError(f"stack {prefix!r}: blocks must execute once in sequential order")
@@ -2541,7 +2557,7 @@ def _validate_stack_connections(base, deeper, siblings):
                 if (current.args != (previous, *blocks[0].args[1:]) or current.kwargs != blocks[0].kwargs
                         or set(previous.users) != {current}):
                     raise FrontendError(f"stack {prefix!r}: repeated block connections are not sequential")
-            order[prefix] = tuple(stack_member({prefix: siblings[prefix]}, node.target)[1] for node in blocks)
+            order[prefix] = tuple(stack_block(prefix, outside[prefix], node.target) for node in blocks)
             first, last = blocks[0], blocks[-1]
             last.replace_all_uses_with(first)
             for node in reversed(blocks[1:]):
@@ -2553,7 +2569,7 @@ def _validate_stack_connections(base, deeper, siblings):
                                  fx.map_arg(node.kwargs, lambda value: ("node", indices[value])))
                                 for node in graph.nodes))
     if signatures[0] != signatures[1]:
-        raise FrontendError(f"stacks {sorted(siblings)!r}: deeper connections or returns differ from sequential "
+        raise FrontendError(f"stacks {sorted(outside)!r}: deeper connections or returns differ from sequential "
                             "stacking")
     return order
 
@@ -2663,7 +2679,7 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, siblings, rotary, redraw,
+    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
                  pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         self.rotary = rotary                 # add -> its rope reading (`_rotary_candidates`)
@@ -2696,7 +2712,7 @@ class _Builder:
         self.param_owner: dict[tuple, str] = {}    # parameter_identity -> first parameter name (tied weights)
         self.param_orientation: dict[str, tuple[int, ...]] = {}
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks),
-                             stack_siblings=dict(siblings))
+                             stack_outside=dict(outside))
         self.modules = [dict(m.named_modules()) for m in models]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
 
@@ -2970,7 +2986,7 @@ class _Builder:
 
     def stack_of(self, node) -> str | None:
         return next((member[0] for path in self.module_paths(node)
-                     if (member := stack_member(self.traced.stack_siblings, path)) is not None), None)
+                     if (member := stack_member(self.traced.stack_outside, path)) is not None), None)
 
     def find_stream_inputs(self, nodes) -> None:
         """For each stack, the node whose value enters it as the residual stream: the operand of

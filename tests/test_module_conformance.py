@@ -11,7 +11,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
+from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            VALUE_SHARED, matmul, reverse_subtract, sdpa, subtract, usable_roles)
 from tensor_engine.graph import Graph
@@ -471,8 +471,8 @@ def _recorded_sdpa(cls):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_siblings)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings,
+    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_outside,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
@@ -728,7 +728,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
     out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
@@ -754,7 +754,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
     inputs = SDPA_EXAMPLE(None)
-    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stack_siblings)
+    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stack_outside)
     recorder.run(*inputs)
     with pytest.raises(ValueError, match="no traced axis roles"):
         recorder.rows({})
@@ -1155,7 +1155,7 @@ class RootPreNormStack(nn.Module):
 def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
-    assert traced.stacks == {"": "depth"} and "stream" in traced.graph.tensors
+    assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered

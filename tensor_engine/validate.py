@@ -923,7 +923,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
 
 def _node_positions(gm, stacks):
     """Structural FX positions: outside-stack order, or order within each repeated block (``stacks``:
-    `Traced.stack_siblings`)."""
+    `Traced.stack_outside`)."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
     for node in gm.graph.nodes:
         found = next((member for path in node.meta.get("nn_module_stack", {})
@@ -992,7 +992,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         return build(**values) if traced.build_with_keywords else build(values["width"])
 
     base_model = build_at(base)
-    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_siblings)
+    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
     streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
     positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
                  for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]}
@@ -1020,7 +1020,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     traced.hold_modes(model.eval())
-                    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings, reference_positions)
+                    recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
@@ -1042,7 +1042,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.zero_grad()
                         held.rewind()
                         traced.hold_modes(model.train())
-                        stepper = _ModuleRecorder(model, inputs, traced.stack_siblings, reference_positions)
+                        stepper = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if step == 0:
@@ -1057,7 +1057,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, inputs, traced.stack_siblings, reference_positions)
+                        after = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                         after.run(*inputs)
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(after, name, position, role)
