@@ -6,14 +6,15 @@ least fixed point is solved by Bekić elimination: the least v of one equation, 
 is a closed form substituted into the rest (Bekić's lemma: the least fixed point of a monotone system is the least
 fixed point of each variable taken in turn, the others held), and back-substituted at the end.
 
-One equation v = max_g min_{m in g} (c_m + a_m v): its pre-fixed points (max_g min_m (...) <= v) are the intersection
-over groups of the union over g's monomials of {v : c_m + a_m v <= v}, which is [c_m / (1 - a_m), oo) for a_m < 1,
-everything (a_m = 1, c_m <= 0), nothing (a_m = 1, c_m > 0) or (-oo, c_m / (1 - a_m)] (a_m > 1). The least pre-fixed
-point (the least fixed point, Knaster-Tarski) is the max over groups of their least thresholds T_g = min_m c_m / (1 - a_m)
-where every monomial has a_m < 1. A group holding a_m = 1 with c_m <= 0 on every ray constrains nothing. A group whose
-other monomials' sets are not decided on every ray (a_m = 1 with c_m not <= 0, or a_m > 1) is dropped where its set
-covers [T_g, oo) and T_g lies at or below the decided groups' max (then it cuts nothing above that max), or where an
-expansive monomial's down-set reaches T_g (its union is everything); otherwise the system is refused (`Unsolved`)."""
+One equation v = max_g min_{m in g} (c_m + a_m v), v >= 0 (rays are nonnegative): its pre-fixed points are the
+intersection over groups of the union over g's monomials of {v : c_m + a_m v <= v}: [c_m / (1 - a_m), oo) for
+a_m < 1, everything (a_m = 1, c_m <= 0 on every ray), nothing or everything by ray (a_m = 1 otherwise: undecided), or
+(-oo, c_m / (1 - a_m)] (a_m > 1). So the least pre-fixed point (the least fixed point, Knaster-Tarski) is
+max(0, max_g T_g), T_g = min_m c_m / (1 - a_m) over groups whose monomials all have a_m < 1; a group with an a_m = 1,
+c_m <= 0 monomial constrains nothing; any other group's set contains [T_g, oo) (T_g over its a_m < 1 monomials) and
+is dropped where an expansive monomial's down-set reaches T_g (the union is everything) or T_g is at most that max (it
+cuts nothing above it); else the system is refused (`Unsolved`): its least fixed point can jump between rays (a
+slope-1 piece whose constant changes sign), so no scale is it."""
 from __future__ import annotations
 
 from fractions import Fraction

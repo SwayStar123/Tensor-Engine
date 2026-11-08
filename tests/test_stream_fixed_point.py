@@ -1,14 +1,14 @@
-"""`solve._sweep_changes`: the streams' fixed point is the one the sweeps reach. A stream approaching its fixed point
-geometrically (a route's flip term reads half its step's exponent) is unsettled, and its coefficients are refused:
-extrapolating its limit is unsound (`test_sweeps_settle_at_the_least_fixed_point_and_refuse_a_geometric_approach`);
-exact least fixed points are docs/cloud_leads/98.md."""
+"""`solve._sweep_changes`: the streams settle at their least fixed point, the sweeps' or, where they only approach it
+(a route's flip term reads half its step's exponent), `fixpoint`'s exact solution. Where that is refused too, the
+evaluation is unsettled and its coefficients are refused."""
+import random
 import re
 from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, solve
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, solve
 from tensor_engine.exponents import mono_max
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
@@ -18,39 +18,62 @@ from tests.sweep_context import SweepContext
 n = Mono.of
 
 
-def routed_stream() -> tuple[Graph, dict]:
+def routed_stream(rng: random.Random | None = None) -> tuple[Graph, dict]:
     """A stream whose block routes over experts with scores read off the stream: the route's flip term reads half the
     stream's change, so each sweep halves the distance to the fixed point (at these scales, which a derivation of the
-    graph evaluates on its way)."""
+    graph evaluates on its way). ``rng``: random route and step exponents instead."""
+    def pick(*options) -> Fraction:
+        return Fraction(rng.choice(options) if rng else options[0], 4)
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     members = g.dim("members", base_size=1, experts=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=n(depth=1))
     x = g.norm(h, "ln", gain=False)
     routed = g.route(g.linear(x, members, "W_scores"), g.linear(x, (members, d), "W_values"), members,
-                     n(experts=Fraction(1, 2)), "routed", top_base_size=1)
+                     n(experts=pick(2, 1, 3)), "routed", top_base_size=1)
     g.loss(g.linear(g.residual(h, routed, "res"), vocab, "head"))
-    step = n(depth=-1, experts="-1/4")
-    return g, {"embed": ParamScales(n(), step + n(width="-1/2"), n()),
-               "W_scores": ParamScales(n(width=-1), step + n(width="-3/2"), n(width=-1)),
-               "W_values": ParamScales(n(width=-1), step + n(width=-2), n(width="-3/2")),
+    step = n(depth=-1, experts=pick(-1, 0, -2))
+    return g, {"embed": ParamScales(n(), step + n(width=pick(-2, -3, -4)), n()),
+               "W_scores": ParamScales(n(width=-1), step + n(width=pick(-6, -7, -8)), n(width=-1)),
+               "W_values": ParamScales(n(width=-1), step + n(width=pick(-8, -9, -10)), n(width="-3/2")),
                "head": ParamScales(n(width=-1), None, n(width=-1))}
 
 
-def test_a_route_flip_stream_is_refused_not_read_at_an_iterate():
-    """The flip term's geometric approach never reaches its fixed point: the evaluation is unsettled, a reader of its
-    rows is refused (`solve.Unsettled`, naming why), and parameterize renders no rule from its last iterate."""
-    g, scales = routed_stream()
+def _settles_at_the_kleene_limit(g, scales, monkeypatch) -> bool:
+    """Its derivation settles, and its streams bound the plain sweeps' iterates (exact solver off, 60 sweeps) from
+    above, within 2^-40 on rays along each axis and a mixed one. Whether the solver was needed."""
     assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
-    why = r"residual stream changes did not reach a fixed point within \d+ sweeps"
-    with pytest.raises(solve.Unsettled, match=r"^an evaluation did not settle; no reading is taken off it: " + why):
-        solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
-    d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
-    (reason,) = d.unsettled
-    assert re.match(why, reason) and reason in d.issues
-    with pytest.raises(ValueError, match=r"coefficients not derived: the derivation's fixed points did not settle \("
-                                         + why):
-        parameterize(d, ADAM)
+    solves = []
+    exact = solve._least_fixed_point
+
+    def spied(*args):
+        solves.append(None)
+        return exact(*args)
+    monkeypatch.setattr(solve, "_least_fixed_point", spied)
+    d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
+    assert d.settled and not d.unsettled
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 60)
+    kleene = solve._sweep_changes(g, scales, assumptions, {"res": n(depth=-1)}, None, {})[3]
+    rays = [{"width": Fraction(1)}, {"depth": Fraction(1)}, {"experts": Fraction(1)},
+            {"width": Fraction(1), "depth": Fraction(2), "experts": Fraction(3)}]
+    for stream, by_channel in d.streams.items():
+        for channel, solved in by_channel.items():
+            iterate = kleene[stream][channel]
+            assert iterate.le(solved)
+            assert all(solved.at(ray) - iterate.at(ray) < Fraction(1, 2 ** 40) for ray in rays)
+    return bool(solves)
+
+
+def test_a_route_flip_stream_settles_at_its_least_fixed_point(monkeypatch):
+    """The flip term's geometric approach is solved exactly, at the plain sweeps' limit."""
+    assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
+    """Random route and step exponents: solved or reached, at the plain sweeps' limit."""
+    _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
 def test_an_unsettled_derivation_s_coefficients_are_refused():
@@ -59,6 +82,7 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
     g, scales = slow_stream(-5)
     d = solve.evaluate(g, scales, unsettled=True)
     assert not d.settled
+    assert "least solution is not decided on every ray" in d.unsettled[0]
     with pytest.raises(ValueError, match="coefficients not derived: the derivation's fixed points did not settle "
                                          r"\(residual stream changes still move inside the cone"):
         parameterize(d, ADAM)
@@ -100,10 +124,20 @@ def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     return ctx.settled, streams["s"]["prop"]
 
 
-def test_sweeps_settle_at_the_least_fixed_point_and_refuse_a_geometric_approach(monkeypatch):
-    """Writes min(1 + x/2, max(31/16, 2x - 2)): iterates 1, 3/2, 7/4, 15/8 halve their gap to 2, a fixed point of the
-    writes, but the min switches pieces below it and the least fixed point 31/16 is what the sweeps reach. Uncapped
-    (1 + x/2) the approach is geometric and refused."""
+def _refused(*args):
+    raise fixpoint.Unsolved("off")
+
+
+def _creeping(x):
+    """min(1 + 99/100 x, max(50, 2x - 100)) in width exponents: the slope piece's fixed point is 100, but the hidden
+    slope-2 piece meets it there and 50 is a fixed point below: the least one, 69 sweeps up."""
+    x = n() if x is None else x
+    return (n(width=1) + x * Fraction(99, 100)).min(mono_max([n(width=50), x * 2 - n(width=100)]))
+
+
+def test_sweeps_settle_at_the_least_fixed_point_and_the_solver_takes_a_geometric_approach(monkeypatch):
+    """Writes min(1 + x/2, max(31/16, 2x - 2)): iterates 1, 3/2, 7/4, 15/8 reach the least fixed point 31/16, not 2, the
+    fixed point of 1 + x/2 that uncapped sweeps only approach: solved exactly there, settled."""
     def writes(capped):
         def step(x):
             x = n() if x is None else x
@@ -112,8 +146,16 @@ def test_sweeps_settle_at_the_least_fixed_point_and_refuse_a_geometric_approach(
         return step
 
     assert _swept(writes(True), monkeypatch) == (True, n(width="31/16"))
-    settled, last = _swept(writes(False), monkeypatch)
-    assert not settled and last.le(n(width=2)) and last != n(width=2)
+    assert _swept(writes(False), monkeypatch) == (True, n(width=2))
+
+
+def test_the_solver_finds_the_least_fixed_point_the_sweeps_do_not_reach_in_their_cap(monkeypatch):
+    """`_creeping`'s least fixed point 50 is far past the 30-sweep cap (the iterate there is below it): the exact
+    solver gives 50, not the slope piece's 100, and without it the sweeps are unsettled."""
+    assert _swept(_creeping, monkeypatch) == (True, n(width=50))
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
+    settled, last = _swept(_creeping, monkeypatch)
+    assert not settled and last.le(n(width=50)) and last != n(width=50)
 
 
 def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):

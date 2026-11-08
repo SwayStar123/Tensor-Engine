@@ -4179,14 +4179,16 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     def sweep(state, checking):
         return _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, state, weak, checking)
 
-    refusal = []                # the last `_least_fixed_point` refusal
+    refusal = []                # `_least_fixed_point`'s refusal: it is tried once
 
     def solved():
-        """`_least_fixed_point` at ``streams``, or None with its refusal kept."""
+        """`_least_fixed_point` at ``streams`` if not tried yet, else (or where it refuses, keeping why) None."""
+        if refusal:
+            return None
         try:
             return _least_fixed_point(sweep, streams, checking)
         except (NotUniform, DerivationError) as error:
-            refusal[:] = [error]
+            refusal.append(error)
             return None
 
     def unsettled(ctx, why, solve_first: bool = True):
@@ -4242,18 +4244,17 @@ _FREE_TAGS = itertools.count()     # fresh free axes per solve: exponents' cache
 def _least_fixed_point(sweep, streams: dict, checking: bool):
     """The sweep's results at the streams' least fixed point above ``streams`` (an iterate: below it), solved exactly.
 
-    Each change x_j (a leaf, not None) becomes max(x_j, b_j + s_j) with b_j a monomial below x_j and s_j a fresh
-    `exponents.free` axis: one sweep of that state (requirements off) computes the sweep's map on every state above
-    ``streams`` at once, as scales over the axes and the s_j (a read answering differently on some state raises
-    `NotUniform`). In s = x - b it is the system s_j = max(x_j - b_j, sweep_j - b_j), whose least fixed point
-    `fixpoint.least_fixed_point` solves (or refuses, `Unsolved`); a least fixed point of the sweep is one of that
-    system and conversely. The sweep at the solution must return it (checked: else the map read off is not the
-    sweep's)."""
+    Each change x_j (a leaf, not None) becomes b_j + s_j, b_j a monomial below x_j and s_j a fresh `exponents.free`
+    axis: one sweep of that state (requirements off) computes the sweep's map on every state above b at once, as scales
+    over the axes and the s_j (a read answering differently on some state raises `NotUniform`). In s = x - b the least
+    fixed point above ``streams`` is that of s_j = max(x_j - b_j, sweep_j - b_j) (whose fixed points lie above
+    x - b), which `fixpoint.least_fixed_point` solves or refuses (`Unsolved`). The sweep at the solution must return
+    it (checked: else the map read off is not the sweep's)."""
     leaves = {path: v for path, v in _leaves(streams).items() if v is not None}
     tag = next(_FREE_TAGS)
     axes = {path: f":free {tag}.{i}" for i, path in enumerate(leaves)}
     base = {path: _floor(v) for path, v in leaves.items()}
-    state = _with_leaves(streams, {p: v.max(base[p] + Mono.of(**{axes[p]: 1})) for p, v in leaves.items()})
+    state = _with_leaves(streams, {p: base[p] + Mono.of(**{axes[p]: 1}) for p in leaves})
     with free(axes.values()), rule_memo.suspended():
         mapped = _leaves(sweep(state, False)[3])
     if mapped.keys() != _leaves(streams).keys() or any(mapped[p] is None for p in leaves):
@@ -4261,7 +4262,13 @@ def _least_fixed_point(sweep, streams: dict, checking: bool):
             raise Unsolved(f"the swept map changes which channels carry a change: {mapped}")
     if any(mapped[p] is not None for p in _leaves(streams).keys() - leaves.keys()):
         raise Unsolved("the swept map starts a channel no iterate carries")
-    solved = least_fixed_point({axes[p]: mono_max([v - base[p], mapped[p] - base[p]]) for p, v in leaves.items()})
+    try:
+        solved = least_fixed_point({axes[p]: mono_max([v - base[p], mapped[p] - base[p]]) for p, v in leaves.items()})
+    except Unsolved as error:
+        why = str(error)
+        for path, axis in sorted(axes.items(), key=lambda item: -len(item[1])):
+            why = why.replace(axis, f"s[{' '.join(map(str, path))}]")
+        raise Unsolved(f"{why} (s: a change over its floor {base})") from None
     least = _with_leaves(streams, {p: base[p] + solved[axes[p]] for p in leaves})
     results = sweep(least, checking)
     if results[3] != least:
