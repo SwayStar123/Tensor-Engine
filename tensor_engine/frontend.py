@@ -75,7 +75,8 @@ from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, Written,
                      identity_root, node_argument, op_key, overwritten, size_read, storages)
 from .fx_rewrites import (AugmentedProxy, canonical_activations, canonical_addmm, einsums_as_matmul,
-                          out_of_place_augmented, parameter_matmuls_as_linear, stacks_as_cat)
+                          float_subtractions_as_add, out_of_place_augmented, parameter_matmuls_as_linear,
+                          stacks_as_cat)
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -1078,6 +1079,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if out_of_place_augmented(gm, record):
             record = _record(gm, inputs)
         if canonical_routes(gm, record):
+            record = _record(gm, inputs)
+        if float_subtractions_as_add(gm, record):
             record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
             record = _record(gm, inputs)
@@ -5066,6 +5069,12 @@ class _Builder:
             raise FrontendError(str(exc)) from exc
         return replace(x, tensor=output)
 
+    def refuse_ids_as_data(self, n, *values) -> None:
+        """Ids (token ids, position numbers, also once cast to float) have no activation to combine with."""
+        if any(isinstance(v, Value) and v.kind == "ids" for v in values):
+            raise FrontendError(f"{n.name}: ids (token ids or position numbers, also cast to float) used as data by "
+                                f"{op_key(n)}; embed them (nn.Embedding, a table) or build a fixed table of them")
+
     def add(self, n, args) -> Value:
         a, b = args
         if n.kwargs.get("alpha", 1) != 1:
@@ -5079,6 +5088,7 @@ class _Builder:
                 return self.add_table(n, x, n.args[1 - k], n.args[k])
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "param":
                 return self.add_param(n, x, c, n.args[k])
+        self.refuse_ids_as_data(n, a, b)
         prefix = self.current_stack
         if prefix is not None:
             for skip, branch in ((a, b), (b, a)):
@@ -5701,6 +5711,7 @@ class _Builder:
         if isinstance(a, Value) and isinstance(b, Value):
             if divide:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
+            self.refuse_ids_as_data(n, a, b)
             a, b = self.materialize_virtual_broadcast(n, a, b)
             if self.feat_dims(a.axes) != self.feat_dims(b.axes):
                 # a size-1 feature axis broadcasts as copies (e.g. a per-token gate); the backward sums over them
@@ -5861,6 +5872,7 @@ class _Builder:
 
     def matmul(self, n, args) -> Value:
         a, b = args
+        self.refuse_ids_as_data(n, a, b)
         roles = usable_roles(n)[0]
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
             raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul with a parameter used directly") + "; a "

@@ -90,7 +90,7 @@ def _fails(reason):
 
 
 @pytest.mark.parametrize("how, kind", [
-    pytest.param("sub", "add", marks=_fails("GA2-F-3: float subtraction is unsupported though add and neg are")),
+    ("sub", "add"),
     pytest.param("shared_biased_linear", "bias",
                  marks=_fails("GA2-F-7: a module applied twice is refused when it has a bias (weights share, biases do not)")),
     ("token_gate", "mul"),
@@ -189,9 +189,8 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
 
 
 @pytest.mark.parametrize("how, what", [
-    pytest.param("gru", "an unsupported module with a tuple output"),
-    pytest.param("position_numbers", "position numbers used as data", marks=pytest.mark.xfail(
-        strict=True, raises=AttributeError, reason="GA2-F-11: position numbers used as data crash with AttributeError")),
+    ("gru", "an unsupported module with a tuple output"),
+    ("position_numbers", "position numbers used as data"),
 ])
 def test_unsupported_construct_is_a_frontend_error(how, what):
     """``what`` is refused with a FrontendError, not an AttributeError."""
