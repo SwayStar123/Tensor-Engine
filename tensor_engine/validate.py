@@ -727,14 +727,19 @@ def held_reading(d: Derivation) -> Derivation:
         return d
     assumptions = replace(d.assumptions, held_selection=True)
     held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
-    dropped = set(evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors).stated) - set(held.stated)
+    free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    dropped = set(free.stated) - set(held.stated)
 
-    def changes(mine: dict, theirs: dict) -> dict:
-        return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in theirs.items() if k[0] == "delta"}
+    def changes(field: str) -> dict:
+        """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's (what derive
+        added beyond its evaluation, e.g. a rank reading's crossovers, kept)."""
+        mine, base, theirs = (getattr(e, field) for e in (d, free, held))
+        added = {k: tuple(x for x in v if x not in base.get(k, ())) for k, v in mine.items() if k[0] == "delta"}
+        delta = {k: tuple(dict.fromkeys(theirs.get(k, ()) + added.get(k, ()))) for k in added.keys() | theirs.keys()}
+        return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
     return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta, own=held.own,
-                   streams=held.streams, unsound=changes(d.unsound, held.unsound),
-                   crossovers=changes(d.crossovers, held.crossovers),
+                   streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
                    + tuple(s for s in held.stated if s not in d.stated), reach={})
 

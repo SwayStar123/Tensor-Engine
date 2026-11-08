@@ -133,8 +133,8 @@ class _Call:
 
 
 def _call(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> _Call:
-    names = attainment.input_names(op)
-    values = {f"x{name}": x for name, x in zip(names, xs, strict=True)}
+    names = attainment.operand_names(op)        # a delta's xs are its operands (`rules.operands`)
+    values = {f"x{name}": x for name, x in zip(names[:len(xs)], xs, strict=True)}
     values |= {f"dx{name}": dx for name, dx in zip(names, dxs or ()) if dx is not None}
     kinds = ("sigma", "mu", "grown")
     if p is not None:

@@ -599,9 +599,9 @@ def topk_moe(growing_experts: bool, names=None, growing_topk: bool = False):
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts = g.dim("experts", base_size=1, width=1) if growing_experts else g.dim("experts", base_size=1)
+    experts = g.dim("experts", base_size=8, width=1) if growing_experts else g.dim("experts", base_size=8)
     ff = g.dim("ff", width=1)
-    topk = g.dim("topk", base_size=1, width=1) if growing_topk else g.dim("topk", base_size=1)
+    topk = g.dim("topk", base_size=2, width=1) if growing_topk else g.dim("topk", base_size=2)
     h = g.linear(g.input("tokens", vocab), d, names["embed"])
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
