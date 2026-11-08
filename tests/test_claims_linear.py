@@ -458,7 +458,7 @@ def _gated_writes(gate, init=None):
 def _scalar_gate(g, rows):
     """A scalar per-block random gate: a block's linear map of an independent input onto one coordinate."""
     one = g.dim("one")
-    return g.mul(rows, g.expand(g.linear(g.input("z", g.dims["feat"]), one, "Wg"), rows.dims, "gx"), name="gated")
+    return g.mul(rows, g.expand(g.linear(g.input("z", g.dims["feat"]), one, "Wg"), rows.dims, "gx", new=()), name="gated")
 
 
 def _random_gain(g, rows):
