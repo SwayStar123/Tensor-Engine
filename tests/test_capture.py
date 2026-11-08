@@ -179,6 +179,27 @@ def test_gated_mean_identity():
     assert of(mul).capture_law(mul, [Law.UNKNOWN, Law.FRAME], {}) is Law.UNKNOWN
 
 
+def test_a_product_of_shared_factors_has_a_mean_only_for_even_powers():
+    """x * x >= 0: of a centred Gaussian x its mean (E x^2)^2 is 1/3 of its energy E x^4 = 3, a Theta(1) share (a mean
+    law), and so is x^4's (9 of 105); x^3 is centred for a symmetric x but not for a skewed one (no law derived)."""
+    rng = np.random.default_rng(0)
+    z = rng.standard_normal(2_000_000)
+    for k, share in ((2, 1 / 3), (4, 9 / 105)):
+        assert (z ** k).mean() ** 2 / (z ** (2 * k)).mean() == pytest.approx(share, rel=0.05)
+    skewed = np.exp(z / 2) - math.exp(1 / 8)                    # centred, not symmetric
+    assert abs((skewed ** 3).mean()) > 0.1 and abs((z ** 3).mean()) < 0.01
+    from tensor_engine.exponents import ONE
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W")
+    square = g.mul(h, h, "square")
+    cube, fourth = g.mul(square, h, "cube"), g.mul(square, square, "fourth")
+    g.loss(g.linear(g.add(g.add(square, cube, "s1"), fourth, "s2"), g.dim("out"), "head"))
+    laws = input_laws(g, {t: ONE for t in g.tensors})
+    assert laws["W"] is Law.DIFFUSE
+    assert (laws["square"], laws["cube"], laws["fourth"]) == (Law.MEAN, Law.UNKNOWN, Law.MEAN)
+
+
 def test_shared_loss_couples_distinct_gated_projections():
     """Two updates destroy the covariance cancellation available to distinct projections at initialization."""
     torch.manual_seed(4)
@@ -234,8 +255,8 @@ def test_capture_recorder_observes_executed_route_selection(selection):
     configuration = None if selection == "bias" else AuxFreeBias(2, step=0.25)
     if configuration is not None:
         configuration.bias.copy_(torch.tensor([-10.0, 10.0]))
-    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), {})
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
+    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), (shared,), {})
     recorder.run(shared)
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
     selected = recorder.selections[route_node.name]
@@ -251,8 +272,8 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     configuration = AuxFreeBias(2, step=1.0)
     module = _RoutedCaptureModule(configuration)
     module.train()
-    recorder = _CaptureRecorder(module, {})
     shared = torch.tensor([[1.0, 10.0], [2.0, 20.0]])
+    recorder = _CaptureRecorder(module, (shared,), {})
     output = recorder.run(shared)
     loss = output.square().sum()
     route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
@@ -264,7 +285,7 @@ def test_capture_recorder_records_selection_from_state_updating_loss_forward():
     assert configuration.selection(torch.zeros(2, 2), 1, None).eq(1).all()
 
     module.eval()
-    probe = _CaptureRecorder(module, {})
+    probe = _CaptureRecorder(module, (shared,), {})
     probe.run(shared)
     torch.testing.assert_close(configuration.bias, torch.tensor([-1.0, 1.0]))
 
@@ -646,6 +667,9 @@ def test_primitive_capture_laws_by_branch():
     assert law("mul", [D, F]) is U
     joint = Assumptions(capture_joint_law="independent")
     assert law("mul", [D, D], assumptions=joint) is D
+    x = tensor("x")
+    square = SimpleNamespace(kind="mul", inputs=[x, x], attrs={})
+    assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
     assert law("route", [F, D], assumptions=joint) is D
     assert law("pool", [D, F], assumptions=joint) is D
     assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]

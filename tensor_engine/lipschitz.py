@@ -33,10 +33,12 @@ cannot (`Certificate.unfolded`: a later op or loss reads inside the blocks).
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Mapping
 
+from .activations import ACTIVATIONS
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
 from .exponents import Mono
@@ -50,9 +52,9 @@ UNIT = Mono()
 @dataclass(frozen=True, eq=False)
 class Bound:
     """A node: "const" (``value``, growing like the monomial ``scale``; a str: why its growth is not derived), "symbol"
-    (``name``), "sum" / "product" / "min" / "max" of ``args``, or "unbounded" (``reasons``). Build with
-    `const`, `extent`, `factor`, `symbol`, `unbounded`, ``+``, ``*``, ``/``, ``**`` (of a constant), `least` and
-    `largest`; they simplify (constants of one scale fold), so a bound is either one unbounded node or has none
+    (``name``), "sum" / "product" / "min" / "max" of ``args``, "exp" of its one arg, or "unbounded" (``reasons``). Build
+    with `const`, `extent`, `factor`, `symbol`, `unbounded`, ``+``, ``*``, ``/``, ``**`` (of a constant), `exp`, `least`
+    and `largest`; they simplify (constants of one scale fold), so a bound is either one unbounded node or has none
     inside."""
     kind: str
     value: float = 0.0
@@ -88,6 +90,14 @@ class Bound:
             return (least if (self.kind == "min") == (k >= 0) else largest)(*(a ** k for a in self.args))
         raise ValueError(f"no power of a {self.kind} bound")
 
+    def exp(self) -> Bound:
+        """e^self, monotone like every node (an activation's bound on its input range, `Activation.on_range`)."""
+        if not self.bounded:
+            return self
+        if self.kind == "const" and self.scale == UNIT:
+            return const(_exp(self.value))
+        return Bound("exp", args=(self,))
+
     @property
     def bounded(self) -> bool:
         return self.kind != "unbounded"
@@ -111,7 +121,8 @@ class Bound:
             args = [out[id(a)] for a in node.args]
             out[id(node)] = {"const": lambda: node.value, "symbol": lambda: float(values[node.name]),
                              "sum": lambda: math.fsum(args), "product": lambda: 0.0 if 0.0 in args else math.prod(args),
-                             "min": lambda: min(args), "max": lambda: max(args), "unbounded": lambda: math.inf}[node.kind]()
+                             "min": lambda: min(args), "max": lambda: max(args), "exp": lambda: _exp(args[0]),
+                             "unbounded": lambda: math.inf}[node.kind]()
         return out[id(self)]
 
     def __repr__(self) -> str:
@@ -143,6 +154,14 @@ def postorder(root: Bound, expanded=lambda node: True) -> list[Bound]:
         if expanded(node):
             stack.extend((a, False) for a in node.args)
     return order
+
+
+# where exp leaves the bounds' own float (Python's, float64) range: `Activation.overflow` at that dtype
+_EXP_OVERFLOW = ACTIVATIONS["exp"].reaches(sys.float_info.max)
+
+
+def _exp(x: float) -> float:
+    return math.exp(x) if x < _EXP_OVERFLOW else math.inf
 
 
 def _bound(x) -> Bound:
@@ -518,7 +537,10 @@ class Certificate:
     the last layer); ``weights``: symbol -> (parameter key, op, layer) of every parameter use, for `weight_norms`;
     ``axes``: the graph's scaling axes, ``fixed`` those that grow the positions (which ``seq_len`` fixes here);
     ``stacks`` and ``folded``: each stream's `Stack` and the outputs over them, which
-    growth along a depth axis reads, or ``unfolded``: why there are none."""
+    growth along a depth axis reads, or ``unfolded``: why there are none. ``ranges``: each on-range activation's input
+    range M (`Activation.on_range`), its input's max-norm bound: a constant where the graph caps it (1 after a tanh),
+    else an expression in the weight and input symbols, finite only at measured ones and not uniform in size where the
+    derivation reads the input sub-Gaussian (`assumptions.subgaussian_input`), which reads no M."""
     outputs: Mapping[str, Measured]
     tensors: Mapping[str, Measured]
     weights: Mapping[str, tuple]
@@ -527,6 +549,7 @@ class Certificate:
     stacks: Mapping[str, Stack] = field(default_factory=dict)
     folded: Mapping[str, Measured] = field(default_factory=dict)
     unfolded: str = ""
+    ranges: Mapping[str, Bound] = field(default_factory=dict)
 
     @property
     def premises(self) -> dict[str, str]:
@@ -541,13 +564,17 @@ class Certificate:
                 for s in sorted(names)}
 
     def explain(self, bound: Bound, values: Mapping[str, float]) -> list[str]:
-        """Why ``bound`` is infinite at ``values``: its reasons if it is unbounded, else the floors left at inf."""
+        """Why ``bound`` is infinite at ``values``: its reasons if it is unbounded, else the floors left at inf and the
+        exps of a finite argument past float range."""
         if not bound.bounded:
             return sorted(bound.reasons)
         if bound.evaluate(values) < math.inf:
             return []
+        overflows = [f"e^{x:.6g} overflows float range (an on-range activation's input bound)"
+                     for node in postorder(bound) if node.kind == "exp"
+                     if (x := node.args[0].evaluate(values)) < math.inf and _exp(x) == math.inf]
         return [f"premise {s} not stated: {self.premises[s]}" for s in sorted(bound.symbols())
-                if s.startswith(FLOOR) and values[s] == math.inf]
+                if s.startswith(FLOOR) and values[s] == math.inf] + overflows
 
     def input_lipschitz(self, output: str) -> dict[str, Bound]:
         return {k[len("input:"):]: v for k, v in self.outputs[output].sources.items() if k.startswith("input:")}
@@ -580,11 +607,12 @@ def _axes(graph) -> tuple[tuple[str, ...], frozenset]:
     return tuple(sorted(graph.scaling_axes)), frozenset(fixed)
 
 
-def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> Certificate:
+def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtype=None) -> Certificate:
     """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
     bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
-    position-index inputs have l1 norm 1."""
-    ctx = replace(model.ctx, seq_len=seq_len)
+    position-index inputs have l1 norm 1. ``dtype``: the execution dtype whose overflow an on-range activation's
+    known range must stay below (default: the model's)."""
+    ctx = replace(model.ctx, seq_len=seq_len, **({} if dtype is None else {"dtype": dtype}))
     given = dict(inputs or {})
     weights = {}
 
@@ -627,18 +655,26 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     model._walk(runner(states), states)
     collapsed = entry()
     stacks, unfolded = _collapse(model, runner(collapsed), collapsed)
+    ranges = {op.output.name: states[op.inputs[0]].size_in("max") for op in model.graph.ops
+              if op.kind == "act" and ACTIVATIONS[op.attrs["fn"]].on_range is not None}
     return Certificate(_losses(model, states), {t.name: m for t, m in states.items()}, weights, *_axes(model.graph),
-                       stacks, {} if unfolded else _losses(model, collapsed), unfolded)
+                       stacks, {} if unfolded else _losses(model, collapsed), unfolded, ranges)
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
-                   inputs: Mapping[str, float] | None = None) -> tuple[Certificate, object]:
+                   inputs: Mapping[str, float] | None = None, dtype=None) -> tuple[Certificate, object]:
     """`certify` for a traced torch module (`frontend.trace`) at ``scale``: on the graph model the trace's graph check
-    builds from the module's current parameters (float64), which executes the module. Returns it with the certificate,
-    for `weight_norms`; weight symbols are named by the module's parameter names."""
+    builds from the module's current parameters (float64), which executes the module; overflow is read at ``dtype``,
+    the dtype the module executes in (default: its first floating parameter's, else torch's default; pass it for
+    autocast or half execution of float32 parameters). Returns it with the certificate, for `weight_norms`; weight
+    symbols are named by the module's parameter names."""
+    import torch
+
     from .frontend import _build_check_graph
     engine, _ = _build_check_graph(traced, model, traced.ratios(scale))
-    return certify(engine, seq_len, inputs), engine
+    if dtype is None:
+        dtype = next((p.dtype for p in model.parameters() if p.is_floating_point()), torch.get_default_dtype())
+    return certify(engine, seq_len, inputs, dtype), engine
 
 
 def weight_norms(certificate: Certificate, model) -> dict[str, float]:

@@ -1,0 +1,346 @@
+{
+ "batch": 2,
+ "depth": [],
+ "dims": [
+  {
+   "axes": [
+    [
+     "width",
+     "1"
+    ]
+   ],
+   "base": 8,
+   "exact": false,
+   "name": "d0",
+   "of": []
+  },
+  {
+   "axes": [],
+   "base": 8,
+   "exact": false,
+   "name": "in1",
+   "of": []
+  },
+  {
+   "axes": [],
+   "base": 8,
+   "exact": false,
+   "name": "ctx2",
+   "of": []
+  },
+  {
+   "axes": [
+    [
+     "width",
+     "1"
+    ]
+   ],
+   "base": 16,
+   "exact": false,
+   "name": "ff3",
+   "of": []
+  },
+  {
+   "axes": [],
+   "base": 8,
+   "exact": false,
+   "name": "classes4",
+   "of": []
+  },
+  {
+   "axes": [
+    [
+     "width",
+     "1"
+    ]
+   ],
+   "base": 8,
+   "exact": false,
+   "name": "probe5",
+   "of": []
+  },
+  {
+   "axes": [],
+   "base": 4,
+   "exact": false,
+   "name": "probe_out6",
+   "of": []
+  }
+ ],
+ "executed": [],
+ "seq": [],
+ "seq_len": 8,
+ "steps": [
+  {
+   "args": [
+    "x",
+    [
+     {
+      "$dim": "in1"
+     }
+    ],
+    "dense"
+   ],
+   "attrs": {},
+   "builder": "input",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 0
+    },
+    {
+     "$dim": "d0"
+    },
+    "embed1"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    "pos",
+    [
+     {
+      "$dim": "ctx2"
+     }
+    ],
+    "position_index"
+   ],
+   "attrs": {},
+   "builder": "input",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 2
+    },
+    {
+     "$dim": "d0"
+    },
+    "pos_embed3"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {
+    "zero_init": true
+   },
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 1
+    },
+    {
+     "$ref": 3
+    },
+    "embed_pos4"
+   ],
+   "attrs": {},
+   "builder": "add",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 4
+    },
+    "ln5"
+   ],
+   "attrs": {},
+   "builder": "norm",
+   "kwargs": {
+    "gain": false,
+    "kind": "rms"
+   },
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 5
+    },
+    {
+     "$dim": "ff3"
+    },
+    "W6"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 6
+    },
+    "sin",
+    "act7"
+   ],
+   "attrs": {},
+   "builder": "act",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 7
+    },
+    {
+     "$dim": "d0"
+    },
+    "W8"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 8
+    },
+    "g9",
+    [
+     {
+      "$dim": "d0"
+     }
+    ]
+   ],
+   "attrs": {},
+   "builder": "gain",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 4
+    },
+    {
+     "$ref": 9
+    },
+    "res10"
+   ],
+   "attrs": {},
+   "builder": "add",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 10
+    },
+    "ln_f11"
+   ],
+   "attrs": {},
+   "builder": "norm",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 11
+    },
+    {
+     "$dim": "classes4"
+    },
+    "W_out12"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 12
+    }
+   ],
+   "attrs": {},
+   "builder": "loss",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 10
+    },
+    "detached14"
+   ],
+   "attrs": {},
+   "builder": "stop_gradient",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 14
+    },
+    {
+     "$dim": "probe5"
+    },
+    "W15"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 15
+    },
+    "gelu",
+    "act16"
+   ],
+   "attrs": {},
+   "builder": "act",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 16
+    },
+    {
+     "$dim": "probe_out6"
+    },
+    "W_probe_out17"
+   ],
+   "attrs": {},
+   "builder": "linear",
+   "kwargs": {},
+   "layout": null
+  },
+  {
+   "args": [
+    {
+     "$ref": 17
+    }
+   ],
+   "attrs": {},
+   "builder": "loss",
+   "kwargs": {},
+   "layout": null
+  }
+ ]
+}

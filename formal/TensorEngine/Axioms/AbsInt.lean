@@ -29,6 +29,7 @@ namespace TensorEngine
 #print axioms obl_grouped_fresh_gaussian_identity_holds
 #print axioms obl_reshape_bijection_identity_holds
 #print axioms obl_act_offset_identity_holds
+#print axioms obl_act_range_identity_holds
 #print axioms obl_add_orthogonal_identity_holds
 #print axioms obl_offset_centered_identity_holds
 #print axioms obl_bias_random_init_identity_holds
@@ -78,6 +79,7 @@ namespace TensorEngine
 #print axioms AbsInt.grouped_fresh_witness
 #print axioms AbsInt.reshape_pre_witness
 #print axioms AbsInt.actOffsetExec_witness
+#print axioms AbsInt.actRangeExec_witness
 #print axioms AbsInt.add_orth_witness
 #print axioms AbsInt.offset_witness
 #print axioms AbsInt.bias_witness

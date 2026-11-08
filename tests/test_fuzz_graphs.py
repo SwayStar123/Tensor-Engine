@@ -1,4 +1,5 @@
 """The fuzzer's random-architecture generator and shrinker (experiments/fuzz/graphs.py, shrink.py)."""
+import itertools
 import random
 from collections import Counter
 from dataclasses import replace
@@ -11,7 +12,8 @@ from experiments.fuzz.shrink import ddmin, describe, kept, shrink_recipe, signat
 from tensor_engine import Graph
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.calculus import ADAM
-from tensor_engine.primitives import KINDS
+from tensor_engine.primitives import KINDS, of
+from tensor_engine.primitives.base import BOUNDED, SUBGAUSSIAN, Tail
 
 COVERAGE_SEEDS = range(200)
 DERIVE_SEEDS = range(8)
@@ -52,6 +54,40 @@ def test_sweep_covers_every_kind_and_activation():
     assert activations == set(ACTIVATIONS), f"missing {sorted(set(ACTIVATIONS) - activations)}"
 
 
+def tails(x) -> list:
+    """Tails of ``x`` (`base.Tail`): each law independent along no dim, its first, its last or all, and None."""
+    alongs = {frozenset(), frozenset(x.dims[:1]), frozenset(x.dims[-1:]), frozenset(x.dims)}
+    return [Tail(law, along) for law in (BOUNDED, SUBGAUSSIAN) for along in alongs] + [None]
+
+
+def lighter_or_equal(a, b) -> bool:
+    """The tails' order (`base.Tail`): a lighter law (BOUNDED below SUBGAUSSIAN) independent along a superset of dims;
+    None above all."""
+    return b is None or a is not None and (a.law == BOUNDED or b.law == SUBGAUSSIAN) and a.along >= b.along
+
+
+def test_a_lighter_input_tail_never_gives_a_heavier_output_tail():
+    """Every primitive's `entry_tail` is monotone in the tails' order: an input of a lighter tail never makes the
+    output's tail heavier, on every op of the sweep, every input lighter in turn; and is independent along output dims
+    only."""
+    ops = [op for seed in COVERAGE_SEEDS for op in build(random_recipe(random.Random(seed))).ops]
+    kinds, compared = set(), 0
+    for op in ops:
+        primitive = of(op)
+        options = [tails(x) for x in op.inputs[:3]]
+        for given in itertools.product(*options):
+            given = list(given) + [Tail(SUBGAUSSIAN)] * (len(op.inputs) - len(given))
+            out = primitive.entry_tail(op, given)
+            assert out is None or out.along <= frozenset(op.output.dims), (op.kind, op.output.name, given, out)
+            for k, tail in enumerate(given[:3]):
+                for light in (t for t in options[k] if t != tail and lighter_or_equal(t, tail)):
+                    lighter = primitive.entry_tail(op, given[:k] + [light] + given[k + 1:])
+                    assert lighter_or_equal(lighter, out), (op.kind, op.output.name, given, k, light, lighter, out)
+                    compared += lighter != out
+        kinds.add(op.kind)
+    assert kinds == KINDS and compared
+
+
 def test_invalid_recipes_raise_recipe_error():
     r = random_recipe(random.Random(0))
     for bad in (Step("no_such_builder"), Step("act", ({"$ref": len(r.steps) + 5}, "relu", "x")),
@@ -74,8 +110,9 @@ def test_attrs_on_a_step_without_an_output_are_a_recipe_error():
 def test_a_builder_crash_is_a_recorded_crash(monkeypatch, run):
     def boom(*args, **kwargs):
         raise KeyError("boom")
+    recipe = random_recipe(random.Random(0))         # generating may build (tied weights replay the recipe)
     monkeypatch.setattr(Graph, "input", boom)
-    outcomes = run(random_recipe(random.Random(0)))
+    outcomes = run(recipe)
     for o in [outcomes] if run is smoke else outcomes:
         assert o.status == "crashed" and "KeyError" in o.message and "boom" in o.message
 

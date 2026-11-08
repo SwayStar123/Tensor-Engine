@@ -509,6 +509,76 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
+def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
+    """An on-range activation's input whose entries the graph bounds (`primitives.base.entry_tail`); ``claims``: its
+    forward, Lipschitz and backward claims (`primitives.act.range_claims`)."""
+    return Stated(
+        f"bounded input range at {op}",
+        f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on a bounded input range |x| <= M. The graph bounds "
+        "its "
+        "input's entries at init (`primitives.base.entry_tail`, derived in Python, not formalised in Lean), with M = "
+        "O(1) on every axis, taken to persist through training (a cap holds it at every step). M is the Lipschitz "
+        "certificate's max-norm bound of the input; that certificate refuses a constant M reaching the activation's "
+        "overflow at the execution dtype (exp: 88.72 in float32, 11.09 in float16), while the derived exponents, which "
+        "read no constant, still hold M = O(1).",
+        consequence=claims)
+
+
+def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
+    """A floored activation's input (`Activation.floored`) whose entries the graph bounds below by a positive constant
+    (`primitives.base.entry_floor`); ``claims``: its forward, Lipschitz and backward claims."""
+    return Stated(
+        f"positive input floor at {op}",
+        f"{op} is {fn}, whose claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors its "
+        "input's entries at every size and step (`primitives.base.entry_floor`, e.g. var + eps), with m fixed by the "
+        "graph but not derived.",
+        consequence=claims)
+
+
+def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
+    """An on-range activation's input the graph derives sub-Gaussian at init but does not bound; ``claims`` as
+    `bounded_input_range`'s. Its rules cite its sub-Gaussian claims (`primitives.act.subgaussian_claims`), whose
+    premises this states."""
+    from .primitives.act import subgaussian_claims
+    cited = subgaussian_claims(fn)
+    return Stated(
+        f"sub-Gaussian input at {op}",
+        f"{op} is {fn}, whose range claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
+        "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
+        "its psi2 norm is O(1) at every size, so E e^(lambda x) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with "
+        "one v = O(1) at every size N >= 1, as the Lean links require. The induction over the producers: a random "
+        "linear map or gain of a bounded input (a linear map's input independent of its weights, so not a tied one, "
+        "and Gaussian given it with variance at most M^2 times the output's squared scale), sums of such "
+        "terms with bounded or sub-Gaussian ones, products with a bounded factor, sums over a "
+        "growing count of entries independent along it (Hoeffding) and activations |phi(x)| <= a + b |x|. A join (sum, "
+        "product) keeps independence along a dim only for operands with disjoint random sources (random parameters, "
+        "a tied one a single source; noise draws; a residual stream's earlier layers), so independent as whole "
+        "vectors given the data: independent coordinates of each do not bound their product's sum. Never a "
+        "random map of a sub-Gaussian input (W2 W1 x: E e^(lambda^2 |W1 x|^2 / 2) is infinite at small sizes, and "
+        "for W3 W2 W1 x at every size). It rests on i.i.d. zero-mean weight entries at init (Gaussian or uniform: an "
+        "orthogonal init's rows are dependent, not covered). "
+        f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under these bounds: the MGF "
+        "bound at lambda = 2 (output, gradient), at lambda = -2 (output, gradient: E x >= -v, so their lower bounds "
+        "hold whatever the mean) and at lambda = 4 and -4 for the input and the changed input (change), taken to "
+        "persist through training; the change's entry kurtosis E d^4 / (E d^2)^2 <= k^2 (Cauchy-Schwarz, so no "
+        "decorrelation of the change from the input is needed); each entry of the output gradient independent of the "
+        "input's entry (gradient, as act_backward_lower reads), exactly: downstream nonlinearities make it "
+        "approximate, and it fails where the output reaches its own gradient through a product with a function of the "
+        "same entry or a division by a sum of the output over a fixed count (a softmax-like normalisation). Typical "
+        "values reach the expectation only past a width crossover set by v (exp: N ~ e^(2v)), not derived.",
+        consequence=cited)
+
+
+def bounded_data(name: str) -> Stated:
+    """A dense graph input's entries taken bounded, where an entry tail rests on it
+    (`primitives.base.data_premises`)."""
+    return Stated(
+        f"bounded data entries at {name}",
+        f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. normalised pixels; not "
+        "Gaussian noise or heavy-tailed raw data). An on-range activation's input premise downstream rests on it; a "
+        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).")
+
+
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
@@ -793,6 +863,13 @@ BATCH_COUPLED_STATISTICS = Stated(
     "and radial parts below a fixed fraction of the gradient; batch and duration rules read the step as a mean of B "
     "per-example gradients, at leading order in B only (O(1/B) cross-example covariances, an O(1/(B positions)) shift "
     "of the loss)")
+
+IN_BATCH_SCORES = Stated(
+    "in-batch scores",
+    "a contraction across the batch (e.g. CLIP's in-batch logits) reads the batch's examples as the positions of one "
+    "sequence, at the traced batch size: width and depth rules hold at a fixed batch. Each example's scores read every "
+    "other example at O(1), so batch and duration rules, which read the step as a mean of independent per-example "
+    "gradients, are not derived")
 
 
 # stated by `precision.accumulation`

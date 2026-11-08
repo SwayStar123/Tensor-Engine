@@ -654,6 +654,21 @@ def test_attention_carries_copies_along_its_kept_axes():
         assert {j for j in range(len(t.dims)) if _spread(value, value.dim() - len(t.dims) + j) < 1e-12} == exact[t.name]
 
 
+@pytest.mark.parametrize("fn", ["sum", "prod"])
+@pytest.mark.parametrize("axis", [2, 3], ids=["along the copies", "along the features"])
+def test_a_scan_keeps_copies_but_along_its_scanned_axis(fn, axis):
+    """Copies along n, scanned along n (physical axis 2) or the features (3): the scanned axis's prefix sums or
+    products of equal slices differ, every other axis stays a copy; checked on the executed scan."""
+    g = Graph()
+    n, d = g.dim("n", base_size=4), g.dim("d", base_size=3)
+    scanned = g.scan(g.expand(g.input("x", d, encoding="dense"), (n, d), "copies"), "scanned", fn, axis)
+    predicted = copies.exact_axes(g)["scanned"]
+    x = torch.rand(2, 5, 1, 3, generator=torch.Generator().manual_seed(0), dtype=torch.float64).add(0.5).expand(
+        2, 5, 4, 3)
+    y = PRIMITIVES["scan"].run(scanned.producer, [x], None, None)
+    assert {k for k in range(2) if _spread(y, 2 + k) == 0} == predicted == ({0} if axis == 3 else frozenset())
+
+
 def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     """A weight not indexed by the copy axis is one for every copy: its output on exact copies stays exact (the flow
     once raised KeyError reading it), while a per-copy bias after it breaks the copies."""

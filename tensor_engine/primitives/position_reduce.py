@@ -1,15 +1,19 @@
-"""Linear reductions over position axes, including growing pooled counts."""
+"""Linear reductions over position axes, including growing pooled counts; and a fixed table over one position axis
+(``operation="table"``: output row i sums table[i, j] times input position j, e.g. a graph's segment sum or a dense
+fixed adjacency), the reduction a one-row table is."""
 import math
 
 from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
+from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
                    same_axes)
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
+from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 
@@ -51,10 +55,10 @@ class PositionReduce(Primitive):
         return False      # every position gets the reduced output's gradient
 
     def hidden_after(self, op, hidden):
-        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left
+        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
         x = op.inputs[0]
         layout = x.physical_layout
-        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and \
+        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and op.attrs["operation"] != "table" and \
             2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
         return RELEASED if hidden == ZERO and over_keys else None
 
@@ -62,23 +66,27 @@ class PositionReduce(Primitive):
         layout = list(op.inputs[0].physical_layout)
         axes = sorted((axis % len(layout) for axis in op.attrs["reduce_axes"]), reverse=True)
         for axis in axes:
-            if op.attrs["keepdim"]:
+            if op.attrs["operation"] == "table":
+                layout[axis] = len(op.attrs["table"])
+            elif op.attrs["keepdim"]:
                 layout[axis] = 1        # an exact extent, not an axis growing like the sequence
             else:
                 layout.pop(axis)
         return tuple(layout)
 
     @staticmethod
-    def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation="mean"):
+    def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation="mean", table=None):
         recorded = x.physical_layout
         if recorded is None:
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}")
         if input_shape is not None and tuple(input_shape) != recorded:
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}")
         input_shape = reduction_shape(x, name, input_shape)
-        if operation not in ("mean", "sum"):
+        if operation not in ("mean", "sum", "table") or (operation == "table") != (table is not None):
             raise ValueError(f"{name}: unsupported position reduction {operation}")
-        reduced = fixed_reduction_dims(x, axes, name, input_shape, allow_growing=True)
+        if table is not None:
+            table = _checked_table(name, table, axes)
+        reduced = fixed_reduction_dims(x, axes, name, input_shape, allow_growing=table is None)
         if any(power < 0 for dim in reduced if isinstance(dim, Mono) for _, power in dim.powers):
             raise ValueError(f"{name}: growing dimensions must have positive powers")
         if any(dim in x.dims for dim in reduced):
@@ -96,9 +104,10 @@ class PositionReduce(Primitive):
                 "parameter-gradient position counts are not represented"
             )
         factor = -size if operation == "mean" else ONE
+        extra = {} if table is None else {"table": table}
         return graph._op(PositionReduce.kind, (x,), x.dims, name, reduce_axes=tuple(axes), keepdim=keepdim,
                          reduced_dims=reduced, size=size, operation=operation, factor=factor,
-                         untracked_position_count=size)
+                         untracked_position_count=size, **extra)
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
@@ -121,7 +130,10 @@ class PositionReduce(Primitive):
         return own_first("it mixes positions, which hold other tokens' rows")
 
     def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})]
+        # a shift the same at every position stays one where every output row sums its entries alike
+        table = op.attrs.get("table")
+        alike = table is None or len({sum(row) for row in table}) == 1
+        return [passes(out, {POSITION} if alike else ())]
 
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -139,25 +151,40 @@ class PositionReduce(Primitive):
         return True                    # the builder only reduces verified position axes
 
     def lipschitz(self, op, xs, weight, ctx):
+        x = xs[0]
+        if op.attrs["operation"] == "table":
+            # entrywise, |y_i| <= sum_j |table_ij| max_j |x_j|
+            mass = const(max(sum(row) for row in op.attrs["table"]))
+            return OpBound(("max",), (mass,), mass * x.size_in("max"), "max", keys=x.keys)
         if op.attrs["operation"] == "sum":
             return no_rule(op, "no bound derived: a sum's constant is its reduced position count, which the "
                                "certificate's context does not carry")
         # a mean over slots: a per-slot norm is at most the slots' largest ("keys_l1" is not per slot: a pairwise
         # input is read entrywise)
-        x = xs[0]
         norm = "max" if x.norm == "keys_l1" else x.norm
         also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}
         return OpBound((norm,), (const(1.0),), x.size_in(norm), norm, keys=x.keys, also=also)
 
     def constants(self, op, step):
-        from .dependence import reduced_constants
+        from .dependence import reduced_constants, zero_unless
+        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it
+            return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
     def demand(self, op, step, out):
         from .dependence import reduction
+        if op.attrs["operation"] == "table":     # an input position is read by the rows with a nonzero entry for it
+            return [_tabled(op, out, transpose=True) > 0], None
         return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
+        if op.attrs["operation"] == "table":
+            rows = op.attrs.get("rows_extent")      # a runtime extent the model sizes its output rows by
+            if rows is not None and count_value(rows, runtime_leaf(ctx)) != len(op.attrs["table"]):
+                raise ValueError(f"{op.output.name}: the model's output rows follow a runtime extent of "
+                                 f"{count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
+                                 f"{len(op.attrs['table'])} rows (the traced count)")
+            return _tabled(op, xs[0]) * ctx.factor(op)
         x, axes = xs[0], op.attrs["reduce_axes"]
         count = math.prod(x.shape[axis] for axis in axes)
         return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * per_count(
@@ -176,6 +203,30 @@ class PositionReduce(Primitive):
         raise NotImplementedError(
             f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"
         )
+
+
+def _checked_table(name, table, axes):
+    """A fixed table as rows of floats: finite, nonnegative (no row cancels a coherent change), not all zero."""
+    rows = tuple(tuple(float(entry) for entry in row) for row in table)
+    entries = [entry for row in rows for entry in row]
+    if len(axes) != 1 or not rows or len({len(row) for row in rows}) != 1:
+        raise ValueError(f"{name}: a position table maps one axis by a rectangular table")
+    if not all(math.isfinite(entry) and entry >= 0 for entry in entries) or not any(entries):
+        raise ValueError(f"{name}: a position table needs finite nonnegative entries, not all zero (a signed row may "
+                         "cancel a change coherent across its positions, which no rule reads)")
+    return rows
+
+
+def _tabled(op, x, transpose: bool = False):
+    """``x`` mapped along the op's axis by its table (by the table's support for a bool ``x``; transposed: from the
+    output's rows back to the input's positions)."""
+    import torch
+    table = torch.tensor(op.attrs["table"], dtype=torch.float64 if x.dtype == torch.bool else x.dtype, device=x.device)
+    if x.dtype == torch.bool:
+        table, x = (table != 0).double(), x.double()
+    axis = op.attrs["reduce_axes"][0] % x.dim()
+    return torch.tensordot(table.T if transpose else table, x, dims=([1], [axis])).movedim(0, axis)
+
 
 def reduction_shape(x, name, input_shape=None):
     """Resolve physical dimensions without guessing through layout-changing operations."""

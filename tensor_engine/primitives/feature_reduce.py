@@ -12,8 +12,8 @@ from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled,
-                   feature_axis)
+from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
+                   bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail, feature_axis)
 
 
 ALIGNED_CHANGES = Stated(
@@ -123,6 +123,23 @@ class FeatureReduce(Primitive):
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
 
+    def entry_tail(self, op, tails):
+        # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
+        # given their producer's inputs, entries independent along its growing dims (`Tail.along`) have centred parts
+        # summing to a sub-Gaussian of proxy the sum of theirs (Hoeffding, at every size) and conditional means
+        # adding coherently into a sub-Gaussian function of those inputs (`assumptions.subgaussian_input`'s
+        # induction): the sum's proxy scales with its mean square. Entries not derived independent along them
+        # (bounded data, a random parameter shared across them, a join of operands sharing a random source: `heavier`)
+        # give none. A mean (multiplier O(1/count)) of bounded entries stays bounded; a freed multiplier keeps no
+        # bound. Each output slice sums disjoint input slices: independent along the rest
+        over = op.attrs["over"]
+        kept = restricted(tails[0], frozenset(op.output.dims) - frozenset(over))
+        if not provenance.count_grows(total_size(over)):
+            return scaled_tail(op, kept)
+        if bounded(kept) and op.factor is not None and op.factor.le(-total_size(over)):
+            return kept
+        return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
+
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, semantics.quantity(SIZE, op), self.assumes),)
 
@@ -136,6 +153,15 @@ class FeatureReduce(Primitive):
             if axis in reduced:
                 centered[0][axis] = None
         return grads, centered
+
+    def entry_floor(self, op, floors):
+        # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
+        # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused
+        # nonpositive constant keeps no floor
+        if op.factor is None or floors[0] is None or op.attrs.get("base_factor", 1.0) <= 0:
+            return None
+        keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
+        return POSITIVE if keeps else NONNEGATIVE
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
