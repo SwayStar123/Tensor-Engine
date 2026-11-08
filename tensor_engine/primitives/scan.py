@@ -153,9 +153,6 @@ class Scan(Primitive):
     def first_step(self, op, xs, y, sc):
         raise NotImplementedError(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
 
-    def limit(self, op, model, xs, layer, name):
-        raise NotImplementedError(f"{name}: scan TP requires covariance statistics along its axis")
-
     def lipschitz(self, op, xs, weight, ctx):
         from ..lipschitz import no_rule
         return no_rule(op, "no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power "
