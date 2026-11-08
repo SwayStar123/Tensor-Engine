@@ -14,6 +14,7 @@ import torch
 
 from experiments.fuzz.graphs import SWEEP_OPTIMIZERS
 from tensor_engine import SGD, Graph, derive_for, parameterize
+from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import KINDS, PRIMITIVES, Primitive
@@ -124,9 +125,10 @@ def limit_rows(graph: Graph, optimizer, base: dict, *, base_depth: dict | None =
                **kwargs) -> TPResult:
     """Derive ``graph`` under ``optimizer``, run `tp.compare` at ``base`` and normalise its disagreements. ``rules``:
     replaces the derived parameterisation (a planted fault); ``kwargs`` go to `compare`. NotImplementedError and
-    ValueError are the limit's refusals (a ValueError may be a limit bug, so it is kept with its message and frame): a
-    declared gap or NotImplementedError is UNSUPPORTED, a ValueError UNSUPPORTED_OR_ERROR. Logits the rules make grow
-    (the limit's one RuntimeError) are a real disagreement, "LIMIT DIVERGES"."""
+    ValueError are the limit's refusals, DerivationError the engine's (a ValueError may be a limit bug, so it is kept
+    with its message and frame): a declared gap or NotImplementedError is UNSUPPORTED, a ValueError or DerivationError
+    UNSUPPORTED_OR_ERROR. Logits the rules make grow (the limit's one RuntimeError) are a real disagreement, "LIMIT
+    DIVERGES"."""
     declared = unsupported_up_front(graph, optimizer)
     if declared is not None:
         return TPResult.not_applicable(declared, "NotImplementedError", UNSUPPORTED)
@@ -139,7 +141,7 @@ def limit_rows(graph: Graph, optimizer, base: dict, *, base_depth: dict | None =
         rows = compare(graph, d, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
                        **kwargs)
-    except (NotImplementedError, ValueError) as e:
+    except (NotImplementedError, ValueError, DerivationError) as e:
         triage = UNSUPPORTED if isinstance(e, NotImplementedError) else UNSUPPORTED_OR_ERROR
         return TPResult.not_applicable(str(e) or repr(e), type(e).__name__, triage, _where(e))
     except RuntimeError as e:   # after NotImplementedError, its subclass
