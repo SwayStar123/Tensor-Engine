@@ -244,3 +244,95 @@ def test_a_convolution_module_applied_twice_is_one_parameter():
     assert reads.count(("linear", "conv.weight")) == 2
     assert [name for kind, name in reads if kind == "grouped"] == ["grouped.weight"] * 2
     assert traced.graph.params["conv.weight"].tied and traced.graph.params["grouped.weight"].tied
+
+
+class _SubtractingBlock(nn.Module):
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.f = nn.Linear(width, width, bias=False)
+        self.g = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        z = self.g(x)
+        g = torch.sigmoid(z)
+        return {"sub": lambda: x - self.f(F.gelu(x)),
+                "neg": lambda: x + torch.neg(self.f(F.gelu(x))),
+                "interpolate": lambda: x + g * (self.f(x) - x),
+                "interpolate_neg": lambda: x + g * (self.f(x) + torch.neg(x)),
+                "highway": lambda: x * (1 - g) + g * self.f(x),
+                "highway_sigmoid": lambda: x * torch.sigmoid(-z) + g * self.f(x)}[self.how]()
+
+
+class _SubtractingStack(nn.Module):
+    def __init__(self, width, depth, how):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.blocks = nn.ModuleList(_SubtractingBlock(width, how) for _ in range(depth))
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
+def _stack(how):
+    return trace(lambda width, depth: _SubtractingStack(width, depth, how), TOKENS, None, {"x": "BTF"},
+                 axes={"width": (16, 32), "depth": (1, 2)})
+
+
+@pytest.mark.parametrize("how, negated", [("sub", "neg"), ("interpolate", "interpolate_neg")])
+def test_a_subtraction_in_a_depth_stack_lowers_as_the_addition_of_a_negation(how, negated):
+    """GA2-F-3: ``a - b`` in a repeated block traces as ``a + neg(b)``, the stream update included."""
+    ops = [[(op.kind, op.attrs) for op in _stack(name).graph.ops] for name in (how, negated)]
+    assert "residual" in [kind for kind, _ in ops[0]]
+    assert ops[0] == ops[1]
+
+
+def test_a_highway_update_with_a_subtraction_is_refused_as_its_subtraction_free_form():
+    """``x * (1 - g) + g * f(x)`` is no residual add, with or without the subtraction (1 - sigmoid(z) = sigmoid(-z))."""
+    errors = []
+    for how in ("highway", "highway_sigmoid"):
+        with pytest.raises(FrontendError) as error:
+            _stack(how)
+        errors.append(str(error.value))
+    assert errors[0] == errors[1]
+
+
+class _ParameterSubtraction(nn.Module):
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+        self.al = nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        h = self.a(x)
+        if self.how == "one_minus":
+            h = h * (1 - self.al)
+        elif self.how == "minus":
+            h = h - self.al
+        elif self.how == "node_alpha":
+            h = torch.sub(h, self.a(h), alpha=h.shape[-1] // 16)
+        elif self.how == "keyword":
+            h = torch.sub(h, other=self.a(h))
+        return self.out(h)
+
+
+def test_one_minus_a_zero_initialised_parameter_is_one_map_of_it():
+    """``1 - p`` is one value-changing map of p, O(1) at p = 0 (the parameter-map classifier reads it whole)."""
+    assert _kinds(lambda width: _ParameterSubtraction(width, "one_minus")) == ["linear", "gain", "linear"]
+
+
+def test_a_subtracted_zero_initialised_parameter_is_a_bias():
+    traced = trace(lambda width: _ParameterSubtraction(width, "minus"), TOKENS, (16, 32), {"x": "BTF"})
+    assert [op.kind for op in traced.graph.ops if op.param is not None and op.param.name == "al"] == ["bias"]
+
+
+@pytest.mark.parametrize("how, match", [("node_alpha", "alpha"), ("keyword", "positionally")])
+def test_a_subtraction_alpha_or_operand_the_frontend_cannot_read_is_a_frontend_error(how, match):
+    with pytest.raises(FrontendError, match=match):
+        trace(lambda width: _ParameterSubtraction(width, how), TOKENS, (16, 32), {"x": "BTF"})
