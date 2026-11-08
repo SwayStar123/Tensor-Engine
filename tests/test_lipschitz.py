@@ -18,11 +18,13 @@ from tensor_engine.dual import DUAL
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
+from tensor_engine.assumptions import bounded_data, subgaussian_input
 from tensor_engine.claims import lipschitz as lipschitz_claims
 from tensor_engine.model_zoo import models
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.param_geometry import is_lookup_input
+from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import executed_k, moe_block
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.norm import couples_slots
@@ -56,6 +58,20 @@ def test_bounds_simplify_and_evaluate():
     assert L.largest(a, 2.0).evaluate({"a": 1.0}) == 2.0 and not L.largest(a, infinite).bounded
     with pytest.raises(ValueError):
         L.const(-1.0)
+
+
+def test_exp_bounds_fold_evaluate_and_overflow():
+    """`Bound.exp`: a unit constant folds, any other bound is an "exp" node evaluated as e^(its argument), unbounded
+    stays unbounded; past float range it is infinite and `Certificate.explain` says the exp overflowed."""
+    a = L.symbol("a")
+    assert L.const(1.0).exp().kind == "const" and L.const(1.0).exp().value == math.e
+    assert a.exp().kind == "exp" and a.exp().evaluate({"a": 2.0}) == math.exp(2.0)
+    assert L.const(2.0, Mono.of(width=1)).exp().kind == "exp" and not L.unbounded("why").exp().bounded
+    assert L.const(708.0).exp().value == math.exp(708.0) and L.const(710.0).exp().kind == "unbounded"
+    assert (a.exp() * 2).evaluate({"a": 800.0}) == math.inf
+    (why,) = L.Certificate({}, {}, {}).explain(a.exp() * 2, {"a": 800.0})
+    assert why.startswith("e^800 overflows float range")
+    assert L.Certificate({}, {}, {}).explain(a.exp(), {"a": 1.0}) == []
 
 
 def test_deep_bounds_evaluate_without_recursion():
@@ -98,11 +114,25 @@ def test_conversions_hold_and_are_attained(source, target):
 @pytest.mark.parametrize("name", list(ACTIVATIONS))
 def test_activation_constants_hold_on_a_grid(name):
     """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the
-    magnitude bound holds."""
+    magnitude bound holds. An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3."""
     act, phi = ACTIVATIONS[name], numpy_functions()[name]
+    if act.floored:          # on x >= m: slope at most 1 / (2 sqrt m), attained at m; value at least sqrt m
+        for m in (0.5, 1.0, 3.0):
+            x = np.linspace(m, 40, 800001)
+            slopes = np.abs(np.diff(phi(x)) / np.diff(x))
+            assert 1 / (2 * math.sqrt(m)) * (1 - 1e-3) <= slopes.max() <= 1 / (2 * math.sqrt(m)) * TOL
+            assert phi(x).min() >= math.sqrt(m)
+        return
     x = np.linspace(-40, 40, 800001)
     y = phi(x)
     slopes = np.abs(np.diff(y) / np.diff(x))
+    if act.on_range is not None:
+        for m in (0.5, 1.0, 3.0):
+            inside = np.abs(x) <= m
+            c = act.on_range(L.const(m)).evaluate({})
+            assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) <= c * TOL
+            assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) >= c * (1 - 1e-3)
+        return
     assert slopes.max() <= act.lipschitz * TOL
     assert slopes.max() >= act.lipschitz - 1e-4
     a, b, cap = act.magnitude
@@ -119,11 +149,12 @@ def test_every_primitive_states_a_rule():
 
 
 def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None):
-    """A float64 `GraphModel` (every base dim 6 unless given, ``blocks`` base blocks per stream) at the axes' ``ratios``
-    (default 1: the base shape), derived under Adam (or ``derivation``)."""
+    """A float64 `GraphModel` (every growing base dim 6 unless given, a fixed one its exact extent; ``blocks`` base
+    blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``)."""
     d = derivation or derive(graph)
     streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
-    shape = Shape({name: 6 for name in graph.dims} | dict(base or {}),
+    sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
+    shape = Shape(sizes | dict(base or {}),
                   {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks))
     torch.manual_seed(seed)
     return GraphModel(graph, d, parameterize(d, ADAM), shape).double()
@@ -202,15 +233,117 @@ def conv_net():
 
 
 def acts_graph():
-    """Every activation through one act op, summed."""
+    """Every activation with a Lipschitz rule (not a floored one: `test_floored_sqrt_has_no_certificate`) through one
+    act op, summed."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
     y = h
-    for fn in ACTIVATIONS:
+    for fn in (fn for fn, a in ACTIVATIONS.items() if not a.floored):
         y = g.add(y, g.act(h, fn, f"act_{fn}"), f"sum_{fn}")
     g.loss(g.linear(y, g.dim("out"), "W_out"))
     return g
+
+
+def test_acts_graph_exp_rests_on_bounded_data():
+    """exp reads a fixed fan-in map of the dense input: sub-Gaussian at init under its bounded data premise."""
+    premises = {s for s in derive(acts_graph()).stated
+                if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}
+    assert premises == {subgaussian_input("act_exp", "exp", range_claims("exp")), bounded_data("x")}
+
+
+def test_floored_sqrt_has_no_certificate():
+    """sqrt's Lipschitz constant 1 / (2 sqrt m) needs its input's floor m, which the certificate does not track: its
+    certificate is unbounded, with that reason."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    s = g.act(g.offset(g.mul(h, h, "sq"), "one", value=1.0), "sqrt", "s")
+    g.loss(g.linear(s, g.dim("out"), "W_out"))
+    ((_, out),) = L.certify(build(g), SEQ).outputs.items()
+    assert not out.size.bounded and any("sqrt's constant 1 / (2 sqrt m)" in r for r in out.size.reasons)
+
+
+def test_exp_input_range_is_derived_from_the_certificate():
+    """exp's range M (`Certificate.ranges`) is its input's max-norm bound: exactly tanh's cap 1 behind a tanh, whatever
+    the weights (every symbol infinite), and in the weight and data symbols behind a linear map of dense data."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", "t")
+    g.loss(g.linear(g.act(h, "exp", "e"), g.dim("out"), "W_out"))
+    capped = L.certify(build(g), SEQ)
+    behind_data = L.certify(build(acts_graph()), SEQ)
+    assert set(capped.ranges) == {"e"} and set(behind_data.ranges) == {"act_exp"}
+    every_symbol = dict.fromkeys(capped.ranges["e"].symbols() | behind_data.ranges["act_exp"].symbols(), math.inf)
+    assert capped.ranges["e"].evaluate(every_symbol) == 1.0
+    assert behind_data.ranges["act_exp"].evaluate(every_symbol) == math.inf
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
+@pytest.mark.parametrize("fn", [fn for fn, a in ACTIVATIONS.items() if a.on_range is not None])
+def test_on_range_overflow_is_the_executed_one(fn, dtype):
+    """An on-range activation's `Activation.overflow` at a dtype is where its output there turns inf: finite at the
+    dtype's largest input at most it, inf at the next one."""
+    from tensor_engine import torch_ops
+    at = ACTIVATIONS[fn].overflow(dtype)
+    near = torch.tensor(at, dtype=dtype)
+    step = torch.tensor(-math.inf if near.item() > at else math.inf, dtype=dtype)
+    out = torch_ops.act(torch.stack(sorted((near, torch.nextafter(near, step)))), fn)
+    assert torch.isfinite(out[0]) and torch.isinf(out[1])
+
+
+def test_exp_overflow_follows_the_dtype():
+    assert [round(ACTIVATIONS["exp"].overflow(d), 2) for d in (torch.float16, torch.float32, torch.float64)] == [
+        11.09, 88.72, 709.78]
+
+
+def _capped_exp(cap: float) -> Graph:
+    """exp of a tanh's output times a fixed ``cap``: its range M = cap whatever the weights."""
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "tanh", "t")
+    s = g.scale(h, Mono(), "s", base_factor=cap)
+    g.loss(g.linear(g.act(s, "exp", "e"), g.dim("out"), "W_out"))
+    return g
+
+
+F16, F32, F64 = torch.float16, torch.float32, torch.float64
+
+
+@pytest.mark.parametrize("dtype,cap,caught", [(F32, 2.0, False), (F32, 88.0, False), (F32, 89.0, True),
+                                              (F32, 1e3, True), (F16, 11.0, False), (F16, 12.0, True),
+                                              (None, 89.0, False), (None, 710.0, True)])
+def test_exp_known_range_at_its_dtype_overflow_is_refused(dtype, cap, caught):
+    """The certificate refuses exp's range M once it reaches the execution dtype's overflow (float32: 88.72, float16:
+    11.09; default the model's, here float64: 709.78), where the executed output is inf, and bounds it below."""
+    certificate = L.certify(build(_capped_exp(cap)), SEQ, dtype=dtype)
+    ((_, out),) = certificate.outputs.items()
+    every_symbol = dict.fromkeys(certificate.ranges["e"].symbols(), math.inf)
+    assert certificate.ranges["e"].evaluate(every_symbol) == cap
+    assert out.size.bounded is not caught
+    shown = f"{dtype or F64} overflow {ACTIVATIONS['exp'].overflow(dtype or F64):.4g}"
+    assert caught == any(f"reaches its {shown}" in r for r in out.size.reasons)
+
+
+class CappedExp(torch.nn.Module):
+    """exp of a tanh's output times a fixed 12 (past float16's exp overflow 11.09, within float32's)."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.fc, self.head = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        return self.head(torch.exp(12.0 * torch.tanh(self.fc(x))))
+
+
+@pytest.mark.parametrize("dtype,caught", [(None, False), (F16, True)])
+def test_certify_module_reads_overflow_at_the_execution_dtype(dtype, caught):
+    """A float32 module executed in float16 (autocast, half) is certified at float16's overflow when given that
+    dtype, and at its parameters' float32 by default."""
+    from tensor_engine import trace
+
+    traced = trace(CappedExp, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    certificate, _ = L.certify_module(traced, CappedExp(16), {"width": 16}, 1, dtype=dtype)
+    ((_, out),) = certificate.outputs.items()
+    assert out.size.bounded is not caught
+    shown = f"{dtype or F32} overflow {ACTIVATIONS['exp'].overflow(dtype or F32):.4g}"
+    assert caught == any(f"reaches its {shown}" in r for r in out.size.reasons)
 
 
 def position_reductions():
@@ -551,6 +684,8 @@ def test_traced_convolution_bounds_hold(name):
 # ----- which ops have no finite rule, and which variants of each rule are checked ----------------------------------------
 
 # the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
+SCAN_UNBOUNDED = ("no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power of the "
+                  "factors' bound for a product), which the certificate's context does not carry")
 UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
@@ -558,6 +693,8 @@ UNBOUNDED = {
     "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
     "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
                             "which the certificate's context does not carry"},
+    "conformance:scan": {f"scan {name}: {SCAN_UNBOUNDED}"
+                         for name in ("cumsum_positions", "cumprod_positions", "cumsum_state")},
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
                           "the slots, whose count is not in the shape"},
@@ -609,7 +746,8 @@ def _delta(op, ctx):
 # branch. The branches with an unbounded rule (route k < N or normalised weights, top-k key masks, batch statistics, a
 # grouped convolution, ...) are in UNBOUNDED.
 VARIANTS = {
-    "act": (lambda op, ctx: op.attrs["fn"], set(ACTIVATIONS)),
+    # a floored activation (sqrt) has no finite rule: `test_floored_sqrt_has_no_certificate`
+    "act": (lambda op, ctx: op.attrs["fn"], {fn for fn, a in ACTIVATIONS.items() if not a.floored}),
     "bias": (_flags("channel_axis", "param_slice"), {"plain", "channel_axis", "param_slice"}),
     "concat": (lambda op, ctx: op.attrs["along"], {"features", "positions"}),
     "delta_rule": (_delta, {"beta+decay erase=True", " erase=True", "beta erase=False", "+decay erase=False",
@@ -634,7 +772,8 @@ VARIANTS = {
     "spatial_pool": (lambda op, ctx: op.attrs["spatial_pool"]["kind"]
                      + ("+divisor_override" if op.attrs["spatial_pool"].get("divisor_override") else ""),
                      {"max", "avg", "adaptive_max", "adaptive_avg", "avg+divisor_override"}),
-    "spatial_transform": (lambda op, ctx: op.attrs["transform"][0], {"pad", "interpolate"}),
+    "scan": (lambda op, ctx: op.attrs["fn"], set()),
+    "spatial_transform": (lambda op, ctx: op.attrs["transform"][0], {"pad", "interpolate", "roll"}),
     "unfold": (lambda op, ctx: op.attrs["unfold"]["kind"], {"spatial", "tensor"}),
 }
 
@@ -1093,6 +1232,60 @@ def test_growth_composes_by_the_exponent_algebra():
     assert (n * 3 + n).kind == "const" and (n * 3 + n).value == 32 and g(n * 3 + n) == G.power(1)   # one scale folds
     assert (n + 1).kind == "sum" and g(n + 1) == G.power(1)                                 # two scales stay apart
     assert G.growth(n, DEPTH, leaves.__getitem__) == G.power(0)
+
+
+def test_exp_growth_by_its_argument():
+    """e^b (`claims.GROWTH_ALGEBRA`'s exp clauses): bounded where b is at most a constant by its constants (a min with
+    one included) or of exponent below 0; faster than every power where b's exponent is above 0; open at exponent 0
+    resting on a symbol (b = c log n gives n^c), and b's own kind where it is open, faster or infinite."""
+    n = L.const(8.0, Mono.of(width=1))
+    leaves = {"w": G.power(0), "u": G.power(Fraction(-1, 2)), "fast": G.Growth("faster", why="fast"),
+              "premise": G.Growth("infinite", why="unstated")}
+    w, u, fast, premise = (L.symbol(name) for name in leaves)
+
+    def g(bound):
+        return G.growth(bound, WIDTH, leaves.__getitem__)
+    assert g((n ** -0.5).exp()) == G.power(0) and g(L.least(w * n, 3.0).exp()) == G.power(0)
+    assert g(u.exp()) == G.power(0) and g((n ** -0.5 + 1).exp()) == G.power(0)
+    assert g(w.exp()).kind == "open" and g((w * n).exp()).kind == "faster" and g(n.exp()).kind == "faster"
+    assert g(fast.exp()).kind == "faster" and g(premise.exp()).kind == "infinite"
+    assert g(L.const(2.0, "a table").exp()).kind == "open"
+    assert G.growth(n.exp(), DEPTH, leaves.__getitem__) == G.power(0)
+
+
+def _exp_mlp(bounded: bool) -> Graph:
+    """x -> W_in -> tanh -> exp (its input in [-1, 1]) -> W_out, or with a hidden map W_h before the exp."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "tanh", name="t")
+    h = h if bounded else g.linear(h, d, "W_h")
+    g.loss(g.linear(g.act(h, "exp", name="e"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("bounded", [True, False], ids=["exp_tanh", "exp_linear"])
+def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
+    """exp's rule is e^M at its input's max-norm bound M (`Activation.on_range`). Through tanh M <= 1, so every
+    constant is Theta(1); after a hidden map M grows like width^(1/2) and every constant faster than every power.
+    Either way the certified input-Lipschitz constant and output magnitude bound the measured ones."""
+    graph = _exp_mlp(bounded)
+    d = derive(graph)
+    model = build(graph, derivation=d)
+    certificate = L.certify(model, SEQ)
+    ((name, out),) = certificate.outputs.items()
+    ((_, rows),) = G.exponents(certificate, G.weight_scales(certificate, d)).outputs.items()
+    assert {label: g["width"] if bounded else g["width"].kind for label, g in rows.items()} == \
+        dict.fromkeys(rows, G.power(0) if bounded else "faster")
+    torch.manual_seed(1)
+    inputs = _draw_inputs(model, 2, SEQ)
+    norms, y = L.weight_norms(certificate, model), _logits(model, inputs)
+    for trial in range(6):
+        moved = inputs | {"x": inputs["x"] + 10.0 ** (-3 + trial / 2) * torch.randn_like(inputs["x"])}
+        values = norms | {"|x|": max(L.measure(inputs["x"], "rms", 1), L.measure(moved["x"], "rms", 1))}
+        allowed = (certificate.input_lipschitz(name)["x"].evaluate(values)
+                   * L.measure(moved["x"] - inputs["x"], "rms", 1))
+        assert 0 < L.measure(_logits(model, moved) - y, "rms", 1) <= allowed * TOL
+        assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 
 
 def test_growth_reads_the_claims(monkeypatch):

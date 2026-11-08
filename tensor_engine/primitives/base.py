@@ -60,7 +60,7 @@ from enum import Enum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
-from .. import lineage, rules
+from .. import lineage, provenance, rules
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
@@ -68,6 +68,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -80,6 +81,20 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
 KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
+BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
+POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
+
+
+class Tail(NamedTuple):
+    """An entry tail at init (`Primitive.entry_tail`), scale-free. ``law``: BOUNDED (within a fixed multiple of the
+    entries' scale almost surely) or SUBGAUSSIAN (||x / s||_psi2 <= K at every size with one K, s the entries' scale:
+    so E e^(lambda x / s) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with one v, mean included). ``along``:
+    feature dims whose coordinates index slices of the tensor (over every position) independent given the inputs of
+    the ops producing them, each entry's bound holding given them; a parameter shared across a dim's coordinates
+    (broadcast over it) leaves that dim out, as does a join of operands sharing a random source (`heavier`). Lighter:
+    a lighter law and a superset ``along``."""
+    law: str
+    along: frozenset = frozenset()
 
 
 class PairCounts(NamedTuple):
@@ -658,6 +673,19 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
+    def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
+        """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
+        ``along`` is what a sum over a growing count reads (`assumptions.subgaussian_input`'s induction); bounded data
+        has none. Default: an op keeping its inputs' entries in place (same dims) up to fixed O(1) offsets and a
+        multiplier (`keeps_entries`) keeps their join as the multiplier allows (`scaled_tail`); any other derives
+        none."""
+        return scaled_tail(op, heavier(op, *tails)) if self.keeps_entries(op) else None
+
+    def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
+        """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
+        least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default)."""
+        return None
+
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
         """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
         (a layout step the frontend measures through that node); default: none."""
@@ -1192,6 +1220,13 @@ def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
 
 
+def loaded_table_tail(self, op: Op, tails) -> Tail | None:
+    """`Primitive.entry_tail` of an op that may read a module buffer loaded at each scale: such a table grows with the
+    scale (`LOADED_TABLE_ENTRIES` bounds its RMS, not its largest entry), so no tail is derived; a recorded one is
+    fixed."""
+    return None if "buffer" in op.attrs else Primitive.entry_tail(self, op, tails)
+
+
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 
 
@@ -1220,6 +1255,178 @@ def visible_keys(t) -> KeyRestriction | None:
     finally:
         _VISIBLE.reset(token)
     return memo[id(t.producer)]
+
+
+def heavier(op: Op, *tails: Tail | None) -> Tail | None:
+    """The join of the entry tails (`Tail`) of ``op``'s operands: its inputs, then its parameter if one more tail is
+    given. The heavier law, None (no tail derived) the heaviest: per entry, a sum of bounded or sub-Gaussian terms
+    (||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2) and a product with a bounded factor (|a b| <= M |b|) stay sub-Gaussian
+    at every size, whatever the operands' dependence. Independent along the dims all are only if the operands are
+    independent as whole vectors (`independent_operands`): coordinatewise independence of each does not make their
+    product's terms independent (U_i and B_i = Z U_i on an event of probability 1/n, else V_i, random signs:
+    E e^(lambda sum_i U_i B_i / sqrt n) >= cosh(lambda sqrt n) / n), so otherwise along none (conservative: a function
+    of the other operand's own entries, tanh(h) h, would keep it)."""
+    if None in tails:
+        return None
+    law = SUBGAUSSIAN if any(t.law == SUBGAUSSIAN for t in tails) else BOUNDED
+    if not independent_operands(op, len(tails) > len(op.inputs)):
+        return Tail(law)
+    return Tail(law, frozenset.intersection(*(t.along for t in tails)))
+
+
+STREAMED = ("stream",)  # a residual stream's draws (`random_sources`): those of the layers before, not in the graph
+
+
+def independent_operands(op: Op, with_param: bool = False) -> bool:
+    """Whether ``op``'s inputs (and its parameter, ``with_param``) are independent as whole vectors given the graph's
+    data: their random sources (`random_sources`) are disjoint, and a residual stream's (`STREAMED`) meet any other."""
+    sets = [random_sources(x) for x in op.inputs] + ([_draws(op)] if with_param else [])
+    seen: frozenset = frozenset()
+    for s in sets:
+        if s & seen or s and seen and STREAMED in s | seen:
+            return False
+        seen |= s
+    return True
+
+
+def random_sources(t) -> frozenset:
+    """The random draws ``t``'s entries depend on at init given the graph's data (`_draws`), each upstream op's, each op
+    evaluated once (`_scoped`)."""
+    out = _scoped("random sources")
+    for op in _upstream(t, out):
+        out[op] = frozenset().union(_draws(op), *(out[x.producer] for x in op.inputs if x.producer is not None))
+    return frozenset() if t.producer is None else out[t.producer]
+
+
+def _draws(op: Op) -> frozenset:
+    """``op``'s own random draws at init: its parameter if drawn at random (not zero, constant or pretrained; tied uses
+    share its name), a fresh noise draw (`Primitive.noise_channel`), and for a residual stream op the draws of the
+    layers before its typical one and what they read (`STREAMED`, which the graph does not list)."""
+    from . import of
+    primitive, p = of(op), op.param
+    own = set()
+    if p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const" \
+            and (p.init_law is not None or not primitive.constant_param):
+        own.add(("param", p.name))
+    if primitive.noise_channel(op) is not None:
+        own.add(("noise", op.output.name))
+    if primitive.stream_role is not None:
+        own.add(STREAMED)
+    return frozenset(own)
+
+
+def restricted(tail: Tail | None, dims) -> Tail | None:
+    """``tail`` independent only along those of its dims in ``dims``."""
+    return None if tail is None else Tail(tail.law, tail.along & frozenset(dims))
+
+
+def param_along(op: Op, dims) -> frozenset:
+    """The output dims among ``dims`` (some of ``op``'s parameter's) its slices of the parameter are independent along:
+    none for a tied parameter (`Param.tied`), whose entries another use also reads."""
+    return frozenset() if op.param.tied else frozenset(dims) & frozenset(op.output.dims)
+
+
+def bounded(tail: Tail | None) -> bool:
+    """Whether entries of tail ``tail`` are bounded (`Tail`)."""
+    return tail is not None and tail.law == BOUNDED
+
+
+def subgaussian(tail: Tail | None) -> bool:
+    """Whether entries of tail ``tail`` are sub-Gaussian and not derived bounded (`Tail`)."""
+    return tail is not None and tail.law == SUBGAUSSIAN
+
+
+def independent_along(tail: Tail | None, dims) -> bool:
+    """Whether a sum over ``dims`` of entries of tail ``tail`` adds independent terms (`Tail.along`): the growing
+    ones among them are all in ``along`` (a fixed count adds O(1) blocks, each one term)."""
+    return tail is not None and {d for d in dims if provenance.count_grows(d.size)} <= tail.along
+
+
+def scaled_tail(op: Op, tail: Tail | None) -> Tail | None:
+    """The tail of ``op``'s output entries of tail ``tail`` times its fused multiplier: none or a fixed one of exponent
+    <= 0 (O(1) at every size) keeps it; any other is a derived or growing scale (`derived_scale_tail`)."""
+    if not op.has_factor or (op.factor is not None and op.factor.le(ONE)):
+        return tail
+    return derived_scale_tail(tail)
+
+
+def derived_scale_tail(tail: Tail | None) -> Tail | None:
+    """The tail of entries of tail ``tail`` times a derived, possibly growing scale: no longer a bounded range, but
+    sub-Gaussian at its scale (a bounded entry is, ||x||_psi2 <= M / sqrt(ln 2)), independent along the same dims."""
+    return None if tail is None else Tail(SUBGAUSSIAN, tail.along)
+
+
+def entry_tail(t, unassumed=None) -> Tail | None:
+    """The tail of ``t``'s entries at init at every size, from the graph's structure (`Primitive.entry_tail`): each
+    upstream producer's `Primitive.entry_tail`, evaluated once, inputs first. A one-hot or position-index graph
+    input is bounded, as is a frontend feature map through a capped map; dense data too (`assumptions.bounded_data`)
+    unless it is ``unassumed``; none of them independent along any dim. A fixed projection or uncapped feature map
+    derives none (`graph.INPUT_ORIGINS`)."""
+    from . import of
+
+    def given(x):
+        if x.producer is not None:
+            return out[x.producer]
+        if is_lookup_input(x) or x.origin == "capped_map":
+            return Tail(BOUNDED)
+        return Tail(BOUNDED) if _assumed_data(x) and x is not unassumed else None
+
+    out = _scoped("entry tails", unassumed)
+    for op in _upstream(t, out):
+        out[op] = of(op).entry_tail(op, [given(x) for x in op.inputs])
+    return given(t)
+
+
+def weaker(*floors: str | None) -> str | None:
+    """The weakest of entry floors (`entry_floor`; None, no floor derived, is the weakest)."""
+    return None if None in floors else NONNEGATIVE if NONNEGATIVE in floors else POSITIVE
+
+
+def entry_floor(t) -> str | None:
+    """The floor of ``t``'s entries at every size and step, from the graph's structure (POSITIVE, NONNEGATIVE or
+    None): each upstream producer's `Primitive.entry_floor`, evaluated once, inputs first; a graph input has none."""
+    from . import of
+    out = _scoped("entry floors")
+    for op in _upstream(t, out):
+        out[op] = of(op).entry_floor(op, [None if x.producer is None else out[x.producer] for x in op.inputs])
+    return None if t.producer is None else out[t.producer]
+
+
+def _assumed_data(x) -> bool:
+    """Whether graph input ``x`` is dense data, whose entries are taken bounded (`assumptions.bounded_data`)."""
+    return x.encoding == "dense" and x.origin == "data"
+
+
+def data_premises(t) -> tuple[str, ...]:
+    """The dense data inputs whose assumed bounded entries ``t``'s entry tail rests on (`entry_tail`); it rests on them
+    jointly. Each is found by dropping it alone, which misses none while no rule takes the lighter of two tails."""
+    inputs = {id(x): x for op in _upstream(t) for x in op.inputs if x.producer is None}
+    if t.producer is None:
+        inputs[id(t)] = t
+    tail = entry_tail(t)
+    return tuple(sorted(x.name for x in inputs.values() if _assumed_data(x) and entry_tail(t, unassumed=x) != tail))
+
+
+def _scoped(name: str, *kept) -> dict:
+    """A memo of per-op values keyed by the op itself (kept alive, so a graph copied and freed inside the scope, e.g.
+    `solve._pretraining`'s, never lends its ids to another), one per derivation scope (`rule_memo.once`: no op changes
+    inside it) and ``kept`` objects; outside a scope, a fresh one per call."""
+    from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
+    return rule_memo.once((name, *map(id, kept)), kept, dict)
+
+
+def _upstream(t, known=()) -> list:
+    """The ops ``t`` depends on, each once, inputs first, short of those in ``known`` (ops) and their inputs."""
+    order, seen, stack = [], set(), [] if t.producer is None or t.producer in known else [(t.producer, False)]
+    while stack:
+        op, expanded = stack.pop()
+        if expanded:
+            order.append(op)
+        elif op not in seen and op not in known:
+            seen.add(op)
+            stack.append((op, True))
+            stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
+    return order
 
 
 def visible_counts(t, hidden: str) -> PairCounts | None:

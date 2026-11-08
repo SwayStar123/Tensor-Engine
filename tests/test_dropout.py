@@ -461,6 +461,21 @@ def test_drop_path_traces_as_per_example_dropout_on_the_branch(name):
 
 
 @pytest.mark.corpus
+@pytest.mark.parametrize("library", ["timm", "torchvision"])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_the_executed_drop_path_draws_its_masks_as_the_libraries_do(library, dtype):
+    """The graph check replays a module's stochastic depth from the same seed, so the executor draws the same masks."""
+    x = torch.randn(64, 3, 5, dtype=dtype)
+    torch.manual_seed(0)
+    if library == "timm":
+        expected = importlib.import_module("timm.layers").drop_path(x, 0.3, True)
+    else:
+        expected = importlib.import_module("torchvision.ops").stochastic_depth(x, 0.3, "row", True)
+    torch.manual_seed(0)
+    assert torch.equal(dropout_op(x, 0.3, per_example=True), expected)
+
+
+@pytest.mark.corpus
 def test_drop_path_that_is_not_per_example_inverted_dropout_is_refused():
     tv = importlib.import_module("torchvision.ops")
     with pytest.raises(FrontendError, match="mode 'batch'"):

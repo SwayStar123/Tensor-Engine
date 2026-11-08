@@ -37,7 +37,8 @@
      normalised residual stream (`SweepConvDepth.lean`: its head stream bound derived block by block); `SweepConv.lean`,
      `SweepSlow.lean`: when the stream loop converges (exact condition,
      a bound from monotonicity in a finite set, no bound in terms of the graph alone); `LowerConcat.lean`,
-     `ConcreteCatNorm.lean`: lower bounds carried through concatenations; `Violated.lean`: runs past a violated
+     `ConcreteCatNorm.lean`: lower bounds carried through concatenations; `LinkExpSubgaussian.lean`: exp's per-op
+     hypotheses on a sub-Gaussian input; `Violated.lean`: runs past a violated
      requirement (sound where no violation is upstream; not in general downstream). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RuleCheck
@@ -46,12 +47,11 @@ import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 import TensorEngine.Proofs.RuleCheck.ConcreteMuon
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
-import TensorEngine.Proofs.RuleCheck.Link8
-import TensorEngine.Proofs.RuleCheck.Link9
 import TensorEngine.Proofs.RuleCheck.LinkActions
 import TensorEngine.Proofs.RuleCheck.LinkBundles
 import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
 import TensorEngine.Proofs.RuleCheck.LinkContract
+import TensorEngine.Proofs.RuleCheck.LinkExpSubgaussian
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Param
 import TensorEngine.Proofs.RuleCheck.SweepConvDepth

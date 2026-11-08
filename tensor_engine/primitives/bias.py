@@ -8,9 +8,10 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, Dependence, Primitive,
-                   Sums, equal, mix, own_first, passes, released_zeros_stated, rescaled, stored_std, weight_gradient,
-                   weight_std, param_axes, same_axes, suffix_axes)
+from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
+                   param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
+                   suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -81,6 +82,15 @@ class Bias(Primitive):
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
+
+    def entry_tail(self, op, tails):
+        # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance) along the dims b varies along,
+        # shared over the rest and over all of them if tied (`param_along`), joined with x's tail as operands with
+        # disjoint random sources only are (`heavier`); a pretrained b has no init law
+        if op.param.pretrained is not None:
+            return None
+        b = Tail(SUBGAUSSIAN, param_along(op, op.attrs.get("bias_dims", op.param.shape)))
+        return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies

@@ -112,13 +112,13 @@ theorem linearInitLower_of_real {σ k fi : Exp} {m nn : ℝ → ℕ} (L : LinLay
     change). -/
 theorem reluClaims_of_real (f : String)
     (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨ f = "hardswish" ∨
-      f = "gelu_tanh" ∨ f = "sin") {n : ℝ → ℕ}
+      f = "gelu_tanh" ∨ f = "sin" ∨ f = "abs") {n : ℝ → ℕ}
     (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X)
     (hDX : ∀ c, MsInt Ω n (DX c)) :
     ReluClaims A r (CQ Ω n X DX) (CQ Ω n (fun N ω i => actFn f (X N ω i)) fun c N ω i =>
       actFn f (X N ω i + DX c N ω i) - actFn f (X N ω i)) := by
   have hf' : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨
-      f = "hardsigmoid" ∨ f = "hardswish" ∨ f = "gelu_tanh" ∨ f = "sin" ∨ f = "bounded_decay" := by tauto
+      f = "hardsigmoid" ∨ f = "hardswish" ∨ f = "gelu_tanh" ∨ f = "sin" ∨ f = "bounded_decay" ∨ f = "abs" := by tauto
   have hch : ∀ c N, EQ Ω n (fun N ω i => actFn f (X N ω i + DX c N ω i) - actFn f (X N ω i)) N
       ≤ (7 / 4) ^ 2 * EQ Ω n (DX c) N := fun c N =>
     EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le f hf' (n N) (X N ω) (DX c N ω))

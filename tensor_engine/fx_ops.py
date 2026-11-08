@@ -1,8 +1,11 @@
-"""Reading fx nodes: an op's name whatever its spelling, its arguments by keyword or position, and the op sets the
-frontend and the top-k dispatch rewrite share."""
+"""Reading fx nodes: an op's name whatever its spelling, its arguments by keyword or position, the in-place writes a
+recorded run makes, and the op sets the frontend and the top-k dispatch rewrite share."""
 from __future__ import annotations
 
+import torch
 import torch.fx as fx
+from torch.utils._python_dispatch import TorchDispatchMode
+from torch.utils._pytree import tree_leaves
 
 from .activations import traced_functions, traced_methods
 
@@ -13,6 +16,9 @@ ARITHMETIC = {"add", "mul", "truediv", "div"}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 SHAPE_READS = {"size", "dim", "numel", "sym_size", "sym_size.int"}       # metadata reads: no values flow through
 METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}
+# augmented assignment (``v += 1``), as Dynamo export and the frontend's tracer record it (`fx_rewrites.AugmentedProxy`)
+IN_PLACE_OPERATORS = {"iadd", "isub", "imul", "itruediv", "ifloordiv", "imod", "ipow", "imatmul", "iand", "ior", "ixor",
+                      "ilshift", "irshift"}
 
 
 def op_key(node) -> str | None:
@@ -45,3 +51,49 @@ def identity_root(node):
     while isinstance(node, fx.Node) and node.op == "call_method" and node.target in IDENTITY_METHODS:
         node = node.args[0]
     return node
+
+
+def storages(value) -> set:
+    """The keys of the storages a recorded value's tensors read (none for a number, or a tensor with no entries)."""
+    return {(t.device, t.untyped_storage().data_ptr()) for t in tree_leaves(value)
+            if isinstance(t, torch.Tensor) and t.layout == torch.strided and not t.is_meta
+            and t.untyped_storage().nbytes()}
+
+
+class Written(TorchDispatchMode):
+    """The storages the aten ops run under it write in place (schema arguments marked ``a!``: ``add_``'s self,
+    ``out=``)."""
+
+    def __init__(self):
+        super().__init__()
+        self.storages = set()
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        kwargs = kwargs or {}
+        for i, argument in enumerate(func._schema.arguments):
+            if argument.alias_info is not None and argument.alias_info.is_write:
+                self.storages |= storages(args[i] if i < len(args) else kwargs.get(argument.name))
+        return func(*args, **kwargs)
+
+
+def overwritten(nodes, record) -> dict:
+    """node -> an in-place write that may change its value while another node reads it (``meta["writes"]`` names the
+    storages written); it is unseen only when every holder has one user and the write is made inside the forward."""
+    held = {m: storages(record.get(m.name)) for m in nodes}
+    changed = {}
+    for n in nodes:
+        written = n.meta.get("writes")
+        if not written:
+            continue
+        downstream, stack = {n}, [n]
+        while stack:
+            for user in stack.pop().users:
+                if user not in downstream:
+                    downstream.add(user)
+                    stack.append(user)
+        holders = [m for m in nodes if m not in downstream and held[m] & written]
+        if any(len(m.users) != 1 or not set(m.users) <= {*holders, n} or m.op in ("placeholder", "get_attr")
+               for m in holders):
+            for m in holders:
+                changed.setdefault(m, n)
+    return changed

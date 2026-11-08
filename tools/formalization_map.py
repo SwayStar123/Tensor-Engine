@@ -109,6 +109,8 @@ BRIDGE_TEXT = {
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
     "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
+    "scan": ("a prefix sum or product over a fixed count (a fixed linear map, singular values in [1/2, K]; factors "
+             "bounded by O(1)): every exponent passes; growing counts are refused"),
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -127,6 +129,34 @@ INTENTIONAL_RULE_GAPS = {
 
 PREFIX_MARK = "…"            # ends a Stated name read from an f-string's literal prefix (`_literal_names`)
 
+
+def _range_claims() -> tuple[str, ...]:
+    """The claims of every on-range activation, which its input premises cite (`primitives.act.range_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.act import range_claims
+    return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.on_range is not None for c in range_claims(fn)))
+
+
+def _floor_claims() -> tuple[str, ...]:
+    """The claims of every floored activation, which its input premise cites (`primitives.act.range_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.act import range_claims
+    return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.floored for c in range_claims(fn)))
+
+
+def _subgaussian_claims() -> tuple[str, ...]:
+    """The sub-Gaussian claims of every on-range activation, which that input premise cites
+    (`primitives.act.subgaussian_claims`)."""
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives.act import subgaussian_claims
+    return tuple(dict.fromkeys(c for fn, a in ACTIVATIONS.items() if a.on_range is not None
+                               for c in subgaussian_claims(fn)))
+
+
+# `Stated(...)` sites whose linked claims the call computes: site -> the claims it can link, read from the registry
+COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions.positive_input_floor": _floor_claims,
+                  "assumptions.subgaussian_input": _subgaussian_claims}
+
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
@@ -139,6 +169,26 @@ ASSUMPTION_DISPOSITIONS = {
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
+    "bounded input range at " + PREFIX_MARK: ("structural at init, derived from the graph "
+                                              "(`primitives.base.entry_tail`): "
+                                              "an on-range activation's input lies a.s. in an O(1) range; its "
+                                              "persistence through training is stated (caps aside), M not derived "
+                                              "by the derivation (the Lipschitz certificate reports it, "
+                                              "`lipschitz.certify`; its claims and AbsInt's act_range are proved "
+                                              "under it)"),
+    "positive input floor at " + PREFIX_MARK: ("structural, derived from the graph (`primitives.base.entry_floor`): a "
+                                               "floored activation's input is a.s. at least a positive constant m, m "
+                                               "not derived (its claims are proved on [m, inf))"),
+    "sub-Gaussian input at " + PREFIX_MARK: ("conditional modelling assumption, its consequences proved given it: "
+                                             "per-entry MGF bounds at fixed lambda, change kurtosis and gradient "
+                                             "independence; the sub-Gaussian law is derived in Python, not Lean; "
+                                             "typical values reach the expectation only past width ~e^(2v)"),
+    "bounded data entries at " + PREFIX_MARK: ("data assumption, not derivable from the graph: a dense input's "
+                                                    "entries are bounded, |x| <= O(1); stated only where an "
+                                                    "on-range activation's input premise rests on it"),
+    "prefix-product rows at the first factor's scale": ("approximation, not proved: a fixed-count prefix product's "
+                                                         "later rows read at row 0's scale (exact for Theta(1) "
+                                                         "factors, an upper bound for shrinking ones)"),
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
@@ -579,6 +629,9 @@ ASSUMPTION_DISPOSITIONS = {
     "readout entries": "conditional modelling approximation, known to fail — the Gaussian entry law applied to readout tensors (softmax minus one-hot); stated so fractions there are flagged",
     "rounding position": "conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law",
     "batch-coupled statistics": "conditional modelling assumption — a statistic over the batch couples the examples; neither the backward's shared parts nor the per-example reading of the batch rules (cross-example covariances O(1/B)) is proved",
+    "in-batch scores": ("conditional modelling assumption — a contraction across the batch read as one sequence of the "
+                        "batch's examples at the traced batch size; width and depth rules only, batch and duration "
+                        "rules refused (`sde.parameter_schedules`)"),
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
     "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
     "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
@@ -1157,12 +1210,21 @@ class _StatedCalls(ast.NodeVisitor):
 
     visit_AnnAssign = visit_Assign
 
+    def _links(self, node) -> tuple[str, ...]:
+        """A literal claim tuple, or one the call computes, read from `COMPUTED_LINKS` at its site."""
+        try:
+            return tuple(ast.literal_eval(node))
+        except ValueError:
+            site = ".".join(self.scope)
+            if site not in COMPUTED_LINKS:
+                raise ValueError(f"{site}: a Stated's linked claims are computed; add its site to COMPUTED_LINKS")
+            return COMPUTED_LINKS[site]()
+
     def visit_Call(self, node):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
             keywords = {k.arg: k.value for k in node.keywords}
             name = node.args[0] if node.args else keywords["name"]
-            links = [tuple(ast.literal_eval(keywords[k])) if k in keywords else () for k in ("consequence",
-                                                                                          "special_cases")]
+            links = [self._links(keywords[k]) if k in keywords else () for k in ("consequence", "special_cases")]
             names = _literal_names(name, self.constants)
             if names:
                 self.calls.append((names, ".".join(self.scope), *links))
