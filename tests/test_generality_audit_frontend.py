@@ -224,3 +224,25 @@ def test_a_bias_or_gain_tensor_read_by_two_modules_is_one_parameter():
     assert (readers.count("p.bias"), readers.count("n1.weight")) == (2, 2)
     assert {"q.bias", "n2.weight"}.isdisjoint(traced.graph.params)
     assert traced.aliases == {"q.bias": "p.bias", "n2.weight": "n1.weight"}
+
+
+class _TwiceConv(nn.Module):
+    """One convolution module applied twice, plain and grouped."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp = nn.Conv1d(5, width, 3, padding=1, bias=False)
+        self.conv = nn.Conv1d(width, width, 3, padding=1, bias=False)
+        self.grouped = nn.Conv1d(width, width, 3, padding=1, groups=2, bias=False)
+
+    def forward(self, x):
+        return self.grouped(self.grouped(self.conv(self.conv(self.inp(x)))))
+
+
+def test_a_convolution_module_applied_twice_is_one_parameter():
+    """GA2-F-7: a conv weight read by two ops is one engine parameter, as a tied linear weight is."""
+    traced = trace(_TwiceConv, lambda _: (torch.randn(2, 5, 7),), (16, 32), {"x": "BCT"})
+    reads = [(op.kind, op.param.name) for op in traced.graph.ops if op.param is not None]
+    assert reads.count(("linear", "conv.weight")) == 2
+    assert [name for kind, name in reads if kind == "grouped"] == ["grouped.weight"] * 2
+    assert traced.graph.params["conv.weight"].tied and traced.graph.params["grouped.weight"].tied

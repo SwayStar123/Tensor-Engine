@@ -3907,21 +3907,21 @@ class _Builder:
         out = self.dim(*self.sizes(n, 1))
         k = int(math.prod(mod.kernel_size))
         kernel = self.dim(*([k] * len(self.records)))
-        name = f"{path}.weight"
+        name = self.parameter_owner(f"{path}.weight", mod.weight)
         self.record_param(name, mod.weight)
         counts = self.use_counts(n.name, feature_axis=1)
         if mod.groups == 1:
             self.traced.parameter_layouts[name] = "conv"
-            y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
-                            uses=self.factor(*counts), base_uses=counts[0])
+            y = self.g.conv(x.tensor, out, kernel, self.use_name(name, n.name), zero_init=self.is_zero(name),
+                            uses=self.factor(*counts), base_uses=counts[0], param_name=name)
         else:
             self.traced.parameter_layouts[name] = "broadcast"
             groups = self.dim(*(m[n.target].groups for m in self.modules))
             inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
             out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
-            grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
-                                          zero_init=self.is_zero(name),
-                                          uses=self.factor(*counts), base_uses=counts[0])
+            grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
+                                          zero_init=self.is_zero(name), uses=self.factor(*counts),
+                                          base_uses=counts[0], param_name=name)
             self.traced.storage_member_dims[name] = (groups, out_per_group)
             # The module exposes the merged channel layout, but both engine tensors are the same FX value:
             # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.

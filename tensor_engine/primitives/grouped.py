@@ -73,9 +73,11 @@ class Grouped(Linear):
     @staticmethod
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
                      zero_init: bool = False, positions: Mono | None = None, uses: Mono | None = None,
-                     base_uses: int | None = None) -> Tensor:
-        """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit."""
-        p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
+                     base_uses: int | None = None, param_name: str | None = None) -> Tensor:
+        """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit. ``param_name``: the
+        declared weight read again."""
+        p = graph._param(param_name or name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,),
+                         shared=param_name is not None)
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
                          batched=True, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
