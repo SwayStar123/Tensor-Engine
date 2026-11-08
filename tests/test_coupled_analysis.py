@@ -271,7 +271,7 @@ def test_optimum_calibration_is_at_level(optimum_case):
     for design, found in result["calibration"].items():
         assert set(found["rates"]) == {0.125, -0.125}
         for rates in found["rates"].values():
-            assert set(rates) == {"naive", "per_seed"}
+            assert set(rates) == {"per_seed"}
             assert rates["per_seed"][0] == pytest.approx(coupled_optimum.CALIBRATION_LEVEL, abs=bound)
         count = result["designs"][design]["gate"]["n"]
         gate = found["gate"]["value"]["rates"]

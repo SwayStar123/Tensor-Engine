@@ -65,34 +65,12 @@ def test_low_side_t_holds_its_level_under_coupling():
     assert abs(passes / REPS - LEVEL) <= MC
 
 
-def _naive_drift_ratio(sigma):
-    """E[`verdicts.drift_bounds`'s se²] / Var(its slope) under ``sigma``: < 1 liberal, > 1 conservative."""
-    w = np.diag([verdicts.vertex_weight(d) for d in OFFSETS])
-    x = np.stack([np.ones(4), AXIS], axis=1)
-    hat = w @ x @ np.linalg.solve(x.T @ w @ x, x.T @ w)
-    centred = np.asarray(AXIS) - np.trace(w @ np.diag(AXIS)) / np.trace(w)
-    sxx = centred @ w @ centred
-    c = w @ centred / sxx
-    return np.trace((w - hat) @ sigma) / 2 / sxx / (c @ sigma @ c)
-
-
-@pytest.mark.parametrize("slope", [TAU, -TAU])
-def test_drift_per_seed_tost_holds_level_where_naive_is_liberal(slope):
-    """Smooth noise across widths moves the slope but not the residuals: the naive se is too small, so it declares a
-    drift at the tolerance fixed too often; the per-seed slope's t is exact."""
-    sigma = ar1(0.9, 0.05, 4)
-    assert _naive_drift_ratio(sigma) < 0.3
-    rates = cs.drift_rates(sigma, AXIS, OFFSETS, slope, TAU, 8, LEVEL, REPS, np.random.default_rng(7))
+@pytest.mark.parametrize("sigma, slope, seed", [(ar1(0.9, 0.05, 4), TAU, 7), (ar1(0.9, 0.05, 4), -TAU, 9),
+                                                 (ar1(-0.8, 0.05, 4), TAU, 8)])
+def test_drift_per_seed_tost_holds_its_level_on_smooth_and_rough_noise(sigma, slope, seed):
+    """The per-seed slope's t is exact at any covariance across widths: its rate at the tolerance is the level."""
+    rates = cs.drift_rates(sigma, AXIS, OFFSETS, slope, TAU, 8, LEVEL, REPS, np.random.default_rng(seed))
     assert abs(rates["per_seed"][0] - LEVEL) <= MC
-    assert rates["naive"][0] > LEVEL + MC
-
-
-def test_drift_naive_is_conservative_on_rough_noise():
-    sigma = ar1(-0.8, 0.05, 4)
-    assert _naive_drift_ratio(sigma) > 1.3
-    rates = cs.drift_rates(sigma, AXIS, OFFSETS, TAU, TAU, 8, LEVEL, REPS, np.random.default_rng(8))
-    assert abs(rates["per_seed"][0] - LEVEL) <= MC
-    assert rates["naive"][0] < LEVEL - MC
 
 
 def test_t_count_is_the_power_crossing():

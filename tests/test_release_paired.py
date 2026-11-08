@@ -9,10 +9,9 @@ from scipy import integrate, stats
 
 from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_interval, draws, non_inferior_passes, rate,
                                       ratio_delta)
-from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_bounds, drift_fixed, drift_negative, drift_tolerance,
+from experiments.verdicts import (LEVEL, POWER, STEP, dropped, drift_tolerance,
                                   equivalence_power, equivalent, non_inferior, seed_count, tolerance, vertex_weight)
 from experiments import verdicts
-from experiments.release import analyze
 
 DRAWS = 3000
 INF = math.inf
@@ -267,7 +266,6 @@ def test_the_precision_boundary(margin, stops):
 
 
 AXIS = [8.0, 9.0, 10.0, 11.0]    # log2 of the gate's four widths
-SXX = 5.0                        # Σ(x − x̄)² of the axis
 TAU = drift_tolerance(2.0)
 CENTRED = [0.0] * 4              # every vertex at its fit's centre point: equal weights
 ENDS = [STEP / 2, 0.0, 0.0, STEP / 2]    # the leverage points off-centre by h/2: their vertices are the noisiest
@@ -290,48 +288,13 @@ def test_vertex_weight_is_the_inverse_relative_vertex_variance():
     assert vertex_weight(-STEP / 2) == vertex_weight(STEP / 2)
 
 
-def test_drift_bounds_of_a_line_and_a_wanderer():
-    assert drift_bounds(AXIS, [1 + 2 * x for x in AXIS], CENTRED) == pytest.approx((2.0, 2.0))
-    low, high = drift_bounds(AXIS, [0.0, 1.0, 1.0, 0.0], CENTRED)    # zero net slope; residual sum of squares 1, df 2
-    half = stats.t.isf(LEVEL, 2) * math.sqrt(1 / 2 / SXX)
-    assert (low, high) == pytest.approx((-half, half))
-    with pytest.raises(ValueError, match="at least 3"):
-        drift_bounds([8.0, 9.0], [0.0, 0.0], [0.0, 0.0])
-
-
-def test_drift_bounds_weight_each_vertex_by_its_offset():
-    """Offsets (h/2, 0, 0, h/2) weigh the vertices (1/4, 1, 1, 1/4): Σw = 2.5, x̄_w = 9.5, ȳ_w = 0.8, Σw(x − x̄)² = 1.625,
-    Σw(x − x̄)(y − ȳ) = 0 (slope 0), Σw(y − ȳ)² = 0.4, so SE² = 0.4 / 2 / 1.625 at df 2; the unweighted fit has 1 / 2 / 5."""
-    low, high = drift_bounds(AXIS, [0.0, 1.0, 1.0, 0.0], ENDS)
-    half = stats.t.isf(LEVEL, 2) * math.sqrt(0.4 / 2 / 1.625)
-    assert (low, high) == pytest.approx((-half, half))
-    assert half != pytest.approx(stats.t.isf(LEVEL, 2) * math.sqrt(1 / 2 / SXX))
-
-
-def test_drift_slope_is_the_weighted_slope_the_bounds_surround():
+def test_drift_slope_is_the_vertex_weighted_slope():
+    """Weights (1/4, 1, 1, 1/4) at ENDS: x̄_w = 9.5, ȳ_w = 0.85, Σw(x − x̄)² = 1.625, Σw(x − x̄)(y − ȳ) = 0.1875; equal
+    weights give 0.75 / 5."""
     optima = [0.0, 1.0, 1.0, 0.5]
-    slope = verdicts.drift_slope(AXIS, optima, ENDS)
-    low, high = drift_bounds(AXIS, optima, ENDS)
-    assert (low + high) / 2 == pytest.approx(slope)
-    assert slope != pytest.approx(verdicts.drift_slope(AXIS, optima, CENTRED))    # the offsets move it
+    assert verdicts.drift_slope(AXIS, optima, ENDS) == pytest.approx(0.1875 / 1.625)
+    assert verdicts.drift_slope(AXIS, optima, CENTRED) == pytest.approx(0.75 / 5)
     assert verdicts.drift_slope(AXIS, [1 + 2 * x for x in AXIS], ENDS) == pytest.approx(2.0)
-
-
-def test_drift_fixed_verdicts():
-    flat = [-8.0 + 0.01 * i for i in (0, 1, 0, -1)]    # small residuals around zero slope
-    assert drift_fixed(AXIS, flat, CENTRED, TAU)
-    assert drift_fixed(AXIS, [0.0] * 4, CENTRED, TAU)
-    assert not drift_fixed(AXIS, [2 * TAU * (x - 8) for x in AXIS], CENTRED, TAU)    # a drift of 2τ
-    assert not drift_fixed(AXIS, [-2 * TAU * (x - 8) for x in AXIS], CENTRED, TAU)
-    assert not drift_fixed(AXIS, [0.0, 1.0, 1.0, 0.0], CENTRED, TAU)    # wanders and returns: slope 0, the residuals widen the interval
-    assert not drift_fixed(AXIS, [0.0, 0.1, 0.1, 0.0], CENTRED, 0.05)  # a tolerance the line's fit does not clear
-
-
-def test_drift_negative_verdicts():
-    assert drift_negative(AXIS, [-0.5 * (x - 8) + 0.02 * i for x, i in zip(AXIS, (1, -1, 1, -1))], CENTRED)
-    assert not drift_negative(AXIS, [0.0] * 4, CENTRED)    # no drift: the one-sided test does not reject (a sign check passed half the time)
-    assert not drift_negative(AXIS, [0.5 * (x - 8) for x in AXIS], CENTRED)
-    assert not drift_negative(AXIS, [-0.5, 0.0, -0.5, 0.5], CENTRED)    # falling on average, too noisy to show
 
 
 GRID = [-8 + STEP * i for i in range(-3, 4)]    # a registered W grid
@@ -467,52 +430,6 @@ def test_drift_tost_holds_its_level_at_the_tolerance_under_correlated_vertices(s
     assert abs(hits / DRAWS - LEVEL) <= 4 * math.sqrt(LEVEL * (1 - LEVEL) / DRAWS)
 
 
-def optima(rng, slope, noise, offsets, draws=DRAWS):
-    """Fitted optima at the four widths: a line of ``slope`` plus independent noise of sd noise·√(1 + 12 d²/h²) at offset d."""
-    sd = np.sqrt(1 + 12 * np.asarray(offsets) ** 2 / STEP**2)
-    return slope * (np.asarray(AXIS) - 9.5) + noise * sd * rng.standard_normal((draws, len(AXIS)))
-
-
-def pass_rate(test, sample, offsets):
-    return float(np.mean([test(AXIS, row, offsets) for row in sample]))
-
-
-def test_drift_fixed_size_at_the_boundary():
-    """A true slope of exactly ±τ: the far test is not binding at this noise, so P(pass) is the near test's level, also
-    when the leverage vertices are the noisiest (the unweighted fit passes ~0.08 there)."""
-    rng = np.random.default_rng(1)
-    low, high = binomial_interval(LEVEL, DRAWS)
-    for offsets in (CENTRED, ENDS):
-        for slope in (TAU, -TAU):
-            sample = optima(rng, slope, TAU / 20, offsets)
-            assert low <= pass_rate(lambda axis, row, off: drift_fixed(axis, row, off, TAU), sample, offsets) <= high
-    unweighted = pass_rate(lambda axis, row, off: drift_fixed(axis, row, CENTRED, TAU), sample, ENDS)
-    assert unweighted > high    # the contrast: the size test can fail
-
-
-@pytest.mark.parametrize("noise_over_tau", [0.1, 0.3, 0.6])
-def test_drift_fixed_mutant_fires(noise_over_tau):
-    """A true slope of 2τ passes iff the slope's t statistic falls below −t_crit: a noncentral t, δ = τ/SE(slope)."""
-    rng = np.random.default_rng(2)
-    noise = noise_over_tau * TAU
-    expected = stats.nct.cdf(-stats.t.isf(LEVEL, 2), 2, TAU / (noise / math.sqrt(SXX)))
-    low, high = binomial_interval(expected, DRAWS)
-    sample = optima(rng, 2 * TAU, noise, CENTRED)
-    assert low <= pass_rate(lambda axis, row, off: drift_fixed(axis, row, off, TAU), sample, CENTRED) <= high
-
-
-def test_drift_negative_size_and_power():
-    rng = np.random.default_rng(3)
-    low, high = binomial_interval(LEVEL, DRAWS)
-    for offsets in (CENTRED, ENDS):
-        assert low <= pass_rate(drift_negative, optima(rng, 0.0, 0.1, offsets), offsets) <= high
-    assert pass_rate(drift_negative, optima(rng, 0.0, 0.1, ENDS), CENTRED) > high    # unweighted: anti-conservative
-    noise = 0.5
-    expected = 1 - stats.nct.cdf(stats.t.isf(LEVEL, 2), 2, 0.5 / (noise / math.sqrt(SXX)))    # slope −0.5
-    low, high = binomial_interval(expected, DRAWS)
-    assert low <= pass_rate(drift_negative, optima(rng, -0.5, noise, CENTRED), CENTRED) <= high
-
-
 def test_the_sufficient_statistic_draw_passes_at_the_rate_of_non_inferior():
     """`paired_power` draws the non-inferiority test from the sample mean and variance's laws when n is too large to
     materialise: two independent estimates of one rate differ by more than 4 binomial sds with probability ~6e-5."""
@@ -523,24 +440,6 @@ def test_the_sufficient_statistic_draw_passes_at_the_rate_of_non_inferior():
     pooled = (exact + drawn) / 2
     assert 0.1 < pooled < 0.9    # a rate the comparison can resolve
     assert abs(exact - drawn) < 4 * math.sqrt(2 * pooled * (1 - pooled) / DRAWS)
-
-
-def test_pooled_fixed_is_drift_fixed_for_one_fit_and_pools_df_over_fits():
-    """One fit: `drift_fixed`. Two identical k-point fits: the same variance and slope on df 2(k − 2), so the pass edge
-    is |slope| + t(2(k − 2)) · √(R / (k − 2) / sxx), checked from both sides; an undetermined fit fails and leaves the
-    pool."""
-    from experiments.optimum_power import pooled_fixed
-
-    axis, optima, offsets = [0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 0.3, 0.1, 0.5, 0.35], [0.0, 0.1, 0.0, 0.2, 0.1]
-    fit = (axis, optima, offsets)
-    line = verdicts.weighted_line(*fit)
-    k = len(axis)
-    for tau in (0.2, 0.5, 1.0):
-        assert pooled_fixed([fit], [tau]) == [drift_fixed(*fit, tau)]
-    edge = abs(line.slope) + float(stats.t.isf(LEVEL, 2 * (k - 2))) * math.sqrt(line.residual / (k - 2) / line.sxx)
-    assert pooled_fixed([fit, fit], [edge * 1.0001] * 2) == [True, True]
-    assert pooled_fixed([fit, fit], [edge * 0.9999] * 2) == [False, False]
-    assert pooled_fixed([fit, None], [edge * 1.0001] * 2) == [drift_fixed(*fit, edge * 1.0001), False]
 
 
 def test_an_inaccurate_power_integral_raises_instead_of_steering_the_seed_count(monkeypatch):

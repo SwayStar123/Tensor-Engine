@@ -137,50 +137,15 @@ def vertex_weight(offset):
     return 1 / (1 + 12 * offset**2 / STEP**2)
 
 
-class WeightedLine(NamedTuple):
-    slope: float
-    sxx: float    # Σw(x − x̄)²
-    residual: float    # Σw(y − ŷ)²
-
-
-def weighted_line(axis, optima, offsets):
-    """The `vertex_weight`ed least-squares line of ``optima`` against ``axis``."""
+def drift_slope(axis, optima, offsets):
+    """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each point weighted by
+    `vertex_weight` of its offset from its fit's centre."""
     weights = [vertex_weight(d) for d in offsets]
     total = sum(weights)
     mean_x = sum(w * x for w, x in zip(weights, axis)) / total
     mean_y = sum(w * y for w, y in zip(weights, optima)) / total
     sxx = sum(w * (x - mean_x) ** 2 for w, x in zip(weights, axis))
-    slope = sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx
-    residual = sum(w * (y - mean_y - slope * (x - mean_x)) ** 2 for w, x, y in zip(weights, axis, optima))
-    return WeightedLine(slope, sxx, residual)
-
-
-def drift_slope(axis, optima, offsets):
-    """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each point weighted by
-    `vertex_weight` of its offset from its fit's centre."""
-    return float(weighted_line(axis, optima, offsets).slope)
-
-
-def drift_bounds(axis, optima, offsets, level=LEVEL):
-    """The two one-sided (1 − level) bounds on `drift_slope`, the SE from the weighted residuals (df = k − 2): a curve
-    that wanders off the line widens them."""
-    k = len(axis)
-    if k < 3:
-        raise ValueError(f"a drift test needs at least 3 conditions, got {k}")
-    slope, sxx, residual = weighted_line(axis, optima, offsets)
-    half = float(stats.t.isf(level, k - 2)) * math.sqrt(residual / (k - 2) / sxx)
-    return float(slope - half), float(slope + half)
-
-
-def drift_fixed(axis, optima, offsets, tolerance):
-    """The optimum is shown fixed within ±τ per doubling: both one-sided tests (TOST) at LEVEL."""
-    low, high = drift_bounds(axis, optima, offsets)
-    return -tolerance < low and high < tolerance
-
-
-def drift_negative(axis, optima, offsets):
-    """The optimum is shown to fall with size: the one-sided test of slope ≥ 0 at LEVEL."""
-    return drift_bounds(axis, optima, offsets)[1] < 0
+    return float(sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx)
 
 
 def drift_interval(axis, vertices, offsets, level=LEVEL):
