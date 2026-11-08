@@ -37,7 +37,7 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Envelope, Mono, NotUniform, Scale, frac, free_axes, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, NotUniform, Scale, frac, freed, mono_max
 from .errors import DerivationError
 from .graph import Op, Tensor
 
@@ -549,7 +549,9 @@ def _certified(op: Op, *directions: str) -> None:
     """While `exponents.free` axes are open (a swept read of the sweep's map, `solve._least_fixed_point`), op's rules in
     ``directions`` must be its rule set's: the rule language's nodes, read through the exponent algebra
     (`rulelang.semantics`), not a primitive's own Python, whose reads of a scale's form no guard covers."""
-    own = [d for d in directions if free_axes() and not primitives.of(op).runs_rule_set(d)]
+    if not freed():
+        return
+    own = [d for d in directions if not primitives.of(op).runs_rule_set(d)]
     if own:
         raise NotUniform(f"{op.kind}'s {' and '.join(own)} rule is its own Python, not the rule language: the sweep's "
                          "map through it is not certified")

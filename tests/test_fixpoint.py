@@ -80,8 +80,8 @@ def test_a_hidden_slope_two_branch_does_not_raise_the_least_fixed_point_to_two()
 def test_systems_outside_the_class_are_refused_with_their_reason(system, why):
     """A slope-1 piece with a positive constant (x = max(1, x + n)), a negative variable power, an expansive piece
     (2x - L) whose down-set (x <= L) misses the floor n on the width ray, maps without their floor at 0 (n^-1 and
-    x/2 - n: not self-maps of x >= 0, so no least fixed point there), and max(0, min(x + n, 2n)), whose least fixed
-    point n^2 is a scale but which the threshold rule does not decide (a sound refusal)."""
+    x/2 - n: not self-maps of x >= 0, so no least fixed point there), and max(0, min(x + w, 2w)) in exponents (w
+    the width's), whose least fixed point 2w (the scale n^2) the threshold rule does not decide (a sound refusal)."""
     with pytest.raises(Unsolved, match=why):
         least_fixed_point(system)
 

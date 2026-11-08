@@ -462,3 +462,34 @@ def test_without_axes_drops_the_prefixed_axes():
     """Every axis named with the prefix is zeroed, the others kept."""
     scale = n(**{":t": 2, ":u": 1, "width": 3}) + n(depth=1)
     assert without_axes(scale, ":t") == n(**{":u": 1, "width": 3, "depth": 1})
+
+
+# A free pass (`exponents.free`) runs these modules' Python on swept scales: a read of a scale's form that bypasses
+# `isinstance` (the guarded test) would answer by representation unseen, so none may appear but the reviewed ones.
+FREE_PATH = ("solve.py", "rules.py", "crossover.py", "provenance.py", "copies.py", "rule_memo.py", "assumptions.py",
+             "claims", "rulelang", "primitives")
+UNGUARDED_FORM_READS = {
+    ("claims/core.py", "type(m) is Mono"): "behind `not sweeping()`: never on a free pass",
+    ("claims/core.py", "type(m) is Envelope"): "behind `not sweeping()`: never on a free pass",
+    ("claims/core.py", "type(key) is tuple"): "a memo key, not a scale",
+}
+
+
+def test_the_free_path_reads_no_scale_s_form_past_the_guard():
+    """No `type(x) is` / `==` comparison, `match` statement or `.__class__` read in the modules a free pass runs, but
+    the reviewed ones (`UNGUARDED_FORM_READS`, keyed by source text): the extraction's certificate covers them."""
+    import ast
+    from pathlib import Path
+    root = Path(solve.__file__).parent
+    found = set()
+    for path in sorted(p for name in FREE_PATH for p in ([root / name] if name.endswith(".py")
+                                                         else (root / name).rglob("*.py"))):
+        where = path.relative_to(root).as_posix()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq))
+                                                     for o in node.ops):
+                found |= {(where, ast.unparse(node)) for side in (node.left, *node.comparators)
+                          if isinstance(side, ast.Call) and getattr(side.func, "id", None) == "type"}
+            elif isinstance(node, ast.Match) or isinstance(node, ast.Attribute) and node.attr == "__class__":
+                found.add((where, ast.unparse(node).splitlines()[0]))
+    assert found == set(UNGUARDED_FORM_READS)

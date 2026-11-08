@@ -2,9 +2,10 @@
 
 A system maps each variable v (an axis name) to a scale over the scaling axes and the variables: a max over groups of
 the min over monomials c(r) + sum_w a_w w, every variable power a_w >= 0, read on every nonnegative ray (r, w), and at
-least 0 there (a monotone self-map of the variables' range w >= 0: both checked). Its least fixed point is solved by Bekić elimination: the least v of one equation, with the later variables as parameters,
-is a closed form substituted into the rest (Bekić's lemma: the least fixed point of a monotone system is the least
-fixed point of each variable taken in turn, the others held), and back-substituted at the end.
+least 0 there (a monotone self-map of the variables' range w >= 0: both checked). Its least fixed point is solved by
+Bekić elimination: the least v of one equation, with the later variables as parameters, is a closed form substituted
+into the rest (Bekić's lemma: the least fixed point of a monotone system is the least fixed point of each variable
+taken in turn, the others held), and back-substituted at the end.
 
 One equation v = max_g min_{m in g} (c_m + a_m v), v >= 0 (rays are nonnegative): its pre-fixed points are the
 intersection over groups of the union over g's monomials of {v : c_m + a_m v <= v}: [c_m / (1 - a_m), oo) for

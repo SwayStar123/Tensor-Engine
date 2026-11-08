@@ -77,7 +77,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           Propagation, Stated, Structure, attained_divisors, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, carries_axis, exact_key, free, free_axes, message,
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, carries_axis, exact_key, free, freed, message,
                         mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
@@ -4393,7 +4393,7 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     with regimes_read(None) as log:
         out = _propagate(graph, scales, ctx, streams, injected, forward)
     ctx.regimes = tuple(dict.fromkeys(regime for _, regime in log))
-    ctx.certified_map = bool(free_axes())     # the engine's propagation ran on free axes, every rule a rule set's
+    ctx.certified_map = bool(freed())     # the engine's propagation ran on free axes, every rule a rule set's
     return (ctx, *out)
 
 

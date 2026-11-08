@@ -11,7 +11,7 @@ at the plain sweeps' limit. Every DeepSeek-V4.1 (reduced) unsettled run stays re
 scale cap, or a slope-1 piece min(s + (n/L)^(1/2), cap) or min(s + n^(1/2), cap) leaves the least fixed point at the
 cap inside the cone and lower on a face, a jump no exponent is (task 98 expected slow approaches). Its derivations
 still settle and pay one swept pass per such run. The rule is sufficient, not a characterisation of representable
-least fixed points: max(0, min(x + n, 2n)) has the scale n^2 but is refused.
+least fixed points: x = max(0, min(x + w, 2w)) in exponents has the least fixed point 2w but is refused.
 
 ## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
 

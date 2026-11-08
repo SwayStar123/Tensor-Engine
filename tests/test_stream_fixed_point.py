@@ -8,9 +8,8 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, solve
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, primitives, solve
 from tensor_engine.errors import DerivationError
-from tensor_engine import primitives
 from tensor_engine.exponents import NotUniform, mono_max, swept
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
@@ -127,7 +126,7 @@ def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
-        # stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
+        # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
         return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"prop": new}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
@@ -190,7 +189,7 @@ def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         old = streams.get("s", {})
         x, y = writes(old.get("x", Mono()), old.get("y", Mono()))
-        # stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
+        # a test seam: stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
         return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
@@ -290,9 +289,9 @@ def _type_branch(x):
     return n(width=1) + x * (Fraction(1, 2) if type(t) is Mono else Fraction(99, 100))
 
 
-def test_a_sweep_branching_on_a_scale_s_form_is_refused_not_solved(monkeypatch):
-    """A Python sweep body that reads a scale's form (here `type(t) is Mono`, which no `isinstance` guard sees) is not
-    the engine's attested propagation: refused, never solved at 100 (the concrete iterates approach 2)."""
+def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch):
+    """A Python sweep body (here one reading a scale's form, `type(t) is Mono`, which no `isinstance` guard sees) does
+    not carry the engine's pass attestation: refused, never solved at 100 (the concrete iterates approach 2)."""
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, _type_branch(x)) if v is not None])

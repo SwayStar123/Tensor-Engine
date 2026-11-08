@@ -1,9 +1,9 @@
 # Done
 - **Exact least fixed points of the stream sweep (task 98, 2026-11-08).** A sweep run that does not settle in four
   sweeps reads the sweep's map off one swept pass (`exponents.free`: envelopes over fresh state axes, rule-language
-  rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination, closed-form one-equation
-  thresholds), checked by a concrete sweep; refused with the reason where it jumps between rays. Route-flip streams
-  settle; the derivation golden is unchanged.
+  rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,
+  closed-form one-equation thresholds), checked by a concrete sweep; refused with the reason where the rule does not
+  decide it. Route-flip streams settle; the derivation golden is unchanged.
 - **Coupled widths measured (task 94, 2026-11-07).** Independent / registered / coupled designs on gates 1a.1 and
   2.1 (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`, `nested_init.py`); findings
   2026-11-07. No gate, count or engine code changed.
