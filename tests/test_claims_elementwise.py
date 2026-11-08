@@ -28,7 +28,8 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
-from tests.lean_runner import FORMAL, primcheck_dispatch
+from tensor_engine.rulelang import Claim, walk
+from tests.lean_runner import FORMAL, executed_activations
 from tests.patching import patch_claim
 from tests.rule_quantities import l2_shift as _l2_shift
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
@@ -320,14 +321,14 @@ def test_act_bounded_forward_claim_drives_the_rule(monkeypatch):
     assert rules.forward(_act("tanh"), [Mono.of(width=F(-1, 3))], None, _Ctx()) == [Mono.of(width=F(-2, 3))]
 
 
-@pytest.mark.parametrize("claim, prefix, field, arm", [(ACT_LIPSCHITZ, "lipschitz", "lipschitz_claim", "activation"),
-                                                       (ACT_BACKWARD, "backward", "backward_claim", "activationVjp")])
-def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, field, arm):
+@pytest.mark.parametrize("claim, prefix, field, backward", [(ACT_LIPSCHITZ, "lipschitz", "lipschitz_claim", False),
+                                                            (ACT_BACKWARD, "backward", "backward_claim", True)])
+def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, field, backward):
     """Each registry activation that reads a shared act claim (its own claim unset) has a constant there, at least its
     declared sup |phi'|, and the conjunct carrying it states the activation's executed op (forward for the delta,
-    backward map for the gradient), as the differential test runs it under that name (`primcheck_dispatch`)."""
+    backward map for the gradient), as the differential test runs it under that name (`executed_activations`)."""
     constants = dict(claim.constants)
-    executed = primcheck_dispatch("Elementwise.lean", arm)
+    executed = executed_activations(backward)
     conjuncts = claim.lean_identity.split("∧\n")
     routed = [name for name, act in ACTIVATIONS.items() if getattr(act, field) is None]
     for name in routed:
@@ -337,14 +338,24 @@ def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, 
     assert set(constants) == {f"{prefix}_{name}" for name in routed}
 
 
+def act_arms(direction: str) -> list[tuple[str | None, tuple[str, ...]]]:
+    """(a claim it cites, None: none; its activations) per claim of each arm of the generated act rule's
+    ``direction``, read through the arm's `If`s (an on-range activation's sub-Gaussian arm cites its sub-Gaussian
+    claim, `act._by_fn`)."""
+    case = getattr(Act().rule_set, direction)
+    case = case[0] if isinstance(case, tuple) else case.then
+    out = []
+    for fns, body in case.cases:
+        names = sorted({node.name for node in walk(body) if isinstance(node, Claim)})
+        assert len(names) <= 1 or {fn for fn in fns if ACTIVATIONS[fn].on_range is None} == set(), (direction, fns)
+        out += [(name, fns) for name in names] or [(None, fns)]
+    return out
+
+
 def _act_routes() -> list[tuple[str, str, tuple[str, ...]]]:
     """(direction, claim, activations) for every claim the generated act rule reads."""
-    out = []
-    for direction in ("forward", "delta", "backward"):
-        case = getattr(Act().rule_set, direction)
-        case = case[0] if isinstance(case, tuple) else case.then
-        out += [(direction, body.name, fns) for fns, body in case.cases if getattr(body, "name", None) is not None]
-    return out
+    return [(direction, claim, fns) for direction in ("forward", "delta", "backward")
+            for claim, fns in act_arms(direction) if claim is not None]
 
 
 def _states(identity: str, term: str) -> bool:
@@ -355,8 +366,8 @@ def _states(identity: str, term: str) -> bool:
 @pytest.mark.parametrize("direction, claim, fns", _act_routes())
 def test_act_claims_state_every_activation_routed_to_them(direction, claim, fns):
     """A claim the act rule reads states each activation routed to it as executed: the forward op for a forward or
-    delta claim, the backward map for a gradient claim, as the differential test runs it (`primcheck_dispatch`)."""
-    executed = primcheck_dispatch("Elementwise.lean", "activationVjp" if direction == "backward" else "activation")
+    delta claim, the backward map for a gradient claim, as the differential test runs it (`executed_activations`)."""
+    executed = executed_activations(backward=direction == "backward")
     identity = getattr(claims, claim).lean_identity
     assert [fn for fn in fns if fn not in executed or not _states(identity, executed[fn])] == []
 
@@ -890,3 +901,28 @@ def test_product_change_moments_is_stated_by_every_product():
     assert stated("gain")           # x dw (claims.GAIN_DELTA)
     assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
     assert not stated("add")        # no product
+
+
+def test_exp_subgaussian_claims_hold_on_gaussian_samples():
+    """act_exp_subgaussian_*: x ~ N(mu, v), not centred, has E e^(lx) = e^(l mu + l^2 v / 2) <= e^(l^2 w / 2) at
+    l = +-2, +-4 for the proxy w = v + |mu|. The forward mean square e^(2 mu + 2v) lies in [e^(2 E x), e^(2w)] with
+    E x >= -w; a Gaussian change (kurtosis 3, k = sqrt 3; x + d at proxy w + s^2) moves the output by at most
+    4 k e^(4 w') E d^2 and at least E d^2 / (2 k e^(4 w')); an independent gradient's mean square is
+    E g^2 e^(2 mu + 2v), at least e^(2 E x) E g^2."""
+    gen = torch.Generator().manual_seed(0)
+    mu, v, s, n = -0.3, 0.5, 0.1, 400_000
+    x, d, g = (torch.randn(n, generator=gen, dtype=torch.float64) * c for c in (v ** 0.5, s, 1.0))
+    x = x + mu
+    w, w_change, k = v + abs(mu), v + abs(mu) + s * s, 3 ** 0.5
+    mean = x.mean().item()
+    assert mean >= -w
+    forward = torch_ops.act(x, "exp").pow(2).mean().item()
+    assert forward == pytest.approx(math.exp(2 * mu + 2 * v), rel=0.02)
+    assert math.exp(2 * mean) <= forward <= math.exp(2 * w)
+    change = (torch_ops.act(x + d, "exp") - torch_ops.act(x, "exp")).pow(2).mean().item()
+    change_in = d.pow(2).mean().item()
+    assert change_in <= 2 * k * math.exp(4 * w_change) * change
+    assert change <= 4 * k * math.exp(4 * w_change) * change_in
+    backward = (g * torch_ops.act(x, "exp")).pow(2).mean().item()
+    assert backward == pytest.approx(g.pow(2).mean().item() * math.exp(2 * mu + 2 * v), rel=0.03)
+    assert backward >= math.exp(2 * mean) * g.pow(2).mean().item()

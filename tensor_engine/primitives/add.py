@@ -7,8 +7,9 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, MASKED, POSITION_WISE, RELEASED, SHIFTS, ZERO, Dependence, Primitive, Sums, equal, mix,
-                   own_sum, passes, released_zeros_stated, rescaled, union_restrictions, visible_keys, same_axes)
+from .base import (KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence, Primitive,
+                   Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
+                   union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
 
 
@@ -37,6 +38,17 @@ class Add(Primitive):
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         graph._same(a, b)
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
+
+    def entry_tail(self, op, tails):
+        # ||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2; independent along a dim only for operands with disjoint random
+        # sources (`heavier`)
+        return scaled_tail(op, heavier(op, *tails))
+
+    def entry_floor(self, op, floors):
+        # a + b >= m + 0 when one is floored at m > 0 and the other nonnegative
+        if op.has_factor or None in floors:
+            return None
+        return POSITIVE if POSITIVE in floors else NONNEGATIVE
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])

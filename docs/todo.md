@@ -45,13 +45,18 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
   - missing preconditions A1, A5, A7, A8, A9, A13 (+ C1 / C2), an active clip on SGD;
   - then validator V2 (V3, V5 fixed and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
+  - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
+    crossover.
+  - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
+    `W_probe_out` −0.33 ± 0.09 vs 0 under Adam / width (band 0.23); not shrunk.
 - **P0.10.3 Frontend reach.** The largest gap between "any architecture" and what traces today.
   → `research/library.md` "Reach roadmap" and "P0.10.3"
   - data masks (runtime padding, packed documents): needs a visible-count law stated as an input;
   - MoE as libraries write it (grouped_mm, per-expert biases, capacity, stacked expert weights);
   - norms over batch / group axes (BatchNorm / GroupNorm init, first step, TP limit, unit-scaling constants);
-  - R1 ops and layouts; R2 recurrences (scans, LSTM / GRU); R3 fused outputs, Perceiver, Mixer, U-ViT, loss inside
-    the module, randomness in forward; width-dependent tables; liveness / lint reach; the task 68 rule suspects.
+  - R1 leftovers (`research/library.md` "Reach roadmap" R1); R2 recurrences (scans, LSTM / GRU); R3 fused outputs,
+    Perceiver, Mixer, U-ViT, loss inside the module, randomness in forward; width-dependent tables; liveness / lint
+    reach; the task 68 rule suspects.
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
@@ -129,7 +134,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   at T ≥ 2, ReLU batches, `ZdotMom`, universality, finite-width rates, VarDim moment feedback, statement length.
 - **P0.7.1–7.6 General gaps.** Propagation, blocks (MoE, GQA, rectangular Ż), reuse, depth (task 57: Adam at a
   practical η₀, today ≈ 2⁻⁵³¹³), uniqueness / certification (7.5), first-step constants.
-- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (42 of 42 kinds generated; Python-only parts left),
+- **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
 

@@ -1,5 +1,6 @@
 /- The part of `Proofs/RuleCheck/Link5.lean` with the lemmas that use neither the proven claims nor the rule model. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.Ops.GeluTanh
 import TensorEngine.OpsReal.Gates
 import TensorEngine.OpsReal.Gelu
@@ -68,6 +69,9 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
   | "softplus" => some Ops.softplus
   | "sqrt_softplus" => some Ops.sqrtSoftplus
   | "bounded_decay" => some Ops.boundedDecay
+  | "abs" => some Ops.absAct
+  | "exp" => some Ops.Scalar.exp
+  | "sqrt" => some Ops.sqrtAct
   | "identity" => some id
   | _ => none
 

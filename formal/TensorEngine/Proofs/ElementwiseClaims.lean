@@ -1,9 +1,12 @@
-/- The forward identities of act (tanh, SiLU, sigmoid-family, ReLU), gain and reshape; kept apart from `Proofs/Elementwise.lean` so
-   that `AbsInt` does not depend on the norm proofs. -/
+/- The forward identities of act (tanh, SiLU, sigmoid-family, ReLU, abs, leaky ReLU), gain and reshape; kept apart
+   from `Proofs/Elementwise.lean` so that `AbsInt` does not depend on the norm proofs. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Elementwise
+import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.Proofs.Gelu.Elementwise
+
+open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 
@@ -50,6 +53,67 @@ theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
   refine ⟨fun c z hc => ?_, gaussian_relu_sq⟩
   simp only [relu_real]
   rw [mul_max_of_nonneg _ _ hc, mul_zero]
+
+theorem act_abs_forward_identity_holds : act_abs_forward_identity := by
+  refine ⟨fun c z hc => by rw [absAct_real, absAct_real, abs_mul, abs_of_nonneg hc], fun v => ?_⟩
+  simpa [absAct_real] using integral_sq_gaussianReal_zero v
+
+theorem act_leaky_relu_forward_identity_holds : act_leaky_relu_forward_identity := by
+  refine ⟨fun s => ?_, fun s hs0 hs1 z => ?_⟩
+  swap
+  · simp only [leakyRelu_real]
+    split_ifs
+    · exact ⟨mul_le_of_le_one_left (sq_nonneg z) (by nlinarith), le_rfl⟩
+    · rw [mul_pow]
+      exact ⟨(mul_comm _ _).le, mul_le_of_le_one_right (sq_nonneg z) (by nlinarith)⟩
+  have hpair : ∀ z : ℝ, Ops.leakyRelu s z ^ 2 + Ops.leakyRelu s (-z) ^ 2 = (1 + s ^ 2) * z ^ 2 := fun z => by
+    simp only [leakyRelu_real]
+    rcases eq_or_ne z 0 with rfl | hz
+    · simp
+    split_ifs with h1 h2 h2
+    · linarith
+    · ring
+    · ring
+    · rcases hz.lt_or_gt with h | h <;> linarith
+  refine ⟨fun c z hc => ?_, fun v => ?_⟩
+  · simp only [leakyRelu_real]
+    rcases hc.lt_or_eq with hc | hc
+    · have e : (0 < c * z) = (0 < z) := propext ⟨fun h => pos_of_mul_pos_right h hc.le, mul_pos hc⟩
+      simp only [e]
+      split_ifs <;> ring
+    · subst hc
+      simp
+  set μ := gaussianReal 0 v with hμ
+  have hm : Measurable (Ops.leakyRelu s) := by
+    simp only [funext (leakyRelu_real s)]
+    exact Measurable.ite measurableSet_Ioi measurable_id (measurable_id.mul_const s)
+  have hsq : Integrable (fun z : ℝ => z ^ 2) μ := (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
+  have hle : ∀ z : ℝ, ‖Ops.leakyRelu s z ^ 2‖ ≤ (1 + s ^ 2) * z ^ 2 := fun z => by
+    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+    nlinarith [hpair z, sq_nonneg (Ops.leakyRelu s (-z))]
+  have hI : Integrable (fun z => Ops.leakyRelu s z ^ 2) μ :=
+    (hsq.const_mul _).mono' (hm.pow_const 2).aestronglyMeasurable (Filter.Eventually.of_forall hle)
+  have hIn : Integrable (fun z => Ops.leakyRelu s (-z) ^ 2) μ :=
+    (hsq.const_mul _).mono' ((hm.comp measurable_neg).pow_const 2).aestronglyMeasurable
+      (Filter.Eventually.of_forall fun z => by simpa using hle (-z))
+  have hneg : ∫ z, Ops.leakyRelu s (-z) ^ 2 ∂μ = ∫ z, Ops.leakyRelu s z ^ 2 ∂μ := by
+    have := integral_map (μ := μ) (φ := fun z : ℝ => -z) (f := fun z => Ops.leakyRelu s z ^ 2)
+      measurable_neg.aemeasurable (hm.pow_const 2).aestronglyMeasurable
+    rw [hμ, gaussianReal_map_neg] at this
+    simpa using this.symm
+  have hsum : ∫ z, (Ops.leakyRelu s z ^ 2 + Ops.leakyRelu s (-z) ^ 2) ∂μ = (1 + s ^ 2) * v := by
+    simp_rw [hpair]
+    rw [integral_const_mul, integral_sq_gaussianReal_zero v]
+  rw [integral_add hI hIn, hneg] at hsum
+  linarith
+
+theorem act_leaky_relu_forward_scaling_holds : act_leaky_relu_forward_scaling := by
+  intro N ξ hN
+  simp
+
+theorem act_abs_forward_scaling_holds : act_abs_forward_scaling := by
+  intro N ξ hN
+  simp
 
 theorem gain_forward_identity_holds : gain_forward_identity := by
   intro n lo hi w x

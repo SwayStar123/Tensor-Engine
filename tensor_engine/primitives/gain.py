@@ -6,8 +6,9 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, init_value,
-                   mapped_parameter, passes, rescaled, weight_gradient, same_axes)
+from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
+                   bounded, derived_scale_tail, init_value, mapped_parameter, param_along, passes, rescaled,
+                   weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -59,6 +60,19 @@ class Gain(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
+
+    def entry_tail(self, op, tails):
+        # x * w, w at init a constant times a derived scale (`init`, a traced "const": `derived_scale_tail`) or a
+        # Gaussian draw: a bounded x times Gaussian entries is sub-Gaussian (|x w| <= M |w|, whatever x's dependence
+        # on w), its entries independent along the dims w varies along only (one w entry multiplies all its copies;
+        # none if tied: `param_along`); a sub-Gaussian x times them is sub-exponential only. A pretrained or kept
+        # module w has no init law
+        law = op.param.init_law
+        if op.param.pretrained is not None or law == "rescaled":
+            return None
+        if law == "normal":
+            return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
+        return derived_scale_tail(tails[0])
 
     def parameter_multiplied_inputs(self, op):
         return (0,)
@@ -130,10 +144,10 @@ class Gain(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        if "channel_axis" in op.attrs:
+        if "channel_axis" in op.attrs:            # one feature axis, at that executed axis
             shape = [1] * xs[0].dim()
             shape[op.attrs["channel_axis"]] = w.numel()
-            w = w.reshape(shape)
+            return torch_ops.gain(xs[0], w.reshape(shape))
         return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):

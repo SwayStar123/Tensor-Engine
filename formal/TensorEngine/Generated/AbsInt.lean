@@ -127,6 +127,11 @@ def obl_reshape_bijection_identity : Prop :=
 def obl_act_offset_identity : Prop :=
   AbsInt.obl_act_offset
 
+/-- Hypotheses: fn with a witness w: its executed op φ (`actOp`; exp: Real.exp) with lo ≤ φ(z)² ≤ hi for |z| ≤ M (M ≥ 0, lo > 0); the input's entries a.s. in the range |x_i| ≤ M at every N ≥ 1 (`assumptions.bounded_input_range`); φ entrywise, the input's size, nonempty at every N ≥ 1; a probability law. Conclusion: Exponent 0 (the rule requires ξ ≤ 0): exact within [lo, hi] at every N ≥ 1, whatever the input's law; N0 = N0_x. Witness: exp (any M ≥ 0: [e^(−2M), e^(2M)]) at M = 1 on tanh of a unit Gaussian row (random, |x_i| < 1), [e^(−2), e²]. No law fact; deps the input's. Needs: as_bound: an almost-sure bound on an input (a conditional variance, a range, a norm window, column sums): certificates bound expectations, gmix a moment ratio.
+    Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate where every node meets the precondition of a proved obligation of its kind; the local transfer of its kinds under `Pre.actRangeExec`. -/
+def obl_act_range_identity : Prop :=
+  AbsInt.obl_act_range
+
 /-- Hypotheses: Ops.biasAdd of two inputs of the output's size, any joint law; the sources independent (`Sources`). The inputs are orthogonal (`Cert.orth`) when their certificates' deps are tracked and disjoint and one has a gmix: independent, one centred, so E a_j b_j = 0. Conclusion: Exponent max(α, β) (ADD_FORWARD). Orthogonal inputs: exact, E ms = E ms(a) + E ms(b); hi = hi_a + hi_b, lo the sum of the lo of the terms componentwise ≥ both (`termsLo`), N0 = max(N0_a, N0_b). Otherwise add_dominant's constants. Law: add_dominant's m4; deps the union. Local.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate where every node meets the precondition of a proved obligation of its kind; the local transfer of its kinds under `Pre.addOrthogonal`. -/
 def obl_add_orthogonal_identity : Prop :=

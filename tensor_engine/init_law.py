@@ -97,11 +97,22 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
                  "attention / norm ops, a matrix reused along a path; with transposed uses (training) the limit can "
                  "differ (a witness); outputs are read as "
                  "Gaussian and the Jacobians' anisotropy follows `haar_inv_width` (Haar moments, tested, not proved)")
+    if law == InitLaw.ORTHOGONAL:
+        cover += _subgaussian_sites(graph)
     tail = (f"; vector-like parameters ({', '.join(vectors)}) are not universal: their limits depend on the entry "
             "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
             "the Gaussian init only" if vectors else "")
     return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
                    f"{cover}{tail}; no derived exponent depends on the law"),)
+
+
+def _subgaussian_sites(graph) -> str:
+    """The activations read under `assumptions.subgaussian_input`, whose induction needs i.i.d. weight entries."""
+    from .primitives.act import Act, subgaussian_read
+
+    sites = [op.output.name for op in graph.ops if op.kind == Act.kind and subgaussian_read(op)]
+    return (f"; not covered either: the sub-Gaussian inputs of {', '.join(sites)} (`assumptions.subgaussian_input`), "
+            "derived for i.i.d. weight entries" if sites else "")
 
 
 def rms(p) -> float:
