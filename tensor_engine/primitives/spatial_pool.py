@@ -3,7 +3,7 @@ import math
 
 from .. import provenance, rulelang
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from .base import Dependence, PositionMap, Primitive, Sums, passes
+from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -88,6 +88,9 @@ class SpatialPool(Reshape):
     kind = "spatial_pool"
     tp_layout_transform = True
     builders = ("spatial_pool",)
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     claims = ()                             # no reshape claim: a pool is not a regrouping
     lineage = Primitive.lineage             # channel by channel over positions (untracked), not a regrouping

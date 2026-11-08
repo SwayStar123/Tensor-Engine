@@ -171,6 +171,15 @@ def _stats(blocks: list[_Block], step: int, ratios, axis) -> list[SlopeStat]:
     return out
 
 
+def judged(graph, optimizer, base: dict, base_depth: dict, **measure_kwargs):
+    """(the graph at the measurement's counts, its derivation): what `slopes` measures and judges."""
+    counted = validate.at_measurement(graph, base, base_depth,
+                                      **{k: measure_kwargs.get(k, _MEASURE[k].default) for k in ("batch", "seq")})
+    options = {k: measure_kwargs[k] for k in ("assumptions",) if k in measure_kwargs}
+    return counted, derive_for(counted, optimizer, init_independent_of=measure_kwargs.get(
+        "init_independent_of", _MEASURE["init_independent_of"].default), **options)
+
+
 def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[float], looks: Sequence[int] = LOOKS,
            gate: Gate | None = None, steps: Sequence[int] = STEPS, base: dict | None = None,
            base_depth: dict | None = None, gradient_scale="training", seed_offset: int = 0,
@@ -182,11 +191,7 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
         raise ValueError("slopes need at least three ratios")
     ratios = tuple(ratios)
     base, base_depth = base or {}, base_depth or {}
-    graph = validate.at_measurement(graph_factory(), base, base_depth,
-                                    **{k: measure_kwargs.get(k, _MEASURE[k].default) for k in ("batch", "seq")})
-    options = {k: measure_kwargs[k] for k in ("assumptions",) if k in measure_kwargs}
-    d = derive_for(graph, optimizer, init_independent_of=measure_kwargs.get(
-        "init_independent_of", _MEASURE["init_independent_of"].default), **options)
+    graph, d = judged(graph_factory(), optimizer, base, base_depth, **measure_kwargs)
     measure_kwargs = {**measure_kwargs, "base": base, "base_depth": base_depth}
     measured: dict[int, list[_Block]] = {step: [] for step in steps}
     for lo, hi in pairwise((0, *looks)):

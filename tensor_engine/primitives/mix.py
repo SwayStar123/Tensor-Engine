@@ -98,6 +98,16 @@ class Mix(Primitive):
     assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
     output_factor = True
 
+    def axis_links(self, op):
+        # weights (*over, *targets), values (*over, *rest), output (*targets, *rest)
+        over, targets = len(op.attrs["over"]), len(op.attrs["targets"])
+        rest = len(op.inputs[1].dims) - over
+        copy = [("attr", "copy_axis", 0)] if "copy_axis" in op.attrs else []       # over[0], when over is one dim
+        return ([[("in", 0, 0), ("in", 1, 0), ("attr", "over", 0), *copy]]
+                + [[("in", 0, j), ("in", 1, j), ("attr", "over", j)] for j in range(1, over)]
+                + [[("out", k), ("in", 0, over + k), ("attr", "targets", k)] for k in range(targets)]
+                + [[("out", targets + k), ("in", 1, over + k)] for k in range(rest)])
+
     rule_set = rulelang.RuleSet(
         "mix",
         # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum
@@ -161,6 +171,8 @@ class Mix(Primitive):
         them) while the weights are per query position (default None: both per position). ``scale=None``: a free
         multiplier for the engine to derive, varying only along ``free_axes``."""
         over = as_dims(over)
+        if not over:
+            raise ValueError(f"mix {name}: nothing to sum over")
         if weights.dims[:len(over)] != over:
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the weights' dims {weights.dims}")
         if values.dims[:len(over)] != over:
@@ -256,7 +268,7 @@ class Mix(Primitive):
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
         if provenance.grows(op.attrs["over"]):
-            pw, pv = (provenance.without_sources(x, sweep.out.pretrained) for x in xs)
+            pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
             # terms i != j: E[w_i w_j] E[x_i x_j], nonzero where each side reads one entry at both or may have a mean
             repeated = [sorted({k for dim in op.attrs["over"] if provenance.grows((dim,))
                                 for k in lineage.repeated_along(sweep.out.lineage[t.name], t.dims.index(dim),
@@ -359,11 +371,8 @@ class Mix(Primitive):
         node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name,
                                    weighted=None if grows or pairs else 0)     # a weighted sum over fixed dims
         f = model.factor(op)
-        if grows and model.at_init and node.value.is_zero:
-            best = model.moment_fluctuation(fn, weights.value, values.value, grows)
-            if best is not None:
-                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
-        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+        model.record_fluctuation(name, fn, weights.value, values.value, grows, f)
+        return model.tape.scale(node, f, name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

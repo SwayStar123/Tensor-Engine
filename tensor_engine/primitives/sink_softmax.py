@@ -29,7 +29,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   visible_counts, weight_gradient)
+                   visible_counts, weight_gradient, same_axes)
 from .softmax import MASKS, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -42,6 +42,10 @@ class SinkSoftmax(Primitive):
     first_step_excluded = (
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
+
+    def axis_links(self, op):
+        rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims
+        return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]
 
     assumes = (SPREAD_ATTENTION,)
 

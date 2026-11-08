@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from experiments.tp_frozen_order import OUT, adapters, hand, pretraining_rules
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
-from tensor_engine.tp.compare import convention, engine_orders, particle_noise, tp_orders, verdicts
+from tensor_engine.tp.compare import conventions, engine_orders, particle_noise, tp_orders, verdicts
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Saturated
 
@@ -107,16 +107,17 @@ def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dic
     for label, d in arms(opt).items():
         info = {"issues": [str(i) for i in d.issues], "lazy": {k: str(v) for k, v in d.lazy().items()},
                 "params": {k: (str(r.sigma), str(r.mu)) for k, r in d.params.items() if r.mu is not None}}
+        is_convention = conventions(d)
         try:
             replica = functools.partial(trace_orders, d, opt, opt_name, steps, pre_steps)
             traced = replica(seed)
             family = {(r.quantity, r.name, r.step) for r in verdicts(traced, engine_orders(d))
-                      if r.verdict.startswith(("TP LARGER", "TP larger")) and not convention(r, d.graph)}
+                      if r.verdict.startswith(("TP LARGER", "TP larger")) and not is_convention(r)}
             noise = particle_noise(traced, replica, seed, pairs, family)
         except (Saturated, RuntimeError) as e:     # a tensor outgrows what the limit can hold (a bounded map, the logits)
             out[label] = {**info, "rows": [], "blew_up": str(e)}
             continue
-        rows = [r for r in verdicts(traced, engine_orders(d), noise) if not convention(r, d.graph)
+        rows = [r for r in verdicts(traced, engine_orders(d), noise) if not is_convention(r)
                 and r.name != "stream"]
         out[label] = {**info, "rows": [(r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
                                         None if r.tp is None else str(r.tp), r.coef, r.verdict) for r in rows]}

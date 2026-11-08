@@ -296,13 +296,16 @@ def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mo
 
 def _regime(derivation) -> dict[str, set]:
     """What the derivation reports beyond its scales: the reads vanishing on some ray (`Derivation.regimes`), its
-    issues and eps notes, the tensors that do not learn and the desiderata conflicts' rays."""
+    issues, eps crossovers (`Derivation.eps_crossovers`) and own-row notes, the tensors that do not learn and the
+    desiderata conflicts' rays."""
     return {"vanishing reads": {(read.op, read.tensor, read.what, read.ratio)
                                 for read, ray in derivation.regimes().items() if ray not in (None, "unknown")},
             # a typed issue by its type and parameters (its text carries exponents a rescaling moves); others by text
             "issues": {(type(i), i.params) if isinstance(i, ParamIssue) else i for i in derivation.issues},
-            "eps notes": set(derivation.assumed),
-            "lazy tensors": set(derivation.lazy()), "desiderata conflicts": set(derivation.desiderata_conflicts)}
+            "eps crossovers": derivation.eps_crossovers(),
+            "own-row notes": set(derivation.assumed),
+            "lazy tensors": set(derivation.lazy()),
+            "desiderata conflicts": set(derivation.desiderata_conflicts)}
 
 
 FACTOR = "factor"       # a multiplier's coordinate: (FACTOR, its op's output)
@@ -318,6 +321,7 @@ def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[st
     geometry = param_geometry(graph)
     manifolds = {p: None if optimizer is None else optimizer.manifold_for(prm, geometry[p])
                  for p, prm in graph.params.items()}
+    # frozen only: an untrained parameter is pinned already (used detached) or projected out (ignored, invariant)
     constraints: list[Form] = [{p: Fraction(1)} for p, prm in graph.params.items()
                                if not prm.trainable or prm.ball is not None
                                or (manifolds[p] is not None and manifolds[p].fixed_radius)]

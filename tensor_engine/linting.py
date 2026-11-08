@@ -137,7 +137,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
 
 def _residue(name, graph, optimizer, rules, geometry) -> str:
     """What a cancellation's rounding residue in ``name``'s gradient becomes under ``optimizer``'s update."""
-    if name not in rules:
+    if name not in rules or rules[name].lr is None:
         return "nothing: the parameter has no update rule (not trained)"
     if optimizer.gradient_linear(graph.params[name], geometry[name]):
         return "a ~u lr step under this optimizer"
@@ -320,7 +320,7 @@ def _starved(graph, rules, training) -> list[Finding]:
     from .primitives.route import support_stated
     by_exposure: dict = {}
     for name, rule in rules.items():
-        if graph.params[name].trainable:
+        if rule.lr is not None:         # stepped: not frozen or untrained
             by_exposure.setdefault(rule.exposure, []).append(name)
     found = []
     for exposure, names in by_exposure.items():

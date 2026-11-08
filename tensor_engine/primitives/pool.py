@@ -65,6 +65,18 @@ class Pool(Primitive):
         "and centered-value second moments depend on the logits and positional bias laws; "
         "overlap also gives the boundary block a different number of finite entries")
 
+    def axis_links(self, op):
+        # values, logits: same dims; the output: theirs, its last halved with overlap; a bias (block, *values.dims)
+        rank = len(op.output.dims)
+        kept = rank - 1 if op.attrs["overlap"] else rank
+        links = [[("out", k), ("in", 0, k), ("in", 1, k)] for k in range(kept)]
+        if op.attrs["overlap"]:
+            links.append([("in", 0, rank - 1), ("in", 1, rank - 1)])
+        if op.param is not None:
+            for k in range(rank):
+                links[k].append(("param", "out_dims", k + 1))
+        return links
+
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
 
     builders = ("pool",)
