@@ -37,6 +37,10 @@ namespace TensorEngine
 #print axioms netsor_clt_identity_holds
 #print axioms linear_netsor_clt_witness_identity_holds
 #print axioms duplicated_mlp_gram_clt_witness_identity_holds
+#print axioms readout_first_chaos_identity_holds
+#print axioms readout_init_second_moment_identity_holds
+#print axioms readout_init_second_moment_scaling_holds
+#print axioms trained_reader_transcript_identity_holds
 #print axioms CLT.first_layer_joint_clt
 #print axioms CLT.network_gram_cvp
 #print axioms CLT.network_gram_cvp_free
@@ -71,5 +75,12 @@ namespace TensorEngine
 #print axioms CLT.gaussHessGrad_eq_gaussCovGrad
 #print axioms CLT.gaussian_gram_step_joint_clt_of_slope
 #print axioms CLT.conditional_lyapunov_clt
+#print axioms ReadoutL2.firstChaos_best
+#print axioms ReadoutL2.firstChaos_best_iff
+#print axioms ReadoutL2.firstChaos_criterion
+#print axioms ReadoutL2.readout_witness
+#print axioms ReadoutL2.sq_coord_firstChaos
+#print axioms ReadoutL2.readout_second_moment_witness
+#print axioms ReadoutL2.reveal_witness
 
 end TensorEngine
