@@ -9,8 +9,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
   - Llama's seed count pending the user's choice (95 % bound / plug-in): 128–2048 no bound at the 6-seed pilot
-    (plug-in 7922; a 51-seed pilot would bound it), (a) 4096 as a sixth width 174 / 26, (a)+(b) 131 / 140, (a)+(c)
-    37 / 75. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
+    (plug-in 7922; a 51-seed pilot would bound it), (a) 4096 as a sixth width 174 / 26, (a)+(b) 131 / 19 and
+    140 / 21, (a)+(c) 37 / 12 and 75 / 17. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
   - Gate 2.1 (task 96): the registered 2 compared seeds give a drift-0 engine 0.25 on the toy (shipped-path
