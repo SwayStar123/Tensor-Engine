@@ -404,6 +404,28 @@ def test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write():
     assert not d.issues
 
 
+@pytest.mark.parametrize("in_block", [False, True], ids=["same_rows", "copy_per_block"])
+def test_a_depth_fold_on_an_inexact_path_is_noted(in_block):
+    """A write whose own coefficient is an exponent reading (an activation at its slope at 0): summed aligned over the
+    stream's depth where every block writes the same rows (looked up before the stream, read by a head after it), the
+    derivation notes it rests on that; read once where each block writes its copy (read in the same block), not."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    tokens = g.input("tokens", vocab)
+    rows = None if in_block else g.linear(tokens, d, "E")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.act(g.linear(tokens, d, "E") if in_block else rows, "tanh", name="a"), "r0", scale=Mono())
+    if in_block:
+        s = g.residual(s, g.linear(g.linear(g.norm(s, "ln", gain=False), vocab, "T", shared="E", scale=None), d, "B"),
+                       "r1", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "T" if not in_block else "head",
+                    **({} if in_block else {"shared": "E", "scale": None})))
+    inexact = derive_for(g, ADAM).own_fractions["T"].inexact
+    assert any(why.startswith("act a:") for why in inexact)
+    assert any("aligned over depth" in why for why in inexact) != in_block
+
+
 def test_an_own_component_above_its_tensors_scale_is_a_violation():
     """A write adding the same rows in every block to a part that varies per block: the residual's depth sum reads the
     write as a CLT sum, below the own component the blocks repeat; the derivation says so."""

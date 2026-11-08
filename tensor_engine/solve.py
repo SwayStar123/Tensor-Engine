@@ -5209,9 +5209,9 @@ def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -
     """``target``'s input's own component: its weight's rows, the whole output of an upstream use of the same parameter,
     carried along the tensors `provenance` marks with the weight's own key (a tensor without it has none) by
     `Primitive.own_gains` read on exponents. A stream's start, read at a typical layer, also carries what its blocks
-    wrote: a fixed point of `_own_walk` within one pass per stream and one more. Where the target and its sources all
-    read a per-block copy of the rows in one stream's block (`roles.per_block_copy`), that stream's blocks each write
-    other rows: one write is the target's, its start carries none. In the LP a norm's division is a negative forward
+    wrote: a fixed point of `_own_walk` within one pass per stream and one more. Where its uses (the parameter's
+    carriers and the target) all read a per-block copy of the rows in one stream's block (`roles.per_block_copy`),
+    that stream's blocks each write other rows: one write is the target's, its start carries none. In the LP a norm's division is a negative forward
     read (`_LPContext.sound`). Not derived: an op carrying the key with no own rule, copies of the rows from different
     blocks (the uses one copy reads, as a lower bound), no carrier, or blocks feeding their own writes back without
     settling."""
