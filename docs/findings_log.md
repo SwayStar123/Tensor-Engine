@@ -12,8 +12,10 @@ term (`depth_read.FINAL_GAIN_MEAN`'s bend); the module path's sum loss gives a r
 error is no fix: its gradient carries y, O(1) at small widths (pool W_out −0.47 against 0). The linear loss −Σ t·y,
 t ~ N(μ, 1) per entry (μ = 0 at the init scale, 1 at the training scale) executes the seed exactly on both paths
 (pool W_out −0.02, ln_f −0.95 / −1.01 against −1 with no bend). Open (branch `cl-audit-frontend-f1`): 33 checks
-calibrated under cross-entropy flip, ~29 for seed power only, plus the pool W_z lineage offset (+0.39 against its
-hand +1 offset under cross-entropy's +0.29), three unseen deviations and the fuzz gate's band.
+calibrated under cross-entropy flip: ~29 lack seed power only (slopes inside the allowance), the rest are the pool
+W_z lineage offset (+0.39 against its hand +1 offset; +0.29 under cross-entropy), three known deviations no longer
+seen, and the fuzz gate's band.
+
 ## 2026-11-08 — Copy axes are positions; a row-constant Sinkhorn is constant only at eps = 0
 
 Task 99. #135 read logits constant along one index as a constant Sinkhorn matrix. Executed (`torch_ops.sinkhorn`,

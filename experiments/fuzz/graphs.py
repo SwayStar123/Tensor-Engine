@@ -402,7 +402,7 @@ def _attention(w: _Writer, a: _V, D: _D, ctx) -> _V:
     q = w.lin(a, (H, hd))
     if w.p(0.25):       # grouped-query attention: one kv head repeated to the query heads
         KV = w.dim("kv", 1)
-        k, v = (w("expand", w.lin(a, (KV, hd)), (H, hd), w.name("rep")) for _ in range(2))
+        k, v = (w("expand", w.lin(a, (KV, hd)), (H, hd), w.name("rep"), new=()) for _ in range(2))
     else:
         k, v = w.lin(a, (H, hd)), w.lin(a, (H, hd))
     if w.p(0.3):
@@ -552,7 +552,7 @@ def _stream(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
 def _hyper(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
     n = w.dim("copies", 2)
     name = w.name("stream")
-    X = w("stream", w("expand", h, (n, D), w.name("copies")), name, Mono.of(depth=1))
+    X = w("stream", w("expand", h, (n, D), w.name("copies"), new=(0,)), name, Mono.of(depth=1))
     w.depth.append((name, 2))
     for _ in range(sublayers):
         xh = w("norm", X, w.name("xh"), gain=False)

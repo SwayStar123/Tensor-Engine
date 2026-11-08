@@ -11,6 +11,7 @@ from torch import nn
 from tensor_engine import ADAM, derive, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _symbolic_trace, stack_stream
+from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.validate import _ModuleRecorder, _node_positions
 
 TOKENS = lambda m: (torch.randn(3, 8, m.a.in_features),)  # noqa: E731
@@ -421,13 +422,45 @@ def test_one_key_head_copied_to_every_query_head(how):
     assert kinds.count("expand") == 2 and "attend" in kinds
 
 
-@pytest.mark.parametrize("how, what", [
-    ("gru", "an unsupported module with a tuple output"),
-    ("position_numbers", "position numbers used as data"),
+class _Conditioned(nn.Module):
+    """DiT-style conditioning: a per-sample vector (no position axis) broadcast over a fixed number of positions."""
+
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Linear(width, width, bias=False)
+        self.c = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        c = self.c(x.mean(1))[:, None, :]
+        if self.how == "expand":
+            c = c.expand(-1, 8, -1)
+        elif self.how == "unsqueeze_expand":
+            c = self.c(x.mean(1)).unsqueeze(1).expand(x.shape[0], 8, x.shape[2])
+        return self.out(self.a(x) * c)
+
+
+@pytest.mark.parametrize("how", ["expand", "unsqueeze_expand"])
+def test_copies_of_a_position_free_value_are_ambiguous(how):
+    """An inserted axis copied a fixed count with no position axis elsewhere could be positions (this broadcast over
+    tokens) or features: refused as ambiguous, not misread as features."""
+    with pytest.raises(FrontendError, match="ambiguous .*has no position axis"):
+        trace(lambda width: _Conditioned(width, how), TOKENS, (16, 32), {"x": "BTF"})
+
+
+def test_a_position_free_value_broadcast_implicitly_over_positions():
+    """The refusal's advice: the same conditioning broadcast by the multiply traces."""
+    assert "mul" in _kinds(lambda width: _Conditioned(width, "broadcast"))
+
+
+@pytest.mark.parametrize("how, what, message", [
+    ("gru", "an unsupported module with a tuple output", "gru: GRU has no module rule and its forward does not trace"),
+    ("position_numbers", "position numbers used as data", "ids .* used as data"),
 ])
-def test_unsupported_construct_is_a_frontend_error(how, what):
+def test_unsupported_construct_is_a_frontend_error(how, what, message):
     """``what`` is refused with a FrontendError, not an AttributeError."""
-    with pytest.raises(FrontendError):
+    with pytest.raises(FrontendError, match=message):
         trace(_body(how), TOKENS, (16, 32), {"x": "BTF"})
 
 
@@ -619,3 +652,95 @@ def test_a_subtracted_zero_initialised_parameter_is_a_bias():
 def test_a_subtraction_alpha_or_operand_the_frontend_cannot_read_is_a_frontend_error(how, match):
     with pytest.raises(FrontendError, match=match):
         trace(lambda width: _ParameterSubtraction(width, how), TOKENS, (16, 32), {"x": "BTF"})
+
+
+class _TiedRelativeTables(nn.Module):
+    """Two nn.Embedding relative-position tables, tied or one module read twice, as attention score biases."""
+
+    def __init__(self, width, tied):
+        super().__init__()
+        self.a = nn.Linear(3, width)
+        self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+        self.rel, self.rel2 = nn.Embedding(4, 2), nn.Embedding(4, 2)
+        if tied:
+            self.rel2.weight = self.rel.weight
+        self.tied = tied
+        self.out = nn.Linear(width, 5)
+
+    def forward(self, x):
+        h = self.a(x)
+        B, T, D = h.shape
+        q, k, v = (f(h).view(B, T, 2, -1).transpose(1, 2) for f in (self.q, self.k, self.v))
+        pos = torch.arange(T)
+        bucket = (pos[None, :] - pos[:, None]).abs().clamp(max=3)
+        first = self.rel(bucket).permute(2, 0, 1).unsqueeze(0)
+        second = (self.rel2 if self.tied else self.rel)(bucket).permute(2, 0, 1).unsqueeze(0)
+        att = F.scaled_dot_product_attention(q, k, v, attn_mask=first)
+        att = F.scaled_dot_product_attention(q, k, att, attn_mask=second)
+        return self.out(att.transpose(1, 2).reshape(B, T, D))
+
+
+def test_tied_fixed_index_tables_are_one_parameter():
+    """GA2-F-7: a table looked up at a fixed index table is read under its first reader's name when tied."""
+    traced = trace(lambda width: _TiedRelativeTables(width, True), lambda m: (torch.randn(2, 4, 3),), (8, 16),
+                   {"x": "BTF"})
+    biases = [op.param.name for op in traced.graph.ops if op.kind == "score_bias"]
+    assert biases == ["rel.weight"] * 2 and traced.aliases == {"rel2.weight": "rel.weight"}
+
+
+class _TiedGroupedWeights(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.weight = nn.Parameter(torch.randn(2, width, width) / width ** 0.5)
+        self.out = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        b, t, d = x.shape
+        y = grouped_linear(self.a(x).view(-1, d), self.weight).view(b, t, 2, d).sum(2)
+        return self.out(grouped_linear(y.view(-1, d), self.weight).view(b, t, 2, d).sum(2))
+
+
+def test_a_grouped_weight_read_twice_is_one_parameter():
+    traced = trace(_TiedGroupedWeights, TOKENS, (8, 16), {"x": "BTF"})
+    assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == ["weight"] * 2
+
+
+class _AddAlpha(nn.Module):
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Linear(width, width, bias=False)
+        self.f = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x)
+        f = self.f(F.gelu(h))
+        return self.out({"alpha": lambda: torch.add(h, f, alpha=2), "sub": lambda: torch.sub(h, f, alpha=-2)}[self.how]())
+
+
+def test_add_with_alpha_is_one_rule_with_subtraction_with_alpha():
+    ops = [[(op.kind, op.attrs) for op in trace(lambda width: _AddAlpha(width, how), TOKENS, (16, 32),
+                                                {"x": "BTF"}).graph.ops] for how in ("alpha", "sub")]
+    assert ops[0] == ops[1] and ("scale", 2.0) in [(kind, a.get("base_factor")) for kind, a in ops[0]]
+
+
+class _PositionShift(nn.Module):
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Linear(width, width, bias=False)
+        self.pos = nn.Embedding(8, width)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        ids = torch.arange(x.shape[1])
+        ids = {"operator": lambda: ids + 1 - 1, "subtract": lambda: torch.subtract(ids + 1, 1)}[self.how]()
+        return self.out(self.a(x) + self.pos(ids))
+
+
+def test_a_subtracted_position_number_stays_a_position_index():
+    kinds = [[op.kind for op in trace(lambda width: _PositionShift(width, how), TOKENS, (16, 32),
+                                      {"x": "BTF"}).graph.ops] for how in ("operator", "subtract")]
+    assert kinds[0] == kinds[1]

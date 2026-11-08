@@ -1,7 +1,6 @@
 """Rewrites of a traced fx graph into the calls the frontend's builder reads, each computing what it replaces:
 augmented assignment out of place where no other node sees the write, ``torch.stack`` as ``torch.cat``, einsums as
-batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call, a float
-subtraction as an addition of a negation."""
+batched matmuls, a parameter matmul or ``addmm`` as ``F.linear``, a hand-written activation formula as its call."""
 from __future__ import annotations
 
 import functools
