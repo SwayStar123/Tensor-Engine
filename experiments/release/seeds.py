@@ -11,7 +11,7 @@ import numpy as np
 from scipy import optimize, stats
 
 from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold,
-                    n_row_tests, null_distance, on_gpu, pilot_seeds, slope_check, test_level)
+                    n_row_tests, null_distance, on_gpu, pilot_seeds, slope_check, test_level, tested_null)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -27,11 +27,18 @@ def power(a, spread, seeds, level):
     return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
 
 
+def gate_fit(fit, level):
+    """(Q's null box, Hotelling's level) of the lack-of-fit test the gate runs on a pilot ``fit``'s row at ``level``:
+    normalised by the pilot's per-width mean, with its error bound (`coord.tested_null`)."""
+    return tested_null({**fit, "scale": {"mean": fit["mean"], "sd": fit["sd"], "seeds": fit["df"] + 1}}, level)
+
+
 def decayed(fit, decay=DECAY, relative=1.0):
     """(Q, μ, Σ_z) of a row on ``fit``'s pilot law (``fit["curve"]``, times ``relative`` per width) times n^-``decay``:
     Q `coord.lack_of_fit_basis` at that curve, μ = Qᵀ1 its per-seed lack-of-fit mean, Σ_z = QᵀΣQ with Σ the pilot's
-    relative covariance (``fit["sigma"]``, multiplicative noise carried over to the decayed row: the approximation).
-    None where the curve is not positive and finite at every width."""
+    relative covariance (``fit["sigma"]``, multiplicative noise carried over to the decayed row). Approximations: that
+    noise, and the gate's normaliser taken at the decayed curve (its pilot error ε moves μ = Qᵀ(ρ ⊙ (1 + ε)) at second
+    order, `coord.low_side`). None where the curve is not positive and finite at every width."""
     r = np.asarray(fit["ratios"], dtype=float)
     curve = np.asarray(fit["curve"], dtype=float) * relative * r ** (-decay * fit["power"])
     if not (np.isfinite(curve).all() and (curve > 0).all()):
@@ -41,11 +48,12 @@ def decayed(fit, decay=DECAY, relative=1.0):
 
 
 def decay_power(found, null, seeds, level, draws=DRAWS):
-    """The probability that `coord.low_side`'s lack-of-fit test (D² past `coord.lack_of_fit_threshold`, null set
-    ``null``) fails a row of lack-of-fit basis, mean and covariance ``found`` (Q, μ, Σ_z: `decayed`) at ``seeds``
-    seeds, over ``draws`` draws of its exact law for Gaussian z: z̄ ~ N(μ, Σ_z / n), (n − 1) S ~ Wishart(Σ_z, n − 1)
-    by Bartlett's decomposition. The normals and the uniforms behind its chi-squares are fixed, so draws are common
-    random numbers across counts. The t-test on a may fire too, so detection is at least this."""
+    """The probability that `coord.lack_of_fit`'s test (D² to the null box ``null`` past `coord.lack_of_fit_threshold`
+    at Hotelling's ``level``: `gate_fit`'s pair) fails a row of lack-of-fit basis, mean and covariance ``found``
+    (Q, μ, Σ_z: `decayed`) at ``seeds`` seeds, over ``draws`` draws of its exact law for Gaussian z: z̄ ~ N(μ, Σ_z / n),
+    (n − 1) S ~ Wishart(Σ_z, n − 1) by Bartlett's decomposition. The normals and the uniforms behind its chi-squares are
+    fixed, so draws are common random numbers across counts. The t-test on a may fire too, so detection is at least
+    this."""
     q, mu, cov = found
     p = len(mu)
     rng = np.random.default_rng(0)
@@ -59,21 +67,42 @@ def decay_power(found, null, seeds, level, draws=DRAWS):
     return float(np.mean(d2 > lack_of_fit_threshold(level, p, seeds)))
 
 
-def distance(fit, relative=1.0):
-    """The decayed row's (`decayed`) per-seed Mahalanobis distance to its null set, √(min over m in K of
-    (μ − m)ᵀΣ_z⁻¹(μ − m))."""
+def gaps(fit, null, relative=1.0):
+    """(the decayed row's (`decayed`) per-seed gaps to the null set K of box ``null``, whether K has an interior), in
+    Σ_z's whitened metric. With an interior (the box's generators Qᵀe_w of nonzero width span the p dimensions): one
+    gap uᵀμ − h(u) per facet normal ±u of the zonotope K (orthogonal to p − 1 generators; h K's support function), so
+    μ lies in K iff every gap is ≤ 0, and its distance to K is at least the largest gap. Without (K = {0} included):
+    the distance alone."""
     q, mu, cov = decayed(fit, relative=relative)
-    return math.sqrt(null_distance(mu, cov, q, fit["null"], 1))
+    root = np.linalg.cholesky(cov)
+    lo, hi = np.asarray(null["lo"], dtype=float), np.asarray(null["hi"], dtype=float)
+    generators = np.linalg.solve(root, q.T)        # p x W
+    centre, half = generators @ (lo + hi) / 2, (hi - lo) / 2
+    point = np.linalg.solve(root, mu)
+    p = len(mu)
+    if not half.any() or np.linalg.matrix_rank(generators[:, half > 0]) < p:
+        return (math.sqrt(null_distance(mu, cov, q, null, 1)),), False
+    found = []
+    for subset in itertools.combinations(np.flatnonzero(half > 0), p - 1):
+        face = generators[:, list(subset)]
+        normal = np.array([(-1) ** i * np.linalg.det(np.delete(face, i, axis=0)) for i in range(p)])
+        if not normal.any():
+            continue
+        for u in (normal, -normal):
+            u = u / np.linalg.norm(u)
+            found.append(float(u @ (point - centre) - half @ np.abs(u @ generators)))
+    return tuple(found), True
 
 
-def distance_spread(fit, step=1e-6):
-    """The per-seed standard deviation of `distance` over the pilot's law curve, by the delta method: the curve's
-    relative error is the seed means' projected on the law's relative columns (the fit's least squares), B v with
-    v ~ N(0, BᵀΣB) per seed, B an orthonormal basis of those columns; the gradient by central differences."""
+def curve_spread(value, fit, step=1e-6):
+    """The per-seed standard deviation of ``value`` (a function of the curve's relative factor per width) over the
+    pilot's law curve, by the delta method: the curve's relative error is the seed means' projected on the law's
+    relative columns (the fit's least squares), B v with v ~ N(0, BᵀΣB) per seed, B an orthonormal basis of those
+    columns; the gradient by central differences."""
     r = np.asarray(fit["ratios"], dtype=float)
     columns = np.stack([r ** x for x in fit["exponents"]], axis=1) / np.asarray(fit["curve"], dtype=float)[:, None]
     basis = np.linalg.qr(columns)[0]
-    grad = np.array([(distance(fit, 1 + step * b) - distance(fit, 1 - step * b)) / (2 * step) for b in basis.T])
+    grad = np.array([(value(1 + step * b) - value(1 - step * b)) / (2 * step) for b in basis.T])
     return math.sqrt(grad @ basis.T @ np.asarray(fit["sigma"], dtype=float) @ basis @ grad)
 
 
@@ -96,14 +125,15 @@ def bounded(e, gamma):
     region per test, None) or (None, why the region reaches an effect that no count powers). Its t-test's power rises
     with a / spread: a's lower bound a − t_m(1 − γ/2) spread / √n over the upper bound on its spread
     (`upper_spread` at γ/2; Bonferroni), n the seeds behind a and the law curve, m the df of the spread and Σ
-    (``sigma_df``). Its decay test's power is taken as a function of the per-seed distance d to K (`distance`; exact
-    at K = {0}, an approximation for a box K): with the true curve, the pilot's Σ_z, d at least d − t_m(1 − γ/2)
-    sd / √n (sd `distance_spread`, the delta method) with probability about 1 − γ/2, and at the true Σ_z at least
+    (``sigma_df``). Its decay test (the gate's box ``e["null"]``, `gate_fit`) is powered as a function of the per-seed
+    distance d to K (exact at K = {0}, an approximation for a box K). Each of the decayed row's G `gaps` lies within
+    ĝ ± t_m(1 − γ/(4G)) sd / √n (sd `curve_spread`, the delta method), all of them with probability about 1 − γ/2. If
+    K has an interior and every gap's upper end is ≤ 0, the region lies in K: the decay is unpowered
+    (``e["decay_unpowered"]``). If some gap's lower end is > 0, d is at least the largest, and at the true Σ_z at least
     √(χ²_{m − p + 1}(γ/2) / m) of that with probability 1 − γ/2 (gᵀΣ_z⁻¹g / gᵀS_z⁻¹g ~ χ²_{m − p + 1} / m for the
-    fixed gap g from the true mean to its nearest point of K; Q held at the pilot's curve): the row is powered at
-    μ shrunk toward 0 ∈ K to the first bound and Σ_z scaled by the second. A row whose decayed mean lies in K keeps
-    "decay" None (unpowered, as plug-in). Which rows are gated and which decay tests are unpowered is read from the
-    pilot, not bounded: a decay test the truth powers but the pilot flags unpowered drops out of the count (stated)."""
+    fixed gap g from the true mean to its nearest point of K; Q held at the pilot's curve): the row is powered at μ
+    shrunk toward 0 ∈ K to that bound and Σ_z scaled by the second. Otherwise the region straddles K's boundary: no
+    bound, and the pilot size whose estimates would resolve it. Which rows are gated is read from the pilot."""
     fit = e["fit"]
     name = f"{e['arm']} {e['quantity']} {e['tensor']}"
     n, m = fit["df"] + 1, fit["sigma_df"]
@@ -115,16 +145,26 @@ def bounded(e, gamma):
                       f"{e['spread']:.3g}): a pilot of {pilot_needed(e['a'], e['spread'], gamma / 2, other)} seeds "
                       "bounds it")
     found = {"a": a, "spread": upper_spread(e["spread"], m, gamma / 2), "decay": None}
+    (estimates, interior) = gaps(fit, e["null"])
+    sds = [curve_spread(lambda relative, i=i: gaps(fit, e["null"], relative)[0][i], fit) for i in range(len(estimates))]
+    gap_gamma = gamma / (4 * len(estimates))       # each gap's two tails: γ/2 over them all
+    half = [stats.t.isf(gap_gamma, m) * sd / math.sqrt(n) for sd in sds]
+    e["decay_unpowered"] = interior and all(g + h <= 0 for g, h in zip(estimates, half))
     if e["decay_unpowered"]:
         return found, None
-    centre, sd = math.sqrt(e["decay_distance"]), distance_spread(fit)
-    low = centre - quantile * sd / math.sqrt(n)
+    low = max(g - h for g, h in zip(estimates, half))
     if low <= 0:
-        return None, (f"{name}: the decayed row's distance to its null set, {centre:.3g} per seed (sd {sd:.3g}), "
-                      f"has a lower confidence bound {low:.3g} that is not positive: a pilot of "
-                      f"{pilot_needed(centre, sd, gamma / 2, other)} seeds bounds it")
+        top = max(range(len(estimates)), key=estimates.__getitem__)
+        if estimates[top] > 0:
+            needed = pilot_needed(estimates[top], sds[top], gap_gamma, other)
+        else:       # inside: every gap must clear 0
+            needed = [pilot_needed(-g, sd, gap_gamma, other) for g, sd in zip(estimates, sds)] if interior else [None]
+            needed = None if None in needed else max(needed)
+        return None, (f"{name}: the decayed row's confidence region straddles its null set's boundary (largest gap "
+                      f"{estimates[top]:.3g} per seed, sd {sds[top]:.3g}): " + (
+                          "no pilot size resolves it" if needed is None else f"a pilot of {needed} seeds resolves it"))
     q, mu, cov = decayed(fit)
-    shrink = optimize.brentq(lambda s: math.sqrt(null_distance(s * mu, cov, q, fit["null"], 1)) - low, 0.0, 1.0)
+    shrink = optimize.brentq(lambda s: math.sqrt(null_distance(s * mu, cov, q, e["null"], 1)) - low, 0.0, 1.0)
     found["decay"] = (q, shrink * mu, cov * m / stats.chi2.ppf(gamma / 2, m - len(mu) + 1))
     return found, None
 
@@ -185,15 +225,18 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
     simulated curve (every row shares the draws), not of per-row crossings. A pilot row undetermined other than as
     reported, with a <= 0 or a non-finite a or spread, whose law curve is not positive (`decayed`) or whose
     covariance is singular on the lack-of-fit residuals (Σ_z) leaves the count undetermined, as does a confidence
-    region reaching an effect no count powers or a count beyond CAP. A row whose decayed mean μ lies in the null set K
-    (`coord.in_null`; μ = 0 included: its law carries the decay), where the test holds its level at every count,
-    cannot be shown free of a slow decay: it keeps its tests but sets no decay power (``decay_unpowered``). Each effect
-    records whether its row failed in the pilot (the slope check, the lack-of-fit test)."""
+    region reaching an effect no count powers or a count beyond CAP. Each lack-of-fit test is the gate's (`gate_fit`:
+    the pilot's normaliser, K widened by its error bound). A row whose decayed mean μ lies in K, where the test holds
+    its level at every count, cannot be shown free of a slow decay: it keeps its tests but sets no decay power
+    (``decay_unpowered``); under the bound only where μ's whole confidence region lies in K (`bounded`), under the
+    plug-in where μ̂ does (`coord.in_null`). Each effect records the gate's normaliser (``scale``) and whether its row
+    failed in the pilot (the slope check, the lack-of-fit test)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
+                "scale": {"mean": fit["mean"], "sd": fit["sd"], "seeds": fit["df"] + 1},
                 "fails_in_pilot": not row["slope_holds"] or fit["D2"] > fit["D2_threshold"]} for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
@@ -207,8 +250,9 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
         if np.linalg.eigvalsh(cov)[0] <= len(q) * np.finfo(float).eps * np.trace(cov):
             reasons.append(f"{name}: the pilot's covariance is singular on the lack-of-fit residuals")
             continue
-        e["decay_unpowered"] = in_null(mu, q, e["fit"]["null"])
-        e["decay_distance"] = 0.0 if e["decay_unpowered"] else float(null_distance(mu, cov, q, e["fit"]["null"], 1))
+        e["null"], e["test_level"] = gate_fit(e["fit"], level)
+        e["decay_unpowered"] = in_null(mu, q, e["null"])
+        e["decay_distance"] = 0.0 if e["decay_unpowered"] else float(null_distance(mu, cov, q, e["null"], 1))
     slopes = [slope_check(row) for row in rows if row["slope"] is not None]
     if reasons or not (fits or slopes):
         return None, reasons or ["the pilot has neither a low-side fit nor a slope check"]
@@ -229,8 +273,8 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
     def powers(e, seeds):
         b = e["bound"]
         return power(b["a"], b["spread"], seeds, level), (math.nan if b["decay"] is None
-                                                          else decay_power(b["decay"], e["fit"]["null"], seeds, level,
-                                                                           draws))
+                                                          else decay_power(b["decay"], e["null"], seeds,
+                                                                           e["test_level"], draws))
 
     def lowest(seeds):
         return min([x for e in effects for x in powers(e, seeds) if not math.isnan(x)]
@@ -247,7 +291,7 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
         e["power_below"] = (min(x for x in powers(e, seeds - 1) if not math.isnan(x)) if seeds > start else None)
         q, mu, cov = e["bound"]["decay"] or (None, None, None)
         e["bound"] = {"a": e["bound"]["a"], "spread": e["bound"]["spread"], "decay_distance": (
-            None if mu is None else float(null_distance(mu, cov, q, e["fit"]["null"], 1)))}
+            None if mu is None else float(null_distance(mu, cov, q, e["null"], 1)))}
         del e["fit"]
     return {**count, "confidence": confidence, "slope_spreads": [spread for _, spread in spreads]}, effects
 

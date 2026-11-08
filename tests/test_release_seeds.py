@@ -88,6 +88,12 @@ DECAY_RATIOS = (1.0, 2.0, 4.0, 8.0)    # wide ratios, so the decay shows; drop 1
 CORRELATION = 0.5 * np.eye(len(DECAY_RATIOS)) + 0.5    # widths sharing a seed's data stream
 
 
+def _scale(rms):
+    """The `coord.low_side` scale of a pilot's per-seed RMS (seeds x widths), RMS^2 laws."""
+    y = np.asarray(rms) ** 2
+    return {"mean": y.mean(axis=0).tolist(), "sd": y.std(axis=0, ddof=1).tolist(), "seeds": len(y)}
+
+
 def _decay_runs(rng, n, decay, noise=0.05):
     """``n`` seeds of RMS on RMS^2 = a + b / r times r^-decay, multiplicative Gaussian noise on RMS^2 correlated
     across widths (CORRELATION)."""
@@ -100,8 +106,8 @@ def _decay_runs(rng, n, decay, noise=0.05):
 def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(count):
     """At an exact law (null set {0}) `seeds.decay_power`'s draws of (z̄, S) reproduce Hotelling's noncentral law,
     (n − p) T² / (p (n − 1)) ~ F(p, n − p, n μᵀΣ_z⁻¹μ) (`seeds.decayed`), and the gate's own rate (`coord.low_side` on
-    RMS drawn around the decayed curve at the pilot's correlated covariance), each within four Monte Carlo standard
-    errors. A 2000-seed pilot: this tests the formula, not the 3-seed plug-in. p = 2: 3 seeds (the pilot's count, one
+    RMS drawn around the decayed curve at the pilot's correlated covariance, normalised by a pilot of
+    `coord.pilot_seeds` seeds drawn there too), each within four Monte Carlo standard errors. A 2000-seed pilot: this tests the formula, not the 3-seed plug-in. p = 2: 3 seeds (the pilot's count, one
     denominator df) are the fewest the test runs at, with little power; 4 and 6 sit mid-curve."""
     rng = np.random.default_rng(4)
     fit = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, 2000, 0.0))
@@ -116,8 +122,10 @@ def test_decay_power_matches_the_noncentral_hotelling_law_and_the_gates_rate(cou
     trials = 4000
     fails = 0
     for _ in range(trials):
-        f = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, count, coord.DECAY))
-        fails += f["D2"] > coord.lack_of_fit_threshold(level, f["p"], count)
+        pilot = _decay_runs(rng, len(coord.pilot_seeds(len(DECAY_RATIOS))), coord.DECAY)
+        f = coord.low_side(0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, count, coord.DECAY), None, _scale(pilot))
+        d2, threshold = coord.lack_of_fit(f, level)
+        fails += d2 > threshold
     assert abs(fails / trials - p) <= 4 * math.sqrt(p * (1 - p) * (1 / trials + 1 / seeds.DRAWS))
 
 
@@ -666,8 +674,9 @@ def test_upper_spread_covers_the_true_spread_at_its_confidence():
 
 def test_the_bound_powers_each_test_at_its_least_favourable_plug_ins():
     """The bound's count is at least the plug-in count; each effect is powered at a's lower bound over its spread's
-    upper bound (γ/2 each) and at the decayed row's distance bound (q / m)(d − t sd / √n)², sd `seeds.distance_spread`
-    and q the χ²_{m − p + 1} quantile at γ/2; each slope at its spread's upper bound."""
+    upper bound (γ/2 each) and at the decayed row's distance bound (q / m)(d − t sd / √n)², t at γ/4 (K = {0}: one
+    gap, the distance, two-sided at γ/2), sd `seeds.curve_spread` of it and q the χ²_{m − p + 1} quantile at γ/2; each
+    slope at its spread's upper bound."""
     rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     level = coord.test_level(coord.n_row_tests(rows))
     found, effects = seeds.seed_count(rows, level)
@@ -680,7 +689,8 @@ def test_the_bound_powers_each_test_at_its_least_favourable_plug_ins():
         assert e["bound"]["a"] == pytest.approx(e["a"] - t * e["spread"] / math.sqrt(n))
         upper = e["spread"] * math.sqrt((n - 1) / stats.chi2.ppf(gamma / 2, n - 1))
         assert e["bound"]["spread"] == pytest.approx(upper)
-        distance = math.sqrt(e["decay_distance"]) - t * seeds.distance_spread(fit) / math.sqrt(n)
+        sd = seeds.curve_spread(lambda relative: seeds.gaps(fit, fit["null"], relative)[0][0], fit)
+        distance = math.sqrt(e["decay_distance"]) - stats.t.isf(gamma / 4, n - 1) * sd / math.sqrt(n)
         q = stats.chi2.ppf(gamma / 2, n - 1 - fit["p"] + 1)
         assert e["bound"]["decay_distance"] == pytest.approx(q / (n - 1) * distance ** 2, rel=1e-6)
     spread = coord.slope_check(rows[0]).se * math.sqrt(n)
@@ -689,9 +699,9 @@ def test_the_bound_powers_each_test_at_its_least_favourable_plug_ins():
 
 
 def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_that_would():
-    """At the close ratios' full noise the decayed row's distance to K is within t sd / √n of 0: no count bounds it,
-    each such row named with the pilot size at which its estimates would (`seeds.pilot_needed`); the plug-in count
-    exists."""
+    """At the close ratios' full noise the decayed row's distance to K is within t sd / √n of 0 (t at γ/4): no count
+    bounds it, each such row named with the pilot size at which its estimates would (`seeds.pilot_needed`); the
+    plug-in count exists."""
     rows = _rows(np.random.default_rng(5), 30)
     assert _count(rows)[0] is not None
     n, reasons = _count(rows, seeds.CONFIDENCE)
@@ -699,12 +709,13 @@ def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_tha
     for row, reason in zip(rows, reasons):
         fit = row["low_side"][0]
         _, (effect,) = _count([{**row, "slope": None}])
-        centre, sd = math.sqrt(effect["decay_distance"]), seeds.distance_spread(fit)
-        needed = seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 2)
-        assert needed > 30 and reason.endswith(f"a pilot of {needed} seeds bounds it")
+        centre = math.sqrt(effect["decay_distance"])
+        sd = seeds.curve_spread(lambda relative: seeds.gaps(fit, fit["null"], relative)[0][0], fit)
+        needed = seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 4)
+        assert needed > 30 and reason.endswith(f"a pilot of {needed} seeds resolves it")
 
         def bounds(k):
-            return stats.t.isf((1 - seeds.CONFIDENCE) / 2, k - 1) * sd / math.sqrt(k) < centre
+            return stats.t.isf((1 - seeds.CONFIDENCE) / 4, k - 1) * sd / math.sqrt(k) < centre
 
         assert bounds(needed) and not bounds(needed - 1)
 
@@ -722,32 +733,67 @@ def test_an_effect_whose_lower_bound_is_not_positive_gives_no_bound():
 
 
 def test_the_bound_covers_the_true_count_and_the_plug_in_does_not():
-    """`seed_options.coverage` on a synthetic truth (two rows of the close ratios' law, 64 seeds of quiet noise): over
-    200 simulated 32-seed pilots, each bound finite (so coverage is not carried by undetermined bounds), the bound
-    reaches the truth's count at least CONFIDENCE less four binomial standard errors of the time; the plug-in count,
-    below that (the check can fire)."""
-    truth = _rows(np.random.default_rng(11), 64, noise=QUIET)
-    pilots = 200
-    found = seed_options.coverage(truth, 0, 32, pilots, np.random.default_rng(12), truth=1 << 14, draws=1000)
+    """`seed_options.coverage` on a synthetic truth (two rows of the close ratios' law, 64 seeds of noise QUIET / 10,
+    put on the law): the truth's count is the shipped gate's (`seed_options.gate_rates`, every rate at least POWER),
+    every rate there at least POWER; over 200 simulated 32-seed pilots, each
+    bound finite (so coverage is not carried by undetermined bounds), the bound reaches the truth's count at least
+    CONFIDENCE less four binomial standard errors of the time; the plug-in count, below that (the check can fire)."""
+    truth = _rows(np.random.default_rng(11), 64, noise=QUIET / 10)
+    pilots, reps = 200, 400
+    found = seed_options.coverage(truth, 0, 32, pilots, np.random.default_rng(12), reps, draws=1000)
+    true = found["truth"]["n"]
+    assert min(found["rates"].values()) >= coord.POWER and found["unpowered"]["truth"] == []
     floor = seeds.CONFIDENCE - _bound(seeds.CONFIDENCE, pilots)
     assert None not in found["bound"] + found["plug_in"]
-    assert np.mean([n >= found["truth"] for n in found["bound"]]) >= floor
-    assert np.mean([n >= found["truth"] for n in found["plug_in"]]) < floor
+    assert np.mean([n >= true for n in found["bound"]]) >= floor
+    assert np.mean([n >= true for n in found["plug_in"]]) < floor
     assert all(b >= p for b, p in zip(found["bound"], found["plug_in"], strict=True))
 
 
 def test_a_covariance_from_another_record_keeps_its_own_df_in_the_pilot_size():
-    """Σ and the spreads at 99 df (`seed_options.plug_in`): the bound and the pilot size it names use t_99, not the
+    """Σ and the spreads at 40 df (`seed_options.plug_in`): the bound and the pilot size it names use t_40, not the
     pilot's own n − 1, since a larger pilot leaves the other record's df where they are."""
     rows = _rows(np.random.default_rng(5), 30)
     for row in rows:
-        row["low_side"][0]["sigma_df"] = 99
+        row["low_side"][0]["sigma_df"] = 40
     n, reasons = _count(rows, seeds.CONFIDENCE)
     assert n is None and len(reasons) == 2
     for row, reason in zip(rows, reasons):
         fit = row["low_side"][0]
         _, (effect,) = _count([{**row, "slope": None}])
-        centre, sd = math.sqrt(effect["decay_distance"]), seeds.distance_spread(fit)
-        needed = seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 2, 99)
-        assert needed != seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 2)
-        assert reason.endswith(f"a pilot of {needed} seeds bounds it")
+        centre = math.sqrt(effect["decay_distance"])
+        sd = seeds.curve_spread(lambda relative: seeds.gaps(fit, fit["null"], relative)[0][0], fit)
+        needed = seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 4, 40)
+        assert needed != seeds.pilot_needed(centre, sd, (1 - seeds.CONFIDENCE) / 4)
+        assert reason.endswith(f"a pilot of {needed} seeds resolves it")
+
+
+def test_a_pilot_classing_the_decay_inside_k_still_bounds_it():
+    """The review's counterexample to a classification shortcut: the close ratios' law at 2 % noise with a null box
+    just inside the true decayed residual (0.95 of it per width), so the true decayed mean lies just outside K and no
+    count within `seeds.CAP` powers its decay (a 20000-seed pilot's plug-in). Six-seed pilots often see it inside K
+    (`coord.in_null` of their decayed mean, which the plug-in reads as unpowered); the bound exempts a decay only where its whole confidence region lies in K, so
+    it gives a finite count in at most 1 − CONFIDENCE of pilots (four binomial standard errors), where skipping the
+    decay on the pilot's class gave one in about half."""
+    rng = np.random.default_rng(14)
+    q, _, _ = seeds.decayed(coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 20000, 0.02)))
+    residual = 0.95 * np.abs(q @ q.sum(axis=0))
+    null = {"lo": (-residual).tolist(), "hi": residual.tolist()}
+
+    def rows(count):
+        row = _row("x", _rms(rng, count, 0.02))
+        row["low_side"][0]["null"] = null
+        return coord.judge([row], 0)
+
+    truth, _ = _count(rows(20000))
+    assert truth is None
+    pilots = 100
+    inside, finite = 0, 0
+    for _ in range(pilots):
+        sample = rows(6)
+        fit = sample[0]["low_side"][0]
+        q, mu, _ = seeds.decayed(fit)
+        inside += coord.in_null(mu, q, seeds.gate_fit(fit, coord.test_level(2))[0])
+        finite += _count(sample, seeds.CONFIDENCE)[0] is not None
+    assert inside / pilots > 0.3
+    assert finite / pilots <= 1 - seeds.CONFIDENCE + _bound(1 - seeds.CONFIDENCE, pilots)

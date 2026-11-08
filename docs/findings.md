@@ -512,8 +512,8 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a spline convention does not](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-spline-convention-does-not)
-- [Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-truth-but-needs-a-pilot-of-about-48-seeds)
-- [Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves up to 15×](findings_log.md#2026-11-07--gate-1a1s-exact-lack-of-fit-holds-its-level-on-the-measured-covariance-its-seed-count-is-a-plug-in-that-moves-up-to-15)
+- [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)
+- [Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×](findings_log.md#2026-11-07--gate-1a1s-lack-of-fit-is-exact-only-with-a-normaliser-independent-of-its-seeds-its-plug-in-count-moves-up-to-15)
 - [The toy's engine optimum drift is a finite-width correction that decays above width 128; weight decay is part of it only at 200 steps](findings_log.md#2026-11-07--the-toys-engine-optimum-drift-is-a-finite-width-correction-that-decays-above-width-128-weight-decay-is-part-of-it-only-at-200-steps)
 - [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
 - [A wrong rule of a primitive's own fails its case except in seven directions, one of which is an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-is-an-engine-error)

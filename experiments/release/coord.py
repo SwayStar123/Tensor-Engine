@@ -290,23 +290,30 @@ def in_null(centre, basis, null):
     return bool(distance <= math.sqrt(eps) * centre @ centre + (width * eps) ** 2)
 
 
-def low_side(e, power, drops, ratios, seeds, null=None):
+def low_side(e, power, drops, ratios, seeds, null=None, scale=None):
     """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
     r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
-    ratio) by least squares relative to each width's seed mean ȳ (seed noise is multiplicative): a's mean, its
-    standard error over the seeds and their degrees of freedom; the largest cosine between the leading term and another
-    over the ratios (near 1: barely separable, which the standard error carries); and the lack-of-fit distance D²
-    (`null_distance`) of the per-seed residuals z_s = Qᵀ(y_s / ȳ) (`lack_of_fit_basis`, p columns) to the null set
-    K = {Qᵀρ : ρ in ``null``} (`mix_null`; None: {0}, an exact law), with S their sample covariance (ddof 1):
-    D² = min over m in K of n (z̄ − m)ᵀ S⁻¹ (z̄ − m) ≤ n (z̄ − μ)ᵀ S⁻¹ (z̄ − μ) for the true mean μ in K, which is
-    Hotelling's T²(p, n − 1) for Gaussian z: level ≤ α at every cross-width covariance (`fit_passes`), exact at
-    K = {0}, conservative where K ≠ {0} (≈ α/2 at an end of the interval K at p = 1). Approximations: Gaussian seeds,
-    and ȳ in place of the true mean in z (second order in the seed mean's relative error). ``sigma``: the seeds'
-    relative covariance across widths (of y_s / ȳ, ddof 1), for the power rule. Unidentifiable (a reason, not a fit)
-    without more widths than terms (no fit to test), with fewer than two seeds or no more seeds than p (S singular), or
-    seeds that do not vary (S singular relative to its trace). ``sigma_df``: the degrees of freedom of ``sigma`` and of
-    a's spread (the seeds' − 1; `seed_options.plug_in` takes both from a larger record). A term the law omits
-    (`law_drops`) biases a with its own sign, which is not derived, and enters D² as far as the law cannot carry it."""
+    ratio) by least squares relative to a per-width normaliser v (seed noise is multiplicative): ``scale``'s "mean", the
+    seed mean of RMS^power of a disjoint pilot of the row (`pilot_seeds`; with its per-width "sd" and "seeds"), or None:
+    these seeds' own mean ȳ (a pilot or a diagnostic). Records a's mean, its standard error over the seeds and their
+    degrees of freedom; the largest cosine between the leading term and another over the ratios (near 1: barely
+    separable, which the standard error carries); and the per-seed lack-of-fit residuals z_s = Qᵀ(y_s / v)
+    (`lack_of_fit_basis` at v, p columns): their mean ``centre``, sample covariance ``cov`` (ddof 1), tested by
+    `lack_of_fit` against the null set K = {Qᵀρ : ρ in ``null``} (`mix_null`; None: {0}, an exact law).
+    Exactness. With v fixed by the pilot, a_s and z_s are fixed linear maps of y_s, so a's t and Hotelling's T² are exact
+    for Gaussian seeds at any cross-width covariance. With m the true mean of RMS^power, m = Tc + ρ ⊙ m (T the law's
+    columns, |ρ_w| ≤ b_w on the mix family, ρ = 0 on an exact law) and Qᵀ(T / v) = 0, so E z = Qᵀ(ρ ⊙ m / v): 0 exactly
+    on an exact law whatever v, and in K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} wherever m_w / v_w ≤ 1 + e_w, which
+    `tested_null` bounds from the pilot with probability ≥ 1 − γ; then D² ≤ n (z̄ − E z)ᵀ S⁻¹ (z̄ − E z) ~ T²(p, n − 1),
+    so the test's level is ≤ α_T + γ (`tested_null` splits α). With ȳ (``scale`` None) the normaliser moves with the
+    seeds and S omits that variance: no level is claimed (a mixed row's rejection reached 0.5 at nominal 0.05 on a
+    strongly correlated covariance), and the record is the power rule's input, not a verdict. ``sigma``: the seeds'
+    covariance of y_s / v (ddof 1); ``mean`` and ``sd``: these seeds' per-width mean and sd of RMS^power, the
+    normaliser a later gate takes from them as a pilot. Unidentifiable (a reason, not a fit) without more widths than
+    terms (no fit to test), with fewer than two seeds or no more seeds than p (S singular), or seeds that do not vary
+    (S singular relative to its trace). ``sigma_df``: the degrees of freedom of ``sigma`` and of a's spread (the seeds'
+    − 1; `seed_options.plug_in` takes both from a larger record). A term the law omits (`law_drops`) biases a with its
+    own sign, which is not derived, and enters the lack of fit as far as the law cannot carry it."""
     exponents = [power * e, *(power * (e - drop) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
@@ -321,29 +328,57 @@ def low_side(e, power, drops, ratios, seeds, null=None):
     if not (np.isfinite(ys).all() and (ys > 0).all()):
         return {"law": law, "unidentifiable": f"{law}: an RMS is zero or not finite"}
     mean = ys.mean(axis=0)
-    terms = np.stack([r ** x for x in exponents], axis=1) / mean[:, None]
-    ys = ys / mean
-    a = np.linalg.lstsq(terms, ys.T, rcond=None)[0][0]
+    normaliser = mean if scale is None else np.asarray(scale["mean"], dtype=float)
+    terms = np.stack([r ** x for x in exponents], axis=1) / normaliser[:, None]
+    relative = ys / normaliser
+    a = np.linalg.lstsq(terms, relative.T, rcond=None)[0][0]
     se = float(a.std(ddof=1) / math.sqrt(len(a)))
     if not (se > 0 and math.isfinite(se)):
         return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
-    q = lack_of_fit_basis(exponents, r, mean)
+    q = lack_of_fit_basis(exponents, r, normaliser)
     p = q.shape[1]
     if len(a) <= p:
         return {"law": law, "unidentifiable": f"{law}: {len(a)} seeds leave the covariance of {p} lack-of-fit "
                                               "residuals singular"}
-    z = ys @ q
+    z = relative @ q
     cov = np.atleast_2d(np.cov(z, rowvar=False, ddof=1))
     if np.linalg.eigvalsh(cov)[0] <= p * np.finfo(float).eps * np.trace(cov):
         return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit residuals do not vary"}
     null = null or {"lo": [0.0] * len(r), "hi": [0.0] * len(r)}
-    fitted = terms @ np.linalg.lstsq(terms, np.ones(len(r)), rcond=None)[0]     # the law at the seed means, relative
+    fitted = terms @ np.linalg.lstsq(terms, mean / normaliser, rcond=None)[0]     # the law at the seed means
     unit = terms / np.linalg.norm(terms, axis=0)
     return {"law": law, "power": power, "exponents": exponents, "ratios": list(ratios),
-            "curve": (fitted * mean).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1, "p": p,
-            "null": null, "sigma": np.cov(ys, rowvar=False, ddof=1).tolist(), "sigma_df": len(a) - 1,
-            "D2": float(null_distance(z.mean(axis=0), cov, q, null, len(a))),
+            "curve": (fitted * normaliser).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1, "p": p,
+            "null": null, "scale": scale, "normaliser": normaliser.tolist(), "mean": mean.tolist(),
+            "sd": ys.std(axis=0, ddof=1).tolist(), "sigma": np.cov(relative, rowvar=False, ddof=1).tolist(),
+            "sigma_df": len(a) - 1, "centre": z.mean(axis=0).tolist(), "cov": cov.tolist(),
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents))))}
+
+
+def tested_null(fit, level):
+    """(the box ρ ranges over in the null set `lack_of_fit` tests ``fit`` against at ``level``, Hotelling's level
+    there). An exact law (box {0}), or ``fit`` normalised by its own seeds: ``fit["null"]`` at ``level``. A mixed row
+    normalised by a pilot (``fit["scale"]``: mean m_p, sd s, n seeds): ρ' = ρ m / m_p with m / m_p > 0, and γ = level / 2
+    bounds it above, m_w / m_p,w ≤ 1 + e_w, e_w = t_{n−1}(1 − γ / W) s_w / (√n m_p,w), at every width with probability
+    ≥ 1 − γ (one-sided Student t per width, Bonferroni over the W widths); the box scaled by [0, 1 + e] is tested at
+    level / 2, so the level is ≤ level (`low_side`)."""
+    lo, hi = np.asarray(fit["null"]["lo"], dtype=float), np.asarray(fit["null"]["hi"], dtype=float)
+    if fit["scale"] is None or not (lo.any() or hi.any()):
+        return fit["null"], level
+    n = fit["scale"]["seeds"]
+    grow = 1 + (stats.t.isf(level / (2 * len(lo)), n - 1) * np.asarray(fit["scale"]["sd"], dtype=float)
+                / (math.sqrt(n) * np.asarray(fit["scale"]["mean"], dtype=float)))
+    return {"lo": np.minimum(lo * grow, 0).tolist(), "hi": np.maximum(hi * grow, 0).tolist()}, level / 2
+
+
+def lack_of_fit(fit, level):
+    """(D², its rejection threshold) of ``fit``'s lack-of-fit test at ``level``: D² = min over m in K of
+    n (z̄ − m)ᵀ S⁻¹ (z̄ − m) (`null_distance`) to `tested_null`'s set K, against `lack_of_fit_threshold` at its level."""
+    box, at = tested_null(fit, level)
+    seeds = fit["df"] + 1
+    q = lack_of_fit_basis(fit["exponents"], fit["ratios"], fit["normaliser"])
+    return (float(null_distance(fit["centre"], fit["cov"], q, box, seeds)),
+            lack_of_fit_threshold(at, fit["p"], seeds))
 
 
 def row_law(reached):
@@ -435,11 +470,11 @@ def mix_null(reached, drops, ratios):
     return {"lo": (-bound).tolist(), "hi": bound.tolist()}
 
 
-def law_fit(reached, engine, ratios, seeds):
+def law_fit(reached, engine, ratios, seeds, scale):
     """(why the low side is undetermined, else None; its fits) of a row of derived exponent ``engine`` that the
-    crossovers ``reached`` reach one-sidedly (`row_law`), its RMS per seed at ``ratios`` (``seeds``): the law to the
-    order `law_drops` reads, a mix's with its `mix_null`; a mix of several gaps or an unknown crossover, or a law the
-    widths and seeds cannot identify, is undetermined."""
+    crossovers ``reached`` reach one-sidedly (`row_law`), its RMS per seed at ``ratios`` (``seeds``), normalised by
+    ``scale`` (`low_side`): the law to the order `law_drops` reads, a mix's with its `mix_null`; a mix of several gaps
+    or an unknown crossover, or a law the widths and seeds cannot identify, is undetermined."""
     _, power, gaps, _, mixed = row_law(reached)
     drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
     if unidentified:
@@ -451,13 +486,13 @@ def law_fit(reached, engine, ratios, seeds):
     if mixed and null is None:
         return ("a reaching crossover's ratio is unknown, so its path mix's residual has no bound "
                 "(`crossover.PATH_MIX`)"), []
-    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, null)
+    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, null, scale)
     if "unidentifiable" in fit:
         return f"the low-side law is unidentifiable at the measured widths and seeds: {fit['unidentifiable']}", []
     return None, [{**fit, "order": order}]
 
 
-def criteria(arm, derivation, widths, rms, steps):
+def criteria(arm, derivation, widths, rms, steps, scales=None):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
     measured slope over all widths, the mean of per-seed slopes with its standard error (``slope``; an undetermined
@@ -477,7 +512,9 @@ def criteria(arm, derivation, widths, rms, steps):
     reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`."""
+    are reported, not gated: they bound nothing about the row. ``scales``: {(quantity, tensor): the pilot's normaliser
+    of the row's fit (`low_side`)}, a gate's; a fitted row missing from it is undetermined. None: each fit normalised by
+    its own seeds (a pilot or a diagnostic). ``passed`` is set by `judge`."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
@@ -531,8 +568,10 @@ def criteria(arm, derivation, widths, rms, steps):
         direction, mixed = laws[key][0], laws[key][4]
         reached = reach.get(key, ())
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
-        reason, fits = (law_fit(reached, check.engine, ratios, seeds) if reason is None and direction is not None
-                        else (reason, []))
+        if reason is None and direction is not None and scales is not None and key not in scales:
+            reason = "the count's pilot has no normaliser for its low-side fit (`low_side`)"
+        reason, fits = (law_fit(reached, check.engine, ratios, seeds, None if scales is None else scales[key])
+                        if reason is None and direction is not None else (reason, []))
         rows.append({
             "arm": arm,
             "quantity": key[0],
@@ -578,10 +617,10 @@ def lack_of_fit_threshold(level, p, seeds):
 
 def fit_passes(fit, level):
     """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the lack-of-fit
-    D² stays within `lack_of_fit_threshold` (each recorded on ``fit``)."""
+    D² stays within its threshold (`lack_of_fit`; each recorded on ``fit``)."""
     fit["level"] = level
     fit["threshold"] = float(stats.t.isf(level, fit["df"]))
-    fit["D2_threshold"] = lack_of_fit_threshold(level, fit["p"], fit["df"] + 1)
+    fit["D2"], fit["D2_threshold"] = lack_of_fit(fit, level)
     fit["t"] = fit["a"] / fit["se"]
     fit["passed"] = fit["t"] >= fit["threshold"] and fit["D2"] <= fit["D2_threshold"]
     return fit["passed"]
@@ -689,6 +728,10 @@ def main():
         if (count["arch"], count["widths"], count["steps"]) != run:
             parser.error(f"{args.count} was derived for (arch, widths, steps) "
                          f"{(count['arch'], count['widths'], count['steps'])}, not this run's {run}")
+        if any("scale" not in effect for effect in count["effects"]):
+            parser.error(f"{args.count} records no pilot normaliser for some low-side fit: the gate's lack-of-fit "
+                         "test needs it (`low_side`)")
+        scales = {(e["arm"], e["quantity"], e["tensor"]): e["scale"] for e in count["effects"]}
     kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS, STEPS) and on_gpu(args.device) else "CPU check")
     if kind == "gate" and args.skip_conformance:
@@ -729,7 +772,8 @@ def main():
                 samples.append(run_sample(args, _config(args, args.arch, arm, width, seed, widths), traced, positions))
                 append_sample(checkpoint, (arm, width, seed), samples[-1])
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
-        rows += criteria(arm, derivation, widths, rms, args.steps)
+        rows += criteria(arm, derivation, widths, rms, args.steps, None if args.count is None else
+                         {(quantity, tensor): scale for (by, quantity, tensor), scale in scales.items() if by == arm})
     # module_conformance reruns on resume: one call, its checks are not trivially serialisable
     record = failures = underpowered = None        # None: not run, or (failures) not judged by a pilot
     checks = []
@@ -771,7 +815,8 @@ def main():
         for fit in row["low_side"]:
             print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
                   f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); lack-of-fit D² = {fit['D2']:.3g} "
-                  f"vs ≤ {fit['D2_threshold']:.3g} (Hotelling T², p {fit['p']}, df {fit['df']}); level "
+                  f"vs ≤ {fit['D2_threshold']:.3g} (Hotelling T², p {fit['p']}, df {fit['df']}, normalised by "
+                  f"{'the pilot' if fit['scale'] else 'these seeds: no level'}); level "
                   f"{fit['level']:.2g}, term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
