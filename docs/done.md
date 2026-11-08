@@ -11,7 +11,8 @@
   `sde.OPTIMUM_TRANSFER`.
 - **Route flips (task 86, 2026-11-06).** The route's change adds the re-selection part (claims.ROUTE_FLIP, Lean,
   over #131's executed-route claims) at the margin law's β (`Assumptions.route_margin_exponent`), an upper reading;
-  measured passes read it held; a stream it makes converge geometrically is refused; a
+  measured passes read it held; a stream it makes converge geometrically is refused, and every reader of an unsettled
+  evaluation is refused with its reasons (`Derivation.unsettled`, `solve.Unsettled`); a
   normalised one-member route's router has an identically zero gradient, locally only (`LOCAL`).
 - **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
   one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
