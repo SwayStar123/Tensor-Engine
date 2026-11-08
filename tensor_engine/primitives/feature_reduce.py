@@ -115,9 +115,9 @@ class FeatureReduce(Primitive):
         # summing to a sub-Gaussian of proxy the sum of theirs (Hoeffding, at every size) and conditional means
         # adding coherently into a sub-Gaussian function of those inputs (`assumptions.subgaussian_input`'s
         # induction): the sum's proxy scales with its mean square. Entries not derived independent along them
-        # (bounded data, a random parameter shared across them) give none. A mean (multiplier O(1/count)) of bounded
-        # entries stays bounded; a freed multiplier keeps no bound. Each output slice sums disjoint input slices:
-        # independent along the rest
+        # (bounded data, a random parameter shared across them, a join of operands sharing a random source: `heavier`)
+        # give none. A mean (multiplier O(1/count)) of bounded entries stays bounded; a freed multiplier keeps no
+        # bound. Each output slice sums disjoint input slices: independent along the rest
         over = op.attrs["over"]
         kept = restricted(tails[0], frozenset(op.output.dims) - frozenset(over))
         if not provenance.count_grows(total_size(over)):

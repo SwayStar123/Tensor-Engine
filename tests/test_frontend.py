@@ -5118,7 +5118,7 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
     independent along no dim (`derived_scale_tail`), so its sum over a growing count, or that of a tanh of it, derives
     none, as the data's own sum does, and exp of such a sum is refused; so is data times or plus a sub-Gaussian map. A
     tanh of a linear map is bounded and independent along its output dim given the map's input: scaled and summed, it
-    is sub-Gaussian."""
+    is sub-Gaussian. Joined with the map it is a function of, it shares the map's random source: along none."""
     g = Graph()
     n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
     u = g.input("u", n, encoding="dense")
@@ -5142,7 +5142,56 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
     along = frozenset({n})
     assert (entry_tail(t), entry_tail(independent), entry_tail(total(independent, "s3"))) == \
         (Tail(BOUNDED, along), Tail(SUBGAUSSIAN, along), Tail(SUBGAUSSIAN))
-    assert (entry_tail(g.mul(t, h, "th")), entry_tail(g.add(t, h, "t+h"))) == (Tail(SUBGAUSSIAN, along),) * 2
+    assert (entry_tail(g.mul(t, h, "th")), entry_tail(g.add(t, h, "t+h"))) == (Tail(SUBGAUSSIAN),) * 2
+
+
+@pytest.mark.parametrize("shared", ("chained", "added"))
+def test_a_join_of_operands_sharing_a_random_source_is_independent_along_no_dim(shared):
+    """Each operand independent along n does not make their product's terms independent (U_i, B_i = Z U_i on an
+    event of probability 1/n, else V_i: sum_i U_i B_i has variance 2n - 1), so a join (product, sum, bias) of operands
+    sharing a random source (`primitives.base.random_sources`: b reads a's map W1, chained or through a sum; a bias on
+    such a sum) keeps its law but no independence; a growing sum of their product derives none and exp of it is
+    refused. Operands with
+    disjoint sources (other maps, the same data x) are independent as whole vectors: their product summed over n is
+    sub-Gaussian and exp of it reads `subgaussian_input`."""
+    g = Graph()
+    n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    x, y = g.input("x", g.dim("in")), g.input("y", g.dim("in2"))
+    a = g.act(g.linear(x, n, "W1"), "tanh", name="a")
+    pre = g.linear(a, n, "W2") if shared == "chained" else g.add(g.linear(a, n, "W2"), g.linear(y, n, "W3"), "pre")
+    b = g.act(pre, "tanh", name="b")
+    c = g.act(g.linear(x, n, "W4"), "tanh", name="c")
+    along = frozenset({n})
+    assert [entry_tail(t) for t in (a, b, c)] == [Tail(BOUNDED, along)] * 3
+    joins = [g.mul(a, b, "ab"), g.add(a, b, "a+b"), g.bias(a, "bias", (n,), zero_init=False), g.mul(a, c, "ac")]
+    assert [entry_tail(t) for t in joins] == [Tail(BOUNDED), Tail(BOUNDED), Tail(SUBGAUSSIAN, along),
+                                              Tail(BOUNDED, along)]
+    assert entry_tail(g.bias(g.add(a, g.linear(a, n, "W5"), "a+W5a"), "bias2", (n,), zero_init=False)) == \
+        Tail(SUBGAUSSIAN)
+
+    def total(t, name):
+        return g.feature_reduce(t, n, one, name, "sum", (-1,), True)
+
+    with pytest.raises(ValueError, match="or product of operands that share a random source"):
+        g.act(total(joins[0], "s_ab"), "exp", name="e_ab")
+    disjoint = total(joins[3], "s_ac")
+    assert entry_tail(disjoint) == Tail(SUBGAUSSIAN)
+    g.loss(g.linear(g.act(disjoint, "exp", name="e"), g.dim("out"), "W_out"))
+    assert subgaussian_input("e", "exp", EXP_CLAIMS) in derive(g).stated
+
+
+def test_a_residual_stream_shares_a_random_source_with_every_random_operand():
+    """A stream at a typical layer depends on the draws of the layers before it and what they read (a map V y computed
+    before the stream, written into it by every block), which the graph does not list: a join of a function of it with
+    any random operand is independent along no dim; with a non-random one it keeps the dims."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in")), n, "E"), "s", Mono.of(depth=1))
+    read = g.linear(g.act(s, "tanh", name="t"), n, "W")
+    joins = [g.add(read, g.linear(g.input("y", g.dim("in2")), n, "V"), "join"),
+             g.add(read, g.linear(g.input("z", g.dim("in3")), n, "Z", zero_init=True), "zero")]
+    g.residual(s, joins[0], "r")
+    assert [entry_tail(t) for t in joins] == [Tail(SUBGAUSSIAN), Tail(SUBGAUSSIAN, frozenset({n}))]
 
 
 @pytest.mark.parametrize("data", (True, False))

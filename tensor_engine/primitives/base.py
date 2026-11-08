@@ -91,7 +91,8 @@ class Tail(NamedTuple):
     so E e^(lambda x / s) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with one v, mean included). ``along``:
     feature dims whose coordinates index slices of the tensor (over every position) independent given the inputs of
     the ops producing them, each entry's bound holding given them; a parameter shared across a dim's coordinates
-    (broadcast over it) leaves that dim out. Lighter: a lighter law and a superset ``along``."""
+    (broadcast over it) leaves that dim out, as does a join of operands sharing a random source (`heavier`). Lighter:
+    a lighter law and a superset ``along``."""
     law: str
     along: frozenset = frozenset()
 
@@ -629,7 +630,7 @@ class Primitive:
         has none. Default: an op keeping its inputs' entries in place (same dims) up to fixed O(1) offsets and a
         multiplier (`keeps_entries`) keeps their join as the multiplier allows (`scaled_tail`); any other derives
         none."""
-        return scaled_tail(op, heavier(*tails)) if self.keeps_entries(op) else None
+        return scaled_tail(op, heavier(op, *tails)) if self.keeps_entries(op) else None
 
     def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
@@ -1198,14 +1199,61 @@ def visible_keys(t) -> KeyRestriction | None:
     return memo[id(t.producer)]
 
 
-def heavier(*tails: Tail | None) -> Tail | None:
-    """The join of entry tails (`Tail`): the heavier law, independent along the dims all are; None (no tail derived)
-    is the heaviest. Per entry, a sum of bounded or sub-Gaussian terms (||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2) and
-    a product with a bounded factor (|a b| <= M |b|) stay sub-Gaussian at every size."""
+def heavier(op: Op, *tails: Tail | None) -> Tail | None:
+    """The join of the entry tails (`Tail`) of ``op``'s operands: its inputs, then its parameter if one more tail is
+    given. The heavier law, None (no tail derived) the heaviest: per entry, a sum of bounded or sub-Gaussian terms
+    (||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2) and a product with a bounded factor (|a b| <= M |b|) stay sub-Gaussian
+    at every size, whatever the operands' dependence. Independent along the dims all are only if the operands are
+    independent as whole vectors (`independent_operands`): coordinatewise independence of each does not make their
+    product's terms independent (U_i and B_i = Z U_i on an event of probability 1/n, else V_i: sum_i U_i B_i has
+    variance 2n - 1), so otherwise along none."""
     if None in tails:
         return None
     law = SUBGAUSSIAN if any(t.law == SUBGAUSSIAN for t in tails) else BOUNDED
+    if not independent_operands(op, len(tails) > len(op.inputs)):
+        return Tail(law)
     return Tail(law, frozenset.intersection(*(t.along for t in tails)))
+
+
+STREAMED = ("stream",)  # a residual stream's draws (`random_sources`): those of the layers before, not in the graph
+
+
+def independent_operands(op: Op, with_param: bool = False) -> bool:
+    """Whether ``op``'s inputs (and its parameter, ``with_param``) are independent as whole vectors given the graph's
+    data: their random sources (`random_sources`) are disjoint, and a residual stream's (`STREAMED`) meet any other."""
+    sets = [random_sources(x) for x in op.inputs] + ([_draws(op)] if with_param else [])
+    seen: frozenset = frozenset()
+    for s in sets:
+        if s & seen or s and seen and STREAMED in s | seen:
+            return False
+        seen |= s
+    return True
+
+
+def random_sources(t) -> frozenset:
+    """The random draws ``t``'s entries depend on at init given the graph's data (`_draws`), each upstream op's, each op
+    evaluated once (`_scoped`)."""
+    out = _scoped("random sources")
+    for op in _upstream(t, out):
+        out[op] = frozenset().union(_draws(op), *(out[x.producer] for x in op.inputs if x.producer is not None))
+    return frozenset() if t.producer is None else out[t.producer]
+
+
+def _draws(op: Op) -> frozenset:
+    """``op``'s own random draws at init: its parameter if drawn at random (not zero, constant or pretrained; tied uses
+    share its name), a fresh noise draw (`Primitive.noise_channel`), and for a residual stream op the draws of the
+    layers before its typical one and what they read (`STREAMED`, which the graph does not list)."""
+    from . import of
+    primitive, p = of(op), op.param
+    own = set()
+    if p is not None and p.pretrained is None and not p.zero_init and p.init_law != "const" \
+            and (p.init_law is not None or not primitive.constant_param):
+        own.add(("param", p.name))
+    if primitive.noise_channel(op) is not None:
+        own.add(("noise", op.output.name))
+    if primitive.stream_role is not None:
+        own.add(STREAMED)
+    return frozenset(own)
 
 
 def restricted(tail: Tail | None, dims) -> Tail | None:

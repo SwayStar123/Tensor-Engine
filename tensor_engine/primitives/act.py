@@ -89,7 +89,8 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
             "linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are "
             "infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbounded "
             "factors, of a loaded buffer or a fixed projection by one, or of a growing sum of entries not independent "
-            "along it: bounded data, or a random parameter broadcast over the summed dims), so no rule reads it; bound "
+            "along it: bounded data, a random parameter broadcast over the summed dims, or a sum or product of "
+            "operands that share a random source), so no rule reads it; bound "
             "the input first (e.g. through a tanh or a sigmoid)")
 
 

@@ -77,11 +77,12 @@ class Bias(Primitive):
 
     def entry_tail(self, op, tails):
         # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance) along the dims b varies along,
-        # shared over the rest (`heavier`) and over all of them if tied (`param_along`); a pretrained b has no init law
+        # shared over the rest and over all of them if tied (`param_along`), joined with x's tail as operands with
+        # disjoint random sources only are (`heavier`); a pretrained b has no init law
         if op.param.pretrained is not None:
             return None
         b = Tail(SUBGAUSSIAN, param_along(op, op.attrs.get("bias_dims", op.param.shape)))
-        return scaled_tail(op, tails[0] if op.param.zero_init else heavier(tails[0], b))
+        return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies

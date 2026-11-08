@@ -42,9 +42,9 @@ class Mul(Primitive):
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
     def entry_tail(self, op, tails):
-        # a bounded factor keeps the other's tail (`heavier`: independent where both are); two sub-Gaussian ones
-        # make a sub-exponential (h * h)
-        return scaled_tail(op, heavier(*tails)) if sum(map(subgaussian, tails)) <= 1 else None
+        # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
+        # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
+        return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
 
     def entry_floor(self, op, floors):
         # a product of even powers of shared factors is nonnegative (h * h); of floored factors, at least their floors'

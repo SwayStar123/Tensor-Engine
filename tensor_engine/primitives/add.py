@@ -37,7 +37,9 @@ class Add(Primitive):
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
 
     def entry_tail(self, op, tails):
-        return scaled_tail(op, heavier(*tails))      # ||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2
+        # ||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2; independent along a dim only for operands with disjoint random
+        # sources (`heavier`)
+        return scaled_tail(op, heavier(op, *tails))
 
     def entry_floor(self, op, floors):
         # a + b >= m + 0 when one is floored at m > 0 and the other nonnegative
