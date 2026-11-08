@@ -92,7 +92,7 @@ column sums, with cotangent G_jk = h_k (column-constant; h_k := ⟨u_k, x⟩ fro
 ∇_Z L = Σ_k h_k ∇_Z c_k(Z).
 
 **S5a (proved; ε = 0, every K, Z).** The last step is a column normalisation, so c ≡ 1 and ∇_Z L = 0 identically (the
-engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null`; no symmetry used).
+engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.block_null`; no symmetry used).
 
 **S5b (proved; 0 < ε < 1).** `sinkhorn_column_sensitivity` (`Proofs/SinkhornSensitivity/Main.lean`, p19 by another
 route): for |Z| ≤ H, |E| ≤ 1 and K ≥ 1, |D c_K[E]| ≤ ε C₁(ε, H) (1 − δ(ε, H+1)/2)^(K−1), C₁ explicit and n-free; for

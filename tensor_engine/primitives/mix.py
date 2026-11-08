@@ -196,7 +196,7 @@ class Mix(Primitive):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
         weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
-        identical = {d.name for d in op.attrs["over"]} <= set(copies[1])
+        identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs.get("targets")))
         return [ALL if null else passes(out), passes(out)]
 
