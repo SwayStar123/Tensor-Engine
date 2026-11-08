@@ -607,7 +607,7 @@ def test_copy_axes_are_positions_not_names():
     g.linear(start, n, "W_shared", over=(d,))
     y = g.input("y", d, encoding="dense")
     repeated = g.expand(g.linear(y, (kv, d), "W_kv"), (heads, d), "repeated")
-    both = g.expand(g.expand(y, (kv, d), "kv_copies"), (heads, d), "repeated_copies")
+    g.expand(g.expand(y, (kv, d), "kv_copies"), (heads, d), "repeated_copies")
     trailing = g.expand(y, (d, n), "trailing")
     g.bias(trailing, "sliced", dims=(n,), zero_init=False, param_dims=(g.dim("stored", base_size=4),),
            param_slice=(Fraction(0), Fraction(1)))
