@@ -19,24 +19,32 @@ and the fourth differences come from scratch drivers only (vectorised reimplemen
 then tests the spline optimum's drift; the true argmin's differs by the slope of the interpolation errors, which the
 data do not bound.
 
-## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds
+## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds
 
-Task 96, CPU, Llama's 32-seed registered record as the truth (`seed_options --coverage`, 400 simulated pilots per size,
-truth count 773). The plug-in count reaches the truth's in 40–51 % of pilots at every pilot size (6–96 seeds). The
-upper 95 % bound (PROTOCOL change log 2026-11-07, count bound) reaches it in ≥ 0.986 of pilots whenever finite, but at
-the registered 6 seeds it is finite in only 29 % (median ×32 the truth): the binding μP logit row's decayed distance to
-K (0.20 per seed) is small against its law curve's sampling sd (0.31 per seed). Finite in 99 % at 48 seeds (median
-×4.9), ×1.5–7.7 at 96. A synthetic truth (`test_release_seeds`) agrees: coverage 1.0, plug-in 0.62–0.65.
+Task 96, CPU. Truth: Llama's 32-seed registered record (its mean put on each row's law); the true count is measured on
+the shipped gate (`seed_options.gate_rates`: `coord.low_side` and the gate's decision on draws from the truth, each
+normaliser from its own pilot, every rate ≥ 0.95): 1553 / 1009 / 946 / 885 seeds with 6 / 12 / 24 / 48-seed pilots
+(a larger pilot widens K less). Over 400 pilots each, the upper 95 % bound (PROTOCOL change log 2026-11-07, count
+bound) reaches the truth in ≥ 0.993 of pilots, but is finite in 7 / 24 / 58 / 94 % (median ×29 / 15 / 14 / 8.1 the
+truth); the plug-in reaches it in 30–49 %. A first version exempted a decay test wherever the pilot's decayed mean lay
+in K; a review's case (K just inside the true decayed residual) then gave finite bounds of 3–6 seeds where no count
+within 2²⁴ seeds suffices, in about half of 6-seed pilots; the region rule gives none. A synthetic truth
+(`test_release_seeds`) agrees: coverage ≥ 0.95, plug-in below.
 
-## 2026-11-07 — Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves up to 15×
+## 2026-11-07 — Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×
 
 Task 96, CPU Llama (registered design, 32 seeds, 128–2048) and 6-seed pilots. The distance-to-K Hotelling test (PROTOCOL
-change log 2026-11-07, lack of fit) rejects ≤ 0.017 on the law and 0.021–0.032 at K's corners at level 0.05 (≈ α/2 per
-active end, as theory gives at p = 1), at 3 to 6780 seeds; it fires on n^−0.3 and n^−0.15 at different counts on every
-row. The power rule's count is set by the binding row's decayed-mean distance to K, which the pilot's law estimate
-sets: at the 32-seed covariance it is 443 / 774 / 6780 with the law from the 6-seed pilot / 32 seeds / the 3-seed
-pilot (up to 15×); swapping the covariance at one law moves it ~2× (204 / 443). A signed or β-union K is invalid or gains nothing on Llama's multi-claim rows; a positive-semidefinite
-path Gram would shrink K by 1 − 1/N, but N is not stated for them.
+change log 2026-11-07, lack of fit) first normalised each seed's residual by the gate's own seed means, whose variance S
+omits: a review's probe (a tie at K's extreme corner, almost all noise common across widths, 100 seeds) rejected 0.50 at
+nominal 0.05 and at 1.15·10⁻⁴ (on Llama's covariance it had measured 0.021–0.032 at K's corners: no proof). Normalised
+by a disjoint pilot's mean, with K widened by that mean's error bound and the level split, the probe rejects 0.0018 / 0,
+and on Llama's covariance ≤ 0.007 on the law and 0.001–0.013 at K's corners at level 0.05 (3 to 1000 seeds); it fires on
+n^−0.3 and n^−0.15 at different counts on every row. The widening costs power where a decayed mean sits near K: μP's
+logit change needs 1476 seeds against n^−0.3 (774 before). The plug-in count is set by the binding row's decayed-mean
+distance to K, which the pilot's law estimate sets: at the 32-seed covariance it was 443 / 774 / 6780 with the law from
+the 6-seed pilot / 32 seeds / the 3-seed pilot (up to 15×, seed-mean normaliser). A signed or β-union K is invalid or
+gains nothing on Llama's multi-claim rows; a positive-semidefinite path Gram would shrink K by 1 − 1/N, but N is not
+stated for them.
 
 ## 2026-11-07 — The toy's engine optimum drift shrinks with width and decays above 128 at 800 steps; weight decay explains it only partly
 

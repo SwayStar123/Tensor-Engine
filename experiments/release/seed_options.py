@@ -6,6 +6,7 @@ scaled, beside the registered split; option (a), a sixth width, is a pilot at th
 the pilot's estimates plugged in beside it; ``--coverage`` checks the bound's coverage by simulation (`coverage`)."""
 
 import argparse
+from functools import cache
 import json
 import math
 from pathlib import Path
@@ -17,9 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
-from .coord import (ARCHS, ARMS, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, judge_at, low_side, n_row_tests,
-                    pilot_seeds, slope_check, test_level)
-from .seeds import CONFIDENCE, DRAWS, POWER, conformance_count, margin_power, seed_count
+from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, in_null,
+                    judge_at, low_side, n_row_tests, pilot_seeds, slope_check, test_level)
+from .seeds import (CAP, CONFIDENCE, DRAWS, POWER, conformance_count, decayed, estimate, gate_fit, margin_power,
+                    seed_count)
 
 SPLITS = (1.0, 0.9, 0.5)    # (b): the rows' tests' share of ERROR_RATE (1.0: the registered split of one family)
 NOISE = (1.0, 0.25, 0.5)    # (c): the seed-noise variance factor
@@ -61,6 +63,7 @@ def option(rows, conformance, split, noise):
     the bound (``reasons`` where there is none)."""
     scaled = [{**row, "slope": row["slope"] and {**row["slope"], "se": row["slope"]["se"] * math.sqrt(noise)},
                "low_side": [{**fit, "sigma": (noise * np.asarray(fit["sigma"])).tolist(),
+                             "sd": (np.asarray(fit["sd"]) * math.sqrt(noise)).tolist(),
                              "se": fit["se"] * math.sqrt(noise)} for fit in row["low_side"]]} for row in rows]
     tests = 0 if conformance is None else conformance["tests"]
     row_tests = n_row_tests(scaled)
@@ -93,50 +96,108 @@ def options(rows, conformance):
             for split, noise in [*((s, 1.0) for s in SPLITS), *((1.0, v) for v in NOISE[1:])]}
 
 
-def resampled(rows, log_rms):
+def resampled(rows, log_rms, scales=None):
     """``rows`` (gated) re-measured at per-seed RMS exp(``log_rms``) (seeds x rows x widths): each fit by
-    `coord.low_side` on its law and null set, each slope by `validate.fit` (not judged)."""
+    `coord.low_side` on its law and null set, normalised by ``scales`` (per row, its pilot's `low_side` scale; None:
+    the seeds' own), each slope by `validate.fit` (not judged)."""
     out = []
-    for row, logs in zip(rows, np.moveaxis(log_rms, 1, 0), strict=True):
+    for k, (row, logs) in enumerate(zip(rows, np.moveaxis(log_rms, 1, 0), strict=True)):
         widths = [int(w) for w in row["rms"]]
         ratios = [w / widths[0] for w in widths]
         rms = np.exp(logs)
         slope = slope_fit(np.log(ratios), rms.T, 1)
         fits = [low_side(fit["exponents"][0] / fit["power"], fit["power"],
                          [(fit["exponents"][0] - x) / fit["power"] for x in fit["exponents"][1:]], ratios, rms,
-                         fit["null"]) for fit in row["low_side"]]
+                         fit["null"], None if scales is None else scales[k]) for fit in row["low_side"]]
         out.append({**row, "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(widths)}, "measured": slope.slope,
                     "slope": {"se": slope.se, "seeds": len(rms)}, "low_side": fits})
     return out
 
 
-def coverage(rows, tests, pilot, pilots, rng, truth=1 << 17, draws=DRAWS):
-    """The bound's coverage by simulation: the gated ``rows``' (undetermined None) per-seed log RMS, jointly across rows
-    and widths, drawn Gaussian at their seeds' mean and covariance (the truth), each gated row a slope check and its
-    fits, at the level of those tests and ``tests`` conformance tests; {"level", "truth": the count at the truth's
-    values (`seeds.seed_count` plugging in ``truth`` drawn seeds), "bound", "plug_in": per simulated pilot of
-    ``pilot`` seeds (``pilots`` of them) its counts (None: undetermined), "reasons": the bound's first reason where it
-    is undetermined, "unpowered": the truth's rows whose decay test is unpowered (`coord.in_null`) and per pilot its
-    own, the classification the bound takes from the pilot}. The gated rows are the truth's in every pilot."""
+def scale(log_rms, power):
+    """The `coord.low_side` scale of a pilot's per-seed RMS exp(``log_rms``) (seeds x widths) at ``power``."""
+    y = np.exp(power * np.asarray(log_rms))
+    return {"mean": y.mean(axis=0).tolist(), "sd": y.std(axis=0, ddof=1).tolist(), "seeds": len(y)}
+
+
+def gate_rates(gated, draw, pilot, level, n, reps, decay_tested):
+    """{test: the rate at which the shipped gate meets it at ``n`` seeds} over ``reps`` draws (``draw(rep, count,
+    stream)``: log RMS, count x rows x widths, nested in count: common random numbers): each gated row's slope margin
+    (`coord.slope_check`) within SLOPE_TOLERANCE, each fit passing (`coord.fit_passes`), and each fit of
+    ``decay_tested`` failing on the row times n^-DECAY; every gate normalised by its own pilot of ``pilot`` seeds
+    (stream 1; the decayed row's pilot decayed too)."""
+    hits = {}
+    for rep in range(reps):
+        logs, pilots = draw(rep, n, 0), draw(rep, pilot, 1)
+        for k, row in enumerate(gated):
+            ratios = np.asarray([int(w) for w in row["rms"]], dtype=float) / int(next(iter(row["rms"])))
+            name = f"{row['arm']} {row['quantity']} {row['tensor']}"
+            for kind, shift in (("", 0.0), ("decayed ", -DECAY * np.log(ratios))):
+                if kind and not decay_tested[k]:
+                    continue
+                (measured,) = resampled([row], (logs[:, k] + shift)[:, None], [
+                    row["low_side"] and scale(pilots[:, k] + shift, row["low_side"][0]["power"])])
+                if not kind:
+                    check = slope_check(measured)
+                    hits[f"{name} slope"] = hits.get(f"{name} slope", 0) + (check.margin(level) <= SLOPE_TOLERANCE)
+                for i, fit in enumerate(measured["low_side"]):
+                    met = fit_passes(fit, level) != bool(kind)
+                    hits[f"{kind}{name} fit {i}"] = hits.get(f"{kind}{name} fit {i}", 0) + met
+    return {test: hit / reps for test, hit in hits.items()}
+
+
+def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
+    """The bound's coverage by simulation. The truth: the gated ``rows``' (undetermined None) per-seed log RMS, jointly
+    across rows and widths, Gaussian at their seeds' covariance and at a mean put on each fitted row's law (per width
+    shifted so the lognormal mean of RMS^power is the law fitted to it: the true row holds its law, so its decayed row
+    is the decay rule's alternative); each gated row a slope check and its fits, at the level of those tests and
+    ``tests`` conformance tests. {"level"; "truth": the count the shipped gate needs (`gate_rates` over ``reps`` draws,
+    the smallest count where every rate reaches POWER, `seeds.estimate`; a decay test is required where the true
+    decayed mean lies outside the null set the gate tests with a pilot of ``pilot`` seeds at the true spread,
+    `seeds.gate_fit`), None where not reached by ``cap``; "rates": `gate_rates` there; "bound", "plug_in": per simulated
+    pilot of ``pilot`` seeds (``pilots`` of them) its counts (None: undetermined); "reasons": the bound's first reason
+    where it is undetermined; "unpowered": the truth's decay tests not required, and per pilot those its plug-in
+    leaves unpowered}. The gated rows are the truth's in every pilot."""
     gated = [row for row in rows if row["undetermined"] is None]
     logs = np.log([list(row["rms"].values()) for row in gated]).transpose(2, 0, 1)    # seeds x rows x widths
     flat = logs.reshape(len(logs), -1)
     centre = flat - flat.mean(axis=0)
+    mean, var = logs.mean(axis=0), logs.var(axis=0, ddof=1)
+    true_fits = []
+    for k, row in enumerate(gated):
+        if not row["low_side"]:
+            true_fits.append(None)
+            continue
+        fit = row["low_side"][0]
+        p, r = fit["power"], np.asarray(fit["ratios"], dtype=float)
+        moment = np.exp(p * mean[k] + p ** 2 * var[k] / 2)       # E RMS^p, lognormal
+        terms = np.stack([r ** x for x in fit["exponents"]], axis=1)
+        curve = terms @ np.linalg.lstsq(terms / moment[:, None], np.ones(len(r)), rcond=None)[0]
+        mean[k] += np.log(curve / moment) / p
+        true_fits.append({**fit, "curve": curve.tolist(), "mean": curve.tolist(), "df": pilot - 1,
+                          "sd": (curve * np.sqrt(np.exp(p ** 2 * var[k]) - 1)).tolist()})
 
-    def draw(n):
-        found = flat.mean(axis=0) + rng.standard_normal((n, len(flat))) @ centre / math.sqrt(len(flat) - 1)
+    def draw(n, generator=rng):
+        found = mean.ravel() + generator.standard_normal((n, len(flat))) @ centre / math.sqrt(len(flat) - 1)
         return found.reshape(n, *logs.shape[1:])
 
     def unpowered(effects):
         return sorted(f"{e['arm']} {e['quantity']} {e['tensor']}" for e in effects if e["decay_unpowered"])
 
-    measured = resampled(gated, draw(truth))
-    level = test_level(n_row_tests(measured) + tests)
-    true, effects = seed_count(judge_at(measured, level), level, draws, None)
-    if true is None:
-        raise ValueError(f"the truth supports no count: {effects}")
-    found = {"level": level, "truth": true["n"], "bound": [], "plug_in": [], "reasons": [],
-             "unpowered": {"truth": unpowered(effects), "pilots": []}}
+    level = test_level(n_row_tests(resampled(gated, logs)) + tests)
+    def required(fit):
+        q, mu, _ = decayed(fit)
+        return not in_null(mu, q, gate_fit(fit, level)[0])
+
+    decay_tested = [fit is not None and required(fit) for fit in true_fits]
+    rates = cache(lambda n: gate_rates(gated, lambda rep, count, stream: draw(count, np.random.default_rng(
+        [stream, rep])), pilot, level, n, reps, decay_tested))
+    start = max([2] + [fit["p"] + 1 for row in gated for fit in row["low_side"]])
+    true = estimate(lambda n: min(rates(n).values()), POWER, reps, start, cap)
+    found = {"level": level, "truth": true, "rates": true and rates(true["n"]), "bound": [], "plug_in": [],
+             "reasons": [], "unpowered": {"truth": sorted(f"{row['arm']} {row['quantity']} {row['tensor']}"
+                                                          for row, fit, tested in zip(gated, true_fits, decay_tested)
+                                                          if fit is not None and not tested), "pilots": []}}
     for _ in range(pilots):
         sample = judge_at(resampled(gated, draw(pilot)), level)
         bound, why = seed_count(sample, level, draws)
@@ -159,6 +220,8 @@ def main():
     parser.add_argument("--coverage", type=int, metavar="PILOTS", help="simulate this many pilots of `pilot_seeds` "
                         "seeds from the record's rows taken as the truth (`coverage`), at the registered level")
     parser.add_argument("--pilot-seeds", type=int, help="--coverage's pilot size (default `pilot_seeds`)")
+    parser.add_argument("--reps", type=int, default=2000, help="--coverage's draws per count of the truth's gate")
+    parser.add_argument("--truth-cap", type=int, default=CAP, help="--coverage's largest truth count simulated")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.coverage:
@@ -166,14 +229,16 @@ def main():
         rows = record["designs"][args.design]["criteria"]
         tests = json.loads(args.conformance_from.read_text())["conformance"]["tests"] if args.conformance_from else 0
         pilot = args.pilot_seeds or len(pilot_seeds(len(record["widths"])))
-        found = coverage(rows, tests, pilot, args.coverage, np.random.default_rng(0))
+        found = coverage(rows, tests, pilot, args.coverage, np.random.default_rng(0), args.reps, cap=args.truth_cap)
         args.out.write_text(json.dumps(found, indent=1) + "\n")
-        true = found["truth"]
+        true = math.inf if found["truth"] is None else found["truth"]["n"]     # None: beyond --truth-cap
         for name in ("bound", "plug_in"):
             counts = [math.inf if n is None else n for n in found[name]]
             finite = [n / true for n in counts if n < math.inf]
-            spread = np.quantile(finite, [0.05, 0.5, 0.95]).round(2).tolist() if finite else None
-            print(f"{name}: truth {true} seeds at level {found['level']:.3g}; {len(counts)} pilots of {pilot} seeds: "
+            spread = np.quantile(finite, [0.05, 0.5, 0.95]).round(2).tolist() if finite and true < math.inf else None
+            print(f"{name}: truth {true} seeds (shipped gate simulated, band "
+                  f"{found['truth'] and found['truth']['band']}, inf: beyond {args.truth_cap}) at level "
+                  f"{found['level']:.3g}; {len(counts)} pilots of {pilot} seeds: "
                   f"count >= truth in {np.mean([n >= true for n in counts]):.3f}, undetermined in "
                   f"{1 - len(finite) / len(counts):.3f}; finite count / truth at 5 / 50 / 95 %: {spread}")
         classes = found["unpowered"]
