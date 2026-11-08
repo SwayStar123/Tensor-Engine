@@ -5,6 +5,11 @@
   (per-width argmin reaches, Bonferroni; `verdicts.optimum_drift`, `collect._arm21`), compared seeds on the whole W
   grid, calibrated through the collector. Counts re-derived (PROTOCOL change
   log 2026-11-07); the toy optimum drift is a finite-width correction (findings 2026-11-07).
+- **Exact least fixed points of the stream sweep (task 98, 2026-11-08).** A sweep run that does not settle in four
+  sweeps reads the sweep's map off one swept pass (`exponents.free`: envelopes over fresh state axes, rule-language
+  rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,
+  closed-form one-equation thresholds), checked by a concrete sweep; refused with the reason where the rule does not
+  decide it. Route-flip streams settle; the derivation golden is unchanged.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)

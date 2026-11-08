@@ -179,8 +179,9 @@ compositions are errors rather than a clock inferred from only one component.
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
-unrepresentable maps retain distinct sampled diagnostics. A residual stream's fixed point can jump inside the cone (a block gain crossing 1 at n = L); such built shares are read
-per axis.
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly
+where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused;
+such built shares are read per axis.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -533,6 +534,7 @@ before they are relied on.
 - [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)
 - [Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×](findings_log.md#2026-11-07--gate-1a1s-lack-of-fit-is-exact-only-with-a-normaliser-independent-of-its-seeds-its-plug-in-count-moves-up-to-15)
 - [The toy's engine optimum drift shrinks with width and decays above 128 at 800 steps; weight decay explains it only partly](findings_log.md#2026-11-07--the-toys-engine-optimum-drift-shrinks-with-width-and-decays-above-128-at-800-steps-weight-decay-explains-it-only-partly)
+- [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)
 - [A random linear map of a sub-Gaussian input is not sub-Gaussian at every size](findings_log.md#2026-11-08--a-random-linear-map-of-a-sub-gaussian-input-is-not-sub-gaussian-at-every-size)
 - [The TP limit reads dims per index space, not per name](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)
 - [A one-source depth read's query takes no step; the engine reads it nonzero](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)

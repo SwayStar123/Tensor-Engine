@@ -179,8 +179,10 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     compared seeds, and the level is not proved. The slope t locates the argmin; the gap t's cut stationary points the
     data show above another grid point (a shallower well, a maximum).
   - **Calibration** (`coupled_optimum.gate_rates`: the sweep's runs, seed 1's extension included, the collector's own
-    decision; τ from Llama's shapes, 0.125; laws below, 1000 draws per cell, Monte Carlo se
-    0.0069 at 0.05; the table is `python -m experiments.coupled_optimum --families toy cubic quartic edge diverge --reps 1000 --seeds-list 2,3,4,8,16,32,64 --record <CPU record JSON>`, `--record` read by toy only). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed:
+    decision; τ from Llama's shapes, 0.125; laws below, 1000 draws per cell, Monte Carlo se 0.0069 at 0.05; the table:
+    `python -m experiments.coupled_optimum --families toy cubic quartic edge diverge --reps 1000 --seeds-list
+    2,3,4,8,16,32,64 --record <CPU record JSON>`, `--record` read by toy only). Size: the pass rate among draws whose
+    truth on the collector's grids is in the null (fixed:
     \|θ\| ≥ τ; falls: θ ≥ 0; ≥ 97 % of draws, the rest moved by seed 1's extension); power: the pass rate at drift 0.
     Laws: toy, CPU Llama widths 32–128 standing in for W's, its measured seed-mean curves moved to the drift and its
     measured covariance (past the grid: the end chords and the nearest end's noise, unmeasured); cubic, 1 + 2u² + cu³ at
