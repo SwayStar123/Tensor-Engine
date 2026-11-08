@@ -254,15 +254,18 @@ class Linear(Primitive):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
 
     def entry_tail(self, op, tails):
-        # given a bounded x (|x_i| <= M s_x, independent or not), (W x)_i is Gaussian of variance sigma^2 |x|^2 <= M^2
-        # times its scale's square, at every size and fan-in (i.i.d. zero-mean init entries; uniform ones: Hoeffding;
-        # an orthogonal init's rows are dependent: `assumptions.subgaussian_input`), independent along the output dims
-        # indexing W (its output and group dims; shared over the rest, e.g. a prefix) unless W is tied
-        # (`param_along`). Of a heavier x none: E e^(lambda W x) = E e^(lambda^2 sigma^2 |x|^2 / 2) is infinite at
-        # small sizes for a Gaussian x (W2 W1 x), at every size for a product of Gaussians (W3 W2 W1 x). Bounded
+        # given a bounded x independent of W (|x_i| <= M s_x; x's entries may depend on each other), (W x)_i is
+        # Gaussian of variance sigma^2 |x|^2 <= M^2 times its scale's square, at every size and fan-in (i.i.d.
+        # zero-mean init entries; uniform ones: Hoeffding; an orthogonal init's rows are dependent:
+        # `assumptions.subgaussian_input`), independent along the output dims indexing W (its output and group dims;
+        # shared over the rest, e.g. a prefix). A tied W may read an input built from its own entries (a head tied to
+        # its embedding: y_tok = sum_j E_j,tok tanh(E_j,tok) ~ sqrt(n)), so none. Of a heavier x none:
+        # E e^(lambda W x) = E e^(lambda^2 sigma^2 |x|^2 / 2) is infinite at small sizes for a Gaussian x (W2 W1 x),
+        # at every size for a product of three or more Gaussians (W3 W2 W1 x). Bounded
         # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
         # is read Gaussian. A pretrained, constant or kept W is not that law
-        if op.param.pretrained is not None or op.param.init_law not in (None, "normal") and not op.param.zero_init:
+        if (op.param.pretrained is not None or op.param.tied
+                or op.param.init_law not in (None, "normal") and not op.param.zero_init):
             return None
         p = op.param
         indexing = p.group_dims + (p.in_dims if self.param_transposed(op) else p.out_dims)

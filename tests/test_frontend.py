@@ -5177,10 +5177,10 @@ def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_al
 
 
 @pytest.mark.parametrize("tied", (True, False))
-def test_a_tied_weight_gives_no_independence_along_its_dims(tied):
-    """W x and W^T y on one square dim share W's entries across their slices (slice i reads W's row i and column i), so
-    a tied parameter's uses are independent along none of its dims (`Param.tied`), nor is their product: its sum
-    over the dim derives no tail and exp of it is refused. An untied pair is independent along it; so is the sum."""
+def test_a_tied_weight_derives_no_tail(tied):
+    """A tied W may read an input built from its own entries, so a tied linear map derives no tail (`Param.tied`):
+    W x and W^T y, their product's sum, and exp of it is refused. An untied pair is independent along the dim; so is
+    the sum."""
     g = Graph()
     d, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
     h1 = g.act(g.linear(g.input("x", g.dim("in")), d, "W0"), "tanh", name="t1")
@@ -5188,22 +5188,33 @@ def test_a_tied_weight_gives_no_independence_along_its_dims(tied):
     a = g.linear(h1, d, "W")
     b = g.linear(h2, d, "W2", shared="W", parameter_transpose=True) if tied else g.linear(h2, d, "W2")
     total = g.feature_reduce(g.mul(g.act(a, "tanh", name="t"), b, "ab"), d, one, "s", "sum", (-1,), True)
-    along = frozenset() if tied else frozenset({d})
-    assert [entry_tail(t) for t in (a, b)] == [Tail(SUBGAUSSIAN, along)] * 2
+    assert [entry_tail(t) for t in (a, b)] == [None if tied else Tail(SUBGAUSSIAN, frozenset({d}))] * 2
     assert entry_tail(total) == (None if tied else Tail(SUBGAUSSIAN))
     if tied:
         with pytest.raises(ValueError, match="nor a sub-Gaussian law at init for its input s"):
             g.act(total, "exp", name="e")
 
 
-def test_a_depth_tied_weight_gives_no_independence_along_its_dims():
+def test_a_depth_tied_weight_derives_no_tail():
     """A weight shared by every layer of its block (`Graph.tie_depth`) reads an input built from its own entries."""
     g = Graph()
     d = g.dim("hidden", width=1)
     a = g.linear(g.input("x", g.dim("in")), d, "W")
     assert entry_tail(a) == Tail(SUBGAUSSIAN, frozenset({d}))
     g.tie_depth("W")
-    assert entry_tail(a) == Tail(SUBGAUSSIAN)
+    assert entry_tail(a) is None
+
+
+def test_exp_of_a_head_tied_to_its_embedding_is_refused():
+    """y_tok = sum_j E_j,tok tanh(E_j,tok) adds coherently (~ sqrt(n) at the derived scales), so its exponential
+    moments grow with the width: a linear map tied to the embedding its input is built from derives no tail."""
+    g = Graph()
+    n, m = g.dim("hidden", width=1), g.dim("tokens", width=1)
+    t = g.act(g.linear(g.input("tok", m, encoding="one_hot"), n, "E"), "tanh", name="t")
+    y = g.linear(t, m, "head", shared="E", parameter_transpose=True)
+    assert entry_tail(y) is None
+    with pytest.raises(ValueError, match="of a tied linear map"):
+        g.act(y, "exp", name="e")
 
 
 def test_an_orthogonal_init_leaves_the_sub_gaussian_input_premise_uncovered():

@@ -59,9 +59,10 @@ class Gain(Primitive):
 
     def entry_tail(self, op, tails):
         # x * w, w at init a constant times a derived scale (`init`, a traced "const": `derived_scale_tail`) or a
-        # Gaussian draw: a bounded x times Gaussian entries is sub-Gaussian, given x independent of zero mean along the
-        # dims w varies along only (one w entry multiplies all its copies; none if tied: `param_along`), a sub-Gaussian
-        # x times them sub-exponential only. A pretrained or kept module w has no init law
+        # Gaussian draw: a bounded x times Gaussian entries is sub-Gaussian (|x w| <= M |w|, whatever x's dependence
+        # on w), its entries independent along the dims w varies along only (one w entry multiplies all its copies;
+        # none if tied: `param_along`); a sub-Gaussian x times them is sub-exponential only. A pretrained or kept
+        # module w has no init law
         law = op.param.init_law
         if op.param.pretrained is not None or law == "rescaled":
             return None
