@@ -9,7 +9,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, solve
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import NotUniform, mono_max, swept
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
@@ -39,17 +39,26 @@ def routed_stream(rng: random.Random | None = None) -> tuple[Graph, dict]:
                "head": ParamScales(n(width=-1), None, n(width=-1))}
 
 
-def _settles_at_the_kleene_limit(g, scales, monkeypatch) -> bool:
-    """Its derivation settles, and its streams bound the plain sweeps' iterates (exact solver off, 60 sweeps) from
-    above, within 2^-40 on rays along each axis and a mixed one. Whether the solver was needed."""
-    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+def _spy_solver(monkeypatch) -> list:
+    """Records each `solve._least_fixed_point` call that returned with every channel of the state solved."""
     solves = []
     exact = solve._least_fixed_point
 
-    def spied(*args):
-        solves.append(None)
-        return exact(*args)
+    def spied(sweep, streams, solved):
+        found = exact(sweep, streams, solved)
+        if solved == {p for p, v in solve._leaves(streams).items() if v is not None}:
+            solves.append(found)
+        return found
     monkeypatch.setattr(solve, "_least_fixed_point", spied)
+    return solves
+
+
+def _settles_at_the_kleene_limit(g, scales, monkeypatch) -> bool:
+    """Its derivation settles, and its streams bound the plain sweeps' iterates (exact solver off, 60 sweeps) from
+    above, within 2^-40 on rays along each axis and a mixed one. Whether the solver returned with every channel solved
+    (a refusal is not a solve)."""
+    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    solves = _spy_solver(monkeypatch)
     d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
     assert d.settled and not d.unsettled
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
@@ -170,3 +179,77 @@ def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch
     assert d.unsettled and not d.coupled and not d.held_inits
     assert d.joint_optimality_unchecked == [
         f"every coupled rule: not sampled, the derivation did not settle; {solve.PRODUCT_KEPT}"]
+
+
+def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:
+    """`solve._sweep_changes` on one stream "s" with channels x, y (Mono() while absent), each sweep mapping
+    (x, y) to ``writes(x, y)``: (its context, the stream's channels)."""
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+        old = streams.get("s", {})
+        x, y = writes(old.get("x", Mono()), old.get("y", Mono()))
+        return SweepContext(unsettled=[], issues=[]), None, None, {"s": {"x": x, "y": y}}
+
+    monkeypatch.setattr(solve, "_pass", sweep)
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
+    ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {})
+    return ctx, streams["s"]
+
+
+def _non_monotone_held(x, y):
+    """x' = max(x, 1 + x/2, 40y - 77/2), y' = max(1, min(x - 23/25, 74/25 - x)): y bumps to 407/400 as x passes 2 and
+    feeds back through x; the Kleene iterates (x: 1, 3/2, 7/4, 15/8, 31/16, 63/32, 11/5; y: 1, ..., 407/400, 1) end at
+    x = 11/5, y = 1. (x, y) = (2, 1) is a fixed point too (y' = 24/25 floors at 1, 40 - 77/2 = 3/2 < 2), but not the
+    least one above the iterates, which a solver trusting y's monotonicity returned."""
+    return (mono_max([x, n(width=1) + x / 2, y * 40 - n(width="77/2")]),
+            mono_max([n(width=1), (x - n(width="23/25")).min(n(width="74/25") - x)]))
+
+
+def test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lower_one(monkeypatch):
+    """The held channel y is not monotone in x: the stream settles at the Kleene limit 11/5, never at x = 2."""
+    ctx, state = _swept_channels(_non_monotone_held, monkeypatch)
+    assert ctx.settled
+    assert state == {"x": n(width="11/5"), "y": n(width=1)}
+
+
+def test_a_held_channel_that_moves_later_is_solved_with_the_others(monkeypatch):
+    """x' = max(x, 1 + x/2), y' = max(y, 1, x - 4/5): y moves again after x's approach (x < 2 until the limit), so the
+    exact solver runs on every channel and returns the Kleene limit x = 2, y = 6/5."""
+    def writes(x, y):
+        return mono_max([x, n(width=1) + x / 2]), mono_max([y, n(width=1), x - n(width="4/5")])
+
+    solves = _spy_solver(monkeypatch)
+    ctx, state = _swept_channels(writes, monkeypatch)
+    assert ctx.settled
+    assert state == {"x": n(width=2), "y": n(width="6/5")}
+    assert solves == [{"s": state}]
+
+
+def _undecided(x, y):
+    """x' = max(x, 1 + x/2), y' = max(y, min(y + 1, x + depth 1)): y's group holds a slope-1 piece of undecided sign, so
+    the solver refuses it (in either elimination order), and the sweeps only approach x's limit (not within the cap)."""
+    return (mono_max([x, n(width=1) + x / 2]),
+            mono_max([y, (y + n(width=1)).min(x + n(depth=1))]))
+
+
+def test_the_solver_s_refusal_refuses_a_nested_proof_and_only_marks_a_plain_run_unsettled(monkeypatch):
+    """Inside `swept` a final refusal of the exact solver raises `NotUniform` (a slice could solve); outside any proof
+    the run is unsettled with the refusal in its reason."""
+    with swept([":t"]), pytest.raises(NotUniform, match="refused inside a swept step"):
+        _swept_channels(_undecided, monkeypatch)
+    ctx, _ = _swept_channels(_undecided, monkeypatch)
+    assert not ctx.settled
+    assert "no exact least fixed point" in ctx.unsettled[0]
+
+
+def test_a_solved_state_that_is_not_a_sweep_fixed_point_raises(monkeypatch):
+    """The solver's answer is checked against one more sweep: a state the sweep does not return is a bug, not a
+    result."""
+    def writes(x, y):
+        return mono_max([x, n(width=1) + x / 2]), y
+
+    def wrong(sweep, streams, solved):
+        return {"s": {"x": n(width=1), "y": Mono()}}
+
+    monkeypatch.setattr(solve, "_least_fixed_point", wrong)
+    with pytest.raises(RuntimeError, match="is not one of the sweep"):
+        _swept_channels(writes, monkeypatch)

@@ -80,8 +80,7 @@ def _least(v: str, scale: Scale) -> Scale:
     lower = mono_max(decided)
     for group, threshold, down, kinds in undecided:
         # lower is in the group's set on every ray: at or above its threshold, or at or below a down-set's bound
-        gaps = [gap for gap in (None if threshold is None else threshold - lower, None if down is None else lower - down)
-                if gap is not None]
+        gaps = ([] if threshold is None else [threshold - lower]) + ([] if down is None else [lower - down])
         if not gaps or not mono_min(gaps).le(ONE):
             with message():
                 raise Unsolved(f"{v}'s least solution is not decided by the threshold rule: its group "

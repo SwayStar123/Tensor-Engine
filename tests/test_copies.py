@@ -446,7 +446,8 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
     graph = multi_stream()
 
     def grown(graph, scales, ctx, streams, injected, forward):
-        return {}, {}, {"stream": {c: ONE if c not in streams.get("stream", {}) else streams["stream"][c] + Mono.of(width=1)
+        previous = streams.get("stream", {})
+        return {}, {}, {"stream": {c: previous[c] + Mono.of(width=1) if c in previous else ONE
                                    for c in (Channel.PROP, Channel.PROP_GROWN)}}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_propagate", grown)

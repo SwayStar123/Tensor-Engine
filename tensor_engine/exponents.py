@@ -82,7 +82,7 @@ def free(axes: Iterable[str]):
     rule the sweep runs makes on a change."""
     axes = frozenset(axes)
     token = _FREE.set(_FREE.get() | axes)
-    with _HOOK_LOCK:        # installed while any thread is inside (other threads answer as usual: their `_FREE` is empty)
+    with _HOOK_LOCK:        # installed while any thread is inside: other threads' `_FREE` is empty
         _HOOKED[0] += 1
         builtins.isinstance = _type_test
     try:
