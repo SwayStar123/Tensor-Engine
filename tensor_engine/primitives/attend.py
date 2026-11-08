@@ -158,9 +158,10 @@ class Attend(Primitive):
 
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
-        # share), averaged over the keys
+        # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
+        # o = mean(v) + Cov_s(z_s, v_s) + ..., read coherent (findings 2026-11-08; the scores' scale is not read: P36)
         keys = op.attrs["keys"]
-        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys))
+        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),))
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):

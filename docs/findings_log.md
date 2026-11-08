@@ -3,6 +3,34 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — Attention over one input's maps reads its values' scale; an issue through ids
+
+attend declares `Dependence.across` (probabilities, values), as pool and the delta rule: weights and values reading one
+graph input are read coherent (o ~ v). Golden: only `attention_block` changes (no other grid graph averages over a
+growing count). Measured through `validate.measure` (GraphModel + EngineOptimizer), slope of attn / W_v, 6 seeds:
+
+| ray, data | shared input | own-input values | engine (new / old) |
+|---|---|---|---|
+| seq, dense 2 features, d = 16 (8 seeds) | flat (gate passes) | T^-½ (gate passes) | 0 / −½ |
+| seq, 4096 ids, d = 16, T = 256..4096 | −0.076 ± 0.004 | −0.38 ± 0.02 | 0 / −½ |
+| seq, 4096 ids, d = 32, T = 64..1024 | −0.22 ± 0.003 | −0.37 ± 0.01 | 0 / −½ |
+| seq, 16 ids, d = 32, T = 64..1024 | −0.07 ± 0.007 | −0.15 ± 0.02 (ids repeat) | 0 / −½ |
+| seq ~ d, 4096 ids, T = 64..1024 | −0.39 ± 0.02 | −0.36 ± 0.01 | 0 / −½ |
+| seq ~ d, 16 ids | −0.08 ± 0.02 | −0.15 ± 0.03 | 0 / −½ |
+| width, T = 256 | −0.06 / −0.02 | 0.00 | 0 / 0 |
+| seq, seq^½ ids (β = ½ data), d = 64, 4 seeds | −0.21 ± 0.01 | — | 0 / −¼ |
+
+Theory: o²/v² ≈ wᵀCw + var(z)·wᵀ(C̃∘C)w. Over ids C∘C = C, their own mean (T^-β), so past it the floor is the maps'
+random overlap var(z)/d: Θ(1) along seq at a fixed width once T^-β < var(z)/d, shrinking where d grows with T. Kept:
+the seq ray (asymptotically) and dense fixed-feature inputs. Not kept (issue from structure: an across meeting through
+lookup inputs only, unless value_independence is 0 with repeating ids; strict xfails): joint rays seq ~ d and below the
+crossover, including the β = ½ coefficients (W_v init now seq^-¼, measured attn −0.46 against −¼). The fix needs the
+scores' scale and the Gram's width part: P36 (#143). Consequences in the golden: forward attn / merge / W_o (and
+attn_scale) seq^-½ → 1; at init gradients W_o's lr / eps / wd lose seq^±½; attn_norm's eps crossover note goes; under β = ½
+W_v's init / multiplier take seq^-¼ (lr seq^¼). Outside the golden: init moments and first-step constants of such
+attentions now refuse (correlated operands), so tests of other properties use values of their own input; the Lean rule
+model's `Attn.vals` (attn seq^-½) is stale (strict xfail; its theorems grow width only).
+
 ## 2026-11-07 — Attention's read of one input keeps a score-scale floor; pool's is coherent
 
 Theory (checked numerically to a few %, n = 64 / 256, T = 64..4096, 3 seeds): with q, k, v maps of one input, at
@@ -15,7 +43,7 @@ o ~ max(T^-½, sd(z)·r^-½) v; for Gaussian inputs o → Cov(z, v) at any score
   seq^{β/2} correction rests on it), exact along seq ~ d; Θ(1) is exact on the seq and width rays, an over-estimate
   (stable side) along seq ~ d; the crossover is T ≍ n·r, large for token inputs of high effective rank.
   `Dependence.across` would read Θ(1) for every pre-norm LM (behaviour golden and `test_sequence` muS results flip), so it is not
-  declared: the rule needs the scores' scale (strict xfail `test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor`; P36).
+  declared: the rule needs the scores' scale (strict xfail `test_attention_over_maps_of_one_normed_input_keeps_a_score_scale_floor`; P36 (#143)); superseded 2026-11-08.
 - pool: the logits are an input of Θ(1) scale, so Cov(z, v) is Θ(1): `across` declared, read coherent (executed
   −0.04 ± 0.01 along the block, was read −½; own values −0.51).
 - position_reduce: a growing count admits no trainable map up or downstream, so no C∘C meeting can be built; but

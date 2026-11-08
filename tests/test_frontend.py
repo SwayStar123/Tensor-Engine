@@ -1061,7 +1061,9 @@ def test_multihead_attention_need_weights_false(batch_first, widths, packed):
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, widths=None,
                    axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
-    assert not derive(traced.graph).issues
+    # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound)
+    assert [issue.split(" across ")[0] for issue in derive(traced.graph).issues] == [
+        "attn_attended: attend reads attn_probs and attn_v_heads"]
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
@@ -4114,7 +4116,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
         coefficients = derive(traced.graph)
         assert coefficients.forward[ops["softmax"].output.name] == -expected_keys
         assert coefficients.grad[ops["contract"].output.name].get("window") == -expected_keys.get("window")
-        assert coefficients.forward[ops["attend"].output.name].get("window") == -expected_keys.get("window") / 2
+        values = ops["attend"].inputs[1].name      # keys and values of one memory meet across the window
+        assert coefficients.forward[ops["attend"].output.name] == coefficients.forward[values]
 
     configs = [{"width": 8, "query": 6, "key": 16},
                {"width": 16, "query": 12, "key": 32}]
@@ -4556,19 +4559,20 @@ class ProjectedCausal(nn.Module):
         self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
         self.head = nn.Linear(width, 5)
 
-    def forward(self, query, memory):
-        attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(memory), is_causal=True)
+    def forward(self, query, memory, values):
+        attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(values), is_causal=True)
         return self.head(attended)
 
 
 def _projected_causal_model(query, key):
-    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys."""
+    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (values of an input of their
+    own: keys and values of one input meet across the keys, which no constant reads)."""
     from tensor_engine.torch_model import GraphModel, Shape
 
     example = lambda m: (torch.randn(2, query * m.length, m.width),  # noqa: E731
-                         torch.randn(2, key * m.length, m.width))
+                         torch.randn(2, key * m.length, m.width), torch.randn(2, key * m.length, m.width))
     traced = trace(ProjectedCausal, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
-                   layouts={"query": "BTF", "memory": "BTF"})
+                   layouts={"query": "BTF", "memory": "BTF", "values": "BTF"})
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})

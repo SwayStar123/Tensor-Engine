@@ -4243,7 +4243,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     overestimated = _own_component_issues(graph, fwd, scales, ctx)
     ctx.issues.extend(overestimated.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
-    ctx.issues.extend(c.issue for c in correlated_operands(graph)[0] if c.issue)
+    ctx.issues.extend(c.issue for c in correlated_operands(graph)[0]
+                      if c.issue and not (c.repeated_ids and assumptions.value_independence == "0"))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)

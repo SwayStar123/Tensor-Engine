@@ -567,7 +567,9 @@ class Correlated:
     exponents account for it (a coherent contraction or average); ``growing``: the axes the count it averages them
     over grows along (a coherent average, `COHERENT_AVERAGE`); ``uncorrelated``: their cross moments vanish (a product
     odd under a source flip; an own-value flip is a symmetry of the width limit only), so a sum of their second moments
-    (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation."""
+    (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
+    ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
+    (value_independence 0), which settles it."""
     op: str
     kind: str
     reason: str
@@ -576,6 +578,7 @@ class Correlated:
     growing: tuple[str, ...] = ()
     uncorrelated: bool = False
     issue: str | None = None
+    repeated_ids: bool = False
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -659,21 +662,31 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if (i, j) in met_pairs or {a.name, b.name} & prov.deterministic or not shared:
                 continue
             # a fixed-size input's Gram across positions has a fixed rank, which bounds the sum below
-            # (GRAM_ACROSS_POSITIONS); inputs whose features grow leave it to the data law
-            issue = None if any(not count_grows(graph.tensors[name].size) for name in shared) else (
-                f"{op.output.name}: {op.kind} reads {a.name if a is b else f'{a.name} and {b.name}'} across its "
-                f"growing count through {_names(shared)} only, whose features grow: their Gram across positions, and "
-                "so the sum's growth (the count's square for repeated positions; count + count^2 / features, at "
-                "least the count, for independent ones), is a statistic of the data law; read coherent, an upper "
-                "bound (the output may fall below it)")
+            # (GRAM_ACROSS_POSITIONS); inputs whose features grow leave it to the data law; ids' Gram is its own mean
+            pair, issue = a.name if a is b else f"{a.name} and {b.name}", None
+            ids = all(is_lookup_input(graph.tensors[name]) for name in shared)
+            repeats = ids and any(graph.tensors[name].encoding == "one_hot" for name in shared)
+            if all(count_grows(graph.tensors[name].size) for name in shared):
+                issue = (f"{op.output.name}: {op.kind} reads {pair} across its growing count through "
+                         f"{_names(shared)} only, whose features grow: their Gram across positions, and so the sum's "
+                         "growth (the count's square for repeated positions; count + count^2 / features, at least the "
+                         "count, for independent ones), is a statistic of the data law; read coherent, an upper bound "
+                         "(the output may fall below it)")
+            elif ids:
+                issue = (f"{op.output.name}: {op.kind} reads {pair} across its growing count through "
+                         f"{_names(shared)} only: ids, whose Gram across positions is its own mean (C o C = C), "
+                         "count^-beta (value_independence; position ids: count^-1); past it the operands meet only "
+                         "through their maps' overlap, ~ 1 / width: read coherent, exact along the count at a fixed "
+                         "width past the crossover, an upper bound below it and where the width grows with the count "
+                         "(attention: o ~ max(seq^-beta/2, sd(scores) width^-1/2) v, measured; P36 (#143))")
             if a is b:      # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
                 if issue:
                     found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
-                                            tuple(shared), derived=True, issue=issue))
+                                            tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
                 continue
             record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                    f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                   issue=issue)
+                   issue=issue, repeated_ids=repeats)
             gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:

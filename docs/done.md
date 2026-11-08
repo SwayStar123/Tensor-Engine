@@ -1,6 +1,8 @@
 # Done
+- **Attention over one input's maps reads its values' scale (2026-11-08).** attend declares `Dependence.across`
+  (probabilities, values); through ids only an issue (an upper bound on joint rays and below the crossover).
 - **Shared-input averages beyond the delta rule (2026-11-07).** pool's values and logits of one input read coherent
-  (`Dependence.across`); attention's score-scale floor and position_reduce's nonnegative means are strict xfails (P36).
+  (`Dependence.across`); attention's score-scale floor and position_reduce's nonnegative means are strict xfails (P36 (#143)).
 - **Delta rule: shared-input memory sum and self-query score (p26, 2026-11-07).** Keys and values of one graph input
   meet across positions (`Dependence.across`): read coherent, an issue through growing inputs only; q is k reads its own
   score aligned in the backward. claims.DELTA_RULE_SHARED_PROJECTION / _SELF_READ, proved.

@@ -536,14 +536,16 @@ def test_value_projection_update_reads_the_attended_input():
 
 
 def _attention_graph(probabilities):
-    """One attention block whose weights are ``probabilities(graph, scores)``."""
+    """One attention block whose weights are ``probabilities(graph, scores)``, over values of tokens of their own (maps of
+    one input meet across the keys, which no init moment reads)."""
     from tensor_engine import Graph, Mono
 
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    q, k, v = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    q, k = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_k"))
+    v = g.linear(g.linear(g.input("value_tokens", vocab), d, "value_embed"), (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores")
     out = g.reshape(g.attend(probabilities(g, scores), v, "attn"), (d,), "merge")
     g.loss(g.linear(out, vocab, "unembed"))
@@ -624,12 +626,13 @@ def test_averaging_answers_exactly_where_the_read_rows_are_prefix_softmax_rows(m
                 self.attn = nn.MultiheadAttention(width, 2, bias=False, batch_first=True, add_zero_attn=zero_attn)
                 self.head = nn.Linear(width, 5)
 
-            def forward(self, q, source):
-                return self.head(self.attn(q, source, source, need_weights=False)[0])
+            def forward(self, q, source, values):
+                return self.head(self.attn(q, source, values, need_weights=False)[0])
 
         traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
+                                                 torch.randn(2, 6, model.head.in_features),
                                                  torch.randn(2, 6, model.head.in_features)),
-                       (8, 16), {"q": "BTF", "source": "BTF"})
+                       (8, 16), {"q": "BTF", "source": "BTF", "values": "BTF"})
         base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
         return traced.graph, model_of(traced.graph, base, traced.ratios({"width": 8})), 4
 

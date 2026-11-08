@@ -90,9 +90,9 @@ def test_a_zero_input_to_a_norm_passes_gradients_but_is_flagged():
 
 
 def test_a_fixed_norm_eps_outgrowing_its_moment_is_reported():
-    """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys), so its fixed eps
-    outgrows the second moment along seq; deep_transformer's norms read order-one inputs."""
-    d = derive_for(attention_block(output="norm", unit=True), ADAM)
+    """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys of values of their own
+    tokens), so its fixed eps outgrows the second moment along seq; deep_transformer's norms read order-one inputs."""
+    d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
     assert d.issues == [] and len(d.assumed) == 1
     assert d.assumed[0].startswith("attn_norm adds a fixed eps") and "along seq" in d.assumed[0]
     assert derive_for(deep_transformer(), ADAM).assumed == []
