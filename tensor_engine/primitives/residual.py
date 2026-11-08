@@ -225,8 +225,9 @@ class Residual(Primitive):
         if not _normalized(op) or _floored_end(op.inputs[1]):
             return ()
         return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
-                "ops): `NORMALIZED_STREAM_TRANSPORT` bounds 1 / sqrt(ms + eps_b) of such a normaliser, and without one "
-                "it holds only if the branch RMS is bounded below, which the engine does not establish",)
+                "ops): `NORMALIZED_STREAM_TRANSPORT` bounds the average of K_l Lambda_l, Lambda_l <= 2 / sqrt(ms + eps_b) "
+                "such a normaliser's local constant; without one it holds only if the branch RMS is bounded below, which "
+                "the engine does not establish",)
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()

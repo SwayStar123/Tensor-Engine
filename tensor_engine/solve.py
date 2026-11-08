@@ -2809,9 +2809,10 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
     with ``refuse``, the rules are refused (`_UnverifiedInits`: a crossed fan's coupled init is not returned)."""
     if not d.coupled:
         return d
-    scales = {name: replace(s, sigma=d.params[name].sigma) if s.mu is None else
-              replace(s, sigma=d.params[name].sigma, mu=d.params[name].mu, grown=d.params[name].mu)
-              for name, s in d.scales.items()}
+    scales = dict(d.scales)
+    for name, r in d.params.items():                # a gradientless parameter (no result) keeps its init's scales
+        s = scales[name]
+        scales[name] = replace(s, sigma=r.sigma) if s.mu is None else replace(s, sigma=r.sigma, mu=r.mu, grown=r.mu)
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors))
         failed = ([] if returned.settled else ["its residual streams did not settle"]) + [

@@ -259,6 +259,31 @@ def test_fused_gate_and_up_bind_together():
     assert not [issue for issue in d.issues if "up.weight" in issue]
 
 
+class Detached(Attention):
+    """`Attention` with its fused projection behind a detach (and no norm bias, which would be a frozen zero)."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.norm1 = nn.LayerNorm(width, bias=False)
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        b = x.shape[0]
+        q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in self.qkv(self.norm1(x)).detach().chunk(3, -1))
+        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, T, -1)
+        return self.head(self.norm2(x + self.o(a)))
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_a_gradientless_sliced_parameter_takes_no_row_block_step(optimizer):
+    """A fused projection no gradient reaches is derived frozen: no row-block step, an init-only rule."""
+    _, d = derived(Detached, optimizer)
+    assert [s.param for s in sliced(d.graph)] == ["qkv.weight"] and "qkv.weight" not in d.params
+    assert "parameter qkv.weight gets no gradient from the loss: derived frozen" in d.issues
+    rule = parameterize(d, optimizer)["qkv.weight"]
+    assert (rule.init_std, rule.lr) == (d.scales["qkv.weight"].sigma, None)
+
+
 def test_a_model_without_slices_skips_the_check(monkeypatch):
     """No parameter reaches two slices: neither the graph copy nor the lineage sweep runs, and nothing is added."""
     def refuse(*args, **kwargs):

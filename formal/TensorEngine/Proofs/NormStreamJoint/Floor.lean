@@ -7,7 +7,8 @@
    block j to block m moves two streams apart by at most exp(4(d0 + 4A/L) + (A/L) Σ_{j ≤ l < m} (17 + K_l Λ_l)),
    K_l the branch's Lipschitz constant and Λ_l = min(1/√ε_B, 2/max(r(F x_l), r(F y_l))), r = √(ms + ε_B), the branch
    normaliser's local constant at the realised states (`ngpt_transport_local`). This is free of width and depth given
-   the realised average of K_l Λ_l is O(1), the clause's quantity (the unproved probabilistic part, p27 (5.2)). The
+   the realised average of K_l Λ_l is O(1): the Lipschitz constant times the local normaliser constant, the quantity
+   the assumption's average clause bounds (the unproved probabilistic part, p27 (5.2)). The
    global floor Λ_l ≤ 1/√ε_B (Theorem 8's proof, Λ = 1/ρ) is a corollary but vacuous at the executed ε_B = 1e-12.
    The bound is metric (no Jacobians), so it covers ReLU branches; no lower bound on the raw branch RMS is assumed. -/
 import TensorEngine.Proofs.DepthRay.Sphere

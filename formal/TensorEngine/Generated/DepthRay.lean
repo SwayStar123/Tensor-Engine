@@ -239,7 +239,7 @@ def ngpt_mlp_transport_identity : Prop :=
           ≤ lam * (2 * (2 * S + A * (dB * aA + aB * dA) / β)) / L
 
 /-- For the executed normalised stream with |factor·step_l| <= A/L, L >= 32A, stream eps in [0, 1/4], eps_B > 0, K_l-Lipschitz branches (a metric bound: no Jacobians, ReLU included) and starts with ms <= 1, ms + eps >= 1 - d0, d0 + 4A/L <= 1/8: the distance of two streams grows from block j to m by at most exp(4(d0 + 4A/L) + (A/L) sum_(j<=k<m) (17 + K_k Λ_k)), Λ_k = min(1/√eps_B, 2/max(r(F x_k), r(F y_k))) the branch normaliser's local constant at the realised states, r = √(ms + eps_B). Free of width and depth given the realised average of K_k Λ_k is O(1): that average (p27 (5.2)) is probabilistic and open here. No lower bound on the raw branch RMS is assumed; the global floor Λ <= 1/√eps_B is a corollary, vacuous at eps_B = 1e-12.
-    Used by: NORMALIZED_STREAM_TRANSPORT at alpha = 1 (p27 Thm 8, deterministic core) on the executed `ngptStream`: step init and lr L^-1, so |factor·step| <= A/L with A growing with the number of Adam steps. -/
+    Used by: a special case of NORMALIZED_STREAM_TRANSPORT (its `special_cases`): the transport bound at alpha = 1 (p27 Thm 8, deterministic core) on the executed `ngptStream`, conditional on the realised average of K_l Λ_l being O(1), the assumption's own average clause; step init and lr L^-1, so |factor·step| <= A/L with A growing with the number of Adam steps. -/
 def ngpt_transport_local_identity : Prop :=
   ∀ (n L : ℕ) (eps epsB factor A d0 : ℝ) (step : ℕ → Fin n → ℝ) (F : ℕ → (Fin n → ℝ) → Fin n → ℝ) (K : ℕ → ℝ)
       (x0 y0 : Fin n → ℝ),

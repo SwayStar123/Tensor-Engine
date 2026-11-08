@@ -449,8 +449,10 @@ NGPT_MLP_TRANSPORT = Claim(
 
 NGPT_TRANSPORT_LOCAL = Claim(
     name="ngpt_transport_local",
-    used_by=("NORMALIZED_STREAM_TRANSPORT at alpha = 1 (p27 Thm 8, deterministic core) on the executed `ngptStream`: "
-             "step init and lr L^-1, so |factor·step| <= A/L with A growing with the number of Adam steps"),
+    used_by=("a special case of NORMALIZED_STREAM_TRANSPORT (its `special_cases`): the transport bound at alpha = 1 (p27 "
+             "Thm 8, deterministic core) on the executed `ngptStream`, conditional on the realised average of K_l Λ_l "
+             "being O(1), the assumption's own average clause; step init and lr L^-1, so |factor·step| <= A/L with A "
+             "growing with the number of Adam steps"),
     statement=("For the executed normalised stream with |factor·step_l| <= A/L, L >= 32A, stream eps in [0, 1/4], "
                "eps_B > 0, K_l-Lipschitz branches (a metric bound: no Jacobians, ReLU included) and starts with "
                "ms <= 1, ms + eps >= 1 - d0, d0 + 4A/L <= 1/8: the distance of two streams grows from block j to m by at "

@@ -3,15 +3,17 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, lint, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, lint, parameterize, solve, uniqueness
+from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.codegen import generate
+from tensor_engine.exponents import Var
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
 
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import hourglass, mlp
 
 n = Mono.of
 
@@ -317,6 +319,37 @@ def test_parameters_no_gradient_reaches_are_derived_frozen(kind):
     if kind == "plain":     # an update of the cut branch would bound the residual factor at L^-1
         assert derived.factors == {"res": Mono.of(depth="-1/2")}
     assert lint(graph, derivation=derived) == lint(graph)
+
+
+def hourglass_with_cut(frozen: bool = False) -> Graph:
+    """`hourglass` (coupled crossed-fan inits) plus a linear W_cut nothing reads."""
+    g = hourglass()
+    g.linear(g.tensors["x"], g.dims["a"], "W_cut")
+    if frozen:
+        g.freeze("W_cut")
+    return g
+
+
+def test_a_gradientless_parameter_beside_coupled_rules():
+    """The coupled rules' evaluation at the returned rules keeps a gradientless parameter's init; the rest are
+    hourglass's own."""
+    derived = derive_for(hourglass_with_cut(), ADAM)
+    assert derived.coupled and "W_cut" not in derived.params
+    assert derived.issues == ["parameter W_cut gets no gradient from the loss: derived frozen"]
+    rules = parameterize(derived, ADAM)
+    assert rules == parameterize(derive_for(hourglass_with_cut(frozen=True), ADAM), ADAM)
+    assert {k: r for k, r in rules.items() if k != "W_cut"} == parameterize(derive_for(hourglass(), ADAM), ADAM)
+    assert (rules["W_cut"].init_std, rules["W_cut"].lr) == (derived.scales["W_cut"].sigma, None)
+
+
+def test_uniqueness_evaluates_a_gradientless_parameters_init():
+    """`uniqueness.effects_at` on a gradientless parameter's init variable: its output alone moves (not a refused
+    evaluation)."""
+    derived = derive_for(hourglass_with_cut(), ADAM)
+    calls = sc.capture(lambda: solve.derive(derived.graph, derived.assumptions, *derived.derived_with))
+    cut = Var("sigma", "W_cut")
+    assert calls and [uniqueness.effects_at(derived, c, {cut: c.solution[cut] + 1}) for c in calls] == [
+        {"forward[W_cut]": 1}] * len(calls)
 
 
 def test_a_gradientless_parameter_is_initialised_and_not_optimised_on_the_callers_graph():

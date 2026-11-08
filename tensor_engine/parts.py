@@ -110,7 +110,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     """Each trained sliced parameter's one step over its row slices: its transform's `RowBlocks` share at the slices' own
     gradients. A damped own-row step's eps tracks the smallest slice's gradient, so damps none."""
     slices = slices or slices_of(d.graph)
-    trained = [s for s in slices.found if d.params[s.param].mu is not None]
+    trained = [s for s in slices.found if s.param in d.params and d.params[s.param].mu is not None]   # not gradientless
     steps_of = {s.param: optimizer.transform_for(d.params[s.param].param, d.params[s.param].geometry) for s in trained}
     coupled = [s for s in trained if not _scale_free(optimizer, d.params[s.param], steps_of[s.param])]
     # a step whose share reads the slices' gradients, which an unsplit parameter's slices do not give

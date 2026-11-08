@@ -1361,3 +1361,18 @@ def test_unfloored_branch_is_reported(build, reported):
                                    lambda: deep_transformer(stream="normalized")])
 def test_model_zoo_normalised_streams_have_floored_branches(build):
     assert _transport_issues(build()) == []
+
+
+def test_the_transport_assumption_links_its_alpha_one_special_case():
+    """`NORMALIZED_STREAM_TRANSPORT` names `ngpt_transport_local` as a special case (the published map reads the link),
+    and both condition on the same quantity: the realised average of K_l times the normaliser's local constant."""
+    from tensor_engine.assumptions import NORMALIZED_STREAM_TRANSPORT
+    from tensor_engine.claims import CLAIMS
+    from tools.formalization_map import stated_sites
+
+    assert NORMALIZED_STREAM_TRANSPORT.special_cases == ("ngpt_transport_local",)
+    assert stated_sites()[0][NORMALIZED_STREAM_TRANSPORT.name]["special_cases"] == ["ngpt_transport_local"]
+    claim = CLAIMS["ngpt_transport_local"]
+    assert "17 + K k * NormStreamJoint.branchLam epsB" in claim.lean_identity
+    assert "average (not the minimum) of K_l Lambda_l" in NORMALIZED_STREAM_TRANSPORT.statement
+    assert "average of K_k Λ_k is O(1)" in claim.statement
