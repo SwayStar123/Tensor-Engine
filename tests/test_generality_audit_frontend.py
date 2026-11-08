@@ -1,4 +1,4 @@
-"""Generality audit 2, frontend area: xfail demonstrations. Each asserts the general behaviour and fails today.
+"""Generality audit 2, frontend area: regression tests, with xfails for what is still open.
 
 Most tests assert an op kind only (value agreement comes from the default graph-equals-model check)."""
 import torch

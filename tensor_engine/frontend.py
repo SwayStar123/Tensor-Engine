@@ -320,12 +320,13 @@ _LAYOUT_LETTERS = ", ".join(f"{'/'.join(letter for letter, r in LAYOUT_ROLES.ite
                             for role in dict.fromkeys(LAYOUT_ROLES.values()))
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
-# methods whose other arguments give only a dtype, device or shape
+
+
 class Layout(enum.Enum):
     """What an op needs of a physical (executor-order) input layout."""
-    ANY = "any"
-    TOKEN_ORDER = "(batch, pos, feat) order"
-    TRAILING_FEAT = "feature axis last"
+    ANY = enum.auto()
+    TOKEN_ORDER = enum.auto()           # (batch, pos, feat) order
+    TRAILING_FEAT = enum.auto()         # feature axis last
 
 
 @dataclass(frozen=True)
@@ -335,7 +336,7 @@ class LayoutOps:
     keys: frozenset = frozenset()           # `op_key`s
 
 
-# The ops the frontend lowers on a physical layout, by what they need of it (`Frontend.handles_layout`); also any
+# The ops the frontend lowers on a physical layout, by what they need of it (`_Builder.handles_layout`); also any
 # function a primitive traces (`_leaf_functions`), a pad and an interpolate.
 LAYOUT_OPS = {
     Layout.ANY: LayoutOps(
@@ -345,14 +346,26 @@ LAYOUT_OPS = {
         (*POOL_FUNCTIONS, F.unfold, F.group_norm, operator.matmul, torch.matmul, F.scaled_dot_product_attention,
          torch.cat),
         frozenset({"mul", "truediv", "div", *SEGMENT_SUMS})),
-    Layout.TOKEN_ORDER: LayoutOps(frozenset({"cos", "neg", "clone", "detach", "cat", "repeat_interleave"})),
+    Layout.TOKEN_ORDER: LayoutOps(frozenset({"cos", "neg", "clone", "detach", "cat"})),
     Layout.TRAILING_FEAT: LayoutOps(
         frozenset({"chunk", "split", "tensor_split", "unbind"}),
         (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp), frozenset(ARITHMETIC)),
 }
 
+# methods whose other arguments give only a dtype, device or shape
 FIRST_ARGUMENT_VALUES = {*IDENTITY_METHODS, "expand_as", "view_as", "reshape_as"}
 SCORE_CONTRACTIONS = {"matmul", "bmm", "einsum", "baddbmm"}
+
+
+def _unsupported(op, node) -> str:
+    """An op's readable name at its node, with the traced-through module it came from (fx `nn_module_stack`)."""
+    name = op if isinstance(op, str) else getattr(op, "__qualname__", None) or getattr(op, "__name__", None) or str(op)
+    stack = list((node.meta.get("nn_module_stack") or {}).values())
+    where = ""
+    if stack:
+        path, kind = stack[-1]
+        where = f" in module {path} ({kind.__name__ if isinstance(kind, type) else kind})"
+    return f"{name} at {node.name}{where}"
 
 
 def _value_inputs(n) -> list:
@@ -3828,8 +3841,11 @@ class _Builder:
     def call_module(self, n) -> Value:
         """A leaf module (`_module_rule`) as its rule's ops."""
         mod = self.modules[0][n.target]
-        x = self.val(n.args[0])
         path = n.target
+        rule = _module_rule(mod)
+        if rule is None:
+            raise FrontendError(f"{path}: unsupported module {type(mod).__name__}")
+        x = self.val(n.args[0])
         if isinstance(x, Value) and x.kind == "gathered":
             raise FrontendError(f"{path}: {GATHERED_USE}")
         if isinstance(x, Value) and x.kind == "feature_map":
@@ -3837,7 +3853,7 @@ class _Builder:
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
                 raise FrontendError(f"{path}: {reason}")
             x = self.feature_input(n.args[0])
-        return _module_rule(mod)(self, n, x, mod, path)
+        return rule(self, n, x, mod, path)
 
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""
@@ -4839,13 +4855,13 @@ class _Builder:
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding=POSITION_INDEX)
         if t in RANDOM_OPS:
-            raise FrontendError(f"unsupported op {t!r} at {n1.name}: a hand-written random mask. Dropout traces as "
+            raise FrontendError(f"unsupported op {_unsupported(t, n1)}: a hand-written random mask. Dropout traces as "
                                 "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
                                 "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
         if t is torch.einsum:           # the others are matmuls (`einsums_as_matmul`)
             raise FrontendError(f"{n1.name}: an einsum with no contracted label (an outer product) is modelled only as "
                                 "rope's angle table")
-        raise FrontendError(f"unsupported op {t!r} at {n1.name}")
+        raise FrontendError(f"unsupported op {_unsupported(t, n1)}")
 
     def spatial_pad(self, n, x: Value) -> Value:
         """Constant padding of physical position axes (a zero pad of any other axis is the identity); amounts computed
