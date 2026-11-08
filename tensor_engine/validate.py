@@ -420,10 +420,14 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
-def _seed_loss(y, generator=None):
-    """`CONFORMANCE_OBJECTIVE` on one loss value: -sum t y over its visible (finite) entries, t ~ N(1, 1) independent
-    per entry, drawn on the CPU from ``generator`` (the global one if None)."""
-    targets = torch.randn(y.shape, generator=generator, dtype=y.dtype).add_(1).to(y.device)
+# `CONFORMANCE_OBJECTIVE`'s target mean per gradient scale: none at init (row sums cancel), Theta(1) in training
+TARGET_MEANS = {GradientScale.INIT: 0.0, GradientScale.TRAINING: 1.0}
+
+
+def _seed_loss(y, mean: float, generator=None):
+    """`CONFORMANCE_OBJECTIVE` on one loss value: -sum t y over its visible (finite) entries, t ~ N(``mean``, 1)
+    independent per entry, drawn on the CPU from ``generator`` (the global one if None)."""
+    targets = torch.randn(y.shape, generator=generator, dtype=y.dtype).add_(mean).to(y.device)
     visible = torch.isfinite(y)
     return -(targets[visible] * y[visible]).sum()
 
@@ -447,14 +451,14 @@ def _common_positions(graph, logits, batch: int) -> int:
 
 
 def _mean_loss(graph, logits, targets, batch: int):
-    """The mean over the batch and positions (`_common_positions`) of every loss input's cross-entropy (`_objective`)."""
+    """The mean over the batch and positions (`_common_positions`) of the inputs' cross-entropies (`_objective`)."""
     T = _common_positions(graph, logits, batch)
     return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / T
 
 
-def _conformance_loss(graph, logits, batch: int):
+def _conformance_loss(graph, logits, batch: int, mean: float):
     """The mean over the batch and positions (`_common_positions`) of every loss input's `_seed_loss`."""
-    return sum(map(_seed_loss, logits)) / (batch * _common_positions(graph, logits, batch))
+    return sum(_seed_loss(y, mean) for y in logits) / (batch * _common_positions(graph, logits, batch))
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
@@ -560,7 +564,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
-            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
+            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN,
+            gradient_scale: GradientScale | str = GradientScale.TRAINING):
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
@@ -570,7 +575,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
     (`_inputs`) and the loss is `CONFORMANCE_OBJECTIVE`, summed over the loss inputs (an auxiliary objective,
-    `Graph.loss`) and averaged over the batch and positions (`_conformance_loss`). ``step`` selects the optimizer
+    `Graph.loss`) at the target mean of ``gradient_scale`` (`TARGET_MEANS`), and averaged over the batch and positions
+    (`_conformance_loss`). ``step`` selects the optimizer
     update to measure: preceding updates use deterministic fresh batches, and the reported forward, gradients and delta
     use one fresh batch immediately before and after the selected update. ``init_law``: how the random parameters are
     drawn (`init_law`). ``base_eps``: as the module docstring's; ``base_betas``: the optimizer's (`param_groups`).
@@ -590,7 +596,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         if rules.keys() != rendered:
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
-    out, executed = {}, {}
+    out, executed, mean = {}, {}, TARGET_MEANS[GradientScale(gradient_scale)]
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -605,7 +611,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 inputs = _inputs(graph, shape, batch, T)
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                _conformance_loss(graph, logits, batch).backward()
+                _conformance_loss(graph, logits, batch, mean).backward()
                 opt.step()
 
             inputs = _inputs(graph, shape, batch, T)
@@ -614,7 +620,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 opt.zero_grad()
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                _conformance_loss(graph, logits, batch).backward()
+                _conformance_loss(graph, logits, batch, mean).backward()
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -683,7 +689,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
-    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
+                                       gradient_scale=gradient_scale, **kwargs)
     return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step)
 
 
@@ -863,10 +870,10 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                       "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
-    def loss(self, roles_at, generator=None):
+    def loss(self, roles_at, mean: float, generator=None):
         """`_conformance_loss` on the loss values (`loss_values`), its targets drawn from ``generator``."""
         batch, positions = self.rows(roles_at)
-        return sum(_seed_loss(x, generator) for x, _ in self.loss_values(roles_at)) / (batch * positions)
+        return sum(_seed_loss(x, mean, generator) for x, _ in self.loss_values(roles_at)) / (batch * positions)
 
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run
@@ -996,7 +1003,8 @@ def _structural_position(traced, base_positions, name):
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                    gradient_scale: GradientScale | str = GradientScale.TRAINING):
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
     `measure`'s data and `Executed`."""
     base = {name: traced.bases[name] for name in traced.build_axes}
@@ -1013,7 +1021,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
-    out, rows = {}, set()
+    out, rows, mean = {}, set(), TARGET_MEANS[GradientScale(gradient_scale)]
     previous_multipliers = dict(_MULTIPLIERS)
     try:
         for ratio in ratios:
@@ -1036,7 +1044,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
                     recorder.run(*inputs)
-                    recorder.loss(roles_at, torch.Generator().manual_seed(seed)).backward()
+                    recorder.loss(roles_at, mean, torch.Generator().manual_seed(seed)).backward()
                     batch, T = recorder.rows(roles_at)
                     rows.add(batch * T)
                     eps = base_eps / T if eps is None else eps
@@ -1058,7 +1066,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         traced.hold_modes(model.train())
                         stepper = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
                         stepper.run(*inputs)
-                        stepper.loss(roles_at, torch.Generator().manual_seed(seed)).backward()
+                        stepper.loss(roles_at, mean, torch.Generator().manual_seed(seed)).backward()
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
@@ -1147,7 +1155,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
                                          base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
                                          first_seed=first_seed, steps=steps, device=device, stack_sizes=stack_sizes,
-                                         init_law=init_law)
+                                         init_law=init_law, gradient_scale=gradient_scale)
         result[axis] = _checks(traced.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)

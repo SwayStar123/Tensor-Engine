@@ -875,11 +875,11 @@ IN_BATCH_SCORES = Stated(
 # stated by `validate`'s conformance checks (`Check.stated`)
 CONFORMANCE_OBJECTIVE = Stated(
     "conformance objective",
-    "conformance runs the loss seed `Graph.loss` states (O(1) sensitivity per loss-input entry, a Theta(1) mean over "
-    "rows) as the linear loss -sum t y over the visible entries, t ~ N(1, 1) independent per entry: its gradient -t "
-    "is that seed exactly, with full-rank fluctuations and no term in y (cross-entropy at uniform labels has a C^-1/2 "
-    "entry over C growing classes and a zero row mean; a squared error's gradient carries y itself, O(1) at small "
-    "widths)")
+    "conformance runs the loss seed `Graph.loss` states (O(1) sensitivity per loss-input entry) as the linear loss "
+    "-sum t y over the visible entries, t ~ N(mu, 1) independent per entry, mu the compared gradient scale's row mean "
+    "(0 at init, where sums over rows cancel; 1 in training, where they correlate): its gradient -t is that seed "
+    "exactly, with full-rank fluctuations and no term in y (cross-entropy at uniform labels has a C^-1/2 entry over C "
+    "growing classes and no training mean; a squared error's gradient carries y itself, O(1) at small widths)")
 
 
 # stated by `precision.accumulation`

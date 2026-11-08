@@ -612,7 +612,7 @@ ASSUMPTION_DISPOSITIONS = {
                                   "(`grades.Expression`); it feeds the stated centred fixed-memory response law"),
     "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
                              "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
-    "conformance objective": "validation input — the objective conformance executes (a linear loss against independent N(1, 1) weights), the loss seed's executable form; no rule reads it",
+    "conformance objective": "validation input — the objective conformance executes (a linear loss against independent N(mu, 1) weights, mu the gradient scale's row mean), the loss seed's executable form; no rule reads it",
     "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",
     "Kahan stall bound": "conditional numerical regime — derived sure-stall bound of a compensated update, checked by torch emulation (tests/test_precision_stagnation.py), not proved in Lean",
     "batch-noise entry scale": "conditional modelling assumption — the step's batch-noise part has the step's width and depth entry exponents",

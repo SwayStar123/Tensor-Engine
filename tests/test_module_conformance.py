@@ -708,10 +708,10 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     draws = torch.Generator().manual_seed(0)    # in the loss's order: the objective's targets, then the output's
     total = 0
     for y in (recorder.values[index], out):
-        targets = torch.randn(y.shape, generator=draws) + 1
+        targets = torch.randn(y.shape, generator=draws) + 0.5
         visible = torch.isfinite(y)
         total = total - (targets[visible] * y[visible]).sum()
-    loss = recorder.loss(roles_at, torch.Generator().manual_seed(0))
+    loss = recorder.loss(roles_at, 0.5, torch.Generator().manual_seed(0))
     assert loss.item() == pytest.approx(total.item() / 12, rel=1e-6)
 
 

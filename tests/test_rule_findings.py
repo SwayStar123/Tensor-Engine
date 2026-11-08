@@ -1105,7 +1105,7 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
         inputs = validate._inputs(graph, shape, batch, positions)
         opt.zero_grad()
         logits, rec = model(None, inputs=inputs, record=record, retain_grad=record)
-        validate._conformance_loss(graph, logits, batch).backward()
+        validate._conformance_loss(graph, logits, batch, validate.TARGET_MEANS[GradientScale.TRAINING]).backward()
         return rec
 
     before = model.params["W_out__0"].detach().clone()

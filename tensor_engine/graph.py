@@ -461,8 +461,8 @@ class Graph:
         op.param.ball = ball
 
     def loss(self, logits: Tensor) -> None:
-        """Mark a tensor as feeding a loss with O(1) sensitivity per entry and a Theta(1) mean over rows (the seed;
-        `assumptions.CONFORMANCE_OBJECTIVE` executes it)."""
+        """Mark a tensor as feeding a loss with O(1) sensitivity per entry (the seed; its mean over rows is the
+        gradient scale's, `assumptions.GradientScale`; `assumptions.CONFORMANCE_OBJECTIVE` executes it)."""
         from .primitives.base import read_pairs
         self.loss_inputs.append(logits)
         read_pairs(logits)

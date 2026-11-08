@@ -9,7 +9,8 @@ from torch import nn
 from tensor_engine import trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _symbolic_trace
-from tensor_engine.validate import _ModuleRecorder, _node_positions
+from tensor_engine.assumptions import GradientScale
+from tensor_engine.validate import TARGET_MEANS, _ModuleRecorder, _node_positions
 
 TOKENS = lambda m: (torch.randn(3, 8, m.a.in_features),)  # noqa: E731
 
@@ -79,7 +80,7 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
     recorder = _ModuleRecorder(model, inputs, traced.stacks)
     recorder.run(*inputs)
-    recorder.loss(roles_at).backward()
+    recorder.loss(roles_at, TARGET_MEANS[GradientScale.TRAINING]).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) == 5
 
 
