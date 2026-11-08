@@ -156,7 +156,7 @@ in `tests/test_generality_audit_<area>.py`.
 - **files**: `validate.py`, `frontend.py` (`loss_roles`), `assumptions.py`.
 ## F-3
 - **narrow**: float `sub` raises "unsupported op sub" (`frontend.py:4528`); `x - mean` is misworded as a layout error.
-- **replacement**: rewrite `sub(a, b)` to `add(a, neg(b))` in the existing canonicalisation pass.
+- **replacement**: lower `sub(a, b, alpha)` in the builder (`_Builder.subtract`) as an addition of `-alpha * b`.
 - **evidence**: `test_subtraction_traces_as_add_of_a_negation` (parametrised "sub").
 - **files**: `frontend.py`.
 - **closed**: task 100.
