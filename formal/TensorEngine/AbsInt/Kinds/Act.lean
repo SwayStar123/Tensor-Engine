@@ -1,11 +1,11 @@
-/- Local soundness of `act` at init under `Pre/Act.lean`: the rule's exponent (the input's, via `forwardNode_ok`, the
-   generated claims ACT_RELU_FORWARD / ACT_BOUNDED_FORWARD and the identity fall-through, with the bounded-input
-   requirement `x ≤ 0` for tanh / silu / gelu / relu6); the constants from the executed activation's Gaussian second
-   moment integrated over the mixing laws the input's certificate carries (`gmix`), else from `φ² ≤ lip z²`; the
-   entry fourth moment `lip² M` (M the input's effective one, `Cert.m4e`); sources passed through. Witnesses from the
-   proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
-   one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
-   yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
+/- Local soundness of `act` at init under `Pre/Act.lean`: the rule's exponent (the input's, via `forwardNode_ok`,
+   the generated claims ACT_RELU_FORWARD / ACT_BOUNDED_FORWARD / ACT_ABS_FORWARD and the identity fall-through, with
+   the bounded-input requirement `x ≤ 0` for tanh / silu / gelu / relu6); the constants from the executed
+   activation's Gaussian second moment integrated over the mixing laws the input's certificate carries (`gmix`),
+   else from `φ² ≤ lip z²`; the entry fourth moment `lip² M` (M the input's effective one, `Cert.m4e`); sources
+   passed through. Witnesses from the proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower,
+   act_silu_lower, act_gelu_lower; tanh's lower one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a
+   fresh Gaussian row on an independent input yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Obligation
@@ -26,11 +26,19 @@ theorem Pre.ActMoments.map_zero {fn : String} (w : ActMoments fn) : w.φ 0 = 0 :
   rw [gaussianReal_zero_var, integral_dirac, NNReal.coe_zero, mul_zero] at h0
   exact pow_eq_zero_iff two_ne_zero |>.mp (le_antisymm h0 (sq_nonneg _))
 
-/-- For an executed activation vanishing at 0, the act rule's output exponent is its input's, and the rule requires
-    `x ≤ 0` for the bounded activations. -/
+/-- No `L` has `sqrt(z)² ≤ L z²` for every z (at z = 1/(|L| + 1)). -/
+theorem sqrtAct_not_sq_le {L : ℝ} (h : ∀ z : ℝ, Ops.sqrtAct z ^ 2 ≤ L * z ^ 2) : False := by
+  have ht : (0 : ℝ) < |L| + 1 := by positivity
+  have h1 := h (1 / (|L| + 1))
+  rw [Ops.sqrtAct_real, Real.sq_sqrt (by positivity), div_pow, one_pow, mul_one_div,
+    div_le_div_iff₀ ht (by positivity)] at h1
+  nlinarith [le_abs_self L, abs_nonneg L]
+
+/-- For an executed activation vanishing at 0 with `φ(z)² ≤ L z²`, the act rule's output exponent is its input's, and
+    the rule requires `x ≤ 0` for the bounded activations. -/
 theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
     {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hφ : actOp op.fn = some φ)
-    (h0 : φ 0 = 0) (h : (forwardNode op inputs p ctx).rule [x] = some e) :
+    (h0 : φ 0 = 0) {L : ℝ} (hlip : ∀ z, φ z ^ 2 ≤ L * z ^ 2) (h : (forwardNode op inputs p ctx).rule [x] = some e) :
     val A r e = val A r x ∧ (op.fn ∈ actBoundedFns → val A r x ≤ 0) := by
   obtain ⟨ts, eff, hrun, hreq, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
@@ -41,6 +49,7 @@ theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {
     | (obtain rfl := Option.some.inj hφ
        exfalso
        first
+         | exact sqrtAct_not_sq_le hlip
          | exact (Ops.softplus_pos 0).ne' h0
          | exact (Ops.sqrtSoftplus_pos 0).ne' h0
          | exact (Ops.boundedDecay_pos 0).ne' h0
@@ -49,7 +58,7 @@ theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {
     | skip
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_RELU_FORWARD,
-      Claims.ACT_BOUNDED_FORWARD] at hrun
+      Claims.ACT_BOUNDED_FORWARD, Claims.ACT_ABS_FORWARD] at hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, Option.some.injEq] at hm
     subst hm
@@ -243,7 +252,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) (n :
     {x : ℝ → Ω → ℕ → ℝ} {c : Cert} (hc : ConcF A r asm S μ d x c) {e : Exp}
     (he : (forwardNode op inputs p ctx).rule [c.exp] = some e) {st : List String} (hst : ∀ s ∈ c.stated, s ∈ st) :
     ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (actκ w [c]) st (actLaw w [c]) (n.deps [c])) := by
-  obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (hf ▸ w.exec) w.map_zero he
+  obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (hf ▸ w.exec) w.map_zero w.lip_sq he
   have hb' : fn ∈ actBoundedFns → val A r c.exp ≤ 0 := fun h => hb (by rw [hf]; exact h)
   have hin : (∀ s ∈ st, asm s) → ∀ s ∈ c.stated, asm s := fun h s hs => h s (hst s hs)
   refine ⟨fun h => ?_, fun h => ?_⟩

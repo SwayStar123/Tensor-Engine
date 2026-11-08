@@ -62,12 +62,17 @@ def _optimizer(arm: str):
     return {"adam": ADAM, "muon": MUON, "hyperp": PRESETS["hyperp"].optimizer}[arm]
 
 
+def example(rep: Replica) -> tuple[torch.Tensor]:
+    """The token batch the replica is traced on."""
+    return (torch.randint(0, VOCAB, (2, rep.seq)),)
+
+
 @functools.cache
 def engine(model: str, arm: str):
     """Trace the replica (one block per stack, two values per axis) and derive the arm's rules."""
     rep = _replicas()[model]
     torch.manual_seed(0)
-    traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, VOCAB, (2, rep.seq)),), None,
+    traced = trace(lambda **kw: rep.build(**kw), lambda m: example(rep), None,
                    {"idx": "BT"}, axes=rep.trace_axes)
     opt = _optimizer(arm)
     d = derive_for(traced.graph, opt)

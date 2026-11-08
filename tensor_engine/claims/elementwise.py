@@ -10,10 +10,13 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
-# Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; exact GELU:
-# `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`; bounded_decay: `Ops/Gates.lean`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
+# Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs, exp, leaky
+# ReLU, sqrt: `Ops/ElementwiseVjp.lean`; exact GELU: `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`;
+# bounded_decay, softplus: `Ops/Gates.lean`)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real",
+                                 "Mathlib.Probability.Independence.Integration",
+                                 "TensorEngine.Ops.ElementwiseVjp",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -164,21 +167,262 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 """,
 )
 
+ACT_ABS_FORWARD = Claim(
+    name="act_abs_forward",
+    used_by="rules.forward (act, abs: output scale = input scale), constants.act_rms (abs)",
+    statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). (1) It is positively homogeneous, |c "
+               "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
+               "whatever the input's distribution: exponent x (deterministic). (2) |z|^2 = z^2, so for a Gaussian "
+               "pre-activation z ~ N(0, v): E[|z|^2] = v exactly; the output's RMS is the input's, constant 1."),
+    terms=((("x", F(1)),),),
+    constants=(("second_moment", F(1)),),
+    lean_identity="""
+(∀ (c z : ℝ), 0 ≤ c → Ops.absAct (c * z) = c * Ops.absAct z) ∧
+  ∀ (v : NNReal), ∫ z, Ops.absAct z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N →
+  (N ^ ξ) ^ 2 * {k_second_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}
+""",
+)
+
+ACT_LEAKY_RELU_FORWARD = Claim(
+    name="act_leaky_relu_forward",
+    used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
+             "(activations.Parameter)"),
+    statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
+               "For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for "
+               "c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) phi(z)^2 + phi(-z)^2 = "
+               "(1 + s^2) z^2, so for a Gaussian pre-activation z ~ N(0, v): E[phi(z)^2] = (1 + s^2) v / 2 exactly "
+               "(s = 0: relu's 1/2). (3) For 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= "
+               "ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when "
+               "s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law)."),
+    terms=((("x", F(1)),),),
+    lean_identity="""
+(∀ s : ℝ, (∀ (c z : ℝ), 0 ≤ c → Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
+  ∀ (v : NNReal), ∫ z, (Ops.leakyRelu s z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * ((1 + s ^ 2) / 2)) ∧
+  ∀ s : ℝ, 0 ≤ s → s ≤ 1 → ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
+""",
+)
+
+ACT_EXP_FORWARD = Claim(
+    name="act_exp_forward",
+    used_by="rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero)",
+    statement=("exp as executed (`Ops.Scalar.exp` = Real.exp; torch.exp) is positive with exp 0 = 1 and, per entry, "
+               "e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= "
+               "ms(exp x) <= e^(2R). On a bounded input range (`assumptions.bounded_input_range`, the BOUNDED_INPUT "
+               "requirement) the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> "
+               "1). Deterministic."),
+    terms=((),),
+    lean_identity="""
+Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
+  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
+    Real.exp (-R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ Real.exp R ^ 2
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_EXP_LIPSCHITZ = Claim(
+    name="act_exp_lipschitz",
+    used_by="rules.delta (act, exp: the output's change is bounded by the input's on a bounded range)",
+    statement=("exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value "
+               "theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a "
+               "change d keeping every entry in the range: e^(-2R) ms(d) <= ms(exp(x + d) - exp x) <= e^(2R) ms(d), "
+               "attained within e^(4R). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] "
+               "rests on the range (`assumptions.bounded_input_range`)."),
+    terms=((("dx", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
+  Real.exp (-R) ^ 2 * Ops.meanSquare n d
+      ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))
+      ≤ Real.exp R ^ 2 * Ops.meanSquare n d
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_EXP_BACKWARD = Claim(
+    name="act_exp_backward",
+    used_by="rules.backward (act, exp: the input's gradient is the output's times exp of the input)",
+    statement=("The derivative of exp is exp (HasDerivAt), so its executed backward `Ops.expVjp` (torch's dy * exp(x)) "
+               "is dy * exp x, and exp x is at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) "
+               "ms(dy) <= ms(expVjp(dy, x)) <= e^(2R) ms(dy), attained "
+               "within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`)."),
+    terms=((("g", F(1)),),),
+    lean_identity="""
+(∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
+  ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
+    Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
+# exp on a sub-Gaussian input (`assumptions.subgaussian_input`): per entry, in expectation, under the MGF bound
+# E e^(lambda x) <= e^(lambda^2 v / 2) at the fixed lambda each reading needs
+_SUBGAUSSIAN_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]"
+
+ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
+    name="act_exp_subgaussian_forward",
+    used_by="rules.forward (act, exp on a sub-Gaussian input: exponent zero)",
+    statement=("exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and "
+               "E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: "
+               "-v <= E x and e^(2 E x) <= E[exp(x)^2] <= e^(2v). Upper: exp(x)^2 = e^(2x). Lower: Jensen "
+               "(e^y >= e^m (1 + y - m) at m = 2 E x); the mean bound is Jensen at -2. So an entry's expected square "
+               "is Theta(1) (exponent 0, at least e^(-2v)) for v = O(1), centred or not (a bias moves the mean; the "
+               "bound at -2 keeps it at least -v). In expectation per entry; typical entries reach it only past a "
+               "width crossover set by v (`assumptions.subgaussian_input`)."),
+    terms=((),),
+    lean_identity=_SUBGAUSSIAN_LAW + """ (x : Ω → ℝ) (v : ℝ),
+  Integrable x P → Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
+  mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
+    -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+      ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v)
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
+    name="act_exp_subgaussian_change",
+    used_by="rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent)",
+    statement=("For real random variables x (the input) and d (its change) with E e^(4x), E e^(-4x), "
+               "E e^(4(x + d)), E e^(-4(x + d)) all <= e^(8v) (the MGF bound at lambda = 4 and -4 for the input and "
+               "the changed input) and E d^4 <= k^2 (E d^2)^2 (the change's kurtosis at most k^2), with "
+               "D = exp(x + d) - exp x: E D^2 <= 4 k e^(4v) E d^2 and E d^2 <= 2 k e^(4v) E D^2, and E D^2 is finite. "
+               "Upper: |e^a - e^b| <= |a - b| (e^a + e^b) (exp is convex), so D^2 <= 2 d^2 (e^(2x) + e^(2(x+d))), "
+               "and E[d^2 e^(2y)] <= sqrt(E d^4) sqrt(E e^(4y)) (Cauchy-Schwarz, by AM-GM). Lower: |e^a - e^b| >= "
+               "|a - b| e^(min(a, b)), so d^2 <= D^2 (e^(-2x) + e^(-2(x+d))) and 2 t d^2 <= t^2 D^2 + d^2 (e^(-2x) + "
+               "e^(-2(x+d))) for t > 0, the same Cauchy-Schwarz bound at y = -x, -(x + d). So the change's "
+               "exponent is attained for v, k = O(1); no decorrelation of d from x needed. In expectation per entry."),
+    terms=((("dx", F(1)),),),
+    lean_identity=_SUBGAUSSIAN_LAW + """ (x d : Ω → ℝ) (v k : ℝ),
+  AEMeasurable x P → AEMeasurable d P → Integrable (fun ω => d ω ^ 4) P →
+  Integrable (fun ω => Real.exp (4 * x ω)) P → Integrable (fun ω => Real.exp (4 * (x ω + d ω))) P →
+  Integrable (fun ω => Real.exp (-4 * x ω)) P → Integrable (fun ω => Real.exp (-4 * (x ω + d ω))) P →
+  mgf x P 4 ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P 4 ≤ Real.exp (8 * v) →
+  mgf x P (-4) ≤ Real.exp (8 * v) → mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v) →
+  0 ≤ k → ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2 →
+    Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
+    ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P ∧
+    ∫ ω, d ω ^ 2 ∂P
+      ≤ 2 * k * Real.exp (4 * v) * ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
+    name="act_exp_subgaussian_backward",
+    used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
+    statement=("exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g "
+               "independent of the input x, "
+               "with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| "
+               "finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= "
+               "e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at "
+               "-2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The "
+               "independence is the premise act_backward_lower also reads. In expectation per entry."),
+    terms=((("g", F(1)),),),
+    lean_identity=_SUBGAUSSIAN_LAW + """ (g x : Ω → ℝ) (v : ℝ),
+  IndepFun g x P → MemLp g 2 P → Integrable x P →
+  Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
+  mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
+    ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+    -v ≤ ∫ ω, x ω ∂P ∧
+    Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
+    ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
+ACT_SQRT_FORWARD = Claim(
+    name="act_sqrt_forward",
+    used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
+    statement=("sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = "
+               "mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = "
+               "mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant "
+               "(`assumptions.positive_input_floor`, "
+               "the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic."),
+    terms=((),),
+    lean_identity="""
+(∀ z : ℝ, 0 ≤ z → Ops.sqrtAct z ^ 2 = z) ∧
+  ∀ (n : ℕ) (m : ℝ) (x : Fin n → ℝ), 0 < n → 0 < m → (∀ i, m ≤ x i) →
+    m ≤ Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.sqrtAct (x i)) ^ 2 ≤ Ops.meanSquare n x
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_SQRT_LIPSCHITZ = Claim(
+    name="act_sqrt_lipschitz",
+    used_by="rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0)",
+    statement=("sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) "
+               "<= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) "
+               "<= ms(d) / (4 m). Deterministic; an upper bound (sqrt' >= 1 / (2 sqrt M) only on a bounded range "
+               "[m, M]). sqrt is not Lipschitz at 0, so the delta rule's [dx] rests on the floor "
+               "(`assumptions.positive_input_floor`)."),
+    terms=((("dx", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (m : ℝ) (x d : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i ∧ m ≤ x i + d i) →
+  Ops.meanSquare n (fun i => Ops.sqrtAct (x i + d i) - Ops.sqrtAct (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n d
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_SQRT_BACKWARD = Claim(
+    name="act_sqrt_backward",
+    used_by="rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m)",
+    statement=("The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward "
+               "`Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, "
+               "inf). "
+               "So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the "
+               "rule's "
+               "[g] rests on the floor (`assumptions.positive_input_floor`)."),
+    terms=((("g", F(1)),),),
+    lean_identity="""
+(∀ z : ℝ, 0 < z → HasDerivAt Real.sqrt (Ops.sqrtVjp 1 z) z) ∧
+  ∀ (n : ℕ) (m : ℝ) (dy x : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i) →
+    Ops.meanSquare n (fun i => Ops.sqrtVjp (dy i) (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n dy
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
 ACT_BACKWARD_ADJOINT = Claim(
     name="act_backward_adjoint",
     used_by=("rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations "
              "routed to act_backward, off their kinks)"),
     statement=("The executed backward maps of the activations act_backward bounds (identity's `id`, `Ops.tanhVjp`, "
                "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, `Ops.reluVjp`, `Ops.sinVjp`, `Ops.geluTanhVjp`, "
-               "`Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`; what torch autograd "
-               "of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py) are the "
-               "vector-Jacobian products of the executed activations: for every direction v, the derivative at t = 0 "
-               "of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). Off the kinks only, "
-               "where torch's subgradient choice is not a derivative: relu needs x_i != 0, relu6 x_i not in {0, 6}, "
-               "hardswish and hardsigmoid x_i not in {-3, 3}, bounded_decay exp(-5 sigmoid(x_i)) != 1 - 2^-24 (its "
-               "float32 cap). hardsigmoid's executed slope is ATen's float32 fl32(1/6) = (1 + 2^-25) / 6, so its "
-               "backward is the VJP times 1 + 2^-25 (the derivative is 67108864 / 67108866 times it). "
-               "Deterministic. No exponent reading."),
+               "`Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`, `Ops.absVjp` (dy "
+               "sgn(x), torch's sgn 0 = 0), `Ops.leakyReluVjp s`; what torch autograd of `torch_ops.act` computes, "
+               "checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products of the "
+               "executed activations: for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t "
+               "v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). Off the kinks only, where torch's subgradient choice is "
+               "not a derivative: relu, abs and leaky ReLU need x_i != 0, relu6 x_i not in {0, 6}, hardswish and "
+               "hardsigmoid x_i not in {-3, 3}, bounded_decay exp(-5 sigmoid(x_i)) != 1 - 2^-24 (its float32 cap). "
+               "hardsigmoid's executed slope is ATen's float32 fl32(1/6) = (1 + 2^-25) / 6, so its backward is the "
+               "VJP times 1 + 2^-25 (the derivative is 67108864 / 67108866 times it). Deterministic. No exponent "
+               "reading."),
     terms=(),
     lean_identity="""
 ∀ (n : ℕ) (dy x v : Fin n → ℝ),
@@ -209,7 +453,12 @@ ACT_BACKWARD_ADJOINT = Claim(
         (∑ i, 67108864 / 67108866 * Ops.hardSigmoidVjp (dy i) (x i) * v i) 0) ∧
     ((∀ i, Real.exp (-5 * Ops.sigmoid (x i)) ≠ 1 - 1 / 16777216) →
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.boundedDecay (x i + t * v i))
-        (∑ i, Ops.boundedDecayVjp (dy i) (x i) * v i) 0)
+        (∑ i, Ops.boundedDecayVjp (dy i) (x i) * v i) 0) ∧
+    ((∀ i, x i ≠ 0) →
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.absAct (x i + t * v i)) (∑ i, Ops.absVjp (dy i) (x i) * v i) 0) ∧
+    ∀ s : ℝ, (∀ i, x i ≠ 0) →
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.leakyRelu s (x i + t * v i))
+        (∑ i, Ops.leakyReluVjp s (dy i) (x i) * v i) 0
 """,
 )
 
@@ -219,7 +468,8 @@ ACT_BACKWARD_CONSTANTS = (
     ("backward_identity", F(1)), ("backward_relu", F(1)), ("backward_relu6", F(1)),
     ("backward_hardsigmoid", F(11184811, 2 ** 26)), ("backward_hardswish", F(3, 2)), ("backward_tanh", F(1)),
     ("backward_gelu", F(5, 4)), ("backward_gelu_tanh", F(7, 4)), ("backward_silu", F(3, 2)),
-    ("backward_sigmoid", F(1, 4)), ("backward_sin", F(1)), ("backward_bounded_decay", F(5, 4)))
+    ("backward_sigmoid", F(1, 4)), ("backward_sin", F(1)), ("backward_bounded_decay", F(5, 4)), ("backward_abs", F(1)),
+    ("backward_leaky_relu", F(1)))
 
 ACT_BACKWARD = Claim(
     name="act_backward",
@@ -227,13 +477,13 @@ ACT_BACKWARD = Claim(
     statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
                "tests/test_lean_differential_elementwise.py; identity's is `id`, the others `Ops.<act>Vjp`, with "
                "torch's choice at a kink: 0 at relu's, relu6's and hardsigmoid's, one side at hardswish's, half at "
-               "bounded_decay's float32 cap) multiply dy entrywise by a factor with |factor| <= c, c = "
-               "`backward_<activation>`: identity 1, relu 1, relu6 1, tanh 1, sin 1, sigmoid 1/4, hardsigmoid "
-               "fl32(1/6) (ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + "
-               "x phi, `act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup "
-               "~1.13). Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient "
-               "exponent g is an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries "
-               "(an O(1) input)."),
+               "bounded_decay's float32 cap, sgn 0 = 0 at abs's, s at leaky ReLU's) multiply dy entrywise by a factor "
+               "with |factor| <= c, c = `backward_<activation>`: identity 1, relu 1, relu6 1, tanh 1, sin 1, abs 1, "
+               "leaky ReLU 1 (`Ops.leakyReluVjp s` at every slope s in [0, 1]), sigmoid 1/4, hardsigmoid fl32(1/6) "
+               "(ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, "
+               "`act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). "
+               "Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an "
+               "upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input)."),
     terms=((("g", F(1)),),),
     constants=ACT_BACKWARD_CONSTANTS,
     lean_identity="""
@@ -251,7 +501,10 @@ ACT_BACKWARD = Claim(
   Ops.meanSquare n (fun i => Ops.geluTanhVjp (dy i) (x i)) ≤ {k_backward_gelu_tanh} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.sinVjp (dy i) (x i)) ≤ {k_backward_sin} ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.boundedDecayVjp (dy i) (x i))
-    ≤ {k_backward_bounded_decay} ^ 2 * Ops.meanSquare n dy
+    ≤ {k_backward_bounded_decay} ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.absVjp (dy i) (x i)) ≤ {k_backward_abs} ^ 2 * Ops.meanSquare n dy ∧
+  ∀ s : ℝ, 0 ≤ s → s ≤ 1 →
+    Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i)) ≤ {k_backward_leaky_relu} ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N →
@@ -291,7 +544,8 @@ ACT_LIPSCHITZ_CONSTANTS = (
     ("lipschitz_identity", F(1)), ("lipschitz_relu", F(1)), ("lipschitz_relu6", F(1)),
     ("lipschitz_hardsigmoid", F(1, 6)), ("lipschitz_hardswish", F(3, 2)), ("lipschitz_tanh", F(1)),
     ("lipschitz_gelu", F(5, 4)), ("lipschitz_gelu_tanh", F(7, 4)), ("lipschitz_silu", F(3, 2)),
-    ("lipschitz_sigmoid", F(1, 4)), ("lipschitz_sin", F(1)), ("lipschitz_bounded_decay", F(5, 4)))
+    ("lipschitz_sigmoid", F(1, 4)), ("lipschitz_sin", F(1)), ("lipschitz_bounded_decay", F(5, 4)),
+    ("lipschitz_abs", F(1)), ("lipschitz_leaky_relu", F(1)))
 
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
@@ -300,19 +554,18 @@ ACT_LIPSCHITZ = Claim(
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
                "`lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` "
                "(ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, "
-               "`Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, and `Ops.boundedDecay`, the decay gate "
-               "min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a "
-               "constant is 1-Lipschitz). "
-               "silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two "
-               "as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from "
-               "|u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; "
-               "the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared "
-               "`Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked "
-               "(tests/test_lipschitz.py), not proved. "
-               "Hence the change of an activation's output caused by a change d of its input obeys, for every "
-               "x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the "
-               "size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is "
-               "therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries."),
+               "`Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every "
+               "slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at "
+               "the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz). silu's, gelu's and "
+               "gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds "
+               "of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). "
+               "The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, "
+               "`OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), "
+               "which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's "
+               "output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 "
+               "ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is "
+               "smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a "
+               "non-vanishing fraction of the entries."),
     terms=((("dx", F(1)),),),
     constants=ACT_LIPSCHITZ_CONSTANTS,
     lean_identity="""
@@ -335,7 +588,11 @@ ACT_LIPSCHITZ = Claim(
   Ops.meanSquare n (fun i => Ops.Scalar.sin (x i + d i) - Ops.Scalar.sin (x i))
     ≤ {k_lipschitz_sin} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
-    ≤ {k_lipschitz_bounded_decay} ^ 2 * Ops.meanSquare n d
+    ≤ {k_lipschitz_bounded_decay} ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.absAct (x i + d i) - Ops.absAct (x i))
+    ≤ {k_lipschitz_abs} ^ 2 * Ops.meanSquare n d ∧
+  ∀ s : ℝ, 0 ≤ s → s ≤ 1 → Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+    ≤ {k_lipschitz_leaky_relu} ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling="""
 ∀ (N δ : ℝ), 0 < N →
@@ -987,7 +1244,9 @@ EXPAND_FORWARD = Claim(
 
 CLAIMS: tuple[Claim, ...] = (
     ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
-    ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
+    ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD,
+    ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
+    ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,

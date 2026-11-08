@@ -279,8 +279,8 @@ before they are relied on.
   with the paths' claim factor) (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
-- Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
-  backward.
+- Growing position indexing rejects pending sparse backward rules; one coordinate of a growing feature axis (unbind,
+  `x[..., k]`) is refused: its parameter row is a readout the per-tensor rules cannot single out (2026-11-06).
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm. L2 over a batch or position axis reads that axis's count at the run's shape.
@@ -531,6 +531,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)
+- [A random linear map of a sub-Gaussian input is not sub-Gaussian at every size](findings_log.md#2026-11-08--a-random-linear-map-of-a-sub-gaussian-input-is-not-sub-gaussian-at-every-size)
 - [The TP limit reads dims per index space, not per name](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)
 - [A one-source depth read's query takes no step; the engine reads it nonzero](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)
 - [The q/k-norm gains' common part is attained under SGD, not shown under Adam](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)
@@ -551,6 +552,10 @@ before they are relied on.
 - [The positions-incoherent SGD step's P^-1/2 is not derived](findings_log.md#2026-11-06--the-positions-incoherent-sgd-steps-p-12-is-not-derived)
 - [Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)
 - [The first test of the engine's weak-force duration rule: 0.33 against one half, unresolved between p23's cap and spectrum law](findings_log.md#2026-11-07--the-first-test-of-the-engines-weak-force-duration-rule-033-against-one-half-unresolved-between-p23s-cap-and-spectrum-law)
+- [Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path (open)](findings_log.md#2026-11-07--task-80-probe-reruns-contradict-the-engine-on-gcns-readout-clips-logit_scale-gat-and-swins-score-path-open)
+- [A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)](findings_log.md#2026-11-06--a-readout-after-a-prefix-sum-over-a-growing-width-moves-n-12-below-the-aligned-reading-exact-under-sign-updates)
+- [exp of an unbounded input is Theta(1) in expectation, its typical value only past width ~e^(2v)](findings_log.md#2026-11-06--exp-of-an-unbounded-input-is-theta1-in-expectation-its-typical-value-only-past-width-e2v)
+- [One coordinate of a width-scaling axis is a readout, not a hidden coordinate: refused](findings_log.md#2026-11-06--one-coordinate-of-a-width-scaling-axis-is-a-readout-not-a-hidden-coordinate-refused)
 - [Top-k flips set the routed change where the score step vanishes over a fixed margin](findings_log.md#2026-11-06--top-k-flips-set-the-routed-change-where-the-score-step-vanishes-over-a-fixed-margin)
 - [Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"](findings_log.md#2026-11-06--witness-rows-cite-by-dataflow-shortconvs-change-through-random-taps-was-wrongly-exact)
 - [Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles](findings_log.md#2026-11-06--executed-softplus-is-not-lipschitz-a-2e-9-jump-at-torchs-threshold-dx-rests-on-rare-straddles)
@@ -567,6 +572,9 @@ before they are relied on.
 - [Grade records: a dominant eps read Shampoo, Adafactor and grafts wrong; one shared-damping rule for NorMuon and grafts](findings_log.md#2026-11-06--grade-records-a-dominant-eps-read-shampoo-adafactor-and-grafts-wrong-one-shared-damping-rule-for-normuon-and-grafts)
 - [An EMA clock between fixed and slow sets the lr through its accumulated covariance; Lion's β1 decides its class](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)
 - [Keeping a beta's clock exactly would drop heavy ball's gain; the linear rendering stays a convention](findings_log.md#2026-11-06--keeping-a-betas-clock-exactly-would-drop-heavy-balls-gain-the-linear-rendering-stays-a-convention)
+- [Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"](findings_log.md#2026-11-06--witness-rows-cite-by-dataflow-shortconvs-change-through-random-taps-was-wrongly-exact)
+- [Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on rare straddles](findings_log.md#2026-11-06--executed-softplus-is-not-lipschitz-a-2e-9-jump-at-torchs-threshold-dx-rests-on-rare-straddles)
+- [Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive](findings_log.md#2026-11-06--attainment-no-longer-borrows-other-roles-rows-relu6--hardswish--hardsigmoid-networks-derive)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

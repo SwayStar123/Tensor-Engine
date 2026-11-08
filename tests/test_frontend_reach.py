@@ -4,6 +4,7 @@ modules and input feature maps. Every trace runs the graph-equals-model check.""
 import math
 import operator
 import random
+import re
 from fractions import Fraction
 
 import numpy
@@ -12,11 +13,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import Mono
-from tensor_engine.assumptions import LOADED_COMPARISON_SDS
+from tensor_engine import Mono, derive
+from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
+from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
 
@@ -89,9 +91,11 @@ def test_hand_written_rms_norm_is_an_rms_norm(spelling):
 
 
 def test_mean_square_without_keepdim_is_not_an_rms_norm():
+    """A mean square without keepdim is not the RMS norm's statistic, so the norm rewrite leaves it, and the per-token
+    statistic it leaves (off the feature layout) is refused at its first op."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    with pytest.raises(FrontendError, match="pow"):
+    with pytest.raises(FrontendError, match="add: operation add does not handle non-token physical layout"):
         _trace(body)
 
 
@@ -185,13 +189,16 @@ def test_hand_written_tanh_gelu_is_its_activation():
     assert [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"] == ["gelu_tanh"]
 
 
-def test_formula_with_a_shared_intermediate_is_not_rewritten():
+@pytest.mark.parametrize("shared", [True, False])
+def test_formula_with_a_shared_intermediate_is_not_rewritten(shared):
+    """The tanh GELU formula is rewritten to its activation, unless another node reads its cube: then it traces op by
+    op (the graph check passes either way)."""
     def body(self, y):
         cube = torch.pow(y, 3.0)
         gelu = 0.5 * y * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (y + 0.044715 * cube)))
-        return gelu + cube
-    with pytest.raises(FrontendError, match="pow"):
-        _trace(body)
+        return gelu + cube if shared else gelu
+    activations = [op.attrs["fn"] for op in _trace(body).graph.ops if op.kind == "act"]
+    assert activations == (["tanh"] if shared else ["gelu_tanh"])
 
 
 class _Patches(nn.Module):
@@ -310,8 +317,8 @@ def _sin_cos(self, sig):
 SCALAR = lambda m: (torch.randn(2, 4, m.width), torch.rand(2))  # noqa: E731
 
 
-def _scalar_trace(feature):
-    return trace(lambda width: _ScalarMap(width, feature), SCALAR, (8, 16), {"x": "BTF", "sig": "B"})
+def _scalar_trace(feature, module=_ScalarMap):
+    return trace(lambda width: module(width, feature), SCALAR, (8, 16), {"x": "BTF", "sig": "B"})
 
 
 @pytest.mark.parametrize("feature", [
@@ -378,6 +385,43 @@ def test_sin_cos_input_feature_map_enters_as_a_dense_input():
         assert any(s.name == "input feature map" for s in traced.graph.stated)
         embed = next(op for op in traced.graph.ops if op.param is traced.graph.params["embed.weight"])
         assert embed.inputs[0].producer is None and embed.inputs[0].encoding == "dense"
+        assert embed.inputs[0].origin == "capped_map"
+
+
+class _ExpMap(_ScalarMap):
+    def forward(self, x, sig):
+        return self.out(x + torch.exp(self.embed(self.feature(self, sig)))[:, None])
+
+
+def test_exp_of_a_capped_feature_map_needs_no_data_premise():
+    """sin and cos cap the feature map's entries at 1 (`frontend._capped_node`): exp of a linear map of it reads a
+    sub-Gaussian input at init, resting on no data premise (the map is the frontend's, not data)."""
+    d = derive(_scalar_trace(_sin_cos, _ExpMap).graph)
+    premises = {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input", "bounded data"))}
+    assert premises == {subgaussian_input("exp", "exp", range_claims("exp"))}
+
+
+def test_exp_of_a_per_sample_scalar_input_rests_on_bounded_data():
+    """A per-sample scalar input used as features through a view is the caller's data (`frontend._placeholder_view`):
+    exp of a linear map of it reads a sub-Gaussian input resting on its bounded data premise."""
+    class OneFeature(_ExpMap):
+        def __init__(self, width, feature):
+            super().__init__(width, feature)
+            self.embed = nn.Linear(1, width)
+
+    t = _scalar_trace(lambda self, sig: sig[:, None], OneFeature)
+    (data,) = [x for op in t.graph.ops for x in op.inputs if x.producer is None and x.encoding == "dense"
+               and x.origin == "data" and x.name != "x"]
+    premises = {s for s in derive(t.graph).stated if s.name.startswith(("sub-Gaussian input", "bounded data"))}
+    assert premises == {subgaussian_input("exp", "exp", range_claims("exp")), bounded_data(data.name)}
+
+
+def test_exp_of_an_uncapped_feature_map_is_refused():
+    """A feature map of fixed tables whose last ops cap nothing (a scaled ones row) has no derived entry tail and is
+    not data either: exp of a linear map of it is refused."""
+    feature = lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None]  # noqa: E731
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
+        _scalar_trace(feature, _ExpMap)
 
 
 def test_graph_check_compares_input_gradients():
@@ -449,6 +493,7 @@ def _check_at(model, inputs, traced, ratios=None):
     pytest.param(lambda self, y: y + self.table.reshape(2, 4, 1)[1, : y.shape[1]].reshape(y.shape[1], -1), (3, 2),
                  id="viewed"),
     pytest.param(lambda self, y: y + self.table[8 + -y.shape[1]:], (6, 3), id="negated"),
+    pytest.param(lambda self, y: y + self.table[y.shape[1] % 2: y.shape[1] % 2 + y.shape[1]], (5, 6, 3), id="mod"),
     pytest.param(lambda self, y: y + self.table[: y.shape[1]].float().contiguous(), (6, 3), id="cast"),
     pytest.param(lambda self, y: y + self.table[: y.shape[1]].unsqueeze(0).expand(2, -1, -1), (6, 3), id="expanded"),
 ])
@@ -517,7 +562,6 @@ def test_two_dimensional_crop_executes_at_other_extents(scale):
 
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("body, message", [
-    (lambda self, y: y + self.table[y.shape[1] % 2: y.shape[1] % 2 + y.shape[1]], r"the table selector mod\w* is not"),
     (lambda self, y: y + self.table[8 // y.shape[1] - 2: 8 // y.shape[1] - 2 + y.shape[1]],
      r"the table selector floordiv\w* is not"),
     (lambda self, y: y + self.table[y.shape[0] - 2: y.shape[0] - 2 + y.shape[1]], r"the table selector \w+ is not"),
@@ -527,11 +571,12 @@ def test_two_dimensional_crop_executes_at_other_extents(scale):
     (lambda self, y: y + self.table[: y.shape[1]] * 2, r"mul\w* reads a fixed table selected by runtime extents"),
     (lambda self, y: y + self.table[: y.shape[1]].to(torch.float16),
      r"to\w* rounds the entries of a runtime-selected fixed table \(torch.float32 to torch.float16\)"),
-], ids=["mod", "divided-by-extent", "batch-extent", "batch-only", "width-dependent", "arithmetic", "rounding-cast"])
+], ids=["divided-by-extent", "batch-extent", "batch-only", "width-dependent", "arithmetic", "rounding-cast"])
 def test_runtime_table_selection_outside_its_class_rejects(body, message, use_export):
-    """Selectors are integer expressions of runtime position extents (+, -, negation, * and floor division by a
-    positive constant), the same in every build; a selector reading the batch extent alone rejects too (it was frozen
-    at the traced batch). The selected table is viewed, selected, cast exactly, added or multiplied, nothing else."""
+    """Selectors are integer expressions of runtime position extents (+, -, negation, *, and floor division or remainder
+    by a positive constant), the same in every build; a selector reading the batch extent alone rejects too (it was
+    frozen at the traced batch). The selected table is viewed, selected, cast exactly, added or multiplied, nothing
+    else."""
     with pytest.raises(FrontendError, match=message):
         trace(lambda width: _Cropped(width, body), TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
@@ -1334,10 +1379,17 @@ def test_top_level_frequency_buffer_serves_every_block():
     _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 16, "depth": 2}))
 
 
-def test_einsum_with_a_summed_label_of_size_above_one_is_not_rope():
-    """``ik,jk->ij`` sums k over 5 positions of the first factor: 5 t f, not a product of the two."""
+@pytest.mark.parametrize("expanded", [False, True])
+def test_einsum_over_a_summed_label_is_rope_only_at_size_one(expanded):
+    """``ik,jk->ij`` sums k: over the positions as one column it is their outer product with the frequencies (rope);
+    expanded to 5 columns it is 5 t f, not a product of the two."""
+    column = lambda positions: positions[:, None].float()  # noqa: E731
+    first = (lambda positions: column(positions).expand(-1, 5)) if expanded else column
     angles = lambda positions, frequencies: torch.einsum(  # noqa: E731
-        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None])
+        "ik,jk->ij", first(positions), frequencies[:, None])
+    if not expanded:
+        assert _rope(angles=angles, use_export=True)[1].attrs["buffer"] == "inv_freq"
+        return
     with pytest.raises(FrontendError, match="its angle table is not cat.f, f. over the last axis"):
         trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
@@ -1801,3 +1853,141 @@ def test_a_pretrained_frozen_lookup_table_summed_into_a_normalised_stream_derive
     rules = parameterize(derive(traced.graph), ADAM)
     assert set(rules) == set(traced.graph.params)
     assert rules["table"].lr is None
+
+
+
+class _Spelled(nn.Module):
+    """Attention scores, values and a parameter readout spelled with einsum, or with matmul / F.linear."""
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.width, self.spelling = width, spelling
+        self.qkv = nn.Linear(width, 3 * width, bias=False)
+        self.readout = nn.Parameter(torch.randn(3, width) / width)
+
+    def forward(self, x):
+        b, t, c = x.shape
+        q, k, v = self.qkv(x).view(b, t, 3, 2, c // 2).permute(2, 0, 3, 1, 4)
+        einsum = self.spelling == "einsum"
+        scores = torch.einsum("bhqd,bhkd->bhqk", q, k) if einsum else q @ k.transpose(-2, -1)
+        probs = (scores / math.sqrt(c // 2)).softmax(-1)
+        o = (torch.einsum("bhqk,bhkd->bqhd", probs, v) if einsum else (probs @ v).transpose(1, 2)).reshape(b, t, c)
+        if einsum:
+            return torch.einsum("btf,of->bto", o, self.readout)
+        return o @ self.readout.t() if self.spelling == "matmul" else F.linear(o, self.readout)
+
+
+class _InBatch(nn.Module):
+    """CLIP's in-batch logits."""
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.width, self.spelling = width, spelling
+        self.image, self.text = nn.Linear(6, width), nn.Linear(5, width)
+
+    def forward(self, image, text):
+        i, t = F.normalize(self.image(image), dim=-1), F.normalize(self.text(text), dim=-1)
+        return torch.einsum("bf,cf->bc", i, t) if self.spelling == "einsum" else i @ t.t()
+
+
+class _Broadcast(nn.Module):
+    """A gate's one feature contracted with a readout's ``width``: einsum broadcasts the size-1 label."""
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.width, self.spelling = width, spelling
+        self.gate = nn.Linear(width, 1, bias=False)
+        self.readout = nn.Parameter(torch.randn(width, width) / width)
+
+    def forward(self, x):
+        g = self.gate(x)
+        return torch.einsum("btk,ok->bto", g if self.spelling == "einsum" else g.expand(-1, -1, self.width),
+                            self.readout)
+
+
+def _exponent_table(graph, optimizer):
+    from tensor_engine import derive_for, parameterize
+    return {name: (rule.multiplier, rule.init_std, rule.lr, rule.eps, rule.weight_decay)
+            for name, rule in parameterize(derive_for(graph, optimizer), optimizer).items()}
+
+
+@pytest.mark.parametrize("model, example, layouts, spellings", [
+    (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear")),
+    (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",)),
+    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",)),
+], ids=["attention_and_readout", "in_batch_logits", "broadcast_contracted_label"])
+def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings):
+    """``einsum`` is its definition, a batched matmul between permutations; a parameter readout ``x @ W.t()`` is
+    ``F.linear(x, W)``."""
+    from tensor_engine import ADAM, MUON
+    graphs = {s: trace(lambda width: model(width, s), example, (8, 16), layouts).graph
+              for s in ("einsum", *spellings)}
+    assert all([op.kind for op in graphs[s].ops] == [op.kind for op in graphs["einsum"].ops] for s in spellings)
+    for optimizer in (ADAM, MUON):
+        tables = {s: _exponent_table(graph, optimizer) for s, graph in graphs.items()}
+        assert all(tables[s] == tables["einsum"] for s in spellings)
+
+
+@pytest.mark.parametrize("equation, shapes", [
+    ("btk,ok->bto", ((2, 3, 1), (4, 5))), ("bqd,bkd->bqk", ((2, 3, 5), (2, 4, 1))), ("ik,jk->ij", ((3, 1), (4, 1))),
+], ids=["first", "second", "both"])
+def test_einsum_lowering_broadcasts_a_size_one_contracted_label(equation, shapes):
+    """einsum broadcasts a size-1 contracted label against the other operand's; the lowering expands it to match."""
+    class Einsum(nn.Module):
+        def forward(self, a, b):
+            return torch.einsum(equation, a, b)
+
+    inputs = tuple(torch.randn(shape) for shape in shapes)
+    gm = _symbolic_trace(Einsum(), inputs)
+    assert not any(node.target is torch.einsum for node in gm.graph.nodes)
+    torch.testing.assert_close(gm(*inputs), torch.einsum(equation, *inputs))
+
+
+def test_einsum_lowerings_keep_the_users_node_names():
+    """The lowered einsum and parameter matmul nodes keep the names the user's own FX trace gives them, so engine
+    tensors and errors name them."""
+    import torch.fx as fx
+
+    for spelling in ("einsum", "matmul"):
+        model = _Spelled(8, spelling)
+        user = [n.name for n in fx.symbolic_trace(model).graph.nodes
+                if n.target in (torch.einsum, operator.matmul)]
+        assert set(user) <= {n.name for n in _symbolic_trace(model, TOKENS(model)).graph.nodes}
+        traced = trace(lambda width: _Spelled(width, spelling), TOKENS, (8, 16), {"x": "BTF"})
+        assert traced.linear_nodes["readout"][1] == user[-1]
+
+    class Pairs(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.proj = width, nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            h = self.proj(x)
+            return torch.einsum("btf,btg->bfg", h, h)
+
+    (node,) = [n.name for n in fx.symbolic_trace(Pairs(8)).graph.nodes if n.target is torch.einsum]
+    with pytest.raises(FrontendError, match=f"^{node}: "):
+        trace(Pairs, TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("equation, reason", [
+    ("btf,of->bt", "sums label 'o' of one operand alone"),
+    ("btf,tf->b", "lowered to one matmul: one contracted label"),
+    ("btf,tf->bt", "lowered to one matmul: one contracted label"),
+    ("...f,of->...o", "needs an explicit output and no ellipsis"),
+    ("btt,of->bto", "repeats a label in one operand"),
+    ("btf,of->btfo", "an einsum with no contracted label (an outer product) is modelled only as rope's angle table"),
+], ids=["reduction", "two_contracted", "matrix_vector", "ellipsis", "diagonal", "outer"])
+def test_einsum_outside_one_batched_matmul_is_refused(equation, reason):
+    class Einsum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.proj = width, nn.Linear(width, width, bias=False)
+            self.other = nn.Parameter(torch.randn(4, width))
+
+        def forward(self, x):
+            h = self.proj(x)
+            return torch.einsum(equation, h, self.other if ",of" in equation else h[0])
+
+    with pytest.raises(FrontendError, match=re.escape(reason)):
+        trace(Einsum, TOKENS, (8, 16), {"x": "BTF"})

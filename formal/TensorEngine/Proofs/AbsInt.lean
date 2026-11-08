@@ -98,6 +98,9 @@ theorem absint_witness_parallel_identity_holds : absint_witness_parallel_identit
 theorem obl_act_offset_identity_holds : obl_act_offset_identity :=
   fun _ _ _ w => AbsInt.actOffset_kindSound w
 
+theorem obl_act_range_identity_holds : obl_act_range_identity :=
+  fun _ _ _ w => AbsInt.actRange_kindSound w
+
 theorem obl_add_orthogonal_identity_holds : obl_add_orthogonal_identity :=
   fun _ _ => AbsInt.add_orth_kindSound
 

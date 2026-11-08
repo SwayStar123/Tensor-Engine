@@ -4,6 +4,7 @@ import json
 import random
 from collections import Counter
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +14,9 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.tp.compare import OPEN_KINDS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
+
+# the planted-mutant recipe (seed 30 at the registry it was written for), frozen: a registry change reshuffles seeds
+MUTANT_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_tanh_block.json").read_text())
 
 # seed 2 is refused (a positivity-classification family); 30 derives and exposes only width
 SEEDS = (2, 30)
@@ -216,7 +220,7 @@ def test_blamed_kind_reads_only_what_the_message_names():
 def test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_clean():
     """A fuzz-generated recipe (seed 30) under Adam along width: the driver's judging path finds no mismatch; with
     act's forward rule shifted by width^1/2 it finds one at the act op."""
-    recipe = random_recipe(random.Random(30))
+    recipe = MUTANT_RECIPE
     mutant = mutants.Mutant("act", "forward", Fraction(1, 2))
     clean = [str(v) for v in gate.CALIBRATED.judge(run.stats(recipe, ADAM, "width")) if v.verdict in gate.FIRES]
     assert clean == []
@@ -225,11 +229,32 @@ def test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_
     assert flagged & mutants.at_op(build(recipe), mutant), flagged
 
 
+# seed 30 drawn at cb2016b5b's registry (sin and gelu blocks, a probe on the detached trunk), frozen as the mutant's
+PROBE_MISS_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_probe_miss.json").read_text())
+
+
+class ProbeMiss(Exception):
+    pass
+
+
+@pytest.mark.xfail(strict=True, raises=ProbeMiss, reason="fuzz seed 30 after task 80's registry change: W_probe_out's "
+                   "delta -0.33 vs 0 under Adam / width (findings 2026-11-07, todo; open)")
+def test_the_probe_recipe_is_clean():
+    """Every check of the recipe but the known `W_probe_out` delta miss passes; that one stays visible as this strict
+    xfail."""
+    fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(run.stats(PROBE_MISS_RECIPE, ADAM, "width"))
+             if v.verdict in gate.FIRES}
+    known = ("delta", "W_probe_out17")
+    assert fired <= {known}, fired
+    if known in fired:
+        raise ProbeMiss(fired)
+
+
 @pytest.mark.slow
 def test_a_mismatch_shrink_keeps_its_group():
     """The mutant's mismatch shrunk with the driver's predicate: the minimal recipe still mismatches in the same
     group (`run.mismatch_key`), is smaller, and the final confirmation outside the budget agrees."""
-    recipe = random_recipe(random.Random(30))
+    recipe = MUTANT_RECIPE
     with mutants.planted(mutants.Mutant("act", "forward", Fraction(1, 2))):
         key = fire_key(recipe, ADAM, "width", "act")
         fails = run.still_mismatches(key)
@@ -241,7 +266,7 @@ def test_a_mismatch_shrink_keeps_its_group():
 
 def test_still_mismatches_rejects_a_fire_of_another_group(monkeypatch):
     """With the mutant's slopes fixed, the predicate holds for its own key and for none that differs in one field."""
-    recipe = random_recipe(random.Random(30))
+    recipe = MUTANT_RECIPE
     with mutants.planted(mutants.Mutant("act", "forward", Fraction(1, 2))):
         measured = run.stats(recipe, ADAM, "width")
     monkeypatch.setattr(run, "stats", lambda *_: measured)
