@@ -4564,15 +4564,22 @@ class ProjectedCausal(nn.Module):
         return self.head(attended)
 
 
-def _projected_causal_model(query, key):
-    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (values of an input of their
-    own: keys and values of one input meet across the keys, which no constant reads)."""
+class SharedProjectedCausal(ProjectedCausal):
+    def forward(self, query, memory):
+        return super().forward(query, memory, memory)
+
+
+def _projected_causal_model(query, key, own_values=True):
+    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (``own_values``: values of an
+    input of their own; keys and values of one input meet across the keys, which no constant reads)."""
     from tensor_engine.torch_model import GraphModel, Shape
 
-    example = lambda m: (torch.randn(2, query * m.length, m.width),  # noqa: E731
-                         torch.randn(2, key * m.length, m.width), torch.randn(2, key * m.length, m.width))
-    traced = trace(ProjectedCausal, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
-                   layouts={"query": "BTF", "memory": "BTF", "values": "BTF"})
+    def example(m):
+        inputs = (torch.randn(2, query * m.length, m.width), torch.randn(2, key * m.length, m.width))
+        return inputs + ((torch.randn(2, key * m.length, m.width),) if own_values else ())
+    layouts = {"query": "BTF", "memory": "BTF"} | ({"values": "BTF"} if own_values else {})
+    traced = trace(ProjectedCausal if own_values else SharedProjectedCausal, example, widths=None,
+                   axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})
@@ -4598,6 +4605,25 @@ def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
         if extent == keys:
             assert (delta.uses.within[unseen] == 0).all() and (delta.uses.within[:, unseen] == 0).all(), name
             assert not (np.diag(delta.uses.within)[~unseen] == 0).any(), name
+
+
+def test_projected_causal_constants_refuse_values_of_the_keys_input():
+    """The switch above: values of the keys' memory meet them across the keys, which neither the init moment nor the
+    first-step constant reads, so both refuse; values of an input of their own proceed."""
+    from tensor_engine.step_constants import step_constants
+
+    meeting = ("scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and v.bias as "
+               "uncorrelated across positions at init, but both read 'memory': the products of their covariances "
+               "across positions do not cancel, averaged over a count growing along length: read as a coherent (LLN) "
+               "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its {} has no "
+               "rule for correlated operands")
+    shared, own = _projected_causal_model(3, 5, own_values=False), _projected_causal_model(3, 5)
+    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting.format('init moment'))}$"):
+        shared.predicted_rms(3, with_rho=True)
+    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting.format('first-step constant'))}$"):
+        step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
+    assert own.predicted_rms(3, with_rho=True)
+    assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():

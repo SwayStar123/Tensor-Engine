@@ -60,9 +60,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads
   Θ(1) (`Dependence.across`), exact along seq at a fixed width, an over-estimate below the crossover and on joint rays
-  seq ~ d (the ids issue; two strict xfails). Its rule needs the scores' scale and the Gram's width part (a
-  rule-language input), then the Lean model's `Attn.vals` and the attention constants; position_reduce a nonnegative
-  op's mean. → findings 2026-11-08, P36 (#143)
+  seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
+  scores' scale and the Gram's width part (a rule-language input), then the attention constants; position_reduce a
+  nonnegative op's mean. → findings 2026-11-08, P36 (#143)
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

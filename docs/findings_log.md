@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — A coherent attention read is an upper bound where its logits shrink
+
+The across read o ~ v needs Θ(1) logits: o ~ max(T^-½, sd(z)·rank^-½) v. Dense fixed-feature input, 2 features, derived
+μP score multiplier (scores n^-½), seq ~ width (T = 64..1024), 12 seeds: o / W_v −0.37 ± 0.02 (law −½, read 0), values
+of their own −0.50 ± 0.04 (engine −½); along seq at a fixed width it stays flat. So attend and pool declare their logits
+(`Dependence.logits`, `Primitive.logits`: a softmax's input, kept through dropout and value-preserving ops) and the
+derivation reports an issue on every ray where the logits' derived exponent is negative while the count grows
+(`exponents.vanishes_where_grows`), whatever the input kind. No golden line changes. The Lean rule model now declares
+attend's coherent average (`Attn.assumptions`) and its `Attn.vals` / `AttnHd.vals` read attn, merge and W_o at 1.
+
 ## 2026-11-08 — Attention over one input's maps reads its values' scale; an issue through ids
 
 attend declares `Dependence.across` (probabilities, values), as pool and the delta rule: weights and values reading one

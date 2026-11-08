@@ -27,7 +27,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled
+from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, weights_logits
 from .dependence import pointwise
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
@@ -117,6 +117,9 @@ class Dropout(Primitive):
 
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
+
+    def logits(self, op):
+        return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
 
     def own_gains(self, op):
         return own_first()                  # the mask's mean is 1, independent of the rows

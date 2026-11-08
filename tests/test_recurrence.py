@@ -904,9 +904,10 @@ def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue(same):
 
 
 # each control breaks one conjunct of theta = beta ||k||^2 = 1 with erasure and q is k ("decay" breaks none: theta does
-# not depend on it, so it still reports)
-THETA_ONE_CASES = {"theta one": {}, "decay": dict(decay=True), "beta": dict(beta=True), "no erase": dict(erase=False),
-                   "own query": dict(same=False), "key gain": dict(gain=True), "rms key": dict(kind="rms")}
+# not depend on it, nor does an alias of k as q, so they still report)
+THETA_ONE_CASES = {"theta one": {}, "decay": dict(decay=True), "alias": dict(alias=True), "beta": dict(beta=True),
+                   "no erase": dict(erase=False), "own query": dict(same=False), "key gain": dict(gain=True),
+                   "rms key": dict(kind="rms")}
 
 
 @pytest.mark.parametrize("case", THETA_ONE_CASES)
@@ -914,21 +915,23 @@ def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(c
     """q is k, erasing, no write strength, a gainless L2 key: theta = ||k||^2 = 1, so o_t = v_t and the keys' gradient
     vanishes (claims.DELTA_RULE_SELF_READ; executed: o equals v, W_k's gradient ~1e-16 of W_v's). Reported with a decay
     too; each other control breaks one conjunct."""
-    c = {**dict(decay=False, beta=False, erase=True, same=True, gain=False, kind="l2"), **THETA_ONE_CASES[case]}
+    c = {**dict(decay=False, beta=False, erase=True, same=True, alias=False, gain=False, kind="l2"),
+         **THETA_ONE_CASES[case]}
     g = Graph(seq=Mono())
     heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
     k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=c["gain"], over=(dk,), kind=c["kind"])
     q = k if c["same"] else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    q = g.reshape(q, q.dims, "alias") if c["alias"] else q
     gate = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if c["beta"] else None
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if c["decay"] else None
     o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, gate, "o", erase=c["erase"])
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     issues = of(o.producer).issues(o.producer)      # the rule's own (an rms key's erasing scan derives infeasible)
-    if case == "theta one":
+    if case in ("theta one", "alias"):
         assert derive_for(g, ADAM).issues == list(issues)
     found = [i for i in issues if "as its query with no write strength" in i]
-    assert found == ([] if case not in ("theta one", "decay") else [
+    assert found == ([] if case not in ("theta one", "decay", "alias") else [
         "o: delta_rule reads its unit key k as its query with no write strength: theta = ||k||^2 = 1 (up to the "
         "norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
         "gradient is zero, and what only they read is degenerate"])

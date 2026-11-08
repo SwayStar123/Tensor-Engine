@@ -242,6 +242,14 @@ def _upstream(tensor: Tensor, fact):
                  if (found := _upstream(producer.inputs[index], fact)) is not None), None)
 
 
+def _values(tensor: Tensor) -> Tensor:
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules."""
+    from . import of
+    while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
+        tensor = tensor.producer.inputs[kept[0]]
+    return tensor
+
+
 def _contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
     return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
@@ -363,10 +371,11 @@ class DeltaRule(Primitive):
         return self._self_read_issues(op) + self._decay_issues(op)
 
     def _self_read_issues(self, op):
-        # q is k, erasing, no write strength, a unit key: theta = ||k||^2 = 1, so o_t = v_t (claims.DELTA_RULE_SELF_READ)
+        # q holds k's values, erasing, no write strength, a unit key: theta = ||k||^2 = 1, so o_t = v_t (claims.DELTA_RULE_SELF_READ)
         k = op.inputs[1]
         unit = _upstream(k, lambda primitive, producer: primitive.unit_l2_over(producer))
-        if not (op.attrs["erase"] and op.inputs[0] is k and "beta" not in op.attrs["slots"] and unit == k.dims[-1:]):
+        same = _values(op.inputs[0]) is _values(k)
+        if not (op.attrs["erase"] and same and "beta" not in op.attrs["slots"] and unit == k.dims[-1:]):
             return ()
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 "theta = ||k||^2 = 1 (up to the norm's eps), so o_t = v_t and the read does not depend on the keys "

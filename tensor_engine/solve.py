@@ -78,7 +78,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, message, mono_max, mono_min,
-                        ray_label, same_on_axes, swept, sweeping)
+                        ray_label, same_on_axes, swept, sweeping, vanishes_where_grows)
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
@@ -4374,8 +4374,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     overestimated = _own_component_issues(graph, fwd, scales, ctx)
     ctx.issues.extend(overestimated.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
-    ctx.issues.extend(c.issue for c in correlated_operands(graph)[0]
-                      if c.issue and not (c.repeated_ids and assumptions.value_independence == "0"))
+    ctx.issues.extend(_across_issues(graph, fwd, assumptions))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -4937,6 +4936,23 @@ def _scale_free(op: Op) -> set[int]:
     its stated eps dominance), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
     return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+
+
+def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:
+    """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
+    their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
+    max(count^-1/2, sd(logits) r^-1/2) v over an input of rank r, findings 2026-11-08)."""
+    issues = []
+    for c in correlated_operands(graph)[0]:
+        if c.issue and not (c.repeated_ids and assumptions.value_independence == "0"):
+            issues.append(c.issue)
+        elif c.logits is not None and (ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
+            with message():
+                issues.append(f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
+                              f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
+                              f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-1/2, "
+                              "sd(logits) rank^-1/2) of the values': an upper bound there")
+    return issues
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

@@ -151,6 +151,12 @@ def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
     return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
 
 
+def weights_logits(t: Tensor) -> Tensor | None:
+    """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
+    from . import of
+    return None if t.producer is None else of(t.producer).logits(t.producer)
+
+
 def _stored_transposed(op: Op) -> bool:
     """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
     it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
@@ -182,7 +188,9 @@ class Dependence:
     read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
     positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
     both reading one graph input, they meet across positions through its Gram even where lineage has them apart
-    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule)."""
+    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
+    ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
+    ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -192,6 +200,7 @@ class Dependence:
     given_input: bool = False
     uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
     across: tuple[tuple[int, int], ...] = ()
+    logits: Tensor | None = None
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -476,6 +485,12 @@ class Primitive:
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
+
+    def logits(self, op: Op) -> Tensor | None:
+        """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
+        softmax's logits); None: not derived. Default: a value-preserving input's."""
+        kept = self.value_preserving_inputs(op)
+        return weights_logits(op.inputs[kept[0]]) if kept else None
 
     def order_preserving(self, op: Op, dim: Dim) -> bool:
         """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry

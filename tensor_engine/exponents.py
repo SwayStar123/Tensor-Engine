@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
+from itertools import product
 from operator import attrgetter
 from typing import Iterable, Mapping, Union
 
@@ -464,6 +465,16 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     ray = _violation(_groups(x), _groups(y))
     if _SWEPT.get():
         _read(ray is None, x, y)        # monomials differing by d: the ray, found on the axes of d, is alike too
+    return None if ray is None else dict(ray)
+
+
+def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
+    """A ray on which ``x`` vanishes while ``count`` grows (None: none): the max of mins vanishes where a monomial of
+    every group does."""
+    rays = (_positive_ray((count, *(-m for m in picks))) for picks in product(*_groups(x)))
+    ray = next((ray for ray in rays if ray is not None), None)
+    if _SWEPT.get():
+        _read(ray is None, x, count, by_difference=False)
     return None if ray is None else dict(ray)
 
 

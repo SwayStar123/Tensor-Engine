@@ -75,18 +75,18 @@ def test_averaged_value_change_keeps_the_values_common_part():
     assert d.lazy() == {}
 
 
-BETA_HALF_SEQS = (16, 256)
+BETA_HALF_SEQS, BETA_HALF_SEEDS = (16, 256), 3
 
 
 @lru_cache(maxsize=None)
 def _beta_half_fit():
-    """GraphModel + EngineOptimizer under the beta = 1/2 coefficients (`experiments.attn_seq_nonlazy`, 2 seeds): each
+    """GraphModel + EngineOptimizer under the beta = 1/2 coefficients (`experiments.attn_seq_nonlazy`, 3 seeds): each
     statistic's slope along seq, and the derivation."""
     from experiments.attn_seq_nonlazy import ASSUME, slope, stats
     previous = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
     try:
-        runs = [[stats(s, seed, 1, 1e-3, 0.5) for seed in range(2)] for s in BETA_HALF_SEQS]
+        runs = [[stats(s, seed, 1, 1e-3, 0.5) for seed in range(BETA_HALF_SEEDS)] for s in BETA_HALF_SEQS]
     finally:
         torch.set_default_dtype(previous)
     fits = {key: slope(BETA_HALF_SEQS, [[r[key] for r in rs] for rs in runs])[0] for key in runs[0][0]}
@@ -115,7 +115,7 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
 
 @pytest.mark.xfail(strict=True, reason=(
     "open (findings 2026-11-08 'Attention over one input's maps reads its values' scale'): tokens over seq^1/2 ids "
-    "(beta = 1/2 data) at d = 64 are below the crossover seq^-beta < var(scores) / width, so the read keeps "
+    "(beta = 1/2 data) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so the read keeps "
     "seq^-1/4 (measured -0.21) where the engine reads the values' scale (the ids issue); P36 (#143)"))
 def test_attention_over_beta_half_tokens_follows_the_derived_read():
     """The read attn / W_v and the attention output follow the derivation along seq (slack 0.1)."""
@@ -126,7 +126,7 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
 
 def _normed_attention(own_values: bool, seq: Mono) -> Graph:
     """q, k, v maps of one normed fixed-size input (``own_values``: v of an input of their own), scores contracted over a
-    growing head dim, softmax over ``seq`` positions."""
+    growing head dim at a derived multiplier, softmax over ``seq`` positions."""
     g = Graph(seq=seq)
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
 
@@ -135,7 +135,7 @@ def _normed_attention(own_values: bool, seq: Mono) -> Graph:
     h = stream("x")
     q, k = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k")
     v = g.linear(stream("y") if own_values else h, (heads, hd), "W_v")
-    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores"), "probs"), v, "o")
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "o")
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     return g
 
@@ -161,20 +161,47 @@ def test_attention_over_values_of_their_own_input_shrinks_as_derived():
 @pytest.mark.usefixtures("one_thread")
 def test_attention_over_maps_of_one_normed_input_keeps_its_values_scale():
     """The executed read over the values is flat along seq at a fixed width (the score-value covariance, var(z) w^T (C o
-    C) w over the input's Gram C: Theta(1) over a fixed-size input), as the engine reads it (`Dependence.across`)."""
+    C) w over the input's Gram C: Theta(1) over a fixed-size input), as the engine reads it (`Dependence.across`); the
+    scores shrink only along width, so the read is exact here (the issue names the rays where both grow)."""
     assert validate.off([_normed_attention_read(False)], NORMED_ATTENTION_SIZES) == []
+
+
+@lru_cache(maxsize=None)
+def _normed_joint_read(own_values: bool):
+    """The derivation and its read o / W_v with seq tied to width (T = 64..1024, d = 16..256), 12 seeds."""
+    graph = _normed_attention(own_values, Mono.of(width=1))
+    d = derive_for(graph, ADAM)
+    return d, ratio_check(graph, d, ADAM, "width", (1, 4, 16), quantity="forward", num="o", den="W_v", seeds=12,
+                          positions=Mono.of(width=1), **NORMED_ATTENTION)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("one_thread")
+def test_attention_over_maps_of_one_normed_input_falls_with_its_scores_where_seq_grows_with_width():
+    """The derived score multiplier makes the scores width^-1/2, so where seq grows with width the score-value
+    covariance falls with them: o ~ max(T^-1/2, sd(z) rank^-1/2) v, T^-1/2 on this ray (measured -0.37 +- 0.02), below
+    the coherent read, which the derivation reports as an upper bound there; values of their own, the control, shrink
+    as derived (measured -0.50 +- 0.04)."""
+    (shared_d, shared), (own_d, own) = _normed_joint_read(False), _normed_joint_read(True)
+    (issue,) = shared_d.issues
+    assert issue.startswith("o: attend reads its operands coherent") and "logits scores (n^(-1/2))" in issue
+    assert own_d.issues == [] and validate.off([own], NORMED_ATTENTION_SIZES) == []
+    assert validate.fired([shared], NORMED_ATTENTION_SIZES)
+    assert validate.off([replace(shared, engine=own.engine)], NORMED_ATTENTION_SIZES) == []
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
 # keeps the maps' overlap across the width, var(scores) / d_model (the ids issue; P36 (#143))
 TOKEN_ATTENTION = dict(base={"vocab": 4096, "d_model": 16, "heads": 1, "head_dim": 16}, batch=1, seeds=6)
+# the derivation grid's three attention graphs (`tests/derivation_grid.py`): attn_plain, attn_scaled, attn_norm_unit
+OUTPUTS = {"plain": ("plain", False), "scaled": ("scaled", False), "norm_unit": ("norm", True)}
 
 
 @lru_cache(maxsize=None)
-def _token_attention_read(own_values: bool, joint: bool):
-    """The read attn / W_v along seq at a fixed width (T = 256..4096) or along width with seq tied to it (T = 64..1024,
-    d_model = 16..256)."""
-    graph = attention_block(seq=Mono.of(width=1) if joint else T(1), own_values=own_values)
+def _token_attention_read(output: str, own_values: bool, joint: bool):
+    """The read attn / W_v of the ``output`` graph along seq at a fixed width (T = 256..4096) or along width with seq
+    tied to it (T = 64..1024, d_model = 16..256)."""
+    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1) if joint else T(1), own_values=own_values)
     axis, seq, positions = ("width", 64, Mono.of(width=1)) if joint else ("seq", 256, T(1))
     return ratio_check(graph, derive_for(graph, ADAM), ADAM, axis, (1, 4, 16), quantity="forward", num="attn",
                        den="W_v", seq=seq, positions=positions, **TOKEN_ATTENTION)
@@ -182,30 +209,34 @@ def _token_attention_read(own_values: bool, joint: bool):
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
-def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq():
+@pytest.mark.parametrize("output", OUTPUTS)
+def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq(output):
     """Along seq at a fixed width, past the crossover (1 / T below var(scores) / d_model), the read over values of the
-    queries' tokens is flat as derived (measured -0.08 +- 0.004), where values of tokens of their own shrink as the
-    engine reads them (T^-1/2; measured -0.38 +- 0.02, causal rows' log T); the measurement tells the two apart."""
-    shared, own = _token_attention_read(False, False), _token_attention_read(True, False)
-    assert validate.off([shared], NORMED_ATTENTION_SIZES) == [] and validate.fired([own], NORMED_ATTENTION_SIZES) == []
+    queries' tokens is flat as derived (plain: measured -0.08 +- 0.004), where values of tokens of their own shrink as
+    the engine reads them (T^-1/2; plain: measured -0.38 +- 0.02, causal rows' log T); the measurement tells the two
+    apart."""
+    shared, own = _token_attention_read(output, False, False), _token_attention_read(output, True, False)
+    assert validate.off([shared], NORMED_ATTENTION_SIZES) == [] and validate.off([own], NORMED_ATTENTION_SIZES) == []
     assert validate.fired([replace(shared, engine=own.engine)], NORMED_ATTENTION_SIZES)
 
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
-def test_attention_over_maps_of_one_token_input_shrinks_where_seq_grows_with_width():
+@pytest.mark.parametrize("output", OUTPUTS)
+def test_attention_over_maps_of_one_token_input_shrinks_where_seq_grows_with_width(output):
     """The measured law on the joint ray (seq ~ d_model): the overlap var(scores) / d_model shrinks with the width, so
     the read over values of the queries' tokens shrinks like that of tokens of their own, (T^-1/2 up to causal rows'
-    log T; measured -0.39 +- 0.02 and -0.36 +- 0.01)."""
-    shared, own = _token_attention_read(False, True), _token_attention_read(True, True)
-    assert validate.fired([replace(shared, engine=own.engine), own], NORMED_ATTENTION_SIZES) == []
+    log T; plain: measured -0.39 +- 0.02 and -0.36 +- 0.01)."""
+    shared, own = _token_attention_read(output, False, True), _token_attention_read(output, True, True)
+    assert validate.off([replace(shared, engine=own.engine), own], NORMED_ATTENTION_SIZES) == []
 
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("one_thread")
+@pytest.mark.parametrize("output", OUTPUTS)
 @pytest.mark.xfail(strict=True, reason=(
     "open (findings 2026-11-08 'Attention over one input's maps reads its values' scale'): on the joint ray seq ~ "
     "d_model the read over token ids shrinks like T^-1/2 (measured -0.39) where the engine reads the values' scale (an "
     "upper bound, reported as the ids issue): the rule needs the scores' scale and the Gram's width part; P36 (#143)"))
-def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width():
-    assert validate.off([_token_attention_read(False, True)], NORMED_ATTENTION_SIZES) == []
+def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width(output):
+    assert validate.off([_token_attention_read(output, False, True)], NORMED_ATTENTION_SIZES) == []

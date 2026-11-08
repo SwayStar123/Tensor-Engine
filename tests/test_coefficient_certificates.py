@@ -9,6 +9,7 @@ their reasons are the expected ones, and (validation, never an input) the coeffi
 executed model does at step 1."""
 import math
 import random
+import re
 from fractions import Fraction
 
 import pytest
@@ -535,9 +536,9 @@ def test_value_projection_update_reads_the_attended_input():
     assert "per row of the probabilities (rank up to the rows)" in next(t for t in muon_targets if t.target == "mu[W_v]").reason
 
 
-def _attention_graph(probabilities):
-    """One attention block whose weights are ``probabilities(graph, scores)``, over values of tokens of their own (maps of
-    one input meet across the keys, which no init moment reads)."""
+def _attention_graph(probabilities, own_values=True):
+    """One attention block whose weights are ``probabilities(graph, scores)``, over values of tokens of their own
+    (``own_values``; maps of one input meet across the keys, which no init moment reads)."""
     from tensor_engine import Graph, Mono
 
     g = Graph(seq=Mono.of(seq=1))
@@ -545,11 +546,33 @@ def _attention_graph(probabilities):
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     q, k = (g.linear(h, (heads, head_dim), name) for name in ("W_q", "W_k"))
-    v = g.linear(g.linear(g.input("value_tokens", vocab), d, "value_embed"), (heads, head_dim), "W_v")
+    values = g.linear(g.input("value_tokens", vocab), d, "value_embed") if own_values else h
+    v = g.linear(values, (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores")
     out = g.reshape(g.attend(probabilities(g, scores), v, "attn"), (d,), "merge")
     g.loss(g.linear(out, vocab, "unembed"))
     return g
+
+
+def test_attention_moments_refuse_values_of_the_queries_tokens():
+    """The switch `_attention_graph` makes: values of the queries' and keys' tokens meet them across the keys, which no
+    init moment reads, so the prediction refuses; values of tokens of their own proceed."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    def model(own_values):
+        graph = _attention_graph(lambda g, scores: g.softmax(scores, "probs"), own_values)
+        d = derive_for(graph, ADAM)
+        base = {"vocab": 11, "d_model": 16, "heads": 2, "head_dim": 8}
+        return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+
+    refusal = ("attn: attend reads probs and W_v as uncorrelated across positions at init, but both read 'tokens': the "
+               "products of their covariances across positions do not cancel, averaged over a count growing along "
+               "seq: read as a coherent (LLN) sum whose size, the operands' cross moment, is a statistic of the data "
+               "and init laws: its init moment has no rule for correlated operands")
+    with pytest.raises(NotImplementedError, match=f"^{re.escape(refusal)}$"):
+        model(False).predicted_rms(8)
+    assert model(True).predicted_rms(8)
 
 
 def test_only_ops_with_weights_summing_to_one_answer_averaging():

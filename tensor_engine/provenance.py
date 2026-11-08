@@ -569,7 +569,7 @@ class Correlated:
     odd under a source flip; an own-value flip is a symmetry of the width limit only), so a sum of their second moments
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
-    (value_independence 0), which settles it."""
+    (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``."""
     op: str
     kind: str
     reason: str
@@ -579,6 +579,8 @@ class Correlated:
     uncorrelated: bool = False
     issue: str | None = None
     repeated_ids: bool = False
+    logits: str | None = None
+    count: Mono | None = None
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -686,7 +688,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 continue
             record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                    f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                   issue=issue, repeated_ids=repeats)
+                   issue=issue, repeated_ids=repeats, count=averaged,
+                   logits=None if dependence.logits is None else dependence.logits.name)
             gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
