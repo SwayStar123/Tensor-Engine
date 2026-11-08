@@ -350,7 +350,7 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
             g.freeze(freeze)
         return derive_for(g, SGD)
 
-    with pytest.raises(ValueError, match="W_1: lambda is undetermined: the derivation leaves it out"):
+    with pytest.raises(ValueError, match="W_1: lambda is undetermined: no gradient reaches it$"):
         blocks(chain(stop=True), SGD, "W_1", "W_2")
     with pytest.raises(ValueError, match="W_2: lambda is undetermined: it has no update"):
         blocks(chain(stop=False, freeze="W_2"), SGD, "W_1", "W_2")
