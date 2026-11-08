@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
 from fractions import Fraction
@@ -1064,6 +1064,21 @@ def _carries_names(cls: type) -> bool:
                for f in fields(cls))
 
 
+def _annotation_types(annotation, module: dict, seen: frozenset[int] = frozenset()) -> Iterator:
+    """Every class an annotation mentions: a string by its identifiers resolved in ``module`` (no eval), aliases and
+    generics by their arguments, recursively."""
+    if isinstance(annotation, str):
+        for n in re.findall(r"[A-Za-z_]\w*", annotation):
+            if n in module:
+                yield from _annotation_types(module[n], module, seen)
+        return
+    if id(annotation) in seen:
+        return
+    yield annotation
+    for arg in get_args(annotation):
+        yield from _annotation_types(arg, module, seen | {id(annotation)})
+
+
 def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).
@@ -1079,9 +1094,7 @@ def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[Na
         if f.metadata.keys() >= {"names", "nested"}:
             raise TypeError(f"{where} declares both names and nested metadata")
         if f.metadata.get("names", True) is None:
-            module = vars(sys.modules[owner.__module__])       # an annotation's types, by the names it mentions
-            types = ((f.type, *get_args(f.type)) if not isinstance(f.type, str)
-                     else tuple(module[n] for n in re.findall(r"[A-Za-z_]\w*", f.type) if n in module))
+            types = _annotation_types(f.type, vars(sys.modules[owner.__module__]))
             for typ in types:
                 if is_dataclass(typ) and _carries_names(typ):
                     raise TypeError(f"{where} names nothing but its type {typ.__name__} has name-carrying fields")

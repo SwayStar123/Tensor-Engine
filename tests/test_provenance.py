@@ -271,6 +271,22 @@ def test_a_dataclass_field_naming_nothing_over_name_carrying_fields_is_refused()
         name_fields(Outer)
 
 
+MaybePropagation = Propagation | None
+PropagationAlias = MaybePropagation
+
+
+@pytest.mark.parametrize("annotation", ["MaybePropagation", "PropagationAlias", "tuple[Propagation, ...]",
+                                        "dict[str, list[MaybePropagation]]", tuple[Propagation, ...]], ids=str)
+def test_a_field_naming_nothing_is_refused_through_aliases_and_generics(annotation):
+    @dataclass(frozen=True)
+    class Outer:
+        inner: object = field(default=None, metadata={"names": None})
+
+    Outer.__dataclass_fields__["inner"].type = annotation
+    with pytest.raises(TypeError, match="Outer.inner names nothing but its type Propagation has name-carrying"):
+        name_fields(Outer)
+
+
 def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
     """Each name-carrying field `name_fields` finds (it walks every nested dataclass and refuses an undeclared field)
     is dropped with an issue when it names something the loss does not reach."""
