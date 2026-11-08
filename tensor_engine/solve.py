@@ -4905,7 +4905,6 @@ class OwnExponents:
     scales: dict[str, ParamScales]
     ctx: _EvalContext | _LPContext
     one = ONE
-    fresh: frozenset[str] = frozenset()     # streams whose every block writes its own copy of the rows (`_own_walk`)
 
     def factor(self, op: Op):
         return self.ctx.factor(op)
@@ -4920,10 +4919,9 @@ class OwnExponents:
         return ONE
 
     def blocks(self, op: Op) -> Mono:
-        """The stream's depth where every block writes the same rows (one graph pass reads all their writes: an aligned
-        sum, an upper bound where their coefficients' signs differ); one where each block writes its own copy (the
-        others are independent of the rows read)."""
-        return ONE if op.attrs["stream"] in self.fresh else op.attrs["depth"]
+        """The stream's depth: one graph pass reads all its blocks' writes of the same rows (`_own_component` refuses
+        per-block copies), an aligned sum (an upper bound where their coefficients' signs differ)."""
+        return op.attrs["depth"]
 
     def mul(self, *gains):
         return None if None in gains else sum(gains, ONE)
@@ -5210,80 +5208,58 @@ def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -
     `Primitive.own_gains` read on exponents. A stream's start, read at a typical layer, also carries what its blocks
     wrote: a fixed point of `_own_walk` within one pass per stream and one more. In the LP a norm's division is a
     negative forward read (`_LPContext.sound`). A string: why it is not derived (an op carrying the key with no own
-    rule, no carrier, or blocks feeding their own writes back without settling)."""
+    rule, a use reading a per-block copy of the rows, no carrier, or blocks feeding their own writes back without
+    settling)."""
     from .provenance import OWN, init_provenance      # cycle: provenance imports solve
-    from .roles import blocks                           # (roles imports the primitives, as this module does)
+    from .roles import blocks, per_block_copy           # (roles imports the primitives, as this module does)
     key, stream_blocks = target.param.name + OWN, blocks(graph)
     carriers = [op for op in Graph.upstream_ops(target.inputs) if key in init_provenance(graph).parity[op.output.name]]
     carriers.sort(key=graph.ops.index)
-    copies = {id(op): _copies(graph, op, stream_blocks) for op in carriers + [target]}
+    for op in carriers + [target]:
+        if op.param is target.param and (copy := per_block_copy(graph, op, stream_blocks)):
+            return f"{op.output.name} reads a per-block copy of the rows (stream {copy})"
     carried: dict[Tensor, frozenset] = {}
-    for _ in range(len(stream_blocks) + 2):
-        walked = _own_walk(target, carriers, copies, fwd, algebra, carried)
+    for _ in range(len(stream_blocks) + 1):
+        walked = _own_walk(target, carriers, fwd, algebra, carried)
         if isinstance(walked, str):
             return walked
-        own, inexact, written = walked
+        own, written = walked
         if written == carried:
-            mine = copies[id(target)]
-            found = [term for term, tag in own.get(target.inputs[0], {}).items() if mine <= tag]
+            found = own.get(target.inputs[0], {})
+            inexact = tuple(dict.fromkeys(why for whys in found.values() for why in whys))
             return Own(tuple(found), inexact) if found else "no op path carries it"
         carried = written
     return "its stream's blocks feed their own writes back (no fixed point)"
 
 
-def _copies(graph: Graph, op: Op, stream_blocks: dict) -> frozenset[str]:
-    """The streams whose blocks hold their own copy of the parameter ``op`` uses (`roles.blocks`: it is in the block,
-    not shared across depth, and its copies differ at init), so each block's use reads other rows."""
-    if op.param is None or op.param.name in graph.depth_tied or not primitives.differs_at_init(op):
-        return frozenset()
-    return frozenset(name for name, block in stream_blocks.items() if op in block.ops)
-
-
-def _own_walk(target: Op, carriers: list[Op], copies: dict, fwd: dict, algebra: OwnExponents,
-              carried: dict[Tensor, frozenset]):
+def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, carried: dict[Tensor, frozenset]):
     """One pass of `_own_component`, each stream start also carrying ``carried``: (by tensor, its own scales, each with
-    the streams whose per-block copy of the rows its path's source is (`_copies`); the inexact rules read; each stream
-    start's blocks' writes), or why it is not derived. A stream's update sums its blocks' writes of the same rows
-    aligned over its depth, of a per-block copy one (`OwnExponents.blocks`)."""
+    the inexact rules its path read; each stream start's blocks' writes), or why it is not derived. A stream's update
+    sums its blocks' writes of the rows, the same in every block, aligned over its depth (`OwnExponents.blocks`)."""
     own: dict[Tensor, dict] = {}
-    inexact: dict[str, None] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
         if op.param is target.param:
-            own[op.output] = {fwd[op.output]: copies[id(op)]}
+            own[op.output] = {fwd[op.output]: frozenset()}
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"
-        xs = [fwd[t] for t in op.inputs]
         update = primitives.of(op).stream_role == "update"
-        per_copy = rule.gains(xs, fwd[op.output], replace(algebra, fresh=frozenset({op.attrs["stream"]})) if update
-                              else algebra)
-        same = rule.gains(xs, fwd[op.output], algebra) if update else per_copy
-        terms = dict(carried.get(op.output, ()))
-        for t, g, h in zip(op.inputs, same, per_copy):
-            for c, tag in own.get(t, {}).items():
-                gain = h if update and op.attrs["stream"] in tag else g
-                if gain is not None:
-                    terms[c + gain] = tag
-        own[op.output] = _undominated(terms)
-        if rule.inexact:
-            inexact[f"{op.kind} {op.output.name}: {rule.inexact}"] = None
-        if update and same != per_copy and inexact:
-            inexact[f"{op.kind} {op.output.name}: its blocks' writes read aligned over depth, an upper bound where an "
-                    "inexact coefficient varies per block"] = None
-        if update and own[op.output]:
+        why = frozenset({f"{op.kind} {op.output.name}: {rule.inexact}"} if rule.inexact else ())
+        folded = frozenset({f"{op.kind} {op.output.name}: its blocks' writes read aligned over depth, an upper bound "
+                            "where an inexact coefficient varies per block"} if update else ())
+        terms: dict = {}
+        for t, g in zip(op.inputs, rule.gains([fwd[t] for t in op.inputs], fwd[op.output], algebra)):
+            for c, whys in own.get(t, {}).items() if g is not None else ():
+                notes = whys | why | (folded if whys and t is not op.inputs[0] else frozenset())
+                terms[c + g] = terms.get(c + g, frozenset()) | notes
+        for c, whys in carried.get(op.output, ()):
+            terms[c] = terms.get(c, frozenset()) | whys
+        own[op.output] = terms
+        if update and terms:
             start = Graph.stream_of(op.output)
-            written[start] = written.get(start, frozenset()) | frozenset(own[op.output].items())
-    return own, tuple(inexact), written
-
-
-def _undominated(terms: dict) -> dict:
-    """``terms`` (scale -> tag) without a scale another of the same tag bounds on every ray, where all are evaluated
-    scales (the LP's affine forms are kept: their order is the solve's)."""
-    if any(isinstance(t, Affine) for t in terms):
-        return terms
-    return {t: tag for t, tag in terms.items()
-            if not any(u != t and other == tag and t.le(u) for u, other in terms.items())}
+            written[start] = written.get(start, frozenset()) | frozenset(terms.items())
+    return own, written
 
 
 def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None) -> list:
@@ -5361,10 +5337,12 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
             continue
         o, xs = mono_max(own.scales), [fwd[t] for t in target.inputs]
         if not o.le(x):
-            issues[target.output.name] = (
-                f"violated: {target.output.name}'s input's own component of {target.param.name}'s rows ({o}) exceeds "
-                f"the input's scale {x}: the forward reads a tensor carrying it below that component (e.g. a "
-                "residual's depth sum reading a write every block repeats as a CLT sum)")
+            issue = (f"violated: {target.output.name}'s input's own component of {target.param.name}'s rows ({o}) "
+                     f"exceeds the input's scale {x}: the forward reads a tensor carrying it below that component "
+                     "(e.g. a residual's depth sum reading a write every block repeats as a CLT sum), and the "
+                     "parameterization rests on the coherent reading at it")
+            issues[target.output.name] = issue
+            ctx.violations.append(Violation(target.output.name, "forward", issue, o - x))
         coherent = mono_max(rules.forward(target, [o, *xs[1:]], p, ctx))
         remainder = mono_max(_remainder(target, xs, p, ctx))
         fractions[target.output.name] = OwnFraction(o - x, remainder - coherent + o - x, coherent, remainder,

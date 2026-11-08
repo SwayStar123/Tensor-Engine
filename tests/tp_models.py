@@ -242,7 +242,8 @@ def tied_depth_writes(prefix: str = "", writes: int = 1, final_norm: bool = True
     """An independent stream U x and ``writes`` residual writes of a tied embedding's token row per block, repeated over
     L blocks, read by the tied head (through a final norm). A write's rows are looked up before the stream, so every
     block writes the same rows, or, ``in_block`` (per write, or for all), inside each block, so each block writes its
-    own copy. ``prefix`` renames every tensor and parameter."""
+    own copy (a write looked up before the stream comes first: it declares the parameter). ``prefix`` renames every
+    tensor and parameter."""
     inside = in_block if isinstance(in_block, tuple) else (in_block,) * writes
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")

@@ -353,33 +353,39 @@ def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_
     assert any("LINEAR_INIT_COHERENT" in i and "with no own rule" in i for i in d.issues)
 
 
-@pytest.mark.parametrize("variant", [{}, {"prefix": "m_"}, {"writes": 2}, {"final_norm": False}, {"in_block": True},
-                                     {"in_block": True, "writes": 2}, {"in_block": (False, True), "writes": 2}],
-                         ids=["plain", "renamed", "two_writes", "no_final_norm", "in_block", "in_block_two_writes",
-                              "before_and_in_block"])
+@pytest.mark.parametrize("variant", [{}, {"prefix": "m_"}, {"writes": 2}, {"final_norm": False}],
+                         ids=["plain", "renamed", "two_writes", "no_final_norm"])
 def test_own_rows_every_block_writes_add_over_its_depth(variant):
-    """A tied embedding's token row written into the stream by each of its L blocks: where every block writes the same
-    rows (looked up before the stream) the head reads L aligned copies, the own scale the write's times the stream's
-    depth (`OwnExponents.blocks`); where each block looks up its own copy, one. Whatever the names, the writes per
-    block or the final norm."""
+    """A tied embedding's token row, looked up before the stream, written by each of its L blocks: the head reads L
+    aligned copies, the own scale the write's times the stream's depth (`OwnExponents.blocks`), whatever the names,
+    the writes per block or the final norm."""
     from tensor_engine import ADAM, derive_for
     from tests.tp_models import tied_depth_writes
     g = tied_depth_writes(**variant)
     d = derive_for(g, ADAM)
     p, writes = variant.get("prefix", ""), variant.get("writes", 1)
-    inside = variant.get("in_block", False)
-    inside = inside if isinstance(inside, tuple) else (inside,) * writes
     head = g.tensors[p + "head"].producer
     read = head.inputs[0].producer.inputs[0] if variant.get("final_norm", True) else head.inputs[0]
     stream = d.forward[read.name]
     own = []
-    for i in range(writes):     # a write of the same rows in every block adds over depth, of a per-block copy once
+    for i in range(writes):
         write = g.tensors[f"{p}r{i}"].producer
-        own.append(d.forward[write.inputs[1].name] + write.factor + (ONE if inside[i] else write.attrs["depth"]))
+        own.append(d.forward[write.inputs[1].name] + write.factor + write.attrs["depth"])
     assert d.own_fractions[p + "head"].fraction == mono_max(own) - stream
     f = d.own_fractions[p + "head"]
     assert d.forward[p + "head"] == mono_max([f.coherent, f.remainder])
     assert not d.issues
+
+
+@pytest.mark.parametrize("in_block", [True, (False, True)], ids=["copy_per_block", "before_and_in_block"])
+def test_own_rows_a_per_block_copy_writes_are_not_derived(in_block):
+    """Rows looked up inside the stream's block: each block reads its own copy (`roles.per_block_copy`), which the
+    head (layer 0's copy) shares with one block only; not derived: the full-scale reading, reported."""
+    from tensor_engine import ADAM, derive_for
+    from tests.tp_models import tied_depth_writes
+    d = derive_for(tied_depth_writes(writes=1 if in_block is True else 2, in_block=in_block), ADAM)
+    assert "head" not in d.own_fractions
+    assert any("LINEAR_INIT_COHERENT" in i and "per-block copy" in i for i in d.issues)
 
 
 def test_an_own_component_above_its_tensors_scale_is_a_violation():
@@ -395,6 +401,7 @@ def test_an_own_component_above_its_tensors_scale_is_a_violation():
     d = derive_for(g, ADAM)
     assert not d.own_fractions["head"].fraction.le(ONE)
     assert any(i.startswith("violated: head's input's own component") for i in d.issues)
+    assert d.unsound[("forward", "head")]
 
 
 def test_an_untied_head_beside_depth_written_embeddings_reads_no_own_rows():

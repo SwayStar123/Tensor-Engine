@@ -89,31 +89,21 @@ def test_slope_rejects_other_derivation(measured, stat):
         assert not _agrees(predicted, *measured[name][stat][1:]), (name, stat, predicted, measured[name][stat])
 
 
-# (rows looked up before the stream and in each block both: its own logit carries (L + 1) / L, a finite-size factor
-# the exponent does not; `test_claims_linear` checks its exponents)
-DEPTH_WRITES = {"same_rows": {}, "copy_per_block": {"in_block": True}}
-
-
 @pytest.fixture(scope="module")
 def depth_written():
-    """`tests.tp_models.tied_depth_writes` grown along width = depth = r, by `DEPTH_WRITES` name: (the own logit's mean
-    slope and its standard error, the coherent term's exponent on that ray)."""
-    ratios, out = np.array([4, 8, 16, 32, 64]), {}
-    for name, variant in DEPTH_WRITES.items():
-        graph = tied_depth_writes(**variant)
-        d = derive_for(graph, ADAM)
-        coherent = d.own_fractions["head"].coherent
-        own, _ = _measure(graph, d, ratios, ("width", "depth"), {**BASE, "feat": BASE["vocab"]}, {"st": 1})
-        out[name] = (*_slope(own, ratios=ratios), float(coherent.get("width") + coherent.get("depth")))
-    return out
+    """`tests.tp_models.tied_depth_writes` grown along width = depth = r: (the own logit's mean slope, its standard
+    error, the coherent and remainder terms' exponents on that ray)."""
+    ratios, graph = np.array([4, 8, 16, 32, 64]), tied_depth_writes()
+    d = derive_for(graph, ADAM)
+    f = d.own_fractions["head"]
+    own, _ = _measure(graph, d, ratios, ("width", "depth"), {**BASE, "feat": BASE["vocab"]}, {"st": 1})
+    return (*_slope(own, ratios=ratios), *(float(m.get("width") + m.get("depth")) for m in (f.coherent, f.remainder)))
 
 
-@pytest.mark.parametrize("name", DEPTH_WRITES)
-def test_own_rows_written_over_depth_follow_the_coherent_term(depth_written, name):
-    """Blocks writing the same rows: the head reads L aligned copies; a copy per block: one. The own logit's mean
-    follows the coherent term on the ray, and rejects every other variant's that differs."""
-    mean, se, predicted = depth_written[name]
-    assert _agrees(predicted, mean, se), (predicted, mean, se)
-    rivals = {other[2] for other in depth_written.values()} - {predicted}
-    assert rivals
-    assert not any(_agrees(rival, mean, se) for rival in rivals), (rivals, mean, se)
+def test_own_rows_every_block_writes_follow_the_coherent_term_over_width_and_depth(depth_written):
+    """Every block writing the same rows: the head reads L aligned copies. The own logit's mean follows the coherent
+    term on the ray and rejects the remainder's."""
+    mean, se, coherent, remainder = depth_written
+    assert coherent != remainder
+    assert _agrees(coherent, mean, se), (coherent, mean, se)
+    assert not _agrees(remainder, mean, se), (remainder, mean, se)

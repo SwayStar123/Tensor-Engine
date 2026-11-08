@@ -85,8 +85,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
   is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
   a residual's forward reads a write's block-invariant part as a CLT sum (own fraction > 1, a violation; derive it
-  coherently); own rows written over depth through hyper-residual streams untested; `GraphModel._own` keys sources by
-  op, not layer.
+  coherently); per-block copies of a readout's rows are underived (issue, full reading); own rows written over depth
+  through hyper-residual streams untested.
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
