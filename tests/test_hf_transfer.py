@@ -298,7 +298,7 @@ def test_an_undetermined_delta_says_why():
     assert edge["delta"] is None and "no interior grid point" in edge["why"]
     assert "incomplete" in h.proxy_design({}, P)["why"]
     diverged = h.proxy_design(proxy_runs(lambda k, s: INF if (k, s) == (-17, 2) else bowl(-9.2)(k, s)), P)
-    assert diverged["why"] == "the Engine's proxy: a diverged seed among its runs"
+    assert diverged["why"] == "the Engine's proxy: a diverged seed at its anchor"
     flat = h.proxy_design(proxy_runs(lambda k, s: bowl(-9.2)(k, s) if s == 1 else 1.0 + 0.01 * (s == 3) * (k == -18)),
                           P)
     assert flat["delta"] is None and "not positive" in flat["why"]

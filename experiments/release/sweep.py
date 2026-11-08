@@ -148,7 +148,7 @@ def extension_lrs(stage, arch, arm, curve):
 
 def finite_block(lrs, losses):
     """The run of consecutive ``lrs`` (ascending, STEP apart) with finite ``losses`` around the best one: gate 2.1's grid
-    (a diverged seed-1 run ends it)."""
+    (a diverged run ends it)."""
     best = analyze.finite_min(losses, "seed 1's grid")
     low = high = best
     while low > 0 and math.isfinite(losses[low - 1]) and lrs[low] - lrs[low - 1] == verdicts.STEP:
@@ -605,7 +605,7 @@ def generate(variant, stage, phase, results):
             ]
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
                 chosen = extension_lrs(stage, key[0], key[1], curve)
-            elif stage == "W":    # gate 2.1's compared seeds: seed 1's whole finite grid
+            elif stage == "W" and key[1] in ("engine", "sp"):    # gate 2.1's compared seeds: seed 1's finite grid
                 curve.sort(key=analyze.log2_lr)
                 chosen = finite_block([r["log2_lr"] for r in curve], [analyze.measured_loss(r) for r in curve])
             else:

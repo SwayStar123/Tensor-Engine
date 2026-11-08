@@ -58,7 +58,7 @@ def anchor_table(losses, lrs, seeds, what):
         raise Pending(f"{what} lacks runs (lr, seed) {missing}", missing)
     table = [[losses[lr, seed] for lr in lrs] for seed in seeds]
     if not all(math.isfinite(loss) for row in table for loss in row):
-        raise ValueError(f"{what}: a diverged seed among its runs")
+        raise ValueError(f"{what}: a diverged seed at its anchor")
     return table
 
 
@@ -208,6 +208,8 @@ def _basis(grid):
 def spline_optimum(grid, curve):
     """The minimum of the not-a-knot cubic spline through ``curve`` on ``grid``, gate 2.1's optimum (the argmin itself for
     a curve cubic over the grid); ValueError unless it is interior (below both grid ends)."""
+    if len(grid) < 3:
+        raise ValueError(f"the seed-mean curve has {len(grid)} finite point(s): no interior minimum")
     spline = CubicSpline(grid, curve)
     minima = [x for x in spline.derivative().roots(extrapolate=False) if spline(x, 2) > 0]
     if not minima or min(spline(minima)) >= min(curve[0], curve[-1]):
@@ -219,7 +221,7 @@ def optimum_drift(curves, axis, tolerance, level=LEVEL):
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses): {"slope": the OLS slope against ``axis`` of
     the seed-mean curves' `spline_optimum`s, "fixed": shown within ±``tolerance`` (TOST), "falls": shown below 0, each
     one-sided at ``level``, "spread": the per-seed sd of the score at the slope}. Each bound b is a score t: the optima
-    moved onto slope b (x̃ = x̂ + (b − β̂)a/|a|², a the OLS coefficients, clipped to the grid), each seed's Newton step
+    moved onto slope b (x̃ = x̂ + (b − β̂)a/|a|², a the OLS coefficients: the mean optimum + b·z + the residuals), each seed's Newton step
     u = Σ a_k (−S'_seed(x̃_k)) / S''_mean(x̂_k), linear in its losses; slope ≥ b is rejected when u's upper bound
     (`interval`, n − 1 df) is below 0. Approximate: x̃ and S'' come from the seed means (PROTOCOL 2.1 states its size)."""
     z = np.asarray(axis, dtype=float) - np.mean(axis)
@@ -229,7 +231,7 @@ def optimum_drift(curves, axis, tolerance, level=LEVEL):
     curvatures = [_basis(tuple(grid))(x, 2) @ np.mean(table, axis=0) for (grid, table), x in zip(curves, optima)]
 
     def scores(bound):
-        moved = np.clip(optima + (bound - slope) * a / (a @ a), [g[0] for g, _ in curves], [g[-1] for g, _ in curves])
+        moved = optima + (bound - slope) * a / (a @ a)    # may pass a grid end: the spline's end piece continues there
         return sum(-a[k] * (np.asarray(table, dtype=float) @ _basis(tuple(grid))(moved[k], 1)) / curvatures[k]
                    for k, (grid, table) in enumerate(curves))
 

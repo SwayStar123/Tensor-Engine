@@ -1620,6 +1620,20 @@ def test_gate_21_fails_naming_the_curve_where_seed_1_diverged_next_to_its_best(t
         collect.collect("2", tmp_path) / "summary.md").read_text()
 
 
+def test_gate_21_cuts_each_width_at_a_compared_seeds_divergence(tmp_path):
+    """A compared seed diverging at the top lr (far from the optimum -8) shortens that width's block, not the verdict;
+    one diverging next to the optimum leaves no interior minimum there."""
+    _stage2_fixture(tmp_path)
+    at = lambda lr: lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
+                                 and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == lr)
+    _set_val_loss(tmp_path, at(-6.5), lambda row: None)
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    _set_val_loss(tmp_path, at(-7.5), lambda row: None)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert "llama engine W d512: the seed-mean curve's spline has no interior minimum" in (
+        collect.collect("2", tmp_path) / "summary.md").read_text()
+
+
 def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_interior_minimum(tmp_path):
     _stage2_fixture(tmp_path)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
