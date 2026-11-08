@@ -60,7 +60,7 @@ Effort: S < 1 day, M days, L a week+.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
 - **F-13** layout capability is one frontend table (`LAYOUT_OPS`), not declared per op: the lowering is an if-chain
   on fx targets with no per-op object to carry it (encoding constants and the `ROPE_BASE` fallbacks done, task 100). M.
-- **F-6b** two stacks in one container refused: a concrete model's names map to stacks by name only (task 100). M.
+- **F-6b** two stacks in one container refused: a concrete model's names map to stacks by container only (task 100). M.
 - **F-14** `SMALL_SIZES` / `POWER_MARGIN` without a null (task 84). S.
 - **T-3** no negative control per primitive conformance case. M.
 - **T-9** `importorskip` silently skips corpus checks (`test_dropout.py:401`). S.
