@@ -6,6 +6,7 @@ import warnings
 import numpy as np
 import pytest
 from scipy import integrate, stats
+from scipy.interpolate import CubicSpline
 
 from experiments.paired_power import (KAPPA, VARIANTS, anchor_tables, binomial_interval, draws, non_inferior_passes, rate,
                                       ratio_delta)
@@ -379,12 +380,18 @@ def test_optimum_drift_reads_the_spline_optima_slope_and_decides_clear_cases():
         assert low < slope < high and (found["fixed"], found["falls"]) == (fixed, falls)
 
 
+@pytest.mark.parametrize("grid", [tuple(GRID), (0.0, 0.5, 1.25), (0.1, 0.3, 0.8, 1.0), (0.0, 0.35, 0.5, 1.2, 1.3, 2.0)])
+def test_pieces_are_scipys_not_a_knot_spline(grid):
+    expected = CubicSpline(grid, np.eye(len(grid))).c[::-1].transpose(1, 0, 2)    # pieces × ascending power × points
+    assert np.abs(verdicts._pieces(grid) - expected).max() < 1e-12
+
+
 def test_argmin_reach_is_the_farthest_point_every_t_test_keeps():
-    """Against a 20 001-point scan of the one-sided t's: slope at level / 2, the gap to each grid point at
-    level / (2 · points)."""
+    """Against a 20 001-point scan of the one-sided t's (slope at level / 2, the gap to each grid point at
+    level / (2 · points)): never short of a kept scan point, and within the scan's spacing."""
     rng = np.random.default_rng(1)
     xs = np.linspace(GRID[0], GRID[-1], 20001)
-    basis = verdicts._basis(tuple(GRID))
+    basis = CubicSpline(GRID, np.eye(len(GRID)))
     for _ in range(100):
         n, sign = int(rng.integers(2, 10)), int(rng.choice([-1, 1]))
         mean = quartic(rng.uniform(0.3, 1.5) * (np.asarray(GRID) + 8) + rng.uniform(-0.5, 1.5))
@@ -396,7 +403,8 @@ def test_argmin_reach_is_the_farthest_point_every_t_test_keeps():
                        for d, level in tests], axis=0)
         kept[0 if sign > 0 else -1] = True
         scan = xs[kept].max() if sign > 0 else xs[kept].min()
-        assert verdicts.argmin_reach(GRID, table, sign, LEVEL) == pytest.approx(scan, abs=2e-4)
+        reach = verdicts.argmin_reach(GRID, table, sign, LEVEL)
+        assert sign * (reach - scan) >= 0 and reach == pytest.approx(scan, abs=2e-4)
 
 
 @pytest.mark.parametrize("shift", [-0.6, 0.2, 0.9, 1.8])
@@ -406,7 +414,7 @@ def test_argmin_reach_passes_the_argmin_at_most_at_its_level_on_a_double_well(sh
     side falls short of the true argmin at most at the level (`argmin_reach`'s exactness)."""
     rng = np.random.default_rng(2)
     mean = quartic(np.asarray(GRID) + 8 - shift)
-    spline = verdicts._basis(tuple(GRID))
+    spline = CubicSpline(GRID, np.eye(len(GRID)))
     xs = np.linspace(GRID[0], GRID[-1], 20001)
     truth = xs[np.argmin(spline(xs) @ mean)]
     for sign in (1, -1):
@@ -432,6 +440,38 @@ def test_optimum_drift_bounds_close_on_noise_free_seeds():
     """Identical seeds (variance 0): each kept set is the argmin alone, so both bounds are the spline optima's slope."""
     found = verdicts.optimum_drift(drifting_seeds(np.random.default_rng(8), 0.1, 2, 0.0), AXIS, TAU)
     assert found["bounds"] == pytest.approx([found["slope"]] * 2, abs=1e-6) and found["slope"] == pytest.approx(0.1)
+
+
+REVIEW_GRID = tuple(STEP * i for i in range(-3, 4))
+REVIEW_MINIMA = (0.048, 0.173, 0.298)    # drift exactly τ = 0.125 per doubling
+
+
+def review_draw(rng, minima=REVIEW_MINIMA):
+    """The review's repro (2026-11-08): quadratics 1 + (x − m)² at three widths, 8 seeds, iid noise sd 1e-9."""
+    return [(REVIEW_GRID, 1 + (np.asarray(REVIEW_GRID) - m) ** 2 + 1e-9 * rng.standard_normal((8, 7))) for m in minima]
+
+
+def test_optimum_drift_holds_its_level_at_tiny_noise():
+    """The review's repro passed 238 / 500 at the null edge τ when the kept sets' ends were roots of n·mean² −
+    c²·variance (cancellation lost the narrow kept intervals); the certified bisection keeps its level, and drift 0
+    still passes."""
+    rng = np.random.default_rng(11)
+    rate = np.mean([verdicts.optimum_drift(review_draw(rng), [0.0, 1.0, 2.0], TAU)["fixed"] for _ in range(500)])
+    assert rate <= LEVEL + 4 * math.sqrt(LEVEL * (1 - LEVEL) / 500)
+    assert all(verdicts.optimum_drift(review_draw(rng, [0.173] * 3), [0.0, 1.0, 2.0], TAU)["fixed"] for _ in range(50))
+
+
+def test_optimum_drift_decisions_are_scale_and_offset_free():
+    """Rescaling the losses by 10^k or adding a constant changes no decision (the review's repro and noisier cubics)."""
+    rng = np.random.default_rng(12)
+    cases = [(review_draw(rng), [0.0, 1.0, 2.0]) for _ in range(20)]
+    cases += [(drifting_seeds(rng, slope, 8, 0.1), AXIS) for slope in (0.0, TAU, -TAU, 2 * TAU) for _ in range(5)]
+    for curves, axis in cases:
+        found = verdicts.optimum_drift(curves, axis, TAU)
+        for scale, offset in ((1e-9, 0.0), (1e3, 0.0), (1.0, 1e3), (1.0, -1e3)):
+            moved = verdicts.optimum_drift([(grid, scale * table + offset) for grid, table in curves], axis, TAU)
+            assert (moved["fixed"], moved["falls"]) == (found["fixed"], found["falls"])
+            assert moved["bounds"] == pytest.approx(found["bounds"], abs=1e-6)
 
 
 @pytest.mark.parametrize("seeds", [2, 16, 256])

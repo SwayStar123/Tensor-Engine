@@ -174,10 +174,20 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   - **Level.** m*_k has E S′(m*_k) = 0 (interior) or ±E S′(m*_k) ≤ 0 (at the end on its side), and E S(m*_k) ≤ E S(x)
     at every x, so the t's cut it with probability ≤ α_k/2 + g·α_k/(2g) = α_k, and U < θ only if some r_k misses its
     m*_k: P ≤ 0.05 at any curves (non-convex, several wells, an argmin at a grid end), any covariance across widths and
-    lrs, and every n ≥ 2. It assumes Gaussian per-seed losses, compared seeds iid and independent of seed 1 (which sets
-    the grid), and no compared seed diverging inside seed 1's block: where one does, the block it cuts depends on the
-    compared seeds, and the level is not proved. The slope t locates the argmin; the gap t's cut stationary points the
-    data show above another grid point (a shallower well, a maximum).
+    lrs, and every n ≥ 2. It assumes Gaussian per-seed losses and compared seeds iid and independent of seed 1, which
+    alone sets the grid. A compared seed diverging inside seed 1's block is refused: the arm is undetermined and fails,
+    as every undetermined gate result does (cut there, the compared seeds would choose the grid, outside the proof; a
+    rerun would choose seeds). The slope t locates the argmin; the gap t's cut stationary points the data show above
+    another grid point (a shallower well, a maximum).
+  - **Computation.** A reach is the far end of the kept set {m: no t above its critical value} over the continuum.
+    `argmin_reach` finds it by subdivision in 16 parts, farthest first, discarding a part only where interval bounds
+    certify a cut on all of it (each t in standardised form κ·mean > ‖deviations‖; per-term bounds on t ≥ 0; every
+    rounding covered by Higham's γ against the bound with absolute values; the data differenced to the gap's grid
+    point, so a loss offset carries no rounding). The reach so errs only outward (the level holds), by ≤ 2⁻⁴⁰ of a
+    piece where cuts are certifiable, at any loss scale or offset. The first version rooted n·mean² − c²·variance and
+    lost narrow kept intervals to cancellation: on the review's repro (quadratics, minima drifting exactly τ, noise sd
+    1e-9, 8 seeds) it declared fixed in ≈ 240 / 500 draws, directly or through the collector; now 0 / 500 (change log
+    2026-11-08).
   - **Calibration** (`coupled_optimum.gate_rates`: the sweep's runs, seed 1's extension included, the collector's own
     decision; τ from Llama's shapes, 0.125; laws below, 1000 draws per cell, Monte Carlo se 0.0069 at 0.05; the table:
     `python -m experiments.coupled_optimum --families toy cubic quartic edge diverge --reps 1000 --seeds-list
@@ -190,18 +200,21 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     octave; quartic, a double well (minima an octave apart, depth gap 0.017) at sd 0.01 and tilt 0.005; edge, the
     cubics at a quarter of the asymmetry centred an octave right (seed 1's best on the grid edge in 0.5–37 % of draws
     per width: its extension runs); diverge, the cubics with every run at or past the top grid point diverging with
-    probability 0.15. At 2 / 3 / 4 / 8 / 16 / 32 / 64 / 128 / 256 compared seeds:
+    probability 0.15 (it measures the refusal rate: a draw with a compared seed diverging inside seed 1's block never
+    passes). At 2 / 3 / 4 / 8 / 16 / 32 / 64 compared seeds:
 
-  | law | fixed at +τ / −τ, max over n | falls at 0, max | drift-0 pass at 2 / 3 / 4 / 8 / 16 / 32 / 64 |
-  |---|---|---|---|
-  | toy | 0.002 / 0.000 | 0.001 | 0.00 / 0.00 / 0.03 / 0.81 / 1.00 / 1.00 / 1.00 |
-  | cubic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.86 / 1.00 |
-  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.39 / 0.98 / 1.00 |
-  | edge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.95 / 1.00 |
-  | diverge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.20 / 0.94 / 1.00 |
+  | law | fixed at +τ / −τ, max over n | falls at 0, max | drift-0 pass at 2 / 3 / 4 / 8 / 16 / 32 / 64 | drift-0 refused at 2 / … / 64 |
+  |---|---|---|---|---|
+  | toy | 0.001 / 0.000 | 0.001 | 0.00 / 0.00 / 0.03 / 0.81 / 1.00 / 1.00 / 1.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 |
+  | cubic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.86 / 1.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 |
+  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.39 / 0.98 / 1.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 |
+  | edge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.95 / 1.00 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 |
+  | diverge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.00 | 0.65 / 0.79 / 0.88 / 0.98 / 0.99 / 1.00 / 1.00 |
 
     The size stays far below 0.05 (the union bound over widths and the two t's is loose); the price is power:
-    a drift-0 engine reaches 0.95 at 9–16 compared seeds on the toy and 32–64 on the synthetic laws. The registered 2
+    a drift-0 engine reaches 0.95 at 9–16 compared seeds on the toy and 32–64 on the synthetic laws without divergence.
+    Under the diverge law the refusal takes all power: refused in 0.65 of draws at 2 compared seeds, 1.00 at 32, so a
+    lr where runs diverge at random inside seed 1's block fails the gate. The registered 2
     compared seeds (t on 1 df at α/8) give a fixed engine no power. At the registered 2 compared seeds a drift-0 Engine passes 0.00 under every calibrated law, so as registered the release stops at 2.1; the compared-seed count (9–16 on the toy, 32–64 on the synthetic laws for 0.95) is the user's decision before any stage runs. The review's well-jumping counterexample (change log) never passes, at 2, 16 and 256 seeds.
 - **Seed counts and budget** (`python -m experiments.paired_power`, ≈ 10 min). At the true Δ the power rule (Δ/σ_d =
   1/(16r)) gives n = 10 / 35 / 210 / 834 / 1873 / 3328 at r = 0.05 / 0.1 / 0.25 / 0.5 / 0.75 / 1. The realised counts
@@ -418,7 +431,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the not-a-knot splines through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve and covariance for Gaussian seeds, except where a compared seed diverges inside seed 1's block: level not proved). W's compared seeds (2 and 3) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on the block around seed 1's best where seed 1 and every compared seed are finite (`collect._seed_curves`); a width whose seed-mean spline has no interior minimum fails. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the not-a-knot splines through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve and covariance for Gaussian seeds). W's compared seeds (2 and 3) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on that block (`collect._seed_curves`). A compared seed diverging inside it leaves the arm undetermined, which fails (`collect.Diverged`; why: "Gate 2.1, size and power", level), as does a width whose seed-mean spline has no interior minimum. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 2..n + 1 ("Paired verdicts"; unconditional level ≤ 0.10); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -975,3 +988,11 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   - **Plug-in instability.** Llama's plug-in moved from 205 (seeds 101–106) to 7922 (seeds 10⁶ onward) under the
     seed-mean normaliser, against 773 at 32 seeds; the bound replaces it (change log 2026-11-07, count bound). Arms,
     widths, levels and thresholds unchanged.
+- 2026-11-08, before any stage ran (drift test review; task 96): an independent review found gate 2.1's implementation
+  breaking its proved level. (a) `argmin_reach` rooted n·mean² − c²·variance per spline piece and lost narrow kept
+  intervals to cancellation (the review's repro passed ≈ 240 / 500 at the null edge); it now isolates each kept set's
+  end by certified subdivision ("Gate 2.1, size and power", computation). (b) A compared seed diverging inside seed 1's
+  block cut the tested grid, letting the compared seeds choose it, outside the proof; it is now refused (the arm
+  undetermined, FAIL). The calibration is re-run (its table: sizes unchanged but the toy's 0.002 → 0.001; the diverge
+  law is refused in 0.65–1.00 of draws and loses all power) and the 128 / 256-seed columns its text listed, never run,
+  are dropped. Thresholds, levels and seed counts unchanged.

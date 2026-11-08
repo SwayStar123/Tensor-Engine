@@ -10,7 +10,7 @@ import torch
 
 from experiments import coupled_optimum, coupled_widths, verdicts
 from experiments import coupling_stats as cs
-from experiments.release import analyze, arms, coord, sweep
+from experiments.release import analyze, arms, collect, coord, sweep
 from experiments.release import seeds as release_seeds
 
 WIDTHS = [128, 160, 192, 224, 256]
@@ -398,11 +398,44 @@ def test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence():
     shape = cubic_shape((0.0, 0.0, 0.0))
     past = coupled_optimum.GateLaw(widths, offsets, np.array([1 + 2 * (offsets - 1.75) ** 2] * 3), iid(widths, 1e-3),
                                    np.zeros((3, len(offsets))))
-    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "null": 0.0, "null pass": None}
+    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "refused": 0.0, "null": 0.0, "null pass": None}
     cut = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 1.5, 1.0, 0.0))
     assert coupled_optimum.gate_rates(cut, 4, 20)["pass"] == 1.0
     beside = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 0.0, 1.0, 0.0))
     assert coupled_optimum.gate_rates(beside, 4, 20)["pass"] == 0.0
+
+
+def test_gate_pipeline_refuses_a_compared_seed_diverging_inside_seed_1s_block():
+    """Seed 1 finite everywhere, a compared seed diverging at the top grid point: the arm is undetermined and fails,
+    naming the runs; with every run there diverging the block is seed 1's cut and the gate still passes (above)."""
+    widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
+    law = coupled_optimum.curve_law(widths, cubic_shape((0.0, 0.0, 0.0)), 0.0, iid(widths, 1e-3),
+                                    np.where(offsets == 1.5, 0.5, 0.0))
+    rates = coupled_optimum.gate_rates(law, 4, 20)
+    assert rates["refused"] > 0 and rates["pass"] + rates["refused"] <= 1
+    grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["engine"], sweep.PROTOCOL["grid_points"]["W"])
+    runs = [{"stage": "W", "arch": "llama", "arm": "engine", "width": width, "log2_lr": x, "seed": seed,
+             "val_loss": None if (seed, x) == (2, grid[-1]) else 1 + 2 * (x - grid[3]) ** 2 + 1e-3 * seed,
+             "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid for seed in (1, 2, 3)]
+    status, note = collect._arm21(runs, "llama", "engine")
+    assert status == "FAIL" and "undetermined" in note and f"({grid[-1]}, 2)" in note
+    with pytest.raises(collect.Diverged):
+        collect._seed_curves(runs, "llama", "engine", [2, 3])
+
+
+def test_gate_pipeline_holds_its_level_at_tiny_noise():
+    """The review's repro through the collector (240 / 500 passes at the null edge before the certified reaches):
+    quadratics with minima on a line of slope τ, noise sd 1e-9, 8 compared seeds; at drift 0 it always passes."""
+    widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
+
+    def law(slope):
+        minima = 0.173 + slope * (np.log2(widths) - np.mean(np.log2(widths)))
+        return coupled_optimum.GateLaw(widths, offsets, np.array([1 + (offsets - m) ** 2 for m in minima]),
+                                       iid(widths, 1e-9), np.zeros((3, len(offsets))))
+
+    rates = coupled_optimum.gate_rates(law(TAU), 8, 500)
+    assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, 500)
+    assert coupled_optimum.gate_rates(law(0.0), 8, 50)["pass"] == 1    # not by never passing
 
 
 @pytest.mark.parametrize("seeds", [2, 16, 256])
@@ -413,7 +446,7 @@ def test_gate_pipeline_fails_the_reviews_well_jumping_drift(seeds):
     well = lambda x: 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
     law = coupled_optimum.GateLaw(widths, offsets, np.array([well(-offsets), 1 + offsets**2, well(offsets)]),
                                   iid(widths, 1e-6), np.zeros((3, len(offsets))))
-    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "null": 1.0, "null pass": 0.0}
+    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "refused": 0.0, "null": 1.0, "null pass": 0.0}
 
 
 def test_valued_records_why_there_is_no_value():
@@ -1003,4 +1036,4 @@ def test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs(name):
     assert law.widths == tuple(sweep.PROTOCOL["widths"]) and law.mean.shape == (4, len(coupled_optimum.law_offsets()))
     rows = coupled_optimum.calibration_rows([name], [2, 3], 4)
     assert len(rows) == 1 and rows[0].startswith(f"| {name} | ")
-    assert rows[0].count("/") == 2    # the size pair, the two counts' power
+    assert rows[0].count("/") == 3    # the size pair, the two counts' power and refusal rates

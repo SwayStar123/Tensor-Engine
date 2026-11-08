@@ -7,12 +7,15 @@ from __future__ import annotations
 import math
 import statistics
 import warnings
+from fractions import Fraction
 from functools import cache
 from typing import NamedTuple
 
 import numpy as np
 from scipy import integrate, stats
 from scipy.interpolate import CubicSpline
+
+from tensor_engine.lp import rref
 
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
@@ -200,9 +203,31 @@ def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
 
 
 @cache
-def _basis(grid):
-    """The not-a-knot cubic spline through each unit vector on ``grid`` (a tuple): a curve's spline is basis(x) @ curve."""
-    return CubicSpline(grid, np.eye(len(grid)))
+def _pieces(grid):
+    """Per piece j of ``grid`` (a tuple of ≥ 3 points), K[j] (4 × points): the not-a-knot spline through y is
+    Σ_k t^k (K[j] @ y)[k] at grid[j] + t; solved in exact rationals (scipy's `CubicSpline`; a parabola at 3 points), so
+    each float entry is within half an ulp."""
+    x = [Fraction(v) for v in grid]
+    p = len(x)
+    h = [b - a for a, b in zip(x, x[1:])]
+    rows = []    # [coefficients of the second derivatives M | of y], from continuity of S'' and not-a-knot
+    for j in range(1, p - 1):
+        row = [Fraction(0)] * (2 * p)
+        row[j - 1:j + 2] = h[j - 1], 2 * (h[j - 1] + h[j]), h[j]
+        row[p + j - 1:p + j + 2] = 6 / h[j - 1], -6 / h[j - 1] - 6 / h[j], 6 / h[j]
+        rows.append(row)
+    for j in sorted({1, p - 2}):    # S''' continuous at the second and second-last knots
+        row = [Fraction(0)] * (2 * p)
+        row[j - 1:j + 2] = -h[j], h[j - 1] + h[j], -h[j - 1]
+        rows.append(row)
+    if p == 3:
+        rows.append([Fraction(1), Fraction(-1)] + [Fraction(0)] * (2 * p - 2))
+    m = [row[p:] for row in rref(rows, p)[0]]
+    unit = [[Fraction(int(g == j)) for g in range(p)] for j in range(p)]
+    return np.array([[unit[j],
+                      [(b - a) / h[j] - h[j] * (2 * c + d) / 6 for a, b, c, d in zip(unit[j], unit[j + 1], m[j], m[j + 1])],
+                      [c / 2 for c in m[j]],
+                      [(d - c) / (6 * h[j]) for c, d in zip(m[j], m[j + 1])]] for j in range(p - 1)], dtype=float)
 
 
 def spline_optimum(grid, curve):
@@ -222,38 +247,62 @@ def argmin_reach(grid, table, sign, level):
     (``table``: seeds × grid losses): the extreme m in [grid ends] that survives one-sided t's on per-seed splines (n − 1
     df), slope sign·S'(m) > 0 at ``level`` / 2 and, per grid point x, gap S(m) − S(x) > 0 at ``level`` / (2 · points);
     the end opposite ``sign`` is always kept. Exact at any curve: m* has E S'(m*) = 0 (interior) or sign·E S'(m*) ≤ 0
-    (at the ``sign`` end), and E S(m*) ≤ E S(x), so it is cut with probability ≤ ``level`` (Gaussian seeds)."""
+    (at the ``sign`` end), and E S(m*) ≤ E S(x), so it is cut with probability ≤ ``level`` (Gaussian seeds).
+
+    Each test's per-seed values y(t) on a piece are cubics in t; m is cut iff some test has κ·mean(y) > ‖y − mean(y)‖
+    (κ = √(n(n − 1)) / critical: the t above its critical value). The kept set's far end is found by subdivision, a
+    part discarded only where interval bounds certify a cut on all of it: per-term endpoint bounds on t ≥ 0, every
+    rounding covered by γ (twice the longest rounded chain, as Higham's γ_N) times the bound with absolute values, the
+    data differenced to the gap's own grid point so offsets carry no rounding. So the reach only ever errs outward: on
+    the far side of the kept set's true end, by at most 2⁻⁴⁰ of a piece where the cut is certifiable."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     if n < 2:
         raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
-    critical = [float(stats.t.isf(level / 2, n - 1))] + [float(stats.t.isf(level / (2 * points), n - 1))] * points
-    values = np.einsum("pjg,ig->jpi", _basis(tuple(grid)).c, table)    # per piece, seed: S's cubic in t = m − grid[j]
-    shift = np.zeros((points, 4, n))
-    shift[:, 3] = table.T
-    rounding = 64 * np.finfo(float).eps * np.abs(table).max()    # a gap to a grid point at that point is 0, not noise
+    critical = np.array([stats.t.isf(level / 2, n - 1)] + [stats.t.isf(level / (2 * points), n - 1)] * points)
+    kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
+    gamma = (2 * n + points + 32) * np.finfo(float).eps
+    pieces = _pieces(tuple(grid))
+    powers = np.arange(4)
 
-    def kept(polys, t):    # per (mean, variance, critical): mean ≤ 0 (to rounding) or its t ≤ critical
-        return all(np.polyval(m, t) <= rounding or n * np.polyval(m, t) ** 2 <= c**2 * np.polyval(v, t)
-                   for m, v, c in polys)
+    def far_end(j):    # the far end of piece j's kept set in t, or None where every test certifies a cut
+        k = pieces[j]
+        coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
+        delta = np.stack([table - table[:, [g]] for g in (j, *range(points))])    # tests × seeds × points
+        mean = delta.mean(axis=1)
+        size = np.abs(delta).mean(axis=1)
+        mu = np.einsum("akg,ag->ak", coefficients, mean)
+        mu_size = np.einsum("akg,ag->ak", np.abs(coefficients), size)
+        dev = np.einsum("akg,aig->aik", coefficients, delta - mean[:, None]).reshape(-1, 4)    # (tests · seeds) × 4
+        dev_size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]).reshape(-1, 4)
 
-    order = range(len(grid) - 2, -1, -1) if sign > 0 else range(len(grid) - 1)
-    for j in order:
-        tests = [sign * values[j, :3] * np.array([3.0, 2.0, 1.0])[:, None], *(values[j] - shift)]
-        polys = []
-        for per_seed, c in zip(tests, critical):
-            mean = per_seed.mean(axis=1)
-            dev = per_seed - mean[:, None]
-            polys.append((mean, sum(np.convolve(row, row) for row in dev.T) / (n - 1), c))
-        width = grid[j + 1] - grid[j]
-        edges = [p for m, v, c in polys for p in (m, np.polysub(n * np.convolve(m, m), c**2 * v))]    # a kept set's ends
-        cuts = sorted({0.0, width, *(r.real for e in edges if e.any() for r in np.roots(np.trim_zeros(e, "f"))
-                                     if abs(r.imag) < 1e-9 and 0 < r.real < width)})
-        spans = [(lo, hi) for lo, hi in zip(cuts, cuts[1:]) if kept(polys, (lo + hi) / 2)]
-        kept_cuts = [t for t in cuts if kept(polys, t)]
-        if spans or kept_cuts:
-            t = (max if sign > 0 else min)([hi if sign > 0 else lo for lo, hi in spans] + kept_cuts)
-            return grid[j + 1] if t == width else grid[j] + t
+        def cut(a, b):    # per interval [a_i, b_i] (0 ≤ a_i ≤ b_i): some test certifies a cut on all of it
+            at_a, at_b = (a[:, None] ** powers).T, (b[:, None] ** powers).T    # t^k is increasing on t ≥ 0
+            low = np.maximum(mu, 0) @ at_a + np.minimum(mu, 0) @ at_b - gamma * mu_size @ at_b
+            above = np.maximum(dev, 0) @ at_b + np.minimum(dev, 0) @ at_a
+            below = np.maximum(dev, 0) @ at_a + np.minimum(dev, 0) @ at_b
+            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b).reshape(len(mu), n, -1)
+            return np.any(kappa[:, None] * low * (1 - gamma) > np.sqrt((spread**2).sum(axis=1)) * (1 + gamma), axis=0)
+
+        def search(a, b):    # the far end of the kept set on [a, b] in t, or None: 16 parts, farthest first
+            edges = np.linspace(a, b, 17)
+            low, high = edges[:-1], edges[1:]
+            far = high if sign > 0 else low
+            alive = ~cut(np.concatenate([low, far]), np.concatenate([high, far]))    # the parts, then their far ends
+            for i in range(15, -1, -1) if sign > 0 else range(16):
+                if alive[i] and (alive[16 + i] or high[i] - low[i] <= resolution):
+                    return far[i]
+                if alive[i] and (t := search(low[i], high[i])) is not None:
+                    return t
+            return None
+
+        width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))    # covers the exact piece
+        resolution = width * 2.0**-40
+        return search(0.0, width)
+
+    for j in range(len(grid) - 2, -1, -1) if sign > 0 else range(len(grid) - 1):
+        if (t := far_end(j)) is not None:
+            return float(min(max(np.nextafter(grid[j] + t, sign * math.inf), grid[j]), grid[j + 1]))
     return grid[0] if sign > 0 else grid[-1]
 
 

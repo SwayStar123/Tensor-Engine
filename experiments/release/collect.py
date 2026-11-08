@@ -293,10 +293,14 @@ def _target_gates(runs):
     )
 
 
+class Diverged(ValueError):
+    """A compared seed diverged inside seed 1's block: gate 2.1's arm is undetermined, which fails (PROTOCOL 2.1)."""
+
+
 def _seed_curves(runs, arch, arm, compared):
-    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the block
-    around its best point where seed 1 and every ``compared`` seed are finite (`sweep.finite_block`); the compared seeds'
-    losses there); Pending while runs are missing, ValueError (naming the curve) when their mean's spline has no
+    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
+    block around its best point (`sweep.finite_block`); the compared seeds' losses there); Pending while runs are
+    missing, Diverged where a compared run there diverged, ValueError (naming the curve) when their mean's spline has no
     interior minimum (`verdicts.spline_optimum`)."""
     curves = []
     for width in sweep.PROTOCOL["widths"]:
@@ -317,21 +321,22 @@ def _seed_curves(runs, arch, arm, compared):
         block = sweep.finite_block(first, [losses[x, 1] for x in first])
         if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
             raise analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing)
-        grid = sweep.finite_block(block, [losses[x, 1] if all(math.isfinite(losses[x, seed]) for seed in compared)
-                                          else math.inf for x in block])
-        table = [[losses[x, seed] for x in grid] for seed in compared]
+        if diverged := [(x, seed) for seed in compared for x in block if not math.isfinite(losses[x, seed])]:
+            raise Diverged(f"{name}: undetermined: compared runs (lr, seed) {diverged} diverged inside seed 1's block "
+                           "(cut there, the compared seeds would choose the tested grid)")
+        table = [[losses[x, seed] for x in block] for seed in compared]
         try:
-            verdicts.spline_optimum(grid, [sum(column) / len(column) for column in zip(*table)])
+            verdicts.spline_optimum(block, [sum(column) / len(column) for column in zip(*table)])
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
-        curves.append((grid, table))
+        curves.append((block, table))
     return curves
 
 
 def _arm21(runs, arch, arm):
     """One arm's gate-2.1 decision as (status, note): the compared seeds (2.. of the registered seeds) on each W width's
-    seed-1 grid (`_seed_curves`; a width whose seed-mean spline has no interior minimum fails); the Engine's drift slope
-    shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni argmin reaches, exact, PROTOCOL 2.1)."""
+    seed-1 grid (`_seed_curves`; a compared seed diverging there or a width whose seed-mean spline has no interior
+    minimum fails); the Engine's drift slope shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni argmin reaches, exact, PROTOCOL 2.1)."""
     tau = analyze.drift_tolerance(arch)
     try:
         found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.PROTOCOL["seeds"][1:]),

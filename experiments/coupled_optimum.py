@@ -311,7 +311,7 @@ def calibration_law(name, slope, record=None):
 
 def calibration_rows(names, seed_counts, reps, record=None, seed=7):
     """PROTOCOL's calibration table rows: per law the largest size over ``seed_counts`` (pass rate among null draws of
-    the Engine's test at drift +-τ and of SP's at 0) and the Engine's pass rate at drift 0 at each count."""
+    the Engine's test at drift +-τ and of SP's at 0) and the Engine's pass and refusal rates at drift 0 at each count."""
     tau = analyze.drift_tolerance("llama")
     rows = []
     for name in names:
@@ -321,8 +321,9 @@ def calibration_rows(names, seed_counts, reps, record=None, seed=7):
 
         size = [max(r["null pass"] or 0.0 for r in rates(slope, test))
                 for slope, test in ((tau, "fixed"), (-tau, "fixed"), (0.0, "falls"))]
-        power = " / ".join(f"{r['pass']:.2f}" for r in rates(0.0, "fixed"))
-        rows.append(f"| {name} | {size[0]:.3f} / {size[1]:.3f} | {size[2]:.3f} | {power} |")
+        power = rates(0.0, "fixed")
+        rows.append(f"| {name} | {size[0]:.3f} / {size[1]:.3f} | {size[2]:.3f} | "
+                    + " | ".join(" / ".join(f"{r[key]:.2f}" for r in power) for key in ("pass", "refused")) + " |")
     return rows
 
 
@@ -334,13 +335,13 @@ def true_optimum(grid, curve):
 
 
 def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
-    """{"pass", "null", "null pass"}: over ``reps`` draws of ``law``'s runs, W's widths and seeds 1..n + 1 standing in
-    for the protocol's, the rate at which the collector (`collect._arm21`; Engine rows for ``test`` "fixed", SP rows for
-    "falls") passes gate 2.1, the share of draws whose truth is in the test's null, and the pass rate among those. The
-    runs are the sweep's: seed 1 on the registered grid plus `sweep.extension_lrs`, the compared seeds on
-    `sweep.finite_block` of seed 1's. The truth is the OLS slope of `true_optimum` of ``law``'s mean on the grids the
-    collector reads (seed 1's block where `_seed_curves` fails); null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's
-    draw is the same at every n (common random numbers)."""
+    """{"pass", "refused", "null", "null pass"}: over ``reps`` draws of ``law``'s runs, W's widths and seeds 1..n + 1
+    standing in for the protocol's, the rate at which the collector (`collect._arm21`; Engine rows for ``test`` "fixed",
+    SP rows for "falls") passes gate 2.1, the rate it refuses (`collect.Diverged`), the share of draws whose truth is in
+    the test's null, and the pass rate among those. The runs are the sweep's: seed 1 on the registered grid plus
+    `sweep.extension_lrs`, the compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of
+    `true_optimum` of ``law``'s mean on those blocks; null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's draw is the
+    same at every n (common random numbers)."""
     arm = "engine" if test == "fixed" else "sp"
     tau = analyze.drift_tolerance(arch)
     centre = sweep.PROTOCOL["centres"][arch][arm]
@@ -350,7 +351,7 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
     root, shape = u * np.sqrt(s), np.shape(law.mean)
     a = np.asarray([math.log2(w) for w in law.widths]) - np.mean([math.log2(w) for w in law.widths])
     a /= a @ a
-    hits = dict.fromkeys(("pass", "null", "null pass"), 0)
+    hits = dict.fromkeys(("pass", "refused", "null", "null pass"), 0)
     seeds = list(range(1, n + 2))
     with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), seeds=seeds):
         for rep in range(reps):
@@ -374,16 +375,18 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
                 blocks.append(block)
             passed = collect._arm21(runs, arch, arm)[0] == "PASS"
             try:
-                grids = [grid for grid, _ in collect._seed_curves(runs, arch, arm, seeds[1:])]
-            except ValueError:
-                grids = blocks
+                collect._seed_curves(runs, arch, arm, seeds[1:])
+            except collect.Diverged:
+                hits["refused"] += 1
+            except ValueError:    # no interior minimum: a FAIL, not a refusal
+                pass
             truth = sum(a_k * true_optimum(np.asarray(grid) - centre, law.mean[k][[index[x] for x in grid]])
-                        for k, (a_k, grid) in enumerate(zip(a, grids)))
+                        for k, (a_k, grid) in enumerate(zip(a, blocks)))
             null = abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9
             hits["pass"] += passed
             hits["null"] += null
             hits["null pass"] += passed and null
-    return {"pass": hits["pass"] / reps, "null": hits["null"] / reps,
+    return {"pass": hits["pass"] / reps, "refused": hits["refused"] / reps, "null": hits["null"] / reps,
             "null pass": hits["null pass"] / hits["null"] if hits["null"] else None}
 
 
