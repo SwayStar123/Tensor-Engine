@@ -198,18 +198,18 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     if odd or (op.param is not None and "param" in of(op).linear_inputs(op)
                and (op.param.name in zero or op.param.name in draws)):
         return ZERO_MEAN                # (a zero parameter's product is zero)
+    differs = f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block" if param else None
     rule = of(op).own_gains(op)
     if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
-        return _Mean(False, f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the blocks is "
-                            "not derived")
+        return _Mean(False, differs or f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the "
+                                       "blocks is not derived")
     algebra = _Passes()
     gains = rule.gains([ONE] * len(xs), ONE, algebra)
     passed = [x for x, g in zip(xs, gains) if g is not None]
     rests = [x.rest for x in passed] + [f"{op.kind} {op.output.name} reads {t.name} other than linearly"
                                         for t, x, g in zip(op.inputs, xs, gains) if g is None and x != WHOLE]
     if param:                           # a symmetric draw added (a bias) is mean zero; a value multiplying is not known
-        rests.append(MEAN_ZERO if op.param.name in draws and not algebra.read
-                     else f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block")
+        rests.append(MEAN_ZERO if op.param.name in draws and not algebra.read else differs)
     elif "buffer" in op.attrs and buffers_differ:
         rests.append(f"{op.kind} {op.output.name} reads a per-layer buffer")
     elif per_block:
