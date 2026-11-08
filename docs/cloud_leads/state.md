@@ -10,7 +10,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   copy information, the same root as #142's per-primitive axis alignment.
 - #141 (task 77b, eevee): review fixes (M9 clock from fitted powers, pruned shares, route selection slope). Audit
   groups 1, 2, 3, 5 wait on it (group 2 also on #150); group 7 is task 100; group 9 after them.
-- Task 97 (Gemma's own fraction) running. #150 (task 99, copy information by position): approved, merging master;
+- #151 (task 97, own fraction): one must-fix left (Violation from an upper bound). Then task 101 (a master
+  defect: the residual reads repeated writes as a CLT sum). #150 (task 99, copy information by position): approved, merging master;
   the same lead fixes master's failing corpus cases hf_mixtral_batched_mm / hf_qwen3_moe_batched_mm (own PR).
 - Task 100 (audit group 7, frontend reach) running.
 - Task 95 (moonshots 3, chansey): #146 merged. #145 (p27 + frozen parameters: keep them in d.params) and #147
