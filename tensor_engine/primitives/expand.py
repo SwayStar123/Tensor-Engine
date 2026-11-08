@@ -99,9 +99,11 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def copy_flow(self, op, copies):
-        """The axes the input is copied along (new axes of the output), besides the inputs' own."""
-        new = frozenset(op.output.dims[j].name for j in self.copy_axes(op))
-        return super().copy_flow(op, copies) | new
+        """The axes the input is copied along (new axes of the output), besides the inputs' own; a name also naming a
+        kept dim is not one (a copy set's name means identical along every dim of that name)."""
+        axes = self.copy_axes(op)
+        kept = {d.name for j, d in enumerate(op.output.dims) if j not in axes}
+        return super().copy_flow(op, copies) | (frozenset(op.output.dims[j].name for j in axes) - kept)
 
     def exact_quantities(self, op):
         return ("forward", "delta")     # copies; the gradient sums over them

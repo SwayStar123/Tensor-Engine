@@ -205,17 +205,17 @@ def _presence(n):
 
 def _calls(op):
     """(direction, channel, dx sign, which changes are present) to run for an op."""
-    n = len(op.inputs)
+    n, m = len(op.inputs), len(rules.operands(op))     # a delta reads its operands (`rules.operands`)
     out = [("forward", None, 1, (True,) * n), ("backward", None, 1, (True,) * n)]
     if op.param is not None:
         out.append(("param_activation", None, 1, (True,) * n))
     # a negative change exercises the branches that compare the change with the input (the norm's relative change)
     out += [("delta", str(c), s, pr) for c in rules.CHANGE_CHANNELS + (rules.Channel.DEVIATION,) for s in (1, -1)
-            for pr in _presence(n)]
+            for pr in _presence(m)]
     # the noise channels (a fresh-per-step mask's noise, `rules.NOISE_CHANNELS`): the change rules under the channel's
     # own assumptions (`rules.noise_assumptions`), with the parameters frozen
     out += [("delta", c, s, pr) for c in (str(c) for c in rules.NOISE_CHANNELS) for s in (1, -1)
-            for pr in _presence(n)]
+            for pr in _presence(m)]
     return out
 
 
@@ -237,8 +237,9 @@ def _deviation_variants(symbolic, op, direction, channel, a, p, present, sign):
 
 def rule_keys(ops) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph."""
-    keys, symbolic = {}, attainment.Symbolic()
+    the assumptions resolve on the op's graph. A term through an unattained claim's unlisted key (upper_only:
+    `attainment.Table`) needs only that factor's keys: its other factors decide nothing (`attainment.settled`)."""
+    keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
         assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
         if op.kind in ("linear", "mix"):
@@ -254,8 +255,11 @@ def rule_keys(ops) -> dict:
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
                     for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
                         for f in found:
-                            for source, index in (ref for factor in f.factors for ref in factor):
-                                keys.setdefault((op.kind, direction, source, index, f.role), op.output.name)
+                            factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
+                                             for source, index in factor) for factor in f.factors]
+                            factors = [factor for factor in factors if all(map(table.defaulted, factor))] or factors
+                            for key in (key for factor in factors for key in factor):
+                                keys.setdefault(tuple(key), op.output.name)
     return keys
 
 
@@ -389,8 +393,19 @@ def test_every_returned_term_is_attributed(returned):
 
 
 def test_attains_covers_every_returned_term(returned):
-    missing = sorted(k for k in returned if k not in ATTAINS)
+    table = attainment.attains_table()          # an unattained claim's keys read upper_only unlisted (`Table`)
+    missing = sorted(k for k in returned if k not in table)
     assert not missing, f"terms the rules return without an ATTAINS entry: {missing}"
+
+
+def test_an_unattained_claim_defaults_only_where_its_term_is_classified_upper_only():
+    """coefficient_gradient lists term 0 upper_only and term 1 exact: a new role reads upper_only at term 0 only, so at
+    term 1 `test_attains_covers_every_returned_term` still forces a decision."""
+    table = attainment.attains_table()
+    listed = {how for key, (how, _) in table.items() if key[2:4] == ("coefficient_gradient", 1)}
+    assert listed == {"exact"}
+    assert table[("mix", "backward", "coefficient_gradient", 0, "in0: new")][0] == "upper_only"
+    assert ("mix", "backward", "coefficient_gradient", 1, "in0: new") not in table
 
 
 def test_attains_has_no_stale_entries(returned):
@@ -464,8 +479,8 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
-        given = detail[len("given "):] if detail.startswith("given ") else None
-        assert detail == "" or given in stated_by_kind.get(kind, set()), detail
+        given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
+        assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
     elif how == "lower":
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]

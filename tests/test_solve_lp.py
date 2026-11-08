@@ -449,7 +449,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
-    def evaluated(g, scales, assumptions, factors):
+    def evaluated(g, scales, assumptions, factors, unsettled=False):
         result = SimpleNamespace(mu=scales["weight"].mu, grad=Mono())
         return solve.Derivation(g, assumptions, {"weight": result}, {}, {}, {}, {})
 

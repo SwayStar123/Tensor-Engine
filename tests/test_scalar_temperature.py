@@ -178,7 +178,10 @@ def test_mapped_gain_init_is_held_fixed():
     # what the unpinned rules execute: their scales, but the fixed constants at their constant (pinned)
     executed = {**free.scales, **{name: replace(free.scales[name], sigma=pinned.scales[name].sigma)
                                   for name in traced.graph.fixed_inits}}
-    at = predicted(pinned, executed, "depth")["forward", gate]
+    # the gate's forward at init: the executed rules' steps diverge (an unsettled evaluation, refused), so it is read
+    # with the steps off, which the init forward does not read
+    at = predicted(pinned, {name: replace(s, mu=None, grown=None) for name, s in executed.items()}, "depth")[
+        "forward", gate]
     for d, conforms in ((pinned, True), (free, False)):
         measured, hidden = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM, ratios=STACK_RATIOS,
                                   allow_unobservable=True)

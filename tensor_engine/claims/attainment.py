@@ -29,14 +29,56 @@ class Key(NamedTuple):
     role: str
 
 
-def attains_table() -> dict[tuple, tuple[str, str]]:
+class Table(dict):
+    """``positivity.ATTAINS`` as (how, detail) pairs (`attains_table`). A key it lacks whose source claim is unattained
+    (`Claim.unattained`) reads upper_only with the claim's reason where every listed key of its (source, term index) is
+    upper_only (or none is): those readings are upper bounds whatever their role (e.g. a route's flip term at any margin
+    exponent, whose roles scale with it). Any other missing key stays missing."""
+
+    def __init__(self, entries: dict):
+        super().__init__(entries)
+        self.decided = frozenset(key[2:4] for key, (how, _) in entries.items() if how != "upper_only")
+
+    def __missing__(self, key):
+        from . import CLAIMS
+        claim = CLAIMS.get(key[2])
+        if claim is None or not claim.unattained or tuple(key[2:4]) in self.decided:
+            raise KeyError(key)
+        return "upper_only", claim.unattained
+
+    def __contains__(self, key):
+        try:
+            self[key]
+        except KeyError:
+            return False
+        return True
+
+    def defaulted(self, key) -> bool:
+        """Whether ``key`` reads its unattained claim's default, unlisted."""
+        return not dict.__contains__(self, key) and key in self
+
+
+def attains_table() -> Table:
     """Read ``positivity.ATTAINS`` into structured status/detail pairs."""
     from . import positivity
-    out = {}
+    entries = {}
     for key, value in positivity.ATTAINS.items():
         how, _, detail = str(value).partition(":")
-        out[key] = (how.strip(), detail.strip())
-    return out
+        entries[key] = (how.strip(), detail.strip())
+    return Table(entries)
+
+
+def settled(factor: tuple, table: Table) -> bool:
+    """Whether the table classifies every alternative of a factor, none exact or lower: a reading with such a factor is
+    not attained whatever its other factors' keys."""
+    return all(key in table and table[key][0] not in ("exact", "lower") for key in factor)
+
+
+def missing(readings, table: Table) -> list:
+    """The keys of ``readings`` the table lacks that their classification depends on: those of readings with no
+    `settled` factor."""
+    return sorted({key for reading in readings if not any(settled(f, table) for f in reading.factors)
+                   for factor in reading.factors for key in factor if key not in table})
 
 
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
@@ -189,11 +231,11 @@ def forward_attained(op: Op, role: Affine, values: dict, found: list | None, tab
         elif f.returned is not f.term and concrete(f.returned, values) == role:
             wholes.setdefault(id(f.returned), []).append(reading)
     readings = readings or [whole(parts) for parts in wholes.values()]
-    keys = {key for reading in readings for factor in reading.factors for key in factor}
-    missing = sorted(key for key in keys if key not in table)
-    if not readings or missing:
+    keys = {key for reading in readings for factor in reading.factors for key in factor if key in table}
+    lacking = missing(readings, table)
+    if not readings or lacking:
         raise DerivationError(f"{op.output.name}: {op.kind} forward term {role} has no positivity classification "
-                              f"({missing or 'no rule term of that value'})")
+                              f"({lacking or 'no rule term of that value'})")
     return attained((tuple(readings),), {key: gated(key, table[key], lambda: init.met(op)) for key in keys})
 
 
@@ -376,16 +418,17 @@ class Symbolic:
         if self.running:
             raise DerivationError("Symbolic.run is not reentrant")
         self.log, self.running = _Log(), True
-        n = len(op.inputs)
-        xs, g = [sym(f"x{i}") for i in range(n)], sym("g")
-        dxs = [sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
+        n, m = len(op.inputs), len(rules.operands(op))     # a delta reads its operands (`rules.operands`)
+        operand_xs, g = [sym(f"x{i}") for i in range(m)], sym("g")
+        xs = operand_xs[:n]
+        dxs = [sym(f"dx{i}", sign) if present[i] else None for i in range(len(present))]
         ctx = _SymbolicContext(op, a, channel, deviation_axis, deviating or {}, self.log)
         try:
             with attributing(self), maxes_reported(self.max), unlogged():
                 if direction == "forward":
                     out = [("", t) for t in rules.forward(op, xs, params, ctx)]
                 elif direction == "delta":
-                    out = [("", t) for t in rules.delta(op, xs, dxs, params, ctx)]
+                    out = [("", t) for t in rules.delta(op, operand_xs, dxs, params, ctx)]
                     out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
                 elif direction == "backward":
                     out = [(f"in{i}: ", t) for i, t in enumerate(rules.backward(op, xs, g, params, sym("factor"), a))]
@@ -395,7 +438,7 @@ class Symbolic:
             return None
         finally:
             self.running = False
-        signs = {f"dx{i}": sign for i in range(n)}
+        signs = {f"dx{i}": sign for i in range(m)}
         prefix = f"{op.attrs['fn']}: " if op.kind == "act" else ""
         found = []
         for slot, t in out:
