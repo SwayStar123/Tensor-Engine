@@ -28,6 +28,7 @@ class _Body(nn.Module):
         self.a = nn.Linear(width, width, bias=False)
         self.b = nn.Linear(width, width, bias=False)
         self.biased = nn.Linear(width, width)
+        self.norm = nn.LayerNorm(width)
         self.gate = nn.Linear(width, 1, bias=False)
         self.out = nn.Linear(width, 5, bias=False)
         self.softmax = nn.Softmax(-1)
@@ -51,6 +52,8 @@ class _Body(nn.Module):
             return F.softmax(self.out(h), dim=-1)
         elif how == "shared_biased_linear":
             h = self.biased(self.biased(h))
+        elif how == "shared_layer_norm":
+            h = self.norm(self.b(self.norm(h)))
         elif how == "token_gate":
             h = h * torch.sigmoid(self.gate(h))
         elif how == "buffer_product":
@@ -91,8 +94,8 @@ def _fails(reason):
 
 @pytest.mark.parametrize("how, kind", [
     ("sub", "add"),
-    pytest.param("shared_biased_linear", "bias",
-                 marks=_fails("GA2-F-7: a module applied twice is refused when it has a bias (weights share, biases do not)")),
+    ("shared_biased_linear", "bias"),
+    ("shared_layer_norm", "norm"),
     ("token_gate", "mul"),
     pytest.param("buffer_product", "mul",
                  marks=_fails("GA2-F-10 (rank 4): a growing fixed table is accepted added but refused multiplied")),
@@ -196,3 +199,28 @@ def test_unsupported_construct_is_a_frontend_error(how, what):
     """``what`` is refused with a FrontendError, not an AttributeError."""
     with pytest.raises(FrontendError):
         trace(_body(how), TOKENS, (16, 32), {"x": "BTF"})
+
+
+class _SharedTensors(nn.Module):
+    """One bias tensor in two Linear modules, one gain tensor in two LayerNorms."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.p, self.q = nn.Linear(width, width), nn.Linear(width, width)
+        self.q.bias = self.p.bias
+        self.n1, self.n2 = nn.LayerNorm(width), nn.LayerNorm(width)
+        self.n2.weight = self.n1.weight
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        return self.out(self.n2(self.q(self.n1(self.p(self.a(x))))))
+
+
+def test_a_bias_or_gain_tensor_read_by_two_modules_is_one_parameter():
+    """GA2-F-7: a parameter tensor is one engine parameter whatever op reads it, under its first reader's name."""
+    traced = trace(_SharedTensors, TOKENS, (16, 32), {"x": "BTF"})
+    readers = [op.param.name for op in traced.graph.ops if op.param is not None]
+    assert (readers.count("p.bias"), readers.count("n1.weight")) == (2, 2)
+    assert {"q.bias", "n2.weight"}.isdisjoint(traced.graph.params)
+    assert traced.aliases == {"q.bias": "p.bias", "n2.weight": "n1.weight"}

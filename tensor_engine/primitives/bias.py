@@ -45,7 +45,6 @@ class Bias(Primitive):
              param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,
              param_dims: tuple[Dim, ...] | None = None) -> Tensor:
         """Add a learned vector, optionally backed by a slice of shared storage."""
-        p = graph.params.get(param_name) if param_name else None
         expected = graph._suffix(x, dims)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):
@@ -55,10 +54,7 @@ class Bias(Primitive):
             if (len(expected) != 1 or len(stored) != 1 or expected[0].size != stored[0].size
                     or not Fraction(0) <= start < end <= Fraction(1)):
                 raise ValueError(f"bias {name}: invalid parameter slice {param_slice} for {stored} -> {expected}")
-        if p is not None and p.out_dims != stored:
-            raise ValueError(f"bias {name}: shared parameter {p.name!r} has shape {p.out_dims}, expected {stored}")
-        if p is None:
-            p = graph._param(param_name or name, stored, zero_init=zero_init)
+        p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
         attrs = {"bias_dims": expected} if param_slice is not None else {}
         return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
                          uses=graph._parameter_uses(x, expected, name=name), **attrs)

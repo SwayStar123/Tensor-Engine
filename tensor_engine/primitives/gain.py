@@ -48,9 +48,7 @@ class Gain(Primitive):
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
-        p = graph.params.get(param_name) if param_name else None
-        if p is None:
-            p = graph._param(param_name or name, dims)
+        p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name))
 
