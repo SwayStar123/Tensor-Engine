@@ -872,6 +872,15 @@ IN_BATCH_SCORES = Stated(
     "gradients, are not derived")
 
 
+# stated by `validate`'s conformance checks (`Check.stated`)
+CONFORMANCE_OBJECTIVE = Stated(
+    "conformance objective",
+    "conformance runs the loss seed `Graph.loss` states, O(1) sensitivity per loss-input entry with a Theta(1) mean "
+    "over rows, as 1/2 sum (y - t)^2 over the visible entries against independent targets t ~ N(1, 1): its gradient "
+    "y - t is O(1) per entry at any class count, has row mean E y - 1 and full-rank fluctuations. Cross-entropy at "
+    "uniform random labels would not: its per-entry gradient is C^-1/2 over C growing classes, its row mean zero")
+
+
 # stated by `precision.accumulation`
 MEAN_INDEPENDENT_ROUNDING = Stated(
     "mean-independent rounding",

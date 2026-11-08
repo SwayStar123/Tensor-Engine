@@ -69,7 +69,7 @@ def _body(how):
 
 
 def test_module_conformance_loss_is_not_rank_one_across_rows():
-    """Cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4; a loss
+    """The conformance objective's independent targets give a head gradient of full rank min(rows, classes) = 5; a loss
     summing the returned values would give rank 1."""
     build = _body("none")
     traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
@@ -80,7 +80,7 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     recorder = _ModuleRecorder(model, inputs, traced.stacks)
     recorder.run(*inputs)
     recorder.loss(roles_at).backward()
-    assert torch.linalg.matrix_rank(model.out.weight.grad) == 4
+    assert torch.linalg.matrix_rank(model.out.weight.grad) == 5
 
 
 def _fails(reason):

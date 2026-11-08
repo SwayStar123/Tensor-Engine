@@ -34,7 +34,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from .assumptions import GradientScale, Stated
+from .assumptions import CONFORMANCE_OBJECTIVE, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
 from .exponents import ONE, Mono
 from .init_law import InitLaw
@@ -163,7 +163,7 @@ class Check:
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
-    stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
+    stated: tuple[Stated, ...] = ()     # the derivation's (`Derivation.stated`) and the executed objective's
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
 
     @property
@@ -396,37 +396,36 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
     return values
 
 
-def _classes(graph, shape: Shape) -> int:
-    """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
-    (logits,) = graph.loss_inputs
-    if len(logits.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
-    return shape.size(graph, logits.dims[0].name)
-
-
-def _objective(y, features: int, targets, batch: int, generator=None):
-    """The loss of one loss value ``y`` laid out (batch, positions, *features) or, pairwise, (batch, queries, keys,
-    *features), summed over positions and averaged over the batch: cross-entropy over its classes (its one feature
-    axis) against ``targets`` (uniform random classes, drawn now from ``generator`` if None; the first positions if
-    ``y`` has fewer, e.g. after a `pool`), or, for pairwise scores such as a top-k selector's (`keymask.objective`),
-    cross-entropy over the keys against a uniform random visible (finite) key per row (rows without one are left
-    out). Draws run on the CPU, so a CPU ``generator`` serves any device."""
-    if y.dim() == 3 + features:
+def _objective(t, y, targets, batch: int):
+    """The cross-entropy of one loss input ``t`` (executed value ``y``) under a data law's labels, summed over positions
+    and averaged over the batch: over its classes (its one feature dim) against ``targets`` (uniform random classes,
+    drawn now if None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch,
+    queries, keys, *dims) tensor such as a top-k selector's scores (`keymask.objective`), over the keys against a
+    uniform random visible (finite) key per row (rows without one are left out)."""
+    if y.dim() == 3 + len(t.dims):
         rows = y.movedim(2, -1).reshape(-1, y.shape[2])
         finite = torch.isfinite(rows)
         keep = finite.any(dim=1)
         rows, finite = rows[keep], finite[keep]
-        chosen = torch.multinomial(finite.double().cpu(), 1, generator=generator).squeeze(1)
-        return F.cross_entropy(rows, chosen.to(rows.device), reduction="sum") / batch
-    if features != 1:
-        raise NotImplementedError(f"cross-entropy over {features} feature axes")
+        chosen = torch.multinomial(finite.double(), 1).squeeze(1)
+        return F.cross_entropy(rows, chosen, reduction="sum") / batch
+    if len(t.dims) != 1:
+        raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2], generator=generator).to(y.device)
+        targets = torch.randint(0, y.shape[-1], y.shape[:2])
     expected = y.shape[:-1]
     if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
     targets = targets[tuple(slice(0, size) for size in expected)]
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
+
+
+def _regression(y, generator=None):
+    """`CONFORMANCE_OBJECTIVE` on one loss value: 1/2 sum (y - t)^2 over its visible (finite) entries, t ~ N(1, 1)
+    independent per entry, drawn on the CPU from ``generator`` (the global one if None)."""
+    targets = torch.randn(y.shape, generator=generator, dtype=y.dtype).add_(1).to(y.device)
+    visible = torch.isfinite(y)
+    return 0.5 * (y[visible] - targets[visible]).pow(2).sum()
 
 
 def _loss_positions(t, y, batch: int) -> int:
@@ -436,15 +435,26 @@ def _loss_positions(t, y, batch: int) -> int:
     return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
 
 
-def _mean_loss(graph, logits, targets, batch: int):
-    """The mean loss: the sum of every loss input's `_objective` over the loss inputs' common position count T
-    (`_loss_positions`), so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different
-    position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
+def _common_positions(graph, logits, batch: int) -> int:
+    """The loss inputs' common position count T (`_loss_positions`), which a mean loss divides by, so the step averages
+    each parameter's uses (`rules.param_activation`). Different counts raise: the T that rescales tensor gradients to
+    the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                   "the count rescaling tensor gradients to the summed loss is ambiguous")
-    return sum(_objective(y, len(t.dims), targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+    return counts.pop()
+
+
+def _mean_loss(graph, logits, targets, batch: int):
+    """The mean over the batch and positions (`_common_positions`) of every loss input's cross-entropy (`_objective`)."""
+    T = _common_positions(graph, logits, batch)
+    return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / T
+
+
+def _conformance_loss(graph, logits, batch: int):
+    """The mean over the batch and positions (`_common_positions`) of every loss input's `_regression`."""
+    return sum(map(_regression, logits)) / (batch * _common_positions(graph, logits, batch))
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
@@ -559,13 +569,12 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
-    (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`), averaged
-    over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
-    one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
-    batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
-    selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
-    docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
-    graph at the measurement's counts (`at_measurement`)."""
+    (`_inputs`) and the loss is `CONFORMANCE_OBJECTIVE`, summed over the loss inputs (an auxiliary objective,
+    `Graph.loss`) and averaged over the batch and positions (`_conformance_loss`). ``step`` selects the optimizer
+    update to measure: preceding updates use deterministic fresh batches, and the reported forward, gradients and delta
+    use one fresh batch immediately before and after the selected update. ``init_law``: how the random parameters are
+    drawn (`init_law`). ``base_eps``: as the module docstring's; ``base_betas``: the optimizer's (`param_groups`).
+    Without a ``derivation`` it derives and runs the graph at the measurement's counts (`at_measurement`)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -589,29 +598,23 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         for seed in range(seed_offset, seed_offset + seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
-            single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                                base_betas=base_betas))
 
-            def batch_and_targets():
-                inputs = _inputs(graph, shape, batch, T)
-                targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
-                return inputs, targets
-
             for _ in range(1, step):
-                inputs, targets = batch_and_targets()
+                inputs = _inputs(graph, shape, batch, T)
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                _conformance_loss(graph, logits, batch).backward()
                 opt.step()
 
-            inputs, targets = batch_and_targets()
+            inputs = _inputs(graph, shape, batch, T)
             # the passes before and after the step reuse one top-k selection; the preceding updates do not
             with HeldSelection() as held:
                 opt.zero_grad()
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                _conformance_loss(graph, logits, batch).backward()
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
                 count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
                 for name, xs in rec.items():
@@ -810,7 +813,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated))
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
+                            stated=(*d.stated, CONFORMANCE_OBJECTIVE)))
     return checks
 
 
@@ -860,19 +864,9 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return rows.pop()
 
     def loss(self, roles_at, generator=None):
-        """`_mean_loss` on the loss values (`loss_values`): each one's `_objective`, laid out by its roles, its labels
-        drawn from ``generator``, over their common positions (`rows`)."""
+        """`_conformance_loss` on the loss values (`loss_values`), its targets drawn from ``generator``."""
         batch, positions = self.rows(roles_at)
-        total = 0
-        for x, roles in self.loss_values(roles_at):
-            order = [k for role in ("batch", "pos", "key", "feat") for k, r in enumerate(roles) if r == role]
-            if len(order) != x.dim():
-                raise ValueError(f"loss value axis roles {roles} outside batch / pos / key / feat")
-            features = [size for size, r in zip(x.shape, roles) if r == "feat"]
-            keys = [math.prod(size for size, r in zip(x.shape, roles) if r == "key")] if "key" in roles else []
-            y = x.permute(order).reshape(batch, positions, *keys, *features)
-            total = total + _objective(y, len(features), None, batch, generator)
-        return total / positions
+        return sum(_regression(x, generator) for x, _ in self.loss_values(roles_at)) / (batch * positions)
 
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run
@@ -1463,7 +1457,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
-    `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
+    `EngineOptimizer`), in float64 on the mean cross-entropy under ``data``'s laws (`_mean_loss`). ``data``: the laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
