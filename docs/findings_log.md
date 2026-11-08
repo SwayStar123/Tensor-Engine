@@ -177,6 +177,13 @@ layers' TP gradients and updates have the same orders. So the rest of Δq is not
 lineage does not separate the layers (in both, Δq's rest and k share the embedding's and earlier blocks' sources).
 Open: why layer 1 is aligned at step 1. Onset keeps the aligned reading, an upper bound; a test pins onset ≥ TP on
 every step-1 change of 1- and 2-layer transformers.
+## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
+
+gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is
+K = 0 and the engine's readouts agree. Conditioning the reader on its training history is false (p24 Prop 3.1) and not
+used; the affine-projection certificate is sufficient, not necessary, for a Gaussian limit (p24 Prop 9.1, reproduced
+numerically). `tp/`'s fluctuation contraction runs at every step but its theorem covers
+fresh readers only: stated in `claim_bridge.TRAINED_READER_OPEN`, trained readers open.
 
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
