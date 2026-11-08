@@ -25,7 +25,7 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import _build_check_graph, trace
 from tensor_engine.primitives import of
-from tensor_engine.primitives.expand import copy_map, expand_copies
+from tensor_engine.primitives.expand import copy_map, expand_copies, placed_sources
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -660,9 +660,13 @@ def test_expand_executes_copies_and_repeats():
     sizes = {"d": 3, "n": 2, "kv": 2, "h": 4}
     size = lambda dim: sizes[dim.name]      # noqa: E731
     x = torch.randn(2, 5, 3)
-    assert torch.equal(expand_copies(x, (d,), (n, d), size), x[:, :, None].expand(2, 5, 2, 3))
+    assert torch.equal(expand_copies(x, copy_map((d,), (n, d)), (n, d), size), x[:, :, None].expand(2, 5, 2, 3))
     y = torch.randn(2, 5, 2, 3)
-    assert torch.equal(expand_copies(y, (kv, d), (h, d), size), y.repeat_interleave(2, dim=2))
+    assert torch.equal(expand_copies(y, copy_map((kv, d), (h, d)), (h, d), size), y.repeat_interleave(2, dim=2))
+    # copies of each kv head placed after it, as many as there are kv heads (the same dim): the given new axis decides
+    assert placed_sources(2, 3, (1,)) == [0, None, 1]
+    assert torch.equal(expand_copies(y, placed_sources(2, 3, (1,)), (kv, kv, d), size),
+                       y[:, :, :, None].expand(2, 5, 2, 2, 3))
 
 
 def test_conformance_graph_executes():

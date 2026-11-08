@@ -139,11 +139,9 @@ def test_depth_stack_found_by_structure_not_by_numbered_names():
     assert "stream" in [op.kind for op in traced.graph.ops]
 
 
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-9: expand misread when the copy axis and its neighbour have equal size (n_kv == n_rep)")
 def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
-    """Llama's repeat_kv: kv[:, :, None].expand(B, n_kv, n_rep, T, hd).reshape(B, n_kv * n_rep, T, hd). It traces for
-    (n_kv, n_rep) = (2, 3), (3, 2), (2, 4), (4, 2); (2, 2) is the same computation."""
+    """Llama's repeat_kv: kv[:, :, None].expand(B, n_kv, n_rep, T, hd).reshape(B, n_kv * n_rep, T, hd). The copy axis
+    is the inserted size-1 axis whatever the counts, equal ones included (values: the graph-equals-model check)."""
     class Repeat(nn.Module):
         def __init__(self, width, n_kv, n_rep):
             super().__init__()
@@ -158,7 +156,7 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
             y = kv[:, :, None].expand(B, self.n_kv, self.n_rep, T, self.hd).reshape(B, self.n_kv * self.n_rep, T, self.hd)
             return self.out(y.transpose(1, 2).reshape(B, T, -1))
 
-    for n_kv, n_rep in ((2, 3), (3, 2), (2, 2)):
+    for n_kv, n_rep in ((2, 3), (3, 2), (2, 2), (3, 3), (4, 1)):
         trace(lambda width: Repeat(width, n_kv, n_rep), TOKENS, (16, 32), {"x": "BTF"})
 
 
