@@ -2,7 +2,7 @@
 must not label two index spaces. Two axes are one space where an op aligns them: axes of one name across an op's
 inputs, output and parameter, except a matrix's two sides (W of d_model x d_model maps one d_model space to another,
 as a merge of heads into d_model read by W_o, or an MLP's hidden-to-hidden weight). `split` gives every space past a
-name's first its own dim, so a key's dims, a sum's and a regroup's are per axis, not per name."""
+name's first its own dim, so a key's dims, a sum's and a regroup's are per index space, not per name."""
 from __future__ import annotations
 
 import copy
@@ -55,6 +55,10 @@ def _sides(op) -> dict[str, tuple]:
         output = _tensor_slots(op.output, n)
         if p is not None and _param_slots(p, "in_dims", n) and _param_slots(p, "out_dims", n):
             read, other = ("out_dims", "in_dims") if op.attrs.get("transpose") else ("in_dims", "out_dims")
+            if (len(inputs) > len(_param_slots(p, read, n)) or len(output) > len(_param_slots(p, other, n))
+                    or _param_slots(p, "group_dims", n)):
+                raise NotImplementedError(f"{op.output.name}: {n} is both sides of {p.name} and another axis of the "
+                                          "use: which space that axis is in is not determined")
             out[n] = (inputs + _param_slots(p, read, n), output + _param_slots(p, other, n))
         else:
             params = [] if p is None else [s for side in ("group_dims", "out_dims", "in_dims")
@@ -87,6 +91,8 @@ def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     """(``graph`` with one dim per index space, ``base`` with each new dim at its name's base size); the graph itself
     where no name labels two spaces. An op attribute or a tensor layout naming a dim both of whose spaces the op or
     tensor holds is refused (NotImplementedError): which one it means is not determined."""
+    if any(SPACE in name for name in graph.dims):
+        raise ValueError(f"{SPACE!r} separates a dim's name from its index space's (`split`)")
     union, sides = _spaces(graph)
     position = {t.name: i for i, t in enumerate(graph.tensors.values())}
     first: dict = {}        # space -> where it first appears (its first tensor in graph order, then parameters)
@@ -177,7 +183,8 @@ def _has_dim(value) -> bool:
 def _substitute(value, local: dict, own: tuple = ()):
     """``value`` (an attribute or a layout) with each growing `Dim` replaced by the op's or tensor's own one. A tuple of
     exactly the op parameter's dims (``own``: (old name, new dim) per side) is its storage and takes them one to one
-    (a stored square matrix's axes are its two sides; only sizes and the set of spaces are read from it)."""
+    (a stored square matrix's axes are its two sides, in an order not trusted: only sizes and the set of spaces are read
+    from it)."""
     if not _has_dim(value):
         return value
     if isinstance(value, Dim):

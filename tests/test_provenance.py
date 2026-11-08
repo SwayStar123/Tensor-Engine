@@ -427,6 +427,18 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     names = {t: split_graph.tensors[t].dims[0].name for t in ("W_in", "W", "W_t")}
     assert names["W_in"] == names["W_t"] != names["W"]
 
+    g = Graph()             # an axis of one name beside a matrix's two sides is in neither: refused
+    b = g.dim("b", width=1)
+    wide = g.linear(g.input("x", g.dim("in")), (b, b), "W_in")
+    g.loss(g.linear(g.linear(wide, b, "W", over=(b,)), g.dim("out"), "W_out"))
+    with pytest.raises(NotImplementedError, match="both sides of W"):
+        split(g, {"in": 4, "b": 8, "out": 4})
+    g = Graph()             # a dim already named as a split one would be reused: refused
+    b, taken = g.dim("b", width=1), g.dim(f"b{SPACE}2", width=1)
+    g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"))
+    with pytest.raises(ValueError, match="separates a dim's name"):
+        split(g, {"in": 4, "b": 8, f"b{SPACE}2": 8})
+
 
 def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     """A source carried by regroups onto b and onto c, multiplied with itself (S S#b S#c, all odd): `along` folds them

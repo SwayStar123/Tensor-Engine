@@ -253,7 +253,8 @@ class LimitModel:
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
     `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
-    mean-field network, every mask replaced by its mean)."""
+    mean-field network, every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
+    (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's)."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
