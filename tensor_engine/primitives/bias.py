@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import rulelang
+from .. import provenance, rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
@@ -156,10 +156,12 @@ class Bias(Primitive):
         return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # b is deterministic at init
+        # a sign-symmetric draw flips with x; a constant b (a traced "const" law) is no source: it breaks x's oddness
+        return provenance.par_merge(xs[0], {}) if _constant(op, sweep) else xs[0]
 
     def law(self, op, ins, sweep):
-        return None if op.param.name in sweep.out.pretrained else ins[0]    # plus zero or an independent Gaussian vector
+        # plus zero or an independent Gaussian vector; a pretrained or constant b shifts the law
+        return None if op.param.name in sweep.out.pretrained or _constant(op, sweep) else ins[0]
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
@@ -247,3 +249,8 @@ def _init_std(op, ctx) -> tuple[float, float]:
     """(stored, effective) entry std of the bias at init (`stored_std`, `weight_std`); 0 for a zero-init one
     (`Bias.init`)."""
     return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))
+
+
+def _constant(op, sweep) -> bool:
+    """Whether the bias is a nonzero constant at init (a traced "const" law, not zero)."""
+    return op.param.init_law == "const" and op.param.name not in sweep.out.zero

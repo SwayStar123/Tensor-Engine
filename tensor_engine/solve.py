@@ -5379,10 +5379,11 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents) -> dict
         if mean is None or not mean.carries or mean == roles.WHOLE:
             continue
         gains = primitives.of(o).own_gains(o).gains([fwd[t] for t in o.inputs], fwd[o.output], algebra)
-        scales[o.output] = tuple(dict.fromkeys(
-            [c + g for t, g in zip(o.inputs, gains) if g is not None
-             for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())]
-            + [fwd[o.output]] * mean.adds))      # an added constant at the output's scale, an upper bound
+        terms = [c + g for t, g in zip(o.inputs, gains) if g is not None
+                 for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())]
+        if mean.adds:
+            terms.append(fwd[o.output])          # an added constant at the output's scale, an upper bound
+        scales[o.output] = tuple(dict.fromkeys(terms))
     return {i: scales.get(op.inputs[i], (fwd[op.inputs[i]],)) for i in indices}
 
 

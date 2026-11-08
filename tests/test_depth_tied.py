@@ -20,6 +20,7 @@ from tensor_engine.assumptions import GradientScale
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
+from tensor_engine.primitives.base import IDENTICAL_PART, constant_start
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
@@ -482,11 +483,11 @@ def test_an_exactly_unit_stream_with_a_repeated_write_derives():
     assert d.forward["res"] == Mono() and not d.issues
 
 
-@pytest.mark.parametrize("kind", ["table", "const bias"])
+@pytest.mark.parametrize("kind", ["table", "const bias", "zero bias", "random bias"])
 def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coherently(kind):
     """A fixed table (or a bias whose traced law is constant) added in every block to each block's own projection: the
     added term is the same vector in every block, read coherently at its op's output scale (an upper bound, stated):
-    held within the stream at L^-1, refused at L^-1/2."""
+    held within the stream at L^-1, refused at L^-1/2. A zero or per-block random bias adds no such term."""
     def graph(scale):
         g = Graph()
         d = g.dim("d", width=1)
@@ -495,11 +496,15 @@ def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coheren
         if kind == "table":
             w = g.offset(rest, "w", table="shift")
         else:
-            g.init_laws["b"] = "const"
-            w = g.bias(rest, "w", zero_init=False, param_name="b")
+            if kind == "const bias":
+                g.init_laws["b"] = "const"
+            w = g.bias(rest, "w", zero_init=kind == "zero bias", param_name="b")
         g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=scale), "ln_f"), g.dim("out"), "W_out"))
         return g
     g = graph(Mono.of(depth=-1))
+    if kind.endswith(("zero bias", "random bias")):
+        assert roles.mean_zero_writes(g) == ["res"] and not derive_for(graph(HALF), ADAM).issues
+        return
     assert roles.mean_zero_writes(g) == [] and "adds a term identical in every block" in roles.unproved_writes(g)["res"]
     assert not derive_for(g, ADAM).issues
     with pytest.raises(DerivationError, match="'res' has imposed scale on input 1.*cannot be honoured"):
@@ -523,20 +528,28 @@ def test_a_hyper_residual_reads_its_branchs_identical_part_coherently():
     d = derive_for(g, ADAM)
     op = g.tensors["res"].producer
     share = of(op).depth_share(op, d)
-    assert d.write_means["res"] + Mono.of(depth=-1) + op.attrs["depth"] == share.init
+    clt = d.forward["W_down"] + Mono.of(depth=-1) + rules.init_gain(op.attrs["depth"])
+    assert share.init_reading == IDENTICAL_PART and not share.init.le(clt)
     assert "weighs its writes by inputs that differ per block" in roles.unproved_writes(g)["res"]
 
 
-def test_a_traced_normal_law_draws_a_constant_parameter_at_init():
-    """A norm gain or gain with a traced "normal" law is drawn at its scale (`constant_start`), as the derivation reads
-    it (differing per block); otherwise it starts at its ones."""
+@pytest.mark.parametrize("law", [None, "normal"])
+def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law):
+    """A gain, a norm's gain and a normalised residual's step start at their scale, or, under a traced "normal" law,
+    are drawn at that std (`constant_start`), as `differs_at_init` reads them."""
     import torch
-    from tensor_engine.primitives.base import constant_start
     g = Graph()
-    g.init_laws["drawn"] = "normal"
-    x = g.input("x", g.dim("d", width=1), encoding="dense")
-    drawn = g.gain(x, "a", dims=(), param_name="drawn").producer
-    ones = g.gain(x, "b", dims=(), param_name="ones").producer
+    d = g.dim("d", width=1)
+    if law is not None:
+        g.init_laws.update(gate=law, ln=law, step=law)
+    x = g.input("x", d, encoding="dense")
+    s = g.stream(x, "st", depth=Mono.of(depth=1))
+    ops = [g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer,
+           g.residual(s, x, "r", normalized="step").producer]
     torch.manual_seed(0)
-    assert not torch.equal(constant_start(drawn, (64,), 2.0), torch.full((64,), 2.0))
-    assert torch.equal(constant_start(ones, (64,), 2.0), torch.full((64,), 2.0))
+    for op in ops:
+        drawn = (of(op).init(op, (4096,), 2.0, None) if op.kind != "residual" else
+                 constant_start(op, (4096,), 2.0))
+        assert differs_at_init(op) == (law == "normal")
+        assert (abs(drawn.std().item() - 2.0) < 0.1 and abs(drawn.mean().item()) < 0.1 if law == "normal"
+                else torch.equal(drawn, torch.full((4096,), 2.0)))

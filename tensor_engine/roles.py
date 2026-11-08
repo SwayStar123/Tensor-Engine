@@ -199,8 +199,7 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     if all(x == WHOLE for x in xs) and not per_block:
         return WHOLE
     adds = not per_block and not of(op).forward_zero(op, [True] * len(xs), op.param and op.param.name in zero)
-    # (parity reads an added constant as no source: odd only where none is added here or upstream)
-    if (odd and not adds and not any(x.bounds for x in xs)) or (
+    if odd or (
             op.param is not None and "param" in of(op).linear_inputs(op)
             and (op.param.name in zero or op.param.name in draws)):
         return ZERO_MEAN                # (a zero parameter's product is zero)
@@ -220,8 +219,9 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
         rests.append(f"{op.kind} {op.output.name} reads a per-layer buffer")
     elif per_block:
         rests.append(MEAN_ZERO)         # a fresh noise draw, whose mean the exact rule passes
-    bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds)) + (
-        (f"{op.kind} {op.output.name} adds a term identical in every block, read at its output's scale",) * adds)
+    bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds))
+    if adds:
+        bounds += (f"{op.kind} {op.output.name} adds a term identical in every block, read at its output's scale",)
     return _Mean(adds or any(x.carries for x in passed), _worst(rests), adds, bounds)
 
 
@@ -263,8 +263,9 @@ def _update_means(graph: Graph):
         means = _block_means(graph, block, True)
         for op in block.updates:
             if writes := summed_writes(op):
-                yield op, *([means.get(id(op.inputs[i]), WHOLE) for i in indices]
-                            for indices in (writes, [i for i in range(1, len(op.inputs)) if i not in writes]))
+                others = [i for i in range(1, len(op.inputs)) if i not in writes]
+                yield (op, [means.get(id(op.inputs[i]), WHOLE) for i in writes],
+                       [means.get(id(op.inputs[i]), WHOLE) for i in others])
 
 
 def write_means(graph: Graph, op: Op) -> dict[int, _Mean] | None:
