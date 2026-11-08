@@ -8,8 +8,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 A trainable parameter whose every gradient path is cut (a stop_gradient, detached uses, no path to the loss) kept an
 update that bounded the rest: a plain residual branch behind a stop_gradient got the residual factor L^−1, where the
 same graph with the branch frozen gets L^−½; after a branch norm, `derive_for` raised a KeyError. `derive` now freezes
-`onset.gradientless` parameters (`Derivation.graph`; `source` is the caller's): an init rule, no lr
-(`tests/test_frozen.py`).
+`onset.gradientless` parameters (`Derivation.graph`; `source` is the caller's), each keeping a frozen `ParamResult`
+(init, no step, gradient None): an init rule, no lr (`tests/test_frozen.py`, `tests/test_gradientless_readers.py`).
 
 ## 2026-11-07 — The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it
 
@@ -21,6 +21,14 @@ fails to exist: ReLU kinks are crossed along the interpolation.
 `NORMALIZED_STREAM_TRANSPORT` now says both, and `Residual.issues` reports a branch not ended by a norm with ε > 0.
 p27's discharge conditions (α = ½ at fixed n: C³ activations, ε_b > 0; α = 1 jointly: Lipschitz activations, ε_b > 0)
 stay unverified (`normalized_stream.md`).
+
+## 2026-11-07 — p24 triage: engine readouts are p24's K = 0 case; the TP limit's trained-step fluctuation is now stated
+
+gpt-6-pro's unverified answer p24 (origin/pro-answers): μP readouts have init std n^-1, so p24's Gaussian kernel is
+K = 0 and the engine's readouts agree. Conditioning the reader on its training history is false (p24 Prop 3.1) and not
+used; the affine-projection certificate is sufficient, not necessary, for a Gaussian limit (p24 Prop 9.1, reproduced
+numerically). `tp/`'s fluctuation contraction runs at every step but its theorem covers
+fresh readers only: stated in `claim_bridge.TRAINED_READER_OPEN`, trained readers open.
 
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
