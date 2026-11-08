@@ -455,7 +455,7 @@ def failures(cube, grid, widths):
 
 def per_seed_statistics(cube, grid, widths):
     """Secondary: per-seed vertices over the seeds with every vertex interior (``excluded``: the others, never dropped
-    silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.weighted_line` at the
+    silently): per-width variance, cross-width correlation, the per-seed slope (`verdicts.drift_slope` at the
     seed-mean offsets, data-dependent, so the t is approximate) and its TOST at τ (`verdicts.drift_tost`)."""
     axis = [math.log2(w) for w in widths]
     fits = [[vertex(grid, cube[i, :, s]) for i in range(len(axis))] for s in range(cube.shape[2])]
@@ -682,8 +682,8 @@ def render(result):
                                    "per-seed TOST 90% bounds", "fixed"], secondary)]
     if result["calibration"]:
         lines += ["", f"Calibration at level {CALIBRATION_LEVEL}, {coupled_widths.CONDITIONAL}, each design's seed count: rate "
-                  "of declaring fixed at slope +-tau (should not exceed the level). naive: `verdicts.drift_bounds` on "
-                  "seed-mean vertices drawn at the jackknife vertex covariance; per_seed: `verdicts.drift_tost`."]
+                  "of declaring fixed at slope +-tau (should not exceed the level). per_seed: `verdicts.drift_tost` on "
+                  "vertices drawn at the jackknife vertex covariance."]
         for design, found in result["calibration"].items():
             for slope, rates in found["rates"].items():
                 lines.append(f"- {design}, slope {slope:+g}: " + ", ".join(

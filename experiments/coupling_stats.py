@@ -60,15 +60,12 @@ def _rates(hits, reps):
 
 
 def drift_rates(sigma, axis, offsets, slope, tolerance, n, level, reps, rng):
-    """{"naive": `verdicts.drift_bounds` on the seed-mean optima, "per_seed": `verdicts.drift_tost`}: each test's
-    (rate of declaring the optimum fixed, Monte Carlo se) over ``reps`` draws of ``n`` seeds' vertices ``slope`` x + ε,
-    ε ~ N(0, ``sigma``): the level at slope ±``tolerance``."""
+    """{"per_seed": `verdicts.drift_tost`'s (rate of declaring the optimum fixed, Monte Carlo se)} over ``reps`` draws of
+    ``n`` seeds' vertices ``slope`` x + ε, ε ~ N(0, ``sigma``): the level at slope ±``tolerance``."""
     axis = np.asarray(axis, dtype=float)
-    hits = {"naive": 0, "per_seed": 0}
+    hits = {"per_seed": 0}
     for _ in range(reps):
         vertices = slope * axis + rng.multivariate_normal(np.zeros(len(axis)), sigma, size=n)
-        low, high = verdicts.drift_bounds(axis, vertices.mean(axis=0), offsets, level)
-        hits["naive"] += -tolerance < low and high < tolerance
         hits["per_seed"] += verdicts.drift_tost(axis, vertices, offsets, tolerance, level)["fixed"]
     return _rates(hits, reps)
 
