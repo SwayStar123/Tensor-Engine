@@ -489,10 +489,10 @@ class _ChannelsFirstConditioned(nn.Module):
         return self.out((h * c).mean((2, 3)))
 
 
-@pytest.mark.parametrize("how, match", [("literal", "not between two feature axes"),
+@pytest.mark.parametrize("how, match", [("literal", "has no position axis"),
                                         ("runtime", "runtime position extent")])
 def test_copies_after_the_channels_of_a_position_free_value_are_ambiguous(how, match):
-    """Channels-first layouts put positions after the features: such copies are refused, not read as features."""
+    """Copies of a position-free value after its channels could be positions: refused, not read as features."""
     with pytest.raises(FrontendError, match=f"ambiguous .*{match}"):
         trace(lambda width: _ChannelsFirstConditioned(width, how), lambda m: (torch.randn(2, 3, 8, 8),), (16, 32),
               {"x": "BCHW"})

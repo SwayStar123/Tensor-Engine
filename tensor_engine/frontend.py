@@ -6798,8 +6798,7 @@ class _Builder:
         over tokens, which is implicit). Else a copy is a feature axis when the layout places it among features: a
         position axis precedes it and only feature axes follow (`trailing_copies`), or the model inserted it
         (`Axis.inserted`, never a selected or reduced position) into a value with position axes of its own (any it did
-        not insert, a reduced size-1 one included), or between two feature axes (e.g. one key head per query head),
-        where neither token (positions first) nor channels-first (positions last) layouts put positions."""
+        not insert, a reduced size-1 one included; e.g. one key head per query head)."""
         if any(s != 1 for s in self.sizes(n.args[0], k)):
             raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
         if self.depends_on_runtime_extent(count):
@@ -6812,12 +6811,10 @@ class _Builder:
                                 "selected or reduced position axis copied back; copy along an inserted size-1 axis "
                                 "(None, unsqueeze) or broadcast it over positions implicitly")
         positions = any(a.role == "pos" and not a.inserted for j, a in enumerate(x.axes) if j != k)
-        between = any(a.role == "feat" for a in x.axes[:k]) and any(a.role == "feat" for a in x.axes[k + 1:])
-        if not positions and not between:
+        if not positions:
             raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): the value "
-                                "has no position axis and the copies are not between two feature axes, so a fixed "
-                                "count of copies could be its positions; broadcast over positions implicitly, or place "
-                                "the copies between feature axes")
+                                "has no position axis, so a fixed count of copies could be its positions; broadcast "
+                                "over positions implicitly")
         return Axis("feat", self.dim(*self.sizes(n, k)))
 
     def index(self, n, x: Value, index) -> Value:
