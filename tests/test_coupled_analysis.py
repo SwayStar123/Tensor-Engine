@@ -10,7 +10,7 @@ import torch
 
 from experiments import coupled_optimum, coupled_widths, verdicts
 from experiments import coupling_stats as cs
-from experiments.release import analyze, arms, coord
+from experiments.release import analyze, arms, coord, sweep
 from experiments.release import seeds as release_seeds
 
 WIDTHS = [128, 160, 192, 224, 256]
@@ -275,10 +275,13 @@ def test_optimum_calibration_is_at_level(optimum_case):
             assert rates["per_seed"][0] == pytest.approx(coupled_optimum.CALIBRATION_LEVEL, abs=bound)
         count = result["designs"][design]["gate"]["n"]
         gate = found["gate"]["value"]["rates"]
-        assert {(r["slope"], r["n"]) for r in gate} == {(s, n) for s in (0.125, -0.125, 0.0) for n in {2, 3, count}}
+        assert sorted((r["slope"], r["test"], r["n"]) for r in gate) == sorted(
+            (s, t, n) for s, t in ((0.125, "fixed"), (-0.125, "fixed"), (0.0, "fixed"), (0.0, "falls"))
+            for n in {2, 3, count})
         for r in gate:
-            assert r["fixed" if r["slope"] else "falls"][0] <= coupled_optimum.CALIBRATION_LEVEL + bound
-        power = next(r["fixed"][0] for r in gate if r["slope"] == 0.0 and r["n"] == count)
+            if r["slope"] or r["test"] == "falls":
+                assert r["null pass"] is None or r["null pass"] <= coupled_optimum.CALIBRATION_LEVEL + bound
+        power = next(r["pass"] for r in gate if r["slope"] == 0.0 and r["test"] == "fixed" and r["n"] == count)
         assert power >= verdicts.POWER - bound
 
 
@@ -330,24 +333,36 @@ def test_drifting_curves_put_the_spline_optima_on_the_drift_line_through_their_m
 
 
 def test_gate_pipeline_fixes_a_nearly_noiseless_zero_drift_at_two_compared_seeds():
-    """Loss noise sd 1e-6: every compared seed's optima sit on their common value, so the spread vanishes."""
+    """Loss noise sd 1e-6: every compared seed's slopes and gaps match, so the reaches close on the optima."""
     mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.2, 0.0, -0.3]), 0.0)
     cube = mean[:, :, None] + 1e-6 * np.random.default_rng(5).standard_normal((3, len(GRID), 24))
     assert coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 200) == {
         "n": 2, "band": [2, 2], "monotone": True, "se": math.sqrt(verdicts.POWER * (1 - verdicts.POWER) / 200)}
 
 
-@pytest.mark.parametrize("slope", [0.125, -0.125])
+def iid(widths, sd):
+    """Independent loss noise of sd ``sd`` on every run of a `coupled_optimum.GateLaw`."""
+    return sd**2 * np.eye(len(widths) * len(coupled_optimum.law_offsets()))
+
+
+def cubic_shape(asymmetry):
+    return lambda k, x: 1 + 2 * x**2 + asymmetry[k] * x**3
+
+
+TAU = analyze.drift_tolerance("llama")
+
+
+@pytest.mark.parametrize("slope", [TAU, -TAU])
 def test_gate_pipeline_holds_its_level_at_the_tolerance(slope):
-    """A drift of ±τ is declared fixed at most at the level, and a flat optimum is not shown falling more often."""
-    mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.1, 0.0, -0.1]), slope)
-    reps = 2000
+    """Through the collector: a drift of ±τ is declared fixed at most at the level, and a flat optimum is not shown
+    falling more often; every draw's truth is in the null (cubics: the extended grid's spline keeps the argmin)."""
+    shape, widths, reps = cubic_shape((0.0, 0.0, 0.0)), coupled_optimum.WIDTHS, 1000
     for n in (2, 8):
-        rates = coupled_optimum.gate_rates(mean, 0.05**2 * np.eye(3 * len(GRID)), GRID, AXIS, n, reps)
-        assert rates["fixed"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
-    flat = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.1, 0.0, -0.1]), 0.0)
-    rates = coupled_optimum.gate_rates(flat, 0.05**2 * np.eye(3 * len(GRID)), GRID, AXIS, 8, reps)
-    assert rates["falls"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
+        rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, slope, iid(widths, 0.05)), n, reps)
+        assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
+    rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 0.05)), 8, reps,
+                                       test="falls")
+    assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
 
 
 def test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau():
@@ -357,30 +372,48 @@ def test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau():
     mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.1, 0.0, -0.1]), 0.0)
     cube = mean[:, :, None] + 0.2 * rng.standard_normal((3, len(GRID), 400))
     base = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500)
-    half = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500, slope=coupled_optimum.TAU / 2)
-    falls = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500, slope=-coupled_optimum.TAU, test="falls")
+    half = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500, slope=TAU / 2)
+    falls = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500, slope=-TAU, test="falls")
     assert base["band"][1] < half["band"][0] and falls["n"] >= 2
 
 
-@pytest.mark.parametrize("asymmetry", [(0.0, 0.0, 0.0), (0.0, 0.8, -0.8)])
+@pytest.mark.slow    # 128 compared seeds through the collector, ≈ 5 min
+@pytest.mark.parametrize("asymmetry", [(0.0, 0.0, 0.0, 0.0), (0.0, 0.8, -0.8, 0.4)])
 def test_gate_pipeline_holds_its_level_at_few_and_many_seeds_on_asymmetric_curves(asymmetry):
-    """Loss noise sd 0.3: a drift of ±τ is declared fixed at most at the level at 2 and at 128 compared seeds, on
-    parabolas and on cubic terms differing across widths. The spline optimum is the cubics' minimum, so no bias grows
-    with the seeds (the three-point vertex at seed 1's anchor rose to 0.72 at 256 here, PROTOCOL 2.1)."""
-    reps, bound = 2000, verdicts.LEVEL + rate_bound(verdicts.LEVEL, 2000)
-    for slope in (coupled_optimum.TAU, -coupled_optimum.TAU):
-        mean = coupled_optimum.drifting_curves(GRID, AXIS, cubics(asymmetry), slope)
+    """Loss noise sd 0.3 at the protocol's four widths: a drift of ±τ is declared fixed at most at the level at 2 and at
+    128 compared seeds, on parabolas and on cubic terms differing across widths."""
+    widths, reps = tuple(sweep.PROTOCOL["widths"]), 1000
+    for slope in (TAU, -TAU):
+        law = coupled_optimum.curve_law(widths, cubic_shape(asymmetry), slope, iid(widths, 0.3))
         for n in (2, 128):
-            assert coupled_optimum.gate_rates(mean, 0.3**2 * np.eye(3 * len(GRID)), GRID, AXIS, n, reps)["fixed"] <= bound
+            rates = coupled_optimum.gate_rates(law, n, reps)
+            assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
 
 
-def test_gate_pipeline_fails_a_seed_mean_without_an_interior_minimum_and_seed_1_at_the_edge():
-    """Noise sd 1 on a flat mean: the compared seeds' mean spline often has its minimum at a grid end; a mean whose
-    minimum is the grid edge leaves seed 1 there."""
-    rates = coupled_optimum.gate_rates(np.zeros((3, len(GRID))), np.eye(3 * len(GRID)), GRID, AXIS, 2, 400)
-    assert rates["not interior"] > 0.1 and rates["fixed"] + rates["falls"] + rates["not interior"] + rates["edge"] <= 1
-    edge = np.array([[5.0 - x for x in GRID]] * 3)
-    assert coupled_optimum.gate_rates(edge, 1e-6 * np.eye(3 * len(GRID)), GRID, AXIS, 4, 50)["edge"] == 1.0
+def test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence():
+    """Noise sd 1e-3, no drift. Optima 1.75 octaves right of the centre: seed 1's best is the grid edge, its extension
+    runs and the gate passes on the extended grid. The top grid point diverging for every seed cuts the block and
+    still passes; divergence from the optimum up leaves no interior minimum: never passes."""
+    widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
+    shape = cubic_shape((0.0, 0.0, 0.0))
+    past = coupled_optimum.GateLaw(widths, offsets, np.array([1 + 2 * (offsets - 1.75) ** 2] * 3), iid(widths, 1e-3),
+                                   np.zeros((3, len(offsets))))
+    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "null": 0.0, "null pass": None}
+    cut = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 1.5, 1.0, 0.0))
+    assert coupled_optimum.gate_rates(cut, 4, 20)["pass"] == 1.0
+    beside = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 0.0, 1.0, 0.0))
+    assert coupled_optimum.gate_rates(beside, 4, 20)["pass"] == 0.0
+
+
+@pytest.mark.parametrize("seeds", [2, 16, 256])
+def test_gate_pipeline_fails_the_reviews_well_jumping_drift(seeds):
+    """The review's counterexample through the collector: f(−x), 1 + x², f(x), f a double well (minima 0 and 1),
+    noise sd 1e-6, the spline optima drifting 0.946 per doubling: the truth is in the null and never passes."""
+    widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
+    well = lambda x: 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
+    law = coupled_optimum.GateLaw(widths, offsets, np.array([well(-offsets), 1 + offsets**2, well(offsets)]),
+                                  iid(widths, 1e-6), np.zeros((3, len(offsets))))
+    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "null": 1.0, "null pass": 0.0}
 
 
 def test_valued_records_why_there_is_no_value():
@@ -841,7 +874,7 @@ def test_optimum_gate_and_per_seed_counts_are_the_existing_statistics_on_the_eva
         assert {k: v for k, v in found["gate"].items() if k != "v"} == coupled_optimum.gate_counted(
             view, GRID, coupled_optimum.WIDTHS, PIPELINE_REPS)
         assert {k: v for k, v in found["per-seed"].items() if k != "v"} == per_seed["count"]
-        assert found["gate"]["v"] == coupled_optimum.gate_variance(view, GRID, coupled_optimum.WIDTHS)
+        assert found["gate"]["v"] is None
         assert found["per-seed"]["v"] == per_seed["slope_variance"]
         for combo in coupled_optimum.TESTS:
             assert result["gate"][design, "none", combo]["n"] == found[combo]["n"]
@@ -916,18 +949,17 @@ def test_optimum_nested_prediction_and_tables(optimum_dependent):
 
 
 def test_optimum_cut_is_the_variance_ratio_to_the_baseline(optimum_case):
-    """Gate 2.1's cut of a combination is v_baseline / v, so the gate statistic's is the slope-variance reduction
-    factor (n cancels), and the information is tau^2 / v."""
+    """A combination's cut is v_baseline / v against the independent design's per-seed TOST (the gate's bounds have no
+    per-seed variance: no v, no information), and the information is tau^2 / v."""
     _, result = optimum_case
     table = coupled_optimum.render_combinations(result)
-    base = result["gate"]["independent", "none", "gate"]["v"]
+    base = result["gate"]["independent", "none", "per-seed"]["v"]
     for design in ("registered", "coupled"):
         gate = result["gate"][design, "none", "gate"]
-        assert gate["info"] == pytest.approx(coupled_optimum.TAU**2 / gate["v"])
-        assert cut_of(table, design, "none", "gate") == pytest.approx(base / gate["v"], abs=0.005)
-    assert cut_of(table, "coupled", "none", "gate") == pytest.approx(result["reduction"]["independent/coupled"], abs=0.005)
-    assert cut_of(table, "coupled", "none", "per-seed") == pytest.approx(
-        base / result["gate"]["coupled", "none", "per-seed"]["v"], abs=0.005)
+        assert gate["v"] is None and gate["info"] is None
+        per_seed = result["gate"][design, "none", "per-seed"]
+        assert per_seed["info"] == pytest.approx(coupled_optimum.TAU**2 / per_seed["v"])
+        assert cut_of(table, design, "none", "per-seed") == pytest.approx(base / per_seed["v"], abs=0.005)
 
 
 def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_counts():

@@ -3,21 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a spline convention does not
+## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
-Task 96, gate 2.1 (PROTOCOL change log 2026-11-07, drift test). A three-point vertex at an anchor seed 1 picks is off
-the argmin by ≈ t(3u₀² − h²)/(6κ) on a curve with third derivative t, u₀ the anchor's offset: it differs across widths
-and seeds do not shrink it, so its per-seed TOST declared a ±τ drift fixed at 0.054 → 0.53 (toy) and 0.038 → 0.72
-(cubics) from 2 to 256 compared seeds. Held-out anchors, best ± 2 with a cubic fit and the derivative test at a fixed
-point all grow too (the cubic fit only on the toy, whose per-seed fourth differences reach t = 14 at 32 seeds: its
-curves are not locally polynomial, so no data bound on the bias exists without a shape assumption). The minimum of the
-not-a-knot spline through the seed-mean grid losses is a fixed functional of observable means (exact for curves cubic
-over the grid; ≤ 0.035 octave off a smooth curve on the toy); with a score t its size is 0.041–0.056 on the toy and
-≤ 0.052 on cubics at every count from 2 to 256 (`coupled_optimum.gate_rates` at each n, 4000 draws, from a scratch
-loop), while a delta-method t on the same optima reaches 0.067. The rejected candidates' rates, the delta-method t's
-and the fourth differences come from scratch drivers only (vectorised reimplementations, not in the repo). The gate
-then tests the spline optimum's drift; the true argmin's differs by the slope of the interpolation errors, which the
-data do not bound.
+Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after
+an independent review. A three-point vertex at an anchor seed 1 picks is off the argmin by ≈ t(3u₀² − h²)/(6κ) on a
+curve with third derivative t, u₀ the anchor's offset: it differs across widths and seeds do not shrink it, so its
+per-seed TOST declared a ±τ drift fixed at 0.054 → 0.53 (toy) and 0.038 → 0.72 (cubics) from 2 to 256 compared seeds.
+Held-out anchors, best ± 2 with a cubic fit and the derivative test at a fixed point all grow too (the toy's per-seed
+fourth differences reach t = 14 at 32 seeds: its curves are not locally polynomial, so no data bound on the bias exists
+without a shape assumption). The minimum of the not-a-knot spline through the expected grid losses is a fixed
+functional of observable means (exact for curves cubic over the grid; ≤ 0.035 octave off a smooth curve on the toy).
+A score t on it (Newton steps at the seed-mean optima moved onto ±τ) held 0.041–0.056 on the toy and cubics, but is
+not a test of the argmin: it reads the slope where the seed means put it, so on a double well whose deeper well jumps
+across widths (spline drift 0.946, τ 0.125, noise sd 1e-6) it declared fixed in 400 / 400 draws at 2, 16 and 256
+seeds. Shipped instead: per-width reaches of the argmin from exact one-sided t's (the slope, and the loss gap to every grid
+point), Bonferroni over widths: level ≤ 0.05 at any curve and covariance (Gaussian seeds), measured through the
+collector ≤ 0.003 on the toy, cubic, double-well, grid-edge and divergence laws at 2–256 seeds; it never passes the
+counterexample. Its price is power: a drift-0 toy engine passes 0.81 at 8 compared seeds (the score t 0.96 at 4). The rejected candidates' rates and the fourth differences come from scratch drivers only.
 
 ## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds
 

@@ -328,32 +328,30 @@ def _seed_curves(runs, arch, arm, compared):
     return curves
 
 
+def _arm21(runs, arch, arm):
+    """One arm's gate-2.1 decision as (status, note): the compared seeds (2.. of the registered seeds) on each W width's
+    seed-1 grid (`_seed_curves`; a width whose seed-mean spline has no interior minimum fails); the Engine's drift slope
+    shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni argmin reaches, exact, PROTOCOL 2.1)."""
+    tau = analyze.drift_tolerance(arch)
+    try:
+        found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.PROTOCOL["seeds"][1:]),
+                                       [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
+    except analyze.Pending as error:
+        return "MISSING", str(error)
+    except ValueError as error:
+        return "FAIL", f"{arch} {arm}: {error}"
+    low, high = found["bounds"]
+    note = f"{arch} {arm}: slope {found['slope']:+.3g} in [{low:+.3g}, {high:+.3g}]"
+    note += f", τ {tau:.3g}" if arm == "engine" else ""
+    return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note
+
+
 def _gate21(runs):
-    """Gate 2.1 as (status, detail): per architecture, the compared seeds (2.. of the registered seeds) on each W width's
-    seed-1 grid (cut at any seed's divergence), each width's optimum the minimum of the spline through their mean curve (a width without an interior
-    one fails); the Engine's drift slope shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: score t, approximate,
-    PROTOCOL 2.1). An arm that fails fails the architecture even while the other's runs are missing (MISSING)."""
-    compared = sweep.PROTOCOL["seeds"][1:]
-    axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
-    statuses, notes = [], []
-    for arch in ("llama", "deepseek"):
-        tau = analyze.drift_tolerance(arch)
-        arms = []
-        for arm in ("engine", "sp"):
-            try:
-                found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, compared), axis, tau)
-            except analyze.Pending as error:
-                arms.append("MISSING")
-                notes.append(str(error))
-                continue
-            except ValueError as error:
-                arms.append("FAIL")
-                notes.append(f"{arch} {arm}: {error}")
-                continue
-            arms.append("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL")
-            notes.append(f"{arch} {arm}: slope {found['slope']:+.3g}" + (f", τ {tau:.3g}" if arm == "engine" else ""))
-        statuses.append(_combine(arms, "FAIL"))
-    return _combine(statuses, "FAIL"), "".join(f"; {note}" for note in notes)
+    """Gate 2.1 as (status, detail): `_arm21` per architecture and arm; an arm that fails fails the architecture even
+    while the other's runs are missing (MISSING)."""
+    decided = {(arch, arm): _arm21(runs, arch, arm) for arch in ("llama", "deepseek") for arm in ("engine", "sp")}
+    statuses = [_combine([decided[arch, arm][0] for arm in ("engine", "sp")], "FAIL") for arch in ("llama", "deepseek")]
+    return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note in decided.values())
 
 
 def _stage2(runs, root):
@@ -498,8 +496,8 @@ def _stage2(runs, root):
         (
             "2.1 engine optimum fixed",
             "Engine's optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
-            f"2..{sweep.PROTOCOL['seeds'][-1]} on seed 1's grid, optimum the minimum of the spline through their mean "
-            "curve, score t (approximate; PROTOCOL 2.1 states its size)" + gate21_detail,
+            f"2..{sweep.PROTOCOL['seeds'][-1]} on seed 1's grid, bounds on the slope of their expected-loss splines' "
+            "argmins (Bonferroni argmin reaches, exact; PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),

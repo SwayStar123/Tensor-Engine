@@ -362,6 +362,12 @@ def drifting_seeds(rng, slope, seeds, noise):
             for v, c in zip(optima, (0.0, 0.8, -0.8, 0.4))]
 
 
+def quartic(x):
+    """A smooth double well: minima at 0 and 1 (the deeper), a maximum at 0.4."""
+    x = np.asarray(x, dtype=float)
+    return 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
+
+
 def test_optimum_drift_reads_the_spline_optima_slope_and_decides_clear_cases():
     rng = np.random.default_rng(5)
     for slope, fixed, falls in ((0.0, True, False), (-0.5, False, True), (2 * TAU, False, False)):
@@ -369,19 +375,69 @@ def test_optimum_drift_reads_the_spline_optima_slope_and_decides_clear_cases():
         found = verdicts.optimum_drift(curves, AXIS, TAU)
         optima = [verdicts.spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
         assert found["slope"] == pytest.approx(np.polyfit(AXIS, optima, 1)[0])
-        assert (found["fixed"], found["falls"]) == (fixed, falls)
+        low, high = found["bounds"]
+        assert low < slope < high and (found["fixed"], found["falls"]) == (fixed, falls)
+
+
+def test_argmin_reach_is_the_farthest_point_every_t_test_keeps():
+    """Against a 20 001-point scan of the one-sided t's: slope at level / 2, the gap to each grid point at
+    level / (2 · points)."""
+    rng = np.random.default_rng(1)
+    xs = np.linspace(GRID[0], GRID[-1], 20001)
+    basis = verdicts._basis(tuple(GRID))
+    for _ in range(100):
+        n, sign = int(rng.integers(2, 10)), int(rng.choice([-1, 1]))
+        mean = quartic(rng.uniform(0.3, 1.5) * (np.asarray(GRID) + 8) + rng.uniform(-0.5, 1.5))
+        table = mean + rng.normal(0, rng.uniform(0.003, 0.3), (n, len(GRID)))
+        spline = table @ basis(xs).T
+        tests = [(sign * table @ basis(xs, 1).T, LEVEL / 2),
+                 *((spline - table[:, [g]], LEVEL / (2 * len(GRID))) for g in range(len(GRID)))]
+        kept = np.all([(d.mean(0) <= 0) | (n * d.mean(0) ** 2 <= stats.t.isf(level, n - 1) ** 2 * d.var(0, ddof=1))
+                       for d, level in tests], axis=0)
+        kept[0 if sign > 0 else -1] = True
+        scan = xs[kept].max() if sign > 0 else xs[kept].min()
+        assert verdicts.argmin_reach(GRID, table, sign, LEVEL) == pytest.approx(scan, abs=2e-4)
+
+
+@pytest.mark.parametrize("shift", [-0.6, 0.2, 0.9, 1.8])
+def test_argmin_reach_passes_the_argmin_at_most_at_its_level_on_a_double_well(shift):
+    """A double well (depth gap 0.017, noise sd 0.01) shifted so the spline's argmin is the deeper well, the deeper well
+    near the right end, the shallower well (the deeper one past the grid) and the right end: the reach toward each
+    side falls short of the true argmin at most at the level (`argmin_reach`'s exactness)."""
+    rng = np.random.default_rng(2)
+    mean = quartic(np.asarray(GRID) + 8 - shift)
+    spline = verdicts._basis(tuple(GRID))
+    xs = np.linspace(GRID[0], GRID[-1], 20001)
+    truth = xs[np.argmin(spline(xs) @ mean)]
+    for sign in (1, -1):
+        for n in (2, 8, 64):
+            misses = sum(sign * (verdicts.argmin_reach(GRID, mean + 0.01 * rng.standard_normal((n, len(GRID))), sign,
+                                                       LEVEL) - truth) < 0 for _ in range(DRAWS // 3))
+            assert misses / (DRAWS // 3) <= LEVEL + 4 * math.sqrt(LEVEL * (1 - LEVEL) / (DRAWS // 3))
 
 
 @pytest.mark.parametrize("slope", [TAU, -TAU])
 def test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves(slope):
-    """At either null edge ±τ, on cubics whose asymmetry differs across widths (the three-point vertex's bias does not
-    cancel there), the score TOST declares fixed at most at the level; the same seeds at drift 0 pass mostly."""
+    """At either null edge ±τ, on cubics whose asymmetry differs across widths, the bound TOST declares fixed at most at
+    the level; the same seeds at drift 0 pass mostly."""
     rng = np.random.default_rng(6)
     rate = np.mean([verdicts.optimum_drift(drifting_seeds(rng, slope, 8, 0.1), AXIS, TAU)["fixed"]
                     for _ in range(DRAWS)])
     assert rate <= LEVEL + 4 * math.sqrt(LEVEL * (1 - LEVEL) / DRAWS)
-    assert np.mean([verdicts.optimum_drift(drifting_seeds(rng, 0.0, 8, 0.1), AXIS, TAU)["fixed"]
+    assert np.mean([verdicts.optimum_drift(drifting_seeds(rng, 0.0, 32, 0.1), AXIS, TAU)["fixed"]
                     for _ in range(DRAWS // 10)]) > 0.5
+
+
+@pytest.mark.parametrize("seeds", [2, 16, 256])
+def test_optimum_drift_fails_a_drift_that_jumps_wells(seeds):
+    """The review's counterexample to the score test (which passed it 400 / 400): f(−x), 1 + x², f(x) on seven
+    half-octave points, f the double well, noise sd 1e-6: the spline optima drift 0.946 per doubling, never fixed."""
+    rng = np.random.default_rng(7)
+    grid = tuple(STEP * i for i in range(-3, 4))
+    means = [quartic(-np.asarray(grid)), 1 + np.asarray(grid) ** 2, quartic(grid)]
+    curves = [(grid, mean + 1e-6 * rng.standard_normal((seeds, len(grid)))) for mean in means]
+    found = verdicts.optimum_drift(curves, [0.0, 1.0, 2.0], TAU)
+    assert found["slope"] == pytest.approx(0.946, abs=1e-3) and found["bounds"][1] > 0.9 and not found["fixed"]
 
 
 def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():

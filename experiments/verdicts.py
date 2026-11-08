@@ -206,8 +206,8 @@ def _basis(grid):
 
 
 def spline_optimum(grid, curve):
-    """The minimum of the not-a-knot cubic spline through ``curve`` on ``grid``, gate 2.1's optimum (the argmin itself for
-    a curve cubic over the grid); ValueError unless it is interior (below both grid ends)."""
+    """The minimum of the not-a-knot cubic spline through ``curve`` on ``grid`` (the argmin itself for a curve cubic over
+    the grid); ValueError unless it is interior (below both grid ends)."""
     if len(grid) < 3:
         raise ValueError(f"the seed-mean curve has {len(grid)} finite point(s): no interior minimum")
     spline = CubicSpline(grid, curve)
@@ -217,26 +217,65 @@ def spline_optimum(grid, curve):
     return float(min(minima, key=spline))
 
 
+def argmin_reach(grid, table, sign, level):
+    """How far in direction ``sign`` (±1) the argmin m* of the spline S through the expected losses on ``grid`` can lie
+    (``table``: seeds × grid losses): the extreme m in [grid ends] that survives one-sided t's on per-seed splines (n − 1
+    df), slope sign·S'(m) > 0 at ``level`` / 2 and, per grid point x, gap S(m) − S(x) > 0 at ``level`` / (2 · points);
+    the end opposite ``sign`` is always kept. Exact at any curve: m* has E S'(m*) = 0 (interior) or sign·E S'(m*) ≤ 0
+    (at the ``sign`` end), and E S(m*) ≤ E S(x), so it is cut with probability ≤ ``level`` (Gaussian seeds)."""
+    table = np.asarray(table, dtype=float)
+    n, points = table.shape
+    if n < 2:
+        raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
+    critical = [float(stats.t.isf(level / 2, n - 1))] + [float(stats.t.isf(level / (2 * points), n - 1))] * points
+    values = np.einsum("pjg,ig->jpi", _basis(tuple(grid)).c, table)    # per piece, seed: S's cubic in t = m − grid[j]
+    shift = np.zeros((points, 4, n))
+    shift[:, 3] = table.T
+    rounding = 64 * np.finfo(float).eps * np.abs(table).max()    # a gap to a grid point at that point is 0, not noise
+
+    def kept(polys, t):    # per (mean, variance, critical): mean ≤ 0 (to rounding) or its t ≤ critical
+        return all(np.polyval(m, t) <= rounding or n * np.polyval(m, t) ** 2 <= c**2 * np.polyval(v, t)
+                   for m, v, c in polys)
+
+    order = range(len(grid) - 2, -1, -1) if sign > 0 else range(len(grid) - 1)
+    for j in order:
+        tests = [sign * values[j, :3] * np.array([3.0, 2.0, 1.0])[:, None], *(values[j] - shift)]
+        polys = []
+        for per_seed, c in zip(tests, critical):
+            mean = per_seed.mean(axis=1)
+            dev = per_seed - mean[:, None]
+            polys.append((mean, sum(np.convolve(row, row) for row in dev.T) / (n - 1), c))
+        width = grid[j + 1] - grid[j]
+        edges = [np.polysub(n * np.convolve(m, m), c**2 * v) for m, v, c in polys]
+        cuts = sorted({0.0, width, *(r.real for e in edges if e.any() for r in np.roots(np.trim_zeros(e, "f"))
+                                     if abs(r.imag) < 1e-9 and 0 < r.real < width)})
+        spans = [(lo, hi) for lo, hi in zip(cuts, cuts[1:]) if kept(polys, (lo + hi) / 2)]
+        kept_cuts = [t for t in cuts if kept(polys, t)]
+        if spans or kept_cuts:
+            t = (max if sign > 0 else min)([hi if sign > 0 else lo for lo, hi in spans] + kept_cuts)
+            return grid[j + 1] if t == width else grid[j] + t
+    return grid[0] if sign > 0 else grid[-1]
+
+
 def optimum_drift(curves, axis, tolerance, level=LEVEL):
-    """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses): {"slope": the OLS slope against ``axis`` of
-    the seed-mean curves' `spline_optimum`s, "fixed": shown within ±``tolerance`` (TOST), "falls": shown below 0, each
-    one-sided at ``level``, "spread": the per-seed sd of the score at the slope}. Each bound b is a score t: the optima
-    moved onto slope b (x̃ = x̂ + (b − β̂)a/|a|², a the OLS coefficients: the mean optimum + b·z + the residuals), each seed's Newton step
-    u = Σ a_k (−S'_seed(x̃_k)) / S''_mean(x̂_k), linear in its losses; slope ≥ b is rejected when u's upper bound
-    (`interval`, n − 1 df) is below 0. Approximate: x̃ and S'' come from the seed means (PROTOCOL 2.1 states its size)."""
+    """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses): {"slope": the OLS slope against ``axis``
+    of the seed-mean curves' `spline_optimum`s, "bounds": one-sided (1 − ``level``) bounds Σ a_k·reach_k on
+    θ = Σ a_k m*_k, the OLS slope of the expected-loss splines' argmins, each width's `argmin_reach` toward sign(±a_k)
+    at ``level`` / (widths with a_k ≠ 0), "fixed": both within ±``tolerance`` (TOST), "falls": the upper bound below 0}.
+    A bound misses θ only if some reach misses its m*_k (union bound): level ≤ ``level`` at any curves and covariance,
+    every n ≥ 2, Gaussian seeds."""
     z = np.asarray(axis, dtype=float) - np.mean(axis)
     a = z / (z @ z)
-    optima = np.array([spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves])
-    slope = float(a @ optima)
-    curvatures = [_basis(tuple(grid))(x, 2) @ np.mean(table, axis=0) for (grid, table), x in zip(curves, optima)]
+    share = level / np.count_nonzero(a)
+    optima = [spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
 
-    def scores(bound):
-        moved = optima + (bound - slope) * a / (a @ a)    # may pass a grid end: the spline's end piece continues there
-        return sum(-a[k] * (np.asarray(table, dtype=float) @ _basis(tuple(grid))(moved[k], 1)) / curvatures[k]
-                   for k, (grid, table) in enumerate(curves))
+    def bound(side):
+        return float(sum(a_k * argmin_reach(grid, table, side * np.sign(a_k), share)
+                         for a_k, (grid, table) in zip(a, curves) if a_k))
 
-    return {"slope": slope, "fixed": interval(scores(tolerance), level)[1] < 0 < interval(scores(-tolerance), level)[0],
-            "falls": interval(scores(0.0), level)[1] < 0, "spread": float(np.std(scores(slope), ddof=1))}
+    low, high = bound(-1), bound(1)
+    return {"slope": float(a @ optima), "bounds": [low, high], "fixed": -tolerance < low and high < tolerance,
+            "falls": high < 0}
 
 
 def differences(losses, reference):

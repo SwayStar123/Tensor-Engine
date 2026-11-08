@@ -15,6 +15,8 @@ import multiprocessing as mp
 import os
 from pathlib import Path
 import sys
+from typing import NamedTuple
+from unittest import mock
 
 import numpy as np
 from scipy.interpolate import CubicSpline
@@ -24,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from experiments import coupled_widths, verdicts
 from experiments import coupling_stats as cs
-from experiments.release import analyze, sweep, train
+from experiments.release import analyze, collect, sweep, train
 from experiments.release import seeds as release_seeds
 from experiments.release.config import RunConfig
 
@@ -40,12 +42,9 @@ CALIBRATION_LEVEL = 0.05
 REPS = 4000
 COUNT_CAP = 256    # `gate_count`'s search cap (8 x the 32 seeds run): beyond it, none
 PIPELINE_REPS = 2000    # draws per seed count of `gate_count`: Monte Carlo se 0.005 at POWER
-GATE_ASSUMES = ("gate 2.1 as `release.collect` decides it (compared seeds 2..n + 1 on seed 1's whole grid; each width's "
-                "optimum the minimum of the spline through their mean curve, which fails where not interior; the score "
-                "TOST of `verdicts.optimum_drift`) simulated on Gaussian loss vectors at the measured loss covariance and "
-                "the seed-mean curves moved so their optima drift (`drifting_curves`); n counts the compared seeds; a "
-                "seed-1 minimum on the grid edge counts as a failure, where the shipped path extends the grid, so the "
-                "edge rate is an upper bound")
+GATE_ASSUMES = ("gate 2.1 as `release.collect` decides it (`gate_rates`: the sweep's runs, seed 1's extension included, "
+                "the collector's own decision) on Gaussian loss vectors at the measured loss covariance and the seed-mean "
+                "curves moved so their optima drift (`loss_law`); n counts the compared seeds")
 STEPS_FROM_CENTRE = (1, 2)    # the finite-difference step h of D, K in grid steps
 CONTROLS = ("none", "init")
 TESTS = ("gate", "per-seed", *(f"derivative {h}h" for h in STEPS_FROM_CENTRE))
@@ -245,45 +244,128 @@ def drifting_curves(grid, axis, curves, slope):
     return np.array(shifted)
 
 
-def gate_rates(mean, sigma, grid, axis, n, reps, seed=0):
-    """{"fixed", "falls", "edge", "not interior"}: over ``reps`` draws of ``n`` + 1 seeds' loss vectors N(``mean``,
-    ``sigma``) (``mean`` widths x lrs, flattened for ``sigma``), the rates at which gate 2.1 (`verdicts.optimum_drift` on
-    seeds 2..n + 1, the whole grid) declares the optimum fixed within ±TAU and falling, and fails on a seed-1 minimum at
-    the grid edge or a seed-mean spline without an interior minimum. Seeds nested across ``n`` (common random numbers)."""
-    widths, lrs = np.shape(mean)
-    u, s, _ = np.linalg.svd(np.asarray(sigma, dtype=float))
-    noise = np.random.default_rng(seed).standard_normal((n + 1, reps, len(s))) @ (u * np.sqrt(s)).T
-    draws = (np.ravel(mean) + noise).reshape(n + 1, reps, widths, lrs)
-    hits = dict.fromkeys(("fixed", "falls", "edge", "not interior"), 0)
-    for first, rest in zip(draws[0], draws[1:].transpose(1, 0, 2, 3)):
-        if any(analyze.interior_minimum(curve) is None for curve in first):
-            hits["edge"] += 1
-            continue
-        try:
-            found = verdicts.optimum_drift([(grid, rest[:, k]) for k in range(widths)], axis, TAU)
-        except ValueError:
-            hits["not interior"] += 1
-            continue
-        hits["fixed"] += found["fixed"]
-        hits["falls"] += found["falls"]
-    return {name: count / reps for name, count in hits.items()}
+class GateLaw(NamedTuple):
+    """A Gaussian law of W's runs for `gate_rates`: per seed one loss vector over widths x offsets (log2 lr − the arm's
+    grid centre; the registered grid and its extensions), each run diverging independently with probability
+    ``diverge`` (widths x offsets)."""
+    widths: tuple
+    offsets: np.ndarray
+    mean: np.ndarray    # widths x offsets
+    sigma: np.ndarray    # (widths · offsets)², widths major
+    diverge: np.ndarray
+
+
+def law_offsets():
+    """W's registered grid offsets and the extension's two past each end (`sweep.extension_lrs`)."""
+    half = sweep.PROTOCOL["grid_points"]["W"] // 2 + 2
+    return verdicts.STEP * np.arange(-half, half + 1)
+
+
+def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0):
+    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior spline optimum on the registered
+    grid), each shifted along log lr so its `verdicts.spline_optimum` there lies on the line of ``slope`` per doubling
+    through ``centre``, with noise covariance ``sigma`` and divergence probability ``diverge``."""
+    offsets = law_offsets()
+    grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
+    axis = np.log2(widths)
+    means = []
+    for k, target in enumerate(centre + slope * (axis - axis.mean())):
+        at = verdicts.spline_optimum(grid, shape(k, np.asarray(grid)))
+        shift = brentq(lambda c: verdicts.spline_optimum(grid, shape(k, np.asarray(grid) - c)) - target,
+                       target - at - verdicts.STEP / 4, target - at + verdicts.STEP / 4, xtol=1e-12)
+        means.append(shape(k, offsets - shift))
+    return GateLaw(tuple(widths), offsets, np.array(means), np.asarray(sigma, dtype=float),
+                   np.broadcast_to(diverge, (len(widths), len(offsets))))
+
+
+def true_optimum(grid, curve):
+    """The global argmin over the grid's span of the not-a-knot spline through ``curve`` (an end allowed)."""
+    spline = CubicSpline(grid, curve)
+    candidates = [grid[0], grid[-1], *spline.derivative().roots(extrapolate=False)]
+    return float(min(candidates, key=spline))
+
+
+def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
+    """{"pass", "null", "null pass"}: over ``reps`` draws of ``law``'s runs, W's widths and seeds 1..n + 1 standing in
+    for the protocol's, the rate at which the collector (`collect._arm21`; Engine rows for ``test`` "fixed", SP rows for
+    "falls") passes gate 2.1, the share of draws whose truth is in the test's null, and the pass rate among those. The
+    runs are the sweep's: seed 1 on the registered grid plus `sweep.extension_lrs`, the compared seeds on
+    `sweep.finite_block` of seed 1's. The truth is the OLS slope of `true_optimum` of ``law``'s mean on the grids the
+    collector reads (seed 1's block where `_seed_curves` fails); null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's
+    draw is the same at every n (common random numbers)."""
+    arm = "engine" if test == "fixed" else "sp"
+    tau = analyze.drift_tolerance(arch)
+    centre = sweep.PROTOCOL["centres"][arch][arm]
+    registered = sweep.half_grid(centre, sweep.PROTOCOL["grid_points"]["W"])
+    index = {centre + x: j for j, x in enumerate(law.offsets)}
+    u, s, _ = np.linalg.svd(np.asarray(law.sigma, dtype=float))
+    root, shape = u * np.sqrt(s), np.shape(law.mean)
+    a = np.asarray([math.log2(w) for w in law.widths]) - np.mean([math.log2(w) for w in law.widths])
+    a /= a @ a
+    hits = dict.fromkeys(("pass", "null", "null pass"), 0)
+    seeds = list(range(1, n + 2))
+    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), seeds=seeds):
+        for rep in range(reps):
+            losses = (np.ravel(law.mean) + np.random.default_rng([seed, rep]).standard_normal((n + 1, len(s))) @ root.T)
+            losses = losses.reshape(n + 1, *shape)
+            losses[np.random.default_rng([seed, rep, 1]).random((n + 1, *shape)) < law.diverge] = np.inf
+
+            def row(k, lr, seed_index):
+                loss = losses[seed_index, k, index[lr]]
+                return {"stage": "W", "arch": arch, "arm": arm, "width": law.widths[k], "log2_lr": lr,
+                        "seed": seed_index + 1, "val_loss": float(loss) if math.isfinite(loss) else None,
+                        "name": f"d{law.widths[k]} lr{lr:g} s{seed_index + 1}"}
+
+            runs, blocks = [], []
+            for k in range(len(law.widths)):
+                first = [row(k, lr, 0) for lr in registered]
+                first += [row(k, lr, 0) for lr in sweep.extension_lrs("W", arch, arm, first)]
+                first.sort(key=analyze.log2_lr)
+                block = sweep.finite_block([r["log2_lr"] for r in first], [analyze.measured_loss(r) for r in first])
+                runs += first + [row(k, lr, i) for i in range(1, n + 1) for lr in block]
+                blocks.append(block)
+            passed = collect._arm21(runs, arch, arm)[0] == "PASS"
+            try:
+                grids = [grid for grid, _ in collect._seed_curves(runs, arch, arm, seeds[1:])]
+            except ValueError:
+                grids = blocks
+            truth = sum(a_k * true_optimum(np.asarray(grid) - centre, law.mean[k][[index[x] for x in grid]])
+                        for k, (a_k, grid) in enumerate(zip(a, grids)))
+            null = abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9
+            hits["pass"] += passed
+            hits["null"] += null
+            hits["null pass"] += passed and null
+    return {"pass": hits["pass"] / reps, "null": hits["null"] / reps,
+            "null pass": hits["null pass"] / hits["null"] if hits["null"] else None}
 
 
 def loss_law(cube, grid, widths, slope):
-    """(mean, sigma, axis): the Gaussian law `gate_rates` draws for ``cube`` (width x lr x seed), its seed-mean
-    curves moved to drift ``slope`` (`drifting_curves`) and the seeds' measured loss covariance."""
+    """`GateLaw` of ``cube`` (width x lr x seed on the registered grid ``grid``): its seed-mean curves moved to drift
+    ``slope`` (`drifting_curves`) continued past the grid along their end chords, the seeds' measured loss covariance
+    with an extension's noise that of the nearest grid end (both stated: unmeasured), no divergence."""
     if not np.isfinite(cube).all():
         raise ValueError("a diverged run: the loss vectors have no covariance")
+    if len(grid) != sweep.PROTOCOL["grid_points"]["W"]:
+        raise ValueError(f"a {len(grid)}-point grid is not W's registered {sweep.PROTOCOL['grid_points']['W']}")
+    centre, offsets = np.mean(grid), law_offsets()
     axis = [math.log2(w) for w in widths]
-    return (drifting_curves(grid, axis, cube.mean(axis=2), slope), np.cov(cube.reshape(-1, cube.shape[2]), ddof=1),
-            axis)
+    at = np.round((centre + offsets - grid[0]) / verdicts.STEP).astype(int)    # grid index, past the ends too
+    nearest = np.zeros((len(offsets), len(grid)))
+    nearest[np.arange(len(offsets)), np.clip(at, 0, len(grid) - 1)] = 1
+    spread = np.kron(np.eye(len(widths)), nearest)
+    curves = drifting_curves(grid, axis, cube.mean(axis=2), slope)
+    chords = np.where(at < 0, curves[:, :1] + at * (curves[:, 1:2] - curves[:, :1]),
+                      curves[:, -1:] + (at - len(grid) + 1) * (curves[:, -1:] - curves[:, -2:-1]))
+    mean = np.where((at >= 0) & (at < len(grid)), curves[:, np.clip(at, 0, len(grid) - 1)], chords)
+    return GateLaw(tuple(widths), offsets, mean, spread @ np.cov(cube.reshape(-1, cube.shape[2]), ddof=1) @ spread.T,
+                   np.zeros((len(widths), len(offsets))))
 
 
 def gate_count(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
-    """The compared-seed count in [2, COUNT_CAP] at which `gate_rates`' ``test`` reaches verdicts.POWER on ``cube``'s
-    `loss_law` at drift ``slope`` (a `seeds.estimate`); None above the cap."""
-    mean, sigma, axis = loss_law(cube, grid, widths, slope)
-    return release_seeds.estimate(lambda n: gate_rates(mean, sigma, grid, axis, n, reps, seed)[test], verdicts.POWER,
+    """The compared-seed count in [2, COUNT_CAP] at which `gate_rates`' pass rate of ``test`` reaches verdicts.POWER
+    on ``cube``'s `loss_law` at drift ``slope`` (a `seeds.estimate`); None above the cap."""
+    law = loss_law(cube, grid, widths, slope)
+    return release_seeds.estimate(lambda n: gate_rates(law, n, reps, seed, test=test)["pass"], verdicts.POWER,
                                   reps, 2, COUNT_CAP)
 
 
@@ -293,26 +375,19 @@ def gate_counted(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
                                   f"{slope:+g} by {COUNT_CAP} seeds", cube, grid, widths, reps, seed, slope, test)
 
 
-def gate_variance(cube, grid, widths):
-    """The per-seed variance of gate 2.1's score at its slope (`verdicts.optimum_drift` on every seed): the ``v`` of
-    its information."""
-    found = verdicts.optimum_drift([(grid, cube[k].T) for k in range(len(widths))], [math.log2(w) for w in widths], TAU)
-    return found["spread"] ** 2
-
-
 def gate_calibration(cube, grid, widths, count, reps, pipeline_reps, seed=0):
-    """Gate 2.1's calibration on ``cube``'s `loss_law`: {"rates": [{"slope", "n", rate name: (rate, Monte Carlo se)}]
-    of `gate_rates` at drift ±TAU (the fixed test's null edges) and 0 (the falls test's null edge, the fixed test's
-    power) at 2, 3 and ``count`` compared seeds, "mutants": {name: `gate_counted`} at drift TAU / 2 (fixed) and −TAU
-    (falls)}."""
+    """Gate 2.1's calibration on ``cube``'s `loss_law`: {"rates": [{"slope", "n", "test", `gate_rates`' rates}] at
+    drift ±τ (Llama's, the fixed test's null edges) and 0 (the falls test's null edge, the fixed test's power) at 2, 3
+    and ``count`` compared seeds, "mutants": {name: `gate_counted`} at drift τ / 2 (fixed) and −τ (falls)}."""
     rows = []
-    for slope in (TAU, -TAU, 0.0):
-        mean, sigma, axis = loss_law(cube, grid, widths, slope)
+    tau = analyze.drift_tolerance("llama")
+    for slope in (tau, -tau, 0.0):
+        law = loss_law(cube, grid, widths, slope)
         for n in sorted({2, 3, *([count] if count else [])}):
-            rates = gate_rates(mean, sigma, grid, axis, n, reps, seed)
-            rows.append({"slope": slope, "n": n, **{k: (r, math.sqrt(r * (1 - r) / reps)) for k, r in rates.items()}})
-    mutants = {"fixed at +tau/2": gate_counted(cube, grid, widths, pipeline_reps, seed, TAU / 2, "fixed"),
-               "falls at -tau": gate_counted(cube, grid, widths, pipeline_reps, seed, -TAU, "falls")}
+            for test in ("fixed", "falls") if slope == 0 else ("fixed",):
+                rows.append({"slope": slope, "n": n, "test": test, **gate_rates(law, n, reps, seed, test=test)})
+    mutants = {"fixed at +tau/2": gate_counted(cube, grid, widths, pipeline_reps, seed, tau / 2, "fixed"),
+               "falls at -tau": gate_counted(cube, grid, widths, pipeline_reps, seed, -tau, "falls")}
     return {"rates": rows, "mutants": mutants}
 
 
@@ -415,10 +490,8 @@ def difference_counts(cube, grid, widths):
 
 def curve_counts(cube, grid, widths, per_seed, gate):
     """{"gate", "per-seed"}: ``gate`` (`gate_counted`) and the per-seed TOST's count, each with its ``v``, the
-    per-seed variance of the drift statistic (gate: `gate_variance`, with why there is none in ``reason``)."""
-    v = coupled_widths.valued(gate_variance, "", cube, grid, widths)
-    reason = "; ".join(r for r in (gate["reason"], v["reason"] and f"no v: {v['reason']}") if r) or None
-    return {"gate": {**gate, "reason": reason, "v": v["value"]},
+    per-seed variance of the drift statistic (the gate's bounds have none: None)."""
+    return {"gate": {**gate, "v": None},
             "per-seed": {**per_seed["count"], "v": per_seed["slope_variance"]} if "count" in per_seed
             else {"n": None, "reason": per_seed["reason"], "v": None}}
 
@@ -569,30 +642,29 @@ def render(result):
 
 
 def render_gate_calibration(calibration):
-    """`gate_calibration`'s rates (rate +- Monte Carlo se) and its mutants' counts, per design."""
+    """`gate_calibration`'s rates and its mutants' counts, per design."""
     rows, counts, notes = [], [], []
     for design, found in calibration.items():
         gate = found["gate"]["value"]
         if gate is None:
             notes.append(f"- {design}: {found['gate']['reason']}")
             continue
-        rows += [[design, f"{r['slope']:+g}", r["n"], *(f"{r[k][0]:.3f} +- {r[k][1]:.3f}" for k in
-                                                       ("fixed", "falls", "edge", "not interior"))] for r in gate["rates"]]
+        rows += [[design, f"{r['slope']:+g}", r["test"], r["n"], f"{r['pass']:.3f}", f"{r['null']:.3f}",
+                  "-" if r["null pass"] is None else f"{r['null pass']:.3f}"] for r in gate["rates"]]
         counts += [[design, name, coupled_widths.count_text(c) if c["n"] else c["reason"]]
                    for name, c in gate["mutants"].items()]
     return "\n".join([
-        f"Gate 2.1 through its pipeline ({GATE_ASSUMES}), {coupled_widths.CONDITIONAL}: rates of declaring the optimum "
-        "fixed (null edges +-tau: at most the level) and falling (null edge 0: at most the level), and of failing on a "
-        "seed-1 edge minimum or a seed-mean spline without an interior minimum, at n compared seeds (the registered 2, 3 "
-        "and the gate's count).", "",
-        coupled_widths.table(["design", "drift", "n", "fixed", "falls", "edge", "not interior"], rows), "",
+        f"Gate 2.1 through the collector ({GATE_ASSUMES}), {coupled_widths.CONDITIONAL}: per drift, test and n compared "
+        "seeds, the pass rate, the share of draws whose truth on the collector's grids is in the test's null (fixed: "
+        "|slope| >= tau; falls: slope >= 0) and the pass rate among those (at most the level).", "",
+        coupled_widths.table(["design", "drift", "test", "n", "pass", "null", "null pass"], rows), "",
         f"Mutant counts (power {verdicts.POWER}; {coupled_widths.ESTIMATE}):", "",
         coupled_widths.table(["design", "mutant", "compared seeds"], counts), *notes])
 
 
 def render_combinations(result):
     """Gate 2.1's seed count per design x control x test (`coupled_widths.gate_table`, baseline independent / none /
-    gate) and the notes of the counts that are missing or carry a reason."""
+    per-seed: the gate's bounds have no per-seed variance) and the notes of the counts that are missing or carry a reason."""
     pilot = result["pilot"]
     seeds = "all seeds" if pilot is None else f"the seeds after the first {pilot} (the pilot fitting B)"
     notes = [f"- {design}/{control} {test}: {stats[test]['reason']}"
@@ -607,7 +679,7 @@ def render_combinations(result):
         "step of D, K, in grid steps. Control init: role norms of the init, exact mean 0. v: the per-seed variance of "
         "the statistic; information = tau^2 / v; cut "
         f"= v_baseline / v (P28 eq. 43); count ratio = N_baseline / N. {coupled_widths.ESTIMATE}.", "",
-        coupled_widths.gate_table(result["gate"], ("independent", "none", "gate")), "",
+        coupled_widths.gate_table(result["gate"], ("independent", "none", "per-seed")), "",
         "Ranked against the gate's count of the same design and control (N_gate / N; above 1: fewer seeds):", "",
         coupled_widths.table(["design", "control", "ranking"], ranking(result["combinations"])), "", *notes])
 

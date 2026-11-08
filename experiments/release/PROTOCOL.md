@@ -157,48 +157,50 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   (octaves, per-seed shift 1σ): r = 0.25 / 0.5 / 1 → 0.075 / 0.17 / 0.32 at s = 3; 0.042 / 0.12–0.16 / 0.31 at
   s = 16. Extra seeds at best ± 1 buy little once r ≳ 0.5, because the fit mixes in seed-1-only points. At s = 3,
   the Δ resolvable at 5 % / 80 % is 2.8·√2·SE ≈ 1.2 r octaves.
-- **Gate 2.1, size and power** (this bullet and its tables describe the residual-SE test that change log 2026-11-07,
-  drift test, replaced; the shipped test's size and power come from `coupled_optimum.gate_rates` / `gate_calibration`;
-  `python -m experiments.optimum_power`: the protocol's estimator, s = 3, offset 1σ, four widths, 4000 draws; Llama
-  τ 0.125 / DeepSeek τ 0.158). The drift fit is weighted: a vertex at offset d from its
-  parabola's centre point has variance ∝ 1 + 12d²/h² (the vertex-SE line above), so weight 1/(1 + 12d²/h²)
-  (`verdicts.vertex_weight`). P(pass) of `drift_fixed` at the null edge
-  β = ±τ, at β = 0 and at a mutant β = 2τ; SP's `drift_negative` at β = 0 and β = −0.5:
+- **Gate 2.1, size and power** (`verdicts.optimum_drift`, decided by `collect._arm21`; this bullet is the method's
+  one explanation, change log 2026-11-07 "drift test" says why it replaced the residual-SE test).
+  - **Estimand.** Per width k, m*_k is the argmin over the grid's span of the not-a-knot spline through the expected
+    losses on the collector's grid: a fixed functional of observable means, the argmin itself for curves cubic over the
+    grid, otherwise off a smooth curve's argmin by the spline's interpolation error (≤ 0.035 octave on the CPU toy's
+    curves under sub-grid shifts). The gate bounds θ = Σ a_k m*_k (a: the OLS coefficients over log₂ width). τ's
+    transfer bound holds for θ, and for the true argmin only up to the slope of the interpolation errors, which the data
+    do not bound (Σ|a_k| × 0.035 ≈ 0.028 per doubling at four widths with the toy's errors, 22 % of Llama's τ). A grid
+    read without such a convention (a vertex, a cubic fit) carries a shape bias seeds do not shrink, so per-seed tests of
+    it over-pass more as n grows (change log).
+  - **Test.** Per width and side ±, the reach r_k (`verdicts.argmin_reach`) is the farthest m from the opposite grid
+    end that survives one-sided t's on the compared seeds' per-seed splines S (n − 1 df; α_k = 0.05 / the widths with
+    a_k ≠ 0): slope ±S′(m) > 0 at α_k/2 and, for each of the g grid points x, gap S(m) − S(x) > 0 at α_k/(2g). U = Σ a_k
+    r_k(sign a_k), L = Σ a_k r_k(−sign a_k); the Engine passes iff −τ < L and U < τ, SP iff U < 0.
+  - **Level.** m*_k has E S′(m*_k) = 0 (interior) or ±E S′(m*_k) ≤ 0 (at the end on its side), and E S(m*_k) ≤ E S(x)
+    at every x, so the t's cut it with probability ≤ α_k/2 + g·α_k/(2g) = α_k, and U < θ only if some r_k misses its
+    m*_k: P ≤ 0.05 at any curves (non-convex, several wells, an argmin at a grid end), any covariance across widths and
+    lrs, and every n ≥ 2. It assumes Gaussian per-seed losses, compared seeds iid and independent of seed 1 (which sets
+    the grid), and no compared seed diverging inside seed 1's block: where one does, the block it cuts depends on the
+    compared seeds, and the level is not proved. The slope t locates the argmin; the gap t's cut stationary points the
+    data show above another grid point (a shallower well, a maximum).
+  - **Calibration** (`coupled_optimum.gate_rates`: the sweep's runs, seed 1's extension included, the collector's own
+    decision; τ from Llama's shapes, 0.125; scratch driver over the laws below, 1000 draws per cell, Monte Carlo se
+    0.0069 at 0.05). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed:
+    \|θ\| ≥ τ; falls: θ ≥ 0; ≥ 97 % of draws, the rest moved by seed 1's extension); power: the pass rate at drift 0.
+    Laws: toy, CPU Llama widths 32–128 standing in for W's, its measured seed-mean curves moved to the drift and its
+    measured covariance (past the grid: the end chords and the nearest end's noise, unmeasured); cubic, 1 + 2u² + cu³ at
+    W's four widths, c = 0.8 / 0 / −0.8 / 0.4, iid sd 0.3 plus a per-seed tilt common to all widths, sd 0.1 per
+    octave; quartic, a double well (minima an octave apart, depth gap 0.017) at sd 0.01 and tilt 0.005; edge, the
+    cubics at a quarter of the asymmetry centred an octave right (seed 1's best on the grid edge in 0.5–37 % of draws
+    per width: its extension runs); diverge, the cubics with every run at or past the top grid point diverging with
+    probability 0.15. At 2 / 3 / 4 / 8 / 16 / 32 / 64 / 128 / 256 compared seeds:
 
-  | r | size, Llama +τ / −τ | size, DeepSeek +τ / −τ | β = 0 (L / D) | β = 2τ (L / D) | SP β = 0 | SP β = −0.5 |
-  |---|---|---|---|---|---|---|
-  | 0.02 | 0.049 / 0.054 | 0.054 / 0.048 | 1.00 / 1.00 | 0.000 / 0.000 | 0.050 | 1.00 |
-  | 0.05 | 0.049 / 0.054 | 0.047 / 0.054 | 1.00 / 1.00 | 0.000 / 0.000 | 0.051 | 1.00 |
-  | 0.1 | 0.053 / 0.064 | 0.045 / 0.055 | 1.00 / 1.00 | 0.000 / 0.000 | 0.050 | 1.00 |
-  | 0.25 | 0.052 / 0.052 | 0.059 / 0.051 | 0.77 / 0.89 | 0.000 / 0.000 | 0.042 | 1.00 |
-  | 0.5 | 0.041 / 0.043 | 0.048 / 0.048 | 0.20 / 0.31 | 0.001 / 0.000 | 0.043 | 0.93 |
-  | 0.75 | 0.028 / 0.032 | 0.039 / 0.038 | 0.07 / 0.13 | 0.004 / 0.003 | 0.044 | 0.79 |
-  | 1 | 0.022 / 0.021 | 0.029 / 0.032 | 0.03 / 0.06 | 0.006 / 0.004 | 0.049 | 0.65 |
-
-  (One run, seed 0, 4000 draws per cell: binomial SE 0.0034 at 0.05.) The table's largest size is 0.064, about 4 SE
-  above 0.05. The script also prints Llama's size at +τ / −τ with the weights from the fit's own offsets d̂ (as shipped,
-  the table above), from the true offsets' weights, and unweighted:
-
-  | r | shipped | true weights | unweighted |
+  | law | fixed at +τ / −τ, max over n | falls at 0, max | drift-0 pass at 2 / 3 / 4 / 8 / 16 / 32 / 64 |
   |---|---|---|---|
-  | 0.02 | 0.049 / 0.054 | 0.047 / 0.053 | 0.066 / 0.074 |
-  | 0.05 | 0.049 / 0.054 | 0.047 / 0.052 | 0.068 / 0.071 |
-  | 0.1 | 0.053 / 0.064 | 0.049 / 0.057 | 0.064 / 0.077 |
-  | 0.25 | 0.052 / 0.052 | 0.043 / 0.043 | 0.059 / 0.057 |
-  | 0.5 | 0.041 / 0.043 | 0.033 / 0.033 | 0.038 / 0.040 |
+  | toy | 0.002 / 0.000 | 0.001 | 0.00 / 0.00 / 0.03 / 0.81 / 1.00 / 1.00 / 1.00 |
+  | cubic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.86 / 1.00 |
+  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.39 / 0.98 / 1.00 |
+  | edge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.14 / 0.95 / 1.00 |
+  | diverge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.20 / 0.94 / 1.00 |
 
-  Unweighted, size reaches 0.077 at r ≤ 0.1. Estimating the weights from the fit itself (an outward vertex error lowers
-  its own weight, shrinking the weighted residual) costs shipped − true 0.001-0.002 at r ≤ 0.05, 0.004 / 0.007 at
-  r = 0.1 and 0.009 at r = 0.25, where true weights would be conservative (0.043); the cost peaks around r ≈ 0.25.
-  With true weights this run shows 0.053 / 0.052 / 0.057 at r ≤ 0.1 on the −τ edge; an independent rerun
-  (`python -m experiments.optimum_power --seed 1`) shows 0.047 / 0.050 / 0.049 there, and both runs pooled over both
-  edges at r ≤ 0.1 give 0.0496: no excess beyond Monte Carlo noise is established. Gate 2.1's level is nominal 0.05,
-  measured ≤ 0.064 (this run; ≤ 0.059 in the rerun), registered as an approximation; size is
-  conservative from r = 0.5 on. `vertex_weight` assumes every fitted point carries the same seeds (the shift then
-  cancels); where the seed-averaged minimum's fit mixes in seed-1-only points it is an approximation. **Power is low:** four widths leave 2 df, so a truly fixed engine passes 20-31% of
-  pilots at r = 0.5 and 3-6% at r = 1 (gate 2.1 FAILs for lack of evidence, not drift; the user decides: more widths,
-  more seeds, or a wider τ with a source; `python -m experiments.optimum_power --options` gives each option's power,
-  size and added GPU-h). A drifting engine (2τ) almost never passes; SP's fall is shown at 0.65-1.00.
+    The size stays far below 0.05 (the union bound over widths and the two t's is loose); the price is power:
+    a drift-0 engine reaches 0.95 at 9–16 compared seeds on the toy and 32–64 on the synthetic laws. The registered 2
+    compared seeds (t on 1 df at α/8) give a fixed engine no power: the count is the user's choice. The review's well-jumping counterexample (change log) never passes, at 2, 16 and 256 seeds.
 - **Seed counts and budget** (`python -m experiments.paired_power`, ≈ 10 min). At the true Δ the power rule (Δ/σ_d =
   1/(16r)) gives n = 10 / 35 / 210 / 834 / 1873 / 3328 at r = 0.05 / 0.1 / 0.25 / 0.5 / 0.75 / 1. The realised counts
   come through the chain `analyze` runs on synthetic P curves (the Engine's seeds 2..65 at its anchor; Δ_lcb and n from
@@ -256,12 +258,10 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
 
 **Plugging in the pilot.** σ and κ are task statistics; the engine does not supply them. κ̂ = 2a of the parabola fit
 (1a.2 gives it, seed 1 only, so no σ̂). σ̂ first comes from Stage 2: the lr × seed two-way residual of P's Engine anchor
-table (`verdicts.run_noise`) and of each W landscape at best ± 1 (4 df). With r̂ = σ̂/(κ̂h²), read SE, gate 2.1's pass
-rate for a fixed engine and seeds from above, or rerun the Monte Carlo at r̂ (the pass rates here are the replaced
-residual-SE test's; the shipped test's are `coupled_optimum.gate_rates` / `gate_calibration`, change log 2026-11-07,
-drift test). Illustration only, not a measurement:
-σ = 0.005 nats and +0.02 nats one octave off (κ = 0.04) give r = 0.5, SE ≈ 0.17 octaves, a fixed engine passing
-gate 2.1 in 20-31 % of pilots, Δ ≈ 0.65 octaves resolvable with 3 seeds.
+table (`verdicts.run_noise`) and of each W landscape at best ± 1 (4 df). With r̂ = σ̂/(κ̂h²), read SE and seeds from above, or
+rerun the Monte Carlo at r̂ (gate 2.1's pass rate: `coupled_optimum.gate_rates` at the W landscapes' law, "Gate 2.1,
+size and power"). Illustration only, not a measurement: σ = 0.005 nats and +0.02 nats one octave off (κ = 0.04) give
+r = 0.5, SE ≈ 0.17 octaves, Δ ≈ 0.65 octaves resolvable with 3 seeds.
 
 ## Exploratory arm: cross-architecture constants (not part of the headline claim)
 
@@ -416,7 +416,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 engine optimum fixed | Engine's optimum over W widths 256 to 2048 (Llama and DeepSeek), per architecture. W's compared seeds (2 and 3) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on the block around seed 1's best where seed 1 and every compared seed are finite (a divergence away from the optimum shortens the block, one next to it leaves no interior minimum: the width fails). A width's optimum is the minimum of the not-a-knot cubic spline through their seed-mean curve (`verdicts.spline_optimum`; a width without an interior one fails): the argmin itself for a curve cubic over the grid, otherwise a stated convention, off a smooth curve's argmin by the spline's interpolation error (≤ 0.035 octave on the CPU toy's curves; the three-point vertex at a seed-1 anchor: up to 0.09, a bias that made the size grow with n). The gate tests the drift of this convention optimum; the transfer bound below holds for it, and for the true argmin only up to the slope of the per-width interpolation errors, which the data do not bound (Σ\|a_k\| × 0.035 ≈ 0.028 per doubling at four widths with the toy's errors, 22 % of Llama's τ). The OLS drift slope of the optima is shown within ±τ octaves per doubling by a score TOST (`verdicts.optimum_drift`: per seed the Newton step at the optima moved onto slope ±τ, i.e. the mean optimum + b·z + the residuals, which may pass a grid end where the spline's end piece continues; a t on n − 1 df each side, nominal 0.05). Approximate (x̃ and the curvature come from the seed means), with no bias growing in n: measured 0.041–0.056 at ±τ for 2–256 compared seeds on the toy's measured curves and covariance and 0.009–0.052 on cubic curves whose asymmetry differs across widths (change log 2026-11-07, drift test); before the gate decides, `coupled_optimum.gate_calibration` is rerun at the W landscapes' measured curves and covariance and its size reported with the verdict. A drift-0 engine passes at 2 / 3 / 4 compared seeds with probability 0.25 / 0.81 / 0.96 on the toy (registering the count is the user's choice). It tests the slope only: an optimum that wanders and returns passes (the change log says why). τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. SP's slope is shown negative (the same score t at slope 0, one-sided, nominal 0.05, measured ≤ 0.057). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the not-a-knot splines through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; exact at any curve and covariance for Gaussian seeds). W's compared seeds (2 and 3) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on the block around seed 1's best where seed 1 and every compared seed are finite (`collect._seed_curves`); a width whose seed-mean spline has no interior minimum fails. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 2..n + 1 ("Paired verdicts"; unconditional level ≤ 0.10); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -865,61 +865,28 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   missing at up to 0.09), compared seeds 2..n + 1, one r (shift-free σ), unconditional level ≤ 0.10. Cost: up to 186
   extra P runs per architecture and the counts above, which the user decides on.
 - 2026-11-07, before any stage ran (drift test; task 96): gate 2.1's residual-SE drift test (`verdicts.drift_fixed` /
-  `drift_negative` on the seed-mean vertices, 2 df) is replaced by a per-seed score test on spline optima. Reason: task
-  94 measured it passing 6.7–7.3 % at nominal 5 % on the toy's loss covariance (a seed moves every width's vertex
-  together, which the residuals do not see).
-  - **The estimand.** τ bounds the drift of the optimum, but an optimum read off a grid carries a bias set by the
-    curve between grid points, which seeds do not shrink: a per-seed test of a biased estimand passes a null edge
-    more often as n grows. No bias bound comes from the data without a shape assumption, and the toy refutes local
-    polynomials (per-seed fourth differences: t up to 14 at 32 seeds). So the optimum is a stated convention, the
-    minimum of the not-a-knot spline through the expected losses on the grid: a fixed functional of observable means,
-    the argmin itself for curves cubic over the grid, off a smooth curve's argmin by the interpolation error (≤ 0.035
-    octave on the toy's curves under sub-grid shifts). The gate tests the drift of this convention optimum, and τ's
-    transfer bound holds for it; for the true argmin it holds only up to the slope of the per-width interpolation
-    errors, which the data do not bound (Σ|a_k| × 0.035 ≈ 0.028 per doubling at four widths with the toy's errors,
-    22 % of Llama's τ; no allowance is derivable without a shape assumption, so τ is not shrunk). The Engine's and
-    SP's compared seeds run seed 1's whole W grid (`budget_runs` W = 4·3·7 per arm and architecture already counts
-    three seeds on seven lrs; μP's stay at best ± 1, under it): 144 GPU-h per compared seed for Engine and SP at
-    small (62 at best ± 1). Each width is read on the block around seed 1's best where seed 1 and every compared seed
-    are finite: a compared seed diverging at a far lr shortens the block instead of failing the arm.
-  - **Rejected** (rate of declaring fixed at a null edge from 2 to 256 compared seeds, 4000 draws; toy / cubic curves
-    1 + 2u² + c u³, c = 0 / 0.8 / −0.8 across widths, iid noise sd 0.3; scratch drivers): the three-point vertex at
-    seed 1's anchor, linearised (this entry's first version) 0.054 → 0.53 / 0.038 → 0.72; anchors from half the seeds
-    0.056 → 0.60 / 0.040 → 1.00; best ± 2 with an exact cubic fit, calibrated on cubics, 0.046 → 0.41 on the toy;
-    P28 eq. 66's derivative test at the grid centre 0.08 → 0.99 / 0.07 → 0.99; the spline optimum with a delta-method
-    t ≤ 0.055 / up to 0.067 at 8–64 (falling with n). Per-seed vertices restricted to convex seeds keep the anchor's
-    estimand.
-  - **Calibration** (`coupled_optimum.gate_rates`, the shipped path, called at each n by a scratch driver; 4000 draws, MC se 0.0034 at 0.05; toy: CPU Llama
-    widths 32–128, τ 0.125, its measured curves and covariance; cubics as above), at 2 / 3 / 4 / 8 / 16 / 32 / 64 / 128
-    / 256 compared seeds:
-
-    | law | drift | test | rates |
-    |---|---|---|---|
-    | toy | +τ | fixed | .045 .056 .051 .051 .048 .047 .047 .052 .052 |
-    | toy | −τ | fixed | .041 .045 .047 .050 .044 .043 .049 .051 .050 |
-    | toy | 0 | falls | .049 .052 .049 .049 .057 .050 .049 .054 .050 |
-    | toy | 0 | fixed (power) | .25 .81 .96 .98 .97 .97 .98 .98 .98 |
-    | cubics | +τ | fixed | .013 .025 .033 .046 .042 .046 .043 .049 .050 |
-    | cubics | −τ | fixed | .009 .026 .028 .036 .045 .051 .048 .049 .052 |
-    | cubics | 0 | falls | .050 .053 .049 .043 .043 .045 .044 .048 .051 |
-    | cubics | 0 | fixed (power) | .02 .05 .09 .36 .77 .98 1 1 1 |
-
-    The toy's power stops near 0.98 because a seed-1 edge minimum (2–4 %) counts as a failure here, where the shipped
-    path extends the grid. A 10 000-draw scratch run of the same decisions (MC se 0.0022) gives the toy ≤ 0.055
-    (pooled 0.0525 on the +τ edge: the score t's small approximation, flat in n) and, on exact cubics whose truth is
-    their argmin (not moved by `drifting_curves`' spline), ≤ 0.051 at 2–256. The score form matters: the delta-method
-    t on the same optima reached 0.067. No rate grows with n.
+  `drift_negative` on the seed-mean vertices, 2 df) is replaced by bounds on the drift of the spline argmins
+  (`verdicts.optimum_drift`; method, proof, size and power in "Gate 2.1, size and power"). Reason: task 94 measured it
+  passing 6.7–7.3 % at nominal 5 % on the toy's loss covariance (a seed moves every width's vertex together, which the
+  residuals do not see). The Engine's and SP's compared seeds run seed 1's whole W grid (`budget_runs` W = 4·3·7 per
+  arm and architecture already counts three seeds on seven lrs; μP's stay at best ± 1): 144 GPU-h per compared seed
+  for Engine and SP at small (62 at best ± 1).
+  - **Rejected** (rate of declaring fixed at a null edge from 2 to 256 compared seeds; toy / cubics; scratch drivers):
+    per-seed tests of a grid-read optimum over-pass more as n grows, its shape bias not shrinking with seeds: the
+    three-point vertex at seed 1's anchor 0.054 → 0.53 / 0.038 → 0.72; anchors from half the seeds 0.056 → 0.60 /
+    0.040 → 1.00; best ± 2 with an exact cubic fit 0.046 → 0.41 on the toy; P28 eq. 66's derivative test at the grid
+    centre 0.08 → 0.99 / 0.07 → 0.99. On the spline optima of the seed means, a delta-method t reached 0.067, and a
+    score t (each seed's Newton step at the optima moved onto ±τ, locations and curvature from the seed means; this
+    entry's second version, 0.041–0.056 on the toy) reads the slope where the seed means put it and can test the
+    wrong well: on f(−x), 1 + x², f(x) with f(x) = 1 + x⁴/4 − 1.4x³/3 + 0.2x² on seven half-octave points over
+    [−1.5, 1.5] (spline drift 0.946 against τ 0.125), loss noise sd 1e-6, it declared fixed in 400 / 400 draws at 2, 16
+    and 256 seeds (independent review, 2026-11-08). The shipped bounds hold at any curve, so no shape family is needed.
   - **Wandering passes, on purpose.** τ's derivation takes the drift as a line; a lack-of-fit rejection test (per-seed
     Hotelling on the residual contrasts, n ≥ k − 1) would fail any immaterial wander with probability → 1 as n grows,
     the same n-dependence reversed, and an equivalence bound on the residuals needs a margin τ already spends. The
     loss a wander costs at the target is gate 2.3's measurement.
-  - **Seed count.** A drift-0 engine passes at 0.25 / 0.81 / 0.96 at 2 / 3 / 4 compared seeds on the toy (0.95 at 4
-    [4, 4]; a drift of τ/2 at 8 [8, 9]; SP's fall of τ at 4 [4, 4], of τ/2 at 9 [8, 10]: `gate_count`, 2000 draws);
-    the registered 2 are unchanged: the count is the user's choice, from the W landscapes' `gate_calibration`. SP's
-    falling test on a proxy (the toy's Engine curves moved to a fall of 0.5 per doubling, `gate_rates`, 2000 draws):
-    0.75 / 0.84 / 0.83 at 2 / 3 / 4 compared seeds, the rest seed-1 edge minima (13–15 %, which the shipped path
-    extends) and non-interior means; the toy's measured SP fall (−1.26) and −1.0 move its optima past the toy grid's
-    ends, so no proxy covers them.
+  - **Seed count.** A drift-0 engine passes at 0.00 / 0.00 / 0.03 / 0.81 / 1.00 at 2 / 3 / 4 / 8 / 16 compared
+    seeds on the toy (the replaced score t: 0.25 / 0.81 / 0.96 at 2 / 3 / 4; "Gate 2.1, size and power"). The registered 2 are unchanged: the count is the user's choice.
 - 2026-11-07, before any stage ran (lack of fit; task 96): gate 1a.1's lack-of-fit F (pure error pooled over widths
   as if independent; a mixed row's null the noncentral F at λ₀ = n·|b|²/σ², a plug-in) is replaced by a distance-to-null
   Hotelling test. Reason: task 94 measured the registered design (seed s at every width) correlating a row's widths

@@ -13,14 +13,15 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     140 / 21, (a)+(c) 37 / 12 and 75 / 17. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Gate 2.1 (task 96): the registered 2 compared seeds give a drift-0 engine 0.25 on the toy (shipped-path
-    calibration; 0.95 at 4; user decision, PROTOCOL change log 2026-11-07, drift test); it tests the spline optimum's
-    drift, the true argmin's only up to unbounded interpolation errors; the toy optimum drift's open items (findings
-    2026-11-07).
+  - Gate 2.1 (task 96): the exact argmin bounds give a drift-0 engine 0.00 at the registered 2 compared seeds, 0.81
+    at 8, 1.00 at 16 on the toy (PROTOCOL "Gate 2.1,
+    size and power"): the count is the user's decision; a test using the widths' joint law instead of Bonferroni would
+    need fewer seeds. It tests the spline argmin's drift, the true argmin's only up to unbounded interpolation errors;
+    the toy optimum drift's open items (findings 2026-11-07).
     Master's residual-SE `verdicts.drift_fixed` (over-passes 6.7–7.3 % on correlated widths) stays in: `hf_transfer`
     (pre-registered: 3 fixed seeds on seed-1-centred windows per condition; moving it changes the registration),
-    `hdit_transfer` (`hf_transfer`'s logic and registration), `optimum_power` (the record behind PROTOCOL's "Gate 2.1,
-    size and power" tables and HDiT's power). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
+    `hdit_transfer` (`hf_transfer`'s logic and registration), `optimum_power` (its own size and power record, no longer
+    in PROTOCOL, and HDiT's power). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
     for multi-claim rows.
   - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
     (no certified decision

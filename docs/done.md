@@ -1,8 +1,9 @@
 # Done
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
-  `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: score TOST on spline optima, compared seeds on
-  the whole W grid (`verdicts.optimum_drift`, `collect._gate21`), size flat in n. Counts re-derived (PROTOCOL change
+  `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
+  (per-width argmin reaches, Bonferroni; `verdicts.optimum_drift`, `collect._arm21`), compared seeds on the whole W
+  grid, calibrated through the collector. Counts re-derived (PROTOCOL change
   log 2026-11-07); the toy optimum drift is a finite-width correction (findings 2026-11-07).
 - **Coupled widths measured (task 94, 2026-11-07).** Independent / registered / coupled designs on gates 1a.1 and
   2.1 (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`, `nested_init.py`); findings

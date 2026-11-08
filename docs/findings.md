@@ -511,7 +511,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a spline convention does not](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-spline-convention-does-not)
+- [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
 - [Gate 1a.1's confidence-bounded seed count covers the truth but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-truth-but-needs-a-pilot-of-about-48-seeds)
 - [Gate 1a.1's exact lack of fit holds its level on the measured covariance; its seed count is a plug-in that moves up to 15×](findings_log.md#2026-11-07--gate-1a1s-exact-lack-of-fit-holds-its-level-on-the-measured-covariance-its-seed-count-is-a-plug-in-that-moves-up-to-15)
 - [The toy's engine optimum drift is a finite-width correction that decays above width 128; weight decay is part of it only at 200 steps](findings_log.md#2026-11-07--the-toys-engine-optimum-drift-is-a-finite-width-correction-that-decays-above-width-128-weight-decay-is-part-of-it-only-at-200-steps)
