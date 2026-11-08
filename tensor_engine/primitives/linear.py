@@ -200,8 +200,7 @@ class Linear(Primitive):
             semantics.condition(READS_M, op))
         if provenance.zero_at_init(op.param):
             return self.assumes + update
-        coherent = assumptions is not None and rules.init_coherent(op, assumptions)
-        forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
+        forward = () if _selects(op) else (VANISHING_Z_DOT,)   # a coherent use's remainder is a CLT reading too
         return self.assumes + forward + update
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------

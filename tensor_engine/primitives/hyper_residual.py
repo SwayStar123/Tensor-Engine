@@ -307,7 +307,7 @@ class HyperResidual(Primitive):
 
     def own_gains(self, op):
         # the branch written into the stream times its learned write weights
-        return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2])),
+        return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2], a.blocks(op))),
                         "its streams mix through learned weights, whose coefficient is not derived")
 
     # ----- structural zeros: M^T X + f c b -------------------------------------------------------------------------

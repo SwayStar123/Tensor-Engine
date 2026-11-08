@@ -771,9 +771,9 @@ class Primitive:
         return kept[0] if kept else None
 
     def own_gains(self, op: Op) -> OwnGains | None:
-        """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; the exponent reading
-        (`solve._own_component_issues`) drops it (a random matrix, a contraction, softmax or attention mixes it with
-        independent sources), a numeric coefficient (`own_rows`) refuses where the output carries it."""
+        """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
+        the output carries the component, the exponent reading (`solve._own_scales`) and the numeric coefficient
+        (`own_rows`) are underived there."""
         return None
 
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
@@ -1140,9 +1140,10 @@ class OwnGains:
     """An own component's coefficient through an op: ``gains(xs, y, a)`` gives each input's gain (None: dropped) from
     the inputs' and output's init scales in the caller's algebra ``a`` (`solve.OwnExponents`: exponents, c_out =
     max_i (c_i + g_i); `own_rows.OwnNumbers`: coefficients, c_out = sum_i g_i c_i), from ``a.one``, ``a.factor(op)``,
-    ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul`` and ``a.div``, and, in an ``inexact`` rule only,
-    ``a.size(dims)`` (their count, exponents only). ``inexact``: why the gains are an exponent reading only (no numeric
-    coefficient); None: exact at leading order in the width limit."""
+    ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul``, ``a.div``, ``a.blocks(op)`` (how many of a
+    stream's blocks add the op's write into the value read: their writes of the same rows add aligned) and, in an
+    ``inexact`` rule only, ``a.size(dims)`` (their count, exponents only). ``inexact``: why the gains are an exponent
+    reading only (no numeric coefficient); None: exact at leading order in the width limit."""
     gains: Any
     inexact: str | None = None
 
