@@ -5112,8 +5112,9 @@ class OwnFraction:
     remainder: Mono      # the remainder's CLT term
 
     def __str__(self) -> str:
-        active = ("coherent" if self.remainder.le(self.coherent) else "remainder" if self.coherent.le(self.remainder)
-                  else "coherent on some rays, remainder on others")
+        wins = (self.remainder.le(self.coherent), self.coherent.le(self.remainder))
+        active = {(True, True): "both", (True, False): "coherent", (False, True): "remainder",
+                  (False, False): "coherent on some rays, remainder on others"}[wins]
         return (f"own fraction {self.fraction} (coherent term {self.coherent} while it is >= {self.threshold}; "
                 f"remainder {self.remainder}): {active}")
 

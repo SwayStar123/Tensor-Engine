@@ -2,6 +2,8 @@
 (`tensor_engine.tp`, `tensor_engine.provenance`, experiments/tp_*.py).
 
 """
+from fractions import Fraction
+
 from tensor_engine import Graph, Mono
 
 
@@ -219,4 +221,17 @@ def shared_kv_attention() -> Graph:
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def diluted_tied_head(block_scale: Mono | None = None) -> Graph:
+    """Gemma's shape: a tied embedding scaled by sqrt(d) beside a block's output (times ``block_scale``), through a
+    gainless final norm into its tied head with no free multiplier: the head's input carries the embedding's own rows
+    at a fraction of its scale."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed", scale=Mono.of(width=Fraction(1, 2)))
+    y = g.linear(g.act(g.linear(g.norm(h, "ln", gain=False), d, "W"), "relu", name="a"), d, "W2",
+                 **({} if block_scale is None else {"scale": block_scale}))
+    g.loss(g.linear(g.norm(g.add(h, y, "s"), "ln_f", gain=False), vocab, "head", shared="embed"))
     return g

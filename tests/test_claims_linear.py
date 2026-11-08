@@ -12,7 +12,7 @@ from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
                                   LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
                                   LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
@@ -303,20 +303,51 @@ def test_init_coherence_rejects_a_same_named_tensor_from_another_graph():
         derive_for(graph, ADAM, Assumptions(init_coherent=(foreign,)))
 
 
-def test_coherent_reading_is_checked_against_the_own_component():
-    """The coherent reading takes the own row at the input's full scale; when the propagated own component is smaller
-    (here the embedding is scaled by n^-1/2 before a stream of unit scale), the derivation reports it."""
-    from tensor_engine import ADAM, derive_for
+def _tied_through(between):
+    """An embedding, ``between`` (g, embedding output) -> tensor, added to an independent branch, normed and read by its
+    tied head."""
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d_model", width=1), g.dim("feat")
-    e = g.scale(g.linear(g.input("tokens", vocab), d, "embed"), Mono.of(width=F(-1, 2)), name="small")
+    e = between(g, g.linear(g.input("tokens", vocab), d, "embed"))
     h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
     g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
-    res = derive_for(g, ADAM)
-    assert res.assumptions.init_coherent == (res.graph.tensors["unembed"],)
-    assert any("LINEAR_INIT_COHERENT" in i and "n^(-1/2)" in i for i in res.issues)
-    from tensor_engine.model_zoo.models import deep_transformer
-    assert not [i for i in derive_for(deep_transformer(tied=True), ADAM).issues if "LINEAR_INIT_COHERENT" in i]
+    return g
+
+
+def test_the_coherent_reading_takes_the_own_components_derived_scale():
+    """An embedding scaled by n^-1/2 beside a stream of unit scale: the head's input carries its own rows at a fraction of
+    its scale (`solve.OwnFraction`). The head's forward is the larger of the coherent reading at the own component's
+    scale and the remainder's CLT sum at the input's, its fraction the own component's (the scaled embedding's, through
+    the norm) over the input's; no issue is left."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_tied_through(lambda g, e: g.scale(e, Mono.of(width=F(-1, 2)), name="small")), ADAM)
+    assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
+    f = d.own_fractions["unembed"]
+    assert f.fraction == d.forward["small"] - d.forward["h"]
+    assert not ONE.le(f.fraction)                    # diluted
+    assert d.forward["unembed"] == mono_max([f.coherent, f.remainder])
+    assert f.remainder.le(f.coherent) == f.threshold.le(f.fraction)
+    assert not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
+
+
+def test_an_own_component_no_path_derives_keeps_the_full_scale_reading_and_says_so():
+    """A feature softmax has no own rule (`Primitive.own_gains`): the head's coherent reading stays at its input's full
+    scale, an overestimate the derivation reports."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_tied_through(lambda g, e: g.feature_softmax(e, e.dims[-1], name="soft")), ADAM)
+    assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
+    assert "unembed" not in d.own_fractions
+    assert any("LINEAR_INIT_COHERENT" in i and "no op path derives" in i for i in d.issues)
+
+
+def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
+    """The tied transformer's head reads its embedding's own rows at its input's full scale: the coherent term alone."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(deep_transformer(tied=True), ADAM)
+    f = d.own_fractions["unembed"]
+    assert f.fraction == ONE and d.forward["unembed"] == f.coherent and f.remainder.le(f.coherent)
+    assert not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
+    assert not derive_for(deep_transformer(tied=False), ADAM).own_fractions
 
 
 def test_grown_rank_one_steps_on_the_executed_linear():
