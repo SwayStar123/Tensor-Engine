@@ -1141,7 +1141,9 @@ VALUE_CHECKED = {
 # primitives with no limit, with the reason (empty: every registered primitive has one)
 NO_LIMIT: dict[str, str] = {
     "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
-                  "the pairs, which the tape's per-axis series do not carry"}
+                  "the pairs, which the tape's per-axis series do not carry",
+    "scan": "a prefix sum or product along an axis needs the covariance statistics along that axis, which the tape's "
+            "per-axis series do not carry"}
 
 
 def test_every_primitive_has_a_limit_or_a_justified_exclusion():
