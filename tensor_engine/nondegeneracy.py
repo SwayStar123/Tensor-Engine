@@ -468,8 +468,10 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     "assumption":  attained only under a named structural assumption (stream rows: grown-map attainment);
     "attained":    in every form of the row's term (each piece of a minimum) every reading is covered by an attained
                    one sharing a claim reading (`attainment.attained`);
-    "upper_only":  every cited key is in the table, but the above fails (basis: the upper-only keys' reasons);
-    "uncited":     the row's term is no rule term, or a cited key is not in the table (basis: those keys).
+    "upper_only":  the above fails whatever the keys the table lacks (`attainment.missing`) say (basis: the upper-only
+                   keys' reasons);
+    "uncited":     the row's term is no rule term, or its classification needs a key the table lacks (basis: those
+                   keys).
     basis: the lower-bound claims (attained), the assumption and reasons (assumption / upper_only)."""
     table = attains_table() if table is None else table
     if row.cls == "stability":
@@ -482,7 +484,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     reasons = [f"{key.source}#{key.index}: {detail}" for key, (how, detail) in found.items() if how == "upper_only"]
     if row.assumption:
         return "assumption", [row.assumption] + reasons
-    missing = [key for key in row.cited if key not in table]
+    missing = attainment.missing((reading for form in row.cites for reading in form), table)
     if missing or not row.cites or not all(row.cites):
         return "uncited", [str(tuple(key)) for key in missing]
     if attainment.attained(row.cites, found):

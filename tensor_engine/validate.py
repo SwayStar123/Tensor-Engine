@@ -41,6 +41,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
+from .rules import reselects
 from .primitives.keymask import objective
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
@@ -67,8 +68,8 @@ class Unobservable:
 
 class HeldSelection:
     """While active, the i-th top-k selection (`torch_ops.select`: keymask, route) of a pass reuses the one the first
-    pass drew for it (call order), so the measured passes hold selections fixed as `keymask.SELECTION_FIXED` and
-    `route.FIXED_SELECTION` assume. `rewind` ends a pass,
+    pass drew for it (call order), so the measured passes hold selections fixed as `keymask.SELECTION_FIXED` assumes
+    and the derivation's `held_reading` reads them. `rewind` ends a pass,
     as does leaving the block; a pass whose call count differs from the first pass's (data-dependent control flow,
     recomputation) raises."""
 
@@ -716,10 +717,35 @@ def fit(x, seeds, power: int) -> Fit:
     return Fit(float(slopes.mean()), se)
 
 
+def held_reading(d: Derivation) -> Derivation:
+    """``d`` with every top-k selection held over the step (`Assumptions.held_selection`), as the measured step
+    executes them (`HeldSelection`): the held evaluation's change rows (exponent, attainment, unsoundness, crossovers,
+    streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
+    the measured one re-select freely."""
+    # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
+    if d.assumptions.held_selection or not any(map(reselects, d.graph.ops)):
+        return d
+    assumptions = replace(d.assumptions, held_selection=True)
+    held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
+    dropped = set(evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors).stated) - set(held.stated)
+
+    def changes(mine: dict, theirs: dict) -> dict:
+        return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in theirs.items() if k[0] == "delta"}
+
+    return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta, own=held.own,
+                   streams=held.streams, unsound=changes(d.unsound, held.unsound),
+                   crossovers=changes(d.crossovers, held.crossovers),
+                   stated=tuple(s for s in d.stated if s not in dropped)
+                   + tuple(s for s in held.stated if s not in d.stated), reach={})
+
+
 def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Executed, *, step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: per-seed values}}) and compare them with a derivation (shared by both
     torch executors); each check carries the side on which the derivation's exponent is only a bound (`bounds`).
-    ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`)."""
+    ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`). The measured passes hold
+    the measured step's top-k selections (`HeldSelection`), so the change rows are the derivation's `held_reading`; the
+    gradient and parameter rows read ``d`` itself (the steps before re-select freely, the gradient pass is the first
+    draw)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -729,7 +755,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
-                                  d.evaluated_factors)
+                                   d.evaluated_factors)
+    d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     ray = {axis: Fraction(1)}
@@ -1180,8 +1207,9 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
             first_one_use_step: bool) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
-    derivation at its own gradient scale; fitted over log ``ratios``. ``first_one_use_step``: whether the update
-    compared is the first with one use (`Executed`)."""
+    derivation at its own gradient scale; fitted over log ``ratios``. The data must come from passes holding the
+    measured step's selections (`HeldSelection`), as `_checks` reads the change rows held. ``first_one_use_step``:
+    whether the update compared is the first with one use (`Executed`)."""
     params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
     if params and rules is None:
         raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")

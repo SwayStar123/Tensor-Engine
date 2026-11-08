@@ -200,7 +200,7 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
 def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
     """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
     split graph; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
-    init or training scale."""
+    init or training scale. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
     if not coupled:
         return []
     assumptions = _aliased(d.assumptions, slices.copies, originals=False)

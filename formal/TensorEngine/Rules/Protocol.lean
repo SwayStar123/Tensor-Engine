@@ -25,7 +25,10 @@
      eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
      prune              terms                  -> rules._prune(terms)
      sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
-                                                  field strings (the keys above plus `in`: input tensor indices
+                                                  field strings (the keys above plus `in`: the operands' tensor
+                                                  indices, `rules.operands`: the inputs, then a further tensor a
+                                                  delta reads, which forward rules never read (chosen by
+                                                  Python's `rules.ranking_tensor` walk, not checked here),
                                                   `.`-separated or `-`, `stream`: the stream's name or `_`), each
                                                   percent-encoded, `,`-separated (`-`: none); `n_in` graph inputs;
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
@@ -66,7 +69,8 @@
      routed over the parameter's group, `2` over another dim: `vocabulary._active_members` raises) and routed_output
      (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
      member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
-     linear / grouped use whose input is member-private).
+     linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
+     size).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -79,7 +83,8 @@
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
-     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
+     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
+     (held_selection: `1` held, else `0`), rme (route_margin_exponent, a rational).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.AttnHeadDim
@@ -205,7 +210,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, depthTied, copyCommon,
-           broadcastMeans }
+           broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
@@ -224,6 +229,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize",
            memberValues := bool f "member_values", privateInput := bool f "private_input",
+           selectsAll := bool f "selects_all",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",

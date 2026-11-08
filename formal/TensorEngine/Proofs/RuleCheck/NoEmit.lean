@@ -164,7 +164,7 @@ def Expr.emitFree : Expr → Bool
   | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
     a.emitFree && b.emitFree
   | .require e bound => e.emitFree && bound.emitFree
-  | .scale _ _ _ e | .deviation _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _
+  | .scale _ _ _ e | .times e _ | .deviation _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _
   | .need e _ | .sumGains e _ =>
     e.emitFree
   | .claim _ args _ => args.emitFree
@@ -273,6 +273,11 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
     have := ke_claimValue c name
+    simp only [eval]; ke_tac
+  | .times e r, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    have := ke_envStr env r
     simp only [eval]; ke_tac
   | .cat a b, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h

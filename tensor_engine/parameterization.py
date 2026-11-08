@@ -127,8 +127,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
-    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`) is
-    refused.
+    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
+    fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
@@ -137,6 +137,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                          "them at their init")
     if (why := row_steps_mismatch(d, optimizer)) is not None:
         raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if not d.settled:
+        raise ValueError("coefficients not derived: the derivation's fixed points did not settle ("
+                         + "; ".join(d.unsettled) + ")")
     rules = {}
     positions = d.graph.positions
     if training and positions.axes & (B + D).axes:

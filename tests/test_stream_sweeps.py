@@ -4,7 +4,6 @@ from collections import defaultdict
 from dataclasses import fields
 from fractions import Fraction
 from itertools import product
-from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +14,7 @@ from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, lea
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.frontier_replicas_shared import traced
+from tests.sweep_context import SweepContext
 
 n = Mono.of
 WHOLE_CHANGE_BUILT = Assumptions(propagation=Propagation())
@@ -56,7 +56,7 @@ def test_a_slow_stream_is_reported_unconverged_not_divergent(monkeypatch):
     """Below the sweeps it needs, evaluate reports no fixed point within the cap, not divergence."""
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 20)
     g, scales = slow_stream()
-    d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
+    d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT, unsettled=True)
     message = [i for i in d.issues if "fixed point" in i]
     assert message and "within 20 sweeps" in message[0]
     assert not any("diverge" in i for i in d.issues)
@@ -117,12 +117,12 @@ def test_the_reported_growth_is_the_capped_runs(monkeypatch):
     """The proved growth is the full run's last per-sweep growth at the cap, and the early stop returns that run's
     result: only the issue naming the growth differs."""
     tries = _tried(monkeypatch)
-    proved = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    proved = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
     growth = next(found for _, found in tries if found is not None)
     assert growth == {("stream", Channel.PROP): n(width="1/2"), ("stream", Channel.PROP_GROWN): n(width="1/2")}
     monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
     states = _sweeps(monkeypatch)
-    capped = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    capped = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
     assert {("stream", c): v - states[-2]["stream"][c] for c, v in states[-1]["stream"].items()} == growth
     (reported,) = [i for i in proved.issues if "diverge" in i]
     assert ("from sweep 2 on, each sweep multiplies stream prop by n^(1/2); stream prop_grown by n^(1/2)" in reported
@@ -137,10 +137,10 @@ def test_the_proof_stops_the_sweep_early(monkeypatch):
     """Proved at its second sweep, the diverging stream takes two sweeps, the swept one and the cap's last, not the
     cap's."""
     states = _sweeps(monkeypatch)
-    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
     proved = len(states)
     monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
-    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT)
+    solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
     assert proved <= 4 < solve.MAX_STREAM_ITERATIONS <= len(states) - proved
 
 
@@ -298,7 +298,7 @@ def _rounds(monkeypatch, grow) -> list:
 
     def round_changes(graph, scales, assumptions, factors, injected, deviations, *rest):
         starts.append(deviations)
-        return SimpleNamespace(settled=True, issues=[], deviations=deviations), {}, {}, {}
+        return SweepContext(unsettled=[], issues=[], deviations=deviations), {}, {}, {}
     monkeypatch.setattr(solve, "_sweep_changes", round_changes)
     monkeypatch.setattr(solve, "_trained_deviations", lambda graph, flows, fwd, change, scales, ctx, sweeps:
                         {k: grow(ONE if v is None else v) for k, v in ctx.deviations.items()})
@@ -336,6 +336,7 @@ def test_the_reported_round_growth_is_the_capped_runs(monkeypatch):
     assert last == growth and proved.deviations == capped.deviations == starts[-1]
     (reported,) = proved.issues
     (unconverged,) = capped.issues
+    assert proved.unsettled == [reported] and capped.unsettled == [unconverged]
     assert reported.startswith("copy deviations diverge: from round 2 on, each round multiplies ")
     assert "by n" in reported
     assert reported.split("state after the 200-round cap: ")[1] == unconverged.split("last state: ")[1]
@@ -346,25 +347,27 @@ def test_a_real_graphs_jumps_change_only_their_issues(monkeypatch):
     """SP-style scales (init 1/sqrt(fan_in), O(1) Adam update entries, free multipliers 1) on the reduced DeepSeek-V4.1
     replica along width diverge: its streams' grown changes grow by n a sweep and its copy deviations by n a round,
     both proved. The early stops leave every field of the derivation the capped run's but the issues naming the
-    growths."""
+    growths (and `unsettled`, which holds those issues)."""
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 8)
     graph = traced("deepseek_v41", "reduced").graph.along({"width": 1}, axis="width")
     sp = {name: ParamScales(None if p.zero_init else -p.fan_in / 2, ONE) for name, p in graph.params.items()}
     factors = {op.output.name: ONE for op in graph.free_scales}
     tries = _tried(monkeypatch)
-    proved = solve.evaluate(graph, sp, factors=factors)
+    proved = solve.evaluate(graph, sp, factors=factors, unsettled=True)
     found = [set(growth) for _, growth in tries if growth is not None]
     assert {("enc.stream", Channel.PROP_GROWN), ("dec.stream", Channel.PROP_GROWN)} in found
     assert any(isinstance(key[0], tuple) for growth in found for key in growth)     # a round's (tensor, copy axis)
     monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
-    capped = solve.evaluate(graph, sp, factors=factors)
+    capped = solve.evaluate(graph, sp, factors=factors, unsettled=True)
     assert len(proved.issues) == len(capped.issues)
     differ = [(p.split(": ")[0], c.split(";")[0]) for p, c in zip(proved.issues, capped.issues) if p != c]
     assert differ == [("residual stream changes diverge",
                        "residual stream changes did not reach a fixed point within 8 sweeps"),
                       ("copy deviations diverge", "copy deviations did not reach a fixed point within 8 rounds")]
+    for d in (proved, capped):
+        assert [i for i in d.issues if i in d.unsettled] == list(d.unsettled)
     for f in fields(solve.Derivation):
-        if f.name != "issues":
+        if f.name not in ("issues", "unsettled"):
             assert repr(getattr(proved, f.name)) == repr(getattr(capped, f.name)), f.name
 
 

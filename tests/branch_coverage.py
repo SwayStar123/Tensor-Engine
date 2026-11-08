@@ -154,7 +154,7 @@ def _collected(file: str, source: str) -> _Collector:
 
 def _code_objects(module: types.ModuleType) -> list[types.CodeType]:
     """The code objects of the functions the module defines (module level and class bodies, nested functions,
-    lambdas and comprehensions through `co_consts`)."""
+    lambdas and comprehensions through `co_consts`, decorated functions through ``__wrapped__``)."""
     filename = module.__file__
     found: list[types.CodeType] = []
 
@@ -169,6 +169,8 @@ def _code_objects(module: types.ModuleType) -> list[types.CodeType]:
     def add_object(obj) -> None:
         obj = getattr(obj, "__func__", obj)
         obj = getattr(obj, "fget", obj)
+        if callable(obj) and not isinstance(obj, type) and hasattr(obj, "__wrapped__"):
+            add_object(obj.__wrapped__)     # a decorated function (`functools.wraps`, a cache): its own body too
         if isinstance(obj, types.FunctionType):
             add_code(obj.__code__)
         elif isinstance(obj, type) and obj.__module__ == module.__name__:

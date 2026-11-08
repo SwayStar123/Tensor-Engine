@@ -305,11 +305,13 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False) -> Graph:
-    """``values_act``: the values an activation of the members' matrix use (not member-private values)."""
+def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False,
+                every: bool = False) -> Graph:
+    """``values_act``: the values an activation of the members' matrix use (not member-private values); ``every``: k = N
+    (`selects_all`)."""
     g = Graph()
     members = g.dim("members", base_size=1, experts=1)
-    top = Mono.of(experts=Fraction(1, 2))
+    top = members.size if every else Mono.of(experts=Fraction(1, 2))
     hidden = g.dim("hidden", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
@@ -562,7 +564,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
-            or "-"}
+            or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}
 
 
 def _dims(d) -> tuple:
@@ -580,6 +582,7 @@ def _op_fields(op) -> dict:
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
          "member_values": "1" if at.get("member_values") else "0",
+         "selects_all": "1" if at.get("selects_all") else "0",
          "private_input": "1" if at.get("private_input") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
@@ -932,7 +935,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
                   "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "deviations": _devs(op, _copies(op, replay)[1]), "xs": _l(xs)}
         for c, key in DELTA_TERMS_CHANNELS:
-            fields[key] = _l([change[t][c] for t in op.inputs])
+            fields[key] = _l([change[t][c] for t in rules.operands(op)])
         # the channels' terms, `None`-separated
         terms: tuple = ()
         for i, (c, _) in enumerate(DELTA_TERMS_CHANNELS):
@@ -950,19 +953,19 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
             try:
                 delta_terms_query(ctx.graph, op, xs, change, live, frozen, ctx.assumptions, ctx.factors)
             except _Piecewise:
-                axes = _axes(op, *xs, *(v for t in op.inputs for v in change[t].values()),
+                axes = _axes(op, *xs, *(v for t in rules.operands(op) for v in change[t].values()),
                              *((live.sigma, live.mu, live.grown) if live else ()))
                 for rates in _rays(axes):
                     h, hop, graph = along(op, rates)
                     delta_terms_query(h, hop, [_along(x, rates) for x in xs],
                                       {h.tensors[t.name]: {c: _along(v, rates) for c, v in change[t].items()}
-                                       for t in op.inputs},
+                                       for t in rules.operands(op)},
                                       _along_param(live, rates), _along_param(frozen, rates),
                                       along_assumptions(ctx.assumptions, rates, graph, h),
                                       {name: _along(m, rates) for name, m in ctx.factors.items()})
 
         once(("delta_terms", id(ctx.graph), id(op), exact_key(list(xs)),
-              tuple(tuple((c, exact_key(v)) for c, v in change[t].items()) for t in op.inputs),
+              tuple(tuple((c, exact_key(v)) for c, v in change[t].items()) for t in rules.operands(op)),
               rule_memo.param_key(live), rule_memo.param_key(frozen), id(ctx.assumptions),
               tuple((name, exact_key(m)) for name, m in ctx.factors.items())), (ctx.graph, op, ctx.assumptions),
              queries_of)
@@ -974,7 +977,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
         solve._propagate = propagate
-        solve._evaluated(*args)
+        solve._evaluated(*args, unsettled=True)     # its rule calls are recorded, settled or not
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
@@ -989,7 +992,7 @@ def _pinned(args):
     if args[2].propagation is not None:
         return args
     graph = args[0]
-    derived = solve._evaluated(*args)
+    derived = solve._evaluated(*args, unsettled=True)
     return (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
@@ -1009,7 +1012,7 @@ def _propagate_calls(args) -> list:
 
     solve._propagate = spy
     try:
-        solve._evaluated(*args)
+        solve._evaluated(*args, unsettled=True)
     finally:
         solve._propagate = real
     return captured
@@ -1039,7 +1042,8 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
-                  "in": ".".join(str(index[t]) for t in op.inputs) or "-",
+                  # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
+                  "in": ".".join(str(index[t]) for t in rules.operands(op)) or "-",
                   "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
         if "copy_axis" in op.attrs:     # solve's copy deviation of each input along it (`Deviation`, `OnCopies`)
             fields.update(deviations=_devs(op, _copies(op, ctx)[1]))
@@ -1196,9 +1200,9 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
     captured = []
     real = solve._evaluated
 
-    def spy(g, scales, assumptions=Assumptions(), factors=None):
+    def spy(g, scales, assumptions=Assumptions(), factors=None, unsettled=False):
         captured.append((g, scales, assumptions, factors))
-        return real(g, scales, assumptions, factors)
+        return real(g, scales, assumptions, factors, unsettled)
 
     solve._evaluated = spy
     try:
@@ -1450,6 +1454,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
                           lambda queries: queries.update(_frontier_variant_queries())),
     "coherent_averages": ((), lambda queries: queries.update(_coherent_average_queries())),
     "coherent_reduction": ((), lambda queries: queries.update(_coherent_reduction_query())),
+    "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
 }
 
 
@@ -2008,6 +2013,19 @@ def _coherent_average_queries() -> dict:
             queries.update(_direct_query(graph, kind, "forward", xs, p=p,
                                          assumptions=Assumptions(coherent_averages=(named,))))
     return queries
+
+
+def _route_flip_queries() -> dict:
+    """A route's change with its ranking operand changing, the step re-selecting (its jump read uncorrelated or, the
+    average coherent, aligned; its margin law's beta 1, 2 or 1/2: `Assumptions.route_margin_exponent`), its selections
+    held (`Assumptions.held_selection`) or every member selected."""
+    xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(3)]
+    dxs = [Mono.of(width=Fraction(-1, 5)), None, Mono.of(width=Fraction(-2, 3))]
+    cases = ((route_graph(), Assumptions()), (route_graph(), Assumptions(coherent_averages=("routed",))),
+             *((route_graph(), Assumptions(route_margin_exponent=beta)) for beta in (2, Fraction(1, 2))),
+             (route_graph(), Assumptions(held_selection=True)), (route_graph(every=True), Assumptions()))
+    return {q: e for graph, a in cases
+            for q, e in _direct_query(graph, "route", "delta", xs, dxs=dxs, assumptions=a).items()}
 
 
 def _coherent_reduction_query() -> dict:
@@ -2969,7 +2987,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     reads = {kind: set() for kind in MODELLED_KINDS}
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
-        "member_values": (False, True), "private_input": (False, True),
+        "member_values": (False, True), "private_input": (False, True), "selects_all": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written
