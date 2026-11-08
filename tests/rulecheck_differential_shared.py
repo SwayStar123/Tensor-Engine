@@ -406,15 +406,15 @@ def sqrt_of_floored_graph() -> Graph:
 
 def upstream_tails_graph() -> Graph:
     """The upstream of a bounded-range activation (exp) holds each kind of op its entry tail reads: an uncapped
-    activation, an exp of a sub-Gaussian input (no tail) and of a bounded one, a weight used transposed, and a
-    pretrained weight (no tail) with a linear map after it."""
+    activation, an exp of a sub-Gaussian input and of a bounded one, a tied weight used transposed (no tail, capped
+    before any exp), and a pretrained weight (no tail) with a linear map after it."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_b")
-    rect = g.act(h, "relu", name="rect")
+    x = g.input("x", d_in, encoding="dense")
+    rect = g.act(g.linear(x, n, "W_a"), "relu", name="rect")
     wild = g.act(rect, "exp", name="wild")
-    back = g.add(g.linear(rect, d_in, "W_b_t", shared="W_b"), g.linear(g.act(wild, "tanh", name="cap"), d_in, "W_f"),
-                 "back")
+    tied = g.linear(g.act(g.linear(x, n, "W_t"), "tanh", name="cap0"), d_in, "W_t_t", shared="W_t")
+    back = g.add(tied, g.linear(g.act(wild, "tanh", name="cap"), d_in, "W_f"), "back")
     down = g.act(back, "tanh", name="cap2")
     kept = g.linear(g.linear(down, n, "W_c"), n, "W_e")
     g.freeze("W_c", pretrained=True)

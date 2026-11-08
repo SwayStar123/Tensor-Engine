@@ -267,9 +267,8 @@ class Linear(Primitive):
         if (op.param.pretrained is not None or op.param.tied
                 or op.param.init_law not in (None, "normal") and not op.param.zero_init):
             return None
-        p = op.param
-        indexing = p.group_dims + (p.in_dims if self.param_transposed(op) else p.out_dims)
-        return Tail(SUBGAUSSIAN, param_along(op, indexing)) if bounded(tails[0]) else None
+        p = op.param          # untied, so used as declared: a transposed use is a shared one
+        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if bounded(tails[0]) else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):
