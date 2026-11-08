@@ -109,8 +109,6 @@ def test_softmax_module_traces_like_the_function():
     assert _kinds(_body("softmax_module")) == _kinds(_body("softmax_function"))
 
 
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-6: a stack is found only through an integer in a module name")
 def test_depth_stack_found_by_structure_not_by_numbered_names():
     names = ("alpha", "beta", "gamma")
 

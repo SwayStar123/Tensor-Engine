@@ -6394,7 +6394,9 @@ def test_repeated_block_names_with_nonzero_indices_check_and_execute_depth(label
 
     traced = trace(Stack, lambda m: (torch.randn(2, 3, next(m.parameters()).shape[0]),), None, {"x": "BTF"},
                    axes={"width": (4, 8), "depth": (1, 2)})
-    assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in labels[:2])}
+    executed = labels[1::-1] if reverse else labels[:2]
+    assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in executed)}
+    assert traced.stack_blocks == {"layers": "layer_5"}
     assert traced.engine_name(f"layers.layer_{labels[1]}.proj.weight") == "layers.layer_5.proj.weight"
     deeper = Stack(4, 3)
     inputs = (torch.randn(2, 3, 4),)
