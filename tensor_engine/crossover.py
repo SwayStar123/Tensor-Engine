@@ -108,14 +108,16 @@ class Crossover:
     def max_ratio(self, tolerance: float | None = None) -> float | None:
         """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
         one its crossover (None: unknown), or, given a slope ``tolerance``, where the local slope departs from
-        ``leading`` by it: an identity's (a sum whose leading term falls below the dropped one, `min_ratio` mirrored),
-        a coverage's exact one (`coverage_max_ratio`)."""
+        ``leading`` by it: an identity's with derived constants (a sum whose leading term falls below the dropped one,
+        `min_ratio` mirrored; with a unit constant its crossover), a coverage's exact one (`coverage_max_ratio`)."""
         if self.holds != "below":
             return math.inf
         if self.kind == "alternatives" or self.crossover is None or tolerance is None:
             return self.crossover
         if self.kind == "coverage":
             return coverage_max_ratio(self, tolerance)
+        if self.constant is None or self.unit:      # a sum's slope needs its constants: unit ones give no slope
+            return self.crossover
         gap = float(self.leading - self.dropped)
         if gap > -tolerance:        # the leading term never falls far enough below the dropped one
             return math.inf

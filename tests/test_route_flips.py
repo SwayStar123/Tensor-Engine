@@ -209,7 +209,8 @@ def test_top1_router_logits_change_as_derived():
     through_input = _along(derivation.forward[ROUTER] + derivation.delta[source] - derivation.forward[source], "width")
     expected = _along(derivation.delta[ROUTER], "width")
     assert through_input == expected
-    _check(route_flips.WIDTHS, table["score_step"], held_out["score_step"], expected)
+    aligned = expected + 0.5        # the same contraction over the width read coherent (LLN), not CLT
+    _check(route_flips.WIDTHS, table["score_step"], held_out["score_step"], expected, [aligned])
 
 
 def test_top1_routed_change_keeps_the_engines_exponent():

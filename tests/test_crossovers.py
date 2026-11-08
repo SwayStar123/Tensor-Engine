@@ -485,6 +485,8 @@ def test_a_below_identity_departs_where_the_dropped_term_reaches_its_share():
     slope = -1 / (1 + ratio / 100.0)        # m r^-1 / (m r^-1 + e) with m r^-1 = e at r = 100
     assert slope == pytest.approx(-0.9)
     assert c.max_ratio() == 100.0 and replace(c, leading=Fraction(-1, 20)).max_ratio(0.1) == math.inf
+    for unit in (replace(c, constant=None), replace(c, unit=("eps",))):     # no derived constant: no slope reading
+        assert unit.max_ratio(0.1) == 100.0
 
 
 @pytest.mark.parametrize("draws, covered, along, dropped, expected", [
