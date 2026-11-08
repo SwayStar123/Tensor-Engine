@@ -36,8 +36,8 @@ def shared(op: Op, zero: bool = False) -> bool:
 
 
 def exact_axes(graph: Graph) -> dict[str, frozenset[int]]:
-    """The axes (positions) along which each tensor's slices are structurally exact copies in the first block at init
-    (`Primitive.copy_flow`)."""
+    """The axes (positions) along which each tensor's slices are structurally exact copies in the first block at init,
+    the graph's zero-init parameters zero (`Primitive.copy_flow`; `onset._blocks` also reads derive-time zeros)."""
     exact: dict[str, frozenset[int]] = {}
     for op in graph.ops:
         exact[op.output.name] = of(op).copy_flow(op, [exact.get(t.name, frozenset()) for t in op.inputs], shared(op))
@@ -66,7 +66,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise). Keyed by
     dim name, unlike the init copy sets (`exact_axes`): a mix with targets carries one stream's deviation from block
     l's index space into block l+1's, so index spaces would split it; every axis of the name joins the flow
-    (docs/todo.md, task 99)."""
+    (docs/todo.md, task 99). Only equivariant ops derive a flow tensor (the deviation rules are theirs)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:

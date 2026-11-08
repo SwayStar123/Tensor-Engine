@@ -22,12 +22,11 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Iterable
 
-from . import provenance, rule_memo, rules
+from . import copies as copy_sets, provenance, rule_memo, rules
 from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
 from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
-from .copies import shared as copies_shared
 from .primitives import of
 from .primitives.base import ANY, LOCAL
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
@@ -184,7 +183,7 @@ def _blocks(graph: Graph, pzero: dict[str, bool]) -> list[tuple[dict[str, bool],
                                                 pzero[op.param.name] if op.param else None)
                 copies[out] = (frozenset(range(len(op.output.dims))) if zero[out] else
                                of(op).copy_flow(op, [copies[t.name] for t in op.inputs],
-                                                copies_shared(op, op.param is not None and pzero[op.param.name])))
+                                                copy_sets.shared(op, op.param is not None and pzero[op.param.name])))
         blocks.append((zero, copies))
         starts = {name: (zero[written], copies[written]) for name, written in last.items()}
     return blocks

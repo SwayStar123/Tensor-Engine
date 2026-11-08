@@ -597,7 +597,7 @@ def test_copy_axes_are_positions_not_names():
     could say neither); a shared weight whose output dim is named like the copy axis keeps the copies along the prefix
     (a name-keyed set dropped them); a repeated axis (kv heads -> heads, groups of equal slices) is no copy axis (a
     name-keyed set claimed one), unless the repeated input axis is a copy itself; a sliced bias along the copy axis
-    (indexing it through its bias_dims) breaks the copies. The expands checked on the executed op."""
+    (indexing it through its bias_dims) breaks the copies, unless zero. The expands checked on the executed op."""
     g = Graph()
     n, d = g.dim("n", base_size=4), g.dim("d", width=1)
     kv, heads = g.dim("kv", base_size=2), g.dim("heads", base_size=4)
@@ -611,10 +611,13 @@ def test_copy_axes_are_positions_not_names():
     trailing = g.expand(y, (d, n), "trailing")
     g.bias(trailing, "sliced", dims=(n,), zero_init=False, param_dims=(g.dim("stored", base_size=4),),
            param_slice=(Fraction(0), Fraction(1)))
+    g.bias(trailing, "sliced_zero", dims=(n,), param_dims=(g.dim("stored_zero", base_size=4),),
+           param_slice=(Fraction(0), Fraction(1)))
     exact = copies.exact_axes(g)
     assert (exact["rows"], exact["copies"], exact["W_shared"], exact["repeated"], exact["repeated_copies"],
-            exact["trailing"], exact["sliced"]) == ({0}, {0}, {0}, frozenset(), {0}, {1}, frozenset())
-    assert copies.computed(g) == {"W_shared": {0}}     # a created or repeated copy is no arithmetic
+            exact["trailing"], exact["sliced"], exact["sliced_zero"]) == ({0}, {0}, {0}, frozenset(), {0}, {1},
+                                                                          frozenset(), {1})
+    assert copies.computed(g) == {"W_shared": {0}, "sliced_zero": {1}}     # a created or repeated copy is none
     sizes = {"n": 4, "d": 3, "kv": 2, "heads": 4}
     for tensor in (rows, repeated):
         x = torch.randn(2, 1, *(sizes[dim.name] for dim in tensor.producer.inputs[0].dims), dtype=torch.float64)
@@ -625,7 +628,10 @@ def test_copy_axes_are_positions_not_names():
 def test_attention_carries_copies_along_its_kept_axes():
     """q, k, v copied over the heads: the scores (contract), probabilities (softmax), output (attend), its regroup's
     kept heads (reshape) and a concat along another axis stay copies along the heads (`Primitive.carries_copies`);
-    the merge of heads into one axis claims none."""
+    the merge of heads into one axis claims none. Each checked on the executed model (`GraphModel`)."""
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+
     g = Graph()
     heads, hd = g.dim("heads", base_size=4), g.dim("head_dim", width=1)
     x = g.input("x", hd, encoding="dense")
@@ -635,8 +641,17 @@ def test_attention_carries_copies_along_its_kept_axes():
     kept = g.reshape(out, (heads, hd), "kept")
     joined = g.concat([kept, kept], (heads, g.dim("joined", width=1)), "joined")
     merged = g.reshape(out, (g.dim("merged", width=1),), "merged")
+    g.loss(g.linear(g.concat([g.reshape(joined, (g.dim("flat", width=1),), "flat"), merged],
+                             (g.dim("all", width=1),), "all"), g.dim("out"), "W_out"))
     exact = copies.exact_axes(g)
     assert [exact[t.name] for t in (probs, out, kept, joined, merged)] == [{0}, {0}, {0}, {0}, frozenset()]
+    d = derive_for(g, ADAM)
+    sizes = {"heads": 4, "head_dim": 4, "joined": 8, "merged": 16, "flat": 32, "all": 48, "out": 3}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1}, {})).double()
+    _, recorded = model(None, record=True, inputs={"x": torch.randn(2, 5, 4, dtype=torch.float64)})
+    for t in (probs, out, kept, joined, merged):
+        value, = recorded[t.name]
+        assert {j for j in range(len(t.dims)) if _spread(value, value.dim() - len(t.dims) + j) < 1e-12} == exact[t.name]
 
 
 def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
