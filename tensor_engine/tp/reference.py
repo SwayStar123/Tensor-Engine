@@ -13,6 +13,7 @@ from pathlib import Path
 
 import torch
 
+from ..errors import DerivationError
 from ..param_geometry import param_geometry
 from ..parameterization import parameterize
 from ..primitives import PRIMITIVES, Primitive
@@ -126,7 +127,8 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
                     **compare_kwargs) -> Reference:
     """``derivation`` against the limit at ``base`` (``base_depth`` blocks per stream), at base learning rate ``lr``
     under the optimizer it was derived for. ``rules`` replace its parameterisation (a planted fault). Refusals while
-    running: NotImplementedError UNSUPPORTED, ValueError UNSUPPORTED_OR_ERROR; growing logits are a real row."""
+    running: NotImplementedError UNSUPPORTED, ValueError and the engine's DerivationError (e.g. an unsettled derivation
+    `parameterize` refuses) UNSUPPORTED_OR_ERROR; growing logits are a real row."""
     if derivation.row_steps is None:
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
@@ -142,7 +144,7 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
         rows = compare(graph, derivation, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
                        **compare_kwargs)
-    except (NotImplementedError, ValueError) as e:
+    except (NotImplementedError, ValueError, DerivationError) as e:
         triage = UNSUPPORTED if isinstance(e, NotImplementedError) else UNSUPPORTED_OR_ERROR
         refusal = OutOfReach("run", "run refusal", type(e).__name__, str(e) or repr(e), triage, _where(e))
         return Reference(out_of_reach=[refusal])

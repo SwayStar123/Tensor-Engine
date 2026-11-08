@@ -251,6 +251,19 @@ def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_al
     assert zero and not any(ahead.rests_on_alignment("delta", n) for n in zero)
 
 
+def test_an_unsettled_derivation_is_the_engines_refusal_not_a_crash():
+    """`parameterize` refuses an unsettled derivation (`Derivation.unsettled`) with a DerivationError: the reference
+    reports it as a run refusal (UNSUPPORTED_OR_ERROR, naming why), as it does a ValueError."""
+    from tensor_engine import limit_reference
+
+    d = derive_for(mlp(), SGD)
+    result = limit_reference(replace(d, unsettled=("streams stopped",)), {"in": 8, "hidden": 8, "out": 8}, lr=0.1,
+                             steps=1, robust=0, virtual=8, sample=16)
+    (refusal,) = result.out_of_reach
+    assert not result.rows and refusal.kind == "DerivationError" and refusal.triage == UNSUPPORTED_OR_ERROR
+    assert "streams stopped" in refusal.reason
+
+
 def test_orders_are_memoised_on_what_they_read():
     """`derive_for`'s orders (`onset.alignment_params`) are the ones `orders` returns after; a copy with other scales,
     or another damping, reads anew."""
