@@ -15,6 +15,7 @@ from enum import Enum
 
 from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
 from .capture import Capture
+from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer
 from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
