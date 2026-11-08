@@ -5496,7 +5496,7 @@ class _Builder:
         if x.physical_axes is not None:
             order = self.physical_token_order(n, x, positions=None)
             tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_expand_canonical", order=order)
-        tensor = self.g.expand(tensor, self.feat_dims(axes), n.name + "_expand")
+        tensor = self.g.expand(tensor, self.feat_dims(axes), n.name + "_expand", ())     # features broadcast in place
         if order is not None:
             tensor = self.g.reshape(tensor, self.feat_dims(axes), n.name + "_expand_restore",
                                     order=[order.index(k) for k in range(len(order))])
@@ -6644,12 +6644,15 @@ class _Builder:
         return self.expand_copies(n, x, axes, n.args[0], n.name)
 
     def expand_copies(self, n, x: Value, axes: list[Axis], source, name: str) -> Value:
-        """Remove physical singleton positions (sizes read at ``source``) before expanding them into feature copies."""
+        """Remove physical singleton positions (sizes read at ``source``) before expanding them into feature copies; the
+        new axes of copies are the axes that become features (axis provenance, never their sizes)."""
+        features = [k for k, axis in enumerate(axes) if axis.role == "feat"]
+        new = tuple(j for j, k in enumerate(features) if x.axes[k].role != "feat")
         if x.physical_axes is not None:
             copied = [k for k, (before, after) in enumerate(zip(x.axes, axes))
                       if before.role == "pos" and after.role == "feat"]
             if not copied:
-                return Value(self.g.expand(x.tensor, self.feat_dims(axes), name), axes,
+                return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new), axes,
                              physical_axes=list(x.physical_axes))
             if any(self.sizes(source, k)[0] != 1 for k in copied):
                 raise FrontendError(f"{n.name}: copies require singleton position axes")
@@ -6667,7 +6670,7 @@ class _Builder:
                     raise FrontendError(f"{n.name}: copies require a leading batch axis")
                 kept_value = Value(tensor, [x.axes[k] for k in kept], physical_axes=remaining)
                 x = self.canonical_operand(n, kept_value, "_copies_canonical", positions=remaining.count("pos"))
-        return Value(self.g.expand(x.tensor, self.feat_dims(axes), name), axes)
+        return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new), axes)
 
     def copy_axis(self, n, x: Value, k: int) -> Axis:
         """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries becomes. A position axis must

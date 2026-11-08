@@ -1,9 +1,9 @@
 """expand: repeat x's features into more copies (e.g. grouped-query attention's shared key / value heads, a vector
 broadcast over heads, a residual stream copied into n streams).
 
-Which input dim each output dim copies is read from the dims (`copy_map`): matched from the right, an output dim equal
-to the input's (or at the same place counted from the right) repeats it (each feature repeated, as
-torch.repeat_interleave), any other output dim is a new axis of copies."""
+Which input dim each output dim copies is the op's ``sources`` (an input index, or None for a new axis of copies; an
+output dim larger than its source repeats each feature, as torch.repeat_interleave): given by the builder's ``new``
+(the frontend's axis provenance), else read from the dims (`copy_map`)."""
 from __future__ import annotations
 
 from .. import rulelang
@@ -23,7 +23,8 @@ class Expand(Gather, Primitive):
 
     def axis_links(self, op):
         x, out = op.inputs[0].dims, op.output.dims      # an axis copying its input's own dim (a repeat is not)
-        return [[("out", j), ("in", 0, i)] for j, i in enumerate(copy_map(x, out)) if i is not None and out[j] == x[i]]
+        return [[("out", j), ("in", 0, i)] for j, i in enumerate(op.attrs["sources"])
+                if i is not None and out[j] == x[i]]
 
     builders = ("expand",)
 
@@ -45,7 +46,7 @@ class Expand(Gather, Primitive):
         x = op.inputs[0]
         if dim not in x.dims or dim not in op.output.dims:
             return False
-        return copy_map(x.dims, op.output.dims)[op.output.dims.index(dim)] == x.dims.index(dim)   # not repeated
+        return op.attrs["sources"][op.output.dims.index(dim)] == x.dims.index(dim)   # not repeated
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -58,10 +59,12 @@ class Expand(Gather, Primitive):
         return (*prefix, *op.output.dims)
 
     @staticmethod
-    def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+    def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, new: tuple[int, ...] | None = None) -> Tensor:
         """Repeat x's features into more copies (e.g. key/value heads shared by several query heads
-        in grouped-query attention). The gradient then sums over the copies."""
-        return graph._op(Expand.kind, (x,), dims, name)
+        in grouped-query attention). The gradient then sums over the copies. ``new``: the output axes that are new axes
+        of copies, the others repeating x's in order (default: read from the dims, `copy_map`)."""
+        sources = copy_map(x.dims, dims) if new is None else placed_sources(len(x.dims), len(dims), new)
+        return graph._op(Expand.kind, (x,), dims, name, sources=tuple(sources))
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -114,7 +117,7 @@ class Expand(Gather, Primitive):
 
     def copy_axes(self, op, repeated=False):
         ins, outs = op.inputs[0].dims, op.output.dims
-        return tuple(j for j, src in enumerate(copy_map(ins, outs))
+        return tuple(j for j, src in enumerate(op.attrs["sources"])
                      if src is None or (repeated and outs[j] is not ins[src]))
 
     def lipschitz(self, op, xs, weight, ctx):
@@ -126,7 +129,7 @@ class Expand(Gather, Primitive):
                        also={n: k[n] * b for n, b in x.also.items()})
 
     def run(self, op, xs, w, ctx):
-        return expand_copies(xs[0], op.inputs[0].dims, op.output.dims, ctx.size)
+        return expand_copies(xs[0], op.attrs["sources"], op.output.dims, ctx.size)
 
     def predict(self, op, xs, ctx):
         return xs[0]
@@ -149,7 +152,7 @@ class Expand(Gather, Primitive):
         # summed over its n coordinates in the backward: base * mean for an even gradient, sqrt(n) x rms for one that is
         # odd under a source (`Tape._summed`)
         dims_in = op.inputs[0].dims
-        copies = tuple(d for d, src in zip(op.output.dims, copy_map(dims_in, op.output.dims))
+        copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
         return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
 
@@ -169,12 +172,21 @@ def copy_map(in_dims: tuple, out_dims: tuple) -> list:
     return out
 
 
-def expand_copies(x, in_dims: tuple, out_dims: tuple, size):
-    """The executed expand of x (batch, positions, *in_dims) to (batch, positions, *out_dims): new axes are inserted
-    and every axis repeated (torch.repeat_interleave) up to its output size (``size``: a dim's executed size)."""
-    lead = x.dim() - len(in_dims)
-    mapping = copy_map(in_dims, out_dims)
-    for j, src in enumerate(mapping):
+def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:
+    """The sources of an expand whose new axes of copies are the output axes ``new``: the others repeat the input's
+    axes in order."""
+    if n_out - len(set(new)) != n_in or any(not 0 <= j < n_out for j in new):
+        raise ValueError(f"expand: new axes {new} do not take {n_in} input axes to {n_out}")
+    kept = iter(range(n_in))
+    return [None if j in new else next(kept) for j in range(n_out)]
+
+
+def expand_copies(x, sources: tuple, out_dims: tuple, size):
+    """The executed expand of x (batch, positions, *input dims) to (batch, positions, *out_dims) (``sources``: each
+    output dim's input index, None for a new axis): new axes are inserted and every axis repeated
+    (torch.repeat_interleave) up to its output size (``size``: a dim's executed size)."""
+    lead = x.dim() - sum(src is not None for src in sources)
+    for j, src in enumerate(sources):
         if src is None:
             x = x.unsqueeze(lead + j)
     for j, d in enumerate(out_dims):
