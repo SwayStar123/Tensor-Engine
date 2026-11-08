@@ -311,7 +311,8 @@ class Op:
 # through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
 BOUNDED_INPUT = of_scale("bounded_input")
 
-INPUT_ENCODINGS = ("one_hot", "position_index", "dense")    # `Graph.input`
+ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
+INPUT_ENCODINGS = (ONE_HOT, POSITION_INDEX, DENSE)    # `Graph.input`
 # what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
 # projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
 INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
@@ -374,7 +375,7 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = "one_hot", origin: str = "data") -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
