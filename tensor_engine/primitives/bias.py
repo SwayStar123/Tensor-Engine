@@ -156,9 +156,9 @@ class Bias(Primitive):
         return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
-        # x's parity where b is zero or an independent sign-symmetric draw (mean zero over it); any other b (a traced
-        # constant or kept law, a pretrained value) is no source and breaks x's oddness
-        return provenance.par_merge(xs[0], {}) if _shifts(op, sweep) else xs[0]
+        # x's parity where b is zero or a sign-symmetric draw of its own (mean zero over it); any other b (a traced
+        # constant or kept law, a pretrained value, one shared by other uses or blocks) breaks x's oddness
+        return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
@@ -252,7 +252,7 @@ def _init_std(op, ctx) -> tuple[float, float]:
 
 
 def _shifts(op, sweep) -> bool:
-    """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
-    pretrained value)."""
+    """Whether the bias is neither zero nor a sign-symmetric draw of its own at init (a traced "const" or "rescaled"
+    law, a pretrained value, one read by other uses or at every layer: `Param.tied`)."""
     p = op.param
-    return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))
+    return p.name not in sweep.out.zero and (p.pretrained is not None or p.tied or p.init_law not in (None, "normal"))

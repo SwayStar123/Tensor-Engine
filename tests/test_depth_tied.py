@@ -483,12 +483,13 @@ def test_an_exactly_unit_stream_with_a_repeated_write_derives():
     assert d.forward["res"] == Mono() and not d.issues
 
 
-@pytest.mark.parametrize("kind", ["table", "const bias", "kept bias", "tied bias", "zero bias", "random bias"])
+@pytest.mark.parametrize("kind", ["table", "const bias", "kept bias", "tied bias", "tied bias, gain", "zero bias",
+                                  "random bias"])
 def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coherently(kind):
-    """A fixed table (or a bias whose traced law is constant, or one tied across depth) added in every block to each block's own projection: the
-    added term is the same vector in every block, read coherently at its op's output scale (an upper bound, stated):
-    held within the stream at L^-1, refused at L^-1/2. A zero or per-block random bias adds no such term; a kept
-    law's (traced "rescaled") is stated."""
+    """A fixed table, or a bias of constant traced law or tied across depth (also before a gain), added in every block
+    to each block's own projection: the added term is the same vector in every block, read coherently at its op's
+    output scale (an upper bound, stated): held within the stream at L^-1, refused at L^-1/2. A zero or per-block random bias adds no such term; a kept
+    law's (traced "rescaled") is unproved, stated."""
     def graph(scale):
         g = Graph()
         d = g.dim("d", width=1)
@@ -499,8 +500,10 @@ def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coheren
         else:
             g.init_laws["b"] = {"const bias": "const", "zero bias": "const", "kept bias": "rescaled"}.get(kind)
             w = g.bias(rest, "w", zero_init=kind == "zero bias", param_name="b")
-            if kind == "tied bias":
+            if kind.startswith("tied bias"):
                 g.tie_depth("b")
+            if kind.endswith("gain"):
+                w = g.gain(w, "w_gain", dims=())
         g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=scale), "ln_f"), g.dim("out"), "W_out"))
         return g
     g = graph(Mono.of(depth=-1))
