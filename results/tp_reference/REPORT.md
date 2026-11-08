@@ -28,6 +28,14 @@ Fixed families (F1, F2, F4, F6, F7, F9, F10) are in git history and `docs/done.m
 
 Limit calculator: SIGALRM cannot stop native ops (L3).
 
+## Zoo at the index-space reading
+
+`run --sources zoo --workers 2` (steps 3, V 32, 120 s cap) at 4f1072c (index spaces from `axis_links`; the zoo's spaces
+are those of the final head) against 23f9436 (graph-wide regroup links): 228 runs each. 168 ran on both: 12 rows moved,
+all q/k-norm gain updates under Adam / Muon (deep_transformer_alpha_half, deep_transformer_biases), nondegeneracy to
+agree; every other row is unchanged. Statuses differ only by the cap (load-dependent) and 24 base runs that crashed on a
+reused worker's forward-AD state after a cap overrun (the runner's, at both heads).
+
 ## Historical results: pass 2 at 05b921f2e
 
 **Not the current head's results.** Pass 2 ran on the 31 graphs that kept a real row after the fixes

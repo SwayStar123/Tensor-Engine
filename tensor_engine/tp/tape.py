@@ -36,6 +36,7 @@ from ..provenance import OWN, Parity, source_mask
 
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
 VIEW = "#"            # a source carried onto other dims by a regroup (`Layout.regrouped`)
+FOLDS = 1 << 16       # parities `Layout._folded` keeps folded (a fold is a function of the parity)
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
 
 
@@ -95,6 +96,7 @@ class Layout:
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self.views: dict[str, tuple[str, frozenset[str]]] = {}      # view key (`regrouped`) -> (its source, dims)
         self._view_bits = 0
+        self._folds: dict[Parity, Parity] = {}      # `_folded`, by parity (bounded: `FOLDS`)
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
         for d in graph.dims.values():
             b = self.base[d.name]
@@ -223,6 +225,14 @@ class Layout:
         parity = Parity.of(parity)
         if not (parity.odd | parity.mixed) & self._view_bits:
             return parity
+        folded = self._folds.get(parity)
+        if folded is None:
+            if len(self._folds) >= FOLDS:
+                self._folds.clear()
+            folded = self._folds[parity] = self._fold(parity)
+        return folded
+
+    def _fold(self, parity: Parity) -> Parity:
         out, groups = Parity(), {}
         for key, value in parity.items():
             base = key.removesuffix(OWN)
