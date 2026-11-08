@@ -440,6 +440,8 @@ class Encoding:
     # uses per example): a token id 1/size, a position index one use per sequence
     row_share: Callable[[Mono, Mono], Mono] | None = None
     row_stated: tuple[Stated, ...] = ()      # what ``row_share`` rests on
+    # the indices a sequence of seq_len uses holds, when the encoding fixes them (None: the data does): its least size
+    indices: Callable[[int], int | None] = lambda seq_len: None
 
     def __post_init__(self):
         if self.selects and self.row_share is None:
@@ -460,7 +462,7 @@ ENCODINGS: dict[str, Encoding] = {
     # different positions never share an index
     "position_index": Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0), True,
                                identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
-                               row_share=lambda size, uses: -uses),
+                               row_share=lambda size, uses: -uses, indices=lambda seq_len: seq_len),
     # assumed unit RMS, independent and zero-mean across positions
     "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
 }

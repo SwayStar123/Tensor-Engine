@@ -8,10 +8,11 @@ from ..capture import averaged
 from ..exponents import Mono, ONE
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
+from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
+                   same_axes)
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
-from .feature_reduce import reduction_sum
+from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
@@ -40,6 +41,9 @@ class PositionReduce(Primitive):
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     sums = Sums.DECLARED
 
@@ -179,9 +183,11 @@ class PositionReduce(Primitive):
                 raise ValueError(f"{op.output.name}: the model's output rows follow a runtime extent of "
                                  f"{count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
                                  f"{len(op.attrs['table'])} rows (the traced count)")
-            return _tabled(op, xs[0])
-        fn = getattr(xs[0], op.attrs["operation"])
-        return fn(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+            return _tabled(op, xs[0]) * ctx.factor(op)
+        x, axes = xs[0], op.attrs["reduce_axes"]
+        count = math.prod(x.shape[axis] for axis in axes)
+        return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * per_count(
+            op, op.attrs["size"].value(ctx.ratios), count)
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: position reduction moments require position covariance statistics")
@@ -190,7 +196,7 @@ class PositionReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: position reduction requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.linear_map(op, xs[0], model.fn(op), name)
+        return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(

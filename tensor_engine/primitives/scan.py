@@ -6,7 +6,8 @@ from ..assumptions import Stated
 from ..exponents import ONE, Mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
-from .base import POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, own_first, passes, rescaled
+from .base import (POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, own_first, passes,
+                   rescaled, same_axes)
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
 
@@ -37,6 +38,10 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
+
+    def axis_links(self, op):
+        return same_axes(op, [0])           # a prefix sum or product along one axis keeps every axis's coordinates
+
     builders = ("scan",)
     layout_preserving = True
     assumes = (PREFIX_PRODUCT_ROWS,)

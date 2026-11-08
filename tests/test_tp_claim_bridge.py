@@ -21,6 +21,14 @@ class _Layout:
     def along(self, parity, dims):
         return parity
 
+    def sum_of(self, parity, dims):
+        """`Layout.sum_of` at base / V = 4 per summed dim, CLT where the part is odd."""
+        clt = -1 in parity.values()
+        return (2.0 if clt else 4.0) ** len(dims), len(dims) * claim_bridge.sum_power(1, zero_mean=clt), clt
+
+    def particles(self, dims):
+        return 8
+
     def collapsed(self, parity, kept):
         return {}
 
@@ -34,6 +42,9 @@ class _Resolution:
 
     def resolved(self, *args):
         return self.value
+
+    def nonzero(self, name, total, second, terms):
+        return torch.ones_like(total, dtype=torch.bool)
 
 
 def _changed(claim, terms):
@@ -60,6 +71,24 @@ def test_tape_mean_and_odd_sums_read_the_sum_claim(monkeypatch):
             tape._summed(even, ("width",)).coef(2).item()) == (2, 8.0)
     assert (tape._summed(odd, ("width",)).lead,
             tape._summed(odd, ("width",)).coef(Fraction(1, 3)).item()) == (Fraction(1, 3), 6.0)
+
+
+def test_layout_sum_split_reads_the_sum_claim(monkeypatch):
+    """The real `Layout.sum_of`: a part odd under a source varying along a reads the noise channel along a and the mean
+    channel along the copied dim b."""
+    from tensor_engine import Graph
+    from tensor_engine.tp.tape import Layout
+
+    graph = Graph()
+    a, b = graph.dim("a", width=1), graph.dim("b", width=1)
+    layout = Layout(graph, {"a": 1, "b": 1}, 4)
+    layout.add_source("S", (a,))
+    assert layout.sum_of({"S": -1}, (a, b)) == (0.5 * 0.25, Fraction(3, 2), True)
+    assert layout.sum_of({}, (a, b)) == (0.25 * 0.25, Fraction(2), False)
+
+    monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
+    assert layout.sum_of({"S": -1}, (a, b)) == (0.5 * 0.25, Fraction(1, 3) + 2, True)
+    assert layout.sum_of({}, (a, b)) == (0.25 * 0.25, Fraction(4), False)
 
 
 def test_null_split_reads_both_sum_channels(monkeypatch):
@@ -216,3 +245,33 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
     inventoried = [entry.split(" - ", 1)[0] for entry in claim_bridge.NOT_BRIDGED]
     assert inventoried == audited
     assert all("unclaimed; unproved" in entry for entry in claim_bridge.NOT_BRIDGED)
+
+
+def test_the_particle_fluctuation_contraction_is_applied_after_step_zero(monkeypatch):
+    """The `NOT_BRIDGED` statement that the contraction runs at every step (fresh-reader theorem: step 0 only): at
+    each forward pass some odd pair's CLT contraction adds a nonzero term the LLN-only product lacks."""
+    from tensor_engine import SGD
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.tp import tape
+
+    graph = mlp(depth=2)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"in": 8, "hidden": 16, "out": 8},
+                       base_lr=0.5, virtual=32, seed=3)
+    contracted = set()
+    bilinear = tape.series_bilinear
+
+    def record(*args, **kwargs):
+        out = bilinear(*args, **kwargs)
+        if kwargs.get("fluctuations") and kwargs.get("moment") is not None:     # the contraction kept (`series.bilinear`)
+            lln = bilinear(*args, **{**kwargs, "fluctuations": False, "dropped": None})
+            clt = {e: t.coef for e, t in out.terms.items()
+                   if e not in lln.terms or not torch.equal(t.coef, lln.terms[e].coef)}
+            if any(c.abs().sum() > 0 for c in clt.values()):
+                contracted.add(model._fluct_step)
+        return out
+
+    monkeypatch.setattr(tape, "series_bilinear", record)
+    steps = 2
+    model.train(torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]]), steps)
+    assert contracted == set(range(steps + 1))

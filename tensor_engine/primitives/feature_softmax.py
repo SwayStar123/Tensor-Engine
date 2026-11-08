@@ -25,7 +25,7 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from .base import (POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples, gradient_formed,
-                   own_first)
+                   own_first, same_axes)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -46,6 +46,12 @@ class FeatureSoftmax(Primitive):
         "the weights' second moments and the backward energy of a softmax over a feature dim depend on the logits' "
         "law over its N entries; no closed form is derived for the step constants")
     assumes = (SPREAD_MEMBERS,)
+
+    def axis_links(self, op):
+        links = same_axes(op, [0])
+        if "groups" not in op.attrs:                     # a grouped softmax normalises over a position axis
+            links[-1].append(("attr", "over", 0))        # the last axis
+        return links
 
     builders = ("feature_softmax", "group_softmax")
 

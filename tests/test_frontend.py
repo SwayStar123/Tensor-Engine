@@ -1429,7 +1429,7 @@ def test_graph_check_compares_every_returned_tensor_and_gradient():
     assert rules["o.weight"].init_std == n(-1)
     assert rules["fc.weight"].eps == n(-1)
     reversed_trace = trace(lambda width: MultipleOutputs(width, "reversed"), example, (16, 32), {"x": "BF"})
-    assert derive(reversed_trace.graph).issues == ["parameter o.weight does not affect the loss"]
+    assert derive(reversed_trace.graph).issues == ["parameter o.weight does not reach the loss"]
 
 
 @pytest.mark.parametrize("corruption", ["value", "gradient"])
@@ -1907,7 +1907,7 @@ def test_parameter_detachment_and_value_maps_are_per_use():
     trace(lambda width: PerUse(width, mapped=True), example, (16, 32), {"x": "BF"})
 
 
-def test_detached_parameter_use_does_not_reach_the_designated_loss():
+def test_a_parameter_read_only_detached_by_the_loss_is_held_at_its_init():
     class DetachedFirst(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -1920,8 +1920,9 @@ def test_detached_parameter_use_does_not_reach_the_designated_loss():
 
     traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
-    assert "parameter gain does not affect the loss" in derivation.issues
-    assert "gain" not in derivation.params
+    assert "parameter gain gets an identically zero gradient: held at its init (no step)" in derivation.issues
+    assert derivation.params["gain"].mu is None and derivation.params["gain"].grad is None
+    assert derivation.params["gain"].sigma is not None
 
 
 def test_graph_model_executes_parameter_map_chains_after_perturbation():
@@ -8748,6 +8749,23 @@ def test_position_reduce_equal_fixed_position_feature_sizes(keepdim):
 
 
 @pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_fused_position_reduction_constant_executes(operation):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            return getattr(self.projection(x), operation)(1) * 3.0
+
+    inputs = (torch.randn(2, 4, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
+    op = next(op for op in traced.graph.ops if op.kind == "position_reduce")
+    assert op.attrs["base_factor"] == 3.0
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
 @pytest.mark.parametrize("keepdim", [False, True])
 def test_feature_reduction_executes_values_and_gradients(operation, keepdim):
     class Model(nn.Module):
@@ -8765,6 +8783,37 @@ def test_feature_reduction_executes_values_and_gradients(operation, keepdim):
     op = next(op for op in traced.graph.ops if op.kind == "feature_reduce")
     assert op.attrs["operation"] == operation
     assert op.attrs["keepdim"] is keepdim
+
+
+@pytest.mark.parametrize("scaled", ["mean_times_constant", "sum_over_width"])
+def test_fused_feature_reduction_factor_executes_and_derives_as_written(scaled):
+    """A constant fused into a feature reduction (`x.mean(-1) * c`, `x.sum(-1) / width`) is executed (the graph check
+    and the values) and derives the scale of the reduction it equals (the plain mean)."""
+    class Model(nn.Module):
+        def __init__(self, width, how=scaled):
+            super().__init__()
+            self.width, self.how = width, how
+            self.projection, self.readout = nn.Linear(3, width), nn.Linear(1, 4)
+
+        def forward(self, x):
+            value = self.projection(x)
+            if self.how == "mean_times_constant":
+                reduced = value.mean(-1, keepdim=True) * 3.0
+            elif self.how == "sum_over_width":
+                reduced = value.sum(-1, keepdim=True) / self.width
+            else:
+                reduced = value.mean(-1, keepdim=True)
+            return self.readout(reduced)
+
+    inputs = (torch.randn(2, 4, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
+    op = next(op for op in traced.graph.ops if op.kind == "feature_reduce")
+    assert op.has_factor and op.factor.get("width") == -1
+    plain = trace(lambda width: Model(width, "plain"), lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    plain_op = next(op for op in plain.graph.ops if op.kind == "feature_reduce")
+    assert derive_for(traced.graph, ADAM).forward[op.output.name] == \
+        derive_for(plain.graph, ADAM).forward[plain_op.output.name]
 
 
 @pytest.mark.parametrize("operation", ["mean", "sum"])

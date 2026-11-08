@@ -10,7 +10,7 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, passes, rescaled)
+                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
@@ -28,6 +28,9 @@ class Scale(Primitive):
     equivariant = True
     affine = True
     output_factor = True
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     builders = ("scale",)
 

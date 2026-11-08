@@ -7,6 +7,7 @@ updates   SGD / Muon (finite rank) and Adam (entrywise) updates in the limit
 program   `LimitModel`: a graph trained in the limit under the engine's rules
 finite    the same run at finite width (GraphModel + EngineOptimizer)
 compare   engine exponents vs the limit's leading orders
+reference the limit as a derivation's per-tensor reference, with what is outside its reach
 subleading RMS truncations from represented CLT-order terms
 """
 

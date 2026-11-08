@@ -9,7 +9,7 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import (KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, own_first)
+                   loaded_table_stated, loaded_table_tail, own_first, same_axes)
 from .dependence import pointwise
 
 
@@ -19,6 +19,9 @@ class Offset(Primitive):
     layout_preserving = True
     equivariant = True
     affine = True
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     builders = ("offset",)
 

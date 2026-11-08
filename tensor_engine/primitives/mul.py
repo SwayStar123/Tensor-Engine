@@ -10,8 +10,8 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums,
-                   heavier, rescaled, scaled_tail, subgaussian, weaker)
+from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
+                   scaled_tail, subgaussian, weaker, same_axes)
 from .dependence import pointwise
 
 
@@ -20,6 +20,9 @@ class Mul(Primitive):
     elementwise = True
     layout_preserving = True
     equivariant = True
+
+    def axis_links(self, op):
+        return same_axes(op, [0, 1])
 
     builders = ("mul",)
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change: `rules._product_delta` (claims.MUL_DELTA)

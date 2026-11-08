@@ -119,8 +119,9 @@ class Crossover:
 
     def __str__(self) -> str:
         counts = ", ".join(f"{c.what} = {'unknown' if c.base is None else c.base}"
-                           + (" (an upper bound)" if c.bound else "") for c in self.base)
-        at = "unknown" if self.crossover is None else f"{self.crossover:.4g}x the base {self.axis}"
+                           + (" (an upper bound)" if c.bound else "") for c in self.base) or "no count"
+        at = ("unknown" if self.crossover is None else f"~1e{round(math.log10(self.crossover))}x the base {self.axis}"
+              if self.unit else f"{self.crossover:.4g}x the base {self.axis}")    # a unit reading: its magnitude only
         constant = "unit, not derived" if self.constant is None else f"{self.constant:.4g}"
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
@@ -128,7 +129,7 @@ class Crossover:
         steps = "" if self.regime == "any" else f", {self.regime}"
         if self.holds == "below":
             return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
-                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{steps})")
+                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{unit}{steps})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'}{steps})")

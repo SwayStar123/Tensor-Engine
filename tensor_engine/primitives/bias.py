@@ -10,7 +10,8 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
-                   param_along, scaled_tail, stored_std, weight_gradient, weight_std)
+                   param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
+                   suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -23,6 +24,13 @@ class Bias(Primitive):
     layout_preserving = True
     equivariant = True
     affine = True
+
+    def axis_links(self, op):
+        links = same_axes(op, [0])
+        if op.attrs.get("param_slice") is not None:     # a slice of a larger stored bias: its axis is another space
+            dims = [("attr", "bias_dims", j) for j in range(len(op.attrs["bias_dims"]))]   # x's suffix it adds to
+            return links + suffix_axes(len(op.inputs[0].dims), dims)
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
 
     builders = ("bias",)
 

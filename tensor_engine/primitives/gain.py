@@ -6,9 +6,9 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
-                   Sums, Tail, bounded, derived_scale_tail, init_value, mapped_parameter, param_along, passes, rescaled,
-                   weight_gradient)
+from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
+                   bounded, derived_scale_tail, init_value, mapped_parameter, param_along, passes, rescaled,
+                   weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -34,6 +34,10 @@ class Gain(Primitive):
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
+
+    def axis_links(self, op):
+        axes = parameter_axes(op.inputs[0].dims, op.param.out_dims, op.output.name)     # as executed (`aligned`)
+        return same_axes(op, [0]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(axes)]
 
     builders = ("gain",)
 

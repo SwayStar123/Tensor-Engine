@@ -6,7 +6,6 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
-- **A2-3** trained c moves W's SGD lr / wd in Wᵀ(W c) from 1, 1 to n^-1/2, n^1/2; cause open. xfail primitives_a. M.
 - **O-2** `rank="full"` not checked by `read_rank` at base counts (`calculus.py:1565`; task 77). xfail calculus. S-M.
 - **Q-3** BatchNorm / GroupNorm declared SCALE invariant: false cancellation (`norm.py:158`). xfail primitives_b. S.
 - **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
@@ -80,7 +79,8 @@ Effort: S < 1 day, M days, L a week+.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
 ## Closed
-- A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
+- A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
+- A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
 - Task 80: F-8 (size-1 feature broadcasts).
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact

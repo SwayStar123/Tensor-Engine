@@ -7,7 +7,7 @@ from ..graph import Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
-                   rescaled)
+                   rescaled, same_axes)
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -22,6 +22,9 @@ class SpatialTransform(Gather, Primitive):
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 

@@ -553,7 +553,8 @@ def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
     # On the event all Bernoulli draws are zero, every centered term equals -p.
     total = torch.tensor([-terms * probability], dtype=torch.float64)
     second = torch.tensor([terms * probability ** 2], dtype=torch.float64)
-    assert resolution.resolved("asymmetric", total, second, terms).item()
+    assert resolution.resolved("tensor", "asymmetric", total, second, terms, Fraction(-1, 2)).item()
+    assert resolution.told == {("tensor", "asymmetric", 0): Fraction(-1, 2)}     # told at its law of large numbers' order
     assert (1 - probability) ** terms > resolution.alpha
     assert "independent symmetric null terms" in str(resolution)
     assert "heuristic otherwise" in str(resolution)

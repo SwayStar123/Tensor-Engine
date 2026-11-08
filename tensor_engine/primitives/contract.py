@@ -15,7 +15,7 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled)
+                   derived_factor, first_step_keys, passes, rescaled, same_axes)
 from . import softmax
 from .softmax import ScoreClasses
 
@@ -45,6 +45,12 @@ class Contract(Primitive):
     contracts_pairs = True
     output_factor = True
     bilinear_score = True
+
+    def axis_links(self, op):
+        free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
+        over = len(op.inputs[0].dims) - free
+        return (same_axes(op, [0, 1])
+                + [[("in", 0, free + j), ("in", 1, free + j), ("attr", "over", j)] for j in range(over)])
 
     builders = ("contract",)
 
@@ -162,7 +168,7 @@ class Contract(Primitive):
             return provenance.par_mul(xs[0], xs[1])
         # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
         apart = provenance.apart(a, b, xs[1], sweep.out)
-        pa, pb = (provenance.without_sources(p, sweep.out.pretrained) for p in (xs[0], apart))
+        pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
         coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
@@ -297,11 +303,8 @@ class Contract(Primitive):
         fn = model.fn(op)
         node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name)
         f = model.factor(op)
-        if grows and model.at_init and node.value.is_zero:
-            best = model.moment_fluctuation(fn, a.value, b.value, grows)
-            if best is not None:
-                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
-        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+        model.record_fluctuation(name, fn, a.value, b.value, grows, f)
+        return model.tape.scale(node, f, name)
 
 
 def _require_independent_rows(op, classes: ScoreClasses | None, queries: int, keys: int) -> None:
