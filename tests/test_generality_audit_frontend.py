@@ -224,6 +224,57 @@ def test_a_bias_or_gain_tensor_read_by_two_modules_is_one_parameter():
     assert traced.aliases == {"q.bias": "p.bias", "n2.weight": "n1.weight"}
 
 
+class _DirectReads(nn.Module):
+    """A parameter added twice directly, and a Linear's bias read directly as well as by its module."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.p = nn.Parameter(torch.randn(width))
+        self.lin = nn.Linear(width, width)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x) + self.p
+        h = self.lin(h) + self.p
+        return self.out(h + self.lin.bias)
+
+
+def test_a_parameter_added_directly_twice_or_beside_its_module_is_one_parameter():
+    """GA2-F-7: `x + P` reads, like module reads, are uses of one engine parameter."""
+    traced = trace(_DirectReads, TOKENS, (16, 32), {"x": "BTF"})
+    readers = [op.param.name for op in traced.graph.ops if op.param is not None]
+    assert (readers.count("p"), readers.count("lin.bias")) == (2, 2)
+    assert traced.aliases == {}
+
+
+class _TiedAttention(nn.Module):
+    """Two MultiheadAttention modules sharing in_proj_bias, bias_k and bias_v."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.m1 = nn.MultiheadAttention(width, 2, add_bias_kv=True, batch_first=True)
+        self.m2 = nn.MultiheadAttention(width, 2, add_bias_kv=True, batch_first=True)
+        self.m2.in_proj_bias, self.m2.bias_k, self.m2.bias_v = self.m1.in_proj_bias, self.m1.bias_k, self.m1.bias_v
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x)
+        h = self.m1(h, h, h, need_weights=False)[0]
+        return self.out(self.m2(h, h, h, need_weights=False)[0])
+
+
+def test_multihead_attention_biases_read_by_two_modules_are_one_parameter():
+    """GA2-F-7: in_proj_bias, bias_k and bias_v tied between two attention modules are one parameter each."""
+    traced = trace(_TiedAttention, TOKENS, (16, 32), {"x": "BTF"})
+    readers = [op.param.name for op in traced.graph.ops if op.param is not None]
+    for leaf in ("in_proj_bias", "bias_k", "bias_v"):
+        assert f"m2.{leaf}" not in traced.graph.params
+        assert traced.aliases[f"m2.{leaf}"] == f"m1.{leaf}"
+        assert readers.count(f"m1.{leaf}") == 2 * (3 if leaf == "in_proj_bias" else 1)
+
+
 class _TwiceConv(nn.Module):
     """One convolution module applied twice, plain and grouped."""
 

@@ -665,10 +665,11 @@ class Traced:
     def _alias_tied_names(self, model: nn.Module) -> None:
         """Alias every name of a parameter the graph reads under another name to it (tied weights are one tensor)."""
         named = list(model.named_parameters(remove_duplicate=False))
-        read = {id(p): self.engine_name(name) for name, p in named if self.engine_name(name) in self.graph.params}
+        read = {parameter_identity(p): self.engine_name(name) for name, p in named
+                if self.engine_name(name) in self.graph.params}
         for name, p in named:
-            if self.engine_name(name) not in self.graph.params and id(p) in read:
-                self.aliases[self._unstacked_name(name)] = read[id(p)]
+            if self.engine_name(name) not in self.graph.params and parameter_identity(p) in read:
+                self.aliases[self._unstacked_name(name)] = read[parameter_identity(p)]
 
     def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, float]:
         """Ratios for absolute target ``scale`` values against the trace's recorded axis bases."""
@@ -1666,6 +1667,12 @@ def _leaf_functions() -> dict:
     return leaves
 
 
+def parameter_identity(tensor: torch.Tensor) -> tuple[torch.device, int]:
+    """Which parameter a tensor is: its storage address on its device (tied nn.Parameters are one object; views at
+    other offsets are other parameters)."""
+    return tensor.device, tensor.data_ptr()
+
+
 def _data_dependent_branch(error: Exception) -> str | None:
     """The rejection for a forward that branches on a tensor value (torch's graph-break type), naming the ops torch
     reports computing the condition; it is a random draw only if a random op is among them (torch may list only the
@@ -1762,10 +1769,10 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     try:
         parameters = {}
         for name, parameter in m.named_parameters(remove_duplicate=False):
-            parameters.setdefault(parameter.data_ptr(), name)
+            parameters.setdefault(parameter_identity(parameter), name)
         buffers = {}
         for name, buffer in m.named_buffers(remove_duplicate=False):
-            buffers.setdefault(buffer.data_ptr(), name)
+            buffers.setdefault(parameter_identity(buffer), name)
         argument_names = list(inspect.signature(m.forward).parameters)
         for node in exported.graph.nodes:     # Dynamo names values after variables, e.g. ``x = conv(x)``
             if node.op != "placeholder" and node.name in argument_names:
@@ -1784,7 +1791,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
             if node.op != "get_attr":
                 continue
             value = fetch(exported, node.target)
-            pointer = value.data_ptr() if isinstance(value, torch.Tensor) else None
+            pointer = parameter_identity(value) if isinstance(value, torch.Tensor) else None
             if isinstance(value, nn.Parameter) and pointer in parameters:
                 node.target = parameters[pointer]
             elif isinstance(value, torch.Tensor) and pointer in buffers:
@@ -2455,12 +2462,12 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
                                     f"(the base build also has {others})")
         for model in (base, deeper):
             container = model.get_submodule(prefix)
-            outside = {(parameter.device, parameter.data_ptr())
+            outside = {parameter_identity(parameter)
                        for name, parameter in model.named_parameters(remove_duplicate=False)
                        if not name.startswith(prefix + ".")}
             owners = {}
             for name, parameter in container.named_parameters(remove_duplicate=False):
-                identity = parameter.device, parameter.data_ptr()
+                identity = parameter_identity(parameter)
                 if identity in outside:
                     raise FrontendError(f"stack {prefix!r}: parameter {name!r} is shared outside the repeated stack")
                 member = name.split(".", 1)[0]
@@ -2534,7 +2541,7 @@ def _block_graph(module: nn.Module) -> tuple:
     result = []
     parameters = dict(gm.named_parameters(remove_duplicate=False))
     owners = {}
-    bindings = {name: owners.setdefault((parameter.device, parameter.data_ptr()), name) for name, parameter in parameters.items()}
+    bindings = {name: owners.setdefault(parameter_identity(parameter), name) for name, parameter in parameters.items()}
     for node in gm.graph.nodes:
         target = node.target
         if node.op == "get_attr":
@@ -2645,7 +2652,7 @@ class _Builder:
         self.values: dict[str, Any] = {}
         self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
         self.lookup_balls: dict[str, set] = {}     # parameter -> its lookups' norm balls (None: none)
-        self.param_owner: dict[int, str] = {}      # data_ptr -> first parameter name (tied weights)
+        self.param_owner: dict[tuple, str] = {}    # parameter_identity -> first parameter name (tied weights)
         self.param_orientation: dict[str, tuple[int, ...]] = {}
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
@@ -3307,8 +3314,9 @@ class _Builder:
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
-                self.record_param(n1.target, self.params[0][n1.target])
-                return Value(None, [], "param", param=n1.target)
+                name = self.parameter_owner(n1.target, self.params[0][n1.target])
+                self.record_param(name, self.params[0][name])
+                return Value(None, [], "param", param=name)
             return Value(None, [], "const")   # a buffer: a fixed table with O(1) entries
         if op == "call_module":
             return self.call_module(n1)
@@ -4327,7 +4335,7 @@ class _Builder:
             y = self.param_linear(source.tensor, output_dim, weight_name, weight,
                                   f"{n.name}_{label}_in_proj", trace_node=trace_nodes[i])
             if mod.in_proj_bias is not None:
-                bias_name = f"{n.target}.in_proj_bias"
+                bias_name = self.parameter_owner(f"{n.target}.in_proj_bias", mod.in_proj_bias)
                 self.record_param(bias_name, mod.in_proj_bias)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
@@ -4348,10 +4356,11 @@ class _Builder:
                                  position_index=(1, slice(0, 1)))
             token = self.g.zero(token, f"{n.name}_{label}_zero")
             if parameter is not None:
-                parameter_name = f"{n.target}.bias_{label}"
+                parameter_name = self.parameter_owner(f"{n.target}.bias_{label}", parameter)
                 self.record_param(parameter_name, parameter)
                 self.traced.parameter_layouts[parameter_name] = "broadcast"
-                token = self.g.bias(token, parameter_name, dims=(model_dim,), zero_init=self.is_zero(parameter_name))
+                token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
+                                    zero_init=self.is_zero(parameter_name), param_name=parameter_name)
                 batch_counts = tuple(shape[0 if mod.batch_first else 1] for shape in self.shapes(n.args[0]))
                 token.producer.attrs["uses"] = self.factor(*batch_counts)
             token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
@@ -4403,7 +4412,9 @@ class _Builder:
             feature_axes = tuple(range(-len(out_dims), 0))
         counts = self.use_counts(trace_node or node, feature_axis=feature_axes)
         uses, base_uses = self.factor(*counts), counts[0]
-        owner = self.param_owner.get(weight.data_ptr())
+        owner = self.param_owner.get(parameter_identity(weight))
+        if owner is not None and owner not in self.g.params:      # read directly before any op: it names the parameter
+            name, owner = self.parameter_owner(name, weight), None
         orientation = self.parameter_orientation(name, parameter_map)
         module = use_module or name.rsplit(".", 1)[0]
         free = self.free.get(module)
@@ -4411,7 +4422,7 @@ class _Builder:
             if free is not None:
                 raise FrontendError(f"{module}: a derived multiplier only makes sense on a tied (shared) weight; "
                                     "otherwise it duplicates the weight's own scale")
-            self.param_owner[weight.data_ptr()] = name
+            self.param_owner[parameter_identity(weight)] = name
             # Map the owner's semantic axes to raw storage once.
             self.param_orientation[name] = orientation
             if orientation == (1, 0):
@@ -4515,7 +4526,7 @@ class _Builder:
 
     def parameter_owner(self, name: str, p: torch.Tensor) -> str:
         """The engine name of tensor ``p`` read as ``name``: its first reader's (a tied tensor is one parameter)."""
-        owner = self.param_owner.setdefault(p.data_ptr(), name)
+        owner = self.param_owner.setdefault(parameter_identity(p), name)
         if owner != name:
             self.traced.aliases[name] = owner
         return owner
@@ -5238,7 +5249,8 @@ class _Builder:
         self.record_param(p.param, self.params[0][p.param])
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
-        output = self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param))
+        output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
+                             param_name=p.param)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
         output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                          + self.parameter_uses(n.name, feature_axis=feature_axes))
