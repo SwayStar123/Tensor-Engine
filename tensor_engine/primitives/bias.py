@@ -156,12 +156,12 @@ class Bias(Primitive):
         return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
-        # a sign-symmetric draw flips with x; a constant b (a traced "const" law) is no source: it breaks x's oddness
-        return provenance.par_merge(xs[0], {}) if _constant(op, sweep) else xs[0]
+        # x's parity where b is zero or an independent sign-symmetric draw (mean zero over it); any other b (a traced
+        # constant or kept law, a pretrained value) is no source and breaks x's oddness
+        return provenance.par_merge(xs[0], {}) if _shifts(op, sweep) else xs[0]
 
     def law(self, op, ins, sweep):
-        # plus zero or an independent Gaussian vector; a pretrained or constant b shifts the law
-        return None if op.param.name in sweep.out.pretrained or _constant(op, sweep) else ins[0]
+        return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
@@ -251,6 +251,8 @@ def _init_std(op, ctx) -> tuple[float, float]:
     return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))
 
 
-def _constant(op, sweep) -> bool:
-    """Whether the bias is a nonzero constant at init (a traced "const" law, not zero)."""
-    return op.param.init_law == "const" and op.param.name not in sweep.out.zero
+def _shifts(op, sweep) -> bool:
+    """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
+    pretrained value)."""
+    p = op.param
+    return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))

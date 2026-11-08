@@ -483,11 +483,12 @@ def test_an_exactly_unit_stream_with_a_repeated_write_derives():
     assert d.forward["res"] == Mono() and not d.issues
 
 
-@pytest.mark.parametrize("kind", ["table", "const bias", "zero bias", "random bias"])
+@pytest.mark.parametrize("kind", ["table", "const bias", "kept bias", "tied bias", "zero bias", "random bias"])
 def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coherently(kind):
-    """A fixed table (or a bias whose traced law is constant) added in every block to each block's own projection: the
+    """A fixed table (or a bias whose traced law is constant, or one tied across depth) added in every block to each block's own projection: the
     added term is the same vector in every block, read coherently at its op's output scale (an upper bound, stated):
-    held within the stream at L^-1, refused at L^-1/2. A zero or per-block random bias adds no such term."""
+    held within the stream at L^-1, refused at L^-1/2. A zero or per-block random bias adds no such term; a kept
+    law's (traced "rescaled") is stated."""
     def graph(scale):
         g = Graph()
         d = g.dim("d", width=1)
@@ -496,12 +497,16 @@ def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coheren
         if kind == "table":
             w = g.offset(rest, "w", table="shift")
         else:
-            if kind == "const bias":
-                g.init_laws["b"] = "const"
+            g.init_laws["b"] = {"const bias": "const", "zero bias": "const", "kept bias": "rescaled"}.get(kind)
             w = g.bias(rest, "w", zero_init=kind == "zero bias", param_name="b")
+            if kind == "tied bias":
+                g.tie_depth("b")
         g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=scale), "ln_f"), g.dim("out"), "W_out"))
         return g
     g = graph(Mono.of(depth=-1))
+    if kind == "kept bias":         # a kept law's per-block values are not known: neither identical nor mean zero
+        assert roles.mean_zero_writes(g) == [] and "whose value differs per block" in roles.unproved_writes(g)["res"]
+        return
     if kind.endswith(("zero bias", "random bias")):
         assert roles.mean_zero_writes(g) == ["res"] and not derive_for(graph(HALF), ADAM).issues
         return
