@@ -16,6 +16,7 @@ from enum import Enum
 from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
+from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
@@ -138,7 +139,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if (why := row_steps_mismatch(d, optimizer)) is not None:
         raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
     if not d.settled:
-        raise ValueError("coefficients not derived: the derivation's fixed points did not settle ("
+        raise DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                          + "; ".join(d.unsettled) + ")")
     rules = {}
     positions = d.graph.positions

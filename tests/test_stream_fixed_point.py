@@ -9,6 +9,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, solve
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
@@ -48,7 +49,7 @@ def test_a_route_flip_stream_is_refused_not_read_at_an_iterate():
     d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
     (reason,) = d.unsettled
     assert re.match(why, reason) and reason in d.issues
-    with pytest.raises(ValueError, match=r"coefficients not derived: the derivation's fixed points did not settle \("
+    with pytest.raises(DerivationError, match=r"coefficients not derived: the derivation's fixed points did not settle \("
                                          + why):
         parameterize(d, ADAM)
 
@@ -59,7 +60,7 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
     g, scales = slow_stream(-5)
     d = solve.evaluate(g, scales, unsettled=True)
     assert not d.settled
-    with pytest.raises(ValueError, match="coefficients not derived: the derivation's fixed points did not settle "
+    with pytest.raises(DerivationError, match="coefficients not derived: the derivation's fixed points did not settle "
                                          r"\(residual stream changes still move inside the cone"):
         parameterize(d, ADAM)
 
@@ -70,7 +71,7 @@ def test_the_refusal_carries_every_unsettled_reason():
     g, scales = slow_stream(-5)
     d = solve.evaluate(g, scales, unsettled=True)
     why = "residual stream changes diverge: from sweep 2 on, each sweep multiplies stream prop by n"
-    with pytest.raises(ValueError, match=re.escape(f"did not settle ({'; '.join(d.unsettled + (why,))})")):
+    with pytest.raises(DerivationError, match=re.escape(f"did not settle ({'; '.join(d.unsettled + (why,))})")):
         parameterize(replace(d, unsettled=d.unsettled + (why,)), ADAM)
 
 
