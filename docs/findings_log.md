@@ -15,6 +15,7 @@ coherent term active (logits Θ(1); own logit +0.010 ± 0.008, others −0.246 �
 way: the LP proved a term row reading a forward scale negatively through its own variable (circular), so the norm's
 divisor was never held; on a scaled-down block the derived parameterization then violated O(1) logits
 (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
+
 ## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps
 
 The sweep's map on stream changes, read off one swept pass, is a monotone max-min of affine pieces in the state
