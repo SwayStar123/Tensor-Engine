@@ -646,7 +646,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                            "whose size, the operands' cross moment, is a statistic of the data and init laws")
             found.append(Correlated(op.output.name, op.kind, reason, tuple(sources), derived=bool(growing),
                                     growing=growing, **kw))
-        met_pairs = set()
+        met_pairs = {}                      # pair -> its record in found
         for i, j in dependence.pairs:
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
@@ -671,13 +671,13 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
-                met_pairs.add((i, j))
+                met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
         for i, j in dependence.across if growing else ():
             a, b = op.inputs[i], op.inputs[j]
             shared = sorted(prov.reads[a.name] & prov.reads[b.name])
-            if (i, j) in met_pairs or {a.name, b.name} & prov.deterministic or not shared:
+            if {a.name, b.name} & prov.deterministic or not shared:
                 continue
             # a fixed-size input's Gram across positions has a fixed rank, which bounds the sum below
             # (GRAM_ACROSS_POSITIONS); inputs whose features grow leave it to the data law; ids' Gram is its own mean
@@ -697,15 +697,19 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "through their maps' overlap, ~ 1 / width: read coherent, exact along the count at a fixed "
                          "width past the crossover, an upper bound below it and where the width grows with the count "
                          "(attention: o ~ max(seq^-beta/2, sd(scores) width^-1/2) v, measured; P36 (#143))")
-            if a is b:      # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
+            across = dict(issue=issue, repeated_ids=repeats, count=averaged,
+                          logits=None if dependence.logits is None else dependence.logits.name)
+            if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
+                found[met_pairs[i, j]] = replace(found[met_pairs[i, j]], **across)
+            elif a is b:    # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
                 if issue:
                     found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
                                             tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
                 continue
-            record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
-                   f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                   issue=issue, repeated_ids=repeats, count=averaged,
-                   logits=None if dependence.logits is None else dependence.logits.name)
+            else:
+                record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
+                       f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
+                       **across)
             gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:

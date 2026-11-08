@@ -5130,18 +5130,34 @@ def _scale_free(op: Op) -> set[int]:
 def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:
     """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
     their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
-    max(count^-1/2, sd(logits) r^-1/2) v over an input of rank r, findings 2026-11-08)."""
-    issues = []
+    max(count^-beta/2, sd(logits) r^-1/2) v over an input of rank r, the first the values' common part at
+    value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds."""
+    issues, beta = [], Beta(assumptions.value_independence)
     for c in correlated_operands(graph)[0]:
-        if c.issue and not (c.repeated_ids and assumptions.value_independence == "0"):
-            issues.append(c.issue)
-        elif c.logits is not None and (ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
+        if c.issue and not (c.repeated_ids and beta == "0"):
+            issues.append(c.issue + _eps_uncertified(graph, fwd, c.op))
+        elif beta != "0" and c.logits is not None and (
+                ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
             with message():
                 issues.append(f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
                               f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
-                              f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-1/2, "
-                              "sd(logits) rank^-1/2) of the values': an upper bound there")
+                              f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-{beta.fraction / 2}"
+                              f" (the values' common part at value_independence {beta}), sd(logits) rank^-1/2) of the "
+                              "values': an upper bound there" + _eps_uncertified(graph, fwd, c.op))
     return issues
+
+
+def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
+    """The ops downstream of ``name`` adding a fixed eps (`Primitive.eps_moment`), whose eps crossovers read its
+    coherent scale: where the read falls below it, their eps dominance is not certified."""
+    reached, eps = {name}, []
+    for op in graph.ops:
+        if any(t.name in reached for t in op.inputs):
+            reached.add(op.output.name)
+            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs]) is not None:
+                eps.append(op.output.name)
+    return (f"; the eps dominance of {', '.join(eps)} downstream (`{NORM_EPS_DOMINANCE.name}`), its crossovers read "
+            "at that bound, is not certified where the read falls below it") if eps else ""
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

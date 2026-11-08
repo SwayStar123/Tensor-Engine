@@ -124,14 +124,15 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
     assert fits["rms attn"] == pytest.approx(float(d.forward["attn"].get("seq")), abs=0.1)
 
 
-def _normed_attention(own_values: bool, seq: Mono) -> Graph:
-    """q, k, v maps of one normed fixed-size input (``own_values``: v of an input of their own), scores contracted over a
-    growing head dim at a derived multiplier, softmax over ``seq`` positions."""
+def _normed_attention(own_values: bool, seq: Mono, normed: bool = True) -> Graph:
+    """q, k, v maps of one fixed-size input, ``normed`` (``own_values``: v of an input of their own), scores contracted
+    over a growing head dim at a derived multiplier, softmax over ``seq`` positions."""
     g = Graph(seq=seq)
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
 
     def stream(name):
-        return g.norm(g.linear(g.input(name, feats, encoding="dense"), d, f"W_{name}"), f"h_{name}")
+        h = g.linear(g.input(name, feats, encoding="dense"), d, f"W_{name}")
+        return g.norm(h, f"h_{name}") if normed else h
     h = stream("x")
     q, k = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k")
     v = g.linear(stream("y") if own_values else h, (heads, hd), "W_v")
@@ -167,9 +168,9 @@ def test_attention_over_maps_of_one_normed_input_keeps_its_values_scale():
 
 
 @lru_cache(maxsize=None)
-def _normed_joint_read(own_values: bool):
+def _normed_joint_read(own_values: bool, normed: bool = True):
     """The derivation and its read o / W_v with seq tied to width (T = 64..1024, d = 16..256), 12 seeds."""
-    graph = _normed_attention(own_values, Mono.of(width=1))
+    graph = _normed_attention(own_values, Mono.of(width=1), normed)
     d = derive_for(graph, ADAM)
     return d, ratio_check(graph, d, ADAM, "width", (1, 4, 16), quantity="forward", num="o", den="W_v", seeds=12,
                           positions=Mono.of(width=1), **NORMED_ATTENTION)
@@ -188,6 +189,40 @@ def test_attention_over_maps_of_one_normed_input_falls_with_its_scores_where_seq
     assert own_d.issues == [] and validate.off([own], NORMED_ATTENTION_SIZES) == []
     assert validate.fired([shared], NORMED_ATTENTION_SIZES)
     assert validate.off([replace(shared, engine=own.engine)], NORMED_ATTENTION_SIZES) == []
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("one_thread")
+def test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_its_falling_read():
+    """q, k and v maps of one dense input with no norm between meet at the same positions too: the across read's
+    logits check still applies, the scores width^-1/2 where seq grows with width (measured -0.378 +- 0.029 against the
+    derived 0; values of their own, the control, -0.481 +- 0.025 against -1/2)."""
+    (shared_d, shared), (own_d, own) = _normed_joint_read(False, False), _normed_joint_read(True, False)
+    (issue,) = shared_d.issues
+    assert issue.startswith("o: attend reads its operands coherent") and "logits scores (n^(-1/2))" in issue
+    assert own_d.issues == [] and validate.off([own], NORMED_ATTENTION_SIZES) == []
+    assert validate.fired([shared], NORMED_ATTENTION_SIZES)
+
+
+@pytest.mark.parametrize("beta", ["0", "1/2"])
+def test_attention_whose_logits_shrink_falls_only_by_the_values_common_part(beta):
+    """Where the scores shrink as seq grows, the read falls to max(seq^-beta/2, sd(scores) rank^-1/2) of the values':
+    at beta 0 (repeated tokens: one value) the read holds, no issue; at beta 1/2 it falls to seq^-1/4 at most."""
+    d = derive_for(_normed_attention(False, Mono.of(width=1)), ADAM, Assumptions(value_independence=beta))
+    assert d.issues == ([] if beta == "0" else [
+        "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits; its weights' "
+        "logits scores (n^(-1/2)) shrink on the ray width=1, where the read falls to max(count^-1/4 (the values' "
+        "common part at value_independence 1/2), sd(logits) rank^-1/2) of the values': an upper bound there"])
+
+
+def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
+    """Norm on the attention output over ids, seq ~ width: no eps crossover is derived at the coherent read, and the
+    upper-bound issue says the norms downstream are not certified where it falls."""
+    d = derive(attention_block("norm", True, seq=Mono.of(width=1)))
+    (issue,) = d.issues
+    assert d.eps_crossovers() == set() and issue.endswith(
+        "; the eps dominance of attn_norm, ln_f downstream (`norm eps dominance`), its crossovers read at that bound, "
+        "is not certified where the read falls below it")
 
 
 # Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
