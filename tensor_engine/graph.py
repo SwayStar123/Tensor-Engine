@@ -488,9 +488,15 @@ class Graph:
         return t
 
     def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = (),
-               zero_init: bool = False, group_dims: tuple[Dim, ...] = ()) -> Param:
+               zero_init: bool = False, group_dims: tuple[Dim, ...] = (), shared: bool = False) -> Param:
+        """A new parameter, or with ``shared`` the declared one of that name (a tied use; its dims must match)."""
+        if shared and name in self.params:
+            p = self.params[name]
+            if (p.out_dims, p.in_dims) != (out_dims, in_dims):
+                raise ValueError(f"shared parameter {name!r} has dims {p.shape}, not {out_dims + in_dims}")
+            return p
         if name in self.params:
-            raise ValueError(f"duplicate parameter {name!r} (use linear(..., shared=name) to share weights)")
+            raise ValueError(f"duplicate parameter {name!r} (share it with linear's shared= or a builder's param_name=)")
         p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims, init_law=self.init_laws.get(name))
         self.params[name] = p
         return p

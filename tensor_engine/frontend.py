@@ -3966,7 +3966,7 @@ class _Builder:
                                              physical_rank=rank, buffer_rsqrt_shift=epses[0])
                 x = replace(x, tensor=scaled)
 
-            name = f"{path}.weight"
+            name = self.parameter_owner(f"{path}.weight", mod.weight) if affine else n.name
             if affine:
                 self.record_param(name, mod.weight)
             kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
@@ -3977,8 +3977,9 @@ class _Builder:
             if batch_norm and not uses_batch_statistics:
                 y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
             else:
-                y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
-                                gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps)
+                y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
+                                gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
+                                param_name=name if affine else None)
             if affine:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
@@ -4057,11 +4058,12 @@ class _Builder:
         executed = self.executed_axes(n, x)
         over = Reduction.of(self.g, (channels[0], *(self.count(n, x, k) for k in reduced[1:])), n.name,
                             (tuple(executed[k] for k in reduced), len(x.axes)), groups=groups[0])
-        name = weight.param if weight is not None else n.name
+        name = self.parameter_owner(weight.param, self.params[0][weight.param]) if weight is not None else n.name
         if weight is not None:
             self.record_param(name, self.params[0][name])
-        y = self.g.norm(x.tensor, name, gain=weight is not None, over=over, gain_dims=channels if weight else None,
-                        kind="layer", eps=float(epses[0]))
+        y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=weight is not None, over=over,
+                        gain_dims=channels if weight else None, kind="layer", eps=float(epses[0]),
+                        param_name=name if weight is not None else None)
         channel = executed[1]
         y.producer.attrs["channel_axis"] = channel
         if weight is not None:
@@ -4465,11 +4467,24 @@ class _Builder:
         axes = self.rebase_position_lineage(ids.axes, encoded, ids_node)
         return Value(y, axes + [Axis("feat", out)])
 
+    def parameter_owner(self, name: str, p: torch.Tensor) -> str:
+        """The engine name of tensor ``p`` read as ``name``: its first reader's (a tied tensor is one parameter)."""
+        owner = self.param_owner.setdefault(p.data_ptr(), name)
+        if owner != name:
+            self.traced.aliases[name] = owner
+        return owner
+
+    def use_name(self, param: str, node: str) -> str:
+        """A parameter use's op name: the parameter's at its first use, ``node`` at a reuse."""
+        return node if param in self.g.params else param
+
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, dims: tuple[Dim, ...] | None = None) -> Tensor:
+        name = self.parameter_owner(name, bias)
         self.record_param(name, bias)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
-        output = self.g.bias(y, name, dims=dims, zero_init=self.is_zero(name))
+        output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
+                             param_name=name)
         output.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE)
         return output
 
@@ -4569,7 +4584,7 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: a computed {label} gain (a {weight.kind} value, not a parameter or a "
                                     "fixed table) is not supported")
             gain = isinstance(weight, Value) and weight.kind == "param"
-            name = weight.param if gain else n1.name
+            name = self.parameter_owner(weight.param, self.params[0][weight.param]) if gain else n1.name
             if gain:
                 self.record_param(name, self.params[0][name])
             eps_index, eps_default = (4, 1e-5) if is_layer_norm else (3, None)     # torch's defaults
@@ -4591,9 +4606,10 @@ class _Builder:
                     raise FrontendError(f"{n1.name}: a fixed {label} gain varies with a scaling axis")
                 constant_gain = constants[0]
             over = self.feat_dims(x.axes)[-count:]
-            output = self.g.norm(x.tensor, name, gain=gain, over=over, gain_dims=over if gain else None, eps=eps,
-                                 constant_gain=constant_gain, default_eps=default_eps,
-                                 kind="layer" if is_layer_norm else "rms")
+            output = self.g.norm(x.tensor, self.use_name(name, n1.name), gain=gain, over=over,
+                                 gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
+                                 default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
+                                 param_name=name if gain else None)
             if gain:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
