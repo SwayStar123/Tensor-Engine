@@ -95,10 +95,10 @@ class Sinkhorn(Primitive):
         return op.attrs["rows"] == op.attrs["cols"]
 
     def copy_flow(self, op, copies):
-        """Each normalisation treats identical slices alike, so the leading axes and the rows stay copies. Logits one
-        along the columns are the constant matrix 1/n after the first softmax, whatever they are, and each later step
-        maps a constant c to c/(n c + eps): one matrix at every index of every axis. Logits one along the rows are that
-        too at eps = 0 (every column normalises to 1/n), while eps > 0 leaves column j at its own s_j/(n s_j + eps)."""
+        """Each normalisation treats identical slices alike, so the leading axes and the rows stay copies. Logits
+        constant along the column axis are the matrix 1/n after the first softmax, whatever they are, and each later
+        step maps a constant c to c/(n c + eps): one matrix at every index of every axis. Logits constant along the row
+        axis are that too at eps = 0 (every column normalises to 1/n); eps > 0 leaves each column its own value."""
         c, = copies
         rank = len(op.output.dims)
         if rank - 1 in c or (rank - 2 in c and op.attrs["eps"] == 0):

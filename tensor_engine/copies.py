@@ -44,7 +44,7 @@ def computed(graph: Graph) -> dict[str, frozenset[int]]:
     exact = exact_axes(graph)
     out = {}
     for op in graph.ops:
-        axes = exact[op.output.name] - set(of(op).copy_axes(op))
+        axes = exact[op.output.name] - set(of(op).copy_axes(op, repeated=True))
         if axes:
             out[op.output.name] = axes
     return out

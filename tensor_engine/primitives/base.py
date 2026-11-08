@@ -813,15 +813,16 @@ class Primitive:
         return frozenset(keep)
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
-        """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given those
-        of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the axes (positions) along which each
-        input's slices are identical (``copies``): an operand whose every change is one of the output's invariances (or none at all, for
-        the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
-        ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an operand at out={o}
-        means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
-        ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this holds of small changes
-        only (locally constant), which `liveness` and the gradient readers take and finite ones (`rescaling`) do not.
-        A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds what ``out`` carries."""
+        """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
+        those of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the axes (positions) along which
+        each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
+        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
+        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
+        operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
+        all), and the rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
+        holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
+        (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
+        what ``out`` carries."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:

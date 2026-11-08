@@ -196,20 +196,14 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
             {t: frozenset().union(*(copies[t] for _, copies in blocks)) for t in blocks[0][1]})
 
 
-def block_copies(graph: Graph, zero: Iterable[str] = ()) -> list[dict[str, frozenset[int]]]:
-    """Each block's copy axes at init (`_blocks`, the parameters `zero_params` zero)."""
-    zero = zero_params(graph, zero)
-    return [copies for _, copies in _blocks(graph, {p: p in zero for p in graph.params})]
-
-
 def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = None, finite: bool = False
                      ) -> frozenset[str]:
     """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse
     sweep of the ops' invariances (`Primitive.invariance`), a parameter being invariant (`ANY`) if every use of it is.
     ``finite``: only those the loss ignores whatever their values (none of their uses only locally invariant, `LOCAL`).
-    ``copies``: the axes along which each tensor's slices are identical (one block's, `block_copies`), at which some
-    invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on a softmax's
-    keys)."""
+    ``copies``: the axes along which each tensor's slices are identical (one block's, `_blocks`), at which some
+    invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias
+    on a softmax's keys)."""
     _, null, _ = invariances(graph, copies, finite)
     return frozenset(p for p, flag in null.items() if flag)
 
@@ -294,10 +288,13 @@ def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters whose gradient is zero by a cancellation, not a product with an exact zero: the loss's invariance,
-    at every block's copies included (`invariant_params`, `block_copies`, `block_null`)."""
-    zero = frozenset(zero)
-    return rule_memo.once(("cancelled", graph, zero), graph, lambda: frozenset().union(
-        *(invariant_params(graph, copies) for copies in block_copies(graph, zero))))
+    at every block's copies included (`invariant_params`, `_blocks` with the parameters `zero_params` zero; a zero
+    tensor's own copies are left out, its consumers' kept: an invariance at a zero is a zero product)."""
+    def compute():
+        pzero = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+        return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]})
+                                   for zeros, copies in _blocks(graph, pzero)))
+    return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
 
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], null: frozenset[str] = frozenset(),

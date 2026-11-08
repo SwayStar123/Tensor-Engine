@@ -294,8 +294,8 @@ def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
     op = g.sinkhorn(g.input("z", (batch, rows, cols), encoding="dense"), rows, cols, "s", iters=3, eps=eps).producer
     predicted = Sinkhorn().copy_flow(op, [frozenset(given)])
     size = [3, 4, 4]
-    logits = torch.randn([1 if k in given else n for k, n in enumerate(size)], generator=torch.Generator().manual_seed(0),
-                         dtype=torch.float64).expand(size)
+    shape = [1 if k in given else n for k, n in enumerate(size)]
+    logits = torch.randn(shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64).expand(size)
     spread = [_spread(sinkhorn(logits, iters=3, eps=eps), k) for k in range(3)]
     assert {k for k in range(3) if spread[k] < 1e-15} == predicted
     assert min((spread[k] for k in range(3) if k not in predicted), default=1) > 1e-5
@@ -596,17 +596,25 @@ def test_copy_axes_are_positions_not_names():
     """Copy axes are positions: (n,) -> (n, n) is a copy along its new axis 0, not its kept axis 1 (a name-keyed set
     could say neither); a shared weight whose output dim is named like the copy axis keeps the copies along the prefix
     (a name-keyed set dropped them); a repeated axis (kv heads -> heads, groups of equal slices) is no copy axis (a
-    name-keyed set claimed one). Each checked on the executed expand."""
+    name-keyed set claimed one), unless the repeated input axis is a copy itself; a sliced bias along the copy axis
+    (indexing it through its bias_dims) breaks the copies. The expands checked on the executed op."""
     g = Graph()
-    n, d, kv, heads = g.dim("n", base_size=4), g.dim("d", width=1), g.dim("kv", base_size=2), g.dim("heads", base_size=4)
+    n, d = g.dim("n", base_size=4), g.dim("d", width=1)
+    kv, heads = g.dim("kv", base_size=2), g.dim("heads", base_size=4)
     v = g.linear(g.input("tokens", g.dim("vocab")), n, "W_v")
     rows = g.expand(v, (n, n), "rows")
     start = g.expand(g.linear(g.input("x", d, encoding="dense"), d, "embed"), (n, d), "copies")
     g.linear(start, n, "W_shared", over=(d,))
-    repeated = g.expand(g.linear(g.input("y", d, encoding="dense"), (kv, d), "W_kv"), (heads, d), "repeated")
+    y = g.input("y", d, encoding="dense")
+    repeated = g.expand(g.linear(y, (kv, d), "W_kv"), (heads, d), "repeated")
+    both = g.expand(g.expand(y, (kv, d), "kv_copies"), (heads, d), "repeated_copies")
+    trailing = g.expand(y, (d, n), "trailing")
+    g.bias(trailing, "sliced", dims=(n,), zero_init=False, param_dims=(g.dim("stored", base_size=4),),
+           param_slice=(Fraction(0), Fraction(1)))
     exact = copies.exact_axes(g)
-    assert (exact["rows"], exact["copies"], exact["W_shared"], exact["repeated"]) == ({0}, {0}, {0}, frozenset())
-    assert copies.computed(g) == {"W_shared": {0}}     # computed from copies, not created: the repeat claims none
+    assert (exact["rows"], exact["copies"], exact["W_shared"], exact["repeated"], exact["repeated_copies"],
+            exact["trailing"], exact["sliced"]) == ({0}, {0}, {0}, frozenset(), {0}, {1}, frozenset())
+    assert copies.computed(g) == {"W_shared": {0}}     # a created or repeated copy is no arithmetic
     sizes = {"n": 4, "d": 3, "kv": 2, "heads": 4}
     for tensor in (rows, repeated):
         x = torch.randn(2, 1, *(sizes[dim.name] for dim in tensor.producer.inputs[0].dims), dtype=torch.float64)

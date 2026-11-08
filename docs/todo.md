@@ -94,7 +94,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     ray with N - k >= 2, not certified from structure); a geometrically converging stream's exact least fixed point
     (refused now: task 98); deviation flows (`copies.flows`) are still keyed by dim name: index spaces cannot key them,
     as a mix with targets maps block l's stream space to block l+1's (multi_stream), so one stream's deviation would
-    split per block; it needs a per-primitive "same copy axis" declaration (task 99); the growing-k
+    split per block; it needs a per-primitive "same copy axis" declaration (task 99), and until then a tensor with a
+    dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); the growing-k
     swap count (needs the Gaussian margin lemmas #131 left
     open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
     would span keymask -> softmax -> attend).

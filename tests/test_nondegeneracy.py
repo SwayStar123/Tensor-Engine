@@ -514,7 +514,7 @@ def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser()
     """A weighted read of identical copies is (the weights' sum) x; a normalising consumer ignores that scalar, so the gate's
     gradient is identically zero in the first block (`nd.block_null`, `Primitive.invariance`). Not so for streams that
     differ, for a reader that is not scale-invariant, nor for the parameters that other consumers also use."""
-    assert nd.onset(read_graph(distinct=False)).block_null == {"W_gate", "xh"}      # and the norm gain that only feeds the gate
+    assert nd.onset(read_graph(distinct=False)).block_null == {"W_gate", "xh"}  # and the gain only feeding the gate
     assert nd.onset(read_graph(distinct=True)).block_null == frozenset()           # the symmetry-broken control
     assert nd.onset(read_graph(distinct=False, normalised=False)).block_null == frozenset()
     assert nd.onset(mlp()).block_null == frozenset()                                # no copies at all
@@ -557,12 +557,12 @@ def distinct_start_mhc(consensus: bool) -> Graph:
 
 @pytest.mark.parametrize("consensus", [True, False])
 def test_a_later_block_can_be_copy_null_when_the_first_is_not(consensus):
-    """Distinct embeddings make the first block's streams differ, so its read gate W_pre is live. A constant mixing (zero
-    Sinkhorn logits) and a write equal across the streams (zero-initialised W_post: C = sigmoid(0)) make the second block's
-    start identical copies, so W_pre's gradient there is zero (a normaliser ignores the read's scalar), as are the mixing
-    gate's there and the head's collapse gate's after it. A first-block-only analysis misses all of them. With random mixing
-    logits the streams never reach consensus and nothing is null. Checked on the executed two-block
-    model (a cancellation leaves a rounding residue, ~1e-11 relative in float64)."""
+    """Distinct embeddings make the first block's streams differ, so its read gate W_pre is live. A constant mixing
+    (zero Sinkhorn logits) and a write equal across the streams (zero-init W_post: C = sigmoid(0)) make the second
+    block's start identical copies, so W_pre's gradient there is zero (a normaliser ignores the read's scalar), as are
+    the mixing gate's there and the head's collapse gate's after it; a first-block-only analysis misses them. Random
+    mixing logits reach no consensus: nothing is null. Checked on the executed two-block model (a cancellation leaves a
+    rounding residue, ~1e-11 relative in float64)."""
     import torch
 
     from tensor_engine import copies
@@ -580,9 +580,25 @@ def test_a_later_block_can_be_copy_null_when_the_first_is_not(consensus):
                        Shape({"vocab": 8, "d": 8, "n": 2, "d_ff": 8}, {"width": 1, "depth": 1}, {"stream": 2})).double()
     outputs, _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
     torch.nn.functional.cross_entropy(outputs[-1], torch.arange(8)).backward()
-    first, second = (model.params[f"W_pre__{k}"].grad.norm().item() for k in (0, 1))
-    assert first > 1e-6
-    assert (second < 1e-9 * first) if consensus else (second > 1e-6)
+    grad = {name: p.grad.norm().item() for name, p in model.params.items()}
+    for live, null in (("W_pre__0", "W_pre__1"), ("W_pre__0", "W_res__1"), ("W_pre__0", "W_head_pre__0")):
+        assert grad[live] > 1e-6
+        assert (grad[null] < 1e-9 * grad[live]) if consensus else (grad[null] > 1e-6)
+
+
+def test_an_invariance_at_a_zero_tensor_is_a_zero_product_not_a_cancellation():
+    """A gated read of zero-initialised values into a normaliser: the gate's gradient <g, V> is zero because V is
+    (exactly, no rounding residue), so it is no cancellation and no exact-cancellation statement is made."""
+    from tensor_engine.onset import cancelled
+
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    weights = g.act(g.linear(x, (n,), "W_gate"), "sigmoid", name="A")
+    read = g.mix(weights, g.linear(x, (n, d), "W_v", zero_init=True), n, "read")
+    g.loss(g.linear(g.norm(read, "ln"), vocab, "head"))
+    assert cancelled(g) == frozenset()
+    assert not any(s.name == "exact cancellation" for s in derive_for(g, ADAM).param_stated["W_gate"])
 
 
 def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():

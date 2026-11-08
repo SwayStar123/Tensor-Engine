@@ -103,9 +103,10 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def copy_flow(self, op, copies):
-        """The new axes the input is copied along, besides the input's own; a repeated axis (groups of equal slices)
-        is none."""
-        return super().copy_flow(op, copies) | frozenset(self.copy_axes(op))
+        """The new axes the input is copied along, and those copying (or repeating: groups of equal slices) an input
+        axis it is a copy along."""
+        return frozenset(j for j, i in enumerate(copy_map(op.inputs[0].dims, op.output.dims))
+                         if i is None or i in copies[0])
 
     def exact_quantities(self, op):
         return ("forward", "delta")     # copies; the gradient sums over them
