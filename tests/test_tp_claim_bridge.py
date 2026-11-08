@@ -216,3 +216,33 @@ def test_unbridged_mathematics_inventory_covers_audited_rules():
     inventoried = [entry.split(" - ", 1)[0] for entry in claim_bridge.NOT_BRIDGED]
     assert inventoried == audited
     assert all("unclaimed; unproved" in entry for entry in claim_bridge.NOT_BRIDGED)
+
+
+def test_the_particle_fluctuation_contraction_is_applied_after_step_zero(monkeypatch):
+    """The `NOT_BRIDGED` statement that the contraction runs at every step (fresh-reader theorem: step 0 only): at
+    each forward pass some odd pair's CLT contraction adds a nonzero term the LLN-only product lacks."""
+    from tensor_engine import SGD
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.tp import tape
+
+    graph = mlp(depth=2)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"in": 8, "hidden": 16, "out": 8},
+                       base_lr=0.5, virtual=32, seed=3)
+    contracted = set()
+    bilinear = tape.series_bilinear
+
+    def record(*args, **kwargs):
+        out = bilinear(*args, **kwargs)
+        if kwargs.get("fluctuation") is not None:
+            lln = bilinear(*args, **{**kwargs, "fluctuation": None})
+            clt = {e: t.coef for e, t in out.terms.items()
+                   if e not in lln.terms or not torch.equal(t.coef, lln.terms[e].coef)}
+            if any(c.abs().sum() > 0 for c in clt.values()):
+                contracted.add(model._fluct_step)
+        return out
+
+    monkeypatch.setattr(tape, "series_bilinear", record)
+    steps = 2
+    model.train(torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]]), steps)
+    assert contracted == set(range(steps + 1))

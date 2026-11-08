@@ -9,6 +9,8 @@ import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
 import TensorEngine.Proofs.CLT.NetworkLayer
 import TensorEngine.Proofs.NetLaw.Transport
+import TensorEngine.Proofs.ReadoutL2.FirstChaos
+import TensorEngine.Proofs.ReadoutL2.Reveal
 open MeasureTheory
 open ProbabilityTheory
 
@@ -427,5 +429,73 @@ def duplicated_mlp_gram_clt_witness_identity : Prop :=
       Filter.atTop id (fun n => Limits.law 1 n 2)
       (multivariateGaussian 0
         (CLT.gramVarianceWith (CLT.gramHessSlope 1) 1 (CLT.mlpLayers (id : ℝ → ℝ)) CLT.onesKernel 2))
+
+/-- For f in L2(N(0, I_k)) of xi ~ N(0, I_k), with b = E f, a_j = E[xi_j f], R = f - b - sum_j a_j xi_j: for every affine c + sum_j e_j xi_j, E(f - c - e.xi)^2 = E R^2 + (b - c)^2 + |a - e|^2, and Var f = |a|^2 + E R^2. The executed readout Training.out at fixed hidden features (U, xi), with reader v ~ N(0, I_n) independent of U, is exactly affine in v: b = 0, a_i = m phi(h_i), R = 0, so Var_v = m^2 sum_i phi(h_i)^2.
+    Used by: research reference, not read by the engine: an L2 criterion for when a readout is affine in the reader's own Gaussian coordinates (the setting of `network_joint_readout_clt`). -/
+def readout_first_chaos_identity : Prop :=
+  ∀ {k : ℕ} {f : (Fin k → ℝ) → ℝ}, MemLp f 2 (Programs.stdPi k) →
+    (∀ (c : ℝ) (e : Fin k → ℝ),
+      ∫ ξ, (f ξ - ReadoutL2.aff c e ξ) ^ 2 ∂(Programs.stdPi k)
+        = ∫ ξ, ReadoutL2.chaosR f ξ ^ 2 ∂(Programs.stdPi k) + (ReadoutL2.chaosB f - c) ^ 2
+          + ∑ j, (ReadoutL2.chaosA f j - e j) ^ 2) ∧
+    Var[f; Programs.stdPi k] = ∑ j, ReadoutL2.chaosA f j ^ 2 + ∫ ξ, ReadoutL2.chaosR f ξ ^ 2 ∂(Programs.stdPi k)
+  ∧ ∀ {n d : ℕ} (φ : ℝ → ℝ) (m : ℝ) (U : Fin n → Fin d → ℝ) (ξ : Fin d → ℝ),
+    (ReadoutL2.chaosB (fun v => Programs.Training.out φ m U v ξ) = 0 ∧
+      ReadoutL2.chaosA (fun v => Programs.Training.out φ m U v ξ)
+        = (fun i => m * φ (Programs.Training.hid U ξ i)) ∧
+      ∀ v, ReadoutL2.chaosR (fun v => Programs.Training.out φ m U v ξ) v = 0) ∧
+    Var[fun v => Programs.Training.out φ m U v ξ; Programs.stdPi n]
+      = m ^ 2 * ∑ i, φ (Programs.Training.hid U ξ i) ^ 2
+
+/-- At every width n, under the engine's iid init `Limits.weightLaw n (d+1)` and readout multiplier m = 1/n, for measurable phi in L2(N(0, |xi|^2/d)): E f = 0 and E f^2 = (1/n) E_Z phi(Z)^2 with Z ~ N(0, |xi|^2/d), f = Training.out phi (1/n) (Ue E) (ve E) xi. Exponent reading: at n = N^w, E f^2 ∝ 1/n = (N^(c w))^2 with c = -1/2, the readout's width exponent.
+    Used by: validation (tests/test_claims_clt.py::test_engine_readout_init_exponent_is_the_claimed_second_moment_exponent): exponent equality only: the engine's mu-P readout init exponent is the claim's -1/2. -/
+def readout_init_second_moment_identity : Prop :=
+  ∀ {n d : ℕ} {φ : ℝ → ℝ}, Measurable φ → ∀ ξ : Fin d → ℝ,
+    MemLp φ 2 (gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal) →
+    ∫ E, Programs.Training.out φ (1 / n) (Programs.Training.Ue E) (Programs.Training.ve E) ξ
+        ∂(Limits.weightLaw n (d + 1)) = 0 ∧
+    ∫ E, Programs.Training.out φ (1 / n) (Programs.Training.Ue E) (Programs.Training.ve E) ξ ^ 2
+        ∂(Limits.weightLaw n (d + 1))
+      = (∫ z, φ z ^ 2 ∂(gaussianReal 0 (Programs.Training.gram ξ ξ).toNNReal)) / n
+
+/-- Exponent reading of `readout_init_second_moment_identity` (coefficients generated from the engine). -/
+def readout_init_second_moment_scaling : Prop :=
+  ∀ (n : ℕ) (N w : ℝ), 0 < N → (n : ℝ) = N ^ w → (1 : ℝ) / n = (N ^ (((-1 : ℝ) / 2) * w)) ^ 2
+
+/-- Linear-feature network (phi = id, phi' = 1), m = 1/n, lrU = eta_u n, lrV = eta_v n, h = hid U xi, chi = l'(f_0(xi)), Q(w) = (1/n) sum w_i^2. The executed one-step output on xi' is f_1(xi') = f_0(xi') - eta_u chi <xi,xi'>/d Q(v) - eta_v chi (1/n) sum h_i h'_i + eta_u eta_v chi^2 <xi,xi'>/d f_0(xi), for n != 0, arbitrary dloss. Hence on the training input xi' = xi, eta_u chi |xi|^2/d != 0 makes (f_0, f_1) and (U, xi) determine Q(v); at eta_u = 0, readers with equal f_0 have equal f_1 (algebraic identities, not statements about conditional laws). Under the init law `Limits.weightLaw n (d+1)`, l' continuous and differentiable at 0, g = |xi|^2/d, c = l'(0), c2 = l''(0): sqrt(n) (f_1(xi) + (eta_u + eta_v) g c) => N(0, g (1 - (eta_u + eta_v) g c2 + eta_u eta_v g c^2)^2 + 2 (eta_u^2 + eta_v^2) g^2 c^2); the second term is the even fluctuation of (Q(v), Q(h)), absent when c = 0. This is the engine's mu-P (1/n readout) extension of p24 (3.3), which states z_1 => (1 - eta_u - eta_x) G for a 1/sqrt(n) readout z and loss z^2/2: z = sqrt(n) f, and SGD at lr eta n on l(f) = f^2/2 is SGD at lr eta on z^2/2, so l = f^2/2 (c = 0, c2 = 1) and g = 1 recover it.
+    Used by: tp/claim_bridge.py TRAINED_READER_OPEN: for phi = id, after one SGD step the reader norm is observable from the transcript when eta_u chi |xi|^2/d != 0 (sufficient, not necessary), and under the Gaussian init law with l' continuous and differentiable at 0 the centred sqrt(n)-scaled training-input output converges to a Gaussian; beyond that open. -/
+def trained_reader_transcript_identity : Prop :=
+  (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ ξ' : Fin d → ℝ),
+      Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n) U v ξ ξ'
+        = Programs.Training.out id (1 / n) U v ξ'
+          - ηu * Programs.Training.chi id dloss (1 / n) U v ξ * Programs.Training.gram ξ ξ' * ReadoutL2.qn v
+          - ηv * Programs.Training.chi id dloss (1 / n) U v ξ
+            * ((∑ i, Programs.Training.hid U ξ i * Programs.Training.hid U ξ' i) / n)
+          + ηu * ηv * Programs.Training.chi id dloss (1 / n) U v ξ ^ 2 * Programs.Training.gram ξ ξ'
+            * Programs.Training.out id (1 / n) U v ξ) ∧
+  (∀ {n d : ℕ}, n ≠ 0 → ∀ (dloss : ℝ → ℝ) (ηu ηv : ℝ) (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) (ξ : Fin d → ℝ),
+      ηu * Programs.Training.chi id dloss (1 / n) U v ξ * Programs.Training.gram ξ ξ ≠ 0 →
+      ReadoutL2.qn v
+        = (Programs.Training.out id (1 / n) U v ξ
+            - ηv * Programs.Training.chi id dloss (1 / n) U v ξ * ReadoutL2.qn (Programs.Training.hid U ξ)
+            + ηu * ηv * Programs.Training.chi id dloss (1 / n) U v ξ ^ 2 * Programs.Training.gram ξ ξ
+              * Programs.Training.out id (1 / n) U v ξ
+            - Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n) U v ξ ξ)
+          / (ηu * Programs.Training.chi id dloss (1 / n) U v ξ * Programs.Training.gram ξ ξ)) ∧
+  (∀ {n d : ℕ} (dloss : ℝ → ℝ) (ηv : ℝ) (U : Fin n → Fin d → ℝ) {v v' : Fin n → ℝ} (ξ : Fin d → ℝ),
+      Programs.Training.out id (1 / n) U v ξ = Programs.Training.out id (1 / n) U v' ξ →
+      Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) 0 (ηv * n) U v ξ ξ
+        = Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) 0 (ηv * n) U v' ξ ξ) ∧
+  (∀ {d : ℕ} {dloss : ℝ → ℝ}, Continuous dloss → DifferentiableAt ℝ dloss 0 → ∀ (ηu ηv : ℝ) (ξ : Fin d → ℝ),
+      TendstoInDistribution
+        (fun n (E : Fin n → Fin (d + 1) → ℝ) => Real.sqrt n *
+          (Programs.Training.outAfter id (fun _ => 1) dloss (1 / n) (ηu * n) (ηv * n)
+              (Programs.Training.Ue E) (Programs.Training.ve E) ξ ξ
+            + (ηu + ηv) * Programs.Training.gram ξ ξ * dloss 0))
+        Filter.atTop id (fun n => Limits.weightLaw n (d + 1))
+        (gaussianReal 0 (Programs.Training.gram ξ ξ
+            * (1 - (ηu + ηv) * Programs.Training.gram ξ ξ * deriv dloss 0
+              + ηu * ηv * Programs.Training.gram ξ ξ * dloss 0 ^ 2) ^ 2
+          + 2 * (ηu ^ 2 + ηv ^ 2) * Programs.Training.gram ξ ξ ^ 2 * dloss 0 ^ 2).toNNReal))
 
 end TensorEngine
