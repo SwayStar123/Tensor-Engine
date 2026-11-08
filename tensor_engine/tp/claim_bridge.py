@@ -19,6 +19,14 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
     return Fraction(power) * MLP_GAUSSIAN_PROCESS_LIMIT.coef(0, "fan_in")
 
 
+TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True), but its "
+                       "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0 only; trained readers are "
+                       "open (p24; claims.TRAINED_READER_TRANSCRIPT, phi = id: one step makes the reader norm "
+                       "observable from the transcript when eta_u chi |xi|^2/d != 0 (a sufficient condition), and "
+                       "under the Gaussian init law with l' continuous and differentiable at 0 the centred, "
+                       "sqrt(n)-scaled training-input output converges to a Gaussian; general trained readers stay "
+                       "open)")
+
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
     "gaussian.py:GaussianMatrix._apply_unit - Gaussian conditional covariance (unclaimed; unproved)",
@@ -28,10 +36,10 @@ NOT_BRIDGED = (
     "nulltest.py:Resolution.level - epoch error spending (unclaimed; unproved)",
     "select.py:topk_mask - lexicographic top-k limit (unclaimed; unproved)",
     "series.py:bilinear - joint Gaussian fluctuation law and global-variable parity (unclaimed; unproved; "
-    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity)",
+    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity); " + TRAINED_READER_OPEN,
     "series.py:smooth - truncated-series asymptotics (unclaimed; unproved)",
     "tape.py:Tape._summed - joint Gaussian fluctuation law and global-variable parity (unclaimed; unproved; "
-    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity)",
+    "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity); " + TRAINED_READER_OPEN,
     "tape.py:Tape._radial - normaliser radial identity and full-series VJP (unclaimed; unproved; checked against "
     "autograd of the executed norm)",
     "tape.py:Tape._weighted - a weighted sum's weights gradient from the normaliser's radial moment (unclaimed; "

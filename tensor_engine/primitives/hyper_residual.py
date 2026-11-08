@@ -13,7 +13,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (ALL, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum,
-                   gradient_formed, mix, passes, rescaled, stream_depth_sums)
+                   gradient_formed, mix, passes, rescaled, stream_depth_sums, same_axes)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -96,6 +96,13 @@ class HyperResidual(Primitive):
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
+    def axis_links(self, op):
+        # stream (n, *d), mixing (n, n), write (n,), branch (*d)
+        rank = len(op.output.dims)
+        links = same_axes(op, [0])
+        links[0] += [("in", 1, 0), ("in", 1, 1), ("in", 2, 0), ("attr", "copy_axis", 0)]
+        return links + [[("out", k), ("in", 3, k - 1)] for k in range(1, rank)]
+
     rule_set = rulelang.RuleSet(
         "hyper_residual",
         # the start transported by the mixings plus the writes summed over depth
@@ -148,9 +155,9 @@ class HyperResidual(Primitive):
             raise ValueError(
                 f"hyper_residual {name}: growing stream axis {n.name} makes the sqrt(k) product bound one-sided, "
                 "so its scale coefficient is undetermined")
-        if len(mixing.dims) != 2 or any(d.size != n.size for d in mixing.dims):
+        if mixing.dims != (n, n):
             raise ValueError(f"hyper_residual {name}: the mixing must be ({n}, {n}), not {mixing.dims}")
-        if len(write.dims) != 1 or write.dims[0].size != n.size:
+        if write.dims != (n,):
             raise ValueError(f"hyper_residual {name}: the write vector must be ({n},), not {write.dims}")
         if branch.dims != stream.dims[1:]:
             raise ValueError(f"hyper_residual {name}: the branch's dims {branch.dims} must be the stream's features "

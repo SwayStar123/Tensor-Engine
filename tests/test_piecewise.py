@@ -133,7 +133,7 @@ def _routing() -> Graph:
     x = g.input("x", experts)
     scores = g.add(g.scale(x, -N, "small_width"), g.scale(x, -L, "small_depth"), "scores")
     g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed",
-                   top_base_size=2))
+                   top_base_size=2))    # k >= 2: a renormalised k = 1 weight is constant
     return g
 
 
@@ -223,7 +223,7 @@ def test_a_divisor_with_an_exact_scale_is_read_exactly():
 def _routed_block(score_scale: Mono) -> Graph:
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts, topk = g.dim("experts", base_size=1), g.dim("topk", base_size=1)
+    experts, topk = g.dim("experts", base_size=2), g.dim("topk", base_size=2)     # k >= 2: see `_routing`
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     s = g.scale(g.act(g.linear(x, experts, "W_router"), "sigmoid", "gate"), score_scale, "scores")

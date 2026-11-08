@@ -47,7 +47,7 @@ def use_drives(d, optimizer) -> list[UseDrive]:
     alike."""
     out = []
     for name, r in d.params.items():
-        uses = optimizer.transform_for(r.param, r.geometry).uses if r.param.trainable else ()
+        uses = optimizer.transform_for(r.param, r.geometry).uses if r.mu is not None else ()
         if not uses:
             continue
         lr = optimizer.lr(r, ONE)

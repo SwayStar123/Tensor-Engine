@@ -314,16 +314,17 @@ class Scalar:
 
 # ----- products and smooth maps -----------------------------------------------------------------
 
-def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bool = False,
-             fluctuation: tuple | None = None, along=None, collapse=None) -> Series:
+def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
+             collapse=None, nonzero=None, dropped=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
-    ``moment``: fn sums over a width-growing dim (an inner product): pairs whose integrand is odd
-    under a source that varies along the summed dim (``along``: the restriction of a parity to those sources,
-    `tape.Layout.along`; default all) vanish exactly in the limit (their LLN limit is zero).
+    ``moment``: fn sums over width-growing dims (an inner product), and ``moment(parity)`` is (coefficient, power of r,
+    CLT) turning a pair's particle sum into the true sum (`tape.Layout.sum_of`). A pair whose integrand is odd under a
+    source varying along the summed dims (CLT) vanishes exactly in the LLN limit.
 
-    ``fluctuation`` = (shift, rescale), only with ``moment``: such a pair is then not dropped but kept as its
-    CLT-order particle contraction of order r^(e_a + e_b + shift), using the same sum with the fluctuation rescale.
+    ``fluctuations``, only with ``moment``: such a pair is then not dropped but kept as its CLT-order particle
+    contraction, without the entries ``nonzero(sum, sum of squares)`` reads as roundoff of an exact zero; ``dropped()``
+    is called when a nonzero one is dropped.
     Every use of the same sum sees the same sample and retains its cross-input correlations. For a fresh Gaussian
     readout this is conditionally Gaussian with a scaled empirical feature Gram as covariance. This Monte Carlo
     covariance converges under the fresh-readout theorem's assumptions as the particle count grows; its finite-sample
@@ -341,11 +342,10 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     product, for a fixed-dimension output (a LoRA's rank, a head's logits) and coordinatewise for a growing one."""
     out = Series()
     shift = Fraction(shift)
-    along = along or (lambda parity: parity)
     collapse = collapse or (lambda parity: {})
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
-            if not moment:
+            if moment is None:
                 origin = derivation_origin((ea, a, ta), (eb, b, tb))
                 if not ta.comps and not tb.comps:
                     out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale,
@@ -356,12 +356,22 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
                 continue
             for ca, pa, da in ta.parts():
                 for cb, pb, db in tb.parts():
-                    if not odd_product(along(par_mul(pa, pb)), {}):
-                        out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb),
+                    parity = par_mul(pa, pb)
+                    coef, power, clt = moment(parity)
+                    if not clt:
+                        out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
                                      derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)
-                    elif fluctuation is not None:
-                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1],
-                                     collapse(par_mul(pa, pb)), Origin.CLT, dependencies=da | db)
+                        continue
+                    total = fn(ca, cb)
+                    if nonzero is not None:
+                        total = total * nonzero(total, fn(ca * ca, cb * cb))
+                    if not bool(total.any()):
+                        continue
+                    if fluctuations:
+                        out.add_term(ea + eb + shift + power, total * rescale * coef, collapse(parity), Origin.CLT,
+                                     dependencies=da | db)
+                    elif dropped is not None:
+                        dropped()
     return out.prune()
 
 

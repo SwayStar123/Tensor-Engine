@@ -28,7 +28,8 @@ def test_dropout_noise_orders_agree_with_the_engine():
     noise = {r.name: r for r in rows if r.quantity == "noise"}
     assert {n for n, r in noise.items() if r.verdict == "agree"} == {"drop0", "W_h1", "h1", "drop1"}
     assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].tp == 0 and noise["W_out"].coef < 0.1
-    assert [r for r in rows if r.quantity != "noise" and r.verdict != "agree"] == []     # mean field: no change differs
+    differing = [r for r in rows if r.quantity != "noise" and r.verdict != "agree" and r.kind != "convention"]
+    assert differing == []     # mean field: no change differs
 
 
 @pytest.mark.slow
@@ -89,7 +90,7 @@ def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
 
 def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger_order(monkeypatch):
     """Constructed replicas: a real term (seed spread 1%), a residue (mean square ~ 1 / N), rows a full-count replica
-    leads at a larger order (against an engine order below it: "TP LARGER" stays visible; above it: "unresolved"), a row
+    leads at a larger order (against an engine order below it: "TP LARGER" stays visible; above it: judged at it), a row
     only a fewer-particle replica leads higher (its verdict unchanged, untested), a row one replica lacks (untested),
     one both (unresolved and untested: the summary counts it once) and an exactly-zero row (outside the family). The
     family, the Bonferroni count, is the seven rows given, partitioned by the summary's counts; a row outside it is
@@ -138,7 +139,8 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     assert judged["real"].verdict == "agree" and not judged["real"].note and judged["real"].t > 0
     assert judged["residue"].verdict == f"noise ({PARTICLE_DOMINATED}): agree" and judged["residue"].t < 0
     assert judged["above"].verdict == "TP LARGER: seeds disagree on the order (r^0 here, r^1/2 at a full-count replica)"
-    assert judged["below"].verdict.startswith("unresolved: seeds disagree on the order")
+    below = judged["below"]       # every seed below the engine's r^1: judged at the replica's r^1/2
+    assert (below.verdict, below.tp, below.kind) == ("TP smaller", half, "real") and below.note.startswith("seeds disagree")
     assert judged["fewer"].verdict == "agree" and judged["fewer"].note == (
         "particle-noise test: untested, a fewer-particle replica leads at a larger order")
     assert judged["lacking"].verdict == "agree" and judged["lacking"].note.endswith("a replica lacks the row")
