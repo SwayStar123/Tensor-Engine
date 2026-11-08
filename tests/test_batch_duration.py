@@ -6,6 +6,7 @@ from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
 
+import numpy as np
 import pytest
 import torch
 
@@ -1366,23 +1367,59 @@ def test_a_mixed_tail_moves_iff_its_gap_vanishes(first, second):
 
 
 def test_the_memory_check_refusals():
-    """A tail gap 1 - r = g1^2 / g2 has a pole as g2 vanishes; g1 - 2 g2 at base gaps (1/2, 1/4) on equal clocks has
-    a vanishing leading part; r = -beta1 is outside (0, 1)."""
-    assert "has a pole" in _memory_refusal(lambda beta1, beta2: 1 - (1 - beta1) ** 2 / (1 - beta2),
-                                           MemoryClocks(DRIFT, DRIFT))
+    """g1 - 2 g2 at base gaps (1/2, 1/4) on equal clocks has a vanishing leading part; r = -beta1 is outside (0, 1)."""
     assert "vanishes at the given betas" in _memory_refusal(_probe, MemoryClocks(DRIFT, DRIFT), (0.5, 0.75))
     assert "is not in (0, 1) near beta = 1" in _memory_refusal(lambda beta1, beta2: -beta1, MemoryClocks(DRIFT, DRIFT))
 
 
-@pytest.mark.parametrize("root", [math.sqrt, lambda beta: beta ** 0.5], ids=["sqrt", "power"])
+def test_a_removable_pole_cancels():
+    """r = beta1 (1 - beta1) / (1 - beta1) is beta1 in lowest terms: no pole, the same schedule as beta1's."""
+    cancelled = (lambda beta1, beta2: beta1 * (1 - beta1) / (1 - beta1))
+    assert _memory_refusal(cancelled, MemoryClocks(DRIFT, DRIFT)) is None
+    assert schedule(_tailed(cancelled), WEAK) == schedule(_tailed(lambda beta1, beta2: beta1), WEAK)
+
+
+def _quotient(beta1, beta2):
+    return 1 - (1 - beta1) ** 2 / (1 - beta2)        # 1 - r = g1^2 / g2: its denominator vanishes with g2
+
+
+def _split(beta1, beta2):
+    g1, g2 = 1 - beta1, 1 - beta2
+    return 1 - g1 / (2 * (g1 + g2))                  # 1 - r = g1 / (2 (g1 + g2)): order max(0, p1 - p2)
+
+
+@pytest.mark.parametrize("ratio", [_quotient, _split])
+@pytest.mark.parametrize("second", [DRIFT, DRIFT / 2], ids=["unit", "half"])
+def test_a_tail_gap_with_a_vanishing_denominator_is_read_by_its_orders(ratio, second):
+    """Where 1 - r's denominator vanishes too, it moves iff its numerator's order exceeds its denominator's at the
+    clocks' powers (read numerically from r near t = 0): a slow first clock requires the move."""
+    clocks = MemoryClocks(DRIFT, second)
+    moves = 1 - _ratio_near_one(ratio, (DRIFT, second), (0.1, 0.01)) < 1e-3
+    error = _memory_refusal(ratio, clocks, (0.9, 0.99))
+    assert (error is None) == moves
+    if error:
+        assert "memory clock 1" in error
+
+
+def test_a_tail_gap_whose_move_depends_on_off_path_powers_is_refused():
+    """Off B/D clocks 1/B, 1 - r = g1 / (2 (g1 + g2)) vanishes at powers p1 > p2 only: undecidable, a stated refusal;
+    g1^2 / g2 vanishes wherever r stays in (0, 1) near beta = 1, which fails at p2 > 2 p1."""
+    off = Mono.of(batch=-1)
+    assert "depends on the moving gaps' powers" in _memory_refusal(_split, MemoryClocks(off, off), (0.9, 0.99))
+    assert "is not in (0, 1) near beta = 1" in _memory_refusal(_quotient, MemoryClocks(off, off), (0.9, 0.99))
+
+
+@pytest.mark.parametrize("root", [math.sqrt, lambda beta: beta ** 0.5, np.sqrt, lambda beta: np.exp(beta - 1)],
+                         ids=["sqrt", "power", "numpy-sqrt", "numpy-exp"])
 def test_a_filter_not_rational_in_the_betas_is_refused(root):
-    """A coefficient sqrt(beta) has no exact order on the clocks: a stated refusal, not a TypeError."""
+    """A coefficient sqrt(beta) or exp(beta - 1) has no exact order on the clocks: a stated refusal, not a TypeError."""
     assert "not evaluated at symbolic betas" in _memory_refusal(lambda beta1, beta2: root(beta1),
                                                                 MemoryClocks(DRIFT, DRIFT))
     gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (1.0, root(beta)))), (DRIFT, DRIFT),
                                None)
     assert gain is None and "not evaluated at symbolic betas" in error
-    assert isinstance(schedule(_tailed(lambda beta1, beta2: root(beta1)), WEAK).lr, Undetermined)
+    lr = schedule(_tailed(lambda beta1, beta2: root(beta1)), WEAK).lr
+    assert isinstance(lr, Undetermined) and "not evaluated at symbolic betas" in lr.reason
 
 
 @pytest.mark.parametrize("memory", ["fixed", "hybrid"])
