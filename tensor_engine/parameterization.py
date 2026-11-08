@@ -72,7 +72,7 @@ class Rule:
     weight_decay: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta1: Mono | Envelope | None = ONE
     one_minus_beta2: Mono | Envelope | None = ONE
-    exposure: Exposure = field(default_factory=Exposure, kw_only=True)
+    exposure: Exposure = field(default_factory=Exposure, kw_only=True)    # a stepped one's (`parameter_exposures`)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
@@ -136,7 +136,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if training and positions.axes & (B + D).axes:
         raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
     per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
-    exposures = parameter_exposures(d.graph)
+    exposures = parameter_exposures(d.graph, [name for name, r in d.params.items() if r.mu is not None])
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
@@ -152,8 +152,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
         if r.mu is None:                    # frozen, or untrained (`onset.untrained`): its init only
-            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
-                               exposure=exposures[name], role=roles[name], plain_step=False)
+            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None, role=roles[name],
+                               plain_step=False)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled

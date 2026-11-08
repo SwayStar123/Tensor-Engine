@@ -2331,8 +2331,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
-    graph = d.graph          # its gradientless parameters frozen (`derive`)
+    graph, source = _gradientless_frozen(graph), graph      # before anything reads the graph (`_for`)
+    d = _derive_frozen(source, graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
     geometry = param_geometry(graph)
     readings = _rank_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
@@ -2524,12 +2524,25 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
     diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
+    return _derive_frozen(graph, _gradientless_frozen(graph), assumptions, init_independent_of, init, optimizer)
+
+
+def _gradientless_frozen(graph: Graph) -> Graph:
+    """``graph`` with its gradientless parameters (`onset.gradientless`: never updated) frozen, on a copy if any: every
+    derivation reads this graph, never the caller's (which is unchanged)."""
     from .onset import gradientless       # (imports solve)
+    ungraded = gradientless(graph)
+    if not ungraded:
+        return graph
+    graph = copy.deepcopy(graph)
+    graph.freeze(*ungraded)
+    return graph
+
+
+def _derive_frozen(source: Graph, graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                   init: dict[str, Mono | str] | None, optimizer) -> Derivation:
+    """`derive` of ``graph``, which is ``source`` with its gradientless parameters frozen (`_gradientless_frozen`)."""
     from .provenance import memoized     # cycle: provenance imports solve
-    source, ungraded = graph, gradientless(graph)
-    if ungraded:         # never updated: derived as frozen, on a copy (the caller's graph is unchanged)
-        graph = copy.deepcopy(graph)
-        graph.freeze(*ungraded)
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
@@ -3002,6 +3015,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if op.output.name in multipliers:
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
+        pre = _gradientless_frozen(pre)     # before `_for` reads it
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
             r = d.params[name]

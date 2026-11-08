@@ -453,12 +453,12 @@ def test_measurement_rederives_the_route_exposure():
     k, n = base["topk"], base["experts"]
     members = {op.param.name for op in g.ops if "support_over" in op.attrs}
     assert {"W_gate", "W_up", "W_down"} <= members
-    built = parameter_exposures(g)
+    built = parameter_exposures(g, members)
     declared = Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)
     assert {built[name].constant for name in members} == {declared}
     measured_graph = validate.at_measurement(g, base, {}, batch=2, seq=16)
     assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
-    exposures = parameter_exposures(measured_graph)
+    exposures = parameter_exposures(measured_graph, members)
     assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}
     for op in measured_graph.ops:
         if op.param is not None and op.param.name in members:

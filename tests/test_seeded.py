@@ -463,9 +463,9 @@ def test_reduction_seed_counts_positions_and_exposure():
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"))
-    assert parameter_exposures(g)["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
+    assert parameter_exposures(g, ("expert",))["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
     for name in ("router", "expert"):
-        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + parameter_exposures(g)[name].scale
+        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + parameter_exposures(g, (name,))[name].scale
     assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
 
 
