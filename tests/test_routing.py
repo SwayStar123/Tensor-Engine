@@ -1118,6 +1118,9 @@ def test_an_unattained_flip_term_keeps_the_attained_change_below_it():
     attained update, so its silu read is nondegenerate and the desiderata do not conflict with stability."""
     d = derive_for(_stacked_moe(), ADAM)
     assert "route margin" in {s.name for s in d.stated}
+    # the second route's ranking operand: the router logits, partly unattained below the first flip, attained in part
+    route = next(op for op in d.graph.ops if op.output.name == "routed1")
+    assert rules.operands(route)[-1].name == "router1" and d.attained_delta["router1"] == Mono()
     assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
     (read,) = [r for r in d.reads if r.tensor == "view1"]
     assert read.attained_scale(d) == Mono()
