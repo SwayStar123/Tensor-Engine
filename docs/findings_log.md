@@ -6,13 +6,23 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-08 — Copy axes are positions; a row-constant Sinkhorn is constant only at eps = 0
 
 Task 99. #135 read logits constant along one index as a constant Sinkhorn matrix. Executed (`torch_ops.sinkhorn`,
-softmax over columns first, last a column normalisation): column-constant logits give a constant matrix at any eps (1/n at eps =
-0; ≈ 0.2250008 at n = 4, eps = 0.1, 3 iterations); row-constant logits z_jk = v_k give 1/n at eps = 0 but a column-
-dependent matrix for eps > 0 (spread ~3e-4 at eps = 0.1), so a hyper-residual's target k reads m_k sum_j X_j: no
+softmax over columns first, last a column normalisation): column-constant logits give a constant matrix at any eps
+(1/n at eps = 0; ≈ 0.2250008 at n = 4, eps = 0.1, 3 iterations); row-constant logits z_jk = v_k give 1/n at eps = 0
+but a column-dependent matrix for eps > 0 (spread ~3e-4 at eps = 0.1), so a hyper-residual's target k reads m_k sum_j X_j: no
 consensus. The positional rule (`Sinkhorn.copy_flow`) matches the executed projection axis by axis
 (`test_sinkhorn_copy_rule_matches_the_executed_projection`). Name-keyed sets also claimed a repeated axis (kv heads ->
 heads) as copies (zoo `parallel_block`'s k_rep / v_rep); no other zoo, corpus or replica copy set, cancellation or flow
 changed.
+
+## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps
+
+The sweep's map on stream changes, read off one swept pass, is a monotone max-min of affine pieces in the state
+(slopes seen: 1/4, 1/2, 1; `fixpoint`). Route-flip streams (slope 1/2) and random routed variants are solved exactly,
+at the plain sweeps' limit. Every DeepSeek-V4.1 (reduced) unsettled run stays refused: the swept pass outgrows the
+scale cap, or a slope-1 piece min(s + (n/L)^(1/2), cap) or min(s + n^(1/2), cap) leaves the least fixed point at the
+cap inside the cone and lower on a face, a jump no exponent is (task 98 expected slow approaches). Its derivations
+still settle and pay one swept pass per such run. The rule is sufficient, not a characterisation of representable
+least fixed points: x = max(0, min(x + w, 2w)) in exponents has the least fixed point 2w but is refused.
 
 ## 2026-11-08 — A random linear map of a sub-Gaussian input is not sub-Gaussian at every size
 
