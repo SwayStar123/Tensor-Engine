@@ -949,10 +949,15 @@ class ReluBlock(nn.Module):
         return x + torch.relu(self.proj(x))
 
 
+class MarkedReluBlock(ReluBlock):
+    def forward(self, x):
+        return x + multiplier(torch.relu(self.proj(x)), "branch")
+
+
 class ReluStack(nn.Module):
-    def __init__(self, width, depth):
+    def __init__(self, width, depth, block=ReluBlock):
         super().__init__()
-        self.blocks = nn.ModuleList(ReluBlock(width) for _ in range(depth))
+        self.blocks = nn.ModuleList(block(width) for _ in range(depth))
 
     def forward(self, x):
         for block in self.blocks:
@@ -999,6 +1004,32 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
                                       ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
 
+
+
+@pytest.mark.slow
+def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
+    """A `multiplier` marker repeated in every block may depend on depth: with inits held along depth it carries the
+    depth scaling the unmarked stack puts on the branch weight (abc symmetry), and the module executes it."""
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    marked = partial(ReluStack, block=MarkedReluBlock)
+    axes = {"width": (8, 16), "depth": (1, 2)}
+    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes)
+    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes).graph), ADAM)
+    derivation = derive(traced.graph, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
+    factor, proj = derivation.factors["branch"], rules["blocks.0.proj.weight"]
+    assert "depth" in factor.axes
+    assert (factor + proj.init_std, factor + proj.lr) == (plain["blocks.0.proj.weight"].init_std,
+                                                          plain["blocks.0.proj.weight"].lr)
+    with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
+        traced.set_multipliers(derivation.factors, {"width": 8})
+    checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
+                                seeds=MODULE_SEEDS)
+    assert expected_quantities(traced.graph) <= measured(checks["depth"])
+    assert off(checks["depth"], MODULE_SIZES) == []
+    unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
+    wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    assert fired(wrong["depth"], MODULE_SIZES)
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     traced, derivation, rules = _case()

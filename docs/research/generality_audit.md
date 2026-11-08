@@ -39,7 +39,6 @@ Effort: S < 1 day, M days, L a week+.
 - **F-9** `repeat_kv` with n_kv == n_rep misread. xfail frontend. S.
 - **F-12** elementwise maps by registry name (leaky_relu now a registry family, task 80). Open: classifying unknown
   maps by probe, which would leave them with no proved claim (L-1). M.
-- **UD5** `frontend.multiplier` along depth axes (`frontier_primitives.md`; task 87). M.
 - **T-1** attention-mask zero-slot rule has no powered check (`test_attention_mask_signals.py:546`). M.
 - **T-2** ~144 slope asserts with hand tolerances (`test_rule_findings.py:104`). L.
 - **T-4** paper tables in tests (`test_calculus.py:120`). S-M.
@@ -85,3 +84,4 @@ Effort: S < 1 day, M days, L a week+.
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
   under a stated law, a growing state refused.
+- UD5: a `multiplier` marker is free along the stacks' depth axes too (`test_module_conformance`, `test_streammix`).

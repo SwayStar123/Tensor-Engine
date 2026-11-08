@@ -70,7 +70,6 @@ contraction queries.
     shift) sets an exponent: the crossover is symbolic until both competing coefficients are derived, and a report
     must arise only from an envelope actually selected during copy backpropagation.
 - **Single-pass mHC.** A read with the previous sublayer's coefficients, across a block boundary.
-- **`frontend.multiplier` along depth axes.**
 
 ## Delta rule
 
