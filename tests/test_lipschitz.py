@@ -149,11 +149,12 @@ def test_every_primitive_states_a_rule():
 
 
 def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None):
-    """A float64 `GraphModel` (every base dim 6 unless given, ``blocks`` base blocks per stream) at the axes' ``ratios``
-    (default 1: the base shape), derived under Adam (or ``derivation``)."""
+    """A float64 `GraphModel` (every growing base dim 6 unless given, a fixed one its exact extent; ``blocks`` base
+    blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``)."""
     d = derivation or derive(graph)
     streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
-    shape = Shape({name: 6 for name in graph.dims} | dict(base or {}),
+    sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
+    shape = Shape(sizes | dict(base or {}),
                   {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks))
     torch.manual_seed(seed)
     return GraphModel(graph, d, parameterize(d, ADAM), shape).double()

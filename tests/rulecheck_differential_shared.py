@@ -324,9 +324,10 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
 
 
 def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False,
-                every: bool = False, members_base: int = 1) -> Graph:
+                every: bool = False, members_base: int = 4, top_base: int = 2) -> Graph:
     """``values_act``: the values an activation of the members' matrix use (not member-private values); ``every``: k = N
-    (`selects_all`); ``members_base``: N at the reference (k = N = 1 there leaves a normalised router no gradient)."""
+    (`selects_all`); ``members_base`` / ``top_base``: N / k at the reference (k = 1 there leaves a normalised router no
+    gradient, `solve._check_gradient_free_rays`)."""
     g = Graph()
     members = g.dim("members", base_size=members_base, experts=1)
     top = members.size if every else Mono.of(experts=Fraction(1, 2))
@@ -339,22 +340,23 @@ def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bo
     if values_act:
         values = g.act(values, "silu", "values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize,
-                     top_base_size=members_base if every else 1,
+                     top_base_size=members_base if every else top_base,
                      scale=Mono.of(experts=Fraction(-1, 3)))
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
 
 def private_route_graph() -> Graph:
-    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use)."""
+    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use), at
+    reference k = 2 of N = 4 (as `route_graph`)."""
     g = Graph()
-    members = g.dim("members", base_size=1, experts=1)
+    members = g.dim("members", base_size=4, experts=1)
     hidden, out = g.dim("hidden", width=1), g.dim("out", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
     up = g.act(g.grouped(source, members, hidden, "W_up"), "silu", "up")
     routed = g.route(scores, g.grouped(up, members, out, "W_down"), members, Mono.of(experts=Fraction(1, 2)), "routed",
-                     top_base_size=1)
+                     top_base_size=2)
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
