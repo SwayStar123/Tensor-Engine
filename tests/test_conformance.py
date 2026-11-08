@@ -632,19 +632,15 @@ def test_transformer_width_head_change_is_seen():
 
 @pytest.mark.parametrize("batch", [4, 16])
 @pytest.mark.usefixtures("one_thread")
-def test_final_gain_gradient_mean_bends_its_width_slope(batch):
-    """`depth_read.FINAL_GAIN_MEAN` in the plain pre-norm transformer at 16 positions, vocab 64 (the AttnRes case's): the
-    final gain's measured gradient slope is its exponent plus its derived bend (`depth_read.final_gain_bend`; measured
-    -1.26 / -1.50 for -1.25 / -1.49 at held-out seeds); the exponent alone is outside the margin."""
-    from tensor_engine.primitives.depth_read import final_gain_bend
+def test_final_gain_gradient_holds_its_width_exponent(batch):
+    """The plain pre-norm transformer at 16 positions, vocab 64 (the AttnRes case's): the final gain's gradient slope is
+    its exponent. The conformance objective's loss gradient does not depend on the logits; cross-entropy's did (its
+    Stein mean on the head bent it to -1.26 / -1.50, findings_log 2026-11-05)."""
     graph, base, seq, ratios = deep_transformer(modern=True), {**TRANSFORMER, "vocab": 64}, 16, (1, 2, 4, 8)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base=base, base_depth={"stream": 2}, batch=batch,
                          seq=seq, seeds=8, gradient_scale="init")
     (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "ln_f"))
-    expected = float(check.engine) + final_gain_bend(graph, ADAM, "ln_f", base, {"stream": 2}, batch, seq, ratios)
-    margin = check.margin(validate.ERROR_RATE / 2)
-    assert abs(check.measured - expected) < margin, (check, expected, margin)
-    assert abs(check.measured - float(check.engine)) > margin, (check, margin)
+    assert abs(check.measured - float(check.engine)) < check.margin(validate.ERROR_RATE / 2), check
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
@@ -1487,22 +1483,6 @@ def test_routed_experts_run_in_the_fast_tier():
     own = [d for d in case.deviations() if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
     assert own and gate(checks, case.allowance) == ([], [])
     assert stale([checks], own, case.allowance) == []
-
-
-def test_final_gain_bend_is_the_same_under_each_case_optimizer():
-    """A case's `depth_read.final_gain_mean` renders Adam's init for all its runs: the bend is the same under each
-    optimizer the case runs."""
-    from tensor_engine.primitives.depth_read import FINAL_GAIN_MEAN, final_gain_mean
-    checked = 0
-    for kind, case in sorted(_cases().items()):
-        if case.deviations is tuple:
-            continue
-        for dev in (d for d in case.deviations() if d.why == FINAL_GAIN_MEAN):
-            checked += 1
-            for opt in case.optimizers:
-                bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
-                assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
-    assert checked, "no case carries the final gain's mean"
 
 
 def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_not_of_earlier_steps(monkeypatch):

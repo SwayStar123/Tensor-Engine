@@ -420,12 +420,12 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
-def _regression(y, generator=None):
-    """`CONFORMANCE_OBJECTIVE` on one loss value: 1/2 sum (y - t)^2 over its visible (finite) entries, t ~ N(1, 1)
-    independent per entry, drawn on the CPU from ``generator`` (the global one if None)."""
+def _seed_loss(y, generator=None):
+    """`CONFORMANCE_OBJECTIVE` on one loss value: -sum t y over its visible (finite) entries, t ~ N(1, 1) independent
+    per entry, drawn on the CPU from ``generator`` (the global one if None)."""
     targets = torch.randn(y.shape, generator=generator, dtype=y.dtype).add_(1).to(y.device)
     visible = torch.isfinite(y)
-    return 0.5 * (y[visible] - targets[visible]).pow(2).sum()
+    return -(targets[visible] * y[visible]).sum()
 
 
 def _loss_positions(t, y, batch: int) -> int:
@@ -453,8 +453,8 @@ def _mean_loss(graph, logits, targets, batch: int):
 
 
 def _conformance_loss(graph, logits, batch: int):
-    """The mean over the batch and positions (`_common_positions`) of every loss input's `_regression`."""
-    return sum(map(_regression, logits)) / (batch * _common_positions(graph, logits, batch))
+    """The mean over the batch and positions (`_common_positions`) of every loss input's `_seed_loss`."""
+    return sum(map(_seed_loss, logits)) / (batch * _common_positions(graph, logits, batch))
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
@@ -866,7 +866,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
     def loss(self, roles_at, generator=None):
         """`_conformance_loss` on the loss values (`loss_values`), its targets drawn from ``generator``."""
         batch, positions = self.rows(roles_at)
-        return sum(_regression(x, generator) for x, _ in self.loss_values(roles_at)) / (batch * positions)
+        return sum(_seed_loss(x, generator) for x, _ in self.loss_values(roles_at)) / (batch * positions)
 
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run

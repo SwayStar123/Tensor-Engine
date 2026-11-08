@@ -16,8 +16,6 @@ nothing over the members (each member's input gradient is its own output gradien
 """
 from __future__ import annotations
 
-import functools
-
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -179,15 +177,13 @@ class Grouped(Linear):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
-        from ..calculus import ADAM
-        from .depth_read import HEAD_CHANGE, final_gain_mean
+        from .depth_read import HEAD_CHANGE
         kwargs = (("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
                   ("gradient_scale", "init"))
         return ConformanceCase(
             graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"),
             kwargs=kwargs,
-            deviations=functools.cache(lambda: (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),
-                                                final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
+            deviations=lambda: (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}

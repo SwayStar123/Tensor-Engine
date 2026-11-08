@@ -498,8 +498,9 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - weight binade phase at base — conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS. At `precision.stagnation.BASE_PHASE`
 - write/erasure path noncancellation — conditional modelling assumption — the two gradient paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived. At `primitives.delta_rule.WRITE_ERASURE_NONCANCELLATION`
 
-*(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (10):
+*(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (11):
 
+- conformance objective — validation input — the objective conformance executes (a linear loss against independent N(1, 1) weights), the loss seed's executable form; no rule reads it. At `assumptions.CONFORMANCE_OBJECTIVE`, `validate.CONFORMANCE_OBJECTIVE`
 - constant-key rows unconfirmed — validation record — execution does not confirm a constant key's score class at four queries over four keys (the key slot, the key projection's RMS, the key and value projections' step coherence); stated where the rows have a constant key. At `primitives.softmax.CONSTANT_KEY_UNCONFIRMED`
 - independent summed coordinates — limit-calculator approximation, not a derivation rule — without fluctuations, an init fluctuation recorded for a zero-limit sum, or carried through a reduction, is an RMS estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance. At `tp.program.INDEPENDENT_COORDINATES`
 - loss reads every output entry — diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots. At `liveness.LOSS_READS_ALL`

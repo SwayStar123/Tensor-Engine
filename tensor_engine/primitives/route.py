@@ -478,7 +478,7 @@ class Route(Primitive):
             return moe_block("sqrt_softplus", shared_act="softplus")
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
                                optimizers=("adam", "muon"), kwargs=kwargs,
-                               deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
+                               deviations=functools.cache(moe_deviations))
 
 
 
@@ -700,13 +700,11 @@ ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per 
 ROUTED_POSITIONS_CAP, MEMBER_CHANGE_CAP, ROUTER_RANK_CAP = 0.3, 0.4, 0.3
 
 
-def moe_deviations(graph, kwargs: dict):
-    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
-    from ..calculus import ADAM, FLAT_SPECTRUM
+def moe_deviations():
+    """The deviations of `Route`'s case (`validate.Deviation`)."""
+    from ..calculus import FLAT_SPECTRUM
     from ..validate import Deviation
-    from .depth_read import final_gain_mean
     return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
-            final_gain_mean(graph, ADAM, kwargs),
             *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
                         cap=MEMBER_CHANGE_CAP) for name in ("W_down", "glu")),
             Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,

@@ -41,8 +41,8 @@ def _mlp(positions: Mono) -> Graph:
 # misdeclared reading beyond it, the unaligned one's deviation beyond it; and the seeds that resolve the unaligned one's
 # miss (~0.2) at the run's level (3 resolve it at one check's only)
 READING_SIZES, READING_SEEDS = 0.1, 10
-UNALIGNED = Deviation("delta", "a2", UPPER, "executed positions growing with width dilute what the default reads as "
-                                            "aligned: its alignment fails and the step under-learns")
+UNALIGNED = Deviation("delta", "relu(W_in)", UPPER, "executed positions growing with width dilute what the default "
+                                                    "reads as aligned: its alignment fails and the step under-learns")
 
 
 def _run(declared, executed):
@@ -51,22 +51,24 @@ def _run(declared, executed):
                        seq=1 if executed == ONE else 4, positions=executed, seeds=READING_SEEDS)
 
 
-def _change(checks):
-    """The hidden activation's per-step change among a run's checks."""
-    return next(c for c in checks if (c.quantity, c.name) == ("delta", "a2"))
+def _change(checks, name="a2"):
+    """A hidden activation's per-step change among a run's checks."""
+    return next(c for c in checks if (c.quantity, c.name) == ("delta", name))
 
 
 def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
-    """Adam's per-step change of the hidden activation as width grows 16x, on the same seeds. Rank-one steps (P_eff = 1)
-    read with the default are width-independent (within seed noise, slopes -0.1 to 0.07 over ten seed sets). Read with a
-    declared P_eff ~ width (`Graph(positions=...)`, the sign reading under `derive_for`) they grow like n^1/2: too
-    large, beyond the gate. Steps whose positions do grow with width, read with the default, shrink: where the default's
-    alignment fails it under-learns (a stated deviation on the open side, which must be seen). The paired differences
-    over the ten seed sets: misdeclared 0.42 to 0.43 above the default, unaligned 0.11 to 0.30 below it."""
+    """Adam's per-step change of a hidden activation as width grows 16x, on the same seeds. Rank-one steps (P_eff = 1)
+    read with the default are width-independent. Read with a declared P_eff ~ width (`Graph(positions=...)`, the sign
+    reading under `derive_for`) they grow like n^1/2: too large, beyond the gate. Steps whose positions do grow with
+    width, read with the default, shrink where the default's alignment fails: the first layer's, whose dense input has
+    no mean over the positions (measured -0.25), under-learns (a stated deviation on the open side, which must be
+    seen). The second layer's input (a ReLU's) has one, which with the loss seed's row mean (`CONFORMANCE_OBJECTIVE`)
+    keeps its step aligned; it was diluted too under cross-entropy's zero row mean."""
     assert off([_change(_run(ONE, ONE))], READING_SIZES) == []
     misdeclared = _run(n, ONE)
     assert str(_change(misdeclared)) in fired(misdeclared, READING_SIZES)
     unaligned = _run(ONE, n)
-    assert str(_change(unaligned)) in fired(unaligned, READING_SIZES)        # undeclared, the gate fires on it too
-    declared = expect([_change(unaligned)], [UNALIGNED], "width")
+    first = _change(unaligned, "relu(W_in)")
+    assert str(first) in fired(unaligned, READING_SIZES)        # undeclared, the gate fires on it too
+    declared = expect([first], [UNALIGNED], "width")
     assert off(declared, READING_SIZES) == [] and stale([declared], [UNALIGNED], READING_SIZES) == []
