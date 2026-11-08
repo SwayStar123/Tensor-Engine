@@ -5,6 +5,8 @@ rays; arithmetic and comparisons preserve that representation.
 """
 from __future__ import annotations
 
+import builtins
+import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -49,6 +51,8 @@ def frac(x: Number) -> Fraction:
 _SWEPT: ContextVar[frozenset[str]] = ContextVar("swept_axes", default=frozenset())
 _MESSAGE: ContextVar[bool] = ContextVar("message", default=False)
 _EXACT: ContextVar[bool] = ContextVar("exact", default=False)
+_FREE: ContextVar[frozenset[str]] = ContextVar("free_axes", default=frozenset())
+isinstance = builtins.isinstance        # this module's own type tests answer by representation (`free`)
 
 
 class NotUniform(Exception):
@@ -66,6 +70,36 @@ def swept(axes: Iterable[str]):
         yield
     finally:
         _SWEPT.reset(token)
+
+
+@contextmanager
+def free(axes: Iterable[str]):
+    """`swept` along ``axes`` whose slices are (r, s(r)) for any scale s >= 0, envelopes formed from them allowed: a
+    slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`
+    from `Envelope` on a scale carrying one of ``axes`` raises `NotUniform` (`_type_test`; the other reads are guarded
+    as in `swept`)."""
+    axes = frozenset(axes)
+    token = _FREE.set(_FREE.get() | axes)
+    outer = builtins.isinstance
+    builtins.isinstance = _type_test
+    try:
+        with swept(axes):
+            yield
+    finally:
+        builtins.isinstance = outer
+        _FREE.reset(token)
+
+
+def _type_test(obj, classes) -> bool:
+    """`isinstance` while `free` axes are open: a test of a scale carrying one against `Mono` or `Envelope` but not both
+    (its answer could differ on a slice) raises `NotUniform`."""
+    if isinstance(obj, (Mono, Envelope)):
+        tested = {c for c in (classes if isinstance(classes, tuple) else (classes,)) if c in (Mono, Envelope)}
+        if len(tested) == 1 and _FREE.get() & _carried(obj):
+            with message():
+                raise NotUniform(f"a type test of {obj} along the free axes {sorted(_FREE.get())} "
+                                 f"(in {sys._getframe(1).f_globals.get('__name__')})")
+    return isinstance(obj, classes)
 
 
 def sweeping() -> frozenset[str]:
@@ -467,6 +501,23 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
+def without_axes(x: Scale, prefix: str) -> Scale:
+    """``x`` where every axis named with ``prefix`` is 0 (it drops from each monomial): alike on every slice of the
+    swept axes not so named."""
+    return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m._powers if not a.startswith(prefix))) for m in g)
+                        for g in _groups(x)))
+
+
+def carries_axis(x: Scale, prefix: str) -> bool:
+    """Whether a monomial of ``x`` carries an axis named with ``prefix``: while axes are swept, refused (`NotUniform`)
+    where ``x`` carries one and only some of its monomials carry such an axis (a slice can drop them)."""
+    found = {any(a.startswith(prefix) for a, _ in m._powers) for g in _groups(x) for m in g}
+    if len(found) > 1 and _SWEPT.get() & _carried(x) and not _EXACT.get():
+        with message():
+            raise NotUniform(f"whether {x} carries an axis {prefix}... along the swept axes {sorted(_SWEPT.get())}")
+    return True in found
+
+
 def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
     return x.groups if isinstance(x, Envelope) else ((x,),)
 
@@ -491,9 +542,10 @@ def normal(groups) -> Scale:
 
 
 def _unswept(groups) -> None:
-    """Refuse (`NotUniform`) an envelope formed from monomials carrying a swept axis: on a slice it can be a monomial,
-    or an envelope of another representation, so a read of its form (a type test, `Envelope.groups`) could differ."""
-    axes = _SWEPT.get()
+    """Refuse (`NotUniform`) an envelope formed from monomials carrying a swept axis that is not `free`: on a slice it
+    can be a monomial, or an envelope of another representation, so a read of its form (a type test,
+    `Envelope.groups`) could differ."""
+    axes = _SWEPT.get() - _FREE.get()
     if any(axes.intersection(a for a, _ in m._powers) for g in groups for m in g):
         raise NotUniform(f"an envelope formed along the swept axes {sorted(axes)}")
 

@@ -77,8 +77,9 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           Propagation, Stated, Structure, attained_divisors, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, message, mono_max, mono_min,
-                        ray_label, same_on_axes, swept, sweeping)
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, exact_key, free, message, mono_max, mono_min,
+                        ray_label, same_on_axes, swept, sweeping, carries_axis, without_axes)
+from .fixpoint import Unsolved, least_fixed_point
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
@@ -908,16 +909,13 @@ UNATTAINED_MARK = "?unattained"    # the axis prefix `_attained_terms` tags an u
 
 
 def _marked(term) -> bool:
-    const = term.const if isinstance(term, Affine) else term
-    return any(axis.startswith(UNATTAINED_MARK) for axis in const.axes)
+    return carries_axis(term.const if isinstance(term, Affine) else term, UNATTAINED_MARK)
 
 
 def _unmarked(term):
     if isinstance(term, Affine):
-        return Affine(_unmarked(term.const), term.coeffs)
-    if isinstance(term, Envelope):
-        return normal_scale(tuple(tuple(_unmarked(m) for m in group) for group in term.groups))
-    return Mono(tuple((axis, p) for axis, p in term.powers if not axis.startswith(UNATTAINED_MARK)))
+        return Affine(without_axes(term.const, UNATTAINED_MARK), term.coeffs)
+    return without_axes(term, UNATTAINED_MARK)
 
 
 def _attained_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> dict | None:
@@ -4167,12 +4165,11 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
                    like=None, sweeps: int | None = None, checking: bool = True):
-    """`_sweep` at fixed copy deviations: the streams' changes from none up to the fixed point the sweeps reach. A
-    growth per sweep proved constant (`_jump`) is extrapolated to the cap. Otherwise (e.g. a geometric approach) the
-    context is unsettled and the last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no
-    share off it. Extrapolating the approach's limit is unsound (the min-envelope counterexample,
-    `tests/test_stream_fixed_point.py`); exact least fixed points of certified monotone finite-piece maps (policy
-    iteration, Costan et al. CAV 2005) are open: docs/cloud_leads/98.md."""
+    """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps
+    reach it, or, where they approach it without reaching it (e.g. geometrically), `_least_fixed_point` solves it
+    exactly. A growth per sweep proved constant (`_jump`) is extrapolated to the cap. Otherwise the context is
+    unsettled and the last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off
+    it."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
@@ -4182,10 +4179,25 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     def sweep(state, checking):
         return _pass(graph, scales, assumptions, factors, injected, deviations, forward, like, state, weak, checking)
 
-    def unsettled(ctx, why):
-        """Mark ``ctx`` unsettled with the issue ``why()`` (formatted inside `exponents.message`: it prints scales)."""
+    refusal = []                # the last `_least_fixed_point` refusal
+
+    def solved():
+        """`_least_fixed_point` at ``streams``, or None with its refusal kept."""
+        try:
+            return _least_fixed_point(sweep, streams, checking)
+        except (NotUniform, DerivationError) as error:
+            refusal[:] = [error]
+            return None
+
+    def unsettled(ctx, why, solve_first: bool = True):
+        """The results at ``streams`` solved exactly, or ``ctx`` marked unsettled with the issue ``why()`` and the
+        solver's refusal (formatted inside `exponents.message`: it prints scales)."""
+        if solve_first and (found := solved()) is not None:
+            return found
         with message():
-            ctx.unsettle(f"residual stream changes {why()}")
+            ctx.unsettle(f"residual stream changes {why()}" + (f"; no exact least fixed point: {refusal[0]}"
+                                                               if solve_first else ""))
+        return ctx, fwd, change, streams
 
     for index in range(sweeps):
         try:
@@ -4194,9 +4206,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             if not streams:
                 raise
             # a geometric approach adds an envelope piece per sweep until the cap
-            unsettled(ctx, lambda: f"outgrew the scale cap ({error}) before reaching a fixed point; last state: "
-                                   f"{streams}")
-            return ctx, fwd, change, streams
+            return unsettled(ctx, lambda: f"outgrew the scale cap ({error}) before reaching a fixed point; last state: "
+                                          f"{streams}")
         like = ctx
         if updated == streams:
             return ctx, fwd, change, streams
@@ -4206,25 +4217,69 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if interior == INTERIOR_SWEEPS:
             # e.g. a block gain (n / L)^(1/2) stepping a stream towards its cap where n > L: its fixed point jumps at
             # n = L, so no envelope is it
-            unsettled(ctx, lambda: f"still move inside the cone {INTERIOR_SWEEPS} sweeps after every axis settled: "
-                                   f"{updated}")
-            return ctx, fwd, change, streams
+            return unsettled(ctx, lambda: f"still move inside the cone {INTERIOR_SWEEPS} sweeps after every axis "
+                                          f"settled: {updated}")
         jump = _jump(lambda state: sweep(state, checking), lambda state: sweep(state, False)[3], before, streams,
                      index, sweeps)
         if jump is not None:
             growth, (ctx, fwd, change, streams) = jump
-            unsettled(ctx, lambda: f"diverge: from sweep {index + 1} on, each sweep multiplies "
-                                   + "; ".join(f"{stream} {channel} by {g}" for (stream, channel), g in growth.items())
-                                   + f" (proved constant: `_constant_growth`); state after the {sweeps}-sweep cap: "
-                                   f"{streams}")
-            return ctx, fwd, change, streams
+            return unsettled(ctx, lambda: f"diverge: from sweep {index + 1} on, each sweep multiplies "
+                             + "; ".join(f"{stream} {channel} by {g}" for (stream, channel), g in growth.items())
+                             + f" (proved constant: `_constant_growth`); state after the {sweeps}-sweep cap: "
+                             f"{streams}", solve_first=False)
+        if index == INTERIOR_SWEEPS - 1 and (found := solved()) is not None:
+            return found        # not reached in as many sweeps: solved exactly (the least fixed point all the same)
         if growing == INTERIOR_SWEEPS:     # after `_jump`: a growth proved constant is named first
-            unsettled(ctx, lambda: f"gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps (a geometric "
-                                   f"approach to a fixed point, e.g. through a route's flip term): {updated}")
-            return ctx, fwd, change, streams
+            return unsettled(ctx, lambda: f"gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps (a geometric "
+                                          f"approach to a fixed point, e.g. through a route's flip term): {updated}")
     # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
-    unsettled(ctx, lambda: f"did not reach a fixed point within {sweeps} sweeps; last state: {streams}")
-    return ctx, fwd, change, streams
+    return unsettled(ctx, lambda: f"did not reach a fixed point within {sweeps} sweeps; last state: {streams}")
+
+
+_FREE_TAGS = itertools.count()     # fresh free axes per solve: exponents' caches key monomials by axis name
+
+
+def _least_fixed_point(sweep, streams: dict, checking: bool):
+    """The sweep's results at the streams' least fixed point above ``streams`` (an iterate: below it), solved exactly.
+
+    Each change x_j (a leaf, not None) becomes max(x_j, b_j + s_j) with b_j a monomial below x_j and s_j a fresh
+    `exponents.free` axis: one sweep of that state (requirements off) computes the sweep's map on every state above
+    ``streams`` at once, as scales over the axes and the s_j (a read answering differently on some state raises
+    `NotUniform`). In s = x - b it is the system s_j = max(x_j - b_j, sweep_j - b_j), whose least fixed point
+    `fixpoint.least_fixed_point` solves (or refuses, `Unsolved`); a least fixed point of the sweep is one of that
+    system and conversely. The sweep at the solution must return it (checked: else the map read off is not the
+    sweep's)."""
+    leaves = {path: v for path, v in _leaves(streams).items() if v is not None}
+    tag = next(_FREE_TAGS)
+    axes = {path: f":free {tag}.{i}" for i, path in enumerate(leaves)}
+    base = {path: _floor(v) for path, v in leaves.items()}
+    state = _with_leaves(streams, {p: v.max(base[p] + Mono.of(**{axes[p]: 1})) for p, v in leaves.items()})
+    with free(axes.values()), rule_memo.suspended():
+        mapped = _leaves(sweep(state, False)[3])
+    if mapped.keys() != _leaves(streams).keys() or any(mapped[p] is None for p in leaves):
+        with message():
+            raise Unsolved(f"the swept map changes which channels carry a change: {mapped}")
+    if any(mapped[p] is not None for p in _leaves(streams).keys() - leaves.keys()):
+        raise Unsolved("the swept map starts a channel no iterate carries")
+    solved = least_fixed_point({axes[p]: mono_max([v - base[p], mapped[p] - base[p]]) for p, v in leaves.items()})
+    least = _with_leaves(streams, {p: base[p] + solved[axes[p]] for p in leaves})
+    results = sweep(least, checking)
+    if results[3] != least:
+        with message():
+            raise RuntimeError(f"the solved least fixed point {least} is not one of the sweep: it returns {results[3]}")
+    return results
+
+
+def _floor(x) -> Mono:
+    """A monomial at most ``x`` on every ray: the least power per axis over the monomials of one of its mins."""
+    group = x.groups[0] if isinstance(x, Envelope) else (x,)
+    return Mono.from_dict({a: min(m.get(a) for m in group) for a in set().union(*(m.axes for m in group))})
+
+
+def _with_leaves(state: dict, values: dict, path: tuple = ()) -> dict:
+    """``state`` (a nested dict) with the leaves at the paths of ``values`` replaced."""
+    return {key: _with_leaves(value, values, path + (key,)) if isinstance(value, dict)
+            else values.get(path + (key,), value) for key, value in state.items()}
 
 
 def _jump(run, swept_step, before: dict, after: dict, index: int, cap: int):

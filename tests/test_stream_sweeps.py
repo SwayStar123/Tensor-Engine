@@ -10,7 +10,7 @@ import pytest
 from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min,
-                                   same_on_axes, swept, witness)
+                                   same_on_axes, swept, sweeping, witness)
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.frontier_replicas_shared import traced
@@ -90,13 +90,14 @@ def _tried(monkeypatch) -> list:
 
 
 def _sweeps(monkeypatch) -> list:
-    """The streams each `_pass` returns."""
+    """The streams each `_pass` returns, but `solve._least_fixed_point`'s swept one."""
     states = []
     sweep = solve._pass
 
     def recorded(*args, **kwargs):
         result = sweep(*args, **kwargs)
-        states.append(result[3])
+        if not sweeping():
+            states.append(result[3])
         return result
     monkeypatch.setattr(solve, "_pass", recorded)
     return states
