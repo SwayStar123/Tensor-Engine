@@ -15,6 +15,24 @@ coherent term active (logits Θ(1); own logit +0.010 ± 0.008, others −0.246 �
 way: the LP proved a term row reading a forward scale negatively through its own variable (circular), so the norm's
 divisor was never held; on a scaled-down block the derived parameterization then violated O(1) logits
 (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
+## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps
+
+The sweep's map on stream changes, read off one swept pass, is a monotone max-min of affine pieces in the state
+(slopes seen: 1/4, 1/2, 1; `fixpoint`). Route-flip streams (slope 1/2) and random routed variants are solved exactly,
+at the plain sweeps' limit. Every DeepSeek-V4.1 (reduced) unsettled run stays refused: the swept pass outgrows the
+scale cap, or a slope-1 piece min(s + (n/L)^(1/2), cap) or min(s + n^(1/2), cap) leaves the least fixed point at the
+cap inside the cone and lower on a face, a jump no exponent is (task 98 expected slow approaches). Its derivations
+still settle and pay one swept pass per such run. The rule is sufficient, not a characterisation of representable
+least fixed points: x = max(0, min(x + w, 2w)) in exponents has the least fixed point 2w but is refused.
+
+## 2026-11-08 — A random linear map of a sub-Gaussian input is not sub-Gaussian at every size
+
+The sub-Gaussian induction behind `subgaussian_input` accepted a Gaussian linear map of a sub-Gaussian input over a
+growing fan-in, "for each fixed lambda, eventually in width". The Lean links need the MGF bound at every size with one
+v, and for W2 W1 x, E e^(lambda W2 W1 x) = E e^(lambda^2 sigma^2 |W1 x|^2 / 2) is infinite at small widths; for
+W3 W2 W1 x (exp of a cubic in Gaussians) at every width, so no v exists. Entry tails now carry a psi2 bound at every
+size: a random linear map or gain is sub-Gaussian only of a bounded input; exp of stacked linear maps is refused, exp
+of W2 tanh(W1 x) still derives (refines the 2026-11-06 exp entry).
 
 ## 2026-11-07 — The TP limit reads dims per index space, not per name
 
@@ -357,6 +375,80 @@ jackknife-t 95% intervals all do.
   bound (seed 0) and cannot exclude a cap.
 - **Slow mode:** some (init, data) pairs train about 0.1 nats worse from early on, at some lrs. This separates the median
   and mean estimands.
+
+## 2026-11-07 — Task-80 probe reruns contradict the engine on GCN's readout, CLIP's logit_scale, GAT and Swin's score path (open)
+
+Reruns at 62b6d2ca8 (`results/arch_probe_r1/summary.txt` on `cl-reach-r1-probe`), before 17 later engine commits
+(incl. #138: trained readouts, aligned readout exponent), so the probe numbers below are not at the current engine;
+`validate.conformance` at width, exponents measured vs engine. The GCN readout was remeasured at 6332766e0 (below).
+- GCN (4a / 4b, nodes as positions, 54 seeds): readout `head.bias` forward −0.48 ± 0.06 vs 0; a finite-size
+  crossover, not an exponent miss (below).
+- CLIP (12, 153 seeds): `logit_scale` param −0.45 ± 0.08 vs 0 (still underpowered: needs ~201 seeds); suspect S4, a
+  learned log-temperature.
+- GAT (4c, 113 seeds): 3 underpowered, no failures: `att` param −0.33 ± 0.09 vs 0, gathered gradients `getitem` −1.36
+  and `getitem_2` −1.34 vs −1 (±0.08).
+- Swin custom without the shifted mask (6a, 79 seeds): 7 failing, all the score path (`matmul`, `add`, `softmax`
+  gradients −0.41 / −0.42 vs 0, query / key gradients −1.22 vs −0.75, `matmul` / `add` deltas −0.38 / −0.36 vs 0).
+  Token-layout controls show the same misses.
+- timm Swin (6b at 16, 65 seeds): 27 failing, score path (softmax / matmul / add gradients −0.46 to −0.48 and deltas
+  −0.50 to −0.58 vs 0), `relative_position_bias_table` −0.53 / −0.56 vs 0, `head_flatten` forward −0.44 vs 0.
+- Fuzzer seed 30 (after task 80's registry change): `W_probe_out` delta −0.33 ± 0.09 vs 0 under Adam / width (band
+  0.23); not shrunk (todo).
+
+None other is attributed; the engine's rules for these paths are not yet shown wrong or right.
+
+Calibrated at `tests/test_conformance.py` (`GRAPH_SIZES` 0.3 -> 0.15, powered seeds, widths 32-128; held-out seeds
+1000+):
+- GCN node maps (all four aggregates, seeds 0-63): max |slope - exponent| 0.06 / 0.08 (seeds 0-63 / held-out), all
+  powered and passing. GAT at init scale (seeds 0-612): 0.15 / 0.11, `att` param -0.51 / -0.44 vs -0.50 (the probe's
+  -0.33 vs 0 was at training scale, not tested); `delta gelu` -0.15 sits at the allowance; a third set (2000+) gives
+  -0.135, pooled 0.133 se 0.011, under it. The tests run the powered counts, 63 and 613 seeds.
+- Biased readout (`MessagePassing(bias=True, outputs=2)`, index_add) at 6332766e0 (after #138, which leaves head.bias's
+  derived forward at n^0; its delta passes): `head.bias` forward -0.46 se 0.055 (seeds 0-62), -0.43 se 0.06
+  (1000-1062), vs 0. Attributed: a finite-size crossover. The output is W h (engine n^-1/2) plus the bias
+  (n^0); the bias's base std is read from torch's draw of its two entries (`init_law.base_law`, a 1-df sample std:
+  5-95 % range 0.005-0.19 around the law's 0.10) and came out 0.008, against W h's 0.086 at width 32, so W h leads up
+  to width ~4000 (direct init: W h 0.086 / 0.061 / 0.039 / 0.020 / 0.011 at widths 32-2048, bias 0.007). The bias-free
+  readout's forward measures -0.38 / -0.47 (engine -1/2). Same without the aggregation (`aggregate="none"`) and with 8
+  outputs, where the read bias std is 0.092: sqrt(B^2 + C^2 / r) from the width-32 terms predicts -0.14, measured
+  -0.14 se 0.03 / -0.17 se 0.03. With the bias drawn at std 1 (leading) every check passes at 250 seeds (`head.bias`
+  forward -0.09 se 0.04 / +0.05 se 0.04, held-out); its init lowered by n^-1/2 fires (-0.61 / -0.44). Tests: that
+  pass, its mutant, and the default bias tracking head.weight's derived n^-1/2. Open: the 2-entry read is a 1-df
+  estimate of a base constant (pooling both draws' RMS, zero-mean by the F test, would give 4 df).
+
+## 2026-11-06 — A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)
+
+Measured (`validate.conformance`, W_in -> cumsum over the width -> W_out, widths 32-512, 24-40 seeds, init gradient
+scale): the prefix sum's own change follows the aligned reading (slope -0.06 to -0.10, engine 0), but the readout's
+change is n^-1/2 below the engine's Theta(1) (Adam -0.60 se 0.04, Muon -0.54 se 0.02; -0.61 at step 8, so not a
+first-step effect). Each row of a width prefix sum is the feature-reduce sum the aligned reading (ALIGNED_CHANGES)
+covers, but W_out's init map reads the change dy = C dh, built through C^T W_out^T, and the prefix-sum matrix C is far
+from orthogonal: the backprop alignment that makes W dx Theta(1) for a matrix's input does not pass through it, and no
+rule derives what does. Closed form under sign updates Δh = η sign(C^T w) (w's entries n^-1/2): the readout moves by
+η ||C^T w||_1 ~ n (each partial sum (C^T w)_j is a random walk of size ((n - j)/n)^1/2), while the aligned reading
+adds those sums coherently, n^3/2: exactly n^-1/2, so -0.60 +- 0.04 against -0.5 is a small-width correction. `scan`
+therefore refuses a cumsum along a growing feature dim (it now rules fixed extents only).
+
+## 2026-11-06 — exp of an unbounded input is Theta(1) in expectation, its typical value only past width ~e^(2v)
+
+`exp`'s rules are proved on a bounded input range. Per op the derivation states that range where the graph bounds the
+input (`bounded_input_range`), else a sub-Gaussian law at init (`subgaussian_input`: a linear map of a bounded input,
+or of a sub-Gaussian one over a growing fan-in; dense data bounded under `bounded_data`), and refuses heavier inputs
+(exp of an exp, of h·h, of a loaded buffer). For Gaussian x of variance v, E e^(2x) = e^(2v) is Θ(1), but the mean
+square over N entries reaches it only past N ≈ e^(2v) (the random-energy threshold); below, it is ≈ e^(2√(2v log N))/N.
+The zoo `mlp(act="exp")` (v ≈ 7.4) measured +0.76 ± 0.13 against 0 and is now refused; v = 1 and exp ∘ tanh are
+measured as derived, and v ≈ 9 fires the gate with a v ≈ 1 null clean. v is a base constant, so the crossover is
+stated, not derived.
+
+## 2026-11-06 — One coordinate of a width-scaling axis is a readout, not a hidden coordinate: refused
+
+`h.unbind(-1)[k]` (or `h[..., k]`) of a width-n axis traced since 2026-10-22 (the injective scatter backward gives
+the right gradient RMS, n^-1/2) and derived `mid` in `y = (mid relu(up x))[k]` as a hidden matrix: init n^-1/2, Adam
+lr n^-1, and `up` at lr 1. But only row k of `mid` reads into y, so it is a readout of fan-in n, and `up`'s update
+is aligned with that row: Δy = mid[k]·Δh ~ n^-1/2·n = √n under the derived rules. The per-tensor exponent cannot say
+that one row of a parameter is a readout. Selecting 1 of n width-scaling coordinates is now refused at trace time;
+a fixed-extent axis (q / k / v) and a fixed fraction (slice, split) stay supported.
+
 ## 2026-11-06 — Top-k flips set the routed change where the score step vanishes over a fixed margin
 
 Task 86 (p22). A top-k step is H (selection held) plus J (re-selection). Through the public API

@@ -439,7 +439,8 @@ class Symbolic:
         finally:
             self.running = False
         signs = {f"dx{i}": sign for i in range(m)}
-        prefix = f"{op.attrs['fn']}: " if op.kind == "act" else ""
+        variant = primitives.of(op).variant(op)     # the claims differ by variant (an activation's fn)
+        prefix = "" if variant is None else f"{variant}: "
         found = []
         for slot, t in out:
             for factors, instances, term in self._attribute(t):

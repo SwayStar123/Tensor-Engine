@@ -69,7 +69,14 @@ _GROWTH = {"product": sum, "sum": max, "max": max, "min": min}
 
 
 def _growth(kind, exponents):
-    """The exponent of a ``kind`` of positive functions with these (finite) exponents."""
+    """The exponent of a ``kind`` of positive functions with these (finite) exponents; of "exp" of one: 0 (bounded) for
+    an upper exponent below 0, None (faster than every power) for an exponent above 0, not derived at 0 (a log factor
+    decides; the caller reads a bound by constants there)."""
+    if kind == "exp":
+        (a,) = exponents
+        if a == 0:
+            raise ValueError("e^f of exponent 0 is not derived from the exponent: a log factor decides")
+        return 0 if a < 0 else None
     return _GROWTH[kind](exponents)
 
 
@@ -85,7 +92,9 @@ def _upper(f: str, a: str) -> str:
 
 GROWTH_ALGEBRA = ConstClaim(
     name="lipschitz_growth_algebra",
-    used_by="lipschitz_growth.growth (the exponent of every certified constant along a scaling axis, from its leaves')",
+    used_by=("lipschitz_growth.growth (the exponent of every certified constant along a scaling axis, from its "
+             "leaves'; "
+             "e^b of an on-range activation's bound, `lipschitz_growth._exp_growth`)"),
     statement=("Exponent algebra. For f, g : N -> R eventually nonnegative with upper exponents a and b (f(n) <= "
                "n^(a + eps) eventually, for every eps > 0), f g, f + g, min(f, g) and max(f, g) have upper exponents "
                "a + b, max(a, b), min(a, b) and max(a, b). For f, g eventually positive with exponents a and b (limits "
@@ -97,7 +106,12 @@ GROWTH_ALGEBRA = ConstClaim(
                "eventually, every eps > 0) in f g. Faster than every power (ratio to +inf) is the same as f(n) >= n^k "
                "eventually for every k. An exponent a gives both one-sided forms: n^(a - eps) <= f(n) <= n^(a + eps) eventually, "
                "for every eps > 0 (how `blocks_product` reads an exact per-block exponent as `RESIDUAL_PRODUCT`'s "
-               "bounds). A sum, product, min or max of finitely many functions folds these rules."),
+               "bounds). A sum, product, min or max of finitely many functions folds these rules. exp: e^f is bounded "
+               "where f is "
+               "bounded above (by constants), so where f has an upper exponent below 0 (f <= 1 eventually), and grows "
+               "faster than every power where f has a lower exponent a > 0 (f(n) >= n^(a - eps) eventually, every eps "
+               "> "
+               "0); at exponent 0 the exponents alone leave it open (f = c log n gives e^f = n^c)."),
     terms=(),
     formula=_growth,
     lean_identity=f"""
@@ -137,7 +151,11 @@ GROWTH_ALGEBRA = ConstClaim(
 (∀ f : ℕ → ℝ, (∀ᶠ n in Filter.atTop, 0 < f n) →
   ((∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ f n) ↔ Filter.Tendsto {_ratio("f n")} Filter.atTop Filter.atTop)) ∧
 (∀ (f : ℕ → ℝ) (a : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → Filter.Tendsto {_ratio("f n")} Filter.atTop (nhds a) →
-  ∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε))
+  ∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε)) ∧
+(∀ (f : ℕ → ℝ) (C : ℝ), (∀ᶠ n in Filter.atTop, f n ≤ C) → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp C) ∧
+(∀ (f : ℕ → ℝ) (a : ℝ), a < 0 → {_upper("f n", "a")} → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp 1) ∧
+(∀ (f : ℕ → ℝ) (a : ℝ), 0 < a → (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - δ) ≤ f n) →
+  ∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ Real.exp (f n))
 """,
 )
 

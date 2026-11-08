@@ -486,15 +486,15 @@ def test_traced_selects_and_grouped_convs_link_by_position():
     class Unbind(nn.Module):
         def __init__(self, w):
             super().__init__()
-            self.w, self.a, self.b = w, nn.Linear(4, w * w, bias=False), nn.Linear(w, 3, bias=False)
+            self.w, self.a, self.b = w, nn.Linear(4, 3 * w * w, bias=False), nn.Linear(w, 3, bias=False)
 
-        def forward(self, x):
-            return self.b(self.a(x).view(*x.shape[:2], self.w, self.w).unbind(2)[0])
+        def forward(self, x):       # a select along a fixed-extent axis (one of n width coordinates is refused)
+            return self.b(self.a(x).view(*x.shape[:2], 3, self.w, self.w).unbind(2)[0])
 
     graph = trace(Unbind, lambda m: (torch.randn(2, 5, 4),), (8, 16), {"x": "BTC"}).graph
     split_graph, _ = split(graph, {n: 8 for n in graph.dims})
     viewed = next(op for op in split_graph.ops if "physical_index" in op.attrs)
-    assert viewed.output.dims == viewed.inputs[0].dims[1:] and viewed.inputs[0].dims[0] != viewed.inputs[0].dims[1]
+    assert viewed.output.dims == viewed.inputs[0].dims[1:] and viewed.output.dims[0] != viewed.output.dims[1]
 
     class Conv(nn.Module):
         def __init__(self, w, groups):

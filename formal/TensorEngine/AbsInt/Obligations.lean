@@ -114,6 +114,18 @@ def obl_act_offset : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.ActOffsetMoments fn),
     KindSound (Ω := Ω) "act" (Pre.actOffsetExec w)
 
+/-- `act_range`: Hypotheses: fn with a witness w: its executed op φ (`actOp`; exp: Real.exp) with lo ≤ φ(z)² ≤ hi
+    for |z| ≤ M (M ≥ 0, lo > 0); the input's entries a.s. in the range |x_i| ≤ M at every N ≥ 1
+    (`assumptions.bounded_input_range`); φ entrywise, the input's size, nonempty at every N ≥ 1; a probability
+    law. Conclusion: Exponent 0 (the rule requires ξ ≤ 0): exact within [lo, hi] at every N ≥ 1, whatever the
+    input's law; N0 = N0_x. Witness: exp (any M ≥ 0: [e^(−2M), e^(2M)]) at M = 1 on tanh of a unit Gaussian row
+    (random, |x_i| < 1), [e^(−2), e²]. No law fact; deps the input's. Needs: as_bound: an almost-sure bound on an
+    input (a conditional variance, a range, a norm window, column sums): certificates bound expectations, gmix a
+    moment ratio. -/
+def obl_act_range : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.ActRangeMoments fn),
+    KindSound (Ω := Ω) "act" (Pre.actRangeExec w)
+
 /-- `add_orthogonal`: Hypotheses: Ops.biasAdd of two inputs of the output's size, any joint law; the sources
     independent (`Sources`). The inputs are orthogonal (`Cert.orth`) when their certificates' deps are tracked and
     disjoint and one has a gmix: independent, one centred, so E a_j b_j = 0. Conclusion: Exponent max(α, β)

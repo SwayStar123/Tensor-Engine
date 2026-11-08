@@ -4,6 +4,11 @@
   (`Derivation.own_fractions` names the active term and its threshold); `_proved` no longer proves a term row through
   its own variable. Gemma's init logits agree with the limit (its shape also at finite width); σ stays n^-1 by
   `non_lazy`.
+- **Exact least fixed points of the stream sweep (task 98, 2026-11-08).** A sweep run that does not settle in four
+  sweeps reads the sweep's map off one swept pass (`exponents.free`: envelopes over fresh state axes, rule-language
+  rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,
+  closed-form one-equation thresholds), checked by a concrete sweep; refused with the reason where the rule does not
+  decide it. Route-flip streams settle; the derivation golden is unchanged.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
@@ -21,6 +26,12 @@
   jackknife, bend test, operating-point power) and `duration_gamma_probes.py` (edge ratio, q): γ ≈ 0.33 does not
   exclude the weak-force ½, and neither p23 explanation is excluded (findings 2026-11-07). SDE lr rules state
   `sde.OPTIMUM_TRANSFER`.
+- **Reach R1 (task 80, 2026-11-06).** Elementwise `exp` (on a stated range or a sub-Gaussian input, both cited), `abs`,
+  `leaky_relu`, `sqrt` on a derived floor, integer powers; act claims name every executed op (audit L-1..L-3, L-5, L-7).
+  `roll`, new `scan` primitive, channel gain / stack / zero tables / size-1 broadcasts, einsum as one matmul,
+  fixed-fraction feature pads, runtime-extent pads and slices, `nn.Softmax`; in-place writes another node reads and one
+  coordinate of a width-scaling axis are refused. Trace, conformance open (findings 2026-11-07): in-batch scores
+  (`IN_BATCH_SCORES`), Swin window partition / patch merging, fixed-index maps and GAT.
 - **Route flips (task 86, 2026-11-06).** The route's change adds the re-selection part (claims.ROUTE_FLIP, Lean,
   over #131's executed-route claims) at the margin law's β (`Assumptions.route_margin_exponent`), an upper reading;
   measured passes read it held; a stream it makes converge geometrically is refused, and every reader of an unsettled

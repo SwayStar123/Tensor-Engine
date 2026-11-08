@@ -45,11 +45,14 @@ def test_declared_oddness_matches_the_executed_function(fn):
 
 @pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
 def test_declared_monotonicity_and_sign_match_the_executed_function(fn):
+    """On the function's domain (where its executed value is not NaN: sqrt's x >= 0)."""
     import torch
     y = activations.resolve(activations.ACTIVATIONS[fn].torch)(torch.linspace(-8, 8, 4001, dtype=torch.float64))
+    y = y[~y.isnan()]
     steps = y.diff()
     assert bool((steps >= 0).all() or (steps <= 0).all()) == activations.ACTIVATIONS[fn].monotone
     assert bool((y >= 0).all() or (y <= 0).all()) == activations.ACTIVATIONS[fn].one_signed
+    assert bool((y >= 0).all()) == activations.ACTIVATIONS[fn].nonnegative
 
 
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
@@ -1092,3 +1095,19 @@ def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=Path(__file__).resolve().parents[1])
     assert (out.returncode, out.stdout.strip()) == (0, "False"), out.stderr
+
+
+def test_a_family_endpoint_is_its_equal_activation_and_outside_the_range_is_refused():
+    """leaky_relu at slope 0 is relu and at 1 the identity (as the frontend reads them); beyond [0, 1] or an
+    unknown option is a ValueError, never a registry KeyError."""
+    from tensor_engine.graph import Graph
+
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W")
+    assert g.act(x, "leaky_relu", "r", negative_slope=0.0).producer.attrs["fn"] == "relu"
+    assert g.act(x, "leaky_relu", "i", negative_slope=1.0).producer.attrs["fn"] == "identity"
+    assert g.act(x, "leaky_relu", "l", negative_slope=0.3).producer.attrs["negative_slope"] == 0.3
+    with pytest.raises(ValueError, match="negative_slope in"):
+        g.act(x, "leaky_relu", "bad", negative_slope=2.0)
+    with pytest.raises(ValueError, match="not its parameter"):
+        g.act(x, "relu", "bad2", negative_slope=0.3)

@@ -1,0 +1,441 @@
+"""Ops on tensors in a recorded physical layout (NHWC / NCHW after a conv, windows, (B, B) similarities): each
+spelling traces (with the graph-equals-model check) and derives the rules of an equivalent spelling the frontend
+already reads."""
+import math
+from dataclasses import replace
+
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, Mono, TrainingScale, derive_for, parameterize, validate
+from tensor_engine.assumptions import IN_BATCH_SCORES
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
+
+IMAGES = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
+TOKENS = lambda m: (torch.randint(0, 16, (2, 4)),)  # noqa: E731
+PAIRS = lambda m: (torch.randn(4, 6), torch.randint(0, 16, (4, 3)))  # noqa: E731
+
+
+def _rules(build, example, layouts):
+    traced = trace(build, example, (8, 16), layouts)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    return {name: (r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay) for name, r in rules.items()}
+
+
+class LayerScale(nn.Module):
+    """A conv stem, a per-token linear map and a per-channel gain (ConvNeXt's layer scale) in one of several layouts."""
+
+    def __init__(self, width, layout):
+        super().__init__()
+        self.layout = layout
+        self.stem = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.fc = nn.Linear(width, width, bias=False)
+        self.gamma = nn.Parameter(torch.ones(width))
+        self.head = nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        x = self.stem(x)
+        if self.layout == "tokens":                       # the canonical (batch, positions, features) reference
+            tokens = x.flatten(2).transpose(1, 2)
+            return self.head((tokens + self.fc(tokens) * self.gamma).mean(1))
+        h = self.fc(x.permute(0, 2, 3, 1))
+        if self.layout == "nhwc":
+            h = (h * self.gamma).permute(0, 3, 1, 2)
+        elif self.layout == "nhwc_view":
+            h = (h * self.gamma.view(1, 1, 1, -1)).permute(0, 3, 1, 2)
+        elif self.layout == "nchw_view":
+            h = h.permute(0, 3, 1, 2) * self.gamma.view(1, -1, 1, 1)
+        elif self.layout == "nchw_method":                 # timm's ConvNeXt block
+            h = h.permute(0, 3, 1, 2).mul(self.gamma.reshape(1, -1, 1, 1))
+        return self.head((x + h).mean((2, 3)))
+
+
+@pytest.mark.parametrize("layout", ["nhwc", "nhwc_view", "nchw_view", "nchw_method"])
+def test_a_per_channel_gain_on_a_conv_layout_derives_the_token_layout_rules(layout):
+    expected = _rules(lambda w: LayerScale(w, "tokens"), IMAGES, {"x": "BCHW"})
+    assert _rules(lambda w: LayerScale(w, layout), IMAGES, {"x": "BCHW"}) == expected
+
+
+class TwoAxisGain(LayerScale):
+    def __init__(self, width):
+        super().__init__(width, "nchw_view")
+        self.gamma = nn.Parameter(torch.ones(2, width // 2))
+
+    def forward(self, x):
+        h = self.fc(self.stem(x).permute(0, 2, 3, 1))
+        b, hh, ww, c = h.shape
+        h = h.permute(0, 3, 1, 2).reshape(b, 2, c // 2, hh, ww) * self.gamma.view(1, 2, -1, 1, 1)
+        return self.head(h.reshape(b, c, hh, ww).mean((2, 3)))
+
+
+def test_a_view_of_a_gain_over_two_feature_axes_of_a_physical_layout_is_refused():
+    with pytest.raises(FrontendError, match="varying along several feature axes of a recorded physical layout"):
+        trace(TwoAxisGain, IMAGES, (8, 16), {"x": "BCHW"})
+
+
+class Scan(nn.Module):
+    """A diagonal recurrence h_t = a_t h_(t-1) + b_t unrolled over positions and stacked."""
+
+    def __init__(self, width, start):
+        super().__init__()
+        self.start = start
+        self.emb = nn.Embedding(16, width)
+        self.a = nn.Linear(width, width, bias=False)
+        self.b = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 16, bias=False)
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        a, b = torch.sigmoid(self.a(x)), self.b(x)
+        if self.start == "zeros":
+            h, outs, first = torch.zeros_like(b[:, 0]), [], 0
+        else:
+            h, first = b[:, 0], 1
+            outs = [h]
+        for i in range(first, 4):
+            h = a[:, i] * h + b[:, i]
+            outs.append(h)
+        if self.start == "cat":
+            return self.head(torch.cat([o.unsqueeze(1) for o in outs], 1))
+        return self.head(torch.stack(outs, 1))
+
+
+def test_stack_traces_as_a_concatenation_of_unsqueezed_operands():
+    assert _rules(lambda w: Scan(w, "peeled"), TOKENS, {"tokens": "BT"}) == \
+        _rules(lambda w: Scan(w, "cat"), TOKENS, {"tokens": "BT"})
+
+
+def test_a_product_with_a_zeros_like_state_is_an_exact_zero():
+    """0 * a_0 + b_0 = b_0: the zeros_like start derives the rules of the peeled first step."""
+    assert _rules(lambda w: Scan(w, "zeros"), TOKENS, {"tokens": "BT"}) == \
+        _rules(lambda w: Scan(w, "peeled"), TOKENS, {"tokens": "BT"})
+
+
+class ZeroBroadcast(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(4, width, bias=False)
+        self.register_buffer("zero", torch.zeros(3, 1, width))
+
+    def forward(self, x):
+        return self.fc(x) * self.zero
+
+
+def test_a_zero_table_that_broadcasts_the_tensor_is_refused():
+    with pytest.raises(FrontendError, match="identically zero fixed table that broadcasts"):
+        trace(ZeroBroadcast, lambda m: (torch.randn(2, 4),), (8, 16), {"x": "BF"})
+
+
+class LateMask(nn.Module):
+    """h + m h for a mask of the positions from 6 on: zero at the traced 4 positions, not at 8."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(3, width, bias=False)
+        self.head = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.fc(x)
+        return self.head(h + (torch.arange(x.shape[1]) >= 6).float()[None, :, None] * h)
+
+
+def test_a_zero_table_computed_from_a_runtime_extent_is_refused():
+    late = LateMask(8)
+    x = torch.randn(2, 8, 3)
+    h = late.fc(x)
+    assert not torch.equal(late(x), late.head(h))       # the mask is not zero at 8 positions
+    with pytest.raises(FrontendError, match="zero as traced, is computed from the input's values or runtime position"):
+        trace(LateMask, lambda m: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
+class Contrastive(nn.Module):
+    """Two towers' normalised embeddings and their (B, B) in-batch logits (CLIP at a fixed temperature: a learned
+    log-temperature's own rule is not this lowering's), the loss left outside."""
+
+    def __init__(self, width, spelling="t"):
+        super().__init__()
+        self.spelling = spelling
+        self.image = nn.Linear(6, width, bias=False)
+        self.emb = nn.Embedding(16, width)
+        self.text = nn.Linear(width, width, bias=False)
+
+    def forward(self, image, tokens):
+        i = F.normalize(self.image(image), dim=-1)
+        t = F.normalize(self.text(self.emb(tokens).mean(1)), dim=-1)
+        keys = {"t": t.t(), "transpose": t.transpose(0, 1), "T": t.T}[self.spelling]
+        return torch.matmul(i, keys) / 0.07
+
+
+@pytest.mark.parametrize("spelling", ["transpose", "T"])
+def test_in_batch_scores_read_any_transpose_spelling_alike(spelling):
+    layouts = {"image": "BF", "tokens": "BT"}
+    assert _rules(lambda w: Contrastive(w, spelling), PAIRS, layouts) == \
+        _rules(lambda w: Contrastive(w), PAIRS, layouts)
+
+
+def test_in_batch_scores_state_the_coupling_and_refuse_batch_rules():
+    traced = trace(Contrastive, PAIRS, (8, 16), {"image": "BF", "tokens": "BT"})
+    d = derive_for(traced.graph, ADAM)
+    assert IN_BATCH_SCORES in d.stated
+    assert list(traced.loss_roles.values()) == [("batch", "key")]
+    for training in (TrainingScale(), TrainingScale.weak_force()):
+        with pytest.raises(ValueError, match="batch and duration rules are not derived, even at the identity"):
+            parameterize(d, ADAM, training=training)
+
+
+def _contrastive_checks(edit=lambda rules: rules):
+    traced = trace(Contrastive, PAIRS, (8, 16), {"image": "BF", "tokens": "BT"})
+    d = derive_for(traced.graph, ADAM)
+    return validate.module_conformance(Contrastive, PAIRS, traced, d, edit(parameterize(d, ADAM)), ADAM,
+                                       ratios=(1, 2, 4), seeds=60)["width"]
+
+
+@pytest.mark.slow
+def test_in_batch_scores_hold_their_width_exponents_on_the_module():
+    assert validate.off(_contrastive_checks(), validate.SMALL_SIZES) == []
+
+
+@pytest.mark.slow
+def test_the_module_check_of_in_batch_scores_fires_on_a_mutated_rule():
+    """The text tower's lr raised by n^1: its per-step change leaves the derived exponent."""
+    def mutate(rules):
+        rules["text.weight"] = replace(rules["text.weight"], lr=rules["text.weight"].lr + Mono.of(width=1))
+        return rules
+
+    assert any(f.startswith("delta   text.weight ") for f in validate.fired(_contrastive_checks(mutate),
+                                                                            validate.SMALL_SIZES))
+
+
+WS = 2
+
+
+class Windows(nn.Module):
+    """Swin's window partition and reverse around a per-token map, or (``attend``) window attention with a relative
+    position bias read at a fixed index table."""
+
+    def __init__(self, width, mode, heads=2):
+        super().__init__()
+        self.mode, self.heads = mode, heads
+        self.patch = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.fc = nn.Linear(width, 3 * width if mode.startswith("attend") else width, bias=False)
+        self.head = nn.Linear(width, 4, bias=False)
+        if mode.startswith("attend"):
+            self.bias = nn.Parameter(torch.zeros((2 * WS - 1) ** 2, heads))
+            coords = torch.stack(torch.meshgrid(torch.arange(WS), torch.arange(WS), indexing="ij")).flatten(1)
+            relative = (coords[:, :, None] - coords[:, None, :]).permute(1, 2, 0) + WS - 1
+            self.register_buffer("index", (relative[..., 0] * (2 * WS - 1) + relative[..., 1]).view(-1))
+
+    def attend(self, s):
+        n, c = s.shape[0], s.shape[-1]
+        qkv = self.fc(s).view(n, WS * WS, 3, self.heads, c // self.heads).permute(2, 0, 3, 1, 4)
+        q, k, v = qkv.unbind(0) if self.mode == "attend_unbind" else (qkv[0], qkv[1], qkv[2])
+        if self.mode == "attend_ellipsis":              # the (q, k, v) axis last, indexed through an Ellipsis
+            last = self.fc(s).view(n, WS * WS, self.heads, c // self.heads, 3).permute(0, 2, 1, 3, 4)
+            q, k, v = (last[..., j] for j in range(3))
+        table = F.embedding(self.index, self.bias) if self.mode == "attend_embedding" else self.bias[self.index]
+        scores = q @ k.transpose(-1, -2) / math.sqrt(c // self.heads)
+        scores = scores + table.view(s.shape[1], s.shape[1], -1).permute(2, 0, 1).unsqueeze(0)    # runtime extents
+        return (scores.softmax(-1) @ v).transpose(1, 2).reshape(n, WS * WS, c)
+
+    def forward(self, x):
+        x = self.patch(x).permute(0, 2, 3, 1)
+        if self.mode == "tokens":                       # no partition: the per-token map alone
+            return self.head((x + self.fc(x)).mean((1, 2)))
+        b, hh, ww, c = x.shape
+        s = x.view(b, hh // WS, WS, ww // WS, WS, c).permute(0, 1, 3, 2, 4, 5).reshape(-1, WS * WS, c)
+        o = self.attend(s) if self.mode.startswith("attend") else self.fc(s)
+        o = o.view(b, hh // WS, ww // WS, WS, WS, c).permute(0, 1, 3, 2, 4, 5).reshape(b, hh, ww, c)
+        return self.head((x + o).mean((1, 2)))
+
+
+def test_window_partition_and_reverse_around_a_per_token_map_derive_its_rules():
+    assert _rules(lambda w: Windows(w, "partition"), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: Windows(w, "tokens"), IMAGES, {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("mode", ["attend_unbind", "attend_ellipsis", "attend_embedding"])
+def test_window_attention_reads_an_integer_feature_index_and_an_indexed_bias_table_alike(mode):
+    """qkv[0] is qkv.unbind(0)[0] and, with the (q, k, v) axis last, qkv[..., 0]; bias[index] is
+    F.embedding(index, bias)."""
+    assert _rules(lambda w: Windows(w, "attend"), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: Windows(w, mode), IMAGES, {"x": "BCHW"})
+
+
+def test_one_traced_window_merged_into_the_batch_is_refused():
+    """At 4 x 4 images the 2 x 2 grid is one window: its count, 1 at the traced size, would be merged away."""
+    with pytest.raises(FrontendError, match="a position axis of traced extent 1 that its runtime extent can grow"):
+        trace(lambda w: Windows(w, "partition"), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
+
+
+class Merged(nn.Module):
+    """Swin's patch merging: each 2 x 2 block of positions folded into the features (``fold``) or gathered by F.unfold,
+    then a linear map of the 4 C features; or (``rows``) the grid flattened into one position axis by ``reshape(b, -1,
+    c)``; or (``crop``) the grid padded to even extents at runtime and cropped back by a slice of both axes."""
+
+    def __init__(self, width, mode):
+        super().__init__()
+        self.mode = mode
+        self.patch = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.reduction = nn.Linear(4 * width if mode in ("fold", "unfold") else width, 2 * width, bias=False)
+        self.head = nn.Linear(2 * width, 4, bias=False)
+
+    def forward(self, x):
+        h = self.patch(x)
+        b, c, hh, ww = h.shape
+        if self.mode == "unfold":
+            return self.head(self.reduction(F.unfold(h, 2, stride=2).transpose(1, 2)).mean(1))
+        h = h.permute(0, 2, 3, 1)
+        if self.mode == "fold":
+            h = h.reshape(b, hh // 2, 2, ww // 2, 2, c).permute(0, 1, 3, 2, 4, 5).flatten(3)
+        elif self.mode == "rows":
+            return self.head(self.reduction(h.reshape(b, -1, c)).mean(1))
+        elif self.mode == "crop":
+            h = F.pad(h, (0, 0, 0, ww % 2, 0, hh % 2))[:, :hh, :ww]
+        return self.head(self.reduction(h).mean((1, 2)))
+
+
+def test_positions_folded_into_the_features_derive_as_an_unfold():
+    """Unfold's taps are channel-major, the fold's channel-minor: a fixed permutation of the reduction's fan-in."""
+    assert _rules(lambda w: Merged(w, "fold"), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: Merged(w, "unfold"), IMAGES, {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("mode", ["rows", "crop"])
+def test_runtime_extents_of_merged_and_cropped_grids_execute_at_other_extents(mode):
+    """``reshape(b, -1, c)`` of the grid has the product of both runtime extents; the crop replays both bounds."""
+    from tests.test_frontend_reach import _check_at
+    traced = trace(lambda w: Merged(w, mode), IMAGES, (8, 16), {"x": "BCHW"})
+    assert _rules(lambda w: Merged(w, mode), IMAGES, {"x": "BCHW"}) == \
+        _rules(lambda w: Merged(w, "plain"), IMAGES, {"x": "BCHW"})
+    for size in (10, 12):
+        _check_at(Merged(8, mode), (torch.randn(2, 3, size, size),), traced)
+
+
+class MaskedWindows(Windows):
+    """Window attention with a fixed -100 / 0 table over (window, query, key) added to the scores (Swin's shifted-window
+    mask), or (``shared``) one table for every window."""
+
+    def __init__(self, width, shared=False):
+        super().__init__(width, "attend")
+        mask = torch.zeros(4, WS * WS, WS * WS)
+        mask[1:, 0, 1:] = -100.0
+        self.register_buffer("mask", mask[1:2] if shared else mask)
+
+    def attend(self, s):
+        n, c = s.shape[0], s.shape[-1]
+        q, k, v = self.fc(s).view(n, WS * WS, 3, self.heads, c // self.heads).permute(2, 0, 3, 1, 4)
+        scores = (q @ k.transpose(-1, -2)).view(n // 4, 4, self.heads, WS * WS, WS * WS) + self.mask.unsqueeze(1)
+        probs = scores.view(n, self.heads, WS * WS, WS * WS).softmax(-1)
+        return (probs @ v).transpose(1, 2).reshape(n, WS * WS, c)
+
+
+class MaskedTokens(nn.Module):
+    """The token-layout control: a fixed -100 / 0 table over (query, key) added to the scores."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed, self.qkv, self.head = nn.Embedding(16, width), nn.Linear(width, 3 * width), nn.Linear(width, 4)
+        mask = torch.zeros(4, 4)
+        mask[0, 1:] = -100.0
+        self.register_buffer("mask", mask)
+
+    def forward(self, tokens):
+        q, k, v = self.qkv(self.embed(tokens)).chunk(3, -1)
+        return self.head(((q @ k.transpose(-1, -2)) + self.mask).softmax(-1) @ v)
+
+
+class BuildMaskedWindows(MaskedWindows):
+    """The shifted-window mask at width 16 and over; at the base width every window has window 1's entries."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        if width < 16:
+            self.mask[0] = self.mask[1]
+
+
+def test_a_fixed_table_varying_along_a_batch_axis_in_any_build_is_refused():
+    """The base build's table is equal along the windows; the other builds' vary along them."""
+    with pytest.raises(FrontendError, match="a fixed table that varies along a batch axis"):
+        trace(BuildMaskedWindows, IMAGES, (8, 16), {"x": "BCHW"})
+
+
+class Pairs(nn.Module):
+    """The grid's rows (runtime extents) merged with the features into rows of 4 (``reshape(b, -1, 4)``): the inferred
+    extent is hh ww c / 4, which no runtime expression of the grid gives at every width."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.patch = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.head = nn.Linear(4, 4, bias=False)
+
+    def forward(self, x):
+        h = self.patch(x).permute(0, 2, 3, 1)
+        return self.head(h.reshape(h.shape[0], -1, 4)).mean(1)
+
+
+def test_an_inferred_extent_merging_runtime_positions_with_growing_features_is_refused():
+    with pytest.raises(FrontendError, match="a ratio that differs between the traced builds"):
+        trace(Pairs, IMAGES, (8, 16), {"x": "BCHW"})
+
+
+SCORE_TABLE = r"softmax of scores with a fixed table '\w+' added \(an additive mask or position bias\) is not modelled"
+
+
+@pytest.mark.parametrize("build, example, layouts, reason", [
+    (MaskedWindows, IMAGES, {"x": "BCHW"}, "a fixed table that varies along a batch axis gives each traced row its "
+                                           "own entries"),
+    (lambda w: MaskedWindows(w, shared=True), IMAGES, {"x": "BCHW"}, SCORE_TABLE),
+    (MaskedTokens, TOKENS, {"tokens": "BT"}, SCORE_TABLE),
+], ids=["per_window", "shared_by_windows", "token_control"])
+def test_a_fixed_additive_score_table_is_refused_on_every_layout(build, example, layouts, reason):
+    """A table over windows split back out of the batch varies along a batch axis; one shared by the windows, as on the
+    token layout, reaches the softmax, which has no rule for an added fixed table."""
+    with pytest.raises(FrontendError, match=reason):
+        trace(build, example, (8, 16), layouts)
+
+
+@pytest.mark.parametrize("select", [lambda h: h[:, 0], lambda h: h[..., 0], lambda h: h.unbind(1)[0]])
+def test_one_coordinate_of_a_width_scaling_axis_is_refused(select):
+    """Selecting 1 of n width-scaling coordinates has no rule, however it is spelled."""
+    class Coordinate(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(3, width, bias=False)
+            self.head = nn.Linear(1, 5, bias=False)
+
+        def forward(self, x):
+            return self.head(select(self.fc(x))[:, None])
+
+    with pytest.raises(FrontendError, match="selecting 1 of n width-scaling coordinates has no rule"):
+        trace(Coordinate, lambda m: (torch.randn(2, 3),), (8, 16), {"x": "BF"})
+
+
+class ParameterRows(nn.Module):
+    """A parameter read at a fixed table: through a view (its transpose) at integer rows, or at a bool mask."""
+
+    def __init__(self, width, read):
+        super().__init__()
+        self.read = read
+        self.fc = nn.Linear(3, width, bias=False)
+        self.head = nn.Linear(width, 5, bias=False)
+        self.table = nn.Parameter(torch.randn(width, 4) if read == "view" else torch.randn(6, width))
+        self.register_buffer("index", torch.tensor([0, 2, 1, 3]))
+        self.register_buffer("mask", torch.tensor([True, False, True, True, False, True]))
+
+    def forward(self, x):
+        rows = self.table.t()[self.index] if self.read == "view" else self.table[self.mask]
+        return self.head(self.fc(x) + rows)
+
+
+@pytest.mark.parametrize("read, message", [
+    ("view", "a fixed index table reads parameter 'table' through a view"),
+    ("mask", "getitem on parameter 'table' is not an elementwise map"),
+])
+def test_a_parameter_read_at_a_fixed_table_is_a_row_lookup_only_at_integer_rows_of_the_parameter(read, message):
+    """One guarded path reads a parameter's rows at a fixed integer table; a view's rows are not the parameter's and a
+    bool mask is no index table."""
+    with pytest.raises(FrontendError, match=message):
+        trace(lambda width: ParameterRows(width, read), lambda m: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})

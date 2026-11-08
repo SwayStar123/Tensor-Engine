@@ -1,7 +1,9 @@
 /- Proofs of the generated claim statements of area Lipschitz (`TensorEngine/Generated/Lipschitz.lean`, generated
    from `tensor_engine/claims/lipschitz.py`): l1-combined Lipschitz bounds compose by the matrix product; upper
-   exponents and exponents (limits of log f / log n) combine by +, max and min; products of residual factors 1 + c lie
-   between 1 + sum c, exp(sum min(c, 1) / 2) and exp(sum c), so past every power once sum min(c, 1) >= 2 a n^eps. -/
+   exponents and exponents (limits of log f / log n) combine by +, max and min, and e^f is bounded for f bounded
+   above (or of upper exponent < 0) and past every power for a lower exponent > 0; products of residual factors
+   1 + c lie between 1 + sum c, exp(sum min(c, 1) / 2) and exp(sum c), so past every power once
+   sum min(c, 1) >= 2 a n^eps. -/
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import TensorEngine.Generated.Lipschitz
@@ -207,10 +209,41 @@ private lemma ratio_bounds {f : ℕ → ℝ} {a : ℝ} (hf : ∀ᶠ n in atTop, 
   · rw [← Real.log_le_log_iff hfn (Real.rpow_pos_of_pos hnpos _), Real.log_rpow hnpos]
     exact hhi.le
 
+/-- e^f is bounded where f is bounded above. -/
+private lemma exp_bounded {f : ℕ → ℝ} {C : ℝ} (h : ∀ᶠ n in atTop, f n ≤ C) :
+    ∀ᶠ n in atTop, Real.exp (f n) ≤ Real.exp C :=
+  h.mono fun _ hn => Real.exp_le_exp.mpr hn
+
+/-- e^f is bounded where f has an upper exponent below 0 (f ≤ n^0 = 1 eventually). -/
+private lemma exp_upper_neg {f : ℕ → ℝ} {a : ℝ} (ha : a < 0)
+    (hf : ∀ ε > 0, ∀ᶠ n : ℕ in atTop, f n ≤ (n : ℝ) ^ (a + ε)) :
+    ∀ᶠ n in atTop, Real.exp (f n) ≤ Real.exp 1 :=
+  exp_bounded ((hf (-a) (by linarith)).mono fun _ hn => by rwa [add_neg_cancel, Real.rpow_zero] at hn)
+
+/-- e^f grows faster than every power where f has a lower exponent a > 0: e^m ≥ m^s for m = n^(a/2) large. -/
+private lemma exp_faster {f : ℕ → ℝ} {a : ℝ} (ha : 0 < a)
+    (hf : ∀ δ > 0, ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ (a - δ) ≤ f n) (k : ℝ) :
+    ∀ᶠ n : ℕ in atTop, (n : ℝ) ^ k ≤ Real.exp (f n) := by
+  have hm : Tendsto (fun n : ℕ => (n : ℝ) ^ (a / 2)) atTop atTop :=
+    (tendsto_rpow_atTop (by linarith)).comp tendsto_natCast_atTop_atTop
+  have hexp := (tendsto_exp_div_rpow_atTop (2 * k / a)).comp hm
+  filter_upwards [hf (a / 2) (by linarith), hexp.eventually_ge_atTop 1, eventually_gt_atTop 0] with n hn he hpos
+  have hnpos : (0 : ℝ) < n := by exact_mod_cast hpos
+  have hx : 0 < (n : ℝ) ^ (a / 2) := Real.rpow_pos_of_pos hnpos _
+  have hpow : ((n : ℝ) ^ (a / 2)) ^ (2 * k / a) = (n : ℝ) ^ k := by
+    rw [← Real.rpow_mul hnpos.le]
+    congr 1
+    field_simp [ha.ne']
+  simp only [Function.comp_apply] at he
+  rw [le_div_iff₀ (Real.rpow_pos_of_pos hx _), one_mul, hpow] at he
+  rw [show a - a / 2 = a / 2 by ring] at hn
+  exact he.trans (Real.exp_le_exp.mpr hn)
+
 theorem lipschitz_growth_algebra_identity_holds : lipschitz_growth_algebra_identity := by
   refine ⟨fun f g a b hf0 hg0 hf hg => ⟨upper_mul hf0 hg0 hf hg, upper_add hf hg, upper_min hf hg, upper_max hf hg⟩,
     ?_, ?_, ?_, fun f g hf hg ha => ratio_absorb hf hg ha, fun f g b hf ha hg => ratio_mul_lower hf ha hg,
-    fun f hf => pow_le_iff_ratio hf, fun f a hf ha ε hε => ratio_bounds hf ha ε hε⟩
+    fun f hf => pow_le_iff_ratio hf, fun f a hf ha ε hε => ratio_bounds hf ha ε hε, fun f C h => exp_bounded h,
+    fun f a ha hf => exp_upper_neg ha hf, fun f a ha hf k => exp_faster ha hf k⟩
   · intro f g a b hf hg ha hb
     obtain ⟨hmul, hmax, hmin⟩ := ratio_splits hf hg
     obtain ⟨hlow, hup⟩ := ratio_sum_bounds hf hg

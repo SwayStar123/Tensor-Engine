@@ -132,6 +132,13 @@ def _part(mask: torch.Tensor, tensor) -> str:
     return "; ".join(parts) or f"{int(mask.sum())} of {mask.numel()} entries"
 
 
+def _viewed(op, w):
+    """The op's stored parameter (or its entries' labels) as the op reads it through a view (`ParameterMap`); a
+    value-changing map is the op's own to apply."""
+    view = op.attrs.get("parameter_map")
+    return w if view is None or view.value_changing else view.apply(w)
+
+
 def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None = None) -> Liveness:
     """Run ``model`` (a `GraphModel`) forward once on ``tokens`` / ``inputs`` and sweep its demand backward from
     ``roots`` (tensor name -> its demanded entries at every instance, e.g. a loss inside a repeated block at each
@@ -159,7 +166,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         ctx = replace(model.ctx, buffer=lambda name, layer=layer: model.fixed_buffer(name, layer))    # as `_run`
         step = Step(op, ctx, [tuple(x.shape) for x in xs], tuple(out.shape), w_shape,
                     [varying(x.shape) if src is None else constants[src] for x, src in zip(xs, srcs)],
-                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, w, ctx), tuple(srcs))
+                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, _viewed(op, w), ctx), tuple(srcs))
         steps.append(step)
         known = of(op).constants(op, step)
         constants.append(varying(out.shape) if known is None else known)

@@ -1,8 +1,10 @@
 """PyTorch frontend: ordinary nn.Modules traced at three widths and turned into engine graphs."""
 import copy
+import gc
 import importlib
 import math
 import re
+import weakref
 from dataclasses import replace
 from fractions import Fraction
 
@@ -12,8 +14,12 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import ExactRank
+from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import rule_memo
+from tensor_engine import init_law
+from tensor_engine.activations import ACTIVATIONS, resolve
+from tensor_engine.assumptions import (ExactRank, bounded_data, bounded_input_range, positive_input_floor,
+                                       subgaussian_input)
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -28,7 +34,10 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
-from tensor_engine.graph import Count
+from tensor_engine.primitives.act import range_claims
+from tensor_engine.graph import Count, Graph, total_size
+from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, Tail,
+                                          data_premises, entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.primitives.grouped import grouped_linear
@@ -272,51 +281,13 @@ class _GrowingUnbind(nn.Module):
         return self.up(x).unbind(self.dim)[4]
 
 
-def _growing_unbind_gradient_agreement(derivation, name, dim, widths=(8, 16, 32, 64), seeds=24):
-    """The engine's gradient-RMS exponent of the selected-from tensor against the one measured by executing the
-    module at several widths under independent random output cotangents: (predicted, measured, tolerance = 4 standard errors)."""
-    slopes = []
-    for seed in range(seeds):
-        torch.manual_seed(seed)
-        rms = []
-        for width in widths:
-            model = _GrowingUnbind(width, dim).double()
-            hidden = []
-
-            def record(_module, _inputs, out):
-                out.retain_grad()
-                hidden.append(out)
-
-            model.up.register_forward_hook(record)
-            model(torch.randn(16, 8, 4, dtype=torch.float64)).backward(torch.randn(16, 8, dtype=torch.float64))
-            rms.append(hidden[0].grad.square().mean().sqrt().item())
-        slopes.append(np.polyfit(np.log(widths), np.log(rms), 1)[0])
-    predicted = math.log2(derivation.grad[name].value({"width": 2.0}))
-    return predicted, float(np.mean(slopes)), 4 * float(np.std(slopes, ddof=1)) / math.sqrt(seeds)
-
-
 @pytest.mark.parametrize("dim", [2, -1])
 @pytest.mark.parametrize("check", [False, True])
-def test_unbind_growing_axis_gradient_matches_executed_module(dim, check):
-    example = lambda m: (torch.randn(2, 4, 4),)
-    traced = trace(lambda width: _GrowingUnbind(width, dim), example, (8, 16), {"x": "BTF"}, check=check)
-    op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
-    predicted, measured, tol = _growing_unbind_gradient_agreement(derive_for(traced.graph, ADAM),
-                                                                 op.inputs[0].name, dim)
-    assert tol < 0.1
-    assert abs(measured - predicted) <= tol
-
-
-def test_unbind_growing_axis_gradient_check_fails_for_a_wrong_backward_exponent(monkeypatch):
-    from tensor_engine.primitives.reshape import Reshape
-    monkeypatch.setattr(Reshape, "backward", lambda self, op, xs, g, p, factor, a: [g])
-    example = lambda m: (torch.randn(2, 4, 4),)
-    traced = trace(_GrowingUnbind, example, (8, 16), {"x": "BTF"}, check=False)
-    op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
-    predicted, measured, tol = _growing_unbind_gradient_agreement(derive_for(traced.graph, ADAM),
-                                                                 op.inputs[0].name, -1)
-    assert predicted == 0
-    assert abs(measured - predicted) > tol
+def test_unbind_of_a_growing_axis_is_refused(dim, check):
+    """One of n width-scaling coordinates: its map's gradient lives in one row of n, which no rule reads."""
+    with pytest.raises(FrontendError, match="selecting 1 of n width-scaling coordinates has no rule"):
+        trace(lambda width: _GrowingUnbind(width, dim), lambda m: (torch.randn(2, 4, 4),), (8, 16), {"x": "BTF"},
+              check=check)
 
 
 @pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])
@@ -3622,13 +3593,14 @@ def test_graph_dimension_errors_name_the_traced_node():
         def __init__(self, width):
             super().__init__()
             self.width = width
+            self.weight = nn.Parameter(torch.full((width,), 0.5))
 
         def forward(self, a, b, singleton):
-            return (a * b) * singleton
+            return torch.lerp(a * b, singleton, self.weight)
 
     example = lambda model: (torch.randn(2, model.width), torch.randn(2, model.width),  # noqa: E731
                              torch.randn(2, 1))
-    with pytest.raises(FrontendError, match=r"^mul_1: dims differ:"):
+    with pytest.raises(FrontendError, match=r"^lerp: dims differ:"):
         trace(Mismatch, example, (8, 16), {name: "BF" for name in ("a", "b", "singleton")})
 
 
@@ -4490,7 +4462,7 @@ def test_gather_with_index_tensors_rejects_precisely():
     example = lambda _m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))  # noqa: E731
     with pytest.raises(FrontendError) as error:
         trace(LastToken, example, (8, 16), {"tokens": "BT", "lengths": "B"})
-    assert str(error.value) == "getitem_1: indexing with a tensor of indices (a gather) is not supported"
+    assert str(error.value) == "getitem_1: a gather is modelled at one fixed index table"
 
 
 CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
@@ -4710,6 +4682,35 @@ def test_traced_softmax_is_unmasked_and_added_masks_are_refused():
         trace(lambda w: ManualAttention(w, "infinite"), TOKENS, (32, 64), {"idx": "BT"})
 
 
+class ModuleSoftmaxAttention(ManualAttention):
+    """ManualAttention with its softmax an nn.Softmax module (timm's Swin, many vision attentions)."""
+
+    def __init__(self, width: int):
+        super().__init__(width)
+        self.softmax = nn.Softmax(dim=-1)
+
+    def forward(self, idx):
+        q, k, v = self.qkv(self.emb(idx)).chunk(3, dim=-1)
+        return self.head(self.softmax(q @ k.transpose(-2, -1) / math.sqrt(q.shape[-1])) @ v)
+
+
+@pytest.mark.parametrize(("functional", "module", "example", "layout"), (
+    (ManualAttention, ModuleSoftmaxAttention, TOKENS, {"idx": "BT"}),
+    (lambda w: Elementwise(w, lambda h: F.softmax(h, dim=-1)), lambda w: Elementwise(w, nn.Softmax(dim=-1)),
+     lambda m: (torch.randn(4, 32),), {"x": "BF"})))
+def test_an_nn_softmax_module_traces_as_the_softmax_at_its_dim(functional, module, example, layout):
+    """nn.Softmax(dim) is F.softmax at that dim: over keys (attention) or over features, the same ops and rules."""
+    traced = [trace(build, example, (32, 64), layout) for build in (functional, module)]
+    assert [(op.kind, op.attrs) for op in traced[0].graph.ops] == [(op.kind, op.attrs) for op in traced[1].graph.ops]
+    assert format_table(parameterize(derive(traced[0].graph), ADAM)) == \
+        format_table(parameterize(derive(traced[1].graph), ADAM))
+
+
+def test_an_nn_softmax_module_without_a_dim_is_refused():
+    with pytest.raises(FrontendError, match="softmax without an explicit dim"):
+        trace(lambda w: Elementwise(w, nn.Softmax()), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
 class ScaledOutput(nn.Module):
     """A width-dependent literal: 1 / self.width is a python float in each build's trace."""
 
@@ -4802,6 +4803,676 @@ def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
         trace(lambda w: Elementwise(w, torch.log), example, (32, 64), {"x": "BF"})
 
 
+def _ranges(d) -> set:
+    """The on-range activations' stated input premises in ``d``, with the data premises they rest on."""
+    return {s for s in d.stated if s.name.startswith(("bounded input range", "sub-Gaussian input",
+                                                      "bounded data"))}
+
+
+EXP_CLAIMS = range_claims("exp")
+
+
+class Hidden(Elementwise):
+    """fn reads a linear map over a growing fan-in of a bounded input (tanh of the first layer)."""
+    def __init__(self, width: int, fn):
+        super().__init__(width, fn)
+        self.mid = nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.head(self.fn(self.mid(torch.tanh(self.fc(x)))))
+
+
+def test_exp_abs_and_integer_powers_trace_through_their_rules():
+    """exp and abs trace to their activations; x ** k, pow(x, k) and square for a literal integer k >= 1 trace as the
+    product of k copies (`mul`, x ** 1 as x itself). Each derives. exp reads a linear map of a bounded input, whose
+    entries the graph does not bound but derives sub-Gaussian at init: its derivation states that law at the op, not a
+    range, and no data premise (the dense input reaches it only through a tanh)."""
+    example = lambda m: (torch.randn(4, 32),)  # noqa: E731
+    cases = ((torch.exp, ["act"]), (lambda x: x.exp(), ["act"]), (torch.abs, ["act"]), (lambda x: x.abs(), ["act"]),
+             (abs, ["act"]), (torch.absolute, ["act"]),
+             (lambda x: x ** 2, ["mul"]), (lambda x: x.pow(3), ["mul", "mul"]), (lambda x: torch.pow(x, 2.0), ["mul"]),
+             (torch.square, ["mul"]), (lambda x: x ** 1, []))
+    for fn, kinds in cases:
+        t = trace(lambda w: Hidden(w, fn), example, (32, 64), {"x": "BF"})
+        ops = [op for op in t.graph.ops if op.kind in ("act", "mul") and op.attrs.get("fn") != "tanh"]
+        assert [op.kind for op in ops] == kinds, fn
+        assert all(op.inputs[1] is ops[0].inputs[0] for op in ops if op.kind == "mul"), fn
+        d = derive(t.graph)
+        assert d.issues == [], fn
+        exps = [op.output.name for op in ops if op.kind == "act" and op.attrs["fn"] == "exp"]
+        assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS) for name in exps}, fn
+
+
+class Bounded(nn.Module):
+    def __init__(self, width: int, fn):
+        super().__init__()
+        self.fn, self.fc, self.mid, self.head = fn, nn.Linear(32, width), nn.Linear(width, width), nn.Linear(width, 10)
+        self.pre = nn.Linear(width, width)
+
+    def forward(self, x):
+        h = self.pre(torch.tanh(self.fc(x)))      # a linear map of a bounded input: sub-Gaussian at init
+        return self.head(self.mid(self.fn(h, torch.tanh(h))))
+
+
+@pytest.mark.parametrize(("fn", "bounded"), (
+    (lambda h, t: torch.exp(t), True), (lambda h, t: torch.exp(t * t + torch.sigmoid(h) + 1), True),
+    (lambda h, t: torch.exp(torch.exp(t)), True), (lambda h, t: torch.exp(h), False),
+    (lambda h, t: torch.exp(t + h), False), (lambda h, t: torch.exp(t * h), False)))
+def test_exp_states_a_bounded_range_only_where_the_graph_bounds_its_input(fn, bounded):
+    """Per exp op, from the graph's structure (`primitives.base.entry_tail`): where every path into its input passes a
+    capped activation (tanh, sigmoid) through products and sums, its derivation states the bounded input range at that
+    op; where one reads a linear map of a bounded input (sub-Gaussian at init), through a sum or a bounded factor, that
+    law."""
+    t = trace(lambda w: Bounded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    d = derive(t.graph)
+    assert d.issues == []
+    exps = [op.output.name for op in t.graph.ops if op.kind == "act" and op.attrs["fn"] == "exp"]
+    assert exps and _ranges(d) == {(bounded_input_range if bounded else subgaussian_input)(name, "exp", EXP_CLAIMS)
+                                   for name in exps}
+
+
+class Loaded(Bounded):
+    def __init__(self, width: int, fn):
+        super().__init__(width, fn)
+        self.register_buffer("noise", torch.randn(width))
+
+    def forward(self, x):
+        h = self.pre(torch.tanh(self.fc(x)))
+        return self.head(self.mid(self.fn(self, h, torch.tanh(h))))
+
+
+@pytest.mark.parametrize("fn", (lambda m, h, t: torch.exp(torch.exp(h)), lambda m, h, t: torch.exp(h * h),
+                                lambda m, h, t: torch.exp(t + m.noise), lambda m, h, t: torch.exp(m.mid(torch.exp(h)))))
+def test_exp_of_an_input_neither_bounded_nor_sub_gaussian_is_refused(fn):
+    """exp of a lognormal-like entry (E e^(2 e^h) is infinite), of a product of two Gaussian ones (E e^(2 h^2) is
+    infinite once Var h >= 1/4), of a buffer loaded per width (its largest entry grows with it) or of a linear map of a
+    lognormal-like entry (given it Gaussian, unconditionally a mixture of lognormal variance) has no premise its rules
+    hold under: refused, never given one the graph contradicts."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init"):
+        trace(lambda w: Loaded(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+def test_exp_of_a_fixed_fan_in_linear_map_of_dense_data_rests_on_bounded_data():
+    """A linear map over a fixed fan-in of a dense input is sub-Gaussian at init only of bounded data: exp of it states
+    the sub-Gaussian input and the bounded data premise (`assumptions.bounded_data`, labelled by the input)."""
+    t = trace(lambda w: Elementwise(w, torch.exp), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
+    assert _ranges(derive(t.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
+
+
+class Projected(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.register_buffer("B", torch.randn(32, width))
+        self.head = nn.Linear(width, 10)
+
+    def forward(self, x):
+        return self.head(torch.exp(x.detach() @ self.B))
+
+
+def test_exp_of_a_fixed_projection_of_dense_data_is_refused():
+    """x @ B for a buffer B becomes a new dense input the frontend made, not data (`graph.INPUT_ORIGINS`): a random or
+    loaded buffer's entries grow with the scale, so no tail is derived and no bounded data premise covers it."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
+                                            "input matmul"):
+        trace(Projected, lambda m: (torch.rand(4, 32),), (32, 64), {"x": "BF"})
+
+
+class OnInput(Elementwise):
+    def forward(self, x):
+        return self.head(self.fc(self.fn(x)))
+
+
+@pytest.mark.parametrize(("fn", "data"), ((torch.exp, True), (lambda x: torch.exp(torch.tanh(x)), False)))
+def test_exp_of_dense_data_states_its_data_premise_only_where_it_rests_on_it(fn, data):
+    """exp of the dense input itself reads its stated bounded range (`assumptions.bounded_data`, labelled by the
+    input); through a tanh the range is bounded whatever the data and no data premise is stated."""
+    t = trace(lambda w: OnInput(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    d = derive(t.graph)
+    assert d.issues == []
+    (name,) = [op.output.name for op in t.graph.ops if op.attrs.get("fn") == "exp"]
+    premise = bounded_input_range(name, "exp", EXP_CLAIMS)
+    assert _ranges(d) == ({premise, bounded_data("x")} if data else {premise})
+
+
+class Reduced(nn.Module):
+    """Feature sums of a sub-Gaussian map gathered at fixed node positions and times a gain, of its tanh, and of a
+    tanh over a fixed feature count; the exp of the first."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.lin, self.few = nn.Linear(4, width, bias=False), nn.Linear(4, 3, bias=False)
+        self.gain = nn.Parameter(torch.ones(width))
+        self.out = nn.Linear(1, 2, bias=False)
+        self.register_buffer("index", torch.tensor([0, 2, 2, 1, 3]))
+
+    def forward(self, x):
+        h = self.lin(x)
+        scores = (h[self.index] * self.gain).sum(-1, keepdim=True)
+        sums = (scores.exp(), torch.tanh(h).sum(-1, keepdim=True), torch.tanh(self.few(x)).sum(-1, keepdim=True))
+        return tuple(self.out(s) for s in sums)
+
+
+def test_reduction_gain_and_gather_entry_tails():
+    """A position selection keeps every entry's tail and a gain at its constant init a sub-Gaussian one, independent
+    along the map's output dim. A sum over a growing feature count of sub-Gaussian entries (independent along it given
+    their producer's inputs) is sub-Gaussian, so exp of it states that law, as is one of their tanh (independent as
+    they are); over a fixed count their tail is kept."""
+    traced = trace(Reduced, lambda m: (torch.randn(4, 4),), (32, 64), {"x": "TF"})
+    kinds = {kind: [op for op in traced.graph.ops if op.kind == kind] for kind in ("reshape", "gain", "feature_reduce")}
+    (selection,) = [op for op in kinds["reshape"] if "position_index" in op.attrs]
+    hidden = Tail(SUBGAUSSIAN, frozenset(traced.graph.params["lin.weight"].out_dims))
+    assert (entry_tail(selection.output), entry_tail(kinds["gain"][0].output)) == (hidden, hidden)
+    assert [entry_tail(op.output) for op in kinds["feature_reduce"]] == [Tail(SUBGAUSSIAN), Tail(SUBGAUSSIAN),
+                                                                         Tail(BOUNDED)]
+    (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
+    assert _ranges(derive(traced.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
+
+
+class Scaled(nn.Module):
+    """exp of a gain times a sub-Gaussian map (fc) or a bounded one (its tanh), the gain at a constant or random
+    init."""
+    def __init__(self, width: int, init, bounded: bool):
+        super().__init__()
+        self.fc, self.head, self.bounded = nn.Linear(16, width, bias=False), nn.Linear(width, 4, bias=False), bounded
+        self.g = nn.Parameter(init(width))
+
+    def forward(self, x):
+        h = self.fc(x)
+        return self.head(torch.exp((torch.tanh(h) if self.bounded else h) * self.g))
+
+
+@pytest.mark.parametrize(("init", "bounded", "tail"), (
+    (torch.ones, False, SUBGAUSSIAN), (torch.randn, True, SUBGAUSSIAN), (torch.randn, False, None),
+    (torch.ones, True, SUBGAUSSIAN)))
+def test_a_gain_keeps_a_sub_gaussian_tail_only_under_its_init_law(init, bounded, tail):
+    """x * w at init: a sub-Gaussian x times a constant w, or a bounded x times Gaussian entries, is sub-Gaussian; a
+    sub-Gaussian x times a Gaussian draw is sub-exponential only, so exp of it is refused at trace (the gain's init law
+    is known when the exp is built); a bounded x times a constant of derived (possibly growing) scale keeps no bounded
+    range but is sub-Gaussian at its scale (`derived_scale_tail`); a gain on every dim keeps their independence."""
+    def traced():
+        return trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
+    if tail is None:
+        with pytest.raises(FrontendError, match="exp is Lipschitz and bounded only .* nor a sub-Gaussian law at init"):
+            traced()
+        return
+    graph = traced().graph
+    (gain,) = [op for op in graph.ops if op.kind == "gain"]
+    assert gain.param.init_law == ("const" if init is torch.ones else "normal")
+    assert entry_tail(gain.output) == Tail(tail, frozenset(gain.output.dims))
+    (name,) = [op.output.name for op in graph.ops if op.attrs.get("fn") == "exp"]
+    assert subgaussian_input(name, "exp", EXP_CLAIMS) in derive(graph).stated
+
+
+GATES = {
+    "after": lambda h, s: h * s,
+    "before": lambda h, s: s * h,
+    "expanded": lambda h, s: s.expand(-1, -1, h.shape[-1]) * h,
+}
+
+
+class Gated(nn.Module):
+    def __init__(self, width: int, spelling: str):
+        super().__init__()
+        self.fc, self.gate = nn.Linear(16, width, bias=False), nn.Linear(width, 1, bias=False)
+        self.head, self.spelling = nn.Linear(width, 4, bias=False), spelling
+
+    def forward(self, x):
+        h = torch.tanh(self.fc(x))
+        return self.head(GATES[self.spelling](h, torch.sigmoid(self.gate(h))))
+
+
+@pytest.mark.parametrize("spelling", GATES)
+def test_a_size_one_feature_axis_broadcasts_as_copies(spelling):
+    """A per-token gate (a size-1 feature axis) times the hidden state is the product with its copies over the
+    features (numpy broadcasting: `expand`, whose backward sums over the copies), however it is spelled; the gate's
+    map is then a readout of fan-in n (its coefficients the head's)."""
+    traced = trace(lambda w: Gated(w, spelling), lambda m: (torch.randn(2, 5, 16),), (32, 64), {"x": "BTF"})
+    (expand,) = [op for op in traced.graph.ops if op.kind == "expand"]
+    assert expand.inputs[0].dims == traced.graph.params["gate.weight"].out_dims
+    assert expand.output.dims == traced.graph.params["fc.weight"].out_dims
+    for optimizer in (ADAM, MUON):
+        rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
+        gate, head = (tuple(getattr(rules[p], f) for f in ("multiplier", "init_std", "lr", "eps", "weight_decay"))
+                      for p in ("gate.weight", "head.weight"))
+        assert gate == head
+
+
+def test_linear_entry_tails():
+    """A linear map's output is sub-Gaussian at init, independent along its output dim, given a bounded input over
+    any fan-in; of a sub-Gaussian input over any fan-in (W2 W1 x, a product of Gaussian weights), or of an input of
+    heavier tail, none is derived. A dense input's assumed bounded entries are a data premise exactly where the
+    result rests on it (`data_premises`)."""
+    g = Graph()
+    d_in, n, one = g.dim("in"), g.dim("hidden", width=1), g.dim("one")
+    x, u, v = g.input("x", d_in), g.input("u", d_in, encoding="dense"), g.input("v", n, encoding="dense")
+    h = g.linear(x, n, "W1")
+    hidden = Tail(SUBGAUSSIAN, frozenset({n}))
+    assert (entry_tail(x), entry_tail(h), entry_tail(g.linear(h, n, "W2"))) == (Tail(BOUNDED), hidden, None)
+    assert entry_tail(g.linear(g.act(h, "tanh", name="th"), n, "W2t")) == hidden
+    assert entry_tail(g.linear(g.linear(x, one, "Wa"), n, "Wb")) is None
+    assert entry_tail(g.linear(g.act(h, "exp", name="e1"), n, "W3")) is None
+    assert entry_tail(g.linear(u, n, "Wu")) == hidden
+    wide = g.add(g.linear(v, n, "Wv"), g.linear(g.act(u, "tanh", name="tu"), n, "Wt"), "sum")
+    assert (entry_tail(wide), entry_tail(wide, unassumed=v)) == (hidden, None)
+    assert (data_premises(wide), data_premises(h), data_premises(u)) == (("v",), (), ("u",))
+    g.loss(g.linear(g.act(wide, "exp", name="e2"), d_in, "W_out"))
+    assert {subgaussian_input("e2", "exp", EXP_CLAIMS), bounded_data("v")} <= set(derive(g).stated)
+    assert bounded_data("u") not in derive(g).stated
+
+
+class Stacked(nn.Module):
+    """exp of a stack of linear maps of the input, each but the last through tanh (``bounded``) or not."""
+    def __init__(self, width: int, depth: int, bounded: bool):
+        super().__init__()
+        self.maps = nn.ModuleList(nn.Linear(32 if k == 0 else width, width) for k in range(depth))
+        self.head, self.bounded = nn.Linear(width, 10), bounded
+
+    def forward(self, x):
+        for k, layer in enumerate(self.maps):
+            x = layer(torch.tanh(x) if self.bounded and k else x)
+        return self.head(torch.exp(x))
+
+
+@pytest.mark.parametrize("depth", (2, 3))
+def test_exp_of_stacked_linear_maps_is_refused(depth):
+    """W2 W1 x and W3 W2 W1 x at init: given W1 x, W2 W1 x is Gaussian of variance ~ |W1 x|^2, so E e^(lambda W2 W1 x)
+    = E e^(lambda^2 sigma^2 |W1 x|^2 / 2) is infinite at small widths, and for three layers (exp of a cubic in
+    Gaussians beats their density) at every width: no sub-Gaussian law at every size, so exp of it is refused at trace,
+    before any optimizer reads it."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
+                                            r"input .*stacked linear maps W2 W1 x"):
+        trace(lambda w: Stacked(w, depth, False), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+def test_exp_of_a_linear_map_of_a_tanh_is_sub_gaussian_under_adam_and_sgd():
+    """W2 tanh(W1 x): given its bounded input, a Gaussian of variance O(1) times its scale's square at every size, so
+    exp of it derives under Adam and SGD with the sub-Gaussian input stated and no data premise."""
+    traced = trace(lambda w: Stacked(w, 2, True), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
+    for optimizer in (ADAM, SGD):
+        d = derive_for(traced.graph, optimizer)
+        assert d.issues == [], optimizer
+        assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS)}, optimizer
+
+
+def test_a_mean_of_bounded_entries_over_a_growing_count_is_bounded_but_not_a_sum():
+    """A mean (multiplier <= 1/count) of bounded entries is bounded, so exp of it states the bounded range; their sum
+    over the growing count is not: sub-Gaussian for tanh of sub-Gaussian entries (independent along it given the
+    map's input, as those are), none for bounded data (its entries need not be independent)."""
+    g = Graph()
+    n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), n, "W"), "tanh", name="t")
+    mean = g.feature_reduce(h, n, one, "mean_h", "mean", (-1,), True)
+    total = g.feature_reduce(h, n, one, "sum_h", "sum", (-1,), True)
+    other = Graph()
+    m = other.dim("hidden", width=1)
+    data = other.feature_reduce(other.input("u", m, encoding="dense"), m, other.dim("one", base_size=1), "sum_u", "sum",
+                                (-1,), True)
+    assert (entry_tail(mean), entry_tail(total), entry_tail(data)) == (Tail(BOUNDED), Tail(SUBGAUSSIAN), None)
+    g.loss(g.linear(g.act(mean, "exp", name="e"), g.dim("out"), "W_out"))
+    assert bounded_input_range("e", "exp", EXP_CLAIMS) in derive(g).stated
+    lint(g, ADAM, sizes={"one": 1})     # a freed mean multiplier (a rescaling site) leaves exp no tail: no crash
+
+
+def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_restore():
+    """Bounded data need not have independent entries: a derived scale of it is sub-Gaussian at its scale but
+    independent along no dim (`derived_scale_tail`), so its sum over a growing count, or that of a tanh of it, derives
+    none, as the data's own sum does, and exp of such a sum is refused; so is data times or plus a sub-Gaussian map. A
+    tanh of a linear map is bounded and independent along its output dim given the map's input: scaled and summed, it
+    is sub-Gaussian. Joined with the map it is a function of, it shares the map's random source: along none
+    (conservative: tanh(h_i) h_i are in fact independent given x)."""
+    g = Graph()
+    n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    u = g.input("u", n, encoding="dense")
+    h = g.linear(g.input("x", g.dim("in")), n, "W")
+    t = g.act(h, "tanh", name="t")
+
+    def total(x, name):
+        return g.feature_reduce(x, n, one, name, "sum", (-1,), True)
+
+    scaled = g.scale(u, n.size, name="su")
+    sums = [total(u, "s0"), total(scaled, "s1"), total(g.act(scaled, "tanh", name="ts"), "s2")]
+    assert (entry_tail(u), entry_tail(scaled), [entry_tail(x) for x in sums]) == \
+        (Tail(BOUNDED), Tail(SUBGAUSSIAN), [None] * 3)
+    with pytest.raises(ValueError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
+                                         "input s1"):
+        g.act(sums[1], "exp", name="e")
+    mixed = [g.mul(u, h, "uh"), g.add(u, h, "u+h")]
+    assert ([entry_tail(x) for x in mixed], [entry_tail(total(x, f"s_{x.name}")) for x in mixed]) == \
+        ([Tail(SUBGAUSSIAN)] * 2, [None] * 2)
+    independent = g.scale(t, n.size, name="st")
+    along = frozenset({n})
+    assert (entry_tail(t), entry_tail(independent), entry_tail(total(independent, "s3"))) == \
+        (Tail(BOUNDED, along), Tail(SUBGAUSSIAN, along), Tail(SUBGAUSSIAN))
+    assert (entry_tail(g.mul(t, h, "th")), entry_tail(g.add(t, h, "t+h"))) == (Tail(SUBGAUSSIAN),) * 2
+
+
+@pytest.mark.parametrize("shared", ("chained", "added"))
+def test_a_join_of_operands_sharing_a_random_source_is_independent_along_no_dim(shared):
+    """Each operand independent along n does not make their product's terms independent (U_i, B_i = Z U_i on an
+    event of probability 1/n, else V_i: E e^(lambda sum_i U_i B_i / sqrt n) >= cosh(lambda sqrt n) / n), so a join
+    (product, sum, bias) of operands sharing a random source (`primitives.base.random_sources`: b reads a's map W1,
+    chained or through a sum; a bias on such a sum) conservatively keeps its law but no independence (here the terms
+    are in fact independent given a; the rule does not see that); a growing sum of their product derives none and exp
+    of it is refused. Operands with disjoint sources (other maps, the same data x) are independent as whole vectors:
+    their product summed over n is sub-Gaussian and exp of it reads `subgaussian_input`."""
+    g = Graph()
+    n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    x, y = g.input("x", g.dim("in")), g.input("y", g.dim("in2"))
+    a = g.act(g.linear(x, n, "W1"), "tanh", name="a")
+    pre = g.linear(a, n, "W2") if shared == "chained" else g.add(g.linear(a, n, "W2"), g.linear(y, n, "W3"), "pre")
+    b = g.act(pre, "tanh", name="b")
+    c = g.act(g.linear(x, n, "W4"), "tanh", name="c")
+    along = frozenset({n})
+    assert [entry_tail(t) for t in (a, b, c)] == [Tail(BOUNDED, along)] * 3
+    joins = [g.mul(a, b, "ab"), g.add(a, b, "a+b"), g.bias(a, "bias", (n,), zero_init=False), g.mul(a, c, "ac")]
+    assert [entry_tail(t) for t in joins] == [Tail(BOUNDED), Tail(BOUNDED), Tail(SUBGAUSSIAN, along),
+                                              Tail(BOUNDED, along)]
+    assert entry_tail(g.bias(g.add(a, g.linear(a, n, "W5"), "a+W5a"), "bias2", (n,), zero_init=False)) == \
+        Tail(SUBGAUSSIAN)
+
+    def total(t, name):
+        return g.feature_reduce(t, n, one, name, "sum", (-1,), True)
+
+    with pytest.raises(ValueError, match="or product of operands that share a random source"):
+        g.act(total(joins[0], "s_ab"), "exp", name="e_ab")
+    disjoint = total(joins[3], "s_ac")
+    assert entry_tail(disjoint) == Tail(SUBGAUSSIAN)
+    g.loss(g.linear(g.act(disjoint, "exp", name="e"), g.dim("out"), "W_out"))
+    assert subgaussian_input("e", "exp", EXP_CLAIMS) in derive(g).stated
+
+
+def test_a_residual_stream_shares_a_random_source_with_every_random_operand():
+    """A stream at a typical layer depends on the draws of the layers before it and what they read (a map V y computed
+    before the stream, written into it by every block), which the graph does not list: a join of a function of it with
+    any random operand is independent along no dim; with a non-random one it keeps the dims."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in")), n, "E"), "s", Mono.of(depth=1))
+    read = g.linear(g.act(s, "tanh", name="t"), n, "W")
+    joins = [g.add(read, g.linear(g.input("y", g.dim("in2")), n, "V"), "join"),
+             g.add(read, g.linear(g.input("z", g.dim("in3")), n, "Z", zero_init=True), "zero")]
+    g.residual(s, joins[0], "r")
+    assert [entry_tail(t) for t in joins] == [Tail(SUBGAUSSIAN), Tail(SUBGAUSSIAN, frozenset({n}))]
+
+
+def test_a_bias_joined_with_an_input_sharing_its_random_source_keeps_no_independence():
+    """A random bias is an operand of its join (`primitives.base.heavier`'s parameter tail): read after a residual
+    stream (`STREAMED`, conservatively a source shared with every random operand) x + b keeps its law but no dims,
+    while the same map and bias off the stream keeps the map's dims; a bias tied across two joins is shared by both."""
+    def joined(streamed: bool, tied: bool = False):
+        g = Graph()
+        n = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in")), n, "E")
+        if streamed:
+            h = g.stream(h, "s", Mono.of(depth=1))
+        out = g.bias(g.linear(g.act(h, "tanh", name="t"), n, "W"), "b", (n,), zero_init=False)
+        if tied:
+            out = g.bias(g.act(out, "tanh", name="t2"), "b2", (n,), zero_init=False, param_name="b")
+        if streamed:
+            g.residual(h, out, "r")
+        return entry_tail(out), n
+
+    tail, n = joined(streamed=True)
+    assert tail == Tail(SUBGAUSSIAN)
+    tail, n = joined(streamed=False)
+    assert tail == Tail(SUBGAUSSIAN, frozenset({n}))
+    assert joined(streamed=False, tied=True)[0] == Tail(SUBGAUSSIAN)
+
+
+@pytest.mark.parametrize("data", (True, False))
+def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_along_it(data):
+    """A Gaussian gain over heads (bounded data, or tanh of a map), or a weight shared over heads (a linear over the
+    trailing dim only), multiplies all of a head's entries by one draw, so its entries are dependent along the dims it
+    is shared across (w_a sum_b x_ab: sub-exponential over a fixed count, not derived over a growing one). A growing
+    sum over such a dim derives no tail and exp of it is refused, as is a linear map summing over such a dim; over the
+    dims it varies along, the sum is sub-Gaussian."""
+    g = Graph()
+    heads, hidden, k = g.dim("heads", width=1), g.dim("hidden", width=1), g.dim("k", base_size=1)
+    one, c = g.dim("one", base_size=1), g.dim("c", base_size=1)
+    g.init_laws["w"] = "normal"
+    x = (g.input("u", (heads, hidden), encoding="dense") if data
+         else g.act(g.linear(g.input("x", g.dim("in")), (heads, hidden), "W"), "tanh", name="t"))
+    gained = g.gain(x, "gained", (heads,), "w")
+    shared = g.linear(g.act(g.linear(g.input("y", g.dim("in2")), (heads, k), "V"), "tanh", name="tv"), c, "S",
+                      over=(k,))
+    assert (entry_tail(gained), entry_tail(shared)) == (Tail(SUBGAUSSIAN, frozenset({heads})),
+                                                        Tail(SUBGAUSSIAN, frozenset({c})))
+    assert entry_tail(g.linear(gained, g.dim("out"), "R")) is None
+    over_shared = [g.feature_reduce(gained, hidden, (heads, one), "s_hidden", "sum", (-1,), True),
+                   g.feature_reduce(shared, heads, (one, c), "s_shared", "sum", (-2,), True)]
+    assert [entry_tail(s) for s in over_shared] == [None, None]
+    for s in over_shared:
+        with pytest.raises(ValueError, match=f"nor a sub-Gaussian law at init for its input {s.name}"):
+            g.act(s, "exp", name=f"e_{s.name}")
+    over_heads = g.feature_reduce(gained, heads, (one, hidden), "s_heads", "sum", (-2,), True)
+    assert entry_tail(over_heads) == Tail(SUBGAUSSIAN)
+    g.loss(g.linear(g.act(over_heads, "exp", name="e"), g.dim("o"), "W_out"))
+    assert subgaussian_input("e", "exp", EXP_CLAIMS) in derive(g).stated
+
+
+@pytest.mark.parametrize("tied", (True, False))
+def test_a_tied_weight_derives_no_tail(tied):
+    """A tied W may read an input built from its own entries, so a tied linear map derives no tail (`Param.tied`):
+    W x and W^T y, their product's sum, and exp of it is refused. An untied pair is independent along the dim; so is
+    the sum."""
+    g = Graph()
+    d, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
+    h1 = g.act(g.linear(g.input("x", g.dim("in")), d, "W0"), "tanh", name="t1")
+    h2 = g.act(g.linear(g.input("y", g.dim("in2")), d, "V"), "tanh", name="t2")
+    a = g.linear(h1, d, "W")
+    b = g.linear(h2, d, "W2", shared="W", parameter_transpose=True) if tied else g.linear(h2, d, "W2")
+    total = g.feature_reduce(g.mul(g.act(a, "tanh", name="t"), b, "ab"), d, one, "s", "sum", (-1,), True)
+    assert [entry_tail(t) for t in (a, b)] == [None if tied else Tail(SUBGAUSSIAN, frozenset({d}))] * 2
+    assert entry_tail(total) == (None if tied else Tail(SUBGAUSSIAN))
+    if tied:
+        with pytest.raises(ValueError, match="nor a sub-Gaussian law at init for its input s"):
+            g.act(total, "exp", name="e")
+
+
+def test_a_depth_tied_weight_derives_no_tail():
+    """A weight shared by every layer of its block (`Graph.tie_depth`) reads an input built from its own entries."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    a = g.linear(g.input("x", g.dim("in")), d, "W")
+    assert entry_tail(a) == Tail(SUBGAUSSIAN, frozenset({d}))
+    g.tie_depth("W")
+    assert entry_tail(a) is None
+
+
+def test_exp_of_a_head_tied_to_its_embedding_is_refused():
+    """y_tok = sum_j E_j,tok tanh(E_j,tok) adds coherently (~ sqrt(n) at the derived scales), so its exponential
+    moments grow with the width: a linear map tied to the embedding its input is built from derives no tail."""
+    g = Graph()
+    n, m = g.dim("hidden", width=1), g.dim("tokens", width=1)
+    t = g.act(g.linear(g.input("tok", m, encoding="one_hot"), n, "E"), "tanh", name="t")
+    y = g.linear(t, m, "head", shared="E", parameter_transpose=True)
+    assert entry_tail(y) is None
+    with pytest.raises(ValueError, match="of a tied linear map"):
+        g.act(y, "exp", name="e")
+
+
+def test_an_orthogonal_init_leaves_the_sub_gaussian_input_premise_uncovered():
+    """The sub-Gaussian induction reads i.i.d. weight entries: an orthogonal init's rows are dependent, so its stated
+    coverage names each exp read under `assumptions.subgaussian_input`; an i.i.d. uniform init's does not."""
+    g = Graph()
+    g.loss(g.linear(g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W"), "exp", name="e"),
+                    g.dim("out"), "W_out"))
+    assert "i.i.d. zero-mean weight entries" in subgaussian_input("e", "exp", EXP_CLAIMS).statement
+    laws = init_law.InitLaw
+    covered = {law: init_law.stated(law, g)[0].statement for law in (laws.ORTHOGONAL, laws.UNIFORM)}
+    assert "the sub-Gaussian inputs of e (" in covered[laws.ORTHOGONAL]
+    assert "sub-Gaussian inputs" not in covered[laws.UNIFORM]
+
+
+def test_memoised_entry_tails_keep_their_ops_alive():
+    """Inside a derivation scope the entry tails and floors are memoised per op, holding the op: a graph freed inside
+    the scope (`solve._pretraining`'s copies) never lends a later one its ids, and with them a stale label. Proxy
+    checked: the op stays alive after its graph is freed, so no later op can take its id."""
+    with rule_memo.scope():
+        g = Graph()
+        t = g.act(g.input("u", g.dim("hidden", width=1), encoding="dense"), "tanh", name="t")
+        assert (entry_tail(t), entry_floor(t)) == (Tail(BOUNDED), None)
+        op = weakref.ref(t.producer)
+        del g, t
+        gc.collect()
+        assert op() is not None
+
+
+@pytest.mark.parametrize(("zero_init", "law", "tail"), (
+    (False, None, SUBGAUSSIAN), (False, "normal", SUBGAUSSIAN), (False, "const", None), (False, "rescaled", None),
+    (True, "const", SUBGAUSSIAN)))
+def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_init, law, tail):
+    """A constant nonzero or kept init over a growing fan-in of a nonzero-mean bounded input grows like sqrt(n); a
+    zero init gives zero, within any tail."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    if law is not None:
+        g.init_laws["W"] = law
+    expected = None if tail is None else Tail(tail, frozenset({n}))
+    assert entry_tail(g.linear(g.input("x", g.dim("in")), n, "W", zero_init=zero_init)) == expected
+
+
+@pytest.mark.parametrize(("fn", "reason"), (
+    (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
+    (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
+    (lambda x: x.rsqrt(), "rsqrt"),
+    (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
+    (lambda x: x ** -1, "only literal integer powers"),
+    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
+    (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
+def test_powers_without_a_scale_rule_are_refused(fn, reason):
+    """A power with no rule, and sqrt of an input the graph does not floor at a positive constant (h * h is only
+    nonnegative; a sigmoid of an unbounded input approaches 0), are refused with the reason."""
+    with pytest.raises(FrontendError, match=reason):
+        trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+@pytest.mark.parametrize("fn", [
+    lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
+    lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x))), lambda x: x * torch.sqrt((x * x).mean(-1, keepdim=True) + 1.0),
+    lambda x: x * torch.sqrt((x * x).sum(-1, keepdim=True) + 1.0),
+    lambda x: x * torch.sqrt(torch.sigmoid(torch.tanh(x)).mean(-1, keepdim=True))])
+def test_sqrt_of_a_floored_input_traces(fn):
+    """sqrt of h * h + c (a nonnegative value plus a positive constant), of a sigmoid of a bounded input, or of a mean
+    or sum over features of either (a hand-written RMS statistic, not a norm): an act whose derivation states its
+    input's positive floor (`assumptions.positive_input_floor`)."""
+    traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (op,) = [o for o in traced.graph.ops if o.kind == "act" and o.attrs["fn"] == "sqrt"]
+    assert positive_input_floor(op.output.name, "sqrt", range_claims("sqrt")) in derive(
+        traced.graph).stated
+
+
+class BiasedGate(nn.Module):
+    """sqrt of a sigmoid of tanh(h) plus a trained bias: bounded at init (a zero bias), not at every step."""
+    def __init__(self, width: int):
+        super().__init__()
+        self.fc, self.head, self.b = nn.Linear(32, width), nn.Linear(width, 10), nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        return self.head(torch.sqrt(torch.sigmoid(torch.tanh(self.fc(x)) + self.b)))
+
+
+def test_a_sigmoid_floors_only_an_input_capped_at_every_step():
+    """sigmoid(x) >= sigmoid(-M) needs |x| <= M at every step: a tanh's output is (its cap), tanh(h) + a trained bias
+    is not (the bias drifts), so sqrt of its sigmoid is refused."""
+    with pytest.raises(FrontendError, match="no positive floor for its input sigmoid"):
+        trace(BiasedGate, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+@pytest.mark.parametrize("negated", [False, True])
+def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch, negated):
+    """relu is declared nonnegative, so relu(h) + c is floored at c; -relu is one-signed but nonpositive, so
+    -relu(h) + c has no floor (it reaches below 0)."""
+    flipped = replace(ACTIVATIONS["relu"], torch=lambda x: -torch.relu(x), numpy=lambda x: -np.maximum(x, 0.0),
+                      nonnegative=False)
+    monkeypatch.setitem(ACTIVATIONS, "relu", flipped if negated else ACTIVATIONS["relu"])
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W")
+    shifted = g.offset(g.act(h, "relu", name="r"), "shifted", value=1.0)
+    assert ACTIVATIONS["relu"].one_signed
+    assert entry_floor(shifted) == (None if negated else POSITIVE)
+
+
+def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
+    """c n^f sum_j x_j over n entries each >= m > 0 is >= c n^(1+f) m: a mean (f = -1) or a sum (f = 0) of floored
+    entries keeps the floor, a fixed shrinking multiplier (f < -1) only nonnegativity, and a freed one (derived, as
+    `rescaling` frees it) none."""
+    g = Graph()
+    d_in, n = g.dim("in"), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", d_in), n, "W")
+    floored = {POSITIVE: g.offset(g.mul(h, h, "sq"), "pos", value=1.0), NONNEGATIVE: g.mul(h, h, "sq2")}
+    for floor, x in floored.items():
+        for operation in ("mean", "sum"):
+            reduced = g.feature_reduce(x, (n,), (), f"{operation}_{floor}", operation, (-1,), False)
+            op = reduced.producer
+            assert entry_floor(reduced) == floor
+            op.attrs["factor"] = total_size((n,)) * -2
+            assert entry_floor(reduced) == NONNEGATIVE
+            op.attrs["factor"] = None
+            assert entry_floor(reduced) is None
+
+
+@pytest.mark.parametrize(("fn", "kind", "slope"), [
+    (lambda x: F.leaky_relu(x), "leaky_relu", None), (lambda x: F.leaky_relu(x, 0.2), "leaky_relu", 0.2),
+    (lambda x: F.leaky_relu(x, negative_slope=0.01), "leaky_relu", None), (nn.LeakyReLU(0.3), "leaky_relu", 0.3),
+    (lambda x: F.leaky_relu(x, 0.0), "relu", None), (nn.LeakyReLU(1.0), "identity", None)])
+def test_leaky_relu_traces_as_one_family(fn, kind, slope):
+    """F.leaky_relu and nn.LeakyReLU at a negative slope s trace to the leaky_relu family's member at s (the default
+    0.01 is the registry entry itself); s = 0 is relu and s = 1 the identity exactly."""
+    traced = trace(lambda w: Elementwise(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    acts = [o for o in traced.graph.ops if o.kind == "act"]
+    assert [(o.attrs["fn"], o.attrs.get("negative_slope")) for o in acts] == ([(kind, slope)] if kind != "identity"
+                                                                              else [("identity", None)])
+
+
+@pytest.mark.parametrize("slope", [0.0, 1.0])
+def test_leaky_relu_at_its_ends_executes_as_the_activation_it_traces_to(slope):
+    """F.leaky_relu at s = 0 and s = 1 equals the registry entry its trace names (relu, the identity) in forward and
+    backward, at 0 too (torch takes the slope there: relu'(0) = 0, identity'(0) = 1)."""
+    traced = trace(lambda w: Elementwise(w, lambda x: F.leaky_relu(x, slope)), lambda m: (torch.randn(4, 32),),
+                   (32, 64), {"x": "BF"})
+    (fn,) = [op.attrs["fn"] for op in traced.graph.ops if op.kind == "act"]
+    x = torch.cat((torch.randn(64, dtype=torch.float64), torch.zeros(3, dtype=torch.float64)))
+    ours, theirs = x.clone().requires_grad_(), x.clone().requires_grad_()
+    y, expected = resolve(ACTIVATIONS[fn].torch)(ours), F.leaky_relu(theirs, slope)
+    g = torch.randn_like(x)
+    y.backward(g)
+    expected.backward(g)
+    assert torch.equal(y, expected) and torch.equal(ours.grad, theirs.grad)
+
+
+@pytest.mark.parametrize("slope", [-0.1, 1.5])
+def test_leaky_relu_outside_its_claims_is_refused(slope):
+    with pytest.raises(FrontendError, match=f"negative_slope={slope}: its claims hold for negative_slope in"):
+        trace(lambda w: Elementwise(w, lambda x: F.leaky_relu(x, slope)), lambda m: (torch.randn(4, 32),), (32, 64),
+              {"x": "BF"})
+
+
+class IdsPower(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 10)
+
+    def forward(self, idx):
+        return self.head(self.emb(idx ** 2 % 64))
+
+
+def test_a_power_of_a_non_activation_is_refused_by_its_kind():
+    """A parameter, buffer or position table's power is folded with it (a parameter map, a fixed table); one of
+    integer ids reaches the power rule, which refuses it naming the kind."""
+    with pytest.raises(FrontendError, match="a power of a value of kind 'ids' \\(not a computed activation\\)"):
+        trace(IdsPower, lambda m: (torch.randint(0, 8, (2, 16)),), (32, 64), {"idx": "BT"})
+
+
+def test_a_shape_derived_constant_exponent_traces_as_a_product():
+    """x ** x.shape[0] at a fixed batch of 2 is x ** 2 at every build: one `mul` of x with itself."""
+    t = trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
+              {"x": "BF"})
+    (mul,) = [op for op in t.graph.ops if op.kind == "mul"]
+    assert mul.inputs[0] is mul.inputs[1]
+
+
 class AddsConstants(nn.Module):
     def __init__(self, width: int, constant=1e-6):
         super().__init__()
@@ -4872,11 +5543,11 @@ def test_a_learned_table_over_position_pairs_is_a_score_bias_at_the_identity_ind
 
 class BucketBias(nn.Module):
     """Attention whose scores get a learned (bucket, head) table read at the buckets of |key - query| (T5's relative
-    position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the
-    dtype's lowest value; the near misses: buckets of the token ids (a data-dependent map), a scaled table, a finite
-    fill, a table added to a parameter, a table that varies along the batch, a table passed as SDPA's value (by
-    keyword) and SDPA's operands all passed by keyword. ``bucketing`` maps the key - query offsets to buckets;
-    ``shared``: the table biases two attention layers."""
+    position bias), added to the scores ("eager"), as SDPA's mask ("sdpa") or masked causally with -inf or the dtype's
+    lowest value, or read by indexing the table's rows ("indexed", timm's Swin); the near misses: buckets of the token
+    ids (a data-dependent map), a scaled table, a finite fill, a table added to a parameter, a table that varies along
+    the batch, a table passed as SDPA's value (by keyword) and SDPA's operands all passed by keyword. ``bucketing`` maps
+    the key - query offsets to buckets; ``shared``: the table biases two attention layers."""
 
     def __init__(self, width, mode, batch=2, buckets=4, bucketing=lambda offsets: offsets.abs().clamp(max=3)):
         super().__init__()
@@ -4908,6 +5579,7 @@ class BucketBias(nn.Module):
                     "lowest": lambda: torch.where(causal, bias, torch.finfo(torch.float32).min),
                     "data": lambda: self.rel((tokens[:, :, None] - tokens[:, None, :]).abs().clamp(max=3))
                     .permute(0, 3, 1, 2),
+                    "indexed": lambda: self.rel.weight[bucket].permute(2, 0, 1).unsqueeze(0),
                     "scaled": lambda: bias * 2, "finite": lambda: torch.where(causal, bias, -1e4),
                     "parameter": lambda: bias + self.out.weight[0, 0],
                     "batch": lambda: self.rel(bucket.expand(B, T, T) % torch.arange(1, B + 1)[:, None, None])
@@ -4925,7 +5597,7 @@ def _bucket_bias(mode):
     return trace(lambda width: BucketBias(width, mode), _bucket_example, (8, 16), {"x": "BTF", "tokens": "BT"})
 
 
-@pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "lowest"])
+@pytest.mark.parametrize("mode", ["eager", "sdpa", "causal", "lowest", "indexed"])
 def test_a_table_read_at_fixed_buckets_and_added_to_scores_is_a_score_bias(mode):
     traced = _bucket_bias(mode)
     (op,) = [op for op in traced.graph.ops if op.kind == "score_bias"]
@@ -5262,7 +5934,8 @@ def test_position_selection_still_rejects_when_combined_with_noncanonical_featur
 @pytest.mark.parametrize("selector", [0, -1, [0, 2], slice(0, 2)])
 @pytest.mark.parametrize("layout", ["BTFT", "BTTF"])
 @pytest.mark.parametrize("check", [False, True])
-def test_position_selection_rejects_noncanonical_storage(selector, layout, check):
+def test_position_slice_is_a_crop_and_other_selections_need_canonical_storage(selector, layout, check):
+    """A contiguous slice is a crop of the position axis; other selections need a canonical token layout."""
     class Selected(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -5271,6 +5944,10 @@ def test_position_selection_rejects_noncanonical_storage(selector, layout, check
             return x[:, selector, :, :]
 
     inputs = (torch.randn(2, 3, 4, 5),)
+    if isinstance(selector, slice):
+        traced = trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=check)
+        _assert_traced_input_gradient(traced, Selected(4), inputs)
+        return
     with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
         trace(Selected, lambda _: inputs, (4, 8), {"x": layout}, check=check)
 
@@ -6841,24 +7518,6 @@ def test_concat_dimension_must_match_exactly_across_builds(check):
         trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
 
 
-def test_position_slice_rejects_runtime_extent_bound_instead_of_freezing_it():
-    class Model(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(3, width, bias=False)
-
-        def forward(self, x):
-            y = self.proj(x)
-            return y[:, :x.shape[1] // 2]
-
-    examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match=r"getitem(?:_\d+)?: resolving a runtime position extent"):
-        trace(Model, examples, (4, 8), {"x": "BTF"})
-
-    model = Model(4)
-    assert model(torch.randn(3, 6, 3)).shape == (3, 3, 4)
-
-
 def test_position_integer_index_rejects_runtime_extent_value():
     class Model(nn.Module):
         def __init__(self, width):
@@ -6915,11 +7574,12 @@ def test_physical_reshape_split_runtime_position_axis_checks_traced_extent_at_ex
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
-    with pytest.raises(FrontendError, match=r"reshape: input has 32 elements, but traced reshape requires 16"):
+    with pytest.raises(FrontendError, match=r"input has 32 elements, but traced reshape requires 16"):
         _check_graph(traced, model, (torch.randn(2, 4, 3),), gm, recorder.values)
 
 
-def test_physical_reshape_split_spatial_position_axis_checks_traced_extent_at_execution():
+def test_physical_reshape_split_spatial_position_axis_replays_its_runtime_extent():
+    """``height // 2``, traced as 1, is a runtime extent: the split executes at other heights."""
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -6937,8 +7597,7 @@ def test_physical_reshape_split_spatial_position_axis_checks_traced_extent_at_ex
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
-    with pytest.raises(FrontendError, match=r"reshape: input has 240 elements, but traced reshape requires 80"):
-        _check_graph(traced, model, (torch.randn(2, 3, 6, 5),), gm, recorder.values)
+    _check_graph(traced, model, (torch.randn(2, 3, 6, 5),), gm, recorder.values)
 
 
 @pytest.mark.parametrize("form", ["operator", "torch", "method"])
@@ -7303,7 +7962,7 @@ def test_frontend_constructs_scalar_buffer_unsqueeze_layout_selection_compositio
             return y.reshape(2, -1, 2)
 
     inputs = (torch.randn(2, 5, 3),)
-    if unsqueeze and order == "after" and construct in {"position_slice", "position_list"}:
+    if unsqueeze and order == "after" and construct == "position_list":     # a slice off a token layout is a crop
         with pytest.raises(FrontendError, match="getitem: position selection requires a canonical token layout"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
         return
@@ -7748,7 +8407,7 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
 
     inputs = (torch.randn(2, 4, 3),)
     rejected = {"offset", "detach", "repeat", "softmax", "softmax_position", "normalize",
-                "linear", "matmul", "slice", "feature_slice"}
+                "linear", "matmul", "feature_slice"}     # a position slice off a token layout is a crop
     if operation == "repeat":
         native = Model(4)(*inputs)
         expected = inputs[0].repeat_interleave(2, dim=2)
@@ -7784,7 +8443,7 @@ def test_handlers_materialize_metadata_only_layout_inserted_position_selection(l
             return y[:, :1].flatten(1, 2)
 
     inputs = (torch.randn(*shape),)
-    if layout == "BTF" and operation in {"mean", "select", "slice_flatten"}:
+    if layout == "BTF" and operation in {"mean", "select"}:    # a position slice off a token layout is a crop
         error = "mean: position_reduce unverified reduction layout" if operation == "mean" \
             else "getitem: position selection requires a canonical token layout"
         with pytest.raises(FrontendError, match=error):

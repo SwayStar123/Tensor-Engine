@@ -1,12 +1,15 @@
-"""Fixed padding and nearest-neighbour resizing of physical spatial axes."""
+"""Fixed padding and nearest-neighbour resizing of physical spatial axes, and cyclic rolls of physical axes."""
 from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..exponents import ONE
-from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
+from ..graph import Dim, count_value
+from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import MOVES_COORDINATES, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled, same_axes
+from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
+                   rescaled, same_axes)
 from .dependence import Gather
+from .offset import runtime_leaf
 
 
 def inserts_constant(transform) -> bool:
@@ -23,14 +26,21 @@ class SpatialTransform(Gather, Primitive):
     def axis_links(self, op):
         return same_axes(op, [0])
 
-    sums = Sums.NONE  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
+    sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
+        if transform[0] == "roll" and (not input_shape or any(input_shape[d] == "batch" for d in transform[2])):
+            raise ValueError(f"{name}: a roll needs its input's physical shape and must not roll the batch axis, "
+                             "which mixes examples")
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
     def position_map(self, op):
+        transform = op.attrs["transform"]
+        if transform[0] == "roll":      # a bijection of entries: of features within a position, or of positions
+            features = all(isinstance(op.attrs["input_shape"][d], Dim) for d in transform[2])
+            return POSITION_WISE if features else PositionMap(gathers=True)
         return PositionMap(changes=True)
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
@@ -74,9 +84,11 @@ class SpatialTransform(Gather, Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         transform, shape = op.attrs["transform"], op.attrs["input_shape"]
+        if transform[0] == "roll":
+            return scaled(xs[0])       # a permutation of entries on any layout keeps every norm
         if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
             return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
-        if transform[0] == "pad" and len(transform[1]) > 2 * (len(shape) - 2):
+        if transform[0] == "pad" and any(amount != 0 for amount in transform[1][2 * (len(shape) - 2):]):
             return no_rule(op, "no bound derived: it pads the channel axis")
         # each output slot copies an input slot (a nearest resize, a crop) or holds the pad constant in every channel
         x = xs[0]
@@ -91,9 +103,19 @@ class SpatialTransform(Gather, Primitive):
         transform = op.attrs["transform"]
         if transform[0] == "pad":
             _, pad, value = transform
+            if any(type(amount) is not int for amount in pad):     # amounts of runtime extents (`count_value`)
+                pad = tuple(count_value(amount, runtime_leaf(ctx)) for amount in pad)
+                if op.attrs.get("crop") and any(not 0 <= -before <= size + after <= size for size, before, after
+                                                in zip(xs[0].shape[::-1], pad[::2], pad[1::2])):
+                    raise ValueError(f"{op.output.name}: at these runtime extents the slice's bounds leave the axis "
+                                     "or cross (start > stop), which Python clamps, wraps or empties and a crop would "
+                                     "pad or fail on")
             return F.pad(xs[0], pad, mode="constant", value=value)
         if transform[0] == "interpolate":
             return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
+        if transform[0] == "roll":
+            _, shifts, dims = transform
+            return xs[0].roll(shifts, dims)
         raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
     def predict(self, op, xs, ctx):
@@ -152,6 +174,8 @@ def conformance_graph():
                                       input_shape=("batch", width, 2, 2), input_sizes=(2, 32, 2, 2))
     transformed = g.spatial_transform(transformed, "crop_pad", ("pad", (-1, 1, -1, 2), 0.25),
                                       input_shape=("batch", width, 4, 6), input_sizes=(2, 32, 4, 6))
+    transformed = g.spatial_transform(transformed, "roll", ("roll", (3, 2, -1), (1, 2, 3)),
+                                      input_shape=("batch", width, 5, 6), input_sizes=(2, 32, 5, 6))
     tokens = g.reshape(transformed, transformed.dims, "tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
     tokens.layout = ("batch", ONE, width)
