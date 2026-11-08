@@ -67,12 +67,12 @@ LINEAR_INIT_COHERENT = Claim(
                "the squared mean k^2 c^2 n^2 s^4, the fluctuation of sum_j W_ij^2 (k^2 c^2 n (m4 - s^4)), and the "
                "CLT noise of the remainder (k^2 s^2 sum_j E[z_j^2], `linear_init_forward`). Exponent reading: with "
                "n = N^f, s = N^sigma, k = N^factor and the own component of RMS c s = N^x (its scale along the "
-               "graph, `solve._own_scales`; the input's full scale, an upper bound, where no op path derives it), "
+               "graph, `solve._own_scales`; the input's full scale, an upper bound, where no own rule derives it), "
                "the mean is N^(sigma + f + x + factor). It dominates the sum-of-squares fluctuation "
                "sigma + f/2 + x + factor (m4 = O(s^4), e.g. 3 s^4 for Gaussian weights) since f >= 0, so the rule "
                "keeps the one term; the remainder's CLT term (`linear_init_forward` at the input's scale) is read "
-               "beside it (`solve._forward`). The decomposition is exact for a tied head reading its own embedding (c = 1, "
-               "z = the other parts of the stream); with a norm in between, c is the norm's 1/RMS, deterministic only "
+               "beside it (`solve._forward`). The decomposition is exact for a tied head reading its own embedding "
+               "(c = 1, z = the other parts of the stream); with a norm in between, c is the norm's 1/RMS, deterministic only "
                "in the wide limit, and the branches added to the stream are independent of the row only in the "
                "wide limit (Tensor Programs: a fresh Gaussian matrix's output): approximations."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)), ("factor", F(1))),),

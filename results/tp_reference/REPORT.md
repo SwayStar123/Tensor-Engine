@@ -65,7 +65,7 @@ point (`Orders.fixed_point`) was 2 in 85 runs, 3 in 2; no run ended before it.
 | At the fixed point, scan / depth-read alignment: fuzz 25 60, fuzz 34 6 | 66 | Stated: `attainment step undetermined` (`onset.TRAINED_ALIGNMENT`), cited on the rows. Limit vs finite width open: `experiments/onset_attainment.py`. |
 | At the fixed point, fuzz 28 (Sinkhorn mixer, F11) | 12 | **Open: neither shown attained nor stated.** |
 | F11 init gradient, fuzz 28 (step-0 gradient, step-1 update) | 12 | **Open: neither shown attained nor stated.** |
-| Gemma init logits | 4 | Fixed (task 97): the own fraction is an LP term; the row agrees (`test_gemmas_init_logits_agree_with_the_limit`). |
+| Gemma init logits | 4 | Fixed (task 97, the own fraction as an LP term): agree (`test_gemmas_init_logits_agree_with_the_limit`). |
 
 **Nondegeneracy rows (242, open; not counted among the real rows)**: F3, shared gains and copy sums (q/k-norm, qwen3 /
 gemma3 gains, k_rep of parallel_block / GQA, fuzz 36): the stated training-built means, tested below the limit's floor.

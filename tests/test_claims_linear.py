@@ -303,41 +303,54 @@ def test_init_coherence_rejects_a_same_named_tensor_from_another_graph():
         derive_for(graph, ADAM, Assumptions(init_coherent=(foreign,)))
 
 
-def _tied_through(between):
-    """An embedding, ``between`` (g, embedding output) -> tensor, added to an independent branch, normed and read by its
-    tied head."""
+def _tied_through(between, readout=lambda g, head: head):
+    """An embedding, then ``between`` (g, its output) -> tensor, added to an independent branch, normed and read by its
+    tied head; the loss reads ``readout`` (g, head)."""
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d_model", width=1), g.dim("feat")
     e = between(g, g.linear(g.input("tokens", vocab), d, "embed"))
     h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
-    g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    g.loss(readout(g, g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",))))
     return g
 
 
+def _small(g, e):
+    return g.scale(e, Mono.of(width=F(-1, 2)), name="small")
+
+
+def _attended(g, e):
+    """The embedding averaged over positions by attention (its values: the embedding itself) beside itself."""
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    a = g.norm(e, "ln_e")
+    scores = g.contract(g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k"), over=head_dim,
+                        name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), g.reshape(e, (heads, head_dim), "v"), "attn")
+    return g.add(e, g.reshape(o, e.dims, "merge"), "mixed")
+
+
 def test_the_coherent_reading_takes_the_own_components_derived_scale():
-    """An embedding scaled by n^-1/2 beside a stream of unit scale: the head's input carries its own rows at a fraction of
-    its scale (`solve.OwnFraction`). The head's forward is the larger of the coherent reading at the own component's
-    scale and the remainder's CLT sum at the input's, its fraction the own component's (the scaled embedding's, through
-    the norm) over the input's; no issue is left."""
+    """An embedding scaled by n^-1/2 beside a stream of unit scale: the head's input carries its own rows at a fraction
+    below one of its scale (`solve.OwnFraction`), the head's forward is the larger of the coherent and remainder
+    terms, and no issue is left. (Their values are checked against the TP limit in `test_tp_reference.py`.)"""
     from tensor_engine import ADAM, derive_for
-    d = derive_for(_tied_through(lambda g, e: g.scale(e, Mono.of(width=F(-1, 2)), name="small")), ADAM)
+    d = derive_for(_tied_through(_small), ADAM)
     assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
     f = d.own_fractions["unembed"]
-    assert f.fraction == d.forward["small"] - d.forward["h"]
-    assert not ONE.le(f.fraction)                    # diluted
+    assert not ONE.le(f.fraction)
     assert d.forward["unembed"] == mono_max([f.coherent, f.remainder])
-    assert f.remainder.le(f.coherent) == f.threshold.le(f.fraction)
     assert not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
 
 
-def test_an_own_component_no_path_derives_keeps_the_full_scale_reading_and_says_so():
-    """A feature softmax has no own rule (`Primitive.own_gains`): the head's coherent reading stays at its input's full
-    scale, an overestimate the derivation reports."""
+@pytest.mark.parametrize("between", [lambda g, e: g.feature_softmax(e, e.dims[-1], name="soft"), _attended],
+                         ids=["feature_softmax", "attention"])
+def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_so(between):
+    """The own component passes an op with no own rule (`Primitive.own_gains`; `provenance` says its output carries
+    it): the head's coherent reading stays at its input's full scale, an overestimate the derivation reports."""
     from tensor_engine import ADAM, derive_for
-    d = derive_for(_tied_through(lambda g, e: g.feature_softmax(e, e.dims[-1], name="soft")), ADAM)
+    d = derive_for(_tied_through(between), ADAM)
     assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
     assert "unembed" not in d.own_fractions
-    assert any("LINEAR_INIT_COHERENT" in i and "no op path derives" in i for i in d.issues)
+    assert any("LINEAR_INIT_COHERENT" in i and "no own rule derives" in i for i in d.issues)
 
 
 def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
@@ -348,6 +361,33 @@ def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
     assert f.fraction == ONE and d.forward["unembed"] == f.coherent and f.remainder.le(f.coherent)
     assert not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
     assert not derive_for(deep_transformer(tied=False), ADAM).own_fractions
+
+
+@pytest.mark.parametrize("readout", [
+    lambda g, head: g.norm(head, "z", gain=False),               # read negatively: its terms' attainment is read
+    lambda g, head: g.residual(g.stream(g.input("u", head.dims[-1]), "st", depth=Mono.of(depth=1)), head, "r",
+                               scale=Mono.of(depth=-1))],        # an imposed scale: its terms' paths are expanded
+    ids=["divided", "imposed"])
+def test_a_split_readout_derives_where_its_output_is_read(readout):
+    """The own fraction's terms read tensors upstream of the head's input; a readout divided by a later op or under an
+    imposed scale derives with its fraction."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_tied_through(_small, readout), ADAM)
+    assert not ONE.le(d.own_fractions["unembed"].fraction)
+
+
+@pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
+def test_a_unit_tied_head_is_unit_through_one_of_its_terms(desiderata):
+    """A required-unit tied head: its forward is a max of the own fraction's terms, one of which is unit (a case
+    split); the undiluted transformer's and, at stability alone, Gemma's shape's both derive unit."""
+    from tensor_engine import ADAM, Assumptions, derive_for
+    from tests.tp_models import diluted_tied_head
+    graphs = [(deep_transformer(tied=True), "unembed")] + ([(diluted_tied_head(), "head")] if desiderata == () else [])
+    for g, head in graphs:
+        g.require_unit(g.tensors[head])
+        d = derive_for(g, ADAM) if desiderata is None else derive_for(g, ADAM, Assumptions(desiderata=desiderata))
+        assert d.forward[head] == ONE and head in d.own_fractions
+        assert not [i for i in d.issues if i.startswith("violated:")]
 
 
 def test_grown_rank_one_steps_on_the_executed_linear():

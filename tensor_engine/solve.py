@@ -52,7 +52,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
@@ -71,7 +71,7 @@ from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
-from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, forward_attained, sym
+from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           NORM_EPS_DOMINANCE, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
                           GradientScale, Propagation, Stated, Structure, attained_divisors,
@@ -677,8 +677,26 @@ def _symbolic_forward(op: Op, concrete: ParamScales | None, a: Assumptions, ctx)
     return found, values
 
 
+def _symbolic_readings(op: Op, concrete: ParamScales | None, a: Assumptions, ctx, own: Own | None) -> list:
+    """`_symbolic_forward`'s (values, attributed terms) of each rule call `_forward` makes: the coherent reading at each
+    own scale (input 0's value), the remainder's under the incoherent reading."""
+    found, values = _symbolic_forward(op, concrete, a, ctx)
+    if own is None:
+        return [(values, found)]
+    rest, at_input = _symbolic_forward(op, concrete, _incoherent(a, op), ctx)
+    return [({**values, "x0": o}, found) for o in own.scales] + [(at_input, rest)]
+
+
+def _reading_of(role: Affine, readings: list) -> tuple:
+    """The (values, attributed terms) of ``readings`` with a term equal to ``role`` (the first: `forward_attained`
+    then names what is missing)."""
+    return next(((values, found) for values, found in readings
+                 if any(concrete(f.term, values) == role or concrete(f.returned, values) == role for f in found or ())),
+                readings[0])
+
+
 def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int,
-                own: list | None) -> list[Affine]:
+                own: Own | None) -> list[Affine]:
     """The op's forward terms over symbolic inputs and parameter scales (``own``: `_forward`'s), to name each term's
     role."""
     name = op.param.name if op.param else None
@@ -839,10 +857,11 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     return v
 
 
-def _forward_paths(op: Op, terms: list[Affine], inputs: list[list[Affine]]) -> list[Affine]:
-    """Expand only input maxima that coexist in one primitive forward term."""
+def _forward_paths(op: Op, terms: list[Affine], paths_of: dict[Tensor, list[Affine]]) -> list[Affine]:
+    """Expand only maxima that coexist in one primitive forward term: of the tensors it reads (its inputs, or the
+    upstream ones an own-row term reads, `_own_scales`), from ``paths_of``."""
     alternatives = []
-    by_name = {tensor.name: paths for tensor, paths in zip(op.inputs, inputs)}
+    by_name = {tensor.name: paths for tensor, paths in paths_of.items()}
     for term in terms:
         if isinstance(term, Mono):
             term = Affine(term)
@@ -853,7 +872,7 @@ def _forward_paths(op: Op, terms: list[Affine], inputs: list[list[Affine]]) -> l
                 continue
             if var.owner not in by_name:
                 raise DerivationError(
-                    f"{op.kind} op {op.output.name!r} has forward term referring to unknown input {var.owner!r}")
+                    f"{op.kind} op {op.output.name!r} has forward term referring to unknown tensor {var.owner!r}")
             paths = [path + coefficient * alternative for path in paths for alternative in by_name[var.owner]]
         alternatives.extend(paths)
     return list(dict.fromkeys(alternatives))
@@ -1013,7 +1032,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
     forward_metadata: dict[Tensor, tuple[Op, list[Affine], bool]] = {}
-    own_of: dict[Tensor, list | None] = {}       # a use's own component scales (`_own_scales`), read by `_forward`
+    own_of: dict[Tensor, Own | None] = {}       # a use's own component (`_own_scales`), read by `_forward`
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
@@ -1074,8 +1093,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)
             forward_terms_of[out] = forward_terms
             if out in imposed_ancestors:
-                path_inputs = [forward_alternatives[t] for t in op.inputs]
-                forward_alternatives[out] = _forward_paths(op, forward_terms, path_inputs)
+                forward_alternatives[out] = _forward_paths(op, forward_terms, forward_alternatives)
             for index in op.attrs.get("imposed_scale_inputs", ()):
                 if init_zero[op.inputs[index]]:        # exactly zero at init (a zero-init writer): no scale to impose
                     continue
@@ -1091,8 +1109,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
             exact_inputs = [exact[t] for t in op.inputs]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
-            exact_terms = list(dict.fromkeys(_forward(op, exact_inputs, live.get(name), ctx, own_of.get(out))
-                                             if None not in exact_inputs and not read else []))   # equal terms: one
+            # (a use split by its own fraction is a max of terms: no exact form)
+            exact_terms = list(dict.fromkeys(rules.forward(op, exact_inputs, live.get(name), ctx)
+                                             if None not in exact_inputs and not read and own_of.get(out) is None
+                                             else []))   # equal terms: one
             exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
             if exact[out] is not None:
                 ctx.divisors[out.name] = exact[out]
@@ -1100,13 +1120,20 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
                 # Use the exact expression when there is one, else the previous solve's exact scales.
                 if exact[out] is None:
-                    fallback = _forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name),
-                                        ctx, own_of.get(out))
-                    if len(fallback) != 1:
+                    at_known = _KnownReads(known, fwd)
+                    own = None if own_of.get(out) is None else _own_scales(graph, op, at_known,
+                                                                            OwnExponents(live, ctx))
+                    fallback = _forward(op, [at_known[t] for t in op.inputs], live.get(name), ctx, own)
+                    why = f"{out.name} is exactly unit scale at init"
+                    if len(fallback) == 1:
+                        ctx.frozen = True               # built from the previous solve's scales
+                        ctx.le(-fallback[0], ONE, why)
+                        ctx.frozen = False
+                    elif own is not None:           # a max of terms: one of them is unit
+                        ctx.disjunctions.append(Desideratum("stability", tuple(-_affine(t) for t in fallback), why,
+                                                                 True))
+                    else:
                         raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
-                    ctx.frozen = True               # built from the previous solve's scales
-                    ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
-                    ctx.frozen = False
                 else:
                     ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
             ctx.frozen = forward_frozen
@@ -1244,8 +1271,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, claims_attained = forward_metadata[out]
-        found, values = _symbolic_forward(op, live.get(op.param.name if op.param else None), a, ctx)
-        term_attained = [forward_attained(op, role, values, found, positivity, structure) for role in roles]
+        readings = _symbolic_readings(op, live.get(op.param.name if op.param else None), a, ctx, own_of.get(out))
+        term_attained = [forward_attained(op, role, *_reading_of(role, readings), positivity, structure)
+                         for role in roles]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
     binding = _binding_reads(ctx)
@@ -1337,6 +1365,20 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         return build
     memo[key][2].replay()       # the claim reads and branches the skipped build logged
     return memo[key][1]
+
+
+def _affine(term) -> Affine:
+    return term if isinstance(term, Affine) else Affine(term)
+
+
+class _KnownReads(dict):
+    """Forward scales by tensor: the previous solve's (``known``, by name) where it has one, else the build's."""
+    def __init__(self, known: dict[str, Mono], fwd: dict):
+        super().__init__()
+        self.known, self.fwd = known, fwd
+
+    def __missing__(self, t: Tensor):
+        return self.known.get(t.name, self.fwd[t])
 
 
 class _Recorded(dict):
@@ -4472,7 +4514,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    grad={t.name: v for t, v in grad.items()},
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
                    crossovers=crossovers,
-                   assumed=_own_row_notes(graph, assumptions, own_fractions),
+                   assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions,
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
@@ -4745,11 +4787,11 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     return {key: found for key, found in out.items() if found}
 
 
-def _own_row_notes(graph: Graph, assumptions: Assumptions, fractions: dict[str, OwnFraction]) -> list[str]:
-    """Where a linear use reads the own rows its structure derives (`own_rows`; not one a user forced coherent) over a
+def _own_row_notes(graph: Graph, fractions: dict[str, OwnFraction]) -> list[str]:
+    """Where a linear use reads the own rows its structure derives (`own_rows`) over a
     fixed count V of outputs (a tied head on V tokens) with its coherent term active (`OwnFraction`): that term is one
-    output's, so the RMS over all of them exceeds the remainder's CLT sum only past a crossover in their ratio (~ sqrt V,
-    a base size), below which the CLT exponent holds."""
+    output's, so the RMS over all of them exceeds the remainder's CLT sum only past a crossover in their ratio
+    (~ sqrt V, a base size), below which the CLT exponent holds."""
     from .own_rows import own_rows
     from .provenance import init_provenance     # cycle: provenance imports solve
     rows = own_rows(graph, init_provenance(graph))
@@ -4757,7 +4799,7 @@ def _own_row_notes(graph: Graph, assumptions: Assumptions, fractions: dict[str, 
     for op in graph.ops:
         f = fractions.get(op.output.name)
         if (f is None or op.output.name not in rows or rows[op.output.name].missing is not None
-                or not rules.init_coherent(op, assumptions) or f.coherent.le(f.remainder)):
+                or f.coherent.le(f.remainder)):
             continue
         if any(d.size.axes for d in op.output.dims):
             continue
@@ -5053,43 +5095,63 @@ def reads_own_row(op: Op, a: Assumptions) -> bool:
     return primitives.of(op).applies_matrix and rules.init_coherent(op, a)
 
 
-def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> list | None:
-    """The scales of ``target``'s input's own component (its weight's rows, the whole output of an upstream use of the
-    same parameter), one per path (their max): `Primitive.own_gains` read on exponents, exact or not (an activation's
-    slope at 0 is an approximation); ops with no rule (random matrices, contractions, attention) drop it. In the LP a
-    norm's division is a negative forward read (`_LPContext.sound`). None: no path carries it."""
+@dataclass(frozen=True)
+class Own:
+    """A use's input's own component (`_own_scales`): its ``scales``, one per path (their max), and the reasons the
+    `Primitive.own_gains` read on the way are exponent readings only."""
+    scales: tuple
+    inexact: tuple[str, ...]
+
+
+def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> Own | None:
+    """``target``'s input's own component: its weight's rows, the whole output of an upstream use of the same parameter,
+    carried along the tensors `provenance` marks with the weight's own key (a tensor without it has none) by
+    `Primitive.own_gains` read on exponents. In the LP a norm's division is a negative forward read
+    (`_LPContext.sound`). None: no rule derives it (an op carrying the key with no own rule, or no carrier)."""
+    from .provenance import OWN, init_provenance      # cycle: provenance imports solve
+    parity, key = init_provenance(graph).parity, target.param.name + OWN
     own: dict[Tensor, list] = {}
+    inexact: dict[str, None] = {}
     upstream = {id(op) for op in Graph.upstream_ops(target.inputs)}
-    for op in (op for op in graph.ops if id(op) in upstream):
+    for op in (op for op in graph.ops if id(op) in upstream and key in parity[op.output.name]):
         if op.param is target.param:
             own[op.output] = [fwd[op.output]]
             continue
-        if not any(t in own for t in op.inputs) or (rule := primitives.of(op).own_gains(op)) is None:
-            continue
+        if (rule := primitives.of(op).own_gains(op)) is None:
+            return None
         gains = rule.gains([fwd[t] for t in op.inputs], fwd[op.output], algebra)
-        terms = [c + g for t, g in zip(op.inputs, gains) if g is not None for c in own.get(t, ())]
-        if terms:
-            own[op.output] = list(dict.fromkeys(terms))
-    return own.get(target.inputs[0])
+        own[op.output] = list(dict.fromkeys(c + g for t, g in zip(op.inputs, gains) if g is not None
+                                            for c in own.get(t, ())))
+        if rule.inexact:
+            inexact[f"{op.kind} {op.output.name}: {rule.inexact}"] = None
+    found = own.get(target.inputs[0])
+    return Own(tuple(found), tuple(inexact)) if found else None
 
 
-def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: list | None) -> list:
+def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None) -> list:
     """`rules.forward`, with a use reading its weight's own rows split as `claims.LINEAR_INIT_COHERENT` decomposes its
-    input: the coherent reading at each of the own component's scales ``own`` (`_own_scales`) and the incoherent one
-    (the remainder's CLT sum) at the input's. None: the coherent reading at the input's full scale, an upper bound."""
+    input: the coherent reading at each of the own component's scales (`_own_scales`) and the incoherent one (the
+    remainder's CLT sum) at the input's. None: the coherent reading at the input's full scale, an upper bound."""
     if own is None:
         return rules.forward(op, xs, p, ctx)
-    return [term for o in own for term in rules.forward(op, [o, *xs[1:]], p, ctx)] + _remainder(op, xs, p, ctx)
+    return [t for o in own.scales for t in rules.forward(op, [o, *xs[1:]], p, ctx)] + _remainder(op, xs, p, ctx)
 
 
 def _remainder(op: Op, xs: list, p: ParamScales | None, ctx) -> list:
     """`rules.forward` at the incoherent reading: the CLT sum of the part of the input independent of the rows."""
     a = ctx.assumptions
-    ctx.assumptions = replace(a, init_coherent=tuple(t for t in a.init_coherent if t.source is not op.output.source))
+    ctx.assumptions = _incoherent(a, op)
     try:
         return rules.forward(op, xs, p, ctx)
     finally:
         ctx.assumptions = a
+
+
+def _incoherent(a: Assumptions, op: Op) -> Assumptions:
+    """``a`` without ``op`` among the outputs coherent at init, once per rule-memo scope."""
+    same = rule_memo.token(a)
+    return rule_memo.once(("incoherent", id(same), op), same, lambda: replace(
+        a, init_coherent=tuple(t for t in a.init_coherent if t.source is not op.output.source)))
 
 
 def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
@@ -5110,13 +5172,15 @@ class OwnFraction:
     threshold: Mono
     coherent: Mono       # the coherent term at the own scale
     remainder: Mono      # the remainder's CLT term
+    inexact: tuple[str, ...] = ()     # the approximations its own scale rests on (`Own`)
 
     def __str__(self) -> str:
         wins = (self.remainder.le(self.coherent), self.coherent.le(self.remainder))
         active = {(True, True): "both", (True, False): "coherent", (False, True): "remainder",
                   (False, False): "coherent on some rays, remainder on others"}[wins]
+        rests = f"; resting on {'; '.join(self.inexact)}" if self.inexact else ""
         return (f"own fraction {self.fraction} (coherent term {self.coherent} while it is >= {self.threshold}; "
-                f"remainder {self.remainder}): {active}")
+                f"remainder {self.remainder}): {active}{rests}")
 
 
 def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
@@ -5133,13 +5197,14 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
         if own is None:
             issues[target.output.name] = (
                 f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's scale "
-                f"{x} (claims.LINEAR_INIT_COHERENT), but no op path derives its own component: the coherent init "
-                "reading overestimates")
+                f"{x} (claims.LINEAR_INIT_COHERENT), but no own rule derives its own component's scale: the "
+                "coherent init reading overestimates")
             continue
-        o, xs = mono_max(own), [fwd[t] for t in target.inputs]
+        o, xs = mono_max(own.scales), [fwd[t] for t in target.inputs]
         coherent = mono_max(rules.forward(target, [o, *xs[1:]], p, ctx))
         remainder = mono_max(_remainder(target, xs, p, ctx))
-        fractions[target.output.name] = OwnFraction(o - x, remainder - coherent + o - x, coherent, remainder)
+        fractions[target.output.name] = OwnFraction(o - x, remainder - coherent + o - x, coherent, remainder,
+                                                    own.inexact)
     return fractions, issues
 
 

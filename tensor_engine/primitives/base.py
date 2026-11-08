@@ -743,9 +743,9 @@ class Primitive:
         return kept[0] if kept else None
 
     def own_gains(self, op: Op) -> OwnGains | None:
-        """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; the exponent reading
-        (`solve._own_component_issues`) drops it (a random matrix, a contraction, softmax or attention mixes it with
-        independent sources), a numeric coefficient (`own_rows`) refuses where the output carries it."""
+        """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
+        the output carries the component, the exponent reading (`solve._own_scales`) and the numeric coefficient
+        (`own_rows`) are underived there."""
         return None
 
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------

@@ -666,7 +666,7 @@ def test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit(optimizer, desi
     assert "head" in d.own_fractions and not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
     result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
     assert result.applicable, result.out_of_reach
-    assert ("forward", "head") in result.kinds
+    assert result.kinds[("forward", "head")][0] == "agree"
     assert result.real == []
 
 
@@ -683,8 +683,8 @@ def test_the_lp_reads_the_own_fraction_so_the_embedding_init_is_the_largest_stab
 
 
 def test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains():
-    """With the block scaled down the final norm's input can sit below O(1): the LP must read that divisor at the term it
-    attains (`_LPContext._proved` does not prove a term row through its own variable), so the derived
+    """With the block scaled down the final norm's input can sit below O(1): the LP must read that divisor at the term
+    it attains (`_LPContext._proved` does not prove a term row through its own variable), so the derived
     parameterization's evaluation violates nothing."""
     d = derive_for(diluted_tied_head(Mono.of(width=Fraction(-1, 4))), ADAM, Assumptions(desiderata=()))
     assert "head" in d.own_fractions
@@ -703,4 +703,4 @@ def test_gemmas_init_logits_agree_with_the_limit(name, optimizer):
     assert "logits" in d.own_fractions
     result = limit_reference(d, base, base_depth=base_depth, lr=base_lr(g, optimizer), **SETTINGS)
     assert result.applicable, result.out_of_reach
-    assert result.kinds[("forward", "logits")][0] != "real"
+    assert result.kinds[("forward", "logits")][0] == "agree"

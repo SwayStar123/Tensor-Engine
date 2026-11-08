@@ -77,9 +77,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
-  Own fraction (task 97) leftovers: the Lean rule model reads linear's coherent branch at the input's full scale (the
-  split is `solve._forward`'s); a divided readout's own-fraction terms have no attainment reading (it would refuse); `uniqueness`'s forward-term
-  check reads the plain rule there.
+  Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
+  is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading).
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
