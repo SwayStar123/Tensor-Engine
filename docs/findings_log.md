@@ -21,10 +21,11 @@ block looks up itself are a copy per block: a use in that block reads its block'
 different blocks are left underived (the full-scale reading, reported; a path-by-path count proved unsound where writes
 mix copies). Where the residual's forward reads such a write as a CLT sum (it also varies per block), the own component
 exceeds its tensor's scale: a violation where its path's rules are exact (attained), the forward under-read (open);
-through a random gate or a randomly drawn gain the blocks' signs differ: the aligned sum is an upper bound only,
-reported as undetermined. Found on the way: the LP proved a term row reading a forward scale negatively through its own
-variable (circular), so the norm's divisor was never held; on a scaled-down block the derived parameterization then
-violated O(1) logits (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
+through a random gate or a gain whose value is not known at init (random, pretrained) the rows' coefficient is not
+certified: the aligned sum is an upper bound only, reported as undetermined. Found on the way: the LP proved a term row
+reading a forward scale negatively through its own variable (circular), so the norm's divisor was never held; on a
+scaled-down block the derived parameterization then violated O(1) logits
+(`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
 
 ## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps
 

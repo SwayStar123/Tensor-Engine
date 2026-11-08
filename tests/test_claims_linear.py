@@ -466,22 +466,30 @@ def _random_gain(g, rows):
     return g.gain(rows, "gated", dims=(), param_name="gate")
 
 
+def _pretrained_gain(g, rows):
+    out = g.gain(rows, "gated", dims=(), param_name="gate")
+    g.freeze("gate", pretrained=True)
+    return out
+
+
 @pytest.mark.parametrize("gate, init, attained", [
     (lambda g, rows: rows, None, True),
     (lambda g, rows: g.bias(rows, "gated", zero_init=False), None, True),     # adds, the rows' coefficient untouched
     (lambda g, rows: g.gain(rows, "gated", dims=(), param_name="gate"), {"gate": Mono()}, True),     # ones
     (_random_gain, {"gate": Mono()}, False),
+    (_pretrained_gain, {"gate": Mono()}, False),
     (_scalar_gate, {"Wg": Mono()}, False)],
-    ids=["plain", "random_bias", "constant_gain", "random_gain", "random_scalar_gate"])
+    ids=["plain", "random_bias", "constant_gain", "random_gain", "pretrained_gain", "random_scalar_gate"])
 def test_an_own_component_above_its_input_is_a_violation_only_where_attained(gate, init, attained):
     """Rows written in every block (aligned over depth) above the head's input's scale: a violation of its forward
-    where the path's coefficients have a certified sign (exact rules reading no random draw: attained); through a
-    random gate or a randomly drawn gain the blocks' signs differ, an upper bound only, reported as undetermined."""
+    where the path's coefficients have a certified sign (exact rules reading no parameter value unknown at init:
+    attained); through a random gate or a random or pretrained gain, an upper bound only, reported as undetermined."""
     d = _gated_writes(gate, init)
     assert not d.own_fractions["head"].fraction.le(ONE)
     violated = any(i.startswith("violated: head's input's own component") for i in d.issues)
     assert violated == attained == (("forward", "head") in d.unsound)
-    assert any("undetermined" in i for i in d.issues) != attained
+    assert any(i.startswith("assumed: head's input's own component") and "undetermined" in i
+               for i in d.issues) != attained
 
 
 def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation():

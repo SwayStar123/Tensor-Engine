@@ -67,7 +67,6 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.base import drawn_at_random
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -5195,9 +5194,9 @@ def reads_own_row(op: Op, a: Assumptions) -> bool:
 
 @dataclass(frozen=True)
 class Own:
-    """A use's input's own component (`_own_component`): its ``scales``, one per path (their max), and the reasons the
-    `Primitive.own_gains` read on the way are exponent readings only. ``missing``: why it is not derived (``scales``
-    then the part derived, a lower bound, possibly none)."""
+    """A use's input's own component (`_own_component`): its ``scales``, one per path (their max), and what leaves its
+    paths' coefficients uncertified (``inexact``: exponent-only `Primitive.own_gains`, parameter values unknown at
+    init). ``missing``: why it is not derived (``scales`` then the part derived, a lower bound, possibly none)."""
     scales: tuple[Mono | Affine, ...]
     inexact: tuple[str, ...]
     missing: str | None = None
@@ -5272,7 +5271,8 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
         read = replace(algebra, read=[])
         gains = rule.gains(xs, fwd[op.output], read)
         why = frozenset({f"{op.kind} {op.output.name}: {rule.inexact}"} if rule.inexact else ()) | frozenset(
-            f"{op.kind} {op.output.name}: reads {o.param.name}'s random draw" for o in read.read if drawn_at_random(o))
+            f"{op.kind} {op.output.name}: reads {o.param.name}'s {unknown}" for o in read.read
+            if (unknown := _unknown_value(o)))
         folded = frozenset({f"{op.kind} {op.output.name}: its blocks' writes read aligned over depth, an upper bound "
                             "where a coefficient above is not certified"})
         once = (rule.gains(xs, fwd[op.output], replace(algebra, fresh=op.attrs["stream"]))     # a write read once
@@ -5289,6 +5289,17 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
             start = Graph.stream_of(op.output)
             written[start] = written.get(start, frozenset()) | frozenset(terms.items())
     return own, written
+
+
+def _unknown_value(op: Op) -> str | None:
+    """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
+    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
+    p = op.param
+    if p.pretrained is not None:
+        return "pretrained value"
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and primitives.of(op).constant_param):
+        return None
+    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
 
 
 def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None) -> list:
@@ -5335,7 +5346,7 @@ class OwnFraction:
     threshold: Mono
     coherent: Mono       # the coherent term at the own scale
     remainder: Mono      # the remainder's CLT term
-    inexact: tuple[str, ...] = ()     # the approximations its own scale rests on (`Own`)
+    inexact: tuple[str, ...] = ()     # what leaves its own scale's coefficients uncertified (`Own`)
 
     def __str__(self) -> str:
         wins = (self.remainder.le(self.coherent), self.coherent.le(self.remainder))
@@ -5369,20 +5380,22 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
         attained = mono_max(own.attained) if own.attained else None
         if attained is not None and not attained.le(x):
             issue = (f"violated: {target.output.name}'s input's own component of {target.param.name}'s rows "
-                     f"({attained}, its coefficients' signs certified: attained) exceeds the input's scale {x}: the forward reads a "
-                     "tensor carrying it below that component (e.g. a residual's depth sum reading a write every "
-                     "block repeats as a CLT sum), and the parameterization rests on the coherent reading at it")
+                     f"({attained}, its coefficients' signs certified: attained) exceeds the input's scale {x}: the "
+                     "forward reads a tensor carrying it below that component (e.g. a residual's depth sum reading a "
+                     "write every block repeats as a CLT sum), and the parameterization rests on the coherent reading "
+                     "at it")
             issues[target.output.name] = issue
             ctx.violations.append(Violation(target.output.name, "forward", issue, attained - x))
             if own.missing:         # the part derived already exceeds the input: no reading to report
                 continue
         elif not o.le(x):
-            read = "not derived, read at the input's full scale" if own.missing else f"read at {o}"
+            read = (f"not derived (read at the input's full scale), its derived part {o} (a lower bound for the parts "
+                    "not derived)" if own.missing else f"read at {o}")
             why = "; ".join((*own.inexact, *([own.missing] if own.missing else ())))
             issues[target.output.name] = (
-                f"assumed: {target.output.name}'s input's own component of {target.param.name}'s rows is {read}, with "
-                f"an upper bound {o} above the input's scale {x} ({why}): undetermined (the coherent reading may "
-                "overestimate, the forward may under-read)")
+                f"assumed: {target.output.name}'s input's own component of {target.param.name}'s rows is {read}, "
+                f"above the input's scale {x} through uncertified paths ({why}): undetermined (the coherent reading "
+                "may overestimate, the forward may under-read)")
             if own.missing:
                 continue
         coherent = mono_max(rules.forward(target, [o, *xs[1:]], p, ctx))
