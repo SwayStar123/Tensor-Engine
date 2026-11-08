@@ -579,3 +579,28 @@ def test_a_single_stream_gated_residual_needs_no_copy_term(broadcast, monkeypatc
         assert {n: (r.sigma, r.mu, r.grad) for n, r in a.params.items()} == \
             {n: (r.sigma, r.mu, r.grad) for n, r in b.params.items()}
         assert (a.forward, a.delta, a.grad) == (b.forward, b.delta, b.grad)
+
+
+def test_an_expand_reusing_a_kept_dim_name_adds_no_copy_axis():
+    """(n,) -> (n, n) varies along the kept n, and a copy set's name means identical along every dim of that name, so
+    the expand claims no copies (it once did: a feature reduce over its rows read a vector n v_k as a copy); a new
+    axis of its own name is one."""
+    g = Graph()
+    n, d = g.dim("n", base_size=4), g.dim("d", width=1)
+    v = g.linear(g.input("tokens", g.dim("vocab")), n, "W_v")
+    g.expand(v, (n, n), "rows")
+    g.expand(v, (d, n), "copies")
+    exact = copies.exact_axes(g)
+    assert exact["rows"] == frozenset() and exact["copies"] == {"d"}
+
+
+def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
+    """A weight not indexed by the copy axis is one for every copy: its output on exact copies stays exact (the flow
+    once raised KeyError reading it), while a per-copy bias after it breaks the copies."""
+    g = Graph()
+    members, hidden = g.dim("members", base_size=4), g.dim("hidden", width=1)
+    start = g.expand(g.linear(g.input("tokens", g.dim("vocab")), hidden, "embed"), (members, hidden), "copies")
+    shared = g.linear(start, hidden, "W_shared", over=(hidden,))
+    g.loss(g.linear(g.bias(shared, "b", zero_init=False), g.dim("classes"), "W_out"))
+    (flow,) = copies.flows(g)
+    assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]

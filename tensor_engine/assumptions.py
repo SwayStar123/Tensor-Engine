@@ -596,6 +596,45 @@ ROUTER_OWN_DESCENT = Stated(
     "update`)",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
 
+ROUTE_MARGIN = Stated(
+    "route margin",
+    "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
+    "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
+    "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
+    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common "
+    "to the members makes sigma over-read",
+    consequence=("route_flip",))
+
+ROUTE_CROSSING = Stated(
+    "route crossing",
+    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
+    "probability bounded below (p22 eq. 19); a step moving the members in common or away from the boundary flips less",
+    consequence=("route_flip",))
+
+EXPERT_CONTRAST = Stated(
+    "expert contrast",
+    "the flip term's lower side: the post-step members' Gram form is at least lambda > 0 on zero-sum weights over the "
+    "old and new selections A u B (claims.ROUTE_FLIP_RMS's hypothesis, p22 eq. 13), so a flip's jump is at least the "
+    "members' own scale; not checked by the engine, and impossible where the value dimension D < |A u B| - 1 (one "
+    "feature with k >= 1); identical or aligned members jump less",
+    consequence=("route_flip",))
+
+ROUTER_MAXIMALITY = Stated(
+    "router's own maximality",
+    "a trained parameter upstream of a route's scores is sized by its own output's Theta(1) step (the per-parameter "
+    "maximal update), a convention: the routed output's maximality alone does not force it (p22 Theorem 13)")
+
+BOUNDARY_AVOIDANCE = Stated(
+    "boundary avoidance",
+    "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, not established "
+    "(training can collapse the scores onto a boundary, Counterexample A). On a ray where the init margin vanishes "
+    "against its trained scale with N - k >= 2, task 95 measured the tie surviving training on the engine's own router "
+    "(task 86's addendum); not certified from structure: unequal selection biases or a common score update keep the "
+    "margin, and a task-loss SGD probe separated the cutoff. Checked at init: a ranking zero or identical across the "
+    "members at any query (the first block's included) is refused (`DegenerateInit`; with a selection bias, while the "
+    "bias is equal across members). Of p25's certificates, the Gaussian contrast is checkable only at init, the "
+    "analytic score difference only partly from structure, the margin exponent not at all")
+
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
     "a router (a trained parameter the route's scores are computed from) with a sign or aligned update: the init "
@@ -937,9 +976,15 @@ class Assumptions:
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
         (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
+    held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
+        execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
+        re-selects.
+    route_margin_exponent: beta > 0 of the routes' margin law (`ROUTE_MARGIN`): a step r at the ranking tensor
+        re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
+        modelling choice, not derived.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
-    ValueError. A beta given here must lie in [0, 1].
+    ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
     """
 
     update_alignment: Structure | Beta = Structure.ALIGNED
@@ -958,6 +1003,8 @@ class Assumptions:
     sinkhorn_defect_decay: Mono = Mono()
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
+    held_selection: bool = False
+    route_margin_exponent: Fraction = Fraction(1)
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -993,6 +1040,13 @@ class Assumptions:
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")
         put("desiderata", tuple(d for d in DESIDERATA if d in self.desiderata))
+        try:
+            beta = Fraction(self.route_margin_exponent)
+        except (TypeError, ValueError):
+            raise ValueError(f"route_margin_exponent must be a fraction, not {self.route_margin_exponent!r}") from None
+        if beta <= 0:
+            raise ValueError(f"route_margin_exponent = {beta} must be positive")
+        put("route_margin_exponent", beta)
 
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
@@ -1019,7 +1073,7 @@ TENSOR_LISTS = ("init_coherent",)
 PARAM_PAIRS = ("structures", "update_ranks")
 TENSOR_PAIRS = ("broadcast_means",)
 UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
-           "sinkhorn_defect_decay", "desiderata")
+           "sinkhorn_defect_decay", "desiderata", "held_selection", "route_margin_exponent")
 
 
 def _unit(value, what: str):

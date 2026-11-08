@@ -111,10 +111,10 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
 def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
     original = solver._evaluated
 
-    def too_complex(graph, scales, assumptions, factors):
+    def too_complex(graph, scales, assumptions, factors, unsettled=False):
         if any(getattr(scale.mu, "kind", None) for scale in scales.values() if scale.mu is not None):
             raise ScaleTooComplex("probe limit")
-        return original(graph, scales, assumptions, factors)
+        return original(graph, scales, assumptions, factors, unsettled)
 
     monkeypatch.setattr(solver, "_evaluated", too_complex)
     with pytest.raises(ScaleTooComplex, match=r"coupled rules mu\[W_h\].*probe limit"):

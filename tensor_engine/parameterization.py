@@ -110,7 +110,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
-    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.unstepped`) is refused.
+    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.unstepped`), or whose fixed
+    points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
@@ -119,6 +120,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                          "them at their init")
     if (why := unstepped(d, optimizer)) is not None:
         raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    if not d.settled:
+        raise ValueError("coefficients not derived: the derivation's fixed points did not settle ("
+                         + "; ".join(d.unsettled) + ")")
     rules = {}
     positions = d.graph.positions
     if training and positions.axes & (B + D).axes:
