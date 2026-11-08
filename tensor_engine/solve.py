@@ -1125,6 +1125,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     at_known = _KnownReads(exact, known, fwd)
                     own = None if own_of.get(out) is None else _own_scales(graph, op, at_known,
                                                                             OwnExponents(live, ctx))
+                    # (the inputs at the previous solve's scales, as a single-term rule reads them; exact forms above)
                     fallback = _forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx,
                                         own)
                     why = f"{out.name} is exactly unit scale at init"
@@ -5126,7 +5127,8 @@ def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"
         gains = rule.gains([fwd[t] for t in op.inputs], fwd[op.output], algebra)
-        own[op.output] = [c + g for t, g in zip(op.inputs, gains) if g is not None for c in own.get(t, ())]
+        own[op.output] = list(dict.fromkeys(c + g for t, g in zip(op.inputs, gains) if g is not None
+                                            for c in own.get(t, ())))
         if rule.inexact:
             inexact[f"{op.kind} {op.output.name}: {rule.inexact}"] = None
     found = own.get(target.inputs[0])

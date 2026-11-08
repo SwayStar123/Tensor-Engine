@@ -79,5 +79,5 @@ def test_slope_rejects_other_derivation(measured, stat):
     """The detector fires where the derivations differ."""
     for name, rival in (("default", "stability_only"), ("stability_only", "default")):
         predicted = measured[rival][stat][0]
-        if predicted != measured[name][stat][0]:
-            assert not _agrees(predicted, *measured[name][stat][1:]), (name, stat, predicted, measured[name][stat])
+        assert predicted != measured[name][stat][0]
+        assert not _agrees(predicted, *measured[name][stat][1:]), (name, stat, predicted, measured[name][stat])

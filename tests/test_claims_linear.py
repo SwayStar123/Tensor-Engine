@@ -371,15 +371,35 @@ def test_a_split_readout_divided_by_a_later_op_derives():
     assert not ONE.le(d.own_fractions["unembed"].fraction)
 
 
-def test_a_split_readout_under_an_imposed_scale_is_unit_along_it():
-    """A tied head as a residual branch under a fixed width multiplier: the branch is unit along width, the own-row
-    term's divisor read at its upper bound there (not expanded over its alternatives, a min)."""
+def _residual_branch(scale):
+    return lambda g, head: g.residual(g.stream(g.input("u", head.dims[-1]), "st", depth=Mono.of(depth=1)), head, "r",
+                                      scale=scale)
+
+
+@pytest.mark.parametrize("axis, power", [("depth", -1), ("width", F(-1, 2))])
+def test_a_split_readout_under_an_imposed_scale_is_unit_along_it(axis, power):
+    """A tied head as a residual branch under a fixed multiplier: the branch is unit along the multiplier's axis, its
+    own-row term's divisor kept at its upper-bound variable (a lower bound of the term; a min, not its alternatives)."""
     from tensor_engine import ADAM, derive_for
-    scale = Mono.of(width=F(-1, 2))
-    d = derive_for(_tied_through(_small, lambda g, head: g.residual(
-        g.stream(g.input("u", head.dims[-1]), "st", depth=Mono.of(depth=1)), head, "r", scale=scale)), ADAM)
+    d = derive_for(_tied_through(_small, _residual_branch(Mono.of(**{axis: power}))), ADAM)
     assert "unembed" in d.own_fractions
-    assert d.forward["unembed"].get("width") == 0
+    assert d.forward["unembed"].get(axis) == 0
+
+
+def test_an_imposed_scale_a_depth_sum_exceeds_is_refused():
+    """The branch reads no stream, so its L copies add coherently: at L^-1/2 a unit branch outgrows the stream."""
+    from tensor_engine import ADAM, DerivationError, derive_for
+    with pytest.raises(DerivationError, match="imposed scale cannot be honoured"):
+        derive_for(_tied_through(_small, _residual_branch(Mono.of(depth=F(-1, 2)))), ADAM)
+
+
+def test_an_own_component_no_path_carries_is_reported():
+    """An untied head a user reads as coherent at init: no op path carries its weight's rows to its input."""
+    from tensor_engine import ADAM, Assumptions, derive_for
+    g = transformer()
+    d = derive_for(g, ADAM, Assumptions(init_coherent=(g.tensors["unembed"],)))
+    assert "unembed" not in d.own_fractions
+    assert any("LINEAR_INIT_COHERENT" in i and "no op path carries it" in i for i in d.issues)
 
 
 @pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
