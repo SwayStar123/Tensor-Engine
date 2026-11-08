@@ -1,4 +1,4 @@
-"""Generality audit 2, frontend area: xfail demonstrations of what fails today, and tests of the fixed findings.
+"""Generality audit 2, frontend area: regression tests, with xfails for what is still open.
 
 Most tests assert an op kind only (value agreement comes from the default graph-equals-model check)."""
 from dataclasses import replace

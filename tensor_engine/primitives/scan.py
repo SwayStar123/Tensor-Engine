@@ -166,11 +166,11 @@ def _after(mask, axis):
 
 
 def conformance_graph():
-    from ..graph import Graph
+    from ..graph import DENSE, Graph
 
     g = Graph()
     width, state, out = g.dim("width", width=1), g.dim("state"), g.dim("out")
-    x = g.input("x", g.dim("in"), encoding="dense")
+    x = g.input("x", g.dim("in"), encoding=DENSE)
     # fixed extents: the four positions, and a fixed feature dim beside the growing width
     h = g.linear(x, width, "W_in")
     over_positions = g.scan(h, "cumsum_positions", "sum", 1)
