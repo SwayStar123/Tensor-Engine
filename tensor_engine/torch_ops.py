@@ -456,13 +456,13 @@ def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
 ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     ONE_HOT: Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
-                        lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
-                        from_ids=True, identical_across=lambda size, seq_len: 1.0 / size,
-                        row_share=lambda size, uses: -size, row_stated=(UNIFORM_IDS,)),
+                      lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
+                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size,
+                      row_share=lambda size, uses: -size, row_stated=(UNIFORM_IDS,)),
     # different positions never share an index
     POSITION_INDEX: Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0), True,
-                               identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
-                               row_share=lambda size, uses: -uses, indices=lambda seq_len: seq_len),
+                             identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
+                             row_share=lambda size, uses: -uses, indices=lambda seq_len: seq_len),
     # assumed unit RMS, independent and zero-mean across positions
     DENSE: Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
 }

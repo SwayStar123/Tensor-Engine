@@ -292,7 +292,7 @@ SELECTOR_OPERATIONS = {operator.add: "add", operator.sub: "sub", operator.mul: "
 SELECTOR_CLASS = ("an integer expression of runtime position extents (+, -, negation, *, and floor division or "
                   "remainder by a positive constant)")
 # ops that shift or view position indices, keeping them indices (`_Builder.call_function`)
-POSITION_VIEWS = {"add", "iadd", "sub", "getitem", "unsqueeze", "expand", "repeat", "view", "reshape",
+POSITION_VIEWS = {"add", "iadd", *SUBTRACTIONS, "getitem", "unsqueeze", "expand", "repeat", "view", "reshape",
                   *IDENTITY_METHODS}
 RANDOM_OPS = {torch.rand, torch.rand_like, torch.randn, torch.randn_like, torch.randint, torch.randint_like,
               torch.randperm, torch.normal, torch.multinomial, torch.bernoulli, "bernoulli", "bernoulli_",
@@ -346,10 +346,9 @@ LAYOUT_OPS = {
         frozenset({"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute",
                    "transpose", "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold",
                    "matmul", "expand", "repeat", "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE}),
-        (*POOL_FUNCTIONS, F.unfold, F.group_norm, operator.matmul, torch.matmul, F.scaled_dot_product_attention,
-         torch.cat),
+        (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat),
         frozenset({"mul", "truediv", "div", *SEGMENT_SUMS})),
-    Layout.TOKEN_ORDER: LayoutOps(frozenset({"cos", "neg", "clone", "detach", "cat"})),
+    Layout.TOKEN_ORDER: LayoutOps(frozenset({"cos", "neg", "clone", "detach"})),
     Layout.TRAILING_FEAT: LayoutOps(
         frozenset({"chunk", "split", "tensor_split", "unbind"}),
         (F.layer_norm, F.rms_norm, F.normalize, F.linear, torch.lerp), frozenset(ARITHMETIC)),
@@ -3275,9 +3274,6 @@ class _Builder:
                 value.axes == physical[0].axes for value in tensors)
                 or any(isinstance(value, Value) and value.kind == "const" for value in operands)):
             return True      # same layouts, or a fixed table added (`add_table`)
-        if target == "cat" and physical:
-            dim = node_argument(n1, "dim", 1, 0) % len(physical[0].axes)
-            return physical[0].axes[dim].role == "feat"
         return False
 
     def visit_materialized(self, n1):
@@ -3892,8 +3888,8 @@ class _Builder:
     def embedding_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""
         if x.kind == "const":
-            return self.gathered_lookup(n, n.args[0], f"{path}.weight", mod.padding_idx, mod.max_norm,
-                                        mod.scale_grad_by_freq)
+            return self.gathered_lookup(n, n.args[0], self.parameter_owner(f"{path}.weight", mod.weight),
+                                        mod.padding_idx, mod.max_norm, mod.scale_grad_by_freq)
         builds = [m[n.target] for m in self.modules]
         if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse, b.max_norm, b.norm_type) for b in builds}) != 1:
             raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
@@ -5146,37 +5142,41 @@ class _Builder:
                                 f"{op_key(n)}; embed them (nn.Embedding, a table) or build a fixed table of them")
 
     def add(self, n, args) -> Value:
-        if n.kwargs.get("alpha", 1) != 1:
-            raise FrontendError(f"{n.name}: torch.add with alpha is not supported")
-        return self.addition(n, *args)
+        if n.kwargs.get("alpha", 1) == 1:
+            return self.addition(n, *args)
+        return self.combination(n, args, 1)
 
     def subtract(self, n, args) -> Value:
-        """a - alpha * b (``-``, ``torch.sub``, ``.sub``, ``torch.rsub``) as the `addition` a + (-alpha * b), or
-        -alpha * (-a / alpha + b) when `addition` reads b from its node (a fixed table, a parameter, a score table).
-        Lowered here, not rewritten in FX, so validation's trace of the module has the same nodes. Ids shifted by a
-        number stay ids."""
+        return self.combination(n, args, -1)
+
+    def combination(self, n, args, sign: int) -> Value:
+        """a + sign * alpha * b (``torch.add`` / ``-`` / ``torch.sub`` / ``.sub`` / ``torch.rsub`` with ``alpha``) as
+        the `addition` a + c b, or c * (a / c + b) when `addition` reads b from its node (a fixed table, a parameter,
+        a score table). Lowered here, not rewritten in FX, so validation's trace of the module has the same nodes. Ids
+        shifted by a number stay ids."""
         alphas = {node.kwargs.get("alpha", 1) for node in self.groups[n.name]}
         alpha = alphas.pop()
         if alphas or not isinstance(alpha, numbers.Real) or isinstance(alpha, bool) or alpha == 0:
-            raise FrontendError(f"{n.name}: subtraction needs alpha to be one nonzero python number in every build")
+            raise FrontendError(f"{n.name}: alpha must be one nonzero python number in every build")
         if n.kwargs.keys() - {"alpha"} or len(n.args) != 2:
-            raise FrontendError(f"{n.name}: a subtraction is read with its two operands passed positionally")
-        k = 0 if op_key(n) == "rsub" else 1                 # the subtrahend's argument position
+            raise FrontendError(f"{n.name}: the operands of {op_key(n)} with alpha are read passed positionally")
+        coefficient = sign * alpha
+        k = 0 if op_key(n) == "rsub" else 1                 # the scaled operand's argument position
         a, b = args[1 - k], args[k]
         output = self.records[0][n.name]
         if not (isinstance(output, torch.Tensor) and output.is_floating_point()):
             if isinstance(a, Value) and a.kind == "ids" and not isinstance(b, Value):
                 return a                    # shifted ids stay ids (`add_constant`)
-            raise FrontendError(f"{n.name}: an integer subtraction other than ids shifted by a number is not supported")
+            raise FrontendError(f"{n.name}: an integer {op_key(n)} other than ids shifted by a number is not supported")
         if not isinstance(b, Value):
-            return self.add_constant(n, a, tuple(-alpha * c for c in self.literal(n, k)))
+            return self.add_constant(n, a, tuple(coefficient * c for c in self.literal(n, k)))
         self.refuse_ids_as_data(n, a, b)
         operands = list(args)
         if b.kind in ("const", "param", "gathered"):
-            operands[1 - k] = self.scaled(n, a, -1 / alpha, "_minuend")
-            return self.scaled(n, self.addition(n, *operands), -alpha, "_difference")
-        operands[k] = self.scaled(n, b, -alpha, "_subtrahend")
-        if role := operand_role(n, k, usable_roles(n)[0]):          # measured on the subtraction's reference path
+            operands[1 - k] = self.scaled(n, a, 1 / coefficient, "_minuend")
+            return self.scaled(n, self.addition(n, *operands), coefficient, "_combined")
+        operands[k] = self.scaled(n, b, coefficient, "_scaled")
+        if role := operand_role(n, k, usable_roles(n)[0]):          # measured on the combination's reference path
             self.traced.internal_nodes[operands[k].tensor.name] = (n.name, role)
         return self.addition(n, *operands)
 

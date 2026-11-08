@@ -362,8 +362,8 @@ def test_a_float_subtraction_is_measured_through_its_node_and_its_negated_subtra
     """GA2-F-3: the module's FX nodes are the trace's (no inserted nodes), the negated subtrahend is measured on the
     subtraction's reference path, and every quantity conforms."""
     traced, result = _conformance(SubtractingMLP, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
-    assert traced.internal_nodes == {"sub_subtrahend": ("sub", SUBTRAHEND)}
-    _assert_internals_measured_and_conform(traced, result, ["sub_subtrahend"])
+    assert traced.internal_nodes == {"sub_scaled": ("sub", SUBTRAHEND)}
+    _assert_internals_measured_and_conform(traced, result, ["sub_scaled"])
     assert expected_quantities(traced.graph) <= measured(result["width"])
     assert off(result["width"], MODULE_SIZES) == []
 
@@ -1032,7 +1032,6 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
                                       ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
-
 
 
 @pytest.mark.slow
