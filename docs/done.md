@@ -1,7 +1,7 @@
 # Done
 - **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
-  (`Primitive.own_gains`, on the LP's affine forms; over a stream's depth where every block writes the same rows) and
-  the coherent reading takes it beside the remainder's CLT sum (`Derivation.own_fractions` names the active term and
+  (`Primitive.own_gains`, on the LP's affine forms, over a stream's depth) and the coherent reading takes it beside
+  the remainder's CLT sum (`Derivation.own_fractions` names the active term and
   its threshold); `_proved` no longer proves a term row through its own variable. Gemma's init logits agree with the limit (its shape also at finite width); σ stays n^-1 by
   `non_lazy`.
 - **Exact least fixed points of the stream sweep (task 98, 2026-11-08).** A sweep run that does not settle in four

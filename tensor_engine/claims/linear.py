@@ -73,8 +73,8 @@ LINEAR_INIT_COHERENT = Claim(
                "sigma + f/2 + x + factor (m4 = O(s^4), e.g. 3 s^4 for Gaussian weights) since f >= 0, so the rule "
                "keeps the one term; the remainder's CLT term (`linear_init_forward` at the input's scale) is read "
                "beside it (`solve._forward`). The decomposition is exact for a tied head reading its own embedding "
-               "(c = 1, z = the other parts of the stream); with a norm in between, c is the norm's 1/RMS, deterministic only "
-               "in the wide limit, and the branches added to the stream are independent of the row only in the "
+               "(c = 1, z = the other parts of the stream); with a norm in between, c is the norm's 1/RMS, "
+               "deterministic only in the wide limit, and the branches added to the stream are independent of the row only in the "
                "wide limit (Tensor Programs: a fresh Gaussian matrix's output): approximations."),
     terms=((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)), ("factor", F(1))),),
     evaluator=_coherent_mean_square,

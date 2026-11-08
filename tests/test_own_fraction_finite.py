@@ -89,26 +89,31 @@ def test_slope_rejects_other_derivation(measured, stat):
         assert not _agrees(predicted, *measured[name][stat][1:]), (name, stat, predicted, measured[name][stat])
 
 
+# (rows looked up before the stream and in each block both: its own logit carries (L + 1) / L, a finite-size factor
+# the exponent does not; `test_claims_linear` checks its exponents)
+DEPTH_WRITES = {"same_rows": {}, "copy_per_block": {"in_block": True}}
+
+
 @pytest.fixture(scope="module")
 def depth_written():
-    """`tests.tp_models.tied_depth_writes` grown along width = depth = r, the rows written by every block or a copy
-    per block: (the own logit's mean slope and its standard error, the coherent term's exponent on that ray)."""
+    """`tests.tp_models.tied_depth_writes` grown along width = depth = r, by `DEPTH_WRITES` name: (the own logit's mean
+    slope and its standard error, the coherent term's exponent on that ray)."""
     ratios, out = np.array([4, 8, 16, 32, 64]), {}
-    for in_block in (False, True):
-        graph = tied_depth_writes(in_block=in_block)
+    for name, variant in DEPTH_WRITES.items():
+        graph = tied_depth_writes(**variant)
         d = derive_for(graph, ADAM)
         coherent = d.own_fractions["head"].coherent
         own, _ = _measure(graph, d, ratios, ("width", "depth"), {**BASE, "feat": BASE["vocab"]}, {"st": 1})
-        out[in_block] = (*_slope(own, ratios=ratios), float(coherent.get("width") + coherent.get("depth")))
+        out[name] = (*_slope(own, ratios=ratios), float(coherent.get("width") + coherent.get("depth")))
     return out
 
 
-@pytest.mark.parametrize("in_block", [False, True], ids=["same_rows", "copy_per_block"])
-def test_own_rows_written_over_depth_follow_the_coherent_term(depth_written, in_block):
-    """Every block writing the same rows: the head reads L aligned copies; a copy per block: one. The own logit's mean
-    follows the coherent term on the ray, and rejects the other case's."""
-    mean, se, predicted = depth_written[in_block]
-    rival = depth_written[not in_block][2]
-    assert predicted != rival
+@pytest.mark.parametrize("name", DEPTH_WRITES)
+def test_own_rows_written_over_depth_follow_the_coherent_term(depth_written, name):
+    """Blocks writing the same rows: the head reads L aligned copies; a copy per block: one. The own logit's mean
+    follows the coherent term on the ray, and rejects every other variant's that differs."""
+    mean, se, predicted = depth_written[name]
     assert _agrees(predicted, mean, se), (predicted, mean, se)
-    assert not _agrees(rival, mean, se), (rival, mean, se)
+    rivals = {other[2] for other in depth_written.values()} - {predicted}
+    assert rivals
+    assert not any(_agrees(rival, mean, se) for rival in rivals), (rivals, mean, se)

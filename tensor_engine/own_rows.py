@@ -48,7 +48,8 @@ class OwnNumbers:
         return math.copysign(1.0, gain)
 
     def blocks(self, op: Op) -> float:
-        return 1.0      # the model runs each block: its writes add one by one
+        return 1.0      # the model runs each block, its writes adding one by one (sources keyed by op, not by layer:
+        # per-layer copies of the rows would add as one source; `predicted_rms` refuses such graphs first)
 
     def mul(self, *gains: float | None) -> float | None:
         return None if None in gains else math.prod(gains)

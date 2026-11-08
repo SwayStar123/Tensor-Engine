@@ -1134,8 +1134,8 @@ class OwnGains:
     max_i (c_i + g_i); `own_rows.OwnNumbers`: coefficients, c_out = sum_i g_i c_i), from ``a.one``, ``a.factor(op)``,
     ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul``, ``a.div``, ``a.blocks(op)`` (how many of a
     stream's blocks add the op's write into the value read: their writes of the same rows add aligned) and, in an
-    ``inexact`` rule only, ``a.size(dims)`` (their count, exponents only). ``inexact``: why the gains are an exponent reading only (no numeric
-    coefficient); None: exact at leading order in the width limit."""
+    ``inexact`` rule only, ``a.size(dims)`` (their count, exponents only). ``inexact``: why the gains are an exponent
+    reading only (no numeric coefficient); None: exact at leading order in the width limit."""
     gains: Any
     inexact: str | None = None
 

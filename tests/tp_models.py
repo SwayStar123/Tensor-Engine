@@ -238,11 +238,12 @@ def diluted_tied_head(block_scale: Mono | None = None) -> Graph:
 
 
 def tied_depth_writes(prefix: str = "", writes: int = 1, final_norm: bool = True, tied: bool = True,
-                      in_block: bool = False) -> Graph:
+                      in_block: tuple[bool, ...] | bool = False) -> Graph:
     """An independent stream U x and ``writes`` residual writes of a tied embedding's token row per block, repeated over
-    L blocks, read by the tied head (through a final norm). The rows are looked up before the stream, so every block
-    writes the same rows, or, ``in_block``, inside each block, so each block writes its own copy. ``prefix`` renames
-    every tensor and parameter."""
+    L blocks, read by the tied head (through a final norm). A write's rows are looked up before the stream, so every
+    block writes the same rows, or, ``in_block`` (per write, or for all), inside each block, so each block writes its
+    own copy. ``prefix`` renames every tensor and parameter."""
+    inside = in_block if isinstance(in_block, tuple) else (in_block,) * writes
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
     tokens = g.input(prefix + "tokens", vocab)
@@ -250,10 +251,10 @@ def tied_depth_writes(prefix: str = "", writes: int = 1, final_norm: bool = True
     def lookup(i):
         return g.linear(tokens, d, f"{prefix}embed{i or ''}", shared=prefix + "embed" if i else None)
 
-    rows = None if in_block else [lookup(i) for i in range(writes)]
+    rows = [None if inside[i] else lookup(i) for i in range(writes)]
     s = g.stream(g.linear(g.input(prefix + "x", feat), d, prefix + "U"), prefix + "st", depth=Mono.of(depth=1))
     for i in range(writes):
-        s = g.residual(s, lookup(i) if in_block else rows[i], f"{prefix}r{i}", scale=Mono())
+        s = g.residual(s, lookup(i) if inside[i] else rows[i], f"{prefix}r{i}", scale=Mono())
     x = g.norm(s, prefix + "ln_f", gain=False) if final_norm else s
     head = {"shared": prefix + "embed", "scale": None} if tied else {}
     g.loss(g.linear(x, vocab, prefix + "head", **head))
