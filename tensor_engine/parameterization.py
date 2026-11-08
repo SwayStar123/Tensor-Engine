@@ -17,7 +17,6 @@ from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAM
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer
-from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
