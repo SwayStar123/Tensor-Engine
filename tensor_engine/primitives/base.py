@@ -87,10 +87,11 @@ POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger fi
 
 class Tail(NamedTuple):
     """An entry tail at init (`Primitive.entry_tail`), scale-free. ``law``: BOUNDED (within a fixed multiple of the
-    entries' scale almost surely) or SUBGAUSSIAN (for each fixed lambda, eventually in width, E e^(lambda x / s) <=
-    e^(lambda^2 v / 2), s the entries' scale). ``along``: feature dims whose coordinates index slices of the tensor
-    (over every position) independent given the inputs of the ops producing them; a parameter shared across a dim's
-    coordinates (broadcast over it) leaves that dim out. Lighter: a lighter law and a superset ``along``."""
+    entries' scale almost surely) or SUBGAUSSIAN (||x / s||_psi2 <= K at every size with one K, s the entries' scale:
+    so E e^(lambda x / s) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with one v, mean included). ``along``:
+    feature dims whose coordinates index slices of the tensor (over every position) independent given the inputs of
+    the ops producing them, each entry's bound holding given them; a parameter shared across a dim's coordinates
+    (broadcast over it) leaves that dim out. Lighter: a lighter law and a superset ``along``."""
     law: str
     along: frozenset = frozenset()
 
@@ -1199,8 +1200,8 @@ def visible_keys(t) -> KeyRestriction | None:
 
 def heavier(*tails: Tail | None) -> Tail | None:
     """The join of entry tails (`Tail`): the heavier law, independent along the dims all are; None (no tail derived)
-    is the heaviest. Per entry, a sum of bounded or sub-Gaussian terms (Hoelder) and a product with a bounded factor
-    (|a b| <= M |b|) stay sub-Gaussian at each fixed lambda."""
+    is the heaviest. Per entry, a sum of bounded or sub-Gaussian terms (||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2) and
+    a product with a bounded factor (|a b| <= M |b|) stay sub-Gaussian at every size."""
     if None in tails:
         return None
     law = SUBGAUSSIAN if any(t.law == SUBGAUSSIAN for t in tails) else BOUNDED
@@ -1244,7 +1245,7 @@ def scaled_tail(op: Op, tail: Tail | None) -> Tail | None:
 
 def derived_scale_tail(tail: Tail | None) -> Tail | None:
     """The tail of entries of tail ``tail`` times a derived, possibly growing scale: no longer a bounded range, but
-    sub-Gaussian at its scale (a bounded entry is, relative to it), independent along the same dims."""
+    sub-Gaussian at its scale (a bounded entry is, ||x||_psi2 <= M / sqrt(ln 2)), independent along the same dims."""
     return None if tail is None else Tail(SUBGAUSSIAN, tail.along)
 
 

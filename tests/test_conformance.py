@@ -729,14 +729,18 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     assert off(checks, GRAPH_SIZES) == []
 
 
+BIASED_MUTANT_SEEDS = powered_seeds(192)   # 192 needed at 63 held-out seeds (187 at the default ones)
+
+
+@pytest.mark.slow           # ~13 s: 240 seeds
 def test_frontend_fixed_node_map_conformance_of_a_biased_readout_fires_on_a_mutated_rule():
-    """The same readout flags its bias's init lowered by n^-1/2."""
+    """The same readout flags its bias's init lowered by n^-1/2 (head.bias forward -0.60 se 0.04, held-out -0.49)."""
     def mutate(rules):
         rules["head.bias"] = replace(rules["head.bias"],
                                      init_std=rules["head.bias"].init_std + Mono.of(width=Fraction(-1, 2)))
         return rules
 
-    _, checks = _node_map_checks("index_add", mutate, bias_std=1.0, **BIASED)
+    _, checks = _node_map_checks("index_add", mutate, BIASED_MUTANT_SEEDS, bias_std=1.0, **BIASED)
     assert any(f.startswith("forward head.bias ") for f in validate.fired(checks, GRAPH_SIZES))
 
 

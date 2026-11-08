@@ -85,8 +85,9 @@ def _unranged(name: str, fn: str, x: Tensor) -> str:
                 "nonnegative value plus a positive constant) or a strictly positive activation of a capped "
                 "activation's output, e.g. sigmoid(tanh(x)) (`primitives.base.entry_floor`)")
     return (f"{name}: {fn} is Lipschitz and bounded only on a bounded input range, and the graph derives neither a "
-            f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a linear map "
-            "of a sub-Gaussian input over a fixed fan-in, of a product of two unbounded factors, of a loaded buffer or "
+            f"bounded range nor a sub-Gaussian law at init for its input {x.name} (e.g. exp of an exp, of a random "
+            "linear map or gain of an unbounded input (stacked linear maps W2 W1 x: a product of Gaussian weights has "
+            "no finite exponential moment), of a product of two unbounded factors, of a loaded buffer or "
             "a fixed projection by one, or of a growing sum of entries not independent along it: bounded data, or a "
             "random parameter broadcast over the summed dims), so no rule reads it; bound the input first (e.g. "
             "through a tanh or a sigmoid)")

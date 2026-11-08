@@ -872,9 +872,9 @@ theorem act_exp_subgaussian_change_identity_holds : act_exp_subgaussian_change_i
     exact le_of_mul_le_mul_left (by nlinarith) (by positivity : 0 < 2 * (κ * Real.exp (4 * v)))
 
 /-- The backward map's exact moment and upper bound from the MGF bound at λ = 2 alone:
-    `E expVjp(g, x)² = E g² E exp(x)² ≤ e^(2v) E g²` for `g` independent of `x`. -/
+    `E expVjp(g, x)² = E g² E exp(x)² ≤ e^(2v) E g²` for a square-integrable `g` independent of `x`. -/
 theorem act_exp_subgaussian_backward_upper {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]
-    (g x : Ω → ℝ) (v : ℝ) (hgx : IndepFun g x P) (hg : AEMeasurable g P) (hx : AEMeasurable x P)
+    (g x : Ω → ℝ) (v : ℝ) (hgx : IndepFun g x P) (hg : MemLp g 2 P) (hx : AEMeasurable x P)
     (hm : mgf x P 2 ≤ Real.exp (2 * v)) :
     ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P := by
@@ -883,7 +883,8 @@ theorem act_exp_subgaussian_backward_upper {Ω : Type*} [MeasurableSpace Ω] (P 
       (Real.measurable_exp.pow_const 2)
   have heq : ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P := by
     simp only [Ops.expVjp_real, mul_pow]
-    exact hind.integral_fun_mul_eq_mul_integral (hg.pow_const 2).aestronglyMeasurable
+    exact hind.integral_fun_mul_eq_mul_integral
+      (hg.aestronglyMeasurable.aemeasurable.pow_const 2).aestronglyMeasurable
       ((Real.measurable_exp.comp_aemeasurable hx).pow_const 2).aestronglyMeasurable
   have hg0 : 0 ≤ ∫ ω, g ω ^ 2 ∂P := integral_nonneg fun ω => sq_nonneg _
   refine ⟨heq, ?_⟩

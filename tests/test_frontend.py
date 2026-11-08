@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve
@@ -5038,15 +5038,16 @@ def test_a_size_one_feature_axis_broadcasts_as_copies(spelling):
 
 def test_linear_entry_tails():
     """A linear map's output is sub-Gaussian at init, independent along its output dim, given a bounded input over
-    any fan-in, or a sub-Gaussian one over a growing fan-in; over a fixed fan-in of a sub-Gaussian input, or of an input
-    of heavier tail, none is derived. A dense input's assumed bounded entries are a data premise exactly where the
+    any fan-in; of a sub-Gaussian input over any fan-in (W2 W1 x, a product of Gaussian weights), or of an input of
+    heavier tail, none is derived. A dense input's assumed bounded entries are a data premise exactly where the
     result rests on it (`data_premises`)."""
     g = Graph()
     d_in, n, one = g.dim("in"), g.dim("hidden", width=1), g.dim("one")
     x, u, v = g.input("x", d_in), g.input("u", d_in, encoding="dense"), g.input("v", n, encoding="dense")
     h = g.linear(x, n, "W1")
     hidden = Tail(SUBGAUSSIAN, frozenset({n}))
-    assert (entry_tail(x), entry_tail(h), entry_tail(g.linear(h, n, "W2"))) == (Tail(BOUNDED), hidden, hidden)
+    assert (entry_tail(x), entry_tail(h), entry_tail(g.linear(h, n, "W2"))) == (Tail(BOUNDED), hidden, None)
+    assert entry_tail(g.linear(g.act(h, "tanh", name="th"), n, "W2t")) == hidden
     assert entry_tail(g.linear(g.linear(x, one, "Wa"), n, "Wb")) is None
     assert entry_tail(g.linear(g.act(h, "exp", name="e1"), n, "W3")) is None
     assert entry_tail(g.linear(u, n, "Wu")) == hidden
@@ -5056,6 +5057,41 @@ def test_linear_entry_tails():
     g.loss(g.linear(g.act(wide, "exp", name="e2"), d_in, "W_out"))
     assert {subgaussian_input("e2", "exp", EXP_CLAIMS), bounded_data("v")} <= set(derive(g).stated)
     assert bounded_data("u") not in derive(g).stated
+
+
+class Stacked(nn.Module):
+    """exp of a stack of linear maps of the input, each but the last through tanh (``bounded``) or not."""
+    def __init__(self, width: int, depth: int, bounded: bool):
+        super().__init__()
+        self.maps = nn.ModuleList(nn.Linear(32 if k == 0 else width, width) for k in range(depth))
+        self.head, self.bounded = nn.Linear(width, 10), bounded
+
+    def forward(self, x):
+        for k, layer in enumerate(self.maps):
+            x = layer(torch.tanh(x) if self.bounded and k else x)
+        return self.head(torch.exp(x))
+
+
+@pytest.mark.parametrize("depth", (2, 3))
+def test_exp_of_stacked_linear_maps_is_refused(depth):
+    """W2 W1 x and W3 W2 W1 x at init: given W1 x, W2 W1 x is Gaussian of variance ~ |W1 x|^2, so E e^(lambda W2 W1 x)
+    = E e^(lambda^2 sigma^2 |W1 x|^2 / 2) is infinite at small widths, and for three layers (exp of a cubic in
+    Gaussians beats their density) at every width: no sub-Gaussian law at every size, so exp of it is refused at trace,
+    before any optimizer reads it."""
+    with pytest.raises(FrontendError, match="derives neither a bounded range nor a sub-Gaussian law at init for its "
+                                            r"input .*stacked linear maps W2 W1 x"):
+        trace(lambda w: Stacked(w, depth, False), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+def test_exp_of_a_linear_map_of_a_tanh_is_sub_gaussian_under_adam_and_sgd():
+    """W2 tanh(W1 x): given its bounded input, a Gaussian of variance O(1) times its scale's square at every size, so
+    exp of it derives under Adam and SGD with the sub-Gaussian input stated and no data premise."""
+    traced = trace(lambda w: Stacked(w, 2, True), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
+    for optimizer in (ADAM, SGD):
+        d = derive_for(traced.graph, optimizer)
+        assert d.issues == [], optimizer
+        assert _ranges(d) == {subgaussian_input(name, "exp", EXP_CLAIMS)}, optimizer
 
 
 def test_a_mean_of_bounded_entries_over_a_growing_count_is_bounded_but_not_a_sum():
@@ -5147,8 +5183,8 @@ def test_a_tied_weight_gives_no_independence_along_its_dims(tied):
     over the dim derives no tail and exp of it is refused. An untied pair is independent along it; so is the sum."""
     g = Graph()
     d, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
-    h1 = g.linear(g.input("x", g.dim("in")), d, "W0")
-    h2 = g.linear(g.input("y", g.dim("in2")), d, "V")
+    h1 = g.act(g.linear(g.input("x", g.dim("in")), d, "W0"), "tanh", name="t1")
+    h2 = g.act(g.linear(g.input("y", g.dim("in2")), d, "V"), "tanh", name="t2")
     a = g.linear(h1, d, "W")
     b = g.linear(h2, d, "W2", shared="W", parameter_transpose=True) if tied else g.linear(h2, d, "W2")
     total = g.feature_reduce(g.mul(g.act(a, "tanh", name="t"), b, "ab"), d, one, "s", "sum", (-1,), True)

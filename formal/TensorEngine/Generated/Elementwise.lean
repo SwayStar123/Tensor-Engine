@@ -187,12 +187,12 @@ def act_exp_subgaussian_change_identity : Prop :=
 def act_exp_subgaussian_change_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- exp's executed backward `Ops.expVjp` (dy exp x) on an output gradient g independent of the input x, with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at -2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The independence is the premise act_backward_lower also reads. In expectation per entry.
+/-- exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g independent of the input x, with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at -2): the gradient's exponent, attained (at least e^(-2v) E g^2) for v = O(1), centred or not. The independence is the premise act_backward_lower also reads. In expectation per entry.
     Used by: rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale).
     Read by (generated): activations.Activation.__post_init__, assumptions.subgaussian_input, primitives.act.subgaussian_claims, primitives.act._range_premises, primitives.act._by_fn, primitives.act.Act.rule_set.backward. -/
 def act_exp_subgaussian_backward_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P] (g x : Ω → ℝ) (v : ℝ),
-    IndepFun g x P → AEMeasurable g P → Integrable x P →
+    IndepFun g x P → MemLp g 2 P → Integrable x P →
     Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
     mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
       ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧

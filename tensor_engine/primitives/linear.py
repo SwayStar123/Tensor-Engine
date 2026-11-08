@@ -19,7 +19,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, independent_along, param_along,
+                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
                    passes, rescaled, sequence_uses, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
@@ -254,21 +254,19 @@ class Linear(Primitive):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
 
     def entry_tail(self, op, tails):
-        # given x, (W x)_i is sub-Gaussian of variance proxy ~ |x|^2 / fan_in (i.i.d. zero-mean init entries; an
-        # orthogonal init's are dependent: `assumptions.subgaussian_input`), independent along the output dims indexing
-        # W (its output and group dims; shared over the rest, e.g. a prefix) unless W is tied (`param_along`):
-        # uniformly for a bounded x; for a sub-Gaussian x over a growing fan-in only for each fixed lambda, eventually,
-        # and only where |x|^2 / fan_in concentrates, the summed entries independent (E exp(lambda^2 |x|^2 / fan_in)
-        # is bounded only for |lambda| below ~ sqrt(fan_in); by induction over the producers). Any other sub-Gaussian
-        # x is not derived (over a fixed fan-in a sum of products of two sub-Gaussians, sub-exponential; of dependent
-        # entries over a growing one, none). A pretrained, constant or kept W is not that law
+        # given a bounded x (|x_i| <= M s_x, independent or not), (W x)_i is Gaussian of variance sigma^2 |x|^2 <= M^2
+        # times its scale's square, at every size and fan-in (i.i.d. zero-mean init entries; uniform ones: Hoeffding;
+        # an orthogonal init's rows are dependent: `assumptions.subgaussian_input`), independent along the output dims
+        # indexing W (its output and group dims; shared over the rest, e.g. a prefix) unless W is tied
+        # (`param_along`). Of a heavier x none: E e^(lambda W x) = E e^(lambda^2 sigma^2 |x|^2 / 2) is infinite at
+        # small sizes for a Gaussian x (W2 W1 x), at every size for a product of Gaussians (W3 W2 W1 x). Bounded
+        # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
+        # is read Gaussian. A pretrained, constant or kept W is not that law
         if op.param.pretrained is not None or op.param.init_law not in (None, "normal") and not op.param.zero_init:
             return None
-        p, summed = op.param, summed_side(op)
+        p = op.param
         indexing = p.group_dims + (p.in_dims if self.param_transposed(op) else p.out_dims)
-        if bounded(tails[0]) or provenance.count_grows(total_size(summed)) and independent_along(tails[0], summed):
-            return Tail(SUBGAUSSIAN, param_along(op, indexing))
-        return None
+        return Tail(SUBGAUSSIAN, param_along(op, indexing)) if bounded(tails[0]) else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):

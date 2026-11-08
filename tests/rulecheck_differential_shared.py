@@ -255,15 +255,15 @@ def structural() -> Graph:
 
 
 def range_graph() -> Graph:
-    """Every on-range activation on a tanh's bounded output (its range claims) and on a linear map's sub-Gaussian one
+    """Every on-range activation on a tanh's bounded output (its range claims) and on a linear map of it, sub-Gaussian
     (its sub-Gaussian claims: `act.subgaussian_read`)."""
     g = Graph()
     n = g.dim("hidden", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
     h = g.linear(x, n, "W_in")
     for fn in (fn for fn, a in ACTIVATIONS.items() if a.on_range is not None):
-        h = g.add(g.act(g.act(h, "tanh", f"t_{fn}"), fn, f"bounded_{fn}"), g.act(g.linear(h, n, f"W_{fn}"), fn, fn),
-                  f"sum_{fn}")
+        t = g.act(h, "tanh", f"t_{fn}")
+        h = g.add(g.act(t, fn, f"bounded_{fn}"), g.act(g.linear(t, n, f"W_{fn}"), fn, fn), f"sum_{fn}")
     g.loss(g.linear(h, g.dim("classes"), "W_out"))
     return g
 

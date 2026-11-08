@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — A random linear map of a sub-Gaussian input is not sub-Gaussian at every size
+
+The sub-Gaussian induction behind `subgaussian_input` accepted a Gaussian linear map of a sub-Gaussian input over a
+growing fan-in, "for each fixed lambda, eventually in width". The Lean links need the MGF bound at every size with one
+v, and for W2 W1 x, E e^(lambda W2 W1 x) = E e^(lambda^2 sigma^2 |W1 x|^2 / 2) is infinite at small widths; for
+W3 W2 W1 x (exp of a cubic in Gaussians) at every width, so no v exists. Entry tails now carry a psi2 bound at every
+size: a random linear map or gain is sub-Gaussian only of a bounded input; exp of stacked linear maps is refused, exp
+of W2 tanh(W1 x) still derives (refines the 2026-11-06 exp entry).
+
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than

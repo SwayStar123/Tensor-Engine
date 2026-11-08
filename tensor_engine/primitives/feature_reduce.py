@@ -112,11 +112,12 @@ class FeatureReduce(Primitive):
     def entry_tail(self, op, tails):
         # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
         # given their producer's inputs, entries independent along its growing dims (`Tail.along`) have centred parts
-        # summing to a sub-Gaussian of proxy the sum of theirs and conditional means adding coherently into a
-        # sub-Gaussian function of those inputs (the induction of `assumptions.subgaussian_input`): the sum's proxy
-        # scales with its mean square. Entries not derived independent along them (bounded data, a random parameter
-        # shared across them) give none. A mean (multiplier O(1/count)) of bounded entries stays bounded; a freed
-        # multiplier keeps no bound. Each output slice sums disjoint input slices: independent along the rest
+        # summing to a sub-Gaussian of proxy the sum of theirs (Hoeffding, at every size) and conditional means
+        # adding coherently into a sub-Gaussian function of those inputs (`assumptions.subgaussian_input`'s
+        # induction): the sum's proxy scales with its mean square. Entries not derived independent along them
+        # (bounded data, a random parameter shared across them) give none. A mean (multiplier O(1/count)) of bounded
+        # entries stays bounded; a freed multiplier keeps no bound. Each output slice sums disjoint input slices:
+        # independent along the rest
         over = op.attrs["over"]
         kept = restricted(tails[0], frozenset(op.output.dims) - frozenset(over))
         if not provenance.count_grows(total_size(over)):

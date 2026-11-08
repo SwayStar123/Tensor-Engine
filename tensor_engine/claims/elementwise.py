@@ -327,7 +327,8 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
 ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     name="act_exp_subgaussian_backward",
     used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
-    statement=("exp's executed backward `Ops.expVjp` (dy exp x) on an output gradient g independent of the input x, "
+    statement=("exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g "
+               "independent of the input x, "
                "with E e^(2x) <= e^(2v) and E e^(-2x) <= e^(2v) (the MGF bound at lambda = 2 and -2) and E|x| "
                "finite: E[expVjp(g, x)^2] = E g^2 E[exp(x)^2] exactly, so e^(2 E x) E g^2 <= E[expVjp(g, x)^2] <= "
                "e^(2v) E g^2 (Jensen and the MGF bound, as act_exp_subgaussian_forward), with -v <= E x (Jensen at "
@@ -335,7 +336,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
                "independence is the premise act_backward_lower also reads. In expectation per entry."),
     terms=((("g", F(1)),),),
     lean_identity=_SUBGAUSSIAN_LAW + """ (g x : Ω → ℝ) (v : ℝ),
-  IndepFun g x P → AEMeasurable g P → Integrable x P →
+  IndepFun g x P → MemLp g 2 P → Integrable x P →
   Integrable (fun ω => Real.exp (2 * x ω)) P → Integrable (fun ω => Real.exp (-2 * x ω)) P →
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
     ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧

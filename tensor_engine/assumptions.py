@@ -545,11 +545,15 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         f"sub-Gaussian input at {op}",
         f"{op} is {fn}, whose range claims ({', '.join(claims)}) need a bounded input range. Its input is derived "
         "sub-Gaussian at init, not bounded (`primitives.base.entry_tail`, derived in Python, not formalised in Lean): "
-        "for each fixed lambda, E e^(lambda x) <= e^(lambda^2 v / 2) with v = O(1) once the width is large enough; "
-        "its induction over the producers rests on i.i.d. zero-mean weight entries at init (Gaussian or uniform: an "
+        "its psi2 norm is O(1) at every size, so E e^(lambda x) <= e^(lambda^2 v / 2) at each fixed |lambda| >= 2 with "
+        "one v = O(1) at every size N >= 1, as the Lean links require. The induction over the producers: a random "
+        "linear map or gain of a bounded input (given it, Gaussian of variance at most M^2 times the output's squared "
+        "scale), sums of such terms with bounded or sub-Gaussian ones, products with a bounded factor, sums over a "
+        "growing count of entries independent along it (Hoeffding) and activations |phi(x)| <= a + b |x|; never a "
+        "random map of a sub-Gaussian input (W2 W1 x: E e^(lambda^2 |W1 x|^2 / 2) is infinite at small sizes, and "
+        "for W3 W2 W1 x at every size). It rests on i.i.d. zero-mean weight entries at init (Gaussian or uniform: an "
         "orthogonal init's rows are dependent, not covered). "
-        f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under these bounds, each taken at "
-        "every size N >= 1 with one constant (small sizes absorbed into v and k, as the Lean links require): the MGF "
+        f"Its rules cite {', '.join(cited)} instead, proved per entry in expectation under these bounds: the MGF "
         "bound at lambda = 2 (output, gradient), at lambda = -2 (output, gradient: E x >= -v, so their lower bounds "
         "hold whatever the mean) and at lambda = 4 and -4 for the input and the changed input (change), taken to "
         "persist through training; the change's entry kurtosis E d^4 / (E d^2)^2 <= k^2 (Cauchy-Schwarz, so no "
@@ -568,7 +572,7 @@ def bounded_data(name: str) -> Stated:
         f"bounded data entries at {name}",
         f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. normalised pixels; not "
         "Gaussian noise or heavy-tailed raw data). An on-range activation's input premise downstream rests on it; a "
-        "sub-Gaussian law would not do (a linear map of it over a fixed fan-in is only sub-exponential).")
+        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).")
 
 
 MOVING_BETA_STEP_BOUND = Stated(

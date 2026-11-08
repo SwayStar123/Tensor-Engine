@@ -103,7 +103,7 @@ theorem bwdHyp_act_exp_subgaussian_of_claim {op : OpInfo} (hk : op.kind = "act")
     BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n fun N ω i => Ops.expVjp (Gy N ω i) (X N ω i)] :=
   BwdHyp.passthrough (Or.inr (Or.inl hk)) (EQ_nonneg n Gy) (Real.exp (2 * v)) (fun N hN => by
     have h := fun i => act_exp_subgaussian_backward_upper volume (fun ω => Gy N ω i)
-      (fun ω => X N ω i) v (hind N hN i) (hG N hN i).aestronglyMeasurable.aemeasurable
+      (fun ω => X N ω i) v (hind N hN i) (hG N hN i)
       (aemeasurable_of_integrable_exp two_ne_zero (hE N hN i)) (hmgf N hN i)
     refine EQ_le_of_entries n _ Gy N _ (fun i => ?_) (fun i => (hG N hN i).integrable_sq) (fun i => (h i).2)
     have hi := ((hind N hN i).comp (φ := fun y : ℝ => y ^ 2) (ψ := fun z : ℝ => Real.exp (2 * z)) (by fun_prop)
