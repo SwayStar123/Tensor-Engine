@@ -282,23 +282,6 @@ def test_nested_stacks_are_refused(stacks):
         trace(lambda width: _Stacked(width, inner=1), TOKENS, (8, 16), {"x": "BTF"}, stacks=stacks, check=False)
 
 
-class _RootBlocks(nn.Module):
-    """``depth`` residual blocks registered directly on the model, beside its input and output layers."""
-
-    def __init__(self, width, depth):
-        super().__init__()
-        self.width = width
-        self.inp, self.out = nn.Linear(width, width), nn.Linear(width, 4)
-        for i in range(depth):
-            setattr(self, f"layer{i}", _Residual(width))
-
-    def forward(self, x):
-        x = self.inp(x)
-        for i in range(sum(name.startswith("layer") for name, _ in self.named_children())):
-            x = getattr(self, f"layer{i}")(x)
-        return self.out(x)
-
-
 class _PairedTwice(nn.Module):
     """A container holding ``depth`` residual blocks beside a parameter-owning child that executes the same ops."""
 
@@ -313,9 +296,32 @@ class _PairedTwice(nn.Module):
         return x
 
 
-def test_found_stack_blocks_at_the_model_root_are_refused():
-    with pytest.raises(FrontendError, match=re.escape("repeated blocks ['layer1'] sit at the model root")):
-        trace(_RootBlocks, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)}, check=False)
+class _TanhResidual(_Residual):
+    def forward(self, x):
+        return x + self.fc(torch.tanh(x))
+
+
+class _TwoStacksInOne(nn.Module):
+    """One container holding two stacks' blocks: ``depth`` relu residuals, then ``depth`` tanh residuals."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.width = width
+        self.body = nn.ModuleDict({f"r{i}": _Residual(width) for i in range(depth)}
+                                  | {f"t{i}": _TanhResidual(width) for i in range(depth)})
+
+    def forward(self, x):
+        for block in self.body.values():
+            x = block(x)
+        return x
+
+
+def test_two_stacks_in_one_container_are_refused():
+    """Concrete parameter names map to a stack by container (`stack_member`), so each stack needs its own."""
+    with pytest.raises(FrontendError, match=re.escape("module 'body' holds the blocks of 2 stacks (added blocks pair "
+                                                      "with {'r0': ['r1'], 't0': ['t1']}): put each stack in its own "
+                                                      "container module")):
+        trace(_TwoStacksInOne, TOKENS, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)}, check=False)
 
 
 def test_an_added_block_pairing_with_two_base_children_is_refused():

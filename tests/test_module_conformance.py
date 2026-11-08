@@ -442,8 +442,8 @@ def _recorded_sdpa(cls):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
-    recorder = _ModuleRecorder(model, inputs, traced.stacks,
+    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_siblings)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
@@ -699,7 +699,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stacks)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings)
     out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
@@ -725,7 +725,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
     inputs = SDPA_EXAMPLE(None)
-    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stacks)
+    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stack_siblings)
     recorder.run(*inputs)
     with pytest.raises(ValueError, match="no traced axis roles"):
         recorder.rows({})
@@ -1100,6 +1100,36 @@ def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_block
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=8)
+    assert expected_quantities(traced.graph) <= measured(checks["depth"])
+    assert off(checks["depth"], MODULE_SIZES) == []
+
+
+class RootPreNormStack(nn.Module):
+    """PreNormStack's blocks registered on the model root, after an input layer and before a final norm."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.inp = nn.Linear(width, width, bias=False)
+        self.layers = [f"layer{i}" for i in range(depth)]
+        for name in self.layers:
+            self.add_module(name, PreNormBlock(width))
+        self.norm = nn.RMSNorm(width)
+
+    def forward(self, x):
+        x = self.inp(x)
+        for name in self.layers:
+            x = getattr(self, name)(x)
+        return self.norm(x)
+
+
+@pytest.mark.slow
+def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
+    example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
+    traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    assert traced.stacks == {"": "depth"} and "stream" in traced.graph.tensors
+    derivation = derive(traced.graph)
+    checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 

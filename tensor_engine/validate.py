@@ -47,7 +47,7 @@ from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
+from .frontend import _MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member, stack_stream
 from .fused_reference import REFERENCES
 
 
@@ -922,20 +922,12 @@ class _ModuleRecorder(torch.fx.Interpreter):
 
 
 def _node_positions(gm, stacks):
-    """Structural FX positions: outside-stack order, or order within each repeated block."""
+    """Structural FX positions: outside-stack order, or order within each repeated block (``stacks``:
+    `Traced.stack_siblings`)."""
     positions, outside, block_counts, block_ops = {}, 0, {}, {}
-    prefixes = sorted(stacks, key=len, reverse=True)
     for node in gm.graph.nodes:
-        paths = node.meta.get("nn_module_stack", {})
-        found = None
-        for prefix in prefixes:
-            for path in paths:
-                rest = path.removeprefix(prefix + ".")
-                if rest != path:
-                    found = (prefix, rest.split(".", 1)[0])
-                    break
-            if found:
-                break
+        found = next((member for path in node.meta.get("nn_module_stack", {})
+                      if (member := stack_member(stacks, path)) is not None), None)
         if found is None:
             positions[node.name] = ("outside", outside)
             outside += 1
@@ -943,8 +935,9 @@ def _node_positions(gm, stacks):
             index = block_counts.get(found, 0)
             positions[node.name] = ("stack", found[0], index)
             block_counts[found] = index + 1
-            prefix, block = found
-            target = str(node.target).replace(f"{prefix}.{block}.", f"{prefix}.*.")
+            target, head = str(node.target), child_path(*found) + "."
+            if target.startswith(head):
+                target = child_path(found[0], "*.") + target[len(head):]
             block_ops.setdefault(found, []).append((node.op, target))
     for prefix in stacks:
         blocks = [(block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix]
@@ -975,8 +968,8 @@ def _recorded_values(recorder, name, position, role=None):
 def _structural_position(traced, base_positions, name):
     """(where engine tensor ``name`` is recorded, its role on its node's reference path or None): its stack's stream,
     or its traced FX node's structural position (``base_positions``: `_node_positions` of the base build)."""
-    prefix = name.removesuffix(".stream")
-    if prefix != name and prefix in traced.stacks and name in traced.graph.tensors:
+    prefix = next((prefix for prefix in traced.stacks if stack_stream(prefix) == name), None)
+    if prefix is not None and name in traced.graph.tensors:
         return ("stream", prefix), None
     node, role = traced.internal_nodes.get(name, (traced.tensor_nodes.get(name, traced.layout_nodes.get(name)), None))
     if node is None:
@@ -999,8 +992,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
         return build(**values) if traced.build_with_keywords else build(values["width"])
 
     base_model = build_at(base)
-    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stacks)
-    streams = [f"{prefix}.stream" for prefix in traced.stacks if f"{prefix}.stream" in traced.graph.tensors]
+    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_siblings)
+    streams = [stack_stream(prefix) for prefix in traced.stacks if stack_stream(prefix) in traced.graph.tensors]
     positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
                  for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
@@ -1027,7 +1020,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     traced.hold_modes(model.eval())
-                    recorder = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
+                    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
@@ -1049,7 +1042,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.zero_grad()
                         held.rewind()
                         traced.hold_modes(model.train())
-                        stepper = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
+                        stepper = _ModuleRecorder(model, inputs, traced.stack_siblings, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if step == 0:
@@ -1064,7 +1057,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
+                        after = _ModuleRecorder(model, inputs, traced.stack_siblings, reference_positions)
                         after.run(*inputs)
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(after, name, position, role)
