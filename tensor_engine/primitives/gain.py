@@ -155,7 +155,8 @@ class Gain(Primitive):
 
     def init(self, op, shape, scale, ctx):
         import torch
-        return torch.ones(shape) * scale        # gains start at their scale
+        # gains start at their scale; a traced "normal" law draws them at that std (`Param.init_law`)
+        return (torch.randn(shape) if op.param.init_law == "normal" else torch.ones(shape)) * scale
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

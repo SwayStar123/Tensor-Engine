@@ -208,7 +208,7 @@ class Residual(Primitive):
                    else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
         if (mean := derivation.write_means.get(op.output.name)) is not None:
             depth = mono_max(rules.sum_gains(op.attrs["depth"], Coherence.ALIGNED))
-            init = mono_max([init, derived_factor(op, derivation) + depth + mean[0]])
+            init = mono_max([init, derived_factor(op, derivation) + depth + mean])
             reading = ("the writes' part identical in every block coherently, the mean-zero rest a CLT sum "
                        "(claims.SUM_OF_MEAN_PLUS_NOISE, `Derivation.write_means`)")
         return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)

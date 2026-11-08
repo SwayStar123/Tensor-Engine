@@ -44,29 +44,24 @@ def _terms(d, shift=Mono()):
     depth = d.graph.tensors["r"].producer.attrs["depth"]
     clt = rules.init_gain(depth)
     rows = d.forward["embed"] + shift + (clt if "r" in roles.mean_zero_writes(d.graph) else depth)
-    return {"start": _ray(d.forward["st"]), "rows": _ray(rows), "varying": _ray(d.forward["W"] + clt)}
+    return {"start": _ray(d.forward["U"]), "rows": _ray(rows), "varying": _ray(d.forward["W"] + clt)}
 
 
 def _measure(d, rule_set):
     """Per seed, log RMS(r) and log RMS of r's component along the token's rows at each ratio. A gain whose traced law
-    is "normal" is drawn so here (`GraphModel` starts every gain at ones times its scale), `DRAWS` times per model: the
-    mean squares are over its law."""
-    random = d.graph.init_laws.get("gate") == "normal"
+    is "normal" draws its entries at init (`Gain.init`): its models are built `DRAWS` times, the mean squares over
+    them."""
+    draws = DRAWS if d.graph.init_laws.get("gate") == "normal" else 1
     total, along = [], []
     for seed in SEEDS:
         torch.manual_seed(seed)
         tokens = torch.randint(BASE["vocab"], (BATCH, POSITIONS))
         t, a = [], []
         for r in RATIOS:
-            model = GraphModel(d.graph, d, rule_set, Shape(BASE, AxisRatios({"width": int(r), "depth": int(r)}),
-                                                           {"st": 1}))
-            gains = {key: model.params[key].data.clone() for key in model.params
-                     if random and key.startswith("gate__")}
             sq = sq_along = 0.0
-            draws = DRAWS if random else 1
             for _ in range(draws):
-                for key, scale in gains.items():
-                    model.params[key].data = scale * torch.randn(())
+                model = GraphModel(d.graph, d, rule_set, Shape(BASE, AxisRatios({"width": int(r), "depth": int(r)}),
+                                                               {"st": 1}))
                 with torch.no_grad():
                     recorded = model(tokens, record=True)[1]
                 s, e = recorded["r"][-1].double(), recorded["embed"][0].double()
@@ -132,10 +127,11 @@ def test_master_init_is_refused():
 
 
 @pytest.mark.parametrize("name", ("plain", "constant_gain"))
-def test_coherent_writes_match_the_derivation(measured, name):
-    predicted, _, rows, _, (mean, se), (rows_mean, rows_se) = measured[name]
+def test_coherent_writes_match_the_derivation_and_reject_the_clt_reading(measured, name):
+    predicted, _, rows, rival_rows, (mean, se), (rows_mean, rows_se) = measured[name]
     assert _agrees(predicted, mean, se), (name, predicted, mean, se)
     assert _agrees(rows, rows_mean, rows_se), (name, rows, rows_mean, rows_se)
+    assert not _agrees(rival_rows, rows_mean, rows_se), (name, rival_rows, rows_mean, rows_se)
 
 
 def test_master_stream_grows_coherently(measured):

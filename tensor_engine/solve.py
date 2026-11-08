@@ -315,8 +315,8 @@ class Derivation(DesiderataReport):
     # own rows read over a fixed count: the CLT exponent holds below a crossover (`_own_row_notes`)
     assumed: list[str] = field(default_factory=list)
     own_fractions: dict[str, OwnFraction] = field(default_factory=dict)   # by use output (`_own_fractions`)
-    # by stream update, the scale of the part of each write identical in every block (`_write_means`)
-    write_means: dict[str, list[Mono]] = field(default_factory=dict)
+    # by stream update, the scale of its writes' part identical in every block (`_write_means`)
+    write_means: dict[str, Mono] = field(default_factory=dict)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     # Numeric op attributes whose value must transfer with the graph axes: (output, attribute) -> (scale, reason).
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
@@ -689,8 +689,8 @@ def _symbolic_readings(op: Op, concrete: ParamScales | None, a: Assumptions, ctx
     if means is not None:
         coherent, at = _symbolic_forward(op, concrete, _one_vector(a, op), ctx)
         return _symbolic_readings(op, concrete, a, ctx, own) + [
-            ({**at, **{f"x{i + 1}": part for i, part in enumerate(parts)}}, coherent)
-            for parts in itertools.product(*means)]
+            ({**at, **{f"x{i}": part for i, part in zip(means, parts)}}, coherent)
+            for parts in itertools.product(*means.values())]
     if own is None:
         return [(values, found)]
     rest, at_input = _symbolic_forward(op, concrete, _incoherent(a, op), ctx)
@@ -1143,7 +1143,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                         ctx.frozen = True               # built from the previous solve's scales
                         ctx.le(-fallback[0], ONE, why)
                         ctx.frozen = False
-                    elif own is not None:           # a max of terms: one of them is unit
+                    elif own is not None or means_of.get(out) is not None:     # a max of terms: one is unit
                         ctx.disjunctions.append(Desideratum("stability", tuple(Affine(ONE) - t for t in fallback), why,
                                                                  True))
                     else:
@@ -4575,7 +4575,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
                 ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     own_fractions, own_issues = _own_fractions(graph, fwd, scales, ctx)
-    write_means = {op.output.name: [mono_max(scales_) for scales_ in means] for op in graph.ops
+    write_means = {op.output.name: mono_max(t for terms in means.values() for t in terms) for op in graph.ops
                    if (means := _write_means(graph, op, fwd, OwnExponents(scales, ctx))) is not None}
     ctx.issues.extend(own_issues.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
@@ -4778,10 +4778,11 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     unproved = [f"{name} ({why})" for name, why in roles.unproved_writes(graph).items()
                 if name not in (a.depth_tied or ())]
     if unproved:
-        stated.append(Stated("writes mean zero over depth", f"{'; '.join(unproved)}: the part of these writes that is "
-                             "neither identical in every block nor shown mean zero given the earlier blocks (a sign-"
-                             "symmetric per-block draw) is read as a CLT sum over depth (sqrt L, claims.RESIDUAL_FORWARD); "
-                             "a mean it keeps across blocks would add coherently (L)"))
+        stated.append(Stated("writes mean zero over depth", f"{'; '.join(unproved)}: a part of these writes carried "
+                             "through a per-block value is read coherently over depth (L, an upper bound); any other "
+                             "part neither identical in every block nor shown mean zero given the earlier blocks (a "
+                             "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
+                             "across blocks would add coherently"))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
@@ -5249,7 +5250,8 @@ def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -
     from .provenance import OWN, init_provenance      # cycle: provenance imports solve
     from .roles import blocks, mean_zero_writes, per_block_copy     # (roles imports the primitives, as this module does)
     key, stream_blocks = target.param.name + OWN, blocks(graph)
-    algebra = replace(algebra, mean_zero=frozenset(mean_zero_writes(graph)))
+    algebra = replace(algebra, mean_zero=frozenset(name for name in mean_zero_writes(graph)
+                                                   if name not in (algebra.ctx.assumptions.depth_tied or ())))
     carriers = [op for op in Graph.upstream_ops(target.inputs) if key in init_provenance(graph).parity[op.output.name]]
     carriers.sort(key=graph.ops.index)
     copy = {op: per_block_copy(graph, op, stream_blocks) for op in carriers + [target] if op.param is target.param}
@@ -5342,7 +5344,7 @@ def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, mean
         a = ctx.assumptions
         ctx.assumptions = _one_vector(a, op)
         try:
-            coherent = [t for parts in itertools.product(*means) for t in rules.forward(op, [xs[0], *parts], p, ctx)]
+            coherent = [t for ys in _substituted(xs, means) for t in rules.forward(op, ys, p, ctx)]
         finally:
             ctx.assumptions = a
         return _forward(op, xs, p, ctx, own) + coherent
@@ -5358,15 +5360,16 @@ def _one_vector(a: Assumptions, op: Op) -> Assumptions:
         a, depth_tied=(*(a.depth_tied or ()), op.output.name)))
 
 
-def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents) -> list | None:
-    """Per write of the stream update ``op`` (its inputs after the stream), the scales of its part identical in every
-    block (`roles.write_means`: tensors computed outside the block or from nothing that differs across blocks, carried
-    by exact linear own rules, `Primitive.own_gains`, read on exponents at ``fwd``). None: a write without such a
-    part, or writes identical whole (`Assumptions.depth_tied` reads those)."""
+def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents) -> dict | None:
+    """By summed write of the stream update ``op`` (its input index, `roles.summed_writes`), the scales of its part
+    identical in every block (`roles.write_means`: tensors computed outside the block or from nothing that differs
+    across blocks, carried by exact linear own rules, `Primitive.own_gains`, read on exponents at ``fwd``). None: a
+    write without such a part, or writes identical whole (`Assumptions.depth_tied` reads those)."""
     from . import roles             # cycle: roles imports the primitives, which import this module's readers
     if rules.stream_depth_tied(op, algebra.ctx.assumptions) or (found := roles.write_means(graph, op)) is None:
         return None
-    writes = [found.get(id(t), roles.WHOLE) for t in op.inputs[1:]]
+    indices = roles.summed_writes(op)
+    writes = [found.get(id(op.inputs[i]), roles.WHOLE) for i in indices]
     if not all(w.carries for w in writes) or all(w == roles.WHOLE for w in writes):
         return None                 # (whole writes: `roles.identical_writes`, read through `Assumptions.depth_tied`)
     scales: dict[Tensor, tuple] = {}
@@ -5378,7 +5381,13 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents) -> list
         scales[o.output] = tuple(dict.fromkeys(
             c + g for t, g in zip(o.inputs, gains) if g is not None
             for c in scales.get(t, (fwd[t],) if found.get(id(t), roles.WHOLE) == roles.WHOLE else ())))
-    return [scales.get(t, (fwd[t],)) for t in op.inputs[1:]]
+    return {i: scales.get(op.inputs[i], (fwd[op.inputs[i]],)) for i in indices}
+
+
+def _substituted(xs: list, means: dict):
+    """``xs`` with each summed write at one of its identical part's scales, every combination."""
+    for parts in itertools.product(*means.values()):
+        yield [dict(zip(means, parts)).get(i, x) for i, x in enumerate(xs)]
 
 
 def _remainder(op: Op, xs: list, p: ParamScales | None, ctx) -> list:
@@ -5402,10 +5411,11 @@ def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: di
                        ctx: _EvalContext) -> list:
     """The op's forward terms at its inputs' evaluated scales ``fwd`` (`_forward`, its own rows at `_own_scales`)."""
     xs, p = [fwd[t] for t in op.inputs], scales.get(op.param.name if op.param else None)
-    if (means := _write_means(graph, op, fwd, OwnExponents(scales, ctx))) is not None:
-        return _forward(op, xs, p, ctx, None, means)
-    if reads_own_row(op, ctx.assumptions) and (own := _own_scales(graph, op, fwd, OwnExponents(scales, ctx))):
-        return _forward(op, xs, p, ctx, own)
+    algebra = OwnExponents(scales, ctx)
+    own = _own_scales(graph, op, fwd, algebra) if reads_own_row(op, ctx.assumptions) else None
+    means = _write_means(graph, op, fwd, algebra)
+    if own is not None or means is not None:
+        return _forward(op, xs, p, ctx, own, means)
     return rule_memo.forward_terms(rules.forward, op, xs, p, ctx)
 
 

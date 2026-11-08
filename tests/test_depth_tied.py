@@ -182,17 +182,19 @@ def test_per_block_writes_of_the_same_input_stay_a_clt_sum(write):
     assert derive_for(_added_every_block(write, HALF), ADAM).issues == []
 
 
-def test_a_pretrained_per_block_gain_differs_across_blocks():
+def test_a_pretrained_per_block_gain_is_read_coherently_as_a_bound():
     """The norm's gain pretrained per block (frozen, `pretrained=True`): no longer its ones in every block, so the writes
-    differ and stay a CLT sum."""
+    are not identical, but their mean over the blocks is not known: the part it carries is read coherently, the upper
+    bound, and stated."""
     g = _added_every_block("gain", Mono.of(depth=-1))
     g.freeze("c_norm", pretrained=True)
     assert roles.identical_writes(g) == []
     d = derive_for(g, ADAM)
     op = g.tensors["res_c"].producer
     share = of(op).depth_share(op, d)
-    assert (d.assumptions.depth_tied, share.init - d.forward["stream"], share.init_reading) == (
-        (), HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+    assert (d.assumptions.depth_tied, share.init - d.forward["stream"]) == ((), Mono())
+    assert "c_norm, whose value differs per block" in roles.unproved_writes(g)["res_c"]
+    assert any(s.name == "writes mean zero over depth" for s in d.stated)
 
 
 @pytest.mark.parametrize("source", ["table", "buffer", "noise"])
@@ -439,3 +441,42 @@ def test_a_traced_init_law_decides_whether_a_gain_differs_across_blocks(law, dif
         g.init_laws["gate"] = law
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     assert differs_at_init(g.gain(x, "gated", dims=(), param_name="gate").producer) == differs
+
+
+def _reused_draw(kind: str) -> Graph:
+    """A block write of a draw read by more than one op: a lookup of a table also read outside the block ("shared"), a
+    random gain applied twice ("gain twice": g^2 has a mean), a matrix and its transpose ("transpose": E[A^T A c] = c)."""
+    g = Graph()
+    d, vocab = g.dim("d", width=1), g.dim("vocab")
+    tokens = g.input("tokens", vocab)
+    rows = g.linear(tokens, d, "E")
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    rest = g.linear(g.norm(h, "ln", gain=False), d, "W")
+    if kind == "shared":
+        part = g.linear(tokens, d, "E_b", shared="E")
+    elif kind == "gain twice":
+        g.init_laws["gate"] = "normal"
+        part = g.gain(g.gain(g.norm(rows, "e_norm", gain=False), "g1", dims=(), param_name="gate"), "g2", dims=(),
+                      param_name="gate")
+    else:
+        part = g.linear(g.linear(g.norm(rows, "e_norm", gain=False), d, "A"), d, "A_t", shared="A",
+                        parameter_transpose=True)
+    h = g.residual(h, g.add(part, rest, "w"), "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head", shared="E", scale=None))
+    return g
+
+
+@pytest.mark.parametrize("kind", ["shared", "gain twice", "transpose"])
+def test_a_draw_read_by_more_than_one_op_is_not_read_as_mean_zero(kind):
+    """A sign flip of a draw another op also reads need not negate the write: not mean zero, stated."""
+    g = _reused_draw(kind)
+    assert roles.mean_zero_writes(g) == [] and "res" in roles.unproved_writes(g)
+
+
+def test_an_exactly_unit_stream_with_a_repeated_write_derives():
+    """A unit stream (`Graph.require_unit`) whose write has a part identical in every block: one of its forward terms is
+    unit."""
+    g = _split_write("injected")
+    g.require_unit(g.tensors["res"])
+    d = derive_for(g, ADAM)
+    assert d.forward["res"] == Mono() and not d.issues

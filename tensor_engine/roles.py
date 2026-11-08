@@ -6,6 +6,7 @@ carries the coordinates of: `Primitive.carried`), never from names. `GraphModel`
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
@@ -13,6 +14,7 @@ from .param_geometry import param_geometry
 from .exponents import ONE
 from .primitives import differs_at_init, of
 from .primitives.base import MOVES_COORDINATES
+from .rulelang import Flag, walk
 
 
 @dataclass(frozen=True)
@@ -183,17 +185,19 @@ def _worst(rests) -> str | None:
     return next((r for r in rests if r != MEAN_ZERO), MEAN_ZERO if rests else None)
 
 
-def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, buffers_differ: bool) -> _Mean:
+def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], zero: frozenset,
+             buffers_differ: bool) -> _Mean:
     """`_block_means` of one op, from its inputs' (``xs``); ``odd``: its output is odd under a sign flip of one of the
-    block's own symmetric draws, so its mean given the earlier blocks is zero."""
+    block's own symmetric draws (provenance's parity); ``draws``: the block's own symmetric draws no other op reads,
+    whose sign flip negates an output linear in them; ``zero``: the parameters zero at init."""
     if of(op).stream_role is not None:
         return _Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth")
     per_block, param = _per_block(op, graph, buffers_differ), _per_block_param(op, graph)
     if all(x == WHOLE for x in xs) and not per_block:
         return WHOLE
     if odd or (op.param is not None and "param" in of(op).linear_inputs(op)
-               and (op.param.zero_init or (param and _symmetric_draw(op)))):
-        return ZERO_MEAN                # (a zero-init parameter's product is zero)
+               and (op.param.name in zero or op.param.name in draws)):
+        return ZERO_MEAN                # (a zero parameter's product is zero)
     rule = of(op).own_gains(op)
     if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
         return _Mean(False, f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the blocks is "
@@ -204,7 +208,7 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, buffers_differ: b
     rests = [x.rest for x in passed] + [f"{op.kind} {op.output.name} reads {t.name} other than linearly"
                                         for t, x, g in zip(op.inputs, xs, gains) if g is None and x != WHOLE]
     if param:                           # a symmetric draw added (a bias) is mean zero; a value multiplying is not known
-        rests.append(MEAN_ZERO if _symmetric_draw(op) and not algebra.read
+        rests.append(MEAN_ZERO if op.param.name in draws and not algebra.read
                      else f"{op.kind} {op.output.name} reads {op.param.name}, whose value differs per block")
     elif "buffer" in op.attrs and buffers_differ:
         rests.append(f"{op.kind} {op.output.name} reads a per-layer buffer")
@@ -214,55 +218,64 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, buffers_differ: b
 
 
 def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
-    """By tensor id, every block op's output's mean over the blocks: the part identical in every block it carries (built
-    from tensors computed outside the block, read once by every block, through ops not `_per_block`, and linearly
-    through exact own rules) and whether the rest is mean zero given the earlier blocks (odd under a sign flip of one
-    of the block's own symmetric draws: a CLT sum over depth). The stream, and anything nonlinear in what varies, is
-    not derived."""
+    """By tensor id, every block op's output's mean over the blocks: the part identical in every block it carries
+    (tensors computed outside the block, or from nothing that differs across blocks, carried linearly by exact own
+    rules) and whether the rest is mean zero given the earlier blocks (odd under a sign flip of one of the block's own
+    symmetric draws: a CLT sum over depth). The stream, and anything nonlinear in what varies, is not derived."""
     from .provenance import init_provenance, local_sources      # cycle: provenance reads the roles
-    parity = init_provenance(graph).parity
+    found = init_provenance(graph)
+    reads = Counter(op.param.name for op in graph.ops if op.param is not None)
     local = {op.param.name for op in block.ops if op.param is not None and _symmetric_draw(op)} & local_sources(
         graph, block)
+    draws = {name for name in local if reads[name] == 1}
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
-        odd = any(parity[op.output.name].get(k) == -1 for k in local)
-        means[id(op.output)] = _op_mean(op, xs, graph, odd, buffers_differ)
+        odd = any(found.parity[op.output.name].get(k) == -1 for k in local)
+        means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, buffers_differ)
     return means
 
 
+def summed_writes(op: Op) -> tuple[int, ...]:
+    """The inputs a stream update sums over its depth (`Primitive.capture_write_inputs`), where its forward rule reads
+    them as one vector or as a CLT sum (`Flag("depth_tied")`); none for one interpolating its stream (nGPT, its own
+    stated reading) or stacking entries."""
+    primitive = of(op)
+    if primitive.stream_role != "update" or not any(
+            isinstance(n, Flag) and n.name == "depth_tied" for n in walk(primitive.rule_set.forward)):
+        return ()
+    writes = primitive.capture_write_inputs(op, None, None)
+    return () if 0 in writes else writes
+
+
+def _update_means(graph: Graph):
+    """Each stream update with summed writes and their `_block_means`."""
+    for block in blocks(graph).values():
+        means = _block_means(graph, block, True)
+        for op in block.updates:
+            if writes := summed_writes(op):
+                yield op, [means.get(id(op.inputs[i]), WHOLE) for i in writes]
+
+
 def write_means(graph: Graph, op: Op) -> dict[int, _Mean] | None:
-    """`_block_means` of the block whose stream the update ``op`` writes into (None: it updates no declared stream's
-    block)."""
-    try:
-        block = blocks(graph).get(Graph.stream_of(op.output).name)
-    except ValueError:
+    """`_block_means` of the block whose stream the update ``op`` sums its writes into (`summed_writes`; None: none)."""
+    if not summed_writes(op):
         return None
+    block = blocks(graph).get(Graph.stream_of(op.output).name)
     return None if block is None or op not in block.updates else _block_means(graph, block, True)
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
-    """By stream update, why a part of its writes is not shown to be either identical in every block or mean zero given
-    the earlier blocks (`_block_means`); such a part is read as a CLT sum over depth."""
-    out = {}
-    for block in blocks(graph).values():
-        means = _block_means(graph, block, True)
-        for op in block.updates:
-            whys = [m.rest for t in op.inputs[1:] if (m := means.get(id(t), WHOLE)).rest not in (None, MEAN_ZERO)]
-            if whys:
-                out[op.output.name] = "; ".join(dict.fromkeys(whys))
-    return out
+    """By stream update, why a part of its summed writes is not shown to be either identical in every block or mean
+    zero given the earlier blocks (`_block_means`); such a part is read as a CLT sum over depth."""
+    return {op.output.name: "; ".join(dict.fromkeys(m.rest for m in means if m.rest not in (None, MEAN_ZERO)))
+            for op, means in _update_means(graph) if any(m.rest not in (None, MEAN_ZERO) for m in means)}
 
 
 def mean_zero_writes(graph: Graph) -> list[str]:
-    """The stream updates whose writes are all mean zero given the earlier blocks (`_block_means`): a CLT sum over
-    depth whatever they carry."""
-    out = []
-    for block in blocks(graph).values():
-        means = _block_means(graph, block, True)
-        out += [op.output.name for op in block.updates if all(means.get(id(t), WHOLE) == ZERO_MEAN
-                                                              for t in op.inputs[1:])]
-    return out
+    """The stream updates whose summed writes are all mean zero given the earlier blocks (`_block_means`): a CLT sum
+    over depth whatever they carry."""
+    return [op.output.name for op, means in _update_means(graph) if all(m == ZERO_MEAN for m in means)]
 
 
 def _identical(graph: Graph, block_map: dict[str, Block], buffers_differ: bool) -> list[str]:
