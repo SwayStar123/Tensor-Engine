@@ -1622,7 +1622,7 @@ def test_gate_21_fails_naming_the_curve_where_seed_1_diverged_next_to_its_best(t
 
 def test_gate_21_refuses_a_compared_seeds_divergence_inside_seed_1s_block(tmp_path):
     """A compared seed diverging anywhere in seed 1's block, even at the top lr far from the optimum -8, leaves the arm
-    undetermined: the gate fails naming the run."""
+    undetermined: the gate fails naming the run, even while other runs of the arm are missing."""
     _stage2_fixture(tmp_path)
     _set_val_loss(tmp_path, lambda row: (row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine"
                                          and row["width"] == 512 and row["seed"] == 2 and row["log2_lr"] == -6.5),
@@ -1630,6 +1630,10 @@ def test_gate_21_refuses_a_compared_seeds_divergence_inside_seed_1s_block(tmp_pa
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
     assert "llama engine W d512: undetermined: compared runs (lr, seed) [(-6.5, 2)] diverged inside seed 1's block" in (
         collect.collect("2", tmp_path) / "summary.md").read_text()
+    for missing in ({"width": 256, "seed": 3, "log2_lr": -8.0}, {"width": 512, "seed": 3, "log2_lr": -8.0},
+                    {"width": 1024, "seed": 1, "log2_lr": -8.0}):    # a known divergence fails whatever else is missing
+        (_run_dir(tmp_path, stage="W", arch="llama", arm="engine", **missing) / "final.json").unlink()
+        assert _gate_status("2", tmp_path, "2.1") == "FAIL"
 
 
 def test_gate_21_fails_naming_a_width_where_the_compared_seeds_mean_has_no_interior_minimum(tmp_path):

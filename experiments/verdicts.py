@@ -218,12 +218,16 @@ def argmin_reach(grid, table, sign, level):
     (κ = √(n(n − 1)) / critical: the t above its critical value). The kept set's far end is found by subdivision, a
     part discarded only where interval bounds certify a cut on all of it: per-term endpoint bounds on t ≥ 0, every
     rounding covered by γ (twice the longest rounded chain, as Higham's γ_N) times the bound with absolute values, the
-    data differenced to the gap's own grid point so offsets carry no rounding. So the reach only ever errs outward: on
-    the far side of the kept set's true end, by at most 2⁻⁴⁰ of a piece where the cut is certifiable."""
+    data differenced to the gap's own grid point so offsets carry no rounding, each test's differences and each
+    comparison's deviations scaled by exact powers of two (so neither underflows nor overflows at any loss scale; each
+    operation's underflow covered by an absolute floor), and a non-finite bound never cuts. So the reach only ever errs
+    outward: on the far side of the kept set's true end, by at most 2⁻⁴⁰ of a piece where the cut is certifiable."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     if n < 2:
         raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
+    if not np.isfinite(table).all():
+        raise ValueError("an argmin bound needs finite losses")
     critical = np.array([stats.t.isf(level / 2, n - 1)] + [stats.t.isf(level / (2 * points), n - 1)] * points)
     kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
     gamma = (2 * n + points + 32) * np.finfo(float).eps
@@ -232,8 +236,12 @@ def argmin_reach(grid, table, sign, level):
 
     def far_end(j):    # the far end of piece j's kept set in t, or None where every test certifies a cut
         k = pieces[j]
+        width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))    # covers the exact piece
         coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
         delta = np.stack([table - table[:, [g]] for g in (j, *range(points))])    # tests × seeds × points
+        delta = np.ldexp(delta, -np.frexp(np.abs(delta).max(axis=(1, 2)))[1][:, None, None])    # exact: max in [½, 1)
+        amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3    # an absolute error's growth downstream
+        floor = 2 * (2 * n + points + 32) * 2.0**-1074 * amplified    # every rounded operation's underflow, ≤ 2⁻¹⁰⁷⁵
         mean = delta.mean(axis=1)
         size = np.abs(delta).mean(axis=1)
         mu = np.einsum("akg,ag->ak", coefficients, mean)
@@ -243,11 +251,14 @@ def argmin_reach(grid, table, sign, level):
 
         def cut(a, b):    # per interval [a_i, b_i] (0 ≤ a_i ≤ b_i): some test certifies a cut on all of it
             at_a, at_b = (a[:, None] ** powers).T, (b[:, None] ** powers).T    # t^k is increasing on t ≥ 0
-            low = np.maximum(mu, 0) @ at_a + np.minimum(mu, 0) @ at_b - gamma * mu_size @ at_b
+            low = np.maximum(mu, 0) @ at_a + np.minimum(mu, 0) @ at_b - gamma * mu_size @ at_b - floor
             above = np.maximum(dev, 0) @ at_b + np.minimum(dev, 0) @ at_a
             below = np.maximum(dev, 0) @ at_a + np.minimum(dev, 0) @ at_b
-            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b).reshape(len(mu), n, -1)
-            return np.any(kappa[:, None] * low * (1 - gamma) > np.sqrt((spread**2).sum(axis=1)) * (1 + gamma), axis=0)
+            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b + floor).reshape(len(mu), n, -1)
+            top = np.frexp(spread.max(axis=1))[1]    # each comparison scaled by a power of two: max in [½, 1)
+            norm = np.sqrt((np.ldexp(spread, -top[:, None]) ** 2).sum(axis=1))    # an underflowed square is < 2⁻¹⁰⁰⁰ of it
+            certain = np.isfinite(low) & np.isfinite(spread).all(axis=1)
+            return np.any(certain & (kappa[:, None] * np.ldexp(low, -top) * (1 - gamma) > norm * (1 + gamma)), axis=0)
 
         def search(a, b):    # the far end of the kept set on [a, b] in t, or None: 16 parts, farthest first
             edges = np.linspace(a, b, 17)
@@ -261,7 +272,6 @@ def argmin_reach(grid, table, sign, level):
                     return t
             return None
 
-        width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))    # covers the exact piece
         resolution = width * 2.0**-40
         return search(0.0, width)
 

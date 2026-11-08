@@ -424,6 +424,24 @@ def test_optimum_drift_holds_its_level_at_tiny_noise():
     assert all(verdicts.optimum_drift(review_draw(rng, [0.173] * 3), [0.0, 1.0, 2.0], TAU)["fixed"] for _ in range(50))
 
 
+@pytest.mark.parametrize("scale", [1e-170, 1e170])
+def test_argmin_reach_is_scale_free_at_extreme_scales(scale):
+    """The review's case (2026-11-08): squared deviations at 1e-170 underflowed and cut x = 0.6, which every t keeps
+    (the reach fell from 0.6714 to 0.4474; at 1e170 they overflowed). Scaled by powers of two, the reaches match."""
+    table = 1 + (np.asarray(REVIEW_GRID) - 0.173) ** 2 + 0.4 * np.random.default_rng(21).standard_normal((8, 7))
+    spline = table @ CubicSpline(REVIEW_GRID, np.eye(7))(np.array([0.6]), 0).T    # seeds × 1 at x = 0.6
+    slope = table @ CubicSpline(REVIEW_GRID, np.eye(7))(np.array([0.6]), 1).T
+    n, level = 8, 0.025
+    for d, alpha in ((slope, level / 2), *((spline - table[:, [g]], level / 14) for g in range(7))):
+        assert d.mean() <= stats.t.isf(alpha, n - 1) * d.std(ddof=1) / math.sqrt(n)    # x = 0.6 is kept
+    for sign in (1, -1):
+        reach = verdicts.argmin_reach(REVIEW_GRID, table, sign, level)
+        assert verdicts.argmin_reach(REVIEW_GRID, scale * table, sign, level) == pytest.approx(reach, abs=1e-12)
+    assert verdicts.argmin_reach(REVIEW_GRID, scale * table, 1, level) >= 0.6
+    with pytest.raises(ValueError, match="finite losses"):
+        verdicts.argmin_reach(REVIEW_GRID, np.where(np.eye(8, 7) > 0, np.inf, table), 1, level)
+
+
 def test_optimum_drift_decisions_are_scale_and_offset_free():
     """Rescaling the losses by 10^k or adding a constant changes no decision (the review's repro and noisier cubics)."""
     rng = np.random.default_rng(12)

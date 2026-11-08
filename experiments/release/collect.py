@@ -299,10 +299,11 @@ class Diverged(ValueError):
 
 def _seed_curves(runs, arch, arm, compared):
     """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
-    block around its best point (`sweep.finite_block`); the compared seeds' losses there); Pending while runs are
-    missing, Diverged where a compared run there diverged, ValueError (naming the curve) when their mean's spline has no
-    interior minimum (`verdicts.spline_optimum`)."""
-    curves = []
+    block around its best point (`sweep.finite_block`); the compared seeds' losses there). A known failure beats missing
+    runs elsewhere: Diverged where a compared run in a block diverged, ValueError (naming the curve) when a width's
+    seed-mean spline has no interior minimum (`verdicts.spline_optimum`); else Pending (the first width's) while runs
+    are missing."""
+    curves, diverged, pending = [], [], []
     for width in sweep.PROTOCOL["widths"]:
         name = f"{arch} {arm} W d{width}"
         rows = [row for row in runs if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == arm
@@ -315,21 +316,28 @@ def _seed_curves(runs, arch, arm, compared):
         first = sorted(x for x, seed in losses if seed == 1)
         registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
         if not set(registered) <= set(first):
-            raise analyze.Pending(f"{name}: seed 1's grid is incomplete")
+            pending.append(analyze.Pending(f"{name}: seed 1's grid is incomplete"))
+            continue
         if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
-            raise analyze.Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run")
+            pending.append(analyze.Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run"))
+            continue
         block = sweep.finite_block(first, [losses[x, 1] for x in first])
+        if lost := [(x, seed) for seed in compared for x in block if not math.isfinite(losses.get((x, seed), 0.0))]:
+            diverged.append(f"{name}: undetermined: compared runs (lr, seed) {lost} diverged inside seed 1's block")
+            continue
         if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
-            raise analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing)
-        if diverged := [(x, seed) for seed in compared for x in block if not math.isfinite(losses[x, seed])]:
-            raise Diverged(f"{name}: undetermined: compared runs (lr, seed) {diverged} diverged inside seed 1's block "
-                           "(cut there, the compared seeds would choose the tested grid)")
+            pending.append(analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing))
+            continue
         table = [[losses[x, seed] for x in block] for seed in compared]
         try:
             verdicts.spline_optimum(block, [sum(column) / len(column) for column in zip(*table)])
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
         curves.append((block, table))
+    if diverged:
+        raise Diverged("; ".join(diverged) + " (cut there, the compared seeds would choose the tested grid)")
+    if pending:
+        raise pending[0]
     return curves
 
 

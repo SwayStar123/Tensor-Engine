@@ -183,11 +183,14 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     `argmin_reach` finds it by subdivision in 16 parts, farthest first, discarding a part only where interval bounds
     certify a cut on all of it (each t in standardised form κ·mean > ‖deviations‖; per-term bounds on t ≥ 0; every
     rounding covered by Higham's γ against the bound with absolute values; the data differenced to the gap's grid
-    point, so a loss offset carries no rounding). The reach so errs only outward (the level holds), by ≤ 2⁻⁴⁰ of a
-    piece where cuts are certifiable, at any loss scale or offset. The first version rooted n·mean² − c²·variance and
-    lost narrow kept intervals to cancellation: on the review's repro (quadratics, minima drifting exactly τ, noise sd
-    1e-9, 8 seeds) it declared fixed in ≈ 240 / 500 draws, directly or through the collector; now 0 / 500 (change log
-    2026-11-08).
+    point, so a loss offset carries no rounding; each test's differences and each comparison's deviations scaled by
+    exact powers of two before squaring, underflow covered by an absolute floor, a non-finite bound never cutting). The
+    reach so errs only outward (the level holds), by ≤ 2⁻⁴⁰ of a piece where cuts are certifiable, for any finite
+    losses (non-finite ones are refused); exactness, not the level, is lost only where deviations are below ~2⁻¹⁰⁰⁰
+    times the largest difference, or differences overflow (\|loss\| near 10³⁰⁸): those parts are kept. The first
+    version rooted n·mean² − c²·variance and lost narrow kept intervals to cancellation: on the review's repro
+    (quadratics, minima drifting exactly τ, noise sd 1e-9, 8 seeds) it declared fixed in ≈ 240 / 500 draws, directly or
+    through the collector; now 0 / 500 (change log 2026-11-08).
   - **Calibration** (`coupled_optimum.gate_rates`: the sweep's runs, seed 1's extension included, the collector's own
     decision; τ from Llama's shapes, 0.125; laws below, 1000 draws per cell, Monte Carlo se 0.0069 at 0.05; the table:
     `python -m experiments.coupled_optimum --families toy cubic quartic edge diverge --reps 1000 --seeds-list
@@ -993,6 +996,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   intervals to cancellation (the review's repro passed ≈ 240 / 500 at the null edge); it now isolates each kept set's
   end by certified subdivision ("Gate 2.1, size and power", computation). (b) A compared seed diverging inside seed 1's
   block cut the tested grid, letting the compared seeds choose it, outside the proof; it is now refused (the arm
-  undetermined, FAIL). The calibration is re-run (its table: sizes unchanged but the toy's 0.002 → 0.001; the diverge
-  law is refused in 0.65–1.00 of draws and loses all power) and the 128 / 256-seed columns its text listed, never run,
-  are dropped. Thresholds, levels and seed counts unchanged.
+  undetermined, FAIL, even while other runs are missing). The calibration is re-run (its table: sizes unchanged but the
+  toy's 0.002 → 0.001; the diverge law is refused in 0.65–1.00 of draws and loses all power) and the 128 / 256-seed
+  columns its text listed, never run, are dropped. A second review: unscaled deviations squared underflowed (losses
+  ×1e-170 cut a kept point; ×1e170 overflowed), so each comparison is scaled by exact powers of two first. Thresholds,
+  levels and seed counts unchanged.
