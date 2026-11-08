@@ -415,10 +415,6 @@ def runtime_mask_reason(inputs) -> str:
             "unit-scaling, first-step and limit constants) and a runtime mask mode to execute it")
 
 
-def _is_softmax(n, modules) -> bool:
-    return op_key(n) == "softmax" or n.op == "call_module" and isinstance(modules[n.target], nn.Softmax)
-
-
 def _is_pad_target(target) -> bool:
     return target in (F.pad, torch._C._nn.pad)
 
@@ -450,7 +446,7 @@ class _Recorder(fx.Interpreter):
         """The table node ``n``'s lookup with ``max_norm`` renormalises in place (None: no such lookup)."""
         if n.op == "call_module":
             module = self.module.get_submodule(n.target)
-            lookup = isinstance(module, (nn.Embedding, nn.EmbeddingBag))
+            lookup = isinstance(module, nn.Embedding)
             return module.weight if lookup and module.max_norm is not None else None
         if n.op == "call_function" and n.target in (F.embedding, F.embedding_bag):
             args, kwargs = self.fetch_args_kwargs_from_env(n)
@@ -1677,12 +1673,30 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
 
 
+FX_TRACE_ERRORS = (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError)
+
+
+class _UntracedForward(torch.fx.proxy.TraceError):
+    """FX could not trace the forward of a torch.nn module without a module rule (named innermost)."""
+
+
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
     class ModuleTracer(fx.Tracer):
-        def is_leaf_module(self, module, path):
-            return path in leaf_modules or super().is_leaf_module(module, path)
+        def is_leaf_module(self, module, path):     # a torch.nn module without a rule: traced through its forward
+            return path in leaf_modules or super().is_leaf_module(module, path) and _module_rule(module) is not None
+
+        def call_module(self, module, forward, args, kwargs):
+            try:
+                return super().call_module(module, forward, args, kwargs)
+            except FX_TRACE_ERRORS as error:
+                path = self.path_of_module(module)
+                traced_through = fx.Tracer.is_leaf_module(self, module, path) and not self.is_leaf_module(module, path)
+                if isinstance(error, _UntracedForward) or not traced_through:
+                    raise
+                raise _UntracedForward(f"{path}: {type(module).__name__} has no module rule and its forward does not "
+                                       f"trace ({error})") from error
 
         def proxy(self, node):
             return AugmentedProxy(node, self)
@@ -1697,7 +1711,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
             if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
                 return stacks_as_cat(fx.GraphModule(m, graph))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
-        except (AssertionError, RuntimeError, TypeError, torch.fx.proxy.TraceError) as error:
+        except FX_TRACE_ERRORS as error:
             symbolic_error = error
         for (_, restore), state in zip(generators, states):
             restore(state)
@@ -3166,8 +3180,7 @@ class _Builder:
         return replace(x, tensor=tensor)
 
     def visit_materialized(self, n1):
-        if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
-                self.modules[0][n1.target], nn.modules.conv._ConvTransposeNd):
+        if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS:
             raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
         operands = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: operands.append(self.values.get(node.name)))
@@ -3785,6 +3798,7 @@ class _Builder:
 
     # ----- modules ------------------------------------------------------------------------------
     def call_module(self, n) -> Value:
+        """A leaf module (`_module_rule`) as its rule's ops."""
         mod = self.modules[0][n.target]
         x = self.val(n.args[0])
         path = n.target
@@ -3795,224 +3809,228 @@ class _Builder:
                 reason = EMBEDDED_FEATURE_MAP if isinstance(mod, nn.Embedding) else FEATURE_MAP_USE
                 raise FrontendError(f"{path}: {reason}")
             x = self.feature_input(n.args[0])
-        if isinstance(mod, nn.MultiheadAttention):
-            return self.multihead_attention(n, mod)
-        s1 = self.shapes(n)[0]
-        if isinstance(mod, nn.Embedding):
-            if x.kind == "const":
-                return self.gathered_lookup(n, n.args[0], f"{path}.weight", mod.padding_idx, mod.max_norm,
-                                            mod.scale_grad_by_freq)
-            builds = [m[n.target] for m in self.modules]
-            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse, b.max_norm, b.norm_type) for b in builds}) != 1:
-                raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
-            if mod.sparse and mod.scale_grad_by_freq:
-                raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
-            vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
-            ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
-            self.traced.integer_inputs[ids.name] = self.ids_source(n.args[0], x)
-            out = self.dim(*self.sizes(n, -1))
-            name = f"{path}.weight"
-            storage = self.parameter_storage_shape(name)
-            parameter_map = ParameterMap(0.0, 1.0, lambda value: value.t(), (), False, storage, (1, 0))
-            y = self.param_linear(ids, out, name, mod.weight, n.name, parameter_map=parameter_map)
-            self.parameter_use(y, Value(None, [], kind="param", param=name, parameter_map=parameter_map))
-            y.producer.attrs["execution_transpose"] = False
-            embedding = {}
-            if mod.padding_idx is not None:
-                embedding["padding_idx"] = mod.padding_idx
-            if mod.scale_grad_by_freq:
-                embedding["scale_grad_by_freq"] = True
-            if embedding:
-                y.producer.attrs["embedding"] = embedding
-            self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
-            axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
-            return Value(y, axes + [Axis("feat", out)])
-        if isinstance(mod, nn.Linear):
-            if x.axes[-1].role == "pos":
-                raise FrontendError(TOKEN_MIXING.format(f"{path}: nn.Linear over a position axis"))
-            if [a.role for a in x.axes].count("feat") != 1 or x.axes[-1].role != "feat":
-                raise FrontendError(f"{path}: nn.Linear on an input with several feature axes")
-            out = self.dim(*self.sizes(n, -1))
-            y = self.param_linear(x.tensor, out, f"{path}.weight", mod.weight, n.name)
-            if mod.bias is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias)
-            return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
-        if isinstance(mod, nn.Unfold):
-            builds = [modules[path] for modules in self.modules]
-            configs = [{"kernel_size": _spatial_tuple(module.kernel_size, 2),
-                        "dilation": _spatial_tuple(module.dilation, 2),
-                        "padding": _spatial_tuple(module.padding, 2),
-                        "stride": _spatial_tuple(module.stride, 2)} for module in builds]
-            if any(config != configs[0] for config in configs[1:]):
-                raise FrontendError(f"{path}: nn.Unfold configuration differs between builds")
-            return self.spatial_unfold(n, x, configs[0], path)
-        if isinstance(mod, CONVOLUTION_MODULES):
-            rank, kind = len(mod.kernel_size), type(mod).__name__
-            if [axis.role for axis in x.axes] != ["batch", "feat"] + ["pos"] * rank:
-                raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
-            if any((modules[path].groups == 1) != (mod.groups == 1) for modules in self.modules):
-                raise FrontendError(f"{path}: {kind} changes between grouped and ungrouped builds")
-            for option in ("kernel_size", "stride", "padding", "dilation", "padding_mode"):
-                values = [getattr(modules[path], option) for modules in self.modules]
-                if any(value != values[0] for value in values[1:]):
-                    raise FrontendError(f"{path}: {kind} {option} differs between builds: {values}")
-            out = self.dim(*self.sizes(n, 1))
-            k = int(math.prod(mod.kernel_size))
-            kernel = self.dim(*([k] * len(self.records)))
-            name = f"{path}.weight"
-            self.record_param(name, mod.weight)
-            counts = self.use_counts(n.name, feature_axis=1)
-            if mod.groups == 1:
-                self.traced.parameter_layouts[name] = "conv"
-                y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
-                                uses=self.factor(*counts), base_uses=counts[0])
-            else:
-                self.traced.parameter_layouts[name] = "broadcast"
-                groups = self.dim(*(m[n.target].groups for m in self.modules))
-                inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
-                out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
-                grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
-                                              zero_init=self.is_zero(name),
-                                              uses=self.factor(*counts), base_uses=counts[0])
-                self.traced.storage_member_dims[name] = (groups, out_per_group)
-                # The module exposes the merged channel layout, but both engine tensors are the same FX value:
-                # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.
-                self.traced.tensor_nodes[grouped.name] = n.name
-                y = self.g.reshape(grouped, (out,), n.name + "_merge_groups")
-                y.producer.attrs["physical_identity"] = True
-            convolution = grouped.producer if mod.groups != 1 else y.producer
-            spatial = {"kernel_size": tuple(mod.kernel_size)}
-            if tuple(mod.stride) != (1,) * rank:
-                spatial["stride"] = tuple(mod.stride)
-            if mod.padding != (0,) * rank and mod.padding_mode == "zeros":
-                spatial["padding"] = mod.padding if isinstance(mod.padding, str) else tuple(mod.padding)
-            if mod.padding_mode != "zeros":
-                spatial["padding_mode"] = mod.padding_mode
-                spatial["pre_padding"] = tuple(mod._reversed_padding_repeated_twice)
-            if tuple(mod.dilation) != (1,) * rank:
-                spatial["dilation"] = tuple(mod.dilation)
-            if mod.groups != 1:
-                spatial["groups"] = groups
-            convolution.attrs["spatial"] = spatial
-            if mod.bias is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias)
-                y.producer.attrs["channel_axis"] = 1
-            position_axes = []
-            for index, axis in enumerate(x.axes[2:]):
-                source = axis.runtime_position
-                padding = mod.padding if isinstance(mod.padding, str) else mod.padding[index]
-                if padding == "same":
-                    if mod.stride[index] != 1:
-                        raise FrontendError(f"{path}: same-padded convolution requires unit stride")
-                else:
-                    padding = 0 if padding == "valid" else padding
-                    if source is not None and (mod.kernel_size[index] != 1 or mod.stride[index] != 1
-                            or padding != 0 or mod.dilation[index] != 1):
-                        source = ("conv", source, mod.kernel_size[index], mod.stride[index],
-                                  padding, mod.dilation[index])
-                position_axes.append(Axis("pos", runtime_position=source))
-            axes = [x.axes[0], Axis("feat", out), *position_axes]
-            return Value(y, axes, physical_axes=[axis.role for axis in axes])
-        if isinstance(mod, nn.GroupNorm):
-            builds = [modules[path] for modules in self.modules]
-            parameters = [Value(None, [], "param", param=f"{path}.{name}") if getattr(mod, name) is not None
-                          else None for name in ("weight", "bias")]
-            return self.group_norm(n, x, tuple(m.num_groups for m in builds), *parameters,
-                                   tuple(m.eps for m in builds))
-        if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, _BatchNorm)):
-            batch_norm = isinstance(mod, _BatchNorm)
-            if batch_norm:
-                # each channel normalised over the batch and the positions (a `Reduction`), with a feature norm's scale
-                # rules, when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
-                batch_statistics = {m[path].training or (m[path].running_mean is None and m[path].running_var is None)
-                                    for m in self.modules}
-                if len(batch_statistics) != 1:
-                    raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
-                uses_batch_statistics = batch_statistics.pop()
-                self.traced.held_modes[path] = uses_batch_statistics
-                if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
-                    raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
-                                        "one feature axis")
-                gain_dims, affine = (x.axes[1].dim,), mod.affine
-                channel = (x.physical_axes or x.storage_axes).index("feat")    # in executor order
-                # every axis but the channel: pairing equal roles in order leaves the reduced set unchanged
-                reduced = [k for k, axis in enumerate(x.axes) if axis.role != "feat"]
-                over = Reduction.of(self.g, tuple(self.count(n, x, k) for k in reduced), path,
-                                    (tuple(self.executed_axes(n, x)[k] for k in reduced), len(x.axes))) \
-                    if uses_batch_statistics else None
-            else:
-                count = len(mod.normalized_shape)
-                if any(len(modules[path].normalized_shape) != count for modules in self.modules):
-                    raise FrontendError(f"{path}: normalized trailing axis count differs between builds")
-                if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
-                    raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
-                over = gain_dims = self.feat_dims(x.axes)[-count:]
-                affine = mod.elementwise_affine
-            if batch_norm and not uses_batch_statistics:
-                epses = [m[path].eps for m in self.modules]
-                if any(value != epses[0] for value in epses[1:]):
-                    raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
-                axis, rms = self.sampling_drift([(m[path].running_var + epses[0]).rsqrt() for m in self.modules])
-                if axis is not None:
-                    raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
-                                        f"with {axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
-                rank = len(x.physical_axes or x.storage_axes)
-                mean_name, variance_name = f"{path}.running_mean", f"{path}.running_var"
-                shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
-                shifted.producer.attrs.update(buffer=mean_name, buffer_axis=channel,
-                                              physical_rank=rank, buffer_negate=True)
-                scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
-                scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
-                                             physical_rank=rank, buffer_rsqrt_shift=epses[0])
-                x = replace(x, tensor=scaled)
+        return _module_rule(mod)(self, n, x, mod, path)
 
-            name = f"{path}.weight"
-            if affine:
-                self.record_param(name, mod.weight)
-            kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
-            eps = mod.eps
-            default_eps = eps is None
-            if default_eps:
-                eps = torch.finfo(self.records[0][n.name].dtype).eps
-            if batch_norm and not uses_batch_statistics:
-                y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
+    def embedding_module(self, n, x: Value, mod, path: str) -> Value:
+        """`nn.Embedding`: a lookup of runtime ids, or a fixed-index gather."""
+        if x.kind == "const":
+            return self.gathered_lookup(n, n.args[0], f"{path}.weight", mod.padding_idx, mod.max_norm,
+                                        mod.scale_grad_by_freq)
+        builds = [m[n.target] for m in self.modules]
+        if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse, b.max_norm, b.norm_type) for b in builds}) != 1:
+            raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
+        if mod.sparse and mod.scale_grad_by_freq:
+            raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
+        vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
+        ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
+        self.traced.integer_inputs[ids.name] = self.ids_source(n.args[0], x)
+        out = self.dim(*self.sizes(n, -1))
+        name = f"{path}.weight"
+        storage = self.parameter_storage_shape(name)
+        parameter_map = ParameterMap(0.0, 1.0, lambda value: value.t(), (), False, storage, (1, 0))
+        y = self.param_linear(ids, out, name, mod.weight, n.name, parameter_map=parameter_map)
+        self.parameter_use(y, Value(None, [], kind="param", param=name, parameter_map=parameter_map))
+        y.producer.attrs["execution_transpose"] = False
+        embedding = {}
+        if mod.padding_idx is not None:
+            embedding["padding_idx"] = mod.padding_idx
+        if mod.scale_grad_by_freq:
+            embedding["scale_grad_by_freq"] = True
+        if embedding:
+            y.producer.attrs["embedding"] = embedding
+        self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
+        axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
+        return Value(y, axes + [Axis("feat", out)])
+
+    def linear_module(self, n, x: Value, mod, path: str) -> Value:
+        """`nn.Linear` over the last (feature) axis."""
+        if x.axes[-1].role == "pos":
+            raise FrontendError(TOKEN_MIXING.format(f"{path}: nn.Linear over a position axis"))
+        if [a.role for a in x.axes].count("feat") != 1 or x.axes[-1].role != "feat":
+            raise FrontendError(f"{path}: nn.Linear on an input with several feature axes")
+        out = self.dim(*self.sizes(n, -1))
+        y = self.param_linear(x.tensor, out, f"{path}.weight", mod.weight, n.name)
+        if mod.bias is not None:
+            y = self.param_bias(y, f"{path}.bias", mod.bias)
+        return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+
+    def unfold_module(self, n, x: Value, mod, path: str) -> Value:
+        """`nn.Unfold` as the spatial unfold."""
+        builds = [modules[path] for modules in self.modules]
+        configs = [{"kernel_size": _spatial_tuple(module.kernel_size, 2),
+                    "dilation": _spatial_tuple(module.dilation, 2),
+                    "padding": _spatial_tuple(module.padding, 2),
+                    "stride": _spatial_tuple(module.stride, 2)} for module in builds]
+        if any(config != configs[0] for config in configs[1:]):
+            raise FrontendError(f"{path}: nn.Unfold configuration differs between builds")
+        return self.spatial_unfold(n, x, configs[0], path)
+
+    def convolution_module(self, n, x: Value, mod, path: str) -> Value:
+        """`nn.ConvNd`, grouped or not."""
+        rank, kind = len(mod.kernel_size), type(mod).__name__
+        if [axis.role for axis in x.axes] != ["batch", "feat"] + ["pos"] * rank:
+            raise FrontendError(f"{n.name}: {kind} requires batch, channel, and {rank} spatial axes")
+        if any((modules[path].groups == 1) != (mod.groups == 1) for modules in self.modules):
+            raise FrontendError(f"{path}: {kind} changes between grouped and ungrouped builds")
+        for option in ("kernel_size", "stride", "padding", "dilation", "padding_mode"):
+            values = [getattr(modules[path], option) for modules in self.modules]
+            if any(value != values[0] for value in values[1:]):
+                raise FrontendError(f"{path}: {kind} {option} differs between builds: {values}")
+        out = self.dim(*self.sizes(n, 1))
+        k = int(math.prod(mod.kernel_size))
+        kernel = self.dim(*([k] * len(self.records)))
+        name = f"{path}.weight"
+        self.record_param(name, mod.weight)
+        counts = self.use_counts(n.name, feature_axis=1)
+        if mod.groups == 1:
+            self.traced.parameter_layouts[name] = "conv"
+            y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
+                            uses=self.factor(*counts), base_uses=counts[0])
+        else:
+            self.traced.parameter_layouts[name] = "broadcast"
+            groups = self.dim(*(m[n.target].groups for m in self.modules))
+            inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
+            out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
+            grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
+                                          zero_init=self.is_zero(name),
+                                          uses=self.factor(*counts), base_uses=counts[0])
+            self.traced.storage_member_dims[name] = (groups, out_per_group)
+            # The module exposes the merged channel layout, but both engine tensors are the same FX value:
+            # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.
+            self.traced.tensor_nodes[grouped.name] = n.name
+            y = self.g.reshape(grouped, (out,), n.name + "_merge_groups")
+            y.producer.attrs["physical_identity"] = True
+        convolution = grouped.producer if mod.groups != 1 else y.producer
+        spatial = {"kernel_size": tuple(mod.kernel_size)}
+        if tuple(mod.stride) != (1,) * rank:
+            spatial["stride"] = tuple(mod.stride)
+        if mod.padding != (0,) * rank and mod.padding_mode == "zeros":
+            spatial["padding"] = mod.padding if isinstance(mod.padding, str) else tuple(mod.padding)
+        if mod.padding_mode != "zeros":
+            spatial["padding_mode"] = mod.padding_mode
+            spatial["pre_padding"] = tuple(mod._reversed_padding_repeated_twice)
+        if tuple(mod.dilation) != (1,) * rank:
+            spatial["dilation"] = tuple(mod.dilation)
+        if mod.groups != 1:
+            spatial["groups"] = groups
+        convolution.attrs["spatial"] = spatial
+        if mod.bias is not None:
+            y = self.param_bias(y, f"{path}.bias", mod.bias)
+            y.producer.attrs["channel_axis"] = 1
+        position_axes = []
+        for index, axis in enumerate(x.axes[2:]):
+            source = axis.runtime_position
+            padding = mod.padding if isinstance(mod.padding, str) else mod.padding[index]
+            if padding == "same":
+                if mod.stride[index] != 1:
+                    raise FrontendError(f"{path}: same-padded convolution requires unit stride")
             else:
-                y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
-                                gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps)
-            if affine:
-                feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-                y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
-                                            + self.parameter_uses(n.name, feature_axis=feature_axes))
+                padding = 0 if padding == "valid" else padding
+                if source is not None and (mod.kernel_size[index] != 1 or mod.stride[index] != 1
+                        or padding != 0 or mod.dilation[index] != 1):
+                    source = ("conv", source, mod.kernel_size[index], mod.stride[index],
+                              padding, mod.dilation[index])
+            position_axes.append(Axis("pos", runtime_position=source))
+        axes = [x.axes[0], Axis("feat", out), *position_axes]
+        return Value(y, axes, physical_axes=[axis.role for axis in axes])
+
+    def group_norm_module(self, n, x: Value, mod, path: str) -> Value:
+        """`nn.GroupNorm`."""
+        builds = [modules[path] for modules in self.modules]
+        parameters = [Value(None, [], "param", param=f"{path}.{name}") if getattr(mod, name) is not None
+                      else None for name in ("weight", "bias")]
+        return self.group_norm(n, x, tuple(m.num_groups for m in builds), *parameters,
+                               tuple(m.eps for m in builds))
+
+    def feature_norm_module(self, n, x: Value, mod, path: str) -> Value:
+        """`nn.LayerNorm`, `nn.RMSNorm` and batch norms (batch or running statistics)."""
+        batch_norm = isinstance(mod, _BatchNorm)
+        if batch_norm:
+            # each channel normalised over the batch and the positions (a `Reduction`), with a feature norm's scale
+            # rules, when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
+            batch_statistics = {m[path].training or (m[path].running_mean is None and m[path].running_var is None)
+                                for m in self.modules}
+            if len(batch_statistics) != 1:
+                raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
+            uses_batch_statistics = batch_statistics.pop()
+            self.traced.held_modes[path] = uses_batch_statistics
+            if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
+                raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
+                                    "one feature axis")
+            gain_dims, affine = (x.axes[1].dim,), mod.affine
+            channel = (x.physical_axes or x.storage_axes).index("feat")    # in executor order
+            # every axis but the channel: pairing equal roles in order leaves the reduced set unchanged
+            reduced = [k for k, axis in enumerate(x.axes) if axis.role != "feat"]
+            over = Reduction.of(self.g, tuple(self.count(n, x, k) for k in reduced), path,
+                                (tuple(self.executed_axes(n, x)[k] for k in reduced), len(x.axes))) \
+                if uses_batch_statistics else None
+        else:
+            count = len(mod.normalized_shape)
+            if any(len(modules[path].normalized_shape) != count for modules in self.modules):
+                raise FrontendError(f"{path}: normalized trailing axis count differs between builds")
+            if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
+                raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
+            over = gain_dims = self.feat_dims(x.axes)[-count:]
+            affine = mod.elementwise_affine
+        if batch_norm and not uses_batch_statistics:
+            epses = [m[path].eps for m in self.modules]
+            if any(value != epses[0] for value in epses[1:]):
+                raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
+            axis, rms = self.sampling_drift([(m[path].running_var + epses[0]).rsqrt() for m in self.modules])
+            if axis is not None:
+                raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
+                                    f"with {axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
+            rank = len(x.physical_axes or x.storage_axes)
+            mean_name, variance_name = f"{path}.running_mean", f"{path}.running_var"
+            shifted = self.g.offset(x.tensor, n.name + "_running_mean", table=mean_name)
+            shifted.producer.attrs.update(buffer=mean_name, buffer_axis=channel,
+                                          physical_rank=rank, buffer_negate=True)
+            scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
+            scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
+                                         physical_rank=rank, buffer_rsqrt_shift=epses[0])
+            x = replace(x, tensor=scaled)
+
+        name = f"{path}.weight"
+        if affine:
+            self.record_param(name, mod.weight)
+        kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
+        eps = mod.eps
+        default_eps = eps is None
+        if default_eps:
+            eps = torch.finfo(self.records[0][n.name].dtype).eps
+        if batch_norm and not uses_batch_statistics:
+            y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
+        else:
+            y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
+                            gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps)
+        if affine:
+            feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+            y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
+                                        + self.parameter_uses(n.name, feature_axis=feature_axes))
+        if batch_norm:
+            y.producer.attrs["channel_axis"] = channel
+        if getattr(mod, "bias", None) is not None:
+            y = self.param_bias(y, f"{path}.bias", mod.bias, dims=gain_dims)
             if batch_norm:
                 y.producer.attrs["channel_axis"] = channel
-            if getattr(mod, "bias", None) is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias, dims=gain_dims)
-                if batch_norm:
-                    y.producer.attrs["channel_axis"] = channel
-            return replace(x, tensor=y)
-        if type(mod) in ACTIVATION_MODULES:
-            default = vars(type(mod)())
-            options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
-                                   and key not in ("training", "inplace") and value != default[key]))
-            fn, params = _activation(n, ACTIVATION_MODULES[type(mod)], options)
-            return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
-        if isinstance(mod, nn.Dropout):
-            rates = [m[path].p for m in self.modules]
-            return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
-                                                 "coordinate")
-        if isinstance(mod, POOL_MODULES):
-            return self.pooling(n, x, path)
-        if isinstance(mod, nn.Flatten):
-            return self.flatten(n, x, mod.start_dim, mod.end_dim)
-        if isinstance(mod, nn.Softmax):
-            dims = {m[path].dim for m in self.modules}
-            if len(dims) != 1:
-                raise FrontendError(f"{path}: nn.Softmax's dim differs between builds")
-            return self.softmax(n, x, dims.pop())
-        raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
+        return replace(x, tensor=y)
+
+    def activation_module(self, n, x: Value, mod, path: str) -> Value:
+        """An activation module at its non-default options."""
+        default = vars(type(mod)())
+        options = tuple(sorted((key, value) for key, value in vars(mod).items() if not key.startswith("_")
+                               and key not in ("training", "inplace") and value != default[key]))
+        fn, params = _activation(n, ACTIVATION_MODULES[type(mod)], options)
+        return replace(x, tensor=self.g.act(x.tensor, fn, n.name, **params))
+
+    def dropout_module(self, n, x: Value, mod, path: str) -> Value:
+        """`nn.Dropout` at each build's rate and mode."""
+        rates = [m[path].p for m in self.modules]
+        return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
+                                             "coordinate")
 
     def softmax(self, n1, x: Value, dim) -> Value:
-        """softmax over axis ``dim`` of ``x`` (`F.softmax`, `Tensor.softmax`, `nn.Softmax`): over features, or over the
+        """softmax over axis ``dim`` of ``x`` (`F.softmax`, `Tensor.softmax`): over features, or over the
         keys of a query/key position layout."""
         if dim is None:
             raise FrontendError(f"{n1.name}: softmax without an explicit dim (torch picks the axis from the rank) "
@@ -4198,7 +4216,7 @@ class _Builder:
                           [node_argument(n, "key_padding_mask", 3), node_argument(n, "attn_mask", 5)])]
                 scored = [(n, [node_argument(n, "query", 0), node_argument(n, "key", 1)])]
                 operands, own = [node_argument(n, name, k) for k, name in enumerate(("query", "key", "value"))], set()
-            elif _is_softmax(n, modules):
+            elif op_key(n) == "softmax":
                 path, contractions = _score_path(node_argument(n, "input", 0), layers)
                 masks = [(p, [i for i in _value_inputs(p) if i not in path and i not in contractions]) for p in path]
                 masks += [(c, [node_argument(c, "input", 0)]) for c in contractions if op_key(c) == "baddbmm"]
@@ -7066,3 +7084,25 @@ class _Builder:
                     return value
             raise FrontendError(f"{n.name}: unsupported tuple output index {index!r}")
         raise FrontendError(f"{n.name}: unsupported indexing")
+
+
+_MODULE_RULES = (
+    (nn.MultiheadAttention, lambda builder, n, x, mod, path: builder.multihead_attention(n, mod)),
+    (nn.Embedding, _Builder.embedding_module),
+    (nn.Linear, _Builder.linear_module),
+    (nn.Unfold, _Builder.unfold_module),
+    (CONVOLUTION_MODULES, _Builder.convolution_module),
+    (nn.GroupNorm, _Builder.group_norm_module),
+    ((nn.LayerNorm, nn.RMSNorm, _BatchNorm), _Builder.feature_norm_module),
+    (nn.Dropout, _Builder.dropout_module),
+    (POOL_MODULES, lambda builder, n, x, mod, path: builder.pooling(n, x, path)),
+    (nn.Flatten, lambda builder, n, x, mod, path: builder.flatten(n, x, mod.start_dim, mod.end_dim)),
+)
+
+
+def _module_rule(module: nn.Module) -> Callable | None:
+    """The `_Builder` rule tracing ``module`` as one op (None: the trace goes through its forward). An activation
+    matches its exact class: a subclass (nn.ReLU6 of nn.Hardtanh) is its own function."""
+    if type(module) in ACTIVATION_MODULES:
+        return _Builder.activation_module
+    return next((rule for kinds, rule in _MODULE_RULES if isinstance(module, kinds)), None)

@@ -104,9 +104,37 @@ def test_variation_traces_to_its_op(how, kind):
 
 
 def test_softmax_module_traces_like_the_function():
-    """GA2-F-5's demonstration, fixed by mapping nn.Softmax (task 80); other leaf modules stay open."""
+    """GA2-F-5's demonstration: nn.Softmax has no module rule, so the trace goes through its forward."""
     assert _kinds(_body("softmax_function"))           # the function spelling traces today
     assert _kinds(_body("softmax_module")) == _kinds(_body("softmax_function"))
+
+
+class _Applied(nn.Module):
+    def __init__(self, width, f):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.f = f
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        return self.out(self.f(self.a(x)))
+
+
+@pytest.mark.parametrize("module, function", [
+    (nn.Softplus, lambda: F.softplus),
+    (lambda: nn.Sequential(nn.Softplus(), nn.Sequential(nn.Softplus())), lambda: lambda h: F.softplus(F.softplus(h))),
+], ids=["softplus", "nested-containers"])
+def test_a_torch_module_without_a_rule_traces_like_its_forward(module, function):
+    """GA2-F-5: a torch.nn module the frontend has no module rule for is traced through, so it gives its forward's
+    functional ops and rules."""
+    traced = [trace(lambda width: _Applied(width, f()), TOKENS, (16, 32), {"x": "BTF"}) for f in (function, module)]
+    assert "act" in [op.kind for op in traced[0].graph.ops]
+    assert [(op.kind, op.attrs) for op in traced[1].graph.ops] == [(op.kind, op.attrs) for op in traced[0].graph.ops]
+
+
+def test_a_torch_module_without_a_rule_whose_forward_does_not_trace_is_named():
+    with pytest.raises(FrontendError, match="gru: GRU has no module rule and its forward does not trace"):
+        trace(_body("gru"), TOKENS, (16, 32), {"x": "BTF"})
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
@@ -163,8 +191,7 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
 
 
 @pytest.mark.parametrize("how, what", [
-    pytest.param("gru", "an unsupported module with a tuple output", marks=pytest.mark.xfail(
-        strict=True, raises=AttributeError, reason="GA2-F-11: an unsupported tuple-output module crashes with AttributeError")),
+    pytest.param("gru", "an unsupported module with a tuple output"),
     pytest.param("position_numbers", "position numbers used as data", marks=pytest.mark.xfail(
         strict=True, raises=AttributeError, reason="GA2-F-11: position numbers used as data crash with AttributeError")),
 ])
