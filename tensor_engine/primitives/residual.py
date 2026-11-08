@@ -19,7 +19,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
                    backward_sum, derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared,
-                   weight_gradient, same_axes)
+                   weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 UNCORRELATED_WRITES = Stated(
@@ -67,7 +67,7 @@ class Residual(Primitive):
         links = same_axes(op, [0, 1])
         if op.param is None:
             return links
-        return links + [[("param", "out_dims", k), ("in", 0, k)] for k in range(len(op.param.out_dims))]
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))     # broadcast by suffix
 
     rule_set = rulelang.RuleSet(
         "residual",

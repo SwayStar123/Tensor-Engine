@@ -44,7 +44,9 @@ class FeatureSoftmax(Primitive):
     assumes = (SPREAD_MEMBERS,)
 
     def axis_links(self, op):
-        return same_axes(op, [0])
+        links = same_axes(op, [0])
+        links[-1].append(("attr", "over", 0))            # the last axis
+        return links
 
     builders = ("feature_softmax",)
 

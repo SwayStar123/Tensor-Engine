@@ -27,8 +27,9 @@ class Bias(Primitive):
     def axis_links(self, op):
         links = same_axes(op, [0])
         if op.attrs.get("param_slice") is not None:     # a slice of a larger stored bias: its axis is another space
-            return links
-        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"), lambda k: ("in", 0, k))
+            dims = [("attr", "bias_dims", j) for j in range(len(op.attrs["bias_dims"]))]   # x's suffix it adds to
+            return links + suffix_axes(len(op.inputs[0].dims), dims)
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
 
     builders = ("bias",)
 

@@ -66,7 +66,10 @@ class Sinkhorn(Primitive):
     built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
     def axis_links(self, op):
-        return same_axes(op, [0])
+        links = same_axes(op, [0])                       # rows and cols: the last two axes
+        links[-2].append(("attr", "rows", 0))
+        links[-1].append(("attr", "cols", 0))
+        return links
 
     builders = ("sinkhorn",)
 

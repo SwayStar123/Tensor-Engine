@@ -51,10 +51,27 @@ class Reshape(Gather, Primitive):
     def axis_links(self, op):
         x, out = op.inputs[0].dims, op.output.dims
         layout = op.inputs[0].physical_layout
-        if "order" in op.attrs and layout is not None and len(op.attrs["order"]) == len(layout):
-            physical = [a for a in op.attrs["order"] if hasattr(layout[a], "size")]     # a permutation
-            return [[("out", j), ("in", 0, feature_axis(layout, x, a))] for j, a in enumerate(physical)]
-        # a row-major regroup keeps the dims it leaves alone at either end; the rest are regrouped (`tp.tape.regroup`)
+        if "order" in op.attrs:                           # the executed axes permuted: each output feature's source
+            rank, order = len(op.attrs["order"]), op.attrs["order"]
+            source = {a: k for k, a in enumerate(feature_axes(op.inputs[0]))}
+            moved = [order[rank + a] - rank for a in feature_axes(op.output)]
+            if all(a in source for a in moved):
+                return [[("out", j), ("in", 0, source[a])] for j, a in enumerate(moved)]
+            # the input's places are not the recorded ones: its output dims are the input's, each its own
+            for d in out:
+                if x.count(d) != 1:
+                    raise NotImplementedError(f"{op.output.name}: a permutation of unrecorded places moves {d.name}, "
+                                              f"which occurs {x.count(d)} times in {tuple(map(str, x))}")
+            return [[("out", j), ("in", 0, x.index(d))] for j, d in enumerate(out)]
+        if "physical_index" in op.attrs:                  # one axis selected away: the others kept, in order
+            if layout is None:
+                raise NotImplementedError(f"{op.output.name}: an axis select without a physical layout")
+            axis = op.attrs["physical_index"][0]
+            removed = feature_axis(layout, x, axis) if isinstance(layout[axis], Dim) else None
+            kept = [k for k in range(len(x)) if k != removed]
+            return [[("out", j), ("in", 0, k)] for j, k in enumerate(kept)]
+        # a row-major regroup keeps the dims it leaves alone at either end; the rest are regrouped (`tp.tape.regroup`);
+        # read on the logical dims, as the executor's row-major reshape of trailing features in dims order
         links, left = [], 0
         while left < min(len(x), len(out)) and x[left] == out[left]:
             links.append([("out", left), ("in", 0, left)])

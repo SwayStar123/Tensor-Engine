@@ -48,7 +48,8 @@ class Concat(Gather, Primitive):
             return same_axes(op, list(range(len(op.inputs))))
         dims = op.output.dims                             # every part has the output's dims but the joined axis
         joined = next(k for k in range(len(dims)) if any(t.dims[k] != dims[k] for t in op.inputs))
-        return [[("out", k), *(("in", i, k) for i in range(len(op.inputs)))] for k in range(len(dims)) if k != joined]
+        return [[("out", joined), ("attr", "axis", 0)]] + [
+            [("out", k), *(("in", i, k) for i in range(len(op.inputs)))] for k in range(len(dims)) if k != joined]
 
     rule_set = rulelang.RuleSet(
         "concat", forward=FORWARD,

@@ -102,8 +102,10 @@ class Mix(Primitive):
         # weights (*over, *targets), values (*over, *rest), output (*targets, *rest)
         over, targets = len(op.attrs["over"]), len(op.attrs["targets"])
         rest = len(op.inputs[1].dims) - over
-        return ([[("in", 0, j), ("in", 1, j), ("attr", "over", j)] for j in range(over)]
-                + [[("out", k), ("in", 0, over + k)] for k in range(targets)]
+        copy = [("attr", "copy_axis", 0)] if "copy_axis" in op.attrs else []       # over[0], when over is one dim
+        return ([[("in", 0, 0), ("in", 1, 0), ("attr", "over", 0), *copy]]
+                + [[("in", 0, j), ("in", 1, j), ("attr", "over", j)] for j in range(1, over)]
+                + [[("out", k), ("in", 0, over + k), ("attr", "targets", k)] for k in range(targets)]
                 + [[("out", targets + k), ("in", 1, over + k)] for k in range(rest)])
 
     rule_set = rulelang.RuleSet(

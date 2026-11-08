@@ -7,7 +7,7 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, init_value,
-                   mapped_parameter, passes, rescaled, weight_gradient, located, same_axes)
+                   mapped_parameter, passes, rescaled, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -35,8 +35,8 @@ class Gain(Primitive):
     constant_param = True                   # starts at ones
 
     def axis_links(self, op):
-        located_at = located(op.param.out_dims, op.inputs[0].dims)       # the gain's dims, any subset of x's
-        return same_axes(op, [0]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(located_at)]
+        axes = parameter_axes(op.inputs[0].dims, op.param.out_dims, op.output.name)     # as executed (`aligned`)
+        return same_axes(op, [0]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(axes)]
 
     builders = ("gain",)
 

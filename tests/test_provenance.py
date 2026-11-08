@@ -474,6 +474,43 @@ def test_axes_are_linked_by_position_not_by_name(copies):
     assert head_dim["W_q0"] == head_dim["W_k0"] != head_dim["W_v0"]
 
 
+def test_traced_selects_and_grouped_convs_link_by_position():
+    """Traced: (w, w) unbound along its first axis keeps the second (the frontend names both n8; the kept axis is the
+    second's space, not the removed one's), and a grouped conv's merged channels are not its group axis (it splits;
+    a depthwise conv's channels are)."""
+    import torch
+    from torch import nn
+    from tensor_engine.frontend import trace
+    from tensor_engine.tp.spaces import split
+
+    class Unbind(nn.Module):
+        def __init__(self, w):
+            super().__init__()
+            self.w, self.a, self.b = w, nn.Linear(4, w * w, bias=False), nn.Linear(w, 3, bias=False)
+
+        def forward(self, x):
+            return self.b(self.a(x).view(*x.shape[:2], self.w, self.w).unbind(2)[0])
+
+    graph = trace(Unbind, lambda m: (torch.randn(2, 5, 4),), (8, 16), {"x": "BTC"}).graph
+    split_graph, _ = split(graph, {n: 8 for n in graph.dims})
+    viewed = next(op for op in split_graph.ops if "physical_index" in op.attrs)
+    assert viewed.output.dims == viewed.inputs[0].dims[1:] and viewed.inputs[0].dims[0] != viewed.inputs[0].dims[1]
+
+    class Conv(nn.Module):
+        def __init__(self, w, groups):
+            super().__init__()
+            self.conv = nn.Conv2d(w, 2 * w, 3, groups=groups or w, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    for groups in (2, None):
+        graph = trace(lambda w: Conv(w, groups), lambda m: (torch.randn(1, m.conv.in_channels, 8, 8),), (8, 16),
+                      {"x": "BCHW"}).graph
+        conv = next(op for op in split(graph, {n: 8 for n in graph.dims})[0].ops if op.param is not None)
+        assert (conv.inputs[0].dims == conv.param.group_dims) == (groups is None)
+
+
 def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():
     """A source carried by regroups onto b and onto c, multiplied with itself (S S#b S#c, all odd): `along` folds them
     into one view varying along a, b and c before it reads its masks, so a sum over an unrelated dim e is a law of

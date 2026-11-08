@@ -1320,25 +1320,14 @@ def mix(a: Moments, b: Moments) -> Moments:
     return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
 
 
-def same_axes(op: Op, inputs=None) -> list[list]:
-    """Output axis k with axis k of each of ``inputs`` (default: every input of the output's dims)."""
-    inputs = [i for i, t in enumerate(op.inputs) if t.dims == op.output.dims] if inputs is None else inputs
+def same_axes(op: Op, inputs) -> list[list]:
+    """Output axis k with axis k of each of ``inputs``."""
     return [[("out", k), *(("in", i, k) for i in inputs)] for k in range(len(op.output.dims))]
 
 
-def suffix_axes(rank: int, slots: list, first) -> list[list]:
-    """``slots`` (one per axis of a suffix) with the last ``len(slots)`` axes of a tensor of ``rank`` axes, each given
-    by ``first(k)`` for its axis k."""
-    return [[slot, first(rank - len(slots) + j)] for j, slot in enumerate(slots)]
-
-
-def located(dims: tuple, of: tuple) -> list[int]:
-    """The axis of ``of`` holding each of ``dims``, as the op's definition reads them (by the `Dim`); refused where a
-    dim occurs twice in ``of`` (which one it means is not determined)."""
-    for d in dims:
-        if of.count(d) != 1:
-            raise NotImplementedError(f"{d.name} occurs {of.count(d)} times in {tuple(map(str, of))}")
-    return [of.index(d) for d in dims]
+def suffix_axes(rank: int, slots: list) -> list[list]:
+    """``slots`` (one per axis of a suffix) with the last ``len(slots)`` axes of input 0 (``rank`` axes)."""
+    return [[slot, ("in", 0, rank - len(slots) + j)] for j, slot in enumerate(slots)]
 
 
 def param_axes(op: Op, side: str) -> list:
@@ -1348,7 +1337,8 @@ def param_axes(op: Op, side: str) -> list:
 def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``, whose feature entries are ``dims`` in
     order; refused for another layout (which feature axis it is is not recorded)."""
-    features = [i for i, a in enumerate(layout) if hasattr(a, "size")]
+    from ..graph import Dim
+    features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if [layout[i] for i in features] != list(dims) or physical % len(layout) not in features:
         raise NotImplementedError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
     return features.index(physical % len(layout))

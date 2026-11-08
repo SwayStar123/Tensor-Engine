@@ -76,7 +76,7 @@ class Norm(Primitive):
         links = same_axes(op, [0])
         if op.param is None:
             return links
-        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"), lambda k: ("in", 0, k))
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
 
     rule_set = rulelang.RuleSet(
         "norm",

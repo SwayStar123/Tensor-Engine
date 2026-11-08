@@ -31,7 +31,7 @@ class ScoreBias(Bias):
 
     def axis_links(self, op):
         dims = param_axes(op, "out_dims")[1:]           # stored (rows, *dims), dims a suffix of x's
-        return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims, lambda k: ("in", 0, k))
+        return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)
 
     def position_map(self, op):
         # not Bias's True: a (query, key) table row by relative position
