@@ -956,17 +956,19 @@ def test_a_ranking_copied_in_the_first_block_is_refused(copied_write):
         derive_for(g, ADAM)
 
 
-def _consensus_stream(zero_mixing: bool, eps: float) -> Graph:
-    """Member-specific streams mixed by a hyper-residual whose Sinkhorn logits are a ``zero_mixing`` (zero-init)
-    projection and whose write coefficients are sigmoids of zero logits; block two's routing scores are one projection
-    shared by the members."""
+def _consensus_stream(logits: str, eps: float) -> Graph:
+    """Member-specific streams mixed by a hyper-residual whose Sinkhorn logits are a zero-init projection ("zero"), a
+    random one ("random") or one member vector expanded over the rows ("expanded": constant down each column only),
+    and whose write coefficients are sigmoids of zero logits; block two's routing scores are one projection shared by
+    the members."""
     g = Graph()
     members, hidden = g.dim("members", base_size=4), g.dim("hidden", width=1)
     h = g.stream(g.linear(g.input("tokens", g.dim("vocab")), (members, hidden), "embed"), "stream",
                  depth=Mono.of(depth=1))
     x = g.norm(h, "xh", gain=False)
-    mixing = g.sinkhorn(g.linear(x, (members, members), "W_mix", zero_init=zero_mixing), members, members, "M",
-                        eps=eps)
+    projected = (g.expand(g.linear(x, members, "W_mix", over=(members, hidden)), (members, members), "rows")
+                 if logits == "expanded" else g.linear(x, (members, members), "W_mix", zero_init=logits == "zero"))
+    mixing = g.sinkhorn(projected, members, members, "M", eps=eps)
     write = g.act(g.linear(x, (members,), "W_write", zero_init=True), "sigmoid", name="C")
     scores = g.act(g.linear(x, (), "W_scores", over=(hidden,)), "sigmoid", name="scores")
     routed = g.route(scores, g.linear(x, hidden, "W_values", over=(hidden,)), members, g.dim("top", base_size=2),
@@ -976,14 +978,15 @@ def _consensus_stream(zero_mixing: bool, eps: float) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("zero_mixing,eps,consensus", [(True, 0.0, True), (True, 0.1, True), (False, 0.0, False)],
-                         ids=["uniform mixing", "uniform mixing, positive eps", "random mixing"])
-def test_a_ranking_tied_only_after_a_consensus_block_is_refused(zero_mixing, eps, consensus):
+@pytest.mark.parametrize("logits,eps,consensus", [("zero", 0.0, True), ("zero", 0.1, True), ("random", 0.0, False),
+                                                  ("expanded", 0.1, False)],
+                         ids=["uniform mixing", "uniform mixing, positive eps", "random mixing", "column-constant"])
+def test_a_ranking_tied_only_after_a_consensus_block_is_refused(logits, eps, consensus):
     """The first block's streams differ, so its scores do; with zero logits the mixing is constant (at any eps: its
     column sums only scale the consensus) and the writes equal, so every stream is the same after one block and block
-    two's scores tie: refused at that query (a first-block check misses it). A random mixing makes no consensus, and it
-    derives."""
-    g = _consensus_stream(zero_mixing, eps)
+    two's scores tie: refused at that query (a first-block check misses it). A random mixing makes no consensus, nor
+    does one constant down each column only (M[j, k] = m_k: output stream k is m_k times the sum), and it derives."""
+    g = _consensus_stream(logits, eps)
     assert "members" not in onset._copies(g)["scores"]
     if consensus:
         with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members' at "
@@ -994,21 +997,25 @@ def test_a_ranking_tied_only_after_a_consensus_block_is_refused(zero_mixing, eps
         assert derive_for(g, ADAM).params
 
 
-def test_a_ranking_zero_only_in_the_first_block_is_refused():
+@pytest.mark.parametrize("zero_embed", [True, False], ids=["zero start", "random start"])
+def test_a_ranking_zero_only_in_the_first_block_is_refused(zero_embed):
     """A zero-initialised stream ranked directly, written by a block whose values do not read it: block one's ranking is
     zero (every member ties) though the later blocks' are not, so the stream is not zero at every block, and the first
-    query is refused."""
+    query is refused; started random, it derives."""
     g = Graph()
     members, hidden = g.dim("members", base_size=4, experts=1), g.dim("hidden", width=1)
     tokens = g.input("tokens", g.dim("vocab"))
-    h = g.stream(g.linear(tokens, members, "embed", zero_init=True), "stream", depth=Mono.of(depth=1))
+    h = g.stream(g.linear(tokens, members, "embed", zero_init=zero_embed), "stream", depth=Mono.of(depth=1))
     routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(tokens, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
     g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
-    assert not onset._zeros(g, {p: p == "embed" for p in g.params})["stream"]
-    with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at "
-                                             r"init in some block"):
-        derive_for(g, ADAM)
+    assert not onset._zeros(g, {p: p == "embed" and zero_embed for p in g.params})["stream"]
+    if zero_embed:
+        with pytest.raises(DegenerateInit, match=r"make the ranking of \['routed'\] identically zero at "
+                                                 r"init in some block"):
+            derive_for(g, ADAM)
+    else:
+        assert derive_for(g, ADAM).params
 
 
 def test_a_ranking_member_specific_at_every_query_derives():

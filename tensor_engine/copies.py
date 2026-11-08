@@ -78,9 +78,10 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             if name in tensors and of(op).equivariant_at(op) and carried:
                 derived.add(name)
                 sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
-        exact = set(derived)            # the largest set closed under: exact sources, no per-copy parameter
+        # the largest set closed under: exact sources, no per-copy parameter (one not indexed by the axis is shared)
+        exact = set(derived)
         while broken := {name for name in exact if any(s not in exact for s in sources[name])
-                         or ((p := graph.tensors[name].producer.param) is not None and per_copy[p.name])}:
+                         or ((p := graph.tensors[name].producer.param) is not None and per_copy.get(p.name, False))}:
             exact -= broken
         if tensors - exact:
             out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy))

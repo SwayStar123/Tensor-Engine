@@ -148,13 +148,12 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
 
 
 def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool], dict[str, frozenset[str]]]:
-    """Whether each tensor is identically zero at init in *some* block of its stream (with the parameters ``pzero``
-    zero), and the dim names along which its slices are identical there: a zero tensor along all its dims, else
-    `Primitive.copy_flow`. Block by block, each stream start reading what its last update wrote in the block before (a
-    mixing can create consensus a block later, a zero start can be written to), until the starts repeat."""
+    """Whether each tensor is identically zero at init (``pzero`` parameters zero) at *some* depth, and the dim names
+    along which its slices are identical at some depth (a zero tensor along all, else `Primitive.copy_flow`): block by
+    block, each stream start reading what its last update wrote, until the starts repeat. Any one depth's tie refuses."""
     last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
-    zero: dict[str, bool] = {t.name: False for t in graph.tensors.values() if t.producer is None}
-    found = (dict(zero), {name: frozenset() for name in zero})
+    zero = {t.name: False for t in graph.tensors.values() if t.producer is None}
+    ever_zero, ever_copies = dict(zero), {name: frozenset() for name in zero}
     starts: dict[str, tuple[bool, frozenset[str]]] = {}
     seen = []
     while starts not in seen:
@@ -169,10 +168,10 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
                                                 pzero[op.param.name] if op.param else None)
                 copies[out] = (frozenset(d.name for d in op.output.dims) if zero[out] else
                                of(op).copy_flow(op, [copies[t.name] for t in op.inputs]))
-            found[0][out] = found[0].get(out, False) or zero[out]
-            found[1][out] = found[1].get(out, frozenset()) | copies[out]
+            ever_zero[out] = ever_zero.get(out, False) or zero[out]
+            ever_copies[out] = ever_copies.get(out, frozenset()) | copies[out]
         starts = {name: (zero[written], copies[written]) for name, written in last.items()}
-    return found
+    return ever_zero, ever_copies
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None, finite: bool = False
