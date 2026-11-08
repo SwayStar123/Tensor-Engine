@@ -15,11 +15,11 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
-from tensor_engine.primitives import of
+from tensor_engine.primitives import differs_at_init, of
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
@@ -366,3 +366,76 @@ def test_measured_tied_gradient_accumulation_is_coherent(alpha):
     else:
         assert last.rejects(coherent, at=independent), (last, coherent, independent)
         slope_null.expected_miss(missed, "the coherent gain rests on the violated forward bound (`Derivation.unsound`)")
+
+
+def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
+    """A pre-norm stream whose block writes ``kind``'s write: a dense input projected before the stream ("injected", the
+    same vector in every block) or by each block's own matrix ("projected"), each beside the block's W norm(stream);
+    that input under a fresh dropout mask per block ("dropped"); a gain of the normalised stream ("stream"); a zero-init
+    writer ("zero"); the input shifted by a per-layer buffer ("buffer"); at the fixed multiplier ``scale``."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    c = g.input("c", g.dim("cond"), encoding="dense")
+    before = g.linear(c, d, "W_c") if kind == "injected" else None
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    rest = g.linear(g.norm(h, "ln", gain=False), d, "W")
+    write = {"injected": lambda: g.add(before, rest, "w"),
+             "projected": lambda: g.add(g.linear(c, d, "W_c"), rest, "w"),
+             "dropped": lambda: g.add(g.dropout(g.norm(g.input("e", d, encoding="dense"), "e_norm", gain=False),
+                                                name="e_drop"), rest, "w"),
+             "stream": lambda: g.gain(g.norm(h, "ln_s", gain=False), "w", dims=()),
+             "zero": lambda: g.linear(g.norm(h, "ln_z", gain=False), d, "W_z", zero_init=True),
+             "buffer": lambda: g.add(rest, g.offset(g.norm(g.input("e", d, encoding="dense"), "e_norm", gain=False),
+                                                   "e_shift", table="shift"), "w")}[kind]()
+    if kind == "buffer":
+        write.producer.inputs[1].producer.attrs.update(buffer="shift", buffer_axis=-1)
+    h = g.residual(h, write, "res", scale=scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("kind, carries, mean_zero, unproved", [
+    ("injected", True, False, None), ("dropped", True, False, None), ("projected", False, True, None),
+    ("zero", False, True, None), ("stream", False, False, "the stream evolves with depth"),
+    ("buffer", True, False, "offset e_shift reads a per-layer buffer")])
+def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_rest(kind, carries, mean_zero, unproved):
+    """`roles.write_means`: a tensor computed before the stream is read whole by every block, a dropout mask passes its
+    mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; the stream itself, or a
+    buffer whose per-layer values the graph does not hold, is not shown either, and is stated."""
+    g = _split_write(kind)
+    op = g.tensors["res"].producer
+    mean = roles.write_means(g, op)[id(op.inputs[1])]
+    assert mean.carries == carries
+    assert (op.output.name in roles.mean_zero_writes(g)) == mean_zero
+    assert roles.unproved_writes(g).get("res") == unproved
+    stated = [s.statement for s in derive_for(g, ADAM).stated if s.name == "writes mean zero over depth"]
+    assert bool(stated) == (unproved is not None)
+
+
+@pytest.mark.parametrize("kind", ["injected", "projected"])
+def test_an_injected_input_adds_coherently_its_per_block_projection_does_not(kind):
+    """At the multiplier L^-1/2: the input projected before the stream is written L times coherently, so its init
+    shrinks until the sum attains the stream; each block's own projection is a CLT sum that attains it at unit init."""
+    g = _split_write(kind, HALF)
+    d = derive_for(g, ADAM)
+    depth = g.tensors["res"].producer.attrs["depth"]
+    assert d.forward["W_c"] + HALF + (depth if kind == "injected" else rules.init_gain(depth)) == d.forward["stream"]
+    assert not d.issues
+
+
+def test_a_dropped_out_input_keeps_its_mean_in_every_block():
+    """A unit input under a fresh dropout mask per block keeps its mean: L coherent writes, held within the stream at
+    the multiplier L^-1, refused at L^-1/2."""
+    assert not derive_for(_split_write("dropped"), ADAM).issues
+    with pytest.raises(DerivationError, match="'res' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(_split_write("dropped", HALF), ADAM)
+
+
+@pytest.mark.parametrize("law, differs", [(None, False), ("const", False), ("normal", True), ("rescaled", True)])
+def test_a_traced_init_law_decides_whether_a_gain_differs_across_blocks(law, differs):
+    """A gain starts at its ones unless a traced module drew it otherwise (`Param.init_law`)."""
+    g = Graph()
+    if law is not None:
+        g.init_laws["gate"] = law
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    assert differs_at_init(g.gain(x, "gated", dims=(), param_name="gate").producer) == differs

@@ -325,7 +325,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from .roles import blocks
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
-    local = {name: _local(graph, block) for name, block in streams.items()}
+    local = {name: local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict]] = {}
     for sweeps in range(SWEEP_BUDGET + 1):  # monotone over pieces the graph's own fractions form: finite, but a roll
         out = _sweep(graph, written, zero, zeros)   # of the stream moves one feature per sweep
@@ -364,7 +364,7 @@ def _refuse_undetermined(out: InitProvenance) -> None:
                               f"which {c.op}'s coherence may read")
 
 
-def _local(graph: Graph, block) -> set[str]:
+def local_sources(graph: Graph, block) -> set[str]:
     """The block's own parameters: a copy per layer, each a source of its own (not depth-tied, not read outside)."""
     inside = {id(op) for op in block.ops}
     outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}

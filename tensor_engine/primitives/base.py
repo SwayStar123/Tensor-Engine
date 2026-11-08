@@ -1113,7 +1113,9 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     init, own and propagated parts adding as `rules.depth_coherence` reads them (resting on ``assumes``); backward,
     one branch gradient per block."""
     depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
+    mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
+             (None if mean is None else mono_max(mean), Coherence.ALIGNED),
              (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
              (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
     present = [(scale, how) for scale, how in parts if scale is not None]
