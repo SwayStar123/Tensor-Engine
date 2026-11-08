@@ -379,13 +379,29 @@ def test_own_rows_every_block_writes_add_over_its_depth(variant):
 
 @pytest.mark.parametrize("in_block", [True, (False, True)], ids=["copy_per_block", "before_and_in_block"])
 def test_own_rows_a_per_block_copy_writes_are_not_derived(in_block):
-    """Rows looked up inside the stream's block: each block reads its own copy (`roles.per_block_copy`), which the
-    head (layer 0's copy) shares with one block only; not derived: the full-scale reading, reported."""
+    """Rows looked up inside the stream's block, each block's its own copy (`roles.per_block_copy`), read by a head
+    outside it (one copy): not derived, the full-scale reading, reported."""
     from tensor_engine import ADAM, derive_for
     from tests.tp_models import tied_depth_writes
     d = derive_for(tied_depth_writes(writes=1 if in_block is True else 2, in_block=in_block), ADAM)
     assert "head" not in d.own_fractions
-    assert any("LINEAR_INIT_COHERENT" in i and "per-block copy" in i for i in d.issues)
+    assert any("LINEAR_INIT_COHERENT" in i and "copies of the rows from different blocks" in i for i in d.issues)
+
+
+def test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write():
+    """Rows looked up and read by a tied use in the same block: every block holds its own copy, so the use reads its
+    block's one write (`OwnExponents.fresh`), not the stream's depth of them."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.linear(g.input("tokens", vocab), d, "E"), "r0", scale=Mono())
+    t = g.linear(g.norm(s, "ln", gain=False), vocab, "T", shared="E", scale=None)
+    s = g.residual(s, g.linear(t, d, "B"), "r1", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head"))
+    d = derive_for(g, ADAM)
+    assert d.own_fractions["T"].fraction == d.forward["E"] - d.forward["r0"]
+    assert not d.issues
 
 
 def test_an_own_component_above_its_tensors_scale_is_a_violation():
@@ -401,6 +417,25 @@ def test_an_own_component_above_its_tensors_scale_is_a_violation():
     d = derive_for(g, ADAM)
     assert not d.own_fractions["head"].fraction.le(ONE)
     assert any(i.startswith("violated: head's input's own component") for i in d.issues)
+    assert d.unsound[("forward", "head")]
+
+
+def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation():
+    """The over-unit write beside a per-block copy of the rows: not derived, but the part every block writes already
+    exceeds the head's input, so the full-scale reading is no upper bound: a violation, not an overestimate."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    tokens = g.input("tokens", vocab)
+    rows = g.linear(tokens, d, "embed")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.add(rows, g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
+    s = g.residual(s, g.linear(tokens, d, "embed1", shared="embed"), "r1", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
+    d = derive_for(g, ADAM)
+    assert "head" not in d.own_fractions
+    assert any(i.startswith("violated: head's input's own component") for i in d.issues)
+    assert not any("overestimates" in i for i in d.issues)
     assert d.unsound[("forward", "head")]
 
 

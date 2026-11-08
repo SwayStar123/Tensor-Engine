@@ -617,6 +617,16 @@ def test_a_tied_head_s_own_row_refusal_names_what_is_missing(build, kw, expected
                             "execution do not read it)"), refusal
 
 
+def test_a_tied_head_reading_per_block_copies_of_its_rows_refuses_its_moment():
+    """Rows each block looks up for itself: the model keys own coefficients by op, not by layer, so it refuses."""
+    from tests.tp_models import tied_depth_writes
+    graph = tied_depth_writes(in_block=True)
+    deriv = derive_for(graph, ADAM)
+    model = GraphModel(graph, deriv, parameterize(deriv, ADAM),
+                       Shape({"vocab": 8, "d": 16, "feat": 8}, {"width": 1.0, "depth": 1.0}, {"st": 2}))
+    assert "embed has a copy per block of stream st" in model.unpredicted["head"]
+
+
 def test_a_tied_head_with_two_sources_has_no_own_row_rule():
     """Two lookups of the head's weight feed its input: no single source (read off `own_rows`, structure only)."""
     from tensor_engine.own_rows import own_rows

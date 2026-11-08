@@ -110,12 +110,13 @@ def own_rows(graph: Graph, prov: InitProvenance) -> dict[str, OwnRow]:
 def _missing(graph: Graph, t: Op, sources: list[Op], key: str, prov: InitProvenance) -> str | None:
     """Why the input's coefficient on the source's output has no rule: the ops carrying ``key`` between them without
     an own rule (a tensor even in ``key`` has coefficient exactly 0), no single source, or a use reading a per-block
-    copy of the rows (`roles.per_block_copy`: the model's coefficients are keyed by op, not by layer)."""
+    copy of the rows (`roles.per_block_copy`, as `solve._own_component` reads it: the model's coefficients are keyed
+    by op, not by layer, so even one block's own copy is refused here)."""
     p = t.param
     if p.pretrained or p.group_dims or any(o.attrs.get("kernel") is not None for o in (t, *sources)):
         return f"{p.name} is pretrained, convolutional or grouped (its rows are not i.i.d. vectors)"
-    stream_blocks = blocks(graph)
-    if copy := next((c for o in (t, *sources) if (c := per_block_copy(graph, o, stream_blocks))), None):
+    stream_blocks, uses = blocks(graph), [t, *(o for o in Graph.upstream_ops(t.inputs) if o.param is p)]
+    if copy := next((c for o in uses if (c := per_block_copy(graph, o, stream_blocks))), None):
         return f"{p.name} has a copy per block of stream {copy}"
     if len(sources) > 1:
         return f"{p.name} has {len(sources)} upstream uses in the other orientation, not one"

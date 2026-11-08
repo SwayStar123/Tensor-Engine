@@ -7,22 +7,22 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Task 97. The coherent reading of a tied head now takes its own component's derived scale (through the sqrt(d) factor,
 the stream and the final norm: fraction n^-1/2 on Gemma) beside the remainder's CLT sum: init logits r^-1/2, agreeing
-with the limit (hf_gemma, hf_gemma3, SGD and Adam) and finite width (`tests/test_own_fraction_finite.py`, Gemma's
-shape, r = 2..256, held-out seeds 1000-1005: own logit's mean −0.514 ± 0.010, other logits −0.501 ± 0.004). The own
-logit's fit carries the final norm's divisor as B sqrt(1 + c r^(2e)), e the derived fraction's exponent (an
-approximation: B and the own part independent, log of the mean read as mean of the log), a form chosen on seeds 0-5
-after a plain and a first-order fit failed there; the held-out default slope sits 1.4 se below −1/2, the side its
-leading term's neglected curvature would push it (not shown). tp_calculator's σ n^-1 → n^-3/4 does not happen: `non_lazy` holds
-the embedding's init at its update, n^-1 by the head's coherent update. At stability alone σ = n^-3/4 with the
-coherent term active (logits Θ(1); own logit −0.021 ± 0.018, others −0.252 ± 0.004 against −1/4). Rows written into
-a stream by its blocks add over its depth: L aligned copies where every block writes the same rows (`tied_depth_writes`,
-width = depth = r: own logit −0.001 ± 0.008 against 0; review found it missing: fraction L^-1, logits
-max(L^-1, n^-1/2) against Θ(1)). Rows a block looks up itself are a copy per block, of which the head shares one
-(measured −1.02 ± 0.05 against L^-1): left underived (the full-scale reading, reported). Where the residual's
-forward reads such a write as a CLT sum (it also varies per block), the own component exceeds its tensor's scale: a
-violation, the forward under-read (open). Found on the
-way: the LP proved a term row reading a forward scale negatively through its own variable (circular), so the norm's
-divisor was never held; on a scaled-down block the derived parameterization then violated O(1) logits
+with the limit (hf_gemma, hf_gemma3, SGD and Adam) and finite width (`tests/test_own_fraction_finite.py`, Gemma's shape,
+r = 2..256, held-out seeds 1000-1005: own logit's mean −0.514 ± 0.010, other logits −0.501 ± 0.004). The own logit's fit
+carries the final norm's divisor as B sqrt(1 + c r^(2e)), e the derived fraction's exponent (an approximation: B and the
+own part independent, log of the mean read as mean of the log), a form chosen on seeds 0-5 after a plain and a
+first-order fit failed there; the held-out default slope sits 1.4 se below −1/2, the side its leading term's neglected
+curvature would push it (not shown). tp_calculator's σ n^-1 → n^-3/4 does not happen: `non_lazy` holds the embedding's
+init at its update, n^-1 by the head's coherent update. At stability alone σ = n^-3/4 with the coherent term active
+(logits Θ(1); own logit −0.021 ± 0.018, others −0.252 ± 0.004 against −1/4). Rows written into a stream by its blocks
+add over its depth: L aligned copies where every block writes the same rows (`tied_depth_writes`, width = depth = r: own
+logit −0.001 ± 0.008 against 0; review found it missing: fraction L^-1, logits max(L^-1, n^-1/2) against Θ(1)). Rows a
+block looks up itself are a copy per block: a use in that block reads its block's one write; uses reading copies from
+different blocks are left underived (the full-scale reading, reported; a path-by-path count proved unsound where writes
+mix copies). Where the residual's forward reads such a write as a CLT sum (it also varies per block), the own component
+exceeds its tensor's scale: a violation, the forward under-read (open). Found on the way: the LP proved a term row
+reading a forward scale negatively through its own variable (circular), so the norm's divisor was never held; on a
+scaled-down block the derived parameterization then violated O(1) logits
 (`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
 
 ## 2026-11-08 — The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps
