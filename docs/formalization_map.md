@@ -497,6 +497,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - values-gradient independence — conditional modelling assumption — the output gradients can correlate with the weights (a mix's, attention's probabilities) at init and need not be completely aligned with them in training; carried by the parameters upstream of the values (`provenance.backward_regimes`). At `assumptions.VALUES_GRADIENT_INDEPENDENCE`, `primitives.attend.VALUES_GRADIENT_INDEPENDENCE`, `primitives.mix.VALUES_GRADIENT_INDEPENDENCE`
 - weight binade phase at base — conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS. At `precision.stagnation.BASE_PHASE`
 - write/erasure path noncancellation — conditional modelling assumption — the two gradient paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived. At `primitives.delta_rule.WRITE_ERASURE_NONCANCELLATION`
+- writes mean zero over depth — optimistic reading, stated — a stream write's part not shown identical in every block or mean zero is read as a CLT sum (sqrt L); a mean kept across blocks adds coherently (L). At `solve._tied_stated`
 
 *(d) Not a derivation rule's assumption: diagnostic, executor or validation statements and solver obligations checked on the derived point* (10):
 
