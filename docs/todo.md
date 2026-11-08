@@ -91,7 +91,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   zero over depth" and read as a CLT sum: a write reading the stream other than through a per-block draw (e.g.
   gain · norm(stream)), a nonlinear op of a varying input (relu(W x) written directly keeps a mean), an identical part
   through a depth-tied matrix or a hyper-residual's stream-dependent write weights (no carrying rule), a per-layer
-  buffer.
+  buffer. `GraphModel` runs a gain at its ones whatever its traced law (`Gain.init`), so a graph-built random
+  gate executes as a constant one (`tests/test_coherent_writes_finite.py` draws it itself).
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
