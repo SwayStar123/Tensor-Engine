@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, AREA,
                                           CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
                                           ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_ALIGNED_SUM, SPARSE_RMS)
@@ -34,8 +35,8 @@ def test_area_and_claim_names():
     assert AREA == "Routing"
     assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
                                         "route_weight_change", "route_weights_split", "sparse_rms",
-                                        "sparse_aligned_sum",
-                                        "routed_effective_positions", "act_softplus_forward", "act_softplus_lipschitz", "act_softplus_backward"]
+                                        "sparse_aligned_sum", "routed_effective_positions", "act_softplus_forward",
+                                        "act_softplus_lipschitz", "act_softplus_backward"]
 
 
 def test_readings():
@@ -83,6 +84,9 @@ class _Ctx:
     def emit(self, *args):
         pass
 
+    def saturate(self, op, x, cap):
+        return x.min(cap)
+
 
 def test_route_forward_reads_its_claims(monkeypatch):
     op = _route_op()
@@ -120,11 +124,45 @@ def test_route_delta_reads_the_weight_change(monkeypatch):
     op = _route_op()
     top = op.attrs["top"]
     dscore = Mono.of(ds=1)
-    terms = rules.delta(op, [W, V], [dscore, None], None, _Ctx())
+    assert rules.operands(op) == (*op.inputs, op.inputs[0])          # the scores are where their ranking forms
+    terms = rules.delta(op, [W, V, W], [dscore, None, None], None, _Ctx())
     assert terms == [dscore - top - W + V + top + S]                  # aligned over the k selected
     patch_claim(monkeypatch, rules, "ROUTE_WEIGHT_CHANGE", _with_terms(ROUTE_WEIGHT_CHANGE, (
         (("dscore", F(1)), ("normalizer", F(-1, 2))),)))
-    assert rules.delta(op, [W, V], [dscore, None], None, _Ctx()) == [dscore - (top + W) / 2 + V + top + S]
+    assert rules.delta(op, [W, V, W], [dscore, None, None], None, _Ctx()) == [dscore - (top + W) / 2 + V + top + S]
+
+
+def test_route_delta_reads_the_flip(monkeypatch):
+    op = _route_op()
+    top, step = op.attrs["top"], Mono.of(ds=1)
+    forward = S - top / 2 + V
+    # a re-selection: the routed sum times the root of min(1, step / margin) at the ranking operand
+    assert rules.delta(op, [W, V, W], [None, None, step], None, _Ctx()) == [forward + (step - W).min(Mono()) / 2]
+    patch_claim(monkeypatch, rules, "ROUTE_FLIP", _with_terms(ROUTE_FLIP, (
+        (("jump", F(1)), ("excess", F(1, 3))),)))
+    assert rules.delta(op, [W, V, W], [None, None, step], None, _Ctx()) == [forward + (step - W).min(Mono()) / 3]
+
+
+@pytest.mark.parametrize("beta", [Fraction(1), Fraction(2), Fraction(1, 2)])
+def test_route_flip_reads_the_margin_laws_beta(beta):
+    """A flip fraction min(1, (step / margin)^beta) (`Assumptions.route_margin_exponent`): the flip term is the jump
+    times its root, beta / 2 of step - margin below the margin (beta = 2: all of it), the jump alone above it."""
+    op = _route_op()
+    forward = S - op.attrs["top"] / 2 + V
+    ctx = _Ctx(Assumptions(route_margin_exponent=beta))
+    for step, swapped in ((Mono.of(ds=1), (Mono.of(ds=1) - W).min(Mono())), (W - Mono.of(width=1), -Mono.of(width=1)),
+                          (W + Mono.of(width=1), Mono())):
+        assert rules.delta(op, [W, V, W], [None, None, step], None, ctx) == [forward + swapped * beta / 2]
+
+
+def test_ranking_passes_order_preserving_maps():
+    g = Graph()
+    e, d = g.dim("experts", base_size=1, experts=1), g.dim("d", width=1)
+    logits = g.linear(g.input("x", d, encoding="dense"), e, "W_router")
+    for scores in (g.act(logits, "sigmoid", "sig"), g.feature_softmax(logits, e, "soft"),
+                   g.act(g.act(logits, "softplus", "sp"), "tanh", "th")):
+        assert rules.ranking_tensor(scores) is logits
+    assert rules.ranking_tensor(g.act(logits, "relu", "relu")).name == "relu"     # ties below zero: not strict
 
 
 def test_grouped_backward_reads_the_sparse_sum(monkeypatch):

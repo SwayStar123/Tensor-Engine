@@ -78,9 +78,10 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             if name in tensors and of(op).equivariant_at(op) and carried:
                 derived.add(name)
                 sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
-        exact = set(derived)            # the largest set closed under: exact sources, no per-copy parameter
+        # the largest set closed under: exact sources, no per-copy parameter (one not indexed by the axis is shared)
+        exact = set(derived)
         while broken := {name for name in exact if any(s not in exact for s in sources[name])
-                         or ((p := graph.tensors[name].producer.param) is not None and per_copy[p.name])}:
+                         or ((p := graph.tensors[name].producer.param) is not None and per_copy.get(p.name, False))}:
             exact -= broken
         if tensors - exact:
             out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy))
@@ -184,10 +185,9 @@ def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dic
         dev = deviation_pass(graph, flow, scale, scales, updates, ctx, previous)
         if dev == previous:
             return dev
-    ctx.settled = False
     with message():
-        ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
-                          f"{sweeps} sweeps; last state: {dev}")
+        ctx.unsettle(f"copy deviations along {flow.axis} did not reach a fixed point within {sweeps} sweeps; last "
+                     f"state: {dev}")
     return dev
 
 
@@ -202,7 +202,8 @@ def deviation_pass(graph: Graph, flow: Flow, scale: dict, scales: dict, updates:
         if op.output.name not in flow.tensors:
             continue
         p = scales.get(op.param.name) if op.param else None
-        value = deviation_of(op, scale[op.output], [scale[t] for t in op.inputs], [dev.get(t) for t in op.inputs],
+        operands = rules.operands(op)
+        value = deviation_of(op, scale[op.output], [scale[t] for t in operands], [dev.get(t) for t in operands],
                              p, updates.get(op.param.name) if op.param else None, ctx, flow)
         values = [v for v in (value, *(previous.get(r) for r in starts.get(op.output.name, ()))) if v is not None]
         dev[op.output] = mono_max(values) if values else None
