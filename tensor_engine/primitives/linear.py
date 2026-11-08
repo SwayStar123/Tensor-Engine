@@ -18,9 +18,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, Accumulation, Dependence, PositionMap, Primitive, Sums,
-                   derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std, weight_gradient,
-                   weight_std)
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
+                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
+                   passes, rescaled, sequence_uses, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -263,6 +263,23 @@ class Linear(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # W x carries its input's frame or mean (iid W at init)
+
+    def entry_tail(self, op, tails):
+        # given a bounded x independent of W (|x_i| <= M s_x; x's entries may depend on each other), (W x)_i is
+        # Gaussian of variance sigma^2 |x|^2 <= M^2 times its scale's square, at every size and fan-in (i.i.d.
+        # zero-mean init entries; uniform ones: Hoeffding; an orthogonal init's rows are dependent:
+        # `assumptions.subgaussian_input`), independent along the output dims indexing W (its output and group dims;
+        # shared over the rest, e.g. a prefix). A tied W may read an input built from its own entries (a head tied to
+        # its embedding: y_tok = sum_j E_j,tok tanh(E_j,tok) ~ sqrt(n)), so none. Of a heavier x none:
+        # E e^(lambda W x) = E e^(lambda^2 sigma^2 |x|^2 / 2) is infinite at small sizes for a Gaussian x (W2 W1 x),
+        # at every size for a product of three or more Gaussians (W3 W2 W1 x). Bounded
+        # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
+        # is read Gaussian. A pretrained, constant or kept W is not that law
+        if (op.param.pretrained is not None or op.param.tied
+                or op.param.init_law not in (None, "normal") and not op.param.zero_init):
+            return None
+        p = op.param          # untied, so used as declared: a transposed use is a shared one
+        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if bounded(tails[0]) else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_roles(self, op):

@@ -10,7 +10,7 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, passes, rescaled, same_axes)
+                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
@@ -41,16 +41,19 @@ class Scale(Primitive):
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
-              free_axes: tuple[str, ...] | None = None) -> Tensor:
+              free_axes: tuple[str, ...] | None = None, base_factor: float | None = None) -> Tensor:
         """Multiply by a constant. ``factor=None`` declares a free multiplier for the engine to
-        derive, varying only along ``free_axes`` (default: all axes)."""
+        derive, varying only along ``free_axes`` (default: all axes); ``base_factor``: the executed multiplier's value
+        at the base size (`Primitive.base_factor`; None: 1)."""
         name = name or (f"{factor}*{x.name}" if factor is not None else f"scale({x.name})")
-        return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes)
+        given = {} if base_factor is None else {"base_factor": base_factor}
+        return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes, **given)
 
     def capture_law(self, op, laws, scales):
         return laws[0]
 
     stated = loaded_table_stated
+    entry_tail = loaded_table_tail
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
     # linear: the change is scaled alike

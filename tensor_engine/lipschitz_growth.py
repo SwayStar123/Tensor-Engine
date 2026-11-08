@@ -92,6 +92,33 @@ def _combine(kind: str, gs: list[Growth]) -> Growth:
     return Growth("faster", why="; ".join(sorted({g.why for g in gs})))
 
 
+def _capped(bound: Bound, ray: Mapping[str, Fraction]) -> bool:
+    """Whether ``bound`` is at most a constant along ``ray`` by its constants alone: constants of exponent <= 0 on it,
+    combined by sums, products, maxima and exp, or a min with one such (a symbol's exponent leaves log factors open)."""
+    out: dict[int, bool] = {}
+    for node in postorder(bound):
+        args = [out[id(a)] for a in node.args]
+        out[id(node)] = (node.kind == "const" and not isinstance(node.scale, str) and node.scale.at(ray) <= 0
+                         or node.kind == "min" and any(args)
+                         or node.kind in ("sum", "product", "max", "exp") and all(args))
+    return out[id(bound)]
+
+
+def _exp_growth(g: Growth, capped: bool) -> Growth:
+    """The growth of e^b from b's (`claims.GROWTH_ALGEBRA`'s exp clauses): bounded where b is at most a constant
+    (``capped``) or of upper exponent below 0, faster than every power where b's exponent is above 0; at exponent 0
+    open (a log factor would make e^b a power), else b's own kind."""
+    if capped or g.kind == "zero":
+        return power(0)
+    if g.kind != "power":
+        return g
+    if g.exponent == 0:
+        return Growth("open", why="e^(a bound of exponent 0 resting on weight or input norms, whose log factors the "
+                                  "exponents leave open)")
+    e = GROWTH_ALGEBRA.formula("exp", [g.exponent])
+    return power(e) if e is not None else Growth("faster", why=f"e^(a bound growing like n^{g.exponent})")
+
+
 def _growths(bound: Bound, ray: Mapping[str, Fraction], leaf) -> dict[int, Growth]:
     """Every node's growth along ``ray``; ``leaf(name)``: a symbol's."""
     out: dict[int, Growth] = {}
@@ -103,6 +130,8 @@ def _growths(bound: Bound, ray: Mapping[str, Fraction], leaf) -> dict[int, Growt
             g = leaf(node.name)
         elif node.kind == "unbounded":
             g = Growth("infinite", why="; ".join(sorted(node.reasons)))
+        elif node.kind == "exp":
+            g = _exp_growth(out[id(node.args[0])], _capped(node.args[0], ray))
         else:
             g = _combine(node.kind, [out[id(a)] for a in node.args])
         out[id(node)] = g

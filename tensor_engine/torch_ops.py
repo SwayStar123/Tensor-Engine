@@ -19,7 +19,7 @@ from typing import Callable, Mapping
 import torch
 import torch.nn.functional as F
 
-from .activations import torch_functions
+from .activations import function, resolve, torch_functions
 from .assumptions import UNIFORM_IDS, Stated
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
@@ -239,7 +239,8 @@ def hyper_residual(stream: torch.Tensor, mixing: torch.Tensor, write: torch.Tens
 
 
 def act(x: torch.Tensor, fn: str) -> torch.Tensor:
-    return ACTIVATIONS[fn](x)
+    """The registry activation ``fn`` (a family member's key: `activations.key`)."""
+    return function(ACTIVATIONS, fn, lambda activation: resolve(activation.torch))(x)
 
 
 def per_group(x: torch.Tensor, dims: tuple[int, ...], split: tuple[int, int] | None, reduce) -> torch.Tensor:
@@ -320,9 +321,8 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
         return x
     if not per_example:
         return torch.nn.functional.dropout(x, p, training=True)
-    shape = (x.shape[0],) + (1,) * (x.dim() - 1) if per_example else x.shape
-    keep = (torch.rand(shape, device=x.device) >= p).to(x.dtype)
-    return x * keep / (1 - p)
+    # drawn as timm's drop_path and torchvision's stochastic_depth draw it, so a module using them replays exactly
+    return x * x.new_empty((x.shape[0],) + (1,) * (x.dim() - 1)).bernoulli_(1 - p).div_(1 - p)
 
 
 def rope(x: torch.Tensor, lead: int, base: float = ROPE_BASE, inverse: bool = False,

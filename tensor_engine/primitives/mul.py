@@ -1,6 +1,8 @@
 """mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
 from __future__ import annotations
 
+from collections import Counter
+
 from .. import provenance, rulelang, rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, JointLaw
 from ..capture import Law
@@ -8,7 +10,8 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import KEPT, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
+from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
+                   scaled_tail, subgaussian, weaker, same_axes)
 from .dependence import pointwise
 
 
@@ -41,9 +44,27 @@ class Mul(Primitive):
         graph._same(a, b)
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
+    def entry_tail(self, op, tails):
+        # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
+        # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
+        return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
+
+    def entry_floor(self, op, floors):
+        # a product of even powers of shared factors is nonnegative (h * h); of floored factors, at least their floors'
+        if op.has_factor:
+            return None
+        if all(k % 2 == 0 for k in _powers(op.output).values()):
+            return weaker(*floors) if None not in floors else NONNEGATIVE
+        return weaker(*floors)
+
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
             return Law.UNKNOWN
+        powers = sum((_powers(x) for x in op.inputs), Counter())
+        if Law.DIFFUSE in laws and max(powers.values()) > 1:
+            # a product of powers of shared factors: of even powers it is >= 0 with a Theta(1) mean share (x * x has
+            # mean E x^2); else its law is not derived (x^3 of a symmetric x is centred, of a skewed one not)
+            return Law.MEAN if all(k % 2 == 0 for k in powers.values()) else Law.UNKNOWN
         if Law.DIFFUSE not in laws:
             return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
@@ -147,3 +168,13 @@ class Mul(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
+
+
+def _powers(t, seen=None) -> Counter:
+    """The factors of a chain of `mul` ops ending at ``t`` (each a tensor no `mul` produced) with their powers."""
+    seen = {} if seen is None else seen
+    if t.producer is None or t.producer.kind != Mul.kind:
+        return Counter({t.name: 1})
+    if t.name not in seen:
+        seen[t.name] = sum((_powers(x, seen) for x in t.producer.inputs), Counter())
+    return seen[t.name]

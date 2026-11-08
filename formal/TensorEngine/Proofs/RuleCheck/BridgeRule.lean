@@ -62,6 +62,12 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
   | actAffine {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
       (hk : op.kind = "act") (hf : op.fn = "softplus" ∨ op.fn = "sqrt_softplus") (h0 : Nonneg qx) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + 1)) : FwdHypPrim A r op p ctx (qx :: rest) qy
+  | actAbs {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
+      (hk : op.kind = "act") (hf : op.fn = "abs") (h0 : Nonneg qx) (K : ℝ)
+      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) : FwdHypPrim A r op p ctx (qx :: rest) qy
+  | actRange {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
+      (hk : op.kind = "act") (hf : op.fn = "exp" ∨ op.fn = "sqrt") (h0 : Nonneg qx) (K : ℝ)
+      (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + 1)) : FwdHypPrim A r op p ctx (qx :: rest) qy
   | normRms {op : OpInfo} {σ : Exp} {μ : Option Exp} {g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qg : ℝ → ℝ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hg : Upper A r qg σ)
       (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qg N) :
       FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy

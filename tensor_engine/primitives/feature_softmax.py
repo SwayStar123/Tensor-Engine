@@ -1,5 +1,7 @@
 """feature_softmax: a softmax over an explicit trailing feature dim ``over`` of N entries, p = softmax(x) along it (e.g.
-router probabilities over N experts, which a `route` then selects from).
+router probabilities over N experts, which a `route` then selects from); or over the groups of a fixed index table
+along a position axis (``groups``: each entry normalised over the entries of its group, e.g. a graph's edge softmax
+over each node's incoming edges), a fixed N.
 
 Theory: a softmax over n slots (claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE, the claims of `pool`'s
 weights), read with n = N: each weight is ~1/N under spread logits (`SPREAD_MEMBERS`), and the weights' change from a
@@ -17,11 +19,13 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
+from ..exponents import Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import POSITION_WISE, SCALE, Dependence, Primitive, Sums, gradient_formed, same_axes
+from .base import (POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples, gradient_formed,
+                   own_first, same_axes)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -45,15 +49,23 @@ class FeatureSoftmax(Primitive):
 
     def axis_links(self, op):
         links = same_axes(op, [0])
-        links[-1].append(("attr", "over", 0))            # the last axis
+        if "groups" not in op.attrs:                     # a grouped softmax normalises over a position axis
+            links[-1].append(("attr", "over", 0))        # the last axis
         return links
 
-    builders = ("feature_softmax",)
+    builders = ("feature_softmax", "group_softmax")
 
     sums = Sums.DECLARED
 
     def position_map(self, op):
-        return POSITION_WISE  # normalises over a feature dim
+        return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE
+
+    def stated(self, op, assumptions=None):
+        # fixed N: its factor is a constant, so only `coupled_examples` remains
+        return coupled_examples(op) if "groups" in op.attrs else super().stated(op, assumptions)
+
+    def own_gains(self, op):
+        return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
 
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
@@ -70,6 +82,20 @@ class FeatureSoftmax(Primitive):
                              f"{joint[1]} its logits are computed from, is not validated (its weights' change and "
                              "Tensor Programs limit depart from the rules)")
         return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
+
+    @staticmethod
+    def group_softmax(graph: Graph, x: Tensor, axis: int, groups: tuple[int, ...], name: str) -> Tensor:
+        """Softmax of ``x`` over the entries of position axis ``axis`` (physical) with equal ``groups`` ids (a fixed
+        index table, one id per entry), each group a fixed number of entries."""
+        layout = x.physical_layout
+        if layout is None or not -len(layout) <= axis < len(layout):
+            raise ValueError(f"group_softmax {name}: axis {axis} outside {x.name}'s verified physical layout")
+        extent = layout[axis]
+        if not isinstance(extent, Mono) or extent.powers:
+            raise ValueError(f"group_softmax {name}: {x.name}'s axis {axis} ({extent}) is not a position axis of "
+                             "fixed extent")
+        return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=(), axis=axis % len(layout),
+                         groups=tuple(groups))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
@@ -100,7 +126,7 @@ class FeatureSoftmax(Primitive):
 
     def dependence(self, op):
         # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `member_overlap`)
-        return Dependence(along=((0, op.attrs["over"]),))
+        return Dependence() if "groups" in op.attrs else Dependence(along=((0, op.attrs["over"]),))
 
     # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -116,6 +142,9 @@ class FeatureSoftmax(Primitive):
         return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
+        if "groups" in op.attrs:
+            # the Jacobian diag(p) - p p^T has l_inf row sums 2 p_e (1 - p_e) <= 1/2, and every weight is at most 1
+            return OpBound(("max",), (const(0.5),), const(1.0), "max")
         # per row of N entries ||dp||_2 <= ||dp||_1 <= max |ds| (softmax's l1 bound) and ||p||_2 <= 1: over a slot's
         # numel / N rows the RMS change is at most max |ds| / sqrt(N) and the RMS at most 1 / sqrt(N)
         n = extent(ctx, (op.attrs["over"],))
@@ -124,23 +153,44 @@ class FeatureSoftmax(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
+        import torch
+
         from .dependence import softmax_constants
-        return softmax_constants(step.constants[0] != float("-inf"), -1)
+        finite = step.constants[0] != float("-inf")
+        if "groups" in op.attrs:
+            out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
+            out[finite & (_in_groups(op, finite) == 1)] = 1.0       # a group's lone finite logit
+            return out
+        return softmax_constants(finite, -1)
 
     def demand(self, op, step, out):
         from .dependence import softmax_rows
-        return [softmax_rows(out, step.constants[0] != float("-inf"), -1)], None
+        finite = step.constants[0] != float("-inf")
+        if "groups" in op.attrs:
+            return [finite & (_in_groups(op, out & finite) > 0) & (_in_groups(op, finite) > 1)], None
+        return [softmax_rows(out, finite, -1)], None
 
     def run(self, op, xs, w, ctx):
         import torch
-        return torch.softmax(xs[0], dim=-1)
+        if "groups" not in op.attrs:
+            return torch.softmax(xs[0], dim=-1)
+        x = xs[0].movedim(op.attrs["axis"], -1)
+        same = _same_group(op, x.device)
+        shift = torch.where(same, x[..., None, :], float("-inf")).amax(-1)       # each entry's group max
+        e = torch.exp(x - shift)
+        return (e / (e @ same.to(e.dtype).T)).movedim(-1, op.attrs["axis"])
 
     def predict(self, op, xs, ctx):
+        if "groups" in op.attrs:
+            raise NotImplementedError(f"{op.output.name}: grouped softmax moments require position covariance "
+                                      "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
         same = mean_sum_p2(n, round(x, 3))
         return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
 
     def limit(self, op, model, xs, layer, name):
+        if "groups" in op.attrs:
+            raise NotImplementedError(f"{name}: grouped softmax TP requires position covariance statistics")
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)       # a fixed number of entries
 
     # ----- validation ----------------------------------------------------------------------------------------------
@@ -176,6 +226,21 @@ ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not
 ROUTED_CHANGE = ("`SPREAD_MEMBERS`' order-statistic factor (about +0.5, as on the routed output) and a rest not "
                  "derived; not selection switching: the measured passes hold the selection")
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
+
+
+def _same_group(op, device=None):
+    """The (entries, entries) mask of a grouped softmax's entries sharing a group."""
+    import torch
+    ids = torch.tensor(op.attrs["groups"], device=device)
+    return ids[:, None] == ids[None, :]
+
+
+def _in_groups(op, mask):
+    """For each entry along the op's axis, how many entries of its group ``mask`` sets."""
+    import torch
+    axis = op.attrs["axis"]
+    counts = mask.movedim(axis, -1).to(torch.float64) @ _same_group(op, mask.device).to(torch.float64).T
+    return counts.movedim(-1, axis)
 
 
 def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
