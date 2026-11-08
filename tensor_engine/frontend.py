@@ -1667,10 +1667,12 @@ def _leaf_functions() -> dict:
     return leaves
 
 
-def parameter_identity(tensor: torch.Tensor) -> tuple[torch.device, int]:
-    """Which parameter a tensor is: its storage address on its device (tied nn.Parameters are one object; views at
-    other offsets are other parameters)."""
-    return tensor.device, tensor.data_ptr()
+def parameter_identity(tensor: torch.Tensor) -> tuple:
+    """Which parameter a tensor is: its storage address, shape and strides on its device (tied nn.Parameters are one
+    object; other views of one storage are other parameters). An empty tensor has no storage: it is its own object."""
+    if tensor.numel() == 0:
+        return id(tensor),
+    return tensor.device, tensor.data_ptr(), tensor.shape, tensor.stride()
 
 
 def _data_dependent_branch(error: Exception) -> str | None:
