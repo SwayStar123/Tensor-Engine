@@ -1555,8 +1555,10 @@ def _judged(check, derivation, axis: str, ratios, data):
     judged low-side fit, None where no crossover moves it) by the gate's own rule (`coord.row_law`, `coord.slope_check`,
     `coord.law_fit`, `coord.fit_passes`) at TOL plus the slope's margin and LEVEL: two-sided where no crossover moves
     it (`Derivation.crossover_reach`), else one-sided below (above) where they lower (raise) it, with their joint law
-    fitted per seed (a mix's against its stated null set; a mix of several gaps undetermined). The measured passes hold
-    the selections, so the rows are ``derivation``'s held reading (`validate.held_reading`)."""
+    fitted per seed (a mix's against its stated null set; a mix of several gaps undetermined), normalised by its own
+    seeds (`coord.low_side`'s pilot mode: no level is claimed, and its error can only fail a correct row, never pass a
+    wrong one). The measured passes hold the selections, so the rows are ``derivation``'s held reading
+    (`validate.held_reading`)."""
     reached = held_reading(derivation).crossover_reach(axis).get((check.quantity, check.name), ())
     direction, _, _, undetermined, _ = row_law(reached)
     if undetermined:
@@ -1567,7 +1569,7 @@ def _judged(check, derivation, axis: str, ratios, data):
     slope = slope_check(row).failure(TOL, LEVEL) is None
     if direction is None:
         return None, slope, None
-    undetermined, fits = law_fit(reached, check.engine, ratios, seeds)
+    undetermined, fits = law_fit(reached, check.engine, ratios, seeds, None)
     if undetermined:
         return undetermined, slope, None
     (fit,) = fits
