@@ -278,6 +278,54 @@ def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0):
                    np.broadcast_to(diverge, (len(widths), len(offsets))))
 
 
+def _cubic(scale):
+    return lambda k, x: 1 + 2 * x**2 + scale * (0.8, 0.0, -0.8, 0.4)[k] * x**3
+
+
+def _double_well(k, x):
+    u = x + 0.5    # wells at -0.5 and +0.5 (the deeper)
+    return 1 + u**4 / 4 - 1.4 * u**3 / 3 + 0.2 * u**2
+
+
+# PROTOCOL "Gate 2.1, size and power"'s synthetic laws at W's widths: `curve_law` shape, noise sd per run, per-seed tilt sd
+# per octave of offset common to all widths, divergence probability from the top grid point (`law_offsets` >= 1.5), centre
+CALIBRATION_LAWS = {
+    "cubic": dict(shape=_cubic(1), sd=0.3, tilt=0.1),
+    "quartic": dict(shape=_double_well, sd=0.01, tilt=0.005),
+    "edge": dict(shape=_cubic(0.25), sd=0.3, tilt=0.1, centre=1.0),    # seed 1's best often on the edge: its extension runs
+    "diverge": dict(shape=_cubic(1), sd=0.3, tilt=0.1, diverge=0.15),
+}
+
+
+def calibration_law(name, slope, record=None):
+    """`GateLaw` of the named calibration law at drift ``slope``; "toy" is the CPU record ``record``'s registered design."""
+    if name == "toy":
+        return loss_law(losses_cube(json.loads(Path(record).read_text()), "registered"), GRID, WIDTHS, slope)
+    spec = dict(CALIBRATION_LAWS[name])
+    widths = sweep.PROTOCOL["widths"]
+    offsets = np.tile(law_offsets(), len(widths))
+    sigma = spec.pop("sd")**2 * np.eye(len(offsets)) + spec.pop("tilt")**2 * np.outer(offsets, offsets)
+    top = np.where(law_offsets() >= 1.5, spec.pop("diverge", 0.0), 0.0)
+    return curve_law(widths, slope=slope, sigma=sigma, diverge=top, **spec)
+
+
+def calibration_rows(names, seed_counts, reps, record=None, seed=7):
+    """PROTOCOL's calibration table rows: per law the largest size over ``seed_counts`` (pass rate among null draws of
+    the Engine's test at drift +-τ and of SP's at 0) and the Engine's pass rate at drift 0 at each count."""
+    tau = analyze.drift_tolerance("llama")
+    rows = []
+    for name in names:
+        def rates(slope, test):
+            law = calibration_law(name, slope, record)
+            return [gate_rates(law, n, reps, seed, test=test) for n in seed_counts]
+
+        size = [max(r["null pass"] or 0.0 for r in rates(slope, test))
+                for slope, test in ((tau, "fixed"), (-tau, "fixed"), (0.0, "falls"))]
+        power = " / ".join(f"{r['pass']:.2f}" for r in rates(0.0, "fixed"))
+        rows.append(f"| {name} | {size[0]:.3f} / {size[1]:.3f} | {size[2]:.3f} | {power} |")
+    return rows
+
+
 def true_optimum(grid, curve):
     """The global argmin over the grid's span of the not-a-knot spline through ``curve`` (an end allowed)."""
     spline = CubicSpline(grid, curve)
@@ -710,6 +758,10 @@ def render_nested(result):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--families", nargs="+", choices=("toy", *CALIBRATION_LAWS),
+                   help="print PROTOCOL's gate 2.1 calibration table rows of these laws (--reps draws; nothing is measured)")
+    p.add_argument("--seeds-list", default="2,3,4,8,16,32,64", help="with --families: compared-seed counts")
+    p.add_argument("--record", help="with --families toy: the CPU record JSON (this module's own output)")
     p.add_argument("--analyse", help="print the tables of this record JSON; nothing is measured")
     p.add_argument("--controls", help="write the control features of this record JSON to --out; builds models only")
     p.add_argument("--with-controls", help="with --analyse: the controls JSON (--controls's output) of the record")
@@ -722,6 +774,9 @@ def main():
     p.add_argument("--grid", type=float, nargs="+", default=list(GRID))
     p.add_argument("--widths", type=int, nargs="+", default=list(WIDTHS))
     args = p.parse_args()
+    if args.families:
+        print("\n".join(calibration_rows(args.families, [int(n) for n in args.seeds_list.split(",")], args.reps, args.record)))
+        return
     if args.controls:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
