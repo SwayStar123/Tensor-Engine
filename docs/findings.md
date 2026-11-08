@@ -177,8 +177,8 @@ compositions are errors rather than a clock inferred from only one component.
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
-unrepresentable maps retain distinct sampled diagnostics. A residual stream's fixed point can jump inside the cone (a block gain crossing 1 at n = L); such built shares are read
-per axis.
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly where it is a scale (`fixpoint`); it can jump inside the cone
+(a block gain crossing 1 at n = L), which is refused; such built shares are read per axis.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -518,6 +518,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The stream sweep's least fixed point is exact where it is a scale; DeepSeek-V4.1's unsettled sweeps are jumps, not slow approaches](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-exact-where-it-is-a-scale-deepseek-v41s-unsettled-sweeps-are-jumps-not-slow-approaches)
 - [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
 - [A wrong rule of a primitive's own fails its case except in seven directions, one of which is an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-is-an-engine-error)
 - [Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-213-of-240-powered-17-unresolved-and-stated-by-their-rules-none-contradicted)

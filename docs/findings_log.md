@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — The stream sweep's least fixed point is exact where it is a scale; DeepSeek-V4.1's unsettled sweeps are jumps, not slow approaches
+
+The sweep's map on stream changes, read off one swept pass, is a monotone max-min of affine pieces in the state
+(slopes seen: 1/4, 1/2, 1; `fixpoint`). Its least fixed point is a scale exactly when no slope-1 piece (after
+elimination) has a constant of undecided sign; route-flip streams (slope 1/2) and random routed variants are solved,
+at the plain sweeps' limit. All 26 of DeepSeek-V4.1's (reduced, Adam) unsettled sweep runs are refused for a slope-1
+piece min(s + (n/L)^(1/2), cap) or min(s + n^(1/2), cap): the least fixed point is the cap inside the cone and lower on
+a face, a jump, so no exponent is it (task 98 expected slow approaches). The derivation still settles; the extra solve
+costs one swept pass per such run.
+
 ## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
 
 Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
