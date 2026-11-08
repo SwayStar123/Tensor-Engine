@@ -12,7 +12,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from .base import POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient
+from .base import (POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, located,
+                   same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -28,6 +29,10 @@ class Lerp(Primitive):
     layout_preserving = True
     affine = True
     sums_operands = True
+
+    def axis_links(self, op):
+        located_at = located(op.param.out_dims, op.inputs[0].dims)       # the weight's dims, any subset of a's
+        return same_axes(op, [0, 1]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(located_at)]
 
     builders = ("lerp",)
 

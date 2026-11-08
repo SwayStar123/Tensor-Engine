@@ -98,6 +98,14 @@ class Mix(Primitive):
     assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
     output_factor = True
 
+    def axis_links(self, op):
+        # weights (*over, *targets), values (*over, *rest), output (*targets, *rest)
+        over, targets = len(op.attrs["over"]), len(op.attrs["targets"])
+        rest = len(op.inputs[1].dims) - over
+        return ([[("in", 0, j), ("in", 1, j), ("attr", "over", j)] for j in range(over)]
+                + [[("out", k), ("in", 0, over + k)] for k in range(targets)]
+                + [[("out", targets + k), ("in", 1, over + k)] for k in range(rest)])
+
     rule_set = rulelang.RuleSet(
         "mix",
         # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum

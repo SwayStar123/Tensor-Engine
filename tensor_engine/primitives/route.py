@@ -177,6 +177,10 @@ class Route(Primitive):
     output_factor = True
     assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
+    def axis_links(self, op):
+        # scores (over,), values (over, *d), output (*d)
+        return [[("in", 0, 0), ("in", 1, 0)]] + [[("out", k), ("in", 1, k + 1)] for k in range(len(op.output.dims))]
+
     rule_set = rulelang.RuleSet(
         "route",
         # weights meeting the members' outputs: the Cauchy-Schwarz bound over the top k (`rules.average_coherence`)

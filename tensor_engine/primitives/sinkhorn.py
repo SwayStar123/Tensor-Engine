@@ -10,7 +10,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from .base import POSITION_WISE, Dependence, MixingBound, Primitive
+from .base import POSITION_WISE, Dependence, MixingBound, Primitive, same_axes
 
 ROWS = Var("rows_size")
 
@@ -64,6 +64,9 @@ class Sinkhorn(Primitive):
         "iterations)")
     assumes = (BOUNDED_LOGITS,)
     built_gradient_order = None             # the bound does not determine the order at symmetric inputs
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     builders = ("sinkhorn",)
 

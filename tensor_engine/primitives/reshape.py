@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
-                   UnsupportedFirstStepError, own_first, passes, rescaled)
+                   UnsupportedFirstStepError, own_first, passes, rescaled, feature_axis)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -47,6 +47,23 @@ def _keeps_positions(op) -> bool:
 class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
+
+    def axis_links(self, op):
+        x, out = op.inputs[0].dims, op.output.dims
+        layout = op.inputs[0].physical_layout
+        if "order" in op.attrs and layout is not None and len(op.attrs["order"]) == len(layout):
+            physical = [a for a in op.attrs["order"] if hasattr(layout[a], "size")]     # a permutation
+            return [[("out", j), ("in", 0, feature_axis(layout, x, a))] for j, a in enumerate(physical)]
+        # a row-major regroup keeps the dims it leaves alone at either end; the rest are regrouped (`tp.tape.regroup`)
+        links, left = [], 0
+        while left < min(len(x), len(out)) and x[left] == out[left]:
+            links.append([("out", left), ("in", 0, left)])
+            left += 1
+        right = 1
+        while right <= min(len(x), len(out)) - left and x[-right] == out[-right]:
+            links.append([("out", len(out) - right), ("in", 0, len(x) - right)])
+            right += 1
+        return links
 
     builders = ("reshape", "slice")
 

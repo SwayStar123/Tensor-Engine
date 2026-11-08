@@ -12,7 +12,8 @@ from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from .base import POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
+from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled,
+                   feature_axis)
 
 
 ALIGNED_CHANGES = Stated(
@@ -43,6 +44,16 @@ class FeatureReduce(Primitive):
     assumes = (ALIGNED_CHANGES,)
     # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
+
+    def axis_links(self, op):
+        x = op.inputs[0]
+        layout = x.physical_layout
+        reduced = [feature_axis(layout, x.dims, a) for a in op.attrs["reduce_axes"]]
+        retained = [k for k in range(len(x.dims)) if k not in reduced]
+        outputs = ([k for k in range(len(x.dims)) if k not in reduced] if op.attrs["keepdim"]
+                   else list(range(len(op.output.dims))))
+        return ([[("out", o), ("in", 0, k)] for o, k in zip(outputs, retained)]
+                + [[("in", 0, k), ("attr", "over", j)] for j, k in enumerate(reduced)])
 
     sums = Sums.DECLARED
 

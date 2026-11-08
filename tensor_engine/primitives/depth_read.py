@@ -45,7 +45,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absen
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
-                   product_sum, weight_gradient)
+                   product_sum, weight_gradient, same_axes)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -129,6 +129,10 @@ class DepthRead(Primitive):
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
+
+    def axis_links(self, op):
+        links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
+        return links + [[("param", "out_dims", k), ("in", 0, k)] for k in range(len(op.param.out_dims))]
 
     rule_set = rulelang.RuleSet(
         "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g

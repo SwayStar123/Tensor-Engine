@@ -427,17 +427,51 @@ def test_a_matrix_with_one_name_on_both_sides_splits_its_index_spaces():
     names = {t: split_graph.tensors[t].dims[0].name for t in ("W_in", "W", "W_t")}
     assert names["W_in"] == names["W_t"] != names["W"]
 
-    g = Graph()             # an axis of one name beside a matrix's two sides is in neither: refused
-    b = g.dim("b", width=1)
-    wide = g.linear(g.input("x", g.dim("in")), (b, b), "W_in")
-    g.loss(g.linear(g.linear(wide, b, "W", over=(b,)), g.dim("out"), "W_out"))
-    with pytest.raises(NotImplementedError, match="both sides of W"):
-        split(g, {"in": 4, "b": 8, "out": 4})
     g = Graph()             # a dim already named as a split one would be reused: refused
     b, taken = g.dim("b", width=1), g.dim(f"b{SPACE}2", width=1)
     g.loss(g.linear(g.linear(g.linear(g.input("x", g.dim("in")), b, "W_in"), b, "W"), taken, "W_c"))
     with pytest.raises(ValueError, match="separates a dim's name"):
         split(g, {"in": 4, "b": 8, f"b{SPACE}2": 8})
+
+
+@pytest.mark.parametrize("copies", ["b", "c"])
+def test_axes_are_linked_by_position_not_by_name(copies):
+    """A vector of a expanded to (copies, a), then a linear of a to b, summed over physical axis 2 (the copies): the
+    output's two axes are the copies and W's output rows (two spaces even when both are named b), linked by the
+    expand's and the linear's declarations (`Primitive.axis_links`). The sum over the copies reads W's source as not
+    varying (a law of large numbers, r^1), over the rows as varying (CLT, r^1/2), and the reduction's ``over`` names
+    the copies' space; the same for the copy axis named c. A weight with two axes of one name on one side keeps them
+    apart, and a contraction links its operands' summed axes (q, k) but not the values' (v)."""
+    from tensor_engine.tp.spaces import split
+
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    c = b if copies == "b" else g.dim("c", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    rows = g.linear(g.expand(g.linear(x, a, "W_in"), (c, a), "copied"), b, "W", over=(a,))
+    summed = g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False)
+    g.loss(g.linear(summed, g.dim("out"), "W_out"))
+    split_graph, base = split(g, {"in": 4, "a": 8, "b": 8, "c": 8, "out": 4})
+    copy_axis, row_axis = split_graph.tensors["W"].dims
+    assert copy_axis != row_axis and split_graph.params["W"].out_dims == (row_axis,)
+    assert split_graph.tensors["summed"].producer.attrs["over"] == (copy_axis,)
+    layout = Layout(split_graph, base, 2)
+    layout.add_source("W", split_graph.params["W"].shape)
+    assert layout.sum_of({"W": -1}, [copy_axis])[1:] == (Fraction(1), False)
+    assert layout.sum_of({"W": -1}, [row_axis])[1:] == (Fraction(1, 2), True)
+
+    g = Graph()             # a weight's output side of two b axes: each its own space, the reader's prefix the first
+    b = g.dim("b", width=1)
+    wide = g.linear(g.input("x", g.dim("in")), (b, b), "W_in")
+    g.loss(g.linear(g.linear(wide, b, "W", over=(b,)), g.dim("out"), "W_out"))
+    split_graph, _ = split(g, {"in": 4, "b": 8, "out": 4})
+    first, second = split_graph.params["W_in"].out_dims
+    assert first != second and split_graph.params["W"].in_dims == (second,)
+    assert split_graph.tensors["W"].dims[0] == first and split_graph.tensors["W"].dims[1] not in (first, second)
+
+    attention, _ = split(*(lambda t: (t, {n: 8 for n in t.dims}))(transformer(n_layers=1)))
+    head_dim = {w: attention.params[w].out_dims[-1] for w in ("W_q0", "W_k0", "W_v0")}
+    assert head_dim["W_q0"] == head_dim["W_k0"] != head_dim["W_v0"]
 
 
 def test_a_fold_of_three_views_is_read_as_one_draw_on_its_first_sum():

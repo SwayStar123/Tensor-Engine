@@ -257,6 +257,16 @@ class DeltaRule(Primitive):
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
+    def axis_links(self, op):
+        # q, k: (*lead, dk); v and the output: (*lead, dv); beta: lead; decay: (*lead, dk) or lead
+        slots = dict(zip(op.attrs["slots"], range(len(op.inputs))))
+        lead = len(op.inputs[slots["q"]].dims) - 1
+        links = [[("out", k), *(("in", i, k) for i in slots.values())] for k in range(lead)]
+        dk = [("in", slots["q"], lead), ("in", slots["k"], lead)]
+        if "decay" in slots and len(op.inputs[slots["decay"]].dims) > lead:
+            dk.append(("in", slots["decay"], lead))
+        return links + [dk, [("out", lead), ("in", slots["v"], lead)]]
+
     builders = ("delta_rule",)
 
     sums = Sums.DECLARED

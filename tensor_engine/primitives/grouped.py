@@ -41,6 +41,13 @@ class Grouped(Linear):
 
     builders = ("grouped", "grouped_conv")
 
+    def axis_links(self, op):
+        # batched: x (group, *in); else x (*in); output (group, *out); weight (group | out | in)
+        lead = 1 if op.attrs["batched"] else 0
+        links = [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if lead else ())]]
+        links += [[("in", 0, lead + j), ("param", "in_dims", j)] for j in range(len(op.inputs[0].dims) - lead)]
+        return links + [[("out", 1 + j), ("param", "out_dims", j)] for j in range(len(op.output.dims) - 1)]
+
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
                 positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None) -> Tensor:

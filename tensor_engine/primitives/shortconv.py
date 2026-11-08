@@ -29,7 +29,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std)
+                   weight_gradient, weight_std, same_axes)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -81,6 +81,10 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
+
+    def axis_links(self, op):
+        rank = len(op.inputs[0].dims)                   # the weight (*x.dims, kernel)
+        return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]
 
     builders = ("shortconv",)
 

@@ -37,7 +37,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
-                   visible_counts)
+                   visible_counts, same_axes)
 
 MODES = ("window", "blocks", "topk")
 
@@ -63,6 +63,13 @@ class Keymask(Primitive):
     kind = "keymask"
     affine = True
     first_step_excluded = None
+
+    def axis_links(self, op):
+        links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
+        for i, t in enumerate(op.inputs[1:], 1):
+            for k in range(len(t.dims)):
+                links[k].append(("in", i, k))
+        return links
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 

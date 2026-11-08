@@ -5,7 +5,8 @@ from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
+from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
+                   same_axes)
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
@@ -36,6 +37,9 @@ class PositionReduce(Primitive):
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
+
+    def axis_links(self, op):
+        return same_axes(op, [0])
 
     sums = Sums.DECLARED
 

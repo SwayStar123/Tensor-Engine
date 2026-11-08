@@ -29,7 +29,7 @@ the zoo, the corpus and the fuzz graphs (`results/tp_reference/REPORT.md`). Open
 - out of reach: buffer RoPE (no module at virtual size), `score_bias`, feature `concat`, `unfold`, inputs with a growing
   dim, rank "auto" on traced graphs (no base uses: every corpus graph under Muon), dead branches (refused, not pruned);
 - regroups map the dims of the keys each tensor carries (`Layout.regrouped`), sliced reshapes none; dims are per index
-  space (`spaces.split`: a matrix's two sides of one name are two spaces, as W_o's); compare-internal
+  space (`spaces.split`, from each primitive's positional `axis_links`); compare-internal
   ValueErrors are triaged as limit refusals; SIGALRM cannot stop native ops (two sweep workers hung past the cap);
 - engine follow-ups the sweep exposed: a feature reduction's coherence per summed dim (one flag reads a copied centred
   sum LLN over all dims: an upper bound); constant output at extent 1 for softmax / norms (generalising the route's

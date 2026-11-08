@@ -15,7 +15,7 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled)
+                   derived_factor, first_step_keys, passes, rescaled, same_axes)
 from . import softmax
 from .softmax import ScoreClasses
 
@@ -45,6 +45,12 @@ class Contract(Primitive):
     contracts_pairs = True
     output_factor = True
     bilinear_score = True
+
+    def axis_links(self, op):
+        free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
+        over = len(op.inputs[0].dims) - free
+        return (same_axes(op, [0, 1])
+                + [[("in", 0, free + j), ("in", 1, free + j), ("attr", "over", j)] for j in range(over)])
 
     builders = ("contract",)
 

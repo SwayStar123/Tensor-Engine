@@ -1,8 +1,8 @@
 """Index spaces: the TP limit reads which growing dims a source varies along by dim name (`tape.Layout`), so a name
-must not label two index spaces. Two axes are one space where an op aligns them: axes of one name across an op's
-inputs, output and parameter, except a matrix's two sides (W of d_model x d_model maps one d_model space to another,
-as a merge of heads into d_model read by W_o, or an MLP's hidden-to-hidden weight). `split` gives every space past a
-name's first its own dim, so a key's dims, a sum's and a regroup's are per index space, not per name."""
+must not label two index spaces. Two axes are one space where an op links them (`Primitive.axis_links`, stated
+positionally by every primitive: a linear's input prefix with its output's, its contracted axes with its weight's read
+side, an expand's kept axes with their copies' sources); names play no part. `split` gives every space past a name's
+first its own dim, so a key's dims, a sum's and a regroup's are per index space."""
 from __future__ import annotations
 
 import copy
@@ -34,120 +34,143 @@ def _grows(d: Dim) -> bool:
     return bool(d.size.powers)
 
 
-def _tensor_slots(t, name: str):
-    return [("t", t.name, i) for i, d in enumerate(t.dims) if d.name == name]
+def _global(op, slot) -> tuple:
+    """A declared slot (`Primitive.axis_links`) as a graph slot: ("t", tensor, axis), ("p", parameter, side, axis) or
+    ("a", op, attribute, entry)."""
+    if slot[0] == "in":
+        return "t", op.inputs[slot[1]].name, slot[2]
+    if slot[0] == "out":
+        return "t", op.output.name, slot[1]
+    if slot[0] == "param":
+        return "p", op.param.name, slot[1], slot[2]
+    return "a", id(op), slot[1], slot[2]
 
 
-def _param_slots(p, side: str, name: str):
-    return [("p", p.name, side, i) for i, d in enumerate(getattr(p, side)) if d.name == name]
+def _attr_dims(value) -> tuple:
+    return value if isinstance(value, tuple) else (value,)
 
 
-def _sides(op) -> dict[str, tuple]:
-    """Per growing name of an op: the slot groups it aligns (one group, or a matrix's input and output sides: the side
-    a use reads is its in side, its out side if the use is transposed, ``transpose``)."""
-    names = {d.name for t in (*op.inputs, op.output) for d in t.dims if _grows(d)}
-    p = op.param
-    if p is not None:
-        names |= {d.name for side in ("group_dims", "out_dims", "in_dims") for d in getattr(p, side) if _grows(d)}
-    out = {}
-    for n in names:
-        inputs = [s for t in op.inputs for s in _tensor_slots(t, n)]
-        output = _tensor_slots(op.output, n)
-        if p is not None and _param_slots(p, "in_dims", n) and _param_slots(p, "out_dims", n):
-            read, other = ("out_dims", "in_dims") if op.attrs.get("transpose") else ("in_dims", "out_dims")
-            if (len(inputs) > len(_param_slots(p, read, n)) or len(output) > len(_param_slots(p, other, n))
-                    or _param_slots(p, "group_dims", n)):
-                raise NotImplementedError(f"{op.output.name}: {n} is both sides of {p.name} and another axis of the "
-                                          "use: which space that axis is in is not determined")
-            out[n] = (inputs + _param_slots(p, read, n), output + _param_slots(p, other, n))
-        else:
-            params = [] if p is None else [s for side in ("group_dims", "out_dims", "in_dims")
-                                           for s in _param_slots(p, side, n)]
-            out[n] = (inputs + output + params,)
-    return out
+def _dim(graph: Graph, ops: dict, slot) -> Dim:
+    if slot[0] == "t":
+        return graph.tensors[slot[1]].dims[slot[2]]
+    if slot[0] == "p":
+        return getattr(graph.params[slot[1]], slot[2])[slot[3]]
+    return _attr_dims(ops[slot[1]].attrs[slot[2]])[slot[3]]
 
 
 def _spaces(graph: Graph) -> tuple[_Union, dict]:
-    """(the union of aligned slots, op -> `_sides`)."""
-    union, sides = _Union(), {}
+    """(the union of the slots every op links, op id -> op); raises where a declaration links two different dims."""
+    from ..primitives import of
+    union, ops = _Union(), {id(op): op for op in graph.ops}
     for t in graph.tensors.values():
-        for i, d in enumerate(t.dims):
-            if _grows(d):
-                union.find(("t", t.name, i))
-    for op in graph.ops:
-        sides[op] = _sides(op)
-        for groups in sides[op].values():
-            for group in groups:
-                union.join(group)
+        for i in range(len(t.dims)):
+            union.find(("t", t.name, i))
     for p in graph.params.values():
         for side in ("group_dims", "out_dims", "in_dims"):
-            for i, d in enumerate(getattr(p, side)):
-                if _grows(d):
-                    union.find(("p", p.name, side, i))
-    return union, sides
+            for i in range(len(getattr(p, side))):
+                union.find(("p", p.name, side, i))
+    for op in graph.ops:
+        for group in of(op).axis_links(op):
+            slots = [_global(op, s) for s in group]
+            dims = {_dim(graph, ops, s) for s in slots}
+            if len(dims) > 1:
+                raise ValueError(f"{op.kind} {op.output.name}: its axis links join different dims "
+                                 f"{sorted(map(str, dims))}")
+            union.join(slots)
+    return union, ops
 
 
 def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
     """(``graph`` with one dim per index space, ``base`` with each new dim at its name's base size); the graph itself
-    where no name labels two spaces. An op attribute or a tensor layout naming a dim both of whose spaces the op or
-    tensor holds is refused (NotImplementedError): which one it means is not determined."""
+    where no name labels two spaces. A dim an op attribute or a tensor layout names where no link places it, while the
+    op or tensor holds two spaces of that name, is refused (NotImplementedError)."""
     if any(SPACE in name for name in graph.dims):
         raise ValueError(f"{SPACE!r} separates a dim's name from its index space's (`split`)")
-    union, sides = _spaces(graph)
+    union, ops = _spaces(graph)
     position = {t.name: i for i, t in enumerate(graph.tensors.values())}
     first: dict = {}        # space -> where it first appears (its first tensor in graph order, then parameters)
     for slot in union.parent:
+        if slot[0] == "a":
+            continue
         at_slot = (position[slot[1]], slot[2]) if slot[0] == "t" else (len(position), slot[1], slot[2], slot[3])
         root = union.find(slot)
         first[root] = min(first.get(root, at_slot), at_slot)
     roots: dict[str, list] = {}
     for root in sorted(first, key=first.get):
-        roots.setdefault(_slot_dim(graph, root).name, []).append(root)
+        d = _dim(graph, ops, root)
+        if _grows(d):
+            roots.setdefault(d.name, []).append(root)
     if all(len(r) == 1 for r in roots.values()):
         return graph, base
     order = {r: name if k == 1 else f"{name}{SPACE}{k}" for name, rs in roots.items() for k, r in enumerate(rs, 1)}
-    dims = dict(graph.dims)
-    base = dict(base)
-    for name, rs in roots.items():
-        for r in rs:
-            new = order[r]
-            if new not in dims:
-                old = graph.dims[name]
-                dims[new] = dataclasses.replace(old, name=new)
-                base[new] = base[name]
+    dims, base = dict(graph.dims), dict(base)
+    for root, new in order.items():
+        if new not in dims:
+            old = _dim(graph, ops, root)
+            dims[new] = dataclasses.replace(old, name=new)
+            base[new] = base[old.name]
 
     def at(slot) -> Dim:
-        return dims[order[union.find(slot)]]
+        old = _dim(graph, ops, slot)
+        return dims[order[union.find(slot)]] if _grows(old) else old
 
-    params = {}
-    for p in graph.params.values():
-        params[p.name] = dataclasses.replace(p, **{side: tuple(
-            at(("p", p.name, side, i)) if _grows(d) else d for i, d in enumerate(getattr(p, side)))
-            for side in ("group_dims", "out_dims", "in_dims")})
+    params = {p.name: dataclasses.replace(p, **{side: tuple(at(("p", p.name, side, i))
+                                                            for i in range(len(getattr(p, side))))
+                                                for side in ("group_dims", "out_dims", "in_dims")})
+              for p in graph.params.values()}
     tensors = {}
     for t in graph.tensors.values():
-        new_dims = tuple(at(("t", t.name, i)) if _grows(d) else d for i, d in enumerate(t.dims))
-        held: dict[str, set] = {}
-        for d, nd in zip(t.dims, new_dims):
-            held.setdefault(d.name, set()).add(nd)
-        local = _local(held)
-        new = dataclasses.replace(t, dims=new_dims, producer=None, layout=_substitute(t.layout, local))
+        new_dims = tuple(at(("t", t.name, i)) for i in range(len(t.dims)))
+        new = dataclasses.replace(t, dims=new_dims, producer=None, layout=_layout(t.layout, t.dims, new_dims))
         new.source = t.source
         tensors[t.name] = new
-    ops = []
+    linked: dict = {}           # op id -> its attributes a link places (`Primitive.axis_links`)
+    for slot in union.parent:
+        if slot[0] == "a":
+            linked.setdefault(slot[1], set()).add(slot[2])
+    new_ops = []
     for op in graph.ops:
-        local = _local({n: {at(group[0]) for group in groups if group} for n, groups in sides[op].items()})
+        held: dict[str, set] = {}
+        pairs = [(t.dims, tensors[t.name].dims) for t in (*op.inputs, op.output)]
+        if op.param is not None:
+            pairs.append((op.param.shape, params[op.param.name].shape))
+        for old, new in pairs:
+            for d, nd in zip(old, new):
+                held.setdefault(d.name, set()).add(nd)
+        local = {n: next(iter(ds)) if len(ds) == 1 else None for n, ds in held.items()}
+        attrs = {}
+        for key, value in op.attrs.items():
+            if key in linked.get(id(op), ()):
+                placed = tuple(at(("a", id(op), key, k)) for k in range(len(_attr_dims(value))))
+                attrs[key] = placed if isinstance(value, tuple) else placed[0]
+            else:
+                attrs[key] = _substitute(value, local, _own(op, params))
         new = dataclasses.replace(op, inputs=tuple(tensors[t.name] for t in op.inputs), output=tensors[op.output.name],
-                                  param=None if op.param is None else params[op.param.name],
-                                  attrs=_substitute(op.attrs, local, _own(op, params)))
+                                  param=None if op.param is None else params[op.param.name], attrs=attrs)
         tensors[op.output.name].producer = new
-        ops.append(new)
+        new_ops.append(new)
     out = copy.copy(graph)
-    out.dims, out.params, out.tensors, out.ops = dims, params, tensors, ops
+    out.dims, out.params, out.tensors, out.ops = dims, params, tensors, new_ops
     out.loss_inputs = [tensors[t.name] for t in graph.loss_inputs]
     out.return_inputs = [tensors[t.name] for t in graph.return_inputs]
     out.unit_tensors = [tensors[t.name] for t in graph.unit_tensors]
     return out, base
+
+
+def _layout(layout, old: tuple, new: tuple):
+    """A tensor's physical layout on its new dims: its feature entries are its dims in order (else by unique name)."""
+    if layout is None:
+        return None
+    features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
+    if [layout[i] for i in features] == list(old):
+        out = list(layout)
+        for i, d in zip(features, new):
+            out[i] = d
+        return tuple(out)
+    held: dict[str, set] = {}
+    for d, nd in zip(old, new):
+        held.setdefault(d.name, set()).add(nd)
+    return _substitute(layout, {n: next(iter(ds)) if len(ds) == 1 else None for n, ds in held.items()})
 
 
 def _own(op, params: dict) -> tuple:
@@ -155,17 +178,6 @@ def _own(op, params: dict) -> tuple:
     if op.param is None:
         return ()
     return tuple((d.name, nd) for d, nd in zip(op.param.shape, params[op.param.name].shape) if _grows(d))
-
-
-def _slot_dim(graph: Graph, slot) -> Dim:
-    if slot[0] == "t":
-        return graph.tensors[slot[1]].dims[slot[2]]
-    return getattr(graph.params[slot[1]], slot[2])[slot[3]]
-
-
-def _local(held: dict[str, set]) -> dict[str, Dim | None]:
-    """Name -> the one new dim an op or tensor holds under it; None where it holds two (ambiguous for an attribute)."""
-    return {n: next(iter(ds)) if len(ds) == 1 else None for n, ds in held.items()}
 
 
 def _has_dim(value) -> bool:
@@ -181,10 +193,10 @@ def _has_dim(value) -> bool:
 
 
 def _substitute(value, local: dict, own: tuple = ()):
-    """``value`` (an attribute or a layout) with each growing `Dim` replaced by the op's or tensor's own one. A tuple of
-    exactly the op parameter's dims (``own``: (old name, new dim) per side) is its storage and takes them one to one
-    (a stored square matrix's axes are its two sides, in an order not trusted: only sizes and the set of spaces are read
-    from it)."""
+    """``value`` (an attribute or a layout no link places) with each growing `Dim` replaced by the one space of its
+    name the op or tensor holds. A tuple of exactly the op parameter's dims (``own``: (old name, new dim) per side) is
+    its storage and takes them one to one (a stored square matrix's axes are its two sides, in an order not trusted:
+    only sizes and the set of spaces are read from it)."""
     if not _has_dim(value):
         return value
     if isinstance(value, Dim):

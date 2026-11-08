@@ -10,7 +10,8 @@ the gradient's keys back through the merge put W_o's output-side keys (the resid
 attention gradients fell 7-13 % below finite width (`test_gradients_match_finite_width[attnres]`); merged into a fresh
 dim it matched. Linking the merge's dims graph-wide instead misread an unrelated branch (a reshape read by a square
 b x b matrix flipped `sum_b expand(U[a])` to a false r^-1/2). The limit now gives every index space its own dim
-(`spaces.split`: a matrix's two sides of one name are two spaces), and every regroup carries keys per tensor both ways.
+(`spaces.split`), spaces linked only by each primitive's positional declaration (`Primitive.axis_links`; a name is a
+label: copies named like a weight's output rows stay apart), and every regroup carries keys per tensor both ways.
 
 ## 2026-11-07 — A one-source depth read's query takes no step; the engine reads it nonzero
 

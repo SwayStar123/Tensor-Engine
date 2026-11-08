@@ -54,7 +54,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
   → `research/scg_batch.md` "Open (todo, 2026-11-05)"
 - **The TP limit as the reference: leftovers.** The reference and the sweep are done (task 81); open: step-1
-  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops.
+  transients, uncertified nondegeneracy means, unheld crossovers, out-of-reach ops; a linear over a growing prefix
+  axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError).
   → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`

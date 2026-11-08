@@ -164,6 +164,17 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
+    def axis_links(self, op):
+        x, out = len(op.inputs[0].dims), len(op.output.dims)
+        if "kernel" in op.attrs:                          # a conv: x's dims and a kernel window to the out side
+            return ([[("in", 0, k), ("param", "in_dims", k)] for k in range(x)]
+                    + [[("out", k), ("param", "out_dims", k)] for k in range(out)])
+        read, other = ("out_dims", "in_dims") if op.attrs.get("transpose") else ("in_dims", "out_dims")
+        prefix = x - len(getattr(op.param, read))        # x: (*prefix, *read side); output: (*prefix, *other side)
+        return ([[("out", k), ("in", 0, k)] for k in range(prefix)]
+                + [[("in", 0, prefix + j), ("param", read, j)] for j in range(x - prefix)]
+                + [[("out", prefix + j), ("param", other, j)] for j in range(out - prefix)])
+
     builders = ("linear", "conv")
 
     def position_map(self, op):

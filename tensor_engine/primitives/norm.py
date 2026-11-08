@@ -16,7 +16,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient)
+                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient, param_axes,
+                   same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -70,6 +71,12 @@ class Norm(Primitive):
                       "output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the "
                       "output's magnitude at a higher order than its direction (a loss on it) breaks this: "
                       "over-estimate, stable"))
+
+    def axis_links(self, op):
+        links = same_axes(op, [0])
+        if op.param is None:
+            return links
+        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"), lambda k: ("in", 0, k))
 
     rule_set = rulelang.RuleSet(
         "norm",
