@@ -246,7 +246,7 @@ def argmin_reach(grid, table, sign, level):
             dev = per_seed - mean[:, None]
             polys.append((mean, sum(np.convolve(row, row) for row in dev.T) / (n - 1), c))
         width = grid[j + 1] - grid[j]
-        edges = [np.polysub(n * np.convolve(m, m), c**2 * v) for m, v, c in polys]
+        edges = [p for m, v, c in polys for p in (m, np.polysub(n * np.convolve(m, m), c**2 * v))]    # a kept set's ends
         cuts = sorted({0.0, width, *(r.real for e in edges if e.any() for r in np.roots(np.trim_zeros(e, "f"))
                                      if abs(r.imag) < 1e-9 and 0 < r.real < width)})
         spans = [(lo, hi) for lo, hi in zip(cuts, cuts[1:]) if kept(polys, (lo + hi) / 2)]

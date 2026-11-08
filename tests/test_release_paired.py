@@ -428,6 +428,12 @@ def test_optimum_drift_holds_its_level_at_the_tolerance_on_asymmetric_curves(slo
                     for _ in range(DRAWS // 10)]) > 0.5
 
 
+def test_optimum_drift_bounds_close_on_noise_free_seeds():
+    """Identical seeds (variance 0): each kept set is the argmin alone, so both bounds are the spline optima's slope."""
+    found = verdicts.optimum_drift(drifting_seeds(np.random.default_rng(8), 0.1, 2, 0.0), AXIS, TAU)
+    assert found["bounds"] == pytest.approx([found["slope"]] * 2, abs=1e-6) and found["slope"] == pytest.approx(0.1)
+
+
 @pytest.mark.parametrize("seeds", [2, 16, 256])
 def test_optimum_drift_fails_a_drift_that_jumps_wells(seeds):
     """The review's counterexample to the score test (which passed it 400 / 400): f(−x), 1 + x², f(x) on seven
