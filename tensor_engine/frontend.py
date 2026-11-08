@@ -5158,7 +5158,7 @@ class _Builder:
                                 f"{op_key(n)}; embed them (nn.Embedding, a table) or build a fixed table of them")
 
     def add(self, n, args) -> Value:
-        if n.kwargs.get("alpha", 1) == 1:
+        if all(node.kwargs.get("alpha", 1) == 1 for node in self.groups[n.name]):
             return self.addition(n, *args)
         return self.combination(n, args, 1)
 
@@ -6748,6 +6748,8 @@ class _Builder:
             raise FrontendError(f"{n.name}: expand / repeat that adds leading axes to a float tensor is not supported")
         axes = list(x.axes)
         counts = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
+        if len(counts) != len(x.axes):
+            raise FrontendError(f"{n.name}: the sizes of {op_key(n)} are read passed positionally, one per axis")
         for k, a in enumerate(x.axes):
             if self.sizes(n.args[0], k) != self.sizes(n, k):
                 if a.role == "feat" and any(size != 1 for size in self.sizes(n.args[0], k)):
@@ -6792,27 +6794,30 @@ class _Builder:
 
     def copy_axis(self, n, x: Value, k: int, count) -> Axis:
         """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries (``count``: the size or repeat
-        argument setting how many) becomes. A copy is a feature axis when the layout places it among features: a
+        argument setting how many) becomes. A count reading a runtime position extent copies positions (a broadcast
+        over tokens, which is implicit). Else a copy is a feature axis when the layout places it among features: a
         position axis precedes it and only feature axes follow (`trailing_copies`), or the model inserted it
-        (`Axis.inserted`, never a selected or reduced position) and copied it a count that is not a runtime position
-        extent, next to the value's own positions or after a feature axis (e.g. one key head per query head). Else
-        the copies could be positions (a broadcast over tokens), which are implicit."""
+        (`Axis.inserted`, never a selected or reduced position) into a value with position axes of its own (any it did
+        not insert, a reduced size-1 one included), or between two feature axes (e.g. one key head per query head),
+        where neither token (positions first) nor channels-first (positions last) layouts put positions."""
         if any(s != 1 for s in self.sizes(n.args[0], k)):
             raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
+        if self.depends_on_runtime_extent(count):
+            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): their count "
+                                "reads a runtime position extent; broadcast over positions implicitly")
         if trailing_copies(x.axes, k):
             return Axis("feat", self.dim(*self.sizes(n, k)))
         if not x.axes[k].inserted:
             raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): it is a "
                                 "selected or reduced position axis copied back; copy along an inserted size-1 axis "
                                 "(None, unsqueeze) or broadcast it over positions implicitly")
-        if self.depends_on_runtime_extent(count):
-            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): their count "
-                                "reads a runtime position extent; broadcast over positions implicitly")
         positions = any(a.role == "pos" and not a.inserted for j, a in enumerate(x.axes) if j != k)
-        if not positions and not any(a.role == "feat" for a in x.axes[:k]):
+        between = any(a.role == "feat" for a in x.axes[:k]) and any(a.role == "feat" for a in x.axes[k + 1:])
+        if not positions and not between:
             raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): the value "
-                                "has no position axis, so a fixed count of copies could be its positions; broadcast "
-                                "over positions implicitly, or place the copies after a feature axis")
+                                "has no position axis and the copies are not between two feature axes, so a fixed "
+                                "count of copies could be its positions; broadcast over positions implicitly, or place "
+                                "the copies between feature axes")
         return Axis("feat", self.dim(*self.sizes(n, k)))
 
     def index(self, n, x: Value, index) -> Value:

@@ -449,6 +449,70 @@ def test_copies_of_a_position_free_value_are_ambiguous(how):
         trace(lambda width: _Conditioned(width, how), TOKENS, (16, 32), {"x": "BTF"})
 
 
+class _ReducedCopiedBack(nn.Module):
+    """A position axis reduced (keepdim, or unsqueezed back) and copied back to its runtime extent."""
+
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x)
+        m = h.mean(2, keepdim=True) if self.how == "keepdim" else h.mean(2).unsqueeze(2)
+        return self.out(h * m.expand(-1, -1, h.shape[2], -1))
+
+
+@pytest.mark.parametrize("how", ["keepdim", "unsqueeze"])
+def test_copies_to_a_runtime_position_extent_are_positions(how):
+    """The runtime-extent count is read before the axis order: copies before the features are still positions."""
+    with pytest.raises(FrontendError, match="ambiguous .*runtime position extent"):
+        trace(lambda width: _ReducedCopiedBack(width, how), lambda m: (torch.randn(2, 3, 4, m.a.in_features),),
+              (16, 32), {"x": "BTTF"})
+
+
+class _ChannelsFirstConditioned(nn.Module):
+    """A per-sample vector given two trailing axes (after its channels) and copied to the 8 x 8 image."""
+
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.c = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x)
+        c = self.c(h.mean((2, 3)))[:, :, None, None]
+        c = c.expand(-1, -1, 8, 8) if self.how == "literal" else c.expand(-1, -1, h.shape[2], h.shape[3])
+        return self.out((h * c).mean((2, 3)))
+
+
+@pytest.mark.parametrize("how, match", [("literal", "not between two feature axes"),
+                                        ("runtime", "runtime position extent")])
+def test_copies_after_the_channels_of_a_position_free_value_are_ambiguous(how, match):
+    """Channels-first layouts put positions after the features: such copies are refused, not read as features."""
+    with pytest.raises(FrontendError, match=f"ambiguous .*{match}"):
+        trace(lambda width: _ChannelsFirstConditioned(width, how), lambda m: (torch.randn(2, 3, 8, 8),), (16, 32),
+              {"x": "BCHW"})
+
+
+def test_expand_sizes_by_keyword_are_a_frontend_error():
+    class Keyword(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a = nn.Linear(width, width, bias=False)
+            self.out = nn.Linear(width, 5, bias=False)
+
+        def forward(self, x):
+            h = self.a(x)
+            return self.out(h[:, :, None].expand(size=(-1, -1, 2, -1)).sum(2))
+
+    with pytest.raises(FrontendError, match="sizes of expand are read passed positionally"):
+        trace(Keyword, TOKENS, (16, 32), {"x": "BTF"})
+
+
 def test_a_position_free_value_broadcast_implicitly_over_positions():
     """The refusal's advice: the same conditioning broadcast by the multiply traces."""
     assert "mul" in _kinds(lambda width: _Conditioned(width, "broadcast"))
@@ -680,36 +744,52 @@ class _TiedRelativeTables(nn.Module):
         return self.out(att.transpose(1, 2).reshape(B, T, D))
 
 
-def test_tied_fixed_index_tables_are_one_parameter():
-    """GA2-F-7: a table looked up at a fixed index table is read under its first reader's name when tied."""
-    traced = trace(lambda width: _TiedRelativeTables(width, True), lambda m: (torch.randn(2, 4, 3),), (8, 16),
+@pytest.mark.parametrize("tied, aliases", [(True, {"rel2.weight": "rel.weight"}), (False, {})])
+def test_tied_fixed_index_tables_are_one_parameter(tied, aliases):
+    """GA2-F-7: a table looked up at a fixed index table is read under its first reader's name when tied, as one
+    module read twice is."""
+    traced = trace(lambda width: _TiedRelativeTables(width, tied), lambda m: (torch.randn(2, 4, 3),), (8, 16),
                    {"x": "BTF"})
     biases = [op.param.name for op in traced.graph.ops if op.kind == "score_bias"]
-    assert biases == ["rel.weight"] * 2 and traced.aliases == {"rel2.weight": "rel.weight"}
+    assert biases == ["rel.weight"] * 2 and traced.aliases == aliases
+
+
+class _Experts(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.weight = nn.Parameter(torch.randn(2, width, width) / width ** 0.5)
 
 
 class _TiedGroupedWeights(nn.Module):
-    def __init__(self, width):
+    """A grouped weight read twice: one module's, or two modules' tied to one."""
+
+    def __init__(self, width, tied):
         super().__init__()
         self.a = nn.Linear(width, width, bias=False)
-        self.weight = nn.Parameter(torch.randn(2, width, width) / width ** 0.5)
+        self.e1, self.e2 = _Experts(width), _Experts(width)
+        if tied:
+            self.e2.weight = self.e1.weight
+        self.tied = tied
         self.out = nn.Linear(width, 3, bias=False)
 
     def forward(self, x):
         b, t, d = x.shape
-        y = grouped_linear(self.a(x).view(-1, d), self.weight).view(b, t, 2, d).sum(2)
-        return self.out(grouped_linear(y.view(-1, d), self.weight).view(b, t, 2, d).sum(2))
+        y = grouped_linear(self.a(x).view(-1, d), self.e1.weight).view(b, t, 2, d).sum(2)
+        second = (self.e2 if self.tied else self.e1).weight
+        return self.out(grouped_linear(y.view(-1, d), second).view(b, t, 2, d).sum(2))
 
 
-def test_a_grouped_weight_read_twice_is_one_parameter():
-    traced = trace(_TiedGroupedWeights, TOKENS, (8, 16), {"x": "BTF"})
-    assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == ["weight"] * 2
+@pytest.mark.parametrize("tied, aliases", [(True, {"e2.weight": "e1.weight"}), (False, {})])
+def test_a_grouped_weight_read_twice_is_one_parameter(tied, aliases):
+    traced = trace(lambda width: _TiedGroupedWeights(width, tied), TOKENS, (8, 16), {"x": "BTF"})
+    assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == ["e1.weight"] * 2
+    assert traced.aliases == aliases
 
 
 class _AddAlpha(nn.Module):
     def __init__(self, width, how):
         super().__init__()
-        self.how = how
+        self.how, self.width = how, width
         self.a = nn.Linear(width, width, bias=False)
         self.f = nn.Linear(width, width, bias=False)
         self.out = nn.Linear(width, 5, bias=False)
@@ -717,13 +797,20 @@ class _AddAlpha(nn.Module):
     def forward(self, x):
         h = self.a(x)
         f = self.f(F.gelu(h))
-        return self.out({"alpha": lambda: torch.add(h, f, alpha=2), "sub": lambda: torch.sub(h, f, alpha=-2)}[self.how]())
+        return self.out({"alpha": lambda: torch.add(h, f, alpha=2), "sub": lambda: torch.sub(h, f, alpha=-2),
+                         "width_alpha": lambda: torch.add(h, f, alpha=self.width // 16)}[self.how]())
 
 
 def test_add_with_alpha_is_one_rule_with_subtraction_with_alpha():
     ops = [[(op.kind, op.attrs) for op in trace(lambda width: _AddAlpha(width, how), TOKENS, (16, 32),
                                                 {"x": "BTF"}).graph.ops] for how in ("alpha", "sub")]
     assert ops[0] == ops[1] and ("scale", 2.0) in [(kind, a.get("base_factor")) for kind, a in ops[0]]
+
+
+def test_an_alpha_of_one_in_the_first_build_only_is_refused():
+    """alpha = width / 16 is 1 at width 16: still a multiplier varying across builds, not a plain add."""
+    with pytest.raises(FrontendError, match="alpha must be one nonzero python number in every build"):
+        trace(lambda width: _AddAlpha(width, "width_alpha"), TOKENS, (16, 32), {"x": "BTF"})
 
 
 class _PositionShift(nn.Module):
