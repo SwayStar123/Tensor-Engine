@@ -1093,6 +1093,37 @@ def test_a_ranking_member_specific_at_every_query_derives():
     assert "boundary avoidance" in {s.name for s in derive_for(g, ADAM).stated}
 
 
+def _stacked_moe() -> Graph:
+    """Two MoE blocks whose expert hidden width is fixed (output-like expert maps, init below their trained scale) and
+    whose fused up projection is read through a reshape, as Qwen3-MoE's."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts, top = g.dim("experts", base_size=4), g.dim("top", base_size=2)
+    halves, ff, fused = g.dim("halves", base_size=2), g.dim("ff", base_size=8), g.dim("fused", base_size=16)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    for i in range(2):
+        x = g.norm(h, f"ln{i}")
+        scores = g.feature_softmax(g.linear(x, experts, f"router{i}"), experts, f"scores{i}")
+        up = g.reshape(g.grouped(x, experts, fused, f"up{i}"), (experts, halves, ff), f"view{i}")
+        hidden = g.reshape(g.act(up, "silu", f"hidden{i}"), (experts, fused), f"merge{i}")
+        values = g.grouped(hidden, experts, d, f"down{i}")
+        h = g.add(h, g.route(scores, values, experts, top, f"routed{i}", normalize=False), f"res{i}")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
+
+
+def test_an_unattained_flip_term_keeps_the_attained_change_below_it():
+    """The first route's flip term is only an upper bound (`route margin`), so the changes downstream of it are partly
+    unattained; their attained part still reaches the second block: the reshape of its expert map keeps the map's
+    attained update, so its silu read is nondegenerate and the desiderata do not conflict with stability."""
+    d = derive_for(_stacked_moe(), ADAM)
+    assert "route margin" in {s.name for s in d.stated}
+    assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
+    (read,) = [r for r in d.reads if r.tensor == "view1"]
+    assert read.attained_scale(d) == Mono()
+    assert not d.desiderata_conflicts
+
+
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():
     """The MoE block's router is output-like (its fan-out, the experts, fixed in width): its logits' init scale vanishes
     against their trained scale along width, the singular lr -> 0 limit of p22 Counterexample B. `lint` reports it as a
