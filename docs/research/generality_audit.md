@@ -30,7 +30,9 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
 - **A2-2** `Stated.rank_one_lift` is a hand flag (`update_norms.py:401`). M.
-- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. M.
+- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. Resolved in theory
+  (findings 2026-11-08 'Conformance's cross-entropy...'): the linear loss −Σ t·y on both paths; landing needs the
+  33 cross-entropy calibrations redone (`cl-audit-frontend-f1`). M.
 - **F-4** norms matched by one text template (no isolable xfail). M.
 - **F-12** elementwise maps by registry name (leaky_relu now a registry family, task 80). Open: classifying unknown
   maps by probe, which would leave them with no proved claim (L-1). M.

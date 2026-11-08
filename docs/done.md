@@ -1,4 +1,8 @@
 # Done
+- **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
+  a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
+  tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
+  MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
 - **Exact least fixed points of the stream sweep (task 98, 2026-11-08).** A sweep run that does not settle in four
   sweeps reads the sweep's map off one swept pass (`exponents.free`: envelopes over fresh state axes, rule-language
   rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,

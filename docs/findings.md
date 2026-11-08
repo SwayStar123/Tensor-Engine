@@ -530,6 +530,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Conformance's cross-entropy does not execute the engine's loss seed](findings_log.md#2026-11-08--conformances-cross-entropy-does-not-execute-the-engines-loss-seed)
 - [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)
 - [A random linear map of a sub-Gaussian input is not sub-Gaussian at every size](findings_log.md#2026-11-08--a-random-linear-map-of-a-sub-gaussian-input-is-not-sub-gaussian-at-every-size)
 - [The TP limit reads dims per index space, not per name](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)
