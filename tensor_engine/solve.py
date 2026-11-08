@@ -2299,7 +2299,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         init: Optional effective initialization overrides, or ``"zero"`` by parameter.
 
     Returns:
-        The maximal stable :class:`Derivation`, including every assumption read.
+        The maximal stable :class:`Derivation`, including every assumption read. Where its fixed points were not
+        reached it is returned as a diagnostic (`Derivation.unsettled` names why): its raw ``params`` / ``factors``
+        are not usable coefficients, and `parameterize` / `export_rules` refuse it.
 
     Assumptions:
         Besides ``assumptions``, the result records assumptions declared by each
@@ -2502,7 +2504,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
-    `parameterize` refuses an optimizer whose step would change it)."""
+    `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
+    diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
     from .provenance import memoized     # cycle: provenance imports solve
     with _certifying():
         with memoized(dict(init or {})):
@@ -3932,25 +3935,27 @@ MAX_STREAM_ITERATIONS = 200
 
 
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
-             factors: dict[str, Mono] | None = None) -> Derivation:
+             factors: dict[str, Mono] | None = None, unsettled: bool = False) -> Derivation:
     """Propagate concrete (sigma, mu) exponents through the graph and check every desideratum.
 
     Also usable on a hand-written parameterization (e.g. a paper's table) to audit it. Assumptions the graph's structure
     determines (`resolve_assumptions`, and `Assumptions.propagation`: which part of each change is built through a
     weight's transpose, `provenance.derive_propagation`; `Assumptions.grown_starts`) are derived for this
     parameterization unless given. Degenerate reads (`Derivation.degenerate`) are reported among its issues.
+    An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
+    (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
     _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     _check_averages(graph, assumptions)
-    derivation = _evaluated(graph, scales, assumptions, factors, unsettled=True)    # reported (`unsettled`, `issues`)
+    derivation = _evaluated(graph, scales, assumptions, factors, unsettled)
     if assumptions.grown_starts is None:            # read at the starts' changes until the set of starts settles
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             starts = _grown_starts(graph, derivation)
             if starts == derivation.assumptions.grown_starts or (not starts and derivation.assumptions.grown_starts
                                                                   is None):
                 break
-            derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors, unsettled=True)
+            derivation = _evaluated(graph, scales, replace(assumptions, grown_starts=starts), factors, unsettled)
         else:
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
     derivation.issues.extend(derivation.degenerate_issues())

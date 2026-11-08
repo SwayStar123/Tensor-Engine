@@ -459,7 +459,7 @@ def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterate
     the evaluation stops once only the cone's interior moves (every axis settled), says so, and does not derive
     propagation shares from it."""
     g, scales = slow_stream(-5)
-    d = evaluate(g, scales)
+    d = evaluate(g, scales, unsettled=True)
     assert not d.settled
     assert any(i.startswith(f"residual stream changes still move inside the cone {solve.INTERIOR_SWEEPS} sweeps after "
                             "every axis settled") for i in d.issues)

@@ -147,6 +147,34 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
     return exact_axes(graph)
 
 
+def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool], dict[str, frozenset[str]]]:
+    """Whether each tensor is identically zero at init in *some* block of its stream (with the parameters ``pzero``
+    zero), and the dim names along which its slices are identical there: a zero tensor along all its dims, else
+    `Primitive.copy_flow`. Block by block, each stream start reading what its last update wrote in the block before (a
+    mixing can create consensus a block later, a zero start can be written to), until the starts repeat."""
+    last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
+    zero: dict[str, bool] = {t.name: False for t in graph.tensors.values() if t.producer is None}
+    found = (dict(zero), {name: frozenset() for name in zero})
+    starts: dict[str, tuple[bool, frozenset[str]]] = {}
+    seen = []
+    while starts not in seen:
+        seen.append(starts)
+        copies: dict[str, frozenset[str]] = {name: frozenset() for name in zero}
+        for op in graph.ops:
+            out = op.output.name
+            if out in starts:
+                zero[out], copies[out] = starts[out]
+            else:
+                zero[out] = of(op).forward_zero(op, [zero[t.name] for t in op.inputs],
+                                                pzero[op.param.name] if op.param else None)
+                copies[out] = (frozenset(d.name for d in op.output.dims) if zero[out] else
+                               of(op).copy_flow(op, [copies[t.name] for t in op.inputs]))
+            found[0][out] = found[0].get(out, False) or zero[out]
+            found[1][out] = found[1].get(out, frozenset()) | copies[out]
+        starts = {name: (zero[written], copies[written]) for name, written in last.items()}
+    return found
+
+
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None, finite: bool = False
                      ) -> frozenset[str]:
     """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse
@@ -253,11 +281,12 @@ class Onset:
     # parameters whose gradient is identically zero in the first block of their stream, at every step, because the stream
     # starts as identical copies (`first_block_null`); the later blocks' copies of them are live
     first_block_null: frozenset[str] = frozenset()
-    # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init, each with the zero
-    # parameters it is computed from: every position ties, the margin is 0 surely (p22 eq. 38 fails at the first query)
+    # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init in some block
+    # (`_init_blocks`), each with the zero parameters it is computed from: every position ties there, the margin is 0
+    # surely (p22 eq. 38 fails at that query)
     tied: dict[str, list[str]] = field(default_factory=dict)
     # the other re-selecting ops whose ranking tensor is identical copies at init along the dim it ranks (its last) at
-    # some query (`_copies`: the first block's; e.g. one score broadcast to every member), with that dim: it ties there
+    # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -275,9 +304,10 @@ class Onset:
         if self.tied or self.copied:
             params = sorted(set().union(*self.tied.values()))
             causes = ([f"zero-initialised parameters {params} make the ranking of {sorted(self.tied)} identically "
-                       f"zero at init ({ZERO_PRODUCTS.name})"] if self.tied else []) + [
-                f"the ranking of {op!r} is identical copies along {dim!r} at init (one score for every member: "
-                f"`copies.exact_axes`; computed copies exactly so only in exact arithmetic, {EXACT_COPIES.name})"
+                       f"zero at init in some block ({ZERO_PRODUCTS.name})"] if self.tied else []) + [
+                f"the ranking of {op!r} is identical copies along {dim!r} at init in some block (one score for every "
+                f"member: `onset._init_blocks`; computed copies exactly so only in exact arithmetic, "
+                f"{EXACT_COPIES.name})"
                 for op, dim in sorted(self.copied.items())]
             raise DegenerateInit(
                 "; ".join(causes) + ": every position ties (with a selection bias b: while b is equal across members "
@@ -353,11 +383,11 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
     rankings = {op.output.name: rules.ranking_tensor(rules.ranked(op)) for op in graph.ops if rules.reselects(op)}
-    sources = _zero_sources(graph, zero) if any(init_zero[t.name] for t in rankings.values()) else {}
-    tied = {op: sorted(sources[t.name]) for op, t in rankings.items() if init_zero[t.name]}
-    copies = _copies(graph) if rankings else {}
+    zeros, copies = _init_blocks(graph, states[0][0]) if rankings else ({}, {})
+    sources = _zero_sources(graph, zero) if any(zeros[t.name] for t in rankings.values()) else {}
+    tied = {op: sorted(sources[t.name]) for op, t in rankings.items() if zeros[t.name]}
     copied = {op: t.dims[-1].name for op, t in rankings.items()
-              if op not in tied and t.dims[-1].name in copies.get(t.name, ())}
+              if op not in tied and t.dims[-1].name in copies[t.name]}
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), eps_dominated,
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph), tied,

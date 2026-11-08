@@ -57,7 +57,7 @@ def test_an_unsettled_derivation_s_coefficients_are_refused():
     """slow_stream's fixed point jumps across the cone: the evaluation is unsettled and parameterize renders no rule
     from it."""
     g, scales = slow_stream(-5)
-    d = solve.evaluate(g, scales)
+    d = solve.evaluate(g, scales, unsettled=True)
     assert not d.settled
     with pytest.raises(ValueError, match="coefficients not derived: the derivation's fixed points did not settle "
                                          r"\(residual stream changes still move inside the cone"):
@@ -68,10 +68,23 @@ def test_the_refusal_carries_every_unsettled_reason():
     """parameterize names `Derivation.unsettled` as recorded, a reason without "settle" in its text too (an injected
     proved-divergence text: the refusal once filtered the issues for "settle")."""
     g, scales = slow_stream(-5)
-    d = solve.evaluate(g, scales)
+    d = solve.evaluate(g, scales, unsettled=True)
     why = "residual stream changes diverge: from sweep 2 on, each sweep multiplies stream prop by n"
     with pytest.raises(ValueError, match=re.escape(f"did not settle ({'; '.join(d.unsettled + (why,))})")):
         parameterize(replace(d, unsettled=d.unsettled + (why,)), ADAM)
+
+
+def test_a_prediction_off_an_unsettled_evaluation_is_refused():
+    """`evaluate` refuses slow_stream's unsettled evaluation unless asked for the diagnostic, and a reader taking
+    predictions off one (`tests.slope_null.predicted`) is refused too, not handed the last iterate's exponents."""
+    from tests import slope_null
+    g, scales = slow_stream(-5)
+    with pytest.raises(solve.Unsettled, match="residual stream changes still move inside the cone"):
+        solve.evaluate(g, scales)
+    d = solve.evaluate(g, scales, unsettled=True)
+    assert not d.settled
+    with pytest.raises(solve.Unsettled):
+        slope_null.predicted(d, {})
 
 
 def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
