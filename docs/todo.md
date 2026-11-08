@@ -95,10 +95,14 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
+  - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
+    gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
+    muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
+    `_constant_growth`'s premises; the rule is stated, not formalised in Lean.
   - route flips (task 86): boundary avoidance after training (stated; task 95 measured the tie surviving on a vanishing
-    ray with N - k >= 2, not certified from structure); a geometrically converging stream's exact least fixed point
-    (refused now: task 98); `first_block_null` / `invariant_params` read only the first block, though a constant mixing
-    makes later blocks start as copies (their mixing gradient then vanishes at step 1: onset orders); a Sinkhorn of logits
+    ray with N - k >= 2, not certified from structure); `first_block_null` / `invariant_params` read only the first
+    block, though a constant mixing makes later blocks start as copies (their mixing gradient then vanishes at step 1:
+    onset orders); a Sinkhorn of logits
     constant along one index only is constant too (consensus), which name-keyed copy sets cannot express (missed: no
     refusal); the growing-k
     swap count (needs the Gaussian margin lemmas #131 left
