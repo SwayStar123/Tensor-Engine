@@ -2,6 +2,7 @@
 position pads and crops whose amounts are computed from runtime extents. Every trace runs the graph-equals-model
 check."""
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -417,7 +418,8 @@ def test_a_table_maps_its_axis_and_reads_its_support():
     op = _table_op(table)
     primitive = of(op)
     x = torch.randn(2, 3, 4)
-    torch.testing.assert_close(primitive.run(op, [x], None, None), torch.einsum("ij,bjf->bif", torch.tensor(table), x))
+    ctx = SimpleNamespace(factor=lambda op: op.factor.value({}))       # the op's fused factor at the base shape
+    torch.testing.assert_close(primitive.run(op, [x], None, ctx), torch.einsum("ij,bjf->bif", torch.tensor(table), x))
     # an input that is an exact zero at position 1 leaves output row 0 an exact zero; output row 1 reads positions 0, 2
     constants = torch.full((2, 3, 4), float("nan"), dtype=torch.float64)
     constants[:, 1] = 0.0
