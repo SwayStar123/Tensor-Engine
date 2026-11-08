@@ -404,23 +404,24 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
-def _objective(t, y, targets, batch: int):
-    """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
-    cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
-    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
-    *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
-    uniform random visible (finite) key per row (rows without one are left out)."""
-    if y.dim() == 3 + len(t.dims):
+def _objective(y, features: int, targets, batch: int, generator=None):
+    """The loss of one loss value ``y`` laid out (batch, positions, *features) or, pairwise, (batch, queries, keys,
+    *features), summed over positions and averaged over the batch: cross-entropy over its classes (its one feature
+    axis) against ``targets`` (uniform random classes, drawn now from ``generator`` if None; the first positions if
+    ``y`` has fewer, e.g. after a `pool`), or, for pairwise scores such as a top-k selector's (`keymask.objective`),
+    cross-entropy over the keys against a uniform random visible (finite) key per row (rows without one are left
+    out). Draws run on the CPU, so a CPU ``generator`` serves any device."""
+    if y.dim() == 3 + features:
         rows = y.movedim(2, -1).reshape(-1, y.shape[2])
         finite = torch.isfinite(rows)
         keep = finite.any(dim=1)
         rows, finite = rows[keep], finite[keep]
-        chosen = torch.multinomial(finite.double(), 1).squeeze(1)
-        return F.cross_entropy(rows, chosen, reduction="sum") / batch
-    if len(t.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
+        chosen = torch.multinomial(finite.double().cpu(), 1, generator=generator).squeeze(1)
+        return F.cross_entropy(rows, chosen.to(rows.device), reduction="sum") / batch
+    if features != 1:
+        raise NotImplementedError(f"cross-entropy over {features} feature axes")
     if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2])
+        targets = torch.randint(0, y.shape[-1], y.shape[:2], generator=generator).to(y.device)
     expected = y.shape[:-1]
     if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
@@ -443,7 +444,7 @@ def _mean_loss(graph, logits, targets, batch: int):
     if len(counts) != 1:
         raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                   "the count rescaling tensor gradients to the summed loss is ambiguous")
-    return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+    return sum(_objective(y, len(t.dims), targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
@@ -836,31 +837,42 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                        if position[0] == "stack" and position[1] == prefix)
                             for prefix in stacks}
 
-    def rows(self, roles_at) -> tuple[int, int]:
-        """(batch, positions) of the loss values (``roles_at``: a structural position's `Traced.loss_roles`); a
-        pairwise input's positions are its queries."""
-        rows = set()
-        for name in self.returned + self.objectives:
+    def loss_values(self, roles_at) -> list[tuple[torch.Tensor, tuple[str, ...]]]:
+        """The graph's loss inputs as executed, each with its axes' roles (``roles_at``: a structural position's
+        `Traced.loss_roles`): every `objective`-marked value and the first returned one (the frontend's `Graph.loss`)."""
+        out = []
+        for name in [*self.objectives, self.returned[0]]:
             roles = roles_at.get(self.positions[name])
             x = self.values[name]
             if roles is None or len(roles) != x.dim():
                 raise ValueError(f"{name}: no traced axis roles for its {x.dim()} axes (pairwise scores in a recorded "
                                  "executor order or with flattened keys, or a tuple / duplicate return)")
-            rows.add(tuple(math.prod(size for size, r in zip(x.shape, roles) if r == role)
-                           for role in ("batch", "pos")))
+            out.append((x, roles))
+        return out
+
+    def rows(self, roles_at) -> tuple[int, int]:
+        """(batch, positions) of the loss values (`loss_values`); a pairwise value's positions are its queries."""
+        rows = {tuple(math.prod(size for size, r in zip(x.shape, roles) if r == role) for role in ("batch", "pos"))
+                for x, roles in self.loss_values(roles_at)}
         if len(rows) != 1:
             raise NotImplementedError(f"a mean loss over loss values of different (batch, positions) {sorted(rows)}: "
                                       "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
-    def loss(self, roles_at):
-        """The mean loss (`_mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
-        plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
-        inputs); a mask's -inf scores carry no loss."""
+    def loss(self, roles_at, generator=None):
+        """`_mean_loss` on the loss values (`loss_values`): each one's `_objective`, laid out by its roles, its labels
+        drawn from ``generator``, over their common positions (`rows`)."""
         batch, positions = self.rows(roles_at)
-        total = (sum(self.values[name].sum() for name in self.returned)
-                 + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
-        return total / (batch * positions)
+        total = 0
+        for x, roles in self.loss_values(roles_at):
+            order = [k for role in ("batch", "pos", "key", "feat") for k, r in enumerate(roles) if r == role]
+            if len(order) != x.dim():
+                raise ValueError(f"loss value axis roles {roles} outside batch / pos / key / feat")
+            features = [size for size, r in zip(x.shape, roles) if r == "feat"]
+            keys = [math.prod(size for size, r in zip(x.shape, roles) if r == "key")] if "key" in roles else []
+            y = x.permute(order).reshape(batch, positions, *keys, *features)
+            total = total + _objective(y, len(features), None, batch, generator)
+        return total / positions
 
     def run_reference(self, node):
         run = REFERENCES[node.op, node.target].run
@@ -1030,7 +1042,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
                     recorder.run(*inputs)
-                    recorder.loss(roles_at).backward()
+                    recorder.loss(roles_at, torch.Generator().manual_seed(seed)).backward()
                     batch, T = recorder.rows(roles_at)
                     rows.add(batch * T)
                     eps = base_eps / T if eps is None else eps
@@ -1052,7 +1064,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         traced.hold_modes(model.train())
                         stepper = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
                         stepper.run(*inputs)
-                        stepper.loss(roles_at).backward()
+                        stepper.loss(roles_at, torch.Generator().manual_seed(seed)).backward()
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():

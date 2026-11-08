@@ -705,9 +705,15 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     (index,) = recorder.objectives
     assert traced.loss_roles[index] == ("batch", "pos", "key")
     assert recorder.rows(roles_at) == (2, 6)
-    scores = recorder.values[index]
-    total = out.sum() + scores[~torch.isneginf(scores)].sum()
-    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-6)
+    scores = recorder.values[index].reshape(12, -1)
+    scores = scores[torch.isfinite(scores).any(dim=1)]
+    draws = torch.Generator().manual_seed(0)    # in the loss's order: the objective's keys, then the output's classes
+    keys = torch.multinomial(torch.isfinite(scores).double(), 1, generator=draws).squeeze(1)
+    classes = torch.randint(0, out.shape[-1], out.shape[:2], generator=draws)
+    total = (F.cross_entropy(scores, keys, reduction="sum")
+             + F.cross_entropy(out.reshape(12, -1), classes.reshape(-1), reduction="sum"))
+    loss = recorder.loss(roles_at, torch.Generator().manual_seed(0))
+    assert loss.item() == pytest.approx(total.item() / 12, rel=1e-6)
 
 
 class FlatScores(nn.Module):

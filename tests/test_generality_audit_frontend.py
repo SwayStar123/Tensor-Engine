@@ -68,11 +68,9 @@ def _body(how):
     return lambda width: _Body(width, how)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-F-1 (merges UD10): module_conformance backpropagates the output sum: rank-one head gradient")
 def test_module_conformance_loss_is_not_rank_one_across_rows():
-    """Cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4; the
-    module recorder's loss (`_ModuleRecorder.loss`, sum of the returned values) gives rank 1."""
+    """Cross-entropy at init with independent labels gives a head gradient of rank min(rows, classes - 1) = 4; a loss
+    summing the returned values would give rank 1."""
     build = _body("none")
     traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
     model = build(16)
@@ -82,7 +80,7 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     recorder = _ModuleRecorder(model, inputs, traced.stacks)
     recorder.run(*inputs)
     recorder.loss(roles_at).backward()
-    assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
+    assert torch.linalg.matrix_rank(model.out.weight.grad) == 4
 
 
 def _fails(reason):
