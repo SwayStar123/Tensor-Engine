@@ -329,6 +329,38 @@ def test_one_key_head_copied_to_every_query_head(how):
     assert kinds.count("expand") == 2 and "attend" in kinds
 
 
+class _Conditioned(nn.Module):
+    """DiT-style conditioning: a per-sample vector (no position axis) broadcast over a fixed number of positions."""
+
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Linear(width, width, bias=False)
+        self.c = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        c = self.c(x.mean(1))[:, None, :]
+        if self.how == "expand":
+            c = c.expand(-1, 8, -1)
+        elif self.how == "unsqueeze_expand":
+            c = self.c(x.mean(1)).unsqueeze(1).expand(x.shape[0], 8, x.shape[2])
+        return self.out(self.a(x) * c)
+
+
+@pytest.mark.parametrize("how", ["expand", "unsqueeze_expand"])
+def test_copies_of_a_position_free_value_are_ambiguous(how):
+    """An inserted axis copied a fixed count with no position axis elsewhere could be positions (this broadcast over
+    tokens) or features: refused as ambiguous, not misread as features."""
+    with pytest.raises(FrontendError, match="ambiguous .*has no position axis"):
+        trace(lambda width: _Conditioned(width, how), TOKENS, (16, 32), {"x": "BTF"})
+
+
+def test_a_position_free_value_broadcast_implicitly_over_positions():
+    """The refusal's advice: the same conditioning broadcast by the multiply traces."""
+    assert "mul" in _kinds(lambda width: _Conditioned(width, "broadcast"))
+
+
 @pytest.mark.parametrize("how, what", [
     ("gru", "an unsupported module with a tuple output"),
     ("position_numbers", "position numbers used as data"),

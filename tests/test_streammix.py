@@ -962,20 +962,20 @@ class Pooled(nn.Module):
     def __init__(self, width: int, inserted: bool):
         super().__init__()
         self.inserted = inserted
-        self.emb, self.head = nn.Embedding(64, width), nn.Linear(4 * width, 64)
+        self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
 
     def forward(self, idx):
         h = self.emb(idx)                                # no position axis left after the pooling
         x = h.mean(dim=1).unsqueeze(1) if self.inserted else h.mean(dim=1, keepdim=True)
-        return self.head(x.expand(-1, 4, -1).flatten(1))
+        return self.head(x.expand(-1, 4, -1))            # one head per copy: the copies read as positions
 
 
-def test_copies_along_an_inserted_axis_are_features_and_along_a_pooled_position_refused():
-    """An inserted size-1 axis copied a fixed number of times is a feature axis of copies; the same shape from a
-    pooled position axis could be that position broadcast back over positions."""
-    assert "expand" in [op.kind for op in trace(lambda w: Pooled(w, True), TOKENS, (32, 64), {"idx": "BT"}).graph.ops]
-    with pytest.raises(FrontendError, match="ambiguous"):
-        trace(lambda w: Pooled(w, False), TOKENS, (32, 64), {"idx": "BT"})
+@pytest.mark.parametrize("inserted, why", [(True, "has no position axis"), (False, "selected or reduced position")])
+def test_copies_of_a_position_free_value_are_refused_as_ambiguous(inserted, why):
+    """A fixed count of copies of a value without positions could be its positions (a broadcast over tokens) or
+    features, whether the size-1 axis was inserted or is the pooled position kept."""
+    with pytest.raises(FrontendError, match=f"ambiguous .*{why}"):
+        trace(lambda w: Pooled(w, inserted), TOKENS, (32, 64), {"idx": "BT"})
 
 
 def _indexer_graph():

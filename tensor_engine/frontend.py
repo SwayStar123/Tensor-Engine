@@ -6720,7 +6720,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "
                                 "not supported")
         axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
-                else self.copy_axis(n, x, k) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
+                else self.copy_axis(n, x, k, repeats) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
                 for k, a in enumerate(x.axes)]
         return self.expand_copies(n, x, axes, n.args[0], n.name)
 
@@ -6731,13 +6731,14 @@ class _Builder:
         if len(self.shapes(n.args[0])[0]) != len(self.shapes(n)[0]):
             raise FrontendError(f"{n.name}: expand / repeat that adds leading axes to a float tensor is not supported")
         axes = list(x.axes)
+        counts = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
         for k, a in enumerate(x.axes):
             if self.sizes(n.args[0], k) != self.sizes(n, k):
                 if a.role == "feat" and any(size != 1 for size in self.sizes(n.args[0], k)):
                     raise FrontendError(f"{n.name}: Tensor.repeat tiles a feature axis (not each feature's copies); "
                                         "use repeat_interleave")
                 # a size-1 feature axis: its one feature's copies (numpy broadcasting)
-                axes[k] = Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat" else self.copy_axis(n, x, k)
+                axes[k] = Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat" else self.copy_axis(n, x, k, counts[k])
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
             return replace(x, axes=axes)
@@ -6773,18 +6774,29 @@ class _Builder:
                 x = self.canonical_operand(n, kept_value, "_copies_canonical", positions=remaining.count("pos"))
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes)
 
-    def copy_axis(self, n, x: Value, k: int) -> Axis:
-        """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries becomes: an axis the model inserted
-        (`Axis.inserted`) copied a count that is not a runtime position extent (e.g. one key head per query head), or
-        one a position axis precedes and only feature axes follow. Else it could be copies over positions (a selected
-        or reduced position axis broadcast back), which are implicit."""
+    def copy_axis(self, n, x: Value, k: int, count) -> Axis:
+        """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries (``count``: the size or repeat
+        argument setting how many) becomes. A copy is a feature axis when the layout places it among features: a
+        position axis precedes it and only feature axes follow (`trailing_copies`), or the model inserted it
+        (`Axis.inserted`, never a selected or reduced position) and copied it a count that is not a runtime position
+        extent, next to the value's own positions or after a feature axis (e.g. one key head per query head). Else
+        the copies could be positions (a broadcast over tokens), which are implicit."""
         if any(s != 1 for s in self.sizes(n.args[0], k)):
             raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
-        sizes = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
-        inserted = x.axes[k].inserted and len(sizes) == len(x.axes) and not self.depends_on_runtime_extent(sizes[k])
-        if not inserted and not trailing_copies(x.axes, k):
-            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?); copy along "
-                                "an inserted size-1 axis (None, unsqueeze) by a fixed count")
+        if trailing_copies(x.axes, k):
+            return Axis("feat", self.dim(*self.sizes(n, k)))
+        if not x.axes[k].inserted:
+            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): it is a "
+                                "selected or reduced position axis copied back; copy along an inserted size-1 axis "
+                                "(None, unsqueeze) or broadcast it over positions implicitly")
+        if self.depends_on_runtime_extent(count):
+            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): their count "
+                                "reads a runtime position extent; broadcast over positions implicitly")
+        positions = any(a.role == "pos" and not a.inserted for j, a in enumerate(x.axes) if j != k)
+        if not positions and not any(a.role == "feat" for a in x.axes[:k]):
+            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?): the value "
+                                "has no position axis, so a fixed count of copies could be its positions; broadcast "
+                                "over positions implicitly, or place the copies after a feature axis")
         return Axis("feat", self.dim(*self.sizes(n, k)))
 
     def index(self, n, x: Value, index) -> Value:
