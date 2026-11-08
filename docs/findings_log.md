@@ -38,17 +38,17 @@ sets: at the 32-seed covariance it is 443 / 774 / 6780 with the law from the 6-s
 pilot (up to 15×); swapping the covariance at one law moves it ~2× (204 / 443). A signed or β-union K is invalid or gains nothing on Llama's multi-claim rows; a positive-semidefinite
 path Gram would shrink K by 1 − 1/N, but N is not stated for them.
 
-## 2026-11-07 — The toy's engine optimum drift is a finite-width correction that decays above width 128; weight decay is part of it only at 200 steps
+## 2026-11-07 — The toy's engine optimum drift shrinks with width and decays above 128 at 800 steps; weight decay explains it only partly
 
 Task 96 Goal 2, CPU, the gate-2.1 toy (`coupled_optimum`: Llama depth 2, vocab 256, registered design), 3–4 seeds, every
-seed-mean vertex interior; scratch drivers, not in the repo. Local slopes (octave per doubling) over 32→64→128→256→512:
+seed-mean vertex interior; `python -m experiments.toy_optimum_drift run ...` (`--tag=-nowd --set '{"weight_decay": 0.0}'` for wd 0), then `analyse` prints the vertices, slopes and wd decomposition. Local slopes (octave per doubling) over 32→64→128→256→512:
 - Engine 200 steps: −0.58 / −0.39 / −0.22 / −0.16; v∞ + b n^−0.66 fits (v∞ −4.72 ± 0.03). 100 steps: +0.09 / −0.07 /
   −0.26 / −0.11. 800 steps: −0.52 / −0.51 / −0.20 [−0.23, −0.18] / −0.08 [−0.09, −0.07]: the drift decays above 128.
 - μP (`arms.predicted` derives the same width rows) 200 steps: flat over 64–512 (−0.04 [−0.07, 0.005]); SP −1.26 (≈ −1).
 - Engine, weight decay 0: 200 steps −0.31 / −0.15 / −0.08 / −0.08; 800 steps −0.54 / −0.45 / −0.33 / −0.26.
 The arms differ along width only in weight decay (the engine's wd ∝ n keeps lr·wd fixed; μP's falls as 1/n) and in base
 constants. Weight decay's part of the drift (engine − wd 0) is −0.25 / −0.25 / −0.13 / −0.05 at 200 steps, shrinking but
-inside every 3-seed CI, and ≈ 0 to +0.18 at 800 steps, where it lowers the optimum ≈ 1.2 octaves at every width; so at
+inside every 3-seed CI, and −0.06 to +0.18 at 800 steps (the 256→512 CI, [+0.06, +0.32], excludes 0, with the opposite sign), where it lowers the optimum 1.0–1.3 octaves at every width; so at
 800 steps the drift is not weight decay, and the wd = 0 drift's limit is unsettled. The derivation's width crossovers
 all predict an upward drift: the opposite sign. The 200-step schedule violates the stated "decay equilibrium" (1/(ηλ)
 ≈ 135 steps). No exponent defect found: μP shares every width exponent and does not drift. Settling the rest: wd 0 at
