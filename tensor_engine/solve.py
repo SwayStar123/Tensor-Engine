@@ -4651,15 +4651,18 @@ def _copies_stated(a: Assumptions) -> tuple:
 
 def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """`_copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
-    its gradient's order changes when that sum alone is read as independent (CLT). One evaluation per such sum."""
+    its gradient's order changes when that sum alone is read as independent (CLT). One evaluation per such sum; none
+    off an unsettled derivation, and every trained parameter where that reading does not settle (`Unsettled`)."""
     a = d.assumptions
     result: dict[str, tuple[Stated, ...]] = {}
-    if a.gradient_scale == GradientScale.INIT:
+    if a.gradient_scale == GradientScale.INIT or not d.settled:
         return result
     for site in a.copy_common or ():
         alone = replace(a, copy_common=tuple(s for s in a.copy_common if s != site))
-        without = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors).params
-        for name in sorted(n for n, r in d.params.items() if n in without and without[n].grad != r.grad):
+        evaluated = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors, unsettled=True)
+        without = evaluated.params
+        for name in sorted(n for n, r in d.params.items()
+                           if n in without and (not evaluated.settled or without[n].grad != r.grad)):
             result[name] = result.get(name, ()) + (_copy_stated(site),)
     return result
 
