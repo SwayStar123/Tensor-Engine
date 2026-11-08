@@ -28,6 +28,7 @@ from tensor_engine import (
 )
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
+from tensor_engine.onset import gradientless
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
@@ -388,7 +389,10 @@ def _cached_engine(key, gauge):
 
 def engine_training(traced):
     """The batch / duration assumptions the engine arm derives its coefficients under."""
-    axes = {axis for exposure in parameter_exposures(traced.graph).values() for axis in exposure.scale.axes}
+    graph = traced.graph
+    cut = set(gradientless(graph))
+    stepped = [name for name, p in graph.params.items() if p.trainable and name not in cut]
+    axes = {axis for exposure in parameter_exposures(graph, stepped).values() for axis in exposure.scale.axes}
     return TrainingScale.weak_force(*sorted(axes))
 
 
