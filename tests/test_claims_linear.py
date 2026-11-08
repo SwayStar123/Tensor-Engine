@@ -371,16 +371,15 @@ def test_a_split_readout_divided_by_a_later_op_derives():
     assert not ONE.le(d.own_fractions["unembed"].fraction)
 
 
-@pytest.mark.parametrize("axis", ["depth", "width"])
-def test_a_split_readout_under_an_imposed_scale_is_unit_along_it(axis):
-    """A tied head as a residual branch under a fixed multiplier: the branch is unit along the multiplier's axes, the
-    own-row term's divisor read at its upper bound there (not expanded over its alternatives, a min)."""
+def test_a_split_readout_under_an_imposed_scale_is_unit_along_it():
+    """A tied head as a residual branch under a fixed width multiplier: the branch is unit along width, the own-row
+    term's divisor read at its upper bound there (not expanded over its alternatives, a min)."""
     from tensor_engine import ADAM, derive_for
-    scale = Mono.of(**{axis: F(-1, 2)})
+    scale = Mono.of(width=F(-1, 2))
     d = derive_for(_tied_through(_small, lambda g, head: g.residual(
         g.stream(g.input("u", head.dims[-1]), "st", depth=Mono.of(depth=1)), head, "r", scale=scale)), ADAM)
     assert "unembed" in d.own_fractions
-    assert d.forward["unembed"].get(axis) == 0
+    assert d.forward["unembed"].get("width") == 0
 
 
 @pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])

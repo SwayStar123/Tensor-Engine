@@ -1,6 +1,7 @@
 from fractions import Fraction
 import math
 import time
+from collections import namedtuple
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +11,9 @@ from tensor_engine import Assumptions, DerivationError, Graph, Mono, derive_for,
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.exponents import Affine, Envelope, Var
+from tensor_engine.exponents import ONE, Affine, Envelope, Var
+
+Named = namedtuple("Named", "name")     # a tensor as `_forward_paths` reads it
 
 
 HALF = Mono.of(depth="-1/2")
@@ -196,13 +199,21 @@ def test_imposed_scale_propagates_piecewise_forward_alternatives():
 
 
 def test_additive_forward_paths_compose_without_a_cartesian_product():
-    left = SimpleNamespace(name="left")
-    right = SimpleNamespace(name="right")
-    op = SimpleNamespace(kind="add", inputs=(left, right), output=SimpleNamespace(name="sum"))
+    left, right = Named("left"), Named("right")
+    op = SimpleNamespace(kind="add", inputs=(left, right), output=Named("sum"))
     terms = [Affine.var(Var("F", "left")), Affine.var(Var("F", "right"))]
     left_paths = [Affine(Mono.of(depth=k)) for k in range(-32, 0)]
     right_paths = [Affine(Mono.of(depth=k)) for k in range(1, 33)]
-    assert solve._forward_paths(op, terms, [left_paths, right_paths]) == left_paths + right_paths
+    assert solve._forward_paths(op, terms, {left: left_paths, right: right_paths}) == left_paths + right_paths
+
+
+def test_a_negatively_read_tensor_keeps_its_variable_in_the_paths():
+    """A negative read is a min of its alternatives: the term keeps the upper-bound variable, a lower bound of it."""
+    x = Named("x")
+    op = SimpleNamespace(kind="norm", inputs=(x,), output=Named("y"))
+    paths = [Affine(Mono.of(depth=-1)), Affine(Mono.of(depth=1))]
+    term = Affine(ONE) - Affine.var(Var("F", "x"))
+    assert solve._forward_paths(op, [term], {x: paths}) == [term]
 
 
 def test_imposed_scale_derives_balanced_sum_of_64_writers():
