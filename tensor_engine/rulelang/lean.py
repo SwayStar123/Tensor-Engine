@@ -8,7 +8,7 @@ from pathlib import Path
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Under, Unit, UpdateGains, Var, walk)
+               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
@@ -84,6 +84,8 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Scale):
         term = "Option.none" if n.term is None else f"(some {n.term})"
         return f"(.scale Claims.{n.claim} {_string(n.name)} {term} {expr(n.e, names)})"
+    if isinstance(n, Times):
+        return f"(.times {expr(n.e, names)} {str_(n.by)})"
     if isinstance(n, MaxOf):
         return f"(.maxOf {expr(n.e, names)})"
     if isinstance(n, Prune):
