@@ -12,6 +12,8 @@ dim it matched. Linking the merge's dims graph-wide instead misread an unrelated
 b x b matrix flipped `sum_b expand(U[a])` to a false r^-1/2). The limit now gives every index space its own dim
 (`spaces.split`), spaces linked only by each primitive's positional declaration (`Primitive.axis_links`; a name is a
 label: copies named like a weight's output rows stay apart), and every regroup carries keys per tensor both ways.
+A reshape's links come from its executed index map (recorded layouts, else the canonical one the executor and the limit
+use); a traced permute of an unrecorded layout is refused (whisper, timm-ViT, the UNet).
 Zoo sweep (steps 3, V 32, 120 s cap) against 23f9436: of the 168 runs both completed, 12 rows moved, all q/k-norm gain
 updates under Adam and Muon in deep_transformer_alpha_half and deep_transformer_biases, from nondegeneracy (r^-1/2) to
 agree (r^0): the graph-wide heads ~ d_model link read residual sources as varying along heads in the gains' sums over

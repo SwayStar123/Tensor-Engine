@@ -140,8 +140,10 @@ def split(graph: Graph, base: dict) -> tuple[Graph, dict]:
         local = {n: next(iter(ds)) if len(ds) == 1 else None for n, ds in held.items()}
         attrs = {}
         for key, value in op.attrs.items():
-            if key in linked.get(id(op), ()):
-                placed = tuple(at(("a", id(op), key, k)) for k in range(len(_attr_dims(value))))
+            if key in linked.get(id(op), ()):         # entry by entry: a linked one placed, the rest as below
+                placed = tuple(at(slot) if (slot := ("a", id(op), key, k)) in union.parent
+                               else _substitute(entry, local, _own(op, params))
+                               for k, entry in enumerate(_attr_dims(value)))
                 attrs[key] = placed if isinstance(value, tuple) else placed[0]
             else:
                 attrs[key] = _substitute(value, local, _own(op, params))

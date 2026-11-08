@@ -52,8 +52,11 @@ class FeatureReduce(Primitive):
         retained = [k for k in range(len(x.dims)) if k not in reduced]
         outputs = ([k for k in range(len(x.dims)) if k not in reduced] if op.attrs["keepdim"]
                    else list(range(len(op.output.dims))))
+        # each entry of ``over`` names one reduced axis holding its dim (the builder checks them as a multiset)
+        free = list(reduced)
+        over = [free.pop(next(i for i, k in enumerate(free) if x.dims[k] == d)) for d in op.attrs["over"]]
         return ([[("out", o), ("in", 0, k)] for o, k in zip(outputs, retained)]
-                + [[("in", 0, k), ("attr", "over", j)] for j, k in enumerate(reduced)])
+                + [[("in", 0, k), ("attr", "over", j)] for j, k in enumerate(over)])
 
     sums = Sums.DECLARED
 
