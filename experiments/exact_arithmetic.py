@@ -128,7 +128,7 @@ def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float
 
 
 def first_block_step(dtype, seed: int, eps: float, optimizer) -> tuple[dict[str, float], dict[str, float]]:
-    """One step of mHC (base lr 1e-2, base ``eps``): its stepped first-block gates' (`onset.first_block_null`) largest
+    """One step of mHC (base lr 1e-2, base ``eps``): its stepped first-block gates' (`onset.block_null`) largest
     gradient and step entries relative to the live write gate's, by name."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups

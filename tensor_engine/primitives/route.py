@@ -191,6 +191,7 @@ D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, 
 
 class Route(Primitive):
     kind = "route"
+    carries_copies = True                   # one selection per position for every slice of the values' axes
     first_step_excluded = (
         "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
-from . import provenance, rule_memo, rules
+from . import copies as copy_sets, provenance, rule_memo, rules
 from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
 from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
@@ -163,28 +163,17 @@ def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str
                          lambda x, previous, start, ops: x.union(*(previous[r.output.name] for r in ops)))
 
 
-def _copies(graph: Graph) -> dict[str, frozenset[str]]:
-    """The dim names along which each tensor's slices are identical in the *first* block of a stream (one forward pass: a
-    stream start sees only its input, not yet the residual outputs of earlier blocks, which `_sweep` feeds back for the
-    typical layer): copies come from `expand` (`Primitive.copy_axes`) and flow through equivariant ops and
-    exact-column-sum mixings (`Primitive.copy_flow`); a parameter indexed by the axis, or a write that differs between
-    the copies, ends them."""
-    from .copies import exact_axes
-    return exact_axes(graph)
-
-
-def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool], dict[str, frozenset[str]]]:
-    """Whether each tensor is identically zero at init (``pzero`` parameters zero) at *some* depth, and the dim names
-    along which its slices are identical at some depth (a zero tensor along all, else `Primitive.copy_flow`): block by
-    block, each stream start reading what its last update wrote, until the starts repeat. Any one depth's tie refuses."""
+def _blocks(graph: Graph, pzero: dict[str, bool]) -> list[tuple[dict[str, bool], dict[str, frozenset[int]]]]:
+    """Per block of the streams, whether each tensor is identically zero at init (``pzero`` parameters zero) and the
+    axes (positions) along which its slices are identical (a zero tensor's: all, else `Primitive.copy_flow`): each
+    stream start reading what its last update wrote in the block before, until the starts repeat."""
     last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
-    zero = {t.name: False for t in graph.tensors.values() if t.producer is None}
-    ever_zero, ever_copies = dict(zero), {name: frozenset() for name in zero}
-    starts: dict[str, tuple[bool, frozenset[str]]] = {}
-    seen = []
+    inputs = [t.name for t in graph.tensors.values() if t.producer is None]
+    starts: dict[str, tuple[bool, frozenset[int]]] = {}
+    seen, blocks = [], []
     while starts not in seen:
         seen.append(starts)
-        copies: dict[str, frozenset[str]] = {name: frozenset() for name in zero}
+        zero, copies = dict.fromkeys(inputs, False), dict.fromkeys(inputs, frozenset())
         for op in graph.ops:
             out = op.output.name
             if out in starts:
@@ -192,26 +181,34 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
             else:
                 zero[out] = of(op).forward_zero(op, [zero[t.name] for t in op.inputs],
                                                 pzero[op.param.name] if op.param else None)
-                copies[out] = (frozenset(d.name for d in op.output.dims) if zero[out] else
-                               of(op).copy_flow(op, [copies[t.name] for t in op.inputs]))
-            ever_zero[out] = ever_zero.get(out, False) or zero[out]
-            ever_copies[out] = ever_copies.get(out, frozenset()) | copies[out]
+                copies[out] = (frozenset(range(len(op.output.dims))) if zero[out] else
+                               of(op).copy_flow(op, [copies[t.name] for t in op.inputs],
+                                                copy_sets.shared(op, op.param is not None and pzero[op.param.name])))
+        blocks.append((zero, copies))
         starts = {name: (zero[written], copies[written]) for name, written in last.items()}
-    return ever_zero, ever_copies
+    return blocks
 
 
-def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None,
+def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool], dict[str, frozenset[int]]]:
+    """Whether each tensor is identically zero at init at *some* depth, and the axes along which its slices are
+    identical at some depth (`_blocks`). Any one depth's tie refuses."""
+    blocks = _blocks(graph, pzero)
+    return ({t: any(zero[t] for zero, _ in blocks) for t in blocks[0][0]},
+            {t: frozenset().union(*(copies[t] for _, copies in blocks)) for t in blocks[0][1]})
+
+
+def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                      zero: Iterable[str] = (), finite: bool = False) -> frozenset[str]:
     """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.LOSS_INVARIANT_PARAMETER`): a
     reverse sweep of the ops' invariances (`Primitive.operand_invariances`), a parameter being invariant (`ANY`) if every
-    use of it is. ``copies``: the dims along which each tensor's slices are identical (`_copies`), at which some
-    invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
+    use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
+    some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
     a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores whatever
     their values (none of their uses only locally invariant, `LOCAL`)."""
     return frozenset(invariant_reliance(graph, copies, zero, finite))
 
 
-def invariant_reliance(graph: Graph, copies: dict[str, frozenset[str]] | None = None,
+def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                        zero: Iterable[str] = (), finite: bool = False) -> dict[str, tuple[Stated, ...]]:
     """`invariant_params` with the assumptions each one's invariance rests on (the ops' `Rescaling.stated`, e.g. a
     norm's eps dominance for a gain before it)."""
@@ -234,7 +231,7 @@ class Invariances(NamedTuple):
     reliance: dict[str, dict[Stated, None]]     # per parameter, the assumptions its invariance rests on
 
 
-def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None,
+def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                 dominated: Collection[str] = (), finite: bool = False) -> Invariances:
     """The reverse sweep of `invariant_params` (`Primitive.operand_invariances`); a parameter's reliance is what is
     stated on the slots whose invariance an op derived. ``copies`` maps tensor names to the axes they are copied along
@@ -296,7 +293,7 @@ def loss_read(graph: Graph) -> frozenset[str]:
 def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters, frozen or not, the loss reads (`loss_read`) whose gradient is identically zero at every block (every
     use passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
-    `invariant_params`; not `first_block_null`'s). ``zero``: as `invariant_params`'."""
+    `invariant_params`; not `block_null`'s). ``zero``: as `invariant_params`'."""
     zero = tuple(sorted(zero))
 
     def compute():
@@ -319,18 +316,24 @@ def _joined(kinds: list[frozenset]) -> frozenset:
     return every | frozenset.union(*kinds) & {LOCAL} if ANY in every else every
 
 
-def first_block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
-    """Parameters whose gradient is identically zero in the first block of their stream (and not in every block) by copy
-    symmetry: the stream starts as identical copies, a normalising consumer ignores a weighted read's scalar, so the
-    read and mixing gates are not seen by the loss (`invariant_params` at the first block's copies). Later blocks read
-    streams the first write made distinct. A cancellation (`cancelled`): in floats a rounding residue."""
+def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
+    """Parameters whose gradient is identically zero at init in some block of their stream (and not in every block) by
+    copy symmetry: the block starts as identical copies (the first, from an expand; a later one, after a constant
+    mixing's consensus), a normalising consumer ignores a weighted read's scalar, so the read and mixing gates are not
+    seen by the loss (`invariant_params` at that block's copies). A block whose start the earlier writes made distinct
+    reads them live. A cancellation (`cancelled`): in floats a rounding residue."""
     return cancelled(graph, zero) - invariant_params(graph, zero=zero)
 
 
 def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters whose gradient is zero by a cancellation, not a product with an exact zero: the loss's invariance,
-    at the first block's copies included (`invariant_params`, `first_block_null`)."""
-    return invariant_params(graph, _copies(graph), zero)
+    at every block's copies included (`invariant_params`, `_blocks` with the parameters `zero_params` zero; a zero
+    tensor's own copies are left out, its consumers' kept: an invariance at a zero is a zero product)."""
+    def compute():
+        pzero = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+        return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]}, zero)
+                                   for zeros, copies in _blocks(graph, pzero)))
+    return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
 
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], null: frozenset[str] = frozenset(),
@@ -377,9 +380,9 @@ class Onset:
     # so they pass gradients here, but the unit-output lower bound (rms_norm_output_lower: eps <= ms) fails
     eps_dominated: list[str] = field(default_factory=list)
     frozen: list[str] = field(default_factory=list)   # never updated by design (`Param.trainable`; untrained: `unused`)
-    # parameters whose gradient is identically zero in the first block of their stream, at every step, because the stream
-    # starts as identical copies (`first_block_null`); the later blocks' copies of them are live
-    first_block_null: frozenset[str] = frozenset()
+    # parameters whose gradient is identically zero at init in some block of their stream because that block starts as
+    # identical copies (`block_null`); the blocks whose start is distinct read them live
+    block_null: frozenset[str] = frozenset()
     # re-selecting ops (`rules.reselects`) whose ranking tensor is identically zero at init in some block
     # (`_init_blocks`), each with the zero parameters it is computed from: every position ties there, the margin is 0
     # surely (p22 eq. 38 fails at that query)
@@ -440,7 +443,6 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
     null, ignored = invariant_params(graph, zero=zero), loss_ignored(graph, zero)
-    first_null = invariant_params(graph, _copies(graph), zero) - null
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -485,10 +487,11 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     sources = _zero_sources(graph, zero) if any(zeros[t.name] for t in rankings.values()) else {}
     tied = {op: sorted(sources[t.name]) for op, t in rankings.items() if zeros[t.name]}
     copied = {op: t.dims[-1].name for op, t in rankings.items()
-              if op not in tied and t.dims[-1].name in copies[t.name]}
+              if op not in tied and len(t.dims) - 1 in copies[t.name]}
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
-                   sorted(p for p, prm in graph.params.items() if not prm.trainable), first_null, tied, copied)
+                   sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
+                   copied)
     return result.check() if strict else result
 
 

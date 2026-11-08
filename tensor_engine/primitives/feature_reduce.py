@@ -159,10 +159,6 @@ class FeatureReduce(Primitive):
                 centered[0][axis] = None
         return grads, centered
 
-    def copy_flow(self, op, copies):
-        # a keepdim's new singleton dim is no copy axis
-        return super().copy_flow(op, copies) & {dim.name for dim in op.inputs[0].dims}
-
     def entry_floor(self, op, floors):
         # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
         # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused

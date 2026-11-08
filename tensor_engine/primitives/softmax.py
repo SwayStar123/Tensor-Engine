@@ -62,6 +62,7 @@ QUERY_CORRELATION_UNCONFIRMED = Stated(
 
 class Softmax(Primitive):
     kind = "softmax"
+    carries_copies = True                   # normalises over key positions, alike for every slice of its dims
     sums = Sums.DECLARED
     layout_preserving = True
     assumes = (SPREAD_ATTENTION,)

@@ -366,14 +366,14 @@ def define_tests(namespace):
     def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix, replica_tier):
         """The replicas' first mHC reads identical embedding copies, so its read gate is invisible to the loss. Its
         positive-epsilon mixing lacks the exact fixed sum that would make the mixing gate invisible."""
-        from tensor_engine.onset import first_block_null
-        null = first_block_null(traced(model, replica_tier).graph)
+        from tensor_engine.onset import block_null
+        null = block_null(traced(model, replica_tier).graph)
         assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}
 
     def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix, replica_tier):
         """The mixing logits are a random per-copy linear of the flattened copies, so they are not permutation-symmetric
         (exact only in the copy flow `copies.exact_axes`) and the exact-zero response of symmetric logits does not
-        apply: the first block's mixing gates stay outside `first_block_null` and receive the contracting copy-defect
+        apply: the first block's mixing gates stay outside `block_null` and receive the contracting copy-defect
         gradient (docs/research/spectral_view.md 1.5)."""
         from tensor_engine import copies
         graph = traced(model, replica_tier).graph

@@ -34,6 +34,13 @@ class Bias(Primitive):
 
     builders = ("bias",)
 
+    def copy_flow(self, op, copies, shared):
+        keep = super().copy_flow(op, copies, shared)
+        if shared or op.attrs.get("param_slice") is None:
+            return keep
+        rank = len(op.output.dims)              # a sliced bias indexes the axes its bias_dims link, not by a param slot
+        return keep - set(range(rank - len(op.attrs["bias_dims"]), rank))
+
     def position_map(self, op):
         return POSITION_WISE
 
