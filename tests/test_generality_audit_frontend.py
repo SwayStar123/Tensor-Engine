@@ -1,14 +1,16 @@
-"""Generality audit 2, frontend area: xfail demonstrations. Each asserts the general behaviour and fails today.
+"""Generality audit 2, frontend area: xfail demonstrations of what fails today, and tests of the fixed findings.
 
 Most tests assert an op kind only (value agreement comes from the default graph-equals-model check)."""
+from dataclasses import replace
+
 import torch
 import torch.nn.functional as F
 import pytest
 from torch import nn
 
-from tensor_engine import trace
+from tensor_engine import ADAM, derive, parameterize, trace
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import _symbolic_trace
+from tensor_engine.frontend import _symbolic_trace, stack_stream
 from tensor_engine.validate import _ModuleRecorder, _node_positions
 
 TOKENS = lambda m: (torch.randn(3, 8, m.a.in_features),)  # noqa: E731
@@ -80,9 +82,9 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     traced = trace(build, TOKENS, (16, 32), {"x": "BTF"})
     model = build(16)
     inputs = (torch.randn(4, 8, 16),)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
+    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_siblings)
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
-    recorder = _ModuleRecorder(model, inputs, traced.stacks)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_siblings)
     recorder.run(*inputs)
     recorder.loss(roles_at).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
@@ -165,7 +167,117 @@ def test_depth_stack_found_by_structure_not_by_numbered_names():
             return self.out(h)
 
     traced = trace(Net, TOKENS, None, {"x": "BTF"}, axes={"width": (16, 32), "depth": (1, 2)})
-    assert "stream" in [op.kind for op in traced.graph.ops]
+    assert traced.stacks == {"blocks": "depth"}
+    assert traced.stack_members == {"blocks": ("alpha", "beta")} and traced.stack_blocks == {"blocks": "alpha"}
+    assert traced.engine_name("blocks.gamma.f.weight") == "blocks.alpha.f.weight"
+    assert traced.graph.tensors["blocks.stream"].producer.kind == "stream"
+
+
+class _Residual(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.f = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + self.f(F.gelu(x))
+
+
+class _Listed(nn.Module):
+    """The reference layout: ``depth`` residual blocks in a container module holding only them."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.blocks = nn.ModuleList(_Residual(width) for _ in range(depth))
+        self.norm = nn.LayerNorm(width)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(self.norm(h))
+
+
+class _AtRoot(nn.Module):
+    """``_Listed`` with its blocks registered on the model beside the input layer, final norm and head."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.layers = [f"layer{i}" for i in range(depth)]
+        for name in self.layers:
+            self.add_module(name, _Residual(width))
+        self.norm = nn.LayerNorm(width)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        h = self.a(x)
+        for name in self.layers:
+            h = getattr(self, name)(h)
+        return self.out(self.norm(h))
+
+
+class _LayersAndNorm(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.layers = [f"layer{i}" for i in range(depth)]
+        for name in self.layers:
+            self.add_module(name, _Residual(width))
+        self.norm = nn.LayerNorm(width)
+
+    def forward(self, h):
+        for name in self.layers:
+            h = getattr(self, name)(h)
+        return self.norm(h)
+
+
+class _BodyWithNorm(nn.Module):
+    """``_Listed`` with its blocks and final norm children of one module."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.body = _LayersAndNorm(width, depth)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        return self.out(self.body(self.a(x)))
+
+
+def _found(build):
+    return trace(build, TOKENS, None, {"x": "BTF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+@pytest.mark.parametrize("build, stack, siblings, block", [
+    (_AtRoot, "", {"a", "norm", "out"}, "layer0"),
+    (_BodyWithNorm, "body", {"norm"}, "body.layer0"),
+], ids=["model-root", "container-with-final-norm"])
+def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, block):
+    """Blocks found by structure in a module that also holds non-block children trace as one stack whose members are
+    the blocks only: the same rules, and parameter groups at depth 4, as the blocks in a container of their own."""
+    traced, reference = _found(build), _found(_Listed)
+    assert traced.stacks == {stack: "depth"} and traced.stack_siblings == {stack: frozenset(siblings)}
+    assert traced.stack_members == {stack: ("layer0", "layer1")} and traced.stack_blocks == {stack: "layer0"}
+    assert traced.engine_name(block.replace("layer0", "layer3") + ".f.weight") == block + ".f.weight"
+    assert traced.graph.tensors[stack_stream(stack)].producer.kind == "stream"
+    rename = {block: "blocks.0"} | ({"body.norm": "norm"} if stack else {})
+
+    def renamed(name):
+        return next((new + name[len(old):] for old, new in rename.items() if name == old or name.startswith(old + ".")),
+                    name)
+
+    derived = [parameterize(derive(t.graph), ADAM) for t in (traced, reference)]
+    assert {renamed(name) for name in derived[0]} == set(derived[1])
+    for name, rule in derived[0].items():      # assumption statements name the tensors they concern
+        listed = derived[1][renamed(name)]
+        assert replace(rule, param=renamed(name), assumes=()) == replace(listed, assumes=()), name
+        assert [s.name for s in rule.assumes] == [s.name for s in listed.assumes], name
+    scale = {"width": 32, "depth": 4}
+    groups = [[(group["lr"], group["eps"], group["params"][0].shape) for group in t.param_groups(
+        model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=(0.9, 0.99))]
+        for t, model, rules in ((traced, build(32, 4), derived[0]), (reference, _Listed(32, 4), derived[1]))]
+    assert groups[0] == groups[1]
 
 
 def test_repeat_kv_expand_with_equal_group_and_repeat_counts():

@@ -1323,7 +1323,7 @@ def test_repeated_blocks_accepts_structurally_indexed_module_names():
             self.layers = nn.Sequential(OrderedDict(
                 (f"encoder_layer_{i}", Block()) for i in range(depth)))
 
-    assert repeated_blocks(Stack(1), Stack(2)) == {"layers"}
+    assert repeated_blocks(Stack(1), Stack(2)) == {"layers": frozenset()}
 
 
 class FunctionalNorms(nn.Module):
