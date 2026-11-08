@@ -129,20 +129,22 @@ def test_a_componentwise_max_is_exact_only_on_the_axes():
 
 def _routing() -> Graph:
     g = Graph()
-    experts, d = g.dim("experts", base_size=1), g.dim("fixed")
+    experts, d = g.dim("experts", base_size=3), g.dim("fixed")
     x = g.input("x", experts)
     scores = g.add(g.scale(x, -N, "small_width"), g.scale(x, -L, "small_depth"), "scores")
     g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed",
-                   top_base_size=1))
+                   top_base_size=2))
     return g
 
 
 def test_normalised_routing_changes_by_the_smaller_ratio():
     """weights s_e / sum s: their change is the bias step over the scores, width^-1 depth^-1 / (width^-1 + depth^-1)
-    = min(width^-1, depth^-1)."""
+    = min(width^-1, depth^-1); the re-selections that ratio of step to margin causes add its root (claims.ROUTE_FLIP),
+    which is larger: min(width^-1/2, depth^-1/2). An upper reading: the flip term's lower side needs the Gram
+    hypothesis (`expert contrast`), which the engine does not check."""
     d = evaluate(_routing(), {"b": ParamScales(None, -N - L)})
     assert d.forward["b"] == mono_max([-N, -L])
-    assert d.delta["routed"] == mono_min([-N, -L])
+    assert d.delta["routed"] == mono_min([-N / 2, -L / 2])
     assert d.issues == []
 
 
@@ -457,7 +459,7 @@ def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterate
     the evaluation stops once only the cone's interior moves (every axis settled), says so, and does not derive
     propagation shares from it."""
     g, scales = slow_stream(-5)
-    d = evaluate(g, scales)
+    d = evaluate(g, scales, unsettled=True)
     assert not d.settled
     assert any(i.startswith(f"residual stream changes still move inside the cone {solve.INTERIOR_SWEEPS} sweeps after "
                             "every axis settled") for i in d.issues)

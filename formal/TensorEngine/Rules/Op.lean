@@ -31,6 +31,8 @@ structure Assumptions where
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
   broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it
+  heldSelection : Bool := false   -- every top-k selection held over the step (no re-selection)
+  routeMarginExponent : String := "1"   -- beta of the routes' margin law, a positive rational
 
 /-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
 structure ParamScales where
@@ -72,6 +74,7 @@ structure OpInfo where
   normalized : Bool := false         -- attrs.get("normalized")
   normalize : Bool := false          -- attrs.get("normalize")
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
+  selectsAll : Bool := false         -- route: k = N at every size (`route._exposure`)
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   subgaussianInput : Bool := false

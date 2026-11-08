@@ -157,6 +157,15 @@ class RegimeRead:
     desideratum: bool = False
 
 
+def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
+    """A re-selecting op's (`rules.reselects`) selection margin, read at init against its trained scale as a diagnostic:
+    where it vanishes on a ray the step re-ranks from a margin that is 0 in the limit, singular at lr -> 0 (p22
+    Counterexample B, `assumptions.BOUNDARY_AVOIDANCE`)."""
+    if not rules.reselects(op):
+        return ()
+    return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
+
+
 def _stored_transposed(op: Op) -> bool:
     """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
     it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
@@ -206,6 +215,7 @@ class UnsupportedFirstStepError(NotImplementedError):
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
 ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
+LOCAL = "local"            # beside ANY: only every small one (gradient identically zero; a finite change may matter)
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
@@ -389,8 +399,9 @@ class Primitive:
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Every operand read of this variant, declared or the rule set's (for introspection)."""
-        return self.declared_regime_reads(op) + (
+        """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
+        ranking's margin (`margin_reads`)."""
+        return self.declared_regime_reads(op) + margin_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
@@ -472,6 +483,13 @@ class Primitive:
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
+
+    def order_preserving(self, op: Op, dim: Dim) -> bool:
+        """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
+        there (the same for every entry), so the order along ``dim`` is input 0's (a decreasing map reverses it: the
+        top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
+        (`rules.ranking_tensor`)."""
+        return False
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
@@ -818,8 +836,17 @@ class Primitive:
         the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
         ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an operand at out={o}
         means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
-        ``out`` is the union of the rules at each single kind of it."""
+        ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this holds of small changes
+        only (locally constant), which `liveness` and the gradient readers take and finite ones (`rescaling`) do not.
+        A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds what ``out`` carries."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
+
+    def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+        """`invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances (not
+        ignored at out=∅): those hold of small changes only."""
+        own = self.invariance(op, frozenset(), copies)
+        return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
+                for kinds, exact in zip(self.invariance(op, out, copies), own)]
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the

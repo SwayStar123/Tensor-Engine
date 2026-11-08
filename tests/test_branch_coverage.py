@@ -1,5 +1,6 @@
 """The branch recorder (`tests/branch_coverage.py`) behind the rule model's coverage gate: a detector must be shown able
 to tell a branch that ran from one that did not, on functions whose branches are known."""
+import functools
 import sys
 from pathlib import Path
 
@@ -129,6 +130,35 @@ def test_only_the_window_counts_and_helpers_count_once_entered():
 
 def unlisted(x):
     return 1 if x else 2
+
+
+def _decorate(fn):
+    @functools.wraps(fn)
+    def wrapper(x):
+        return fn(x)
+    return wrapper
+
+
+@_decorate
+def decorated(x):
+    return "yes" if x else "no"
+
+
+@functools.cache
+def cached_helper(x):
+    return "yes" if x else "no"
+
+
+def test_a_decorated_helper_counts_its_own_body():
+    """A module attribute that wraps its function (`functools.wraps`, `functools.cache`) is watched through
+    ``__wrapped__``: the body's branches count once the window enters it."""
+    with BranchRecorder([THIS], RULES) as recorder:
+        with window():
+            decorated(1)
+            cached_helper(0)
+    taken = _taken(recorder)
+    assert taken[("decorated", "x", "true")] is True and taken[("decorated", "x", "false")] is False
+    assert taken[("cached_helper", "x", "true")] is False and taken[("cached_helper", "x", "false")] is True
 
 
 def test_the_parse_shared_between_recorders_is_a_fresh_parse_of_the_same_source(monkeypatch):

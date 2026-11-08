@@ -5195,6 +5195,30 @@ def test_a_residual_stream_shares_a_random_source_with_every_random_operand():
     assert [entry_tail(t) for t in joins] == [Tail(SUBGAUSSIAN), Tail(SUBGAUSSIAN, frozenset({n}))]
 
 
+def test_a_bias_joined_with_an_input_sharing_its_random_source_keeps_no_independence():
+    """A random bias is an operand of its join (`primitives.base.heavier`'s parameter tail): read after a residual
+    stream (`STREAMED`, conservatively a source shared with every random operand) x + b keeps its law but no dims,
+    while the same map and bias off the stream keeps the map's dims; a bias tied across two joins is shared by both."""
+    def joined(streamed: bool, tied: bool = False):
+        g = Graph()
+        n = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in")), n, "E")
+        if streamed:
+            h = g.stream(h, "s", Mono.of(depth=1))
+        out = g.bias(g.linear(g.act(h, "tanh", name="t"), n, "W"), "b", (n,), zero_init=False)
+        if tied:
+            out = g.bias(g.act(out, "tanh", name="t2"), "b2", (n,), zero_init=False, param_name="b")
+        if streamed:
+            g.residual(h, out, "r")
+        return entry_tail(out), n
+
+    tail, n = joined(streamed=True)
+    assert tail == Tail(SUBGAUSSIAN)
+    tail, n = joined(streamed=False)
+    assert tail == Tail(SUBGAUSSIAN, frozenset({n}))
+    assert joined(streamed=False, tied=True)[0] == Tail(SUBGAUSSIAN)
+
+
 @pytest.mark.parametrize("data", (True, False))
 def test_a_random_parameter_broadcast_over_a_dim_leaves_its_entries_dependent_along_it(data):
     """A Gaussian gain over heads (bounded data, or tanh of a map), or a weight shared over heads (a linear over the

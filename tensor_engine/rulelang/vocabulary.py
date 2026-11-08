@@ -164,6 +164,8 @@ STRS: dict[str, Callable] = {
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
+    # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
+    "route_margin_exponent": lambda env: env.a.route_margin_exponent,
 }
 FLAGS: dict[str, Callable] = {
     # the call reads parameter scales (a call on the op's inputs alone has none)
@@ -191,6 +193,10 @@ FLAGS: dict[str, Callable] = {
     "private_input": lambda env: bool(env.op.attrs.get("private_input")),
     # route: its values are a member-private matrix use (`route.member_values`)
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
+    # route: k = N at every size (`route._exposure`)
+    "selects_all": lambda env: bool(env.op.attrs.get("selects_all")),
+    # the step's top-k selections are held (`Assumptions.held_selection`)
+    "held_selection": lambda env: env.a.held_selection,
     # act: an on-range activation reads its input under `assumptions.subgaussian_input` (`act.subgaussian_read`)
     "subgaussian_input": _subgaussian_input,
 }
