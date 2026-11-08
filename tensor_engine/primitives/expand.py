@@ -102,7 +102,7 @@ class Expand(Gather, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def copy_flow(self, op, copies):
+    def copy_flow(self, op, copies, shared):
         """The new axes the input is copied along, and those copying (or repeating: groups of equal slices) an input
         axis it is a copy along."""
         return frozenset(j for j, i in enumerate(copy_map(op.inputs[0].dims, op.output.dims))

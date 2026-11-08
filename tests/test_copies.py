@@ -292,7 +292,7 @@ def test_sinkhorn_copy_rule_matches_the_executed_projection(given, eps):
     g = Graph()
     batch, rows, cols = g.dim("batch"), g.dim("rows"), g.dim("cols")
     op = g.sinkhorn(g.input("z", (batch, rows, cols), encoding="dense"), rows, cols, "s", iters=3, eps=eps).producer
-    predicted = Sinkhorn().copy_flow(op, [frozenset(given)])
+    predicted = Sinkhorn().copy_flow(op, [frozenset(given)], True)
     size = [3, 4, 4]
     shape = [1 if k in given else n for k, n in enumerate(size)]
     logits = torch.randn(shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64).expand(size)
@@ -620,6 +620,23 @@ def test_copy_axes_are_positions_not_names():
         x = torch.randn(2, 1, *(sizes[dim.name] for dim in tensor.producer.inputs[0].dims), dtype=torch.float64)
         y = expand_copies(x, tensor.producer.inputs[0].dims, tensor.dims, lambda dim: sizes[dim.name])
         assert {k for k in range(len(tensor.dims)) if _spread(y, 2 + k) == 0} == exact[tensor.name]
+
+
+def test_attention_carries_copies_along_its_kept_axes():
+    """q, k, v copied over the heads: the scores (contract), probabilities (softmax), output (attend), its regroup's
+    kept heads (reshape) and a concat along another axis stay copies along the heads (`Primitive.carries_copies`);
+    the merge of heads into one axis claims none."""
+    g = Graph()
+    heads, hd = g.dim("heads", base_size=4), g.dim("head_dim", width=1)
+    x = g.input("x", hd, encoding="dense")
+    q, k, v = (g.expand(g.linear(x, hd, f"W_{n}"), (heads, hd), n) for n in "qkv")
+    probs = g.softmax(g.contract(q, k, hd, "scores"), "probs")
+    out = g.attend(probs, v, "out")
+    kept = g.reshape(out, (heads, hd), "kept")
+    joined = g.concat([kept, kept], (heads, g.dim("joined", width=1)), "joined")
+    merged = g.reshape(out, (g.dim("merged", width=1),), "merged")
+    exact = copies.exact_axes(g)
+    assert [exact[t.name] for t in (probs, out, kept, joined, merged)] == [{0}, {0}, {0}, {0}, frozenset()]
 
 
 def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():

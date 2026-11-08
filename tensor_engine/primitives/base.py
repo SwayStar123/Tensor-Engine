@@ -770,6 +770,9 @@ class Primitive:
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
     equivariant: bool = False
+    # an op not `equivariant` (its rules read an axis it does not treat alike, e.g. key positions) whose output's linked
+    # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
+    carries_copies: bool = False
 
     def fixed_sums(self, op: Op) -> frozenset[str]:
         """Axes whose sum is exactly input-independent in the executed output."""
@@ -795,20 +798,21 @@ class Primitive:
         """`equivariant` for this op (a variant of the kind may not be)."""
         return self.equivariant
 
-    def copy_flow(self, op: Op, copies: list[frozenset[int]]) -> frozenset[int]:
+    def copy_flow(self, op: Op, copies: list[frozenset[int]], shared: bool) -> frozenset[int]:
         """The output axes (positions) along which its slices are identical, given ``copies`` per input (its axes along
-        which its slices are). An equivariant op keeps an output axis an input carries (`axis_links`) when every input
-        axis linked to it is a copy and no parameter axis is linked to it (its slices would differ); an axis no input
-        carries is none (an op creating copies says so itself, e.g. `expand`); another op keeps none."""
-        if not self.equivariant_at(op):
+        which its slices are) and whether the parameter is ``shared`` (identical along every axis at init: zero or
+        constant, `copies.shared`). An equivariant or copy-carrying op keeps an output axis an input carries
+        (`axis_links`) when every input axis linked to it is a copy and, unless shared, no parameter axis is linked to
+        it; an axis no input carries is none (an op creating copies says so itself, e.g. `expand`); another op keeps
+        none."""
+        if not (self.carries_copies or self.equivariant_at(op)) or not any(copies):
             return frozenset()
         linked = linked_slots(op, self.axis_links(op))
         keep = set()
         for k in range(len(op.output.dims)):
             slots = linked.get(("out", k), ())
             ins = [s for s in slots if s[0] == "in"]
-            shared = op.param is None or self.constant_param or not any(s[0] == "param" for s in slots)
-            if ins and shared and all(s[2] in copies[s[1]] for s in ins):
+            if ins and (shared or not any(s[0] == "param" for s in slots)) and all(s[2] in copies[s[1]] for s in ins):
                 keep.add(k)
         return frozenset(keep)
 

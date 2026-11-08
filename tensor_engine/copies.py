@@ -29,12 +29,18 @@ class Flow:
     per_copy: dict[str, bool]
 
 
+def shared(op: Op, zero: bool = False) -> bool:
+    """Whether op's parameter (if any) is identical along every axis at init: ``zero`` (zero there) or not drawn per
+    entry (`primitives.differs_at_init`)."""
+    return op.param is None or zero or not differs_at_init(op)
+
+
 def exact_axes(graph: Graph) -> dict[str, frozenset[int]]:
-    """The axes (positions) along which each tensor's slices are structurally exact copies in the first block
+    """The axes (positions) along which each tensor's slices are structurally exact copies in the first block at init
     (`Primitive.copy_flow`)."""
     exact: dict[str, frozenset[int]] = {}
     for op in graph.ops:
-        exact[op.output.name] = of(op).copy_flow(op, [exact.get(t.name, frozenset()) for t in op.inputs])
+        exact[op.output.name] = of(op).copy_flow(op, [exact.get(t.name, frozenset()) for t in op.inputs], shared(op))
     return exact
 
 
@@ -57,7 +63,10 @@ def exact_copies(graph: Graph) -> tuple[Stated, ...]:
 
 
 def flows(graph: Graph) -> tuple[Flow, ...]:
-    """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise)."""
+    """The flows of the graph's copy axes with a tensor off the exact copies (nothing to propagate otherwise). Keyed by
+    dim name, unlike the init copy sets (`exact_axes`): a mix with targets carries one stream's deviation from block
+    l's index space into block l+1's, so index spaces would split it; every axis of the name joins the flow
+    (docs/todo.md, task 99)."""
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:

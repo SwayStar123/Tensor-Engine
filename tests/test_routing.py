@@ -983,15 +983,19 @@ def test_a_zero_router_with_a_selection_bias_is_refused_on_the_bias_condition():
     assert "with a selection bias b: while b is equal across members at init" in message
 
 
-def test_a_route_ranking_copied_across_the_members_is_refused():
+@pytest.mark.parametrize("reshaped", [False, True], ids=["direct", "identity reshape"])
+def test_a_route_ranking_copied_across_the_members_is_refused(reshaped):
     """One score per position broadcast to every member (an expand along the members dim) ties every position at any
-    init: refused like a zero ranking (`onset.Onset.copied`), naming the copies; member-specific scores derive."""
+    init: refused like a zero ranking (`onset.Onset.copied`), naming the copies, also through an identity reshape (a
+    copy-carrying op, `Primitive.carries_copies`); member-specific scores derive."""
     def graph(copied):
         g = Graph()
         members = g.dim("members", base_size=4, experts=1)
         source = g.input("source", g.dim("in", width=1), encoding="dense")
         logits = g.expand(g.linear(source, (), "W_s"), (members,), "copies") if copied else g.linear(
             source, members, "W_s")
+        if reshaped:
+            logits = g.reshape(logits, (members,), "same")
         values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
         routed = g.route(g.act(logits, "sigmoid", "scores"), values, members, g.dim("top", base_size=1), "routed")
         g.loss(g.linear(routed, g.dim("classes"), "W_out"))
@@ -1031,8 +1035,10 @@ def _consensus_stream(logits: str, eps: float) -> Graph:
     h = g.stream(g.linear(g.input("tokens", g.dim("vocab")), (members, hidden), "embed"), "stream",
                  depth=Mono.of(depth=1))
     x = g.norm(h, "xh", gain=False)
-    z = (g.expand(g.linear(x, (members,), "W_mix"), (members, members), "Z") if logits == "expanded"
+    z = (g.expand(g.linear(x, (members,), "W_mix"), (members, members), "Z") if logits.startswith("expanded")
          else g.linear(x, (members, members), "W_mix", zero_init=logits == "zero"))
+    if logits == "expanded, zero bias":
+        z = g.bias(z, "b_mix")
     mixing = g.sinkhorn(z, members, members, "M", eps=eps)
     write = g.act(g.linear(x, (members,), "W_write", zero_init=True), "sigmoid", name="C")
     scores = g.act(g.linear(x, (), "W_scores", over=(hidden,)), "sigmoid", name="scores")
@@ -1044,16 +1050,17 @@ def _consensus_stream(logits: str, eps: float) -> Graph:
 
 
 @pytest.mark.parametrize("logits,eps,consensus", [("zero", 0.0, True), ("zero", 0.1, True), ("random", 0.0, False),
-                                                  ("expanded", 0.0, True), ("expanded", 0.1, False)],
+                                                  ("expanded", 0.0, True), ("expanded", 0.1, False),
+                                                  ("expanded, zero bias", 0.0, True)],
                          ids=["uniform mixing", "uniform mixing, positive eps", "random mixing",
-                              "expanded logits", "expanded logits, positive eps"])
+                              "expanded logits", "expanded logits, positive eps", "expanded logits, zero bias"])
 def test_a_ranking_tied_only_after_a_consensus_block_is_refused(logits, eps, consensus):
     """The first block's streams differ, so its scores do; with zero logits the mixing is constant (at any eps: its
     column sums only scale the consensus) and the writes equal, so every stream is the same after one block and block
     two's scores tie: refused at that query (a first-block check misses it). Logits constant along the rows only (an
     expanded member vector) make the mixing constant too at eps = 0 (every column normalises to 1/n), so they are
     refused; at eps > 0 column k keeps its own m_k and target k reads m_k sum_j X_j: no consensus, as with a random
-    mixing, and it derives (`Sinkhorn.copy_flow`)."""
+    mixing, and it derives (`Sinkhorn.copy_flow`). A zero bias after them is one for every copy: still refused."""
     g = _consensus_stream(logits, eps)
     assert 0 not in copies.exact_axes(g)["scores"]
     if consensus:

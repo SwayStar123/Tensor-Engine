@@ -29,6 +29,7 @@ SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the val
 
 class Attend(Primitive):
     kind = "attend"
+    carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True

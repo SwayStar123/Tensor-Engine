@@ -210,7 +210,7 @@ class HyperResidual(Primitive):
             return super().unattained_inputs(op, claim, graph)
         return frozenset({1}) if 0 in copies.exact_axes(graph).get(op.attrs["stream"], frozenset()) else frozenset()
 
-    def copy_flow(self, op, copies):
+    def copy_flow(self, op, copies, shared):
         """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
         is one along its target axis k (every target the same sum of the sources) or the streams are and the mixing's
         columns sum to one; a feature axis is a copy where the stream and the branch are."""

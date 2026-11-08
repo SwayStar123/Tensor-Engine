@@ -32,6 +32,7 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
+    carries_copies = True                   # reduces over positions, alike for every slice of its dims
     affine = True
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
