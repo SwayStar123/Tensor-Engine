@@ -699,6 +699,8 @@ class _ParameterSubtraction(nn.Module):
             h = torch.sub(h, self.a(h), alpha=h.shape[-1] // 16)
         elif self.how == "keyword":
             h = torch.sub(h, other=self.a(h))
+        elif self.how == "add_keyword":
+            h = torch.add(h, other=self.a(h))
         return self.out(h)
 
 
@@ -712,8 +714,9 @@ def test_a_subtracted_zero_initialised_parameter_is_a_bias():
     assert [op.kind for op in traced.graph.ops if op.param is not None and op.param.name == "al"] == ["bias"]
 
 
-@pytest.mark.parametrize("how, match", [("node_alpha", "alpha"), ("keyword", "positionally")])
-def test_a_subtraction_alpha_or_operand_the_frontend_cannot_read_is_a_frontend_error(how, match):
+@pytest.mark.parametrize("how, match", [("node_alpha", "alpha"), ("keyword", "positionally"),
+                                        ("add_keyword", "positionally")])
+def test_an_alpha_or_operand_the_frontend_cannot_read_is_a_frontend_error(how, match):
     with pytest.raises(FrontendError, match=match):
         trace(lambda width: _ParameterSubtraction(width, how), TOKENS, (16, 32), {"x": "BTF"})
 

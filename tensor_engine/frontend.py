@@ -5158,12 +5158,19 @@ class _Builder:
                                 f"{op_key(n)}; embed them (nn.Embedding, a table) or build a fixed table of them")
 
     def add(self, n, args) -> Value:
+        self.positional_operands(n)
         if all(node.kwargs.get("alpha", 1) == 1 for node in self.groups[n.name]):
             return self.addition(n, *args)
         return self.combination(n, args, 1)
 
     def subtract(self, n, args) -> Value:
+        self.positional_operands(n)
         return self.combination(n, args, -1)
+
+    @staticmethod
+    def positional_operands(n) -> None:
+        if n.kwargs.keys() - {"alpha"} or len(n.args) != 2:
+            raise FrontendError(f"{n.name}: the operands of {op_key(n)} are read passed positionally")
 
     def combination(self, n, args, sign: int) -> Value:
         """a + sign * alpha * b (``torch.add`` / ``-`` / ``torch.sub`` / ``.sub`` / ``torch.rsub`` with ``alpha``) as
@@ -5174,8 +5181,6 @@ class _Builder:
         alpha = alphas.pop()
         if alphas or not isinstance(alpha, numbers.Real) or isinstance(alpha, bool) or alpha == 0:
             raise FrontendError(f"{n.name}: alpha must be one nonzero python number in every build")
-        if n.kwargs.keys() - {"alpha"} or len(n.args) != 2:
-            raise FrontendError(f"{n.name}: the operands of {op_key(n)} with alpha are read passed positionally")
         coefficient = sign * alpha
         k = 0 if op_key(n) == "rsub" else 1                 # the scaled operand's argument position
         a, b = args[1 - k], args[k]
