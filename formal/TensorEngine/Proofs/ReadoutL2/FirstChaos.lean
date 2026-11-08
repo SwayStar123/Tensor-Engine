@@ -1,7 +1,7 @@
 /- First Gaussian chaos of f ∈ L²(N(0, I_k)) (`stdPi k`): the L² projection onto span{1, ξ_1, ..., ξ_k} (gpt-6-pro p24,
    Lemma 4.1), with b = E f, a_j = E[ξ_j f], R = f − b − Σ a_j ξ_j. `firstChaos_pythagoras` gives E(f − c − e·ξ)² =
    E R² + (b − c)² + |a − e|², hence best-affine uniqueness, Var f = |a|² + E R² and the criterion E R² ≤ δ² for
-   δ-closeness (δ ≥ 0) to an affine functional (original coordinates only: a Gaussian limit can arise without it). -/
+   δ-closeness to an affine functional (original coordinates only: a Gaussian limit can arise without it). -/
 import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset
