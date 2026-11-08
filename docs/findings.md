@@ -521,7 +521,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The stream sweep's least fixed point is exact where it is a scale; DeepSeek-V4.1's unsettled sweeps are jumps, not slow approaches](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-exact-where-it-is-a-scale-deepseek-v41s-unsettled-sweeps-are-jumps-not-slow-approaches)
+- [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)
 - [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
 - [A wrong rule of a primitive's own fails its case except in seven directions, one of which is an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-is-an-engine-error)
 - [Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-213-of-240-powered-17-unresolved-and-stated-by-their-rules-none-contradicted)

@@ -78,8 +78,8 @@ def free(axes: Iterable[str]):
     """`swept` along ``axes`` whose slices are (r, s(r)) for any scale s >= 0, envelopes formed from them allowed: a
     slice of such an envelope can be a monomial or another envelope, so outside this module a type test telling `Mono`
     from `Envelope` on a scale carrying one of ``axes`` raises `NotUniform` (`_type_test`; the other reads are guarded
-    as in `swept`). Not guarded: type reads bypassing `isinstance` (``type(x) is``, ``match``, union types), which no
-    rule the sweep runs makes on a change."""
+    as in `swept`). Type reads bypassing `isinstance` (``type(x) is``, ``match``, union types) are not guarded here:
+    a free pass runs only the rule language's rules (`rules._certified`), whose evaluator reads none."""
     axes = frozenset(axes)
     token = _FREE.set(_FREE.get() | axes)
     with _HOOK_LOCK:        # installed while any thread is inside: other threads' `_FREE` is empty
@@ -98,6 +98,11 @@ def free(axes: Iterable[str]):
 
 _HOOK_LOCK = threading.Lock()
 _HOOKED = [0]       # `free` blocks open, in every thread
+
+
+def free_axes() -> frozenset[str]:
+    """The axes `free` here."""
+    return _FREE.get()
 
 
 def _type_test(obj, classes) -> bool:

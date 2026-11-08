@@ -10,6 +10,7 @@ import pytest
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, solve
 from tensor_engine.errors import DerivationError
+from tensor_engine import primitives
 from tensor_engine.exponents import NotUniform, mono_max, swept
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
@@ -126,7 +127,8 @@ def _swept(writes, monkeypatch) -> tuple[bool, Mono]:
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         x = streams.get("s", {}).get("prop")
         new = mono_max([v for v in (x, writes(x)) if v is not None])
-        return SweepContext(unsettled=[], issues=[]), None, None, {"s": {"prop": new}}
+        # stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
+        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"prop": new}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
@@ -188,7 +190,8 @@ def _swept_channels(writes, monkeypatch) -> tuple[SweepContext, dict]:
     def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
         old = streams.get("s", {})
         x, y = writes(old.get("x", Mono()), old.get("y", Mono()))
-        return SweepContext(unsettled=[], issues=[]), None, None, {"s": {"x": x, "y": y}}
+        # stands in for the engine's propagation, whose free-axis pass attests its map (`solve._pass`)
+        return SweepContext(unsettled=[], issues=[], certified_map=True), None, None, {"s": {"x": x, "y": y}}
 
     monkeypatch.setattr(solve, "_pass", sweep)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
@@ -277,3 +280,40 @@ def test_a_solved_state_that_is_not_a_sweep_fixed_point_raises(monkeypatch):
     monkeypatch.setattr(solve, "_least_fixed_point", wrong)
     with pytest.raises(RuntimeError, match="is not one of the sweep"):
         _swept_channels(writes, monkeypatch)
+
+
+def _type_branch(x):
+    """x' = max(x, 1 + a x) with t = min(x, 50) and a = 1/2 where t is a `Mono`, 99/100 where it is an envelope (width
+    exponents): the concrete iterates (monomials) approach 2, the swept state's t is an envelope (limit 100)."""
+    x = n() if x is None else x
+    t = x.min(n(width=50))
+    return n(width=1) + x * (Fraction(1, 2) if type(t) is Mono else Fraction(99, 100))
+
+
+def test_a_sweep_branching_on_a_scale_s_form_is_refused_not_solved(monkeypatch):
+    """A Python sweep body that reads a scale's form (here `type(t) is Mono`, which no `isinstance` guard sees) is not
+    the engine's attested propagation: refused, never solved at 100 (the concrete iterates approach 2)."""
+    def sweep(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, checking):
+        x = streams.get("s", {}).get("prop")
+        new = mono_max([v for v in (x, _type_branch(x)) if v is not None])
+        return SweepContext(unsettled=[], issues=[], certified_map=False), None, None, {"s": {"prop": new}}
+
+    monkeypatch.setattr(solve, "_pass", sweep)
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 30)
+    ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {})
+    assert not ctx.settled and "its map is not certified" in ctx.unsettled[0]
+    assert streams["s"]["prop"].le(n(width=2))
+
+
+def test_a_primitive_rule_of_its_own_python_is_refused_on_free_axes(monkeypatch):
+    """The routed stream, its route's delta rule a Python method (wrapping the rule set's, which no guard can tell from
+    one reading a scale's form): the swept pass refuses it (`rules._certified`), so the run stays unsettled."""
+    g, scales = routed_stream()
+    route = next(op for op in g.ops if op.kind == "route")
+    kind = type(primitives.of(route))
+    rule_set_delta = kind.delta
+
+    monkeypatch.setattr(kind, "delta", lambda self, *args: rule_set_delta(self, *args))
+    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
+    assert not d.settled and "route's delta rule is its own Python, not the rule language" in d.unsettled[0]

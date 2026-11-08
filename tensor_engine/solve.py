@@ -77,8 +77,8 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINM
                           Propagation, Stated, Structure, attained_divisors, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, carries_axis, exact_key, free, message, mono_max,
-                        mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, carries_axis, exact_key, free, free_axes, message,
+                        mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -3874,6 +3874,7 @@ class _EvalContext(_Channels):
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
+        self.certified_map = False      # a pass on `exponents.free` axes through the rule language only (`_pass`)
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if self.checking and not expr.le(bound):
@@ -4185,9 +4186,10 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     def solved(final: bool):
         """The sweep's results at the least fixed point (`_least_fixed_point` over every change), or None (a refusal,
         kept: it is tried once outside a proof). A cheaper solve of the changes that moved, the others held, filters
-        first: its refusal refuses (on DeepSeek-V4.1 muon it cuts the refused attempts' cost from 237 s to 29 s), its
-        solution is discarded (the sweep's monotonicity in the held changes is unchecked). Inside an enclosing proof
-        (`swept`) a ``final`` refusal refuses that proof: a slice could solve."""
+        first: its refusal refuses, its solution is discarded (the sweep's monotonicity in the held changes is
+        unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it is the least rests
+        on the certified extraction (`rules._certified`, `exponents.free`) and `fixpoint`'s elimination. Inside an
+        enclosing proof (`swept`) a ``final`` refusal refuses that proof: a slice could solve."""
         if refusal:
             return None
         old, current = _leaves(before), _leaves(streams)
@@ -4278,7 +4280,10 @@ def _least_fixed_point(sweep, streams: dict, solved: set) -> dict:
     state = _with_leaves(streams, {p: base[p] + Mono.of(**{axes[p]: 1}) for p in solved})
     try:
         with free(axes.values()), rule_memo.suspended():
-            mapped = _leaves(sweep(state, False)[3])
+            swept_ctx, _, _, swept_state = sweep(state, False)
+        if not swept_ctx.certified_map:
+            raise Unsolved("the sweep is not the engine's propagation: its map is not certified")
+        mapped = _leaves(swept_state)
         if mapped.keys() != current.keys() or any((mapped[p] is None) != (v is None) for p, v in current.items()):
             raise Unsolved("the swept map changes which channels carry a change")
         at_iterate = {axes[p]: current[p] - base[p] for p in solved}
@@ -4388,6 +4393,7 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     with regimes_read(None) as log:
         out = _propagate(graph, scales, ctx, streams, injected, forward)
     ctx.regimes = tuple(dict.fromkeys(regime for _, regime in log))
+    ctx.certified_map = bool(free_axes())     # the engine's propagation ran on free axes, every rule a rule set's
     return (ctx, *out)
 
 

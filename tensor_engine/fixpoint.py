@@ -1,8 +1,8 @@
 """Exact least fixed points of monotone max-min-affine systems on exponents (the stream sweep's map, `solve`).
 
 A system maps each variable v (an axis name) to a scale over the scaling axes and the variables: a max over groups of
-the min over monomials c(r) + sum_w a_w w, every variable power a_w >= 0, read on every nonnegative ray (r, w). Its
-least fixed point is solved by Bekić elimination: the least v of one equation, with the later variables as parameters,
+the min over monomials c(r) + sum_w a_w w, every variable power a_w >= 0, read on every nonnegative ray (r, w), and at
+least 0 there (a monotone self-map of the variables' range w >= 0: both checked). Its least fixed point is solved by Bekić elimination: the least v of one equation, with the later variables as parameters,
 is a closed form substituted into the rest (Bekić's lemma: the least fixed point of a monotone system is the least
 fixed point of each variable taken in turn, the others held), and back-substituted at the end.
 
@@ -28,13 +28,17 @@ class Unsolved(DerivationError):
 
 def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     """The least fixed point of ``system`` (variable -> its scale), each value free of the variables. Raises `Unsolved`
-    where an equation is not monotone or its least solution is not decided on every ray."""
+    where an equation is not monotone, can be negative (no floor: not a self-map of w >= 0), or its least solution is
+    not decided on every ray."""
     variables = frozenset(system)
     for v, scale in system.items():
         for m in _monomials(scale):
             if any(m.get(w) < 0 for w in variables):
                 with message():
                     raise Unsolved(f"{v}'s map is not monotone: its piece {m} decreases in a variable")
+        if not ONE.le(scale):
+            with message():
+                raise Unsolved(f"{v}'s map {scale} is negative on some ray: no floor at 0, not a self-map of v >= 0")
     solved, remaining = [], dict(system)
     for v in system:
         closed = _least(v, remaining.pop(v))
@@ -58,7 +62,7 @@ def _split(m: Mono, v: str) -> tuple[Fraction, Mono]:
 
 def _least(v: str, scale: Scale) -> Scale:
     """The least v with scale(v) <= v, the other variables as parameters (the module docstring's rule)."""
-    decided, undecided = [ONE], []     # ONE: v >= 0, the variables' range (rays are nonnegative)
+    decided, undecided = [ONE], []     # ONE: v >= 0, the variables' range (the map's floor keeps it there)
     for group in _groups(scale):
         ups, downs, kinds = [], [], set()
         for m in group:

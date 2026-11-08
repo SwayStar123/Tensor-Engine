@@ -35,6 +35,21 @@ def test_a_two_variable_cycle_with_slopes_one_half():
     assert solved == {"x": mono_max([a, b / 2]), "y": mono_max([b, a / 2])}
 
 
+def test_different_nonzero_slopes_in_one_min():
+    """x = max(n, min(L + x/2, n + x/4)): the group's thresholds 2L and 4n/3, its least pre-fixed point their min."""
+    system = {"x": mono_max([n(width=1), mono_min([n(depth=1) + x / 2, n(width=1) + x / 4])])}
+    assert least_fixed_point(system) == {"x": mono_max([n(width=1), mono_min([n(depth=2), n(width="4/3")])])}
+
+
+def test_slope_one_channel_cycles():
+    """x = max(n, y), y = max(L, x): x = y = max(n, L); with y - L feeding x instead, the cycle loses L (the slope-1
+    piece's constant -L <= 0 constrains nothing): x = n, y = max(L, n)."""
+    assert least_fixed_point({"x": mono_max([n(width=1), y]), "y": mono_max([n(depth=1), x])}) == {
+        "x": mono_max([n(width=1), n(depth=1)]), "y": mono_max([n(width=1), n(depth=1)])}
+    assert least_fixed_point({"x": mono_max([n(width=1), y - n(depth=1)]), "y": mono_max([n(depth=1), x])}) == {
+        "x": n(width=1), "y": mono_max([n(width=1), n(depth=1)])}
+
+
 def test_an_expansive_piece_whose_down_set_holds_the_floor_cuts_nothing():
     """x = max(n, 2x - n): 2x - n <= x iff x <= n, so the floor n is a fixed point, the least."""
     assert least_fixed_point({"x": mono_max([n(width=1), x * 2 - n(width=1)])}) == {"x": n(width=1)}
@@ -58,10 +73,15 @@ def test_a_hidden_slope_two_branch_does_not_raise_the_least_fixed_point_to_two()
     ({"x": mono_max([ONE, x + n(width=1)])}, "slope-1 piece of undecided sign"),
     ({"x": n(x=-1, width=1)}, "not monotone"),
     ({"x": mono_max([n(width=1), x * 2 - n(depth=1)])}, "not decided by the threshold rule: .* an expansive piece"),
+    ({"x": n(width=-1)}, "negative on some ray: no floor at 0"),
+    ({"x": x / 2 - n(width=1)}, "negative on some ray: no floor at 0"),
+    ({"x": mono_max([ONE, mono_min([x + n(width=1), n(width=2)])])}, "not decided by the threshold rule"),
 ])
 def test_systems_outside_the_class_are_refused_with_their_reason(system, why):
-    """A slope-1 piece with a positive constant (x = max(1, x + n)), a negative variable power, and an expansive
-    piece (2x - L) whose down-set (x <= L) misses the floor n on the width ray."""
+    """A slope-1 piece with a positive constant (x = max(1, x + n)), a negative variable power, an expansive piece
+    (2x - L) whose down-set (x <= L) misses the floor n on the width ray, maps without their floor at 0 (n^-1 and
+    x/2 - n: not self-maps of x >= 0, so no least fixed point there), and max(0, min(x + n, 2n)), whose least fixed
+    point n^2 is a scale but which the threshold rule does not decide (a sound refusal)."""
     with pytest.raises(Unsolved, match=why):
         least_fixed_point(system)
 
