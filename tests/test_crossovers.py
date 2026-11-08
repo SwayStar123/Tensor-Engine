@@ -423,11 +423,11 @@ def _coverage(draws: int, covered: int, along=0, dropped=Fraction(-1)) -> Crosso
                      covered ** (-1 / float(dropped)), 1, 1.0, (), False, holds="below")
 
 
-def _first_departure(draws, covered, along, dropped, tolerance, decades=8):
+def _first_departure(draws, covered, along, dropped, tolerance, decades=8, digits=40):
     """Independently: the first ratio, on a grid log-spaced from where q = 1 or P = 1 ends the ray (or from r = e^-60),
-    at which the slope of log(1 - (1 - q)^P) in log r (mpmath, 40 digits) exceeds ``tolerance``, refined by
+    at which the slope of log(1 - (1 - q)^P) in log r (mpmath, ``digits`` digits) exceeds ``tolerance``, refined by
     bisection; inf when none up to r = 10^decades."""
-    with mp.workdps(40):
+    with mp.workdps(digits):
         a = mp.mpf(along.numerator) / along.denominator
         b = mp.mpf(dropped.numerator) / dropped.denominator - a
         q0 = mp.mpf(covered) / draws
@@ -507,6 +507,15 @@ def test_a_coverage_departure_just_below_float_overflow_is_finite():
     expected = _first_departure(2, 1, 0, Fraction(-1, 1000), tolerance, decades=309)
     assert expected < math.inf
     assert _coverage(2, 1, 0, Fraction(-1, 1000)).max_ratio(tolerance) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_departure_past_an_overflowing_draw_count_is_exact():
+    """P = 2000 r^2 overflows a float long before the departure at r ~ 1.655e308: the search reads P, q and P y in
+    log space (a product of floats departed at 5.77e160, where the true slope is 4.7e-12)."""
+    tolerance = 0.006426415660625267
+    expected = _first_departure(2000, 1000, 2, Fraction(-1, 100), tolerance, decades=309, digits=100)
+    assert 1.6e308 < expected < math.inf
+    assert _coverage(2000, 1000, 2, Fraction(-1, 100)).max_ratio(tolerance) == pytest.approx(expected, rel=1e-6)
 
 
 def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():

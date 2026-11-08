@@ -27,7 +27,11 @@ class VanishingLead(ValueError):
     """A leading part vanishing at the given base betas: the order there is higher and is not read."""
 
 
-class NotRational(ValueError):
+class NotEvaluated(ValueError):
+    """A filter not evaluated at symbolic betas: the stated refusal `sde` reports."""
+
+
+class NotRational(NotEvaluated):
     """A filter coefficient that is not a rational function of the betas (a root, a float power, ...)."""
 
 
@@ -48,7 +52,7 @@ def _mul(p: dict, q: dict) -> dict:
 
 def _pow(p: dict, n: int) -> dict:
     if n * max((sum(k) for k in p), default=0) > MAX_DEGREE:
-        raise ValueError(f"a gap power of degree above {MAX_DEGREE}")
+        raise NotEvaluated(f"a gap power of degree above {MAX_DEGREE}")
     out = {tuple(0 for _ in next(iter(p))): Fraction(1)}
     for _ in range(n):
         out = _mul(out, p)
@@ -215,6 +219,18 @@ class Gaps:
                 and not any(isinstance(x, np.ndarray) for x in inputs):
             return _OPERATORS[ufunc](*(x.item() if isinstance(x, np.generic) else x for x in inputs))
         raise NotRational(f"numpy's {ufunc.__name__} of {self} is not rational in the betas")
+
+    def __array_function__(self, func, types, args, kwargs):
+        """Every numpy function (where, sum, ...) over a gap function is refused: only arithmetic is exact."""
+        raise NotRational(f"numpy's {func.__name__} of a gap function is not rational in the betas")
+
+    def __getattr__(self, name):
+        # an object array's ufunc loop calls the element's method of the ufunc's name (np.sqrt -> x.sqrt())
+        if isinstance(getattr(np, name, None), np.ufunc):
+            def refused(*args, **kwargs):
+                raise NotRational(f"numpy's {name} of {self} is not rational in the betas")
+            return refused
+        raise AttributeError(f"{type(self).__name__} has no attribute {name!r}")
 
     def evaluate(self, gaps):
         """Its value at numeric gaps (any number type closed under + * /, e.g. mpmath's)."""

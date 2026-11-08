@@ -16,7 +16,7 @@ from .claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERE
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
 from .exponents import Mono
-from .symbolic_betas import Gaps, Lead, VanishingLead, as_gaps, depends_on, lead
+from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
 if TYPE_CHECKING:
@@ -414,7 +414,7 @@ def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[fl
             filt = filter_of(Gaps.betas())
         except NotImplementedError:
             return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
-        except (ValueError, ZeroDivisionError) as reason:
+        except (NotEvaluated, ZeroDivisionError) as reason:
             return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
         tails = [_tail_moves(r, moving, None if off_path else powers, constants) for _, r in filt.tails]
         for moves in tails or [False]:        # a filter without a tail has fixed memory
@@ -573,7 +573,7 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
         filt = data.step_scale_filter(Gaps.betas())
     except NotImplementedError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
-    except (ValueError, ZeroDivisionError) as reason:
+    except (NotEvaluated, ZeroDivisionError) as reason:
         return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
     parts = _filter_parts(filt, powers, constants)
     if isinstance(parts, str):
@@ -674,7 +674,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
         filt = data.momentum_filter(Gaps.betas())
     except NotImplementedError:
         return None, None, f"transform {name} declares no executed momentum filter"
-    except (ValueError, ZeroDivisionError) as reason:
+    except (NotEvaluated, ZeroDivisionError) as reason:
         return None, None, f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
     coefficients = [as_gaps(x) for x in filt.taps] + [as_gaps(x) for tail in filt.tails for x in tail]
     if powers[0] and not any(depends_on(x, 0) for x in coefficients):

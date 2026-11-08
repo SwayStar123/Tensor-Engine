@@ -1409,8 +1409,10 @@ def test_a_tail_gap_whose_move_depends_on_off_path_powers_is_refused():
     assert "is not in (0, 1) near beta = 1" in _memory_refusal(_quotient, MemoryClocks(off, off), (0.9, 0.99))
 
 
-@pytest.mark.parametrize("root", [math.sqrt, lambda beta: beta ** 0.5, np.sqrt, lambda beta: np.exp(beta - 1)],
-                         ids=["sqrt", "power", "numpy-sqrt", "numpy-exp"])
+@pytest.mark.parametrize("root", [math.sqrt, lambda beta: beta ** 0.5, np.sqrt, lambda beta: np.exp(beta - 1),
+                                  lambda beta: np.where(True, beta, 1 - beta),
+                                  lambda beta: np.sqrt(np.array([beta], dtype=object))[0]],
+                         ids=["sqrt", "power", "numpy-sqrt", "numpy-exp", "numpy-where", "object-array-sqrt"])
 def test_a_filter_not_rational_in_the_betas_is_refused(root):
     """A coefficient sqrt(beta) or exp(beta - 1) has no exact order on the clocks: a stated refusal, not a TypeError."""
     assert "not evaluated at symbolic betas" in _memory_refusal(lambda beta1, beta2: root(beta1),

@@ -8,15 +8,12 @@ selecting another branch.
 """
 from __future__ import annotations
 
-import re
-import sys
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field, fields, is_dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
-from functools import cache
 from statistics import NormalDist
-from typing import TYPE_CHECKING, NamedTuple, get_args
+from typing import TYPE_CHECKING, NamedTuple
 
 from .exponents import Envelope, Mono
 
@@ -1196,33 +1193,12 @@ class NamedField(NamedTuple):
     fallback: str | None         # sibling attribute read for an unlisted name
 
 
-@cache
-def _carries_names(cls: type) -> bool:
-    return any(f.metadata.get("names") is not None or "nested" in f.metadata and _carries_names(f.metadata["nested"])
-               for f in fields(cls))
-
-
-def _annotation_types(annotation, module: dict, seen: frozenset[int] = frozenset()) -> Iterator:
-    """Every class an annotation mentions: a string by its identifiers resolved in ``module`` (no eval), aliases and
-    generics by their arguments, recursively."""
-    if isinstance(annotation, str):
-        for n in re.findall(r"[A-Za-z_]\w*", annotation):
-            if n in module:
-                yield from _annotation_types(module[n], module, seen)
-        return
-    if id(annotation) in seen:
-        return
-    yield annotation
-    for arg in get_args(annotation):
-        yield from _annotation_types(arg, module, seen | {id(annotation)})
-
-
 def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
     """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
     ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).
     Entries are names, (name, value) pairs or tensors (`entry_name`); `solve._without_pruned`, `parts._aliased` and
-    `Assumptions.held_for` all walk it; a field declaring neither or both, or naming nothing while its type is a
-    dataclass with name-carrying fields, raises."""
+    `Assumptions.held_for` all walk it; a field declaring neither or both raises (the declaration is read, never
+    the annotation)."""
     found = []
     owner = cls or Assumptions
     for f in fields(owner):
@@ -1231,11 +1207,6 @@ def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[Na
             raise TypeError(f"{where} declares neither names nor nested metadata")
         if f.metadata.keys() >= {"names", "nested"}:
             raise TypeError(f"{where} declares both names and nested metadata")
-        if f.metadata.get("names", True) is None:
-            types = _annotation_types(f.type, vars(sys.modules[owner.__module__]))
-            for typ in types:
-                if is_dataclass(typ) and _carries_names(typ):
-                    raise TypeError(f"{where} names nothing but its type {typ.__name__} has name-carrying fields")
         if "nested" in f.metadata:
             found += name_fields(f.metadata["nested"], path + (f.name,))
         elif f.metadata["names"] is not None:

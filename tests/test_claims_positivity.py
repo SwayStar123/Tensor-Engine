@@ -333,6 +333,19 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
+
+
+def _grouped_softmax() -> Graph:
+    """Softmax over fixed groups of a fixed position axis (`FeatureSoftmax.group_softmax`, a graph's edge groups)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    x.layout = ("batch", Mono(), x.dims[0])
+    h = g.linear(x, g.dim("hidden", width=1), "W")
+    g.loss(g.linear(g.group_softmax(h, 1, (0, 2, 0, 1, 2, 2), "p"), g.dim("out"), "W_out"))
+    return g
+
+
+GRAPHS.append(_grouped_softmax)
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its

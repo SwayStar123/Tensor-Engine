@@ -317,17 +317,43 @@ def _exp(u: float) -> float:
         return math.inf
 
 
-def _psi(z: float) -> float:
-    """z / (e^z - 1): 1 at 0, falling to 0."""
-    return 1.0 if z == 0 else 0.0 if z == math.inf else math.exp(math.log(z) - _log_expm1(z))
+def _log_expm1_log(lz: float) -> float:
+    """log(e^z - 1) from log z, with no intermediate overflow or underflow of z."""
+    z = _exp(lz)
+    if z == math.inf:       # log(e^z - 1) ~ z, itself beyond the largest float
+        return z
+    if z < 1:       # log z + log(expm1(z) / z): z = 0 (underflowed) reads its limit
+        return lz + (math.log(math.expm1(z) / z) if z else 0.0)
+    return _log_expm1(z)
 
 
-def _h(draws: float, y: float) -> float:
-    """P (e^y - 1) / (e^(P y) - 1) for P >= 1: 1 at y = 0 or P = 1, falling in y and in P (d log h / d log P =
-    1 - phi(P y), phi(z) = z / (1 - e^-z) >= 1)."""
-    if y == 0 or draws == 1:
+def _psi(lz: float) -> float:
+    """z / (e^z - 1) from log z: 1 at z = 0, falling to 0."""
+    return 1.0 if lz == -math.inf else 0.0 if lz == math.inf else math.exp(lz - _log_expm1_log(lz))
+
+
+def _phi(ly: float) -> float:
+    """(e^y - 1) / y from log y: 1 at y = 0, rising."""
+    y = _exp(ly)
+    return 1.0 if y == 0 else math.exp(_log_expm1_log(ly) - ly)
+
+
+def _h(lp: float, ly: float) -> float:
+    """P (e^y - 1) / (e^(P y) - 1) from log P >= 0 and log y: 1 at y = 0 or P = 1, falling in y and in P (d log h /
+    d log P = 1 - phi(P y), phi(z) = z / (1 - e^-z) >= 1)."""
+    if ly == -math.inf or lp == 0:
         return 1.0
-    return 0.0 if draws * y == math.inf else math.exp(math.log(draws) + _log_expm1(y) - _log_expm1(draws * y))
+    if ly == math.inf:
+        return 0.0
+    return math.exp(lp + _log_expm1_log(ly) - _log_expm1_log(lp + ly))
+
+
+def _log_y(lq: float) -> float:
+    """log y, y = -log(1 - q), from log q (inf at q >= 1)."""
+    if lq >= 0:
+        return math.inf
+    q = math.exp(lq)
+    return lq + (math.log(-math.log1p(-q) / q) if q else 0.0)
 
 
 COVERAGE_STEPS = 100_000        # a search that neither departs nor certifies within it is undetermined
@@ -341,8 +367,8 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     ``c.dropped`` - a, P q shrinking: a + b < 0), y = -log(1 - q), the slope d log p / du = a psi(P y) + b h(P, y)
     (`_psi`, `_h`), over the ray where q <= 1 and P >= 1. It is not monotone in general (P growing: it can rise past
     |a + b| and fall back), so the first departure is found by a sound left-to-right search: an interval is certified
-    where an enclosure of the slope (psi falls in P y, h in P and in y, psi(P y) <= h <= 1, P and y monotone in u) stays
-    within ``tolerance``, an infinite end by its limit bound; the result is the certified prefix's end (up to float
+    where an enclosure of the slope (psi(P y) (a + b phi(y)), y monotone and log P y convex in u; every quantity read in
+    log space, so no intermediate product overflows) stays within ``tolerance``, an infinite end by its limit bound; the result is the certified prefix's end (up to float
     rounding, no outward rounding), a departure resolved to `COVERAGE_RESOLUTION` (an undecided interval that narrow
     counts as the departure, conservative: only a slope touching the tolerance tangentially stops it earlier)."""
     covered, draws = c.base
@@ -350,29 +376,41 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
         return None
     a = float(draws.size.get(c.axis))
     b = float(c.dropped) - a
-    q0, p0 = covered.base / draws.base, float(draws.base)
-    if p0 < 1 or q0 > 1 or a + b >= 0:
+    lp0 = math.log(draws.base)
+    lq0 = math.log(covered.base) - lp0
+    if lp0 < 0 or lq0 > 0 or a + b >= 0:
         raise ValueError(f"{c}: a coverage needs P >= 1 and q <= 1 at the base and P q shrinking along its axis")
 
-    def ray(u):     # (P, y) at log ratio u
-        q = q0 * _exp(b * u)
-        return max(p0 * _exp(a * u), 1.0), math.inf if q >= 1 else -math.log1p(-q)  # (floors: rounding at ends)
+    def ray(u):     # (log P, log y) at log ratio u: no product is formed outside log space
+        return max(lp0 + a * u, 0.0), _log_y(lq0 + b * u)         # (the floor: rounding at the ray's end)
 
     def slope(u):
-        draws_at, y = ray(u)
-        return a * _psi(draws_at * y) + b * _h(draws_at, y)
+        lp, ly = ray(u)
+        return a * _psi(lp + ly) + b * _h(lp, ly)
+
+    def log_z_slope(u, lp, ly):     # a subgradient of log P y in u (d log y / d log q = q / ((1 - q) y))
+        lq = lq0 + b * u
+        return (a if lp0 + a * u > 0 else 0.0) + b * math.exp(lq - ly) / -math.expm1(lq)
 
     def enclosure(u1, u2):      # the slope's largest magnitude on [u1, u2]
         (p1, y1), (p2, y2) = ray(u1), ray(u2)
-        low_p, high_p, low_y, high_y = min(p1, p2), max(p1, p2), min(y1, y2), max(y1, y2)
-        psi = (_psi(high_p * high_y), _psi(low_p * low_y))
-        h = (max(psi[0], _h(high_p, high_y)), _h(low_p, low_y))
-        ends = [a * x + b * g for x in psi for g in h]
-        return max(abs(min(ends)), abs(max(ends)))
+        if y2 == math.inf or y1 == math.inf:        # the end where q = 1: h and psi by their corners
+            low_p, high_p, low_y, high_y = min(p1, p2), max(p1, p2), min(y1, y2), max(y1, y2)
+            psi = (_psi(high_p + high_y), _psi(low_p + low_y))
+            h = (max(psi[0], _h(high_p, high_y)), _h(low_p, low_y))
+            ends = [a * x + b * g for x in psi for g in h]
+            return max(abs(min(ends)), abs(max(ends)))
+        # slope = psi(z) (a + b phi(y)) (h = phi(y) psi(z), phi(y) = (e^y - 1) / y): y is monotone in u, so a + b phi
+        # is largest at an end; log z = log P + log y is convex in u (log y convex in log q), so it is least at an end
+        # or no lower than where the ends' tangents meet, and psi falls in z
+        z1, z2 = p1 + y1, p2 + y2
+        d1, d2 = log_z_slope(u1, p1, y1), log_z_slope(u2, p2, y2)
+        least = min(z1, z2) if d1 >= 0 or d2 <= 0 else z1 + d1 * (z2 - z1 - d2 * (u2 - u1)) / (d1 - d2)
+        return _psi(least) * max(abs(a + b * _phi(ly)) for ly in (y1, y2))
 
     # the ray's ends: q <= 1 and P >= 1 as rate u <= bound, an upper end for a positive rate, a lower for a negative
     lows, highs = [-math.inf], [math.inf]
-    for bound, rate in ((-math.log(q0), b), (math.log(p0), -a)):
+    for bound, rate in ((-lq0, b), (lp0, -a)):
         if rate:
             (lows if rate < 0 else highs).append(bound / rate)
     low, high = max(lows), min(highs)
@@ -380,11 +418,10 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     def left_tail_holds(u):
         # b >= 0 > a: below the zero of a + b phi(y) (phi(y) = (e^y - 1) / y, rising in u) P y falls in u, so on
         # (-inf, u] |slope| <= max(-a, b e^y) psi(P y) at u (h <= psi(P y) e^y)
-        draws_at, y = ray(u)
-        if y == math.inf:       # q = 1: every draw covers, the slope is 0
+        lp, ly = ray(u)
+        if ly == math.inf:      # q = 1: every draw covers, the slope is 0
             return True
-        return (a + b * (math.expm1(y) / y if y else 1.0) < 0
-                and max(-a, b * _exp(y)) * _psi(draws_at * y) <= tolerance)
+        return a + b * _phi(ly) < 0 and max(-a, b * _exp(_exp(ly))) * _psi(lp + ly) <= tolerance
 
     if low == -math.inf:
         low = min(high, 0.0) - 1
@@ -398,9 +435,9 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     for _ in range(COVERAGE_STEPS):
         if u >= high:
             return _exp(high)
-        draws_at, y = ray(u)
+        psi = _psi(sum(ray(u)))
         # u >= U on an infinite end (b < 0 <= a): P y falls to 0, so the slope lies in [a psi + b, a + b psi]
-        if high == math.inf and max(abs(a * _psi(draws_at * y) + b), abs(a + b * _psi(draws_at * y))) <= tolerance:
+        if high == math.inf and max(abs(a * psi + b), abs(a + b * psi)) <= tolerance:
             return math.inf
         end = min(u + width, high)
         if enclosure(u, end) <= tolerance:
