@@ -554,8 +554,9 @@ def _declared(op) -> set[tuple[int, int]]:
 def test_reshape_links_are_the_executed_index_map():
     """Every declared reshape link (`Reshape.axis_links`, `Unfold.axis_links`) is an axis along which the executed op
     (`run`, on an input whose entries are their flat indices) keeps each entry's coordinate: a feature swap (also of
-    two b axes, crosswise), an unbind of one of two b axes, a row-major regroup keeping its leading dim, a select
-    regroup (the selected axis kept by none), a tensor unfold, and a traced ``physical_shape`` moving a past the
+    two b axes, crosswise), an unbind of one of two b axes, row-major regroups keeping their end dims (a split and a
+    merge in the middle), select regroups (the selected axis kept by none; one changing the feature rank), a tensor
+    unfold, a traced (B, a, T, b) -> (B, T, a b) keeping none, and a traced ``physical_shape`` moving a past the
     position axis, (B, T, a, b) -> (B, a, T, b), which keeps b only (a's coordinate is not kept: a link by its
     unchanged logical dims would join two spaces). An input whose executed layout is not recorded is read as the
     canonical (batch, position, *dims) only where that keeps every feature, each a distinct dim (a traced regroup of
@@ -578,6 +579,9 @@ def test_reshape_links_are_the_executed_index_map():
     cases = [(g.reshape(source((a, b)), (b, a), "swap", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
              (g.reshape(source((b, b)), (b, b), "same", order=(0, 1, 3, 2)).producer, {(0, 1), (1, 0)}),
              (g.reshape(source((c, a, b)), (c, d), "merge").producer, {(0, 0)}),
+             (g.reshape(source((c, d, e)), (c, a, b, e), "middle split").producer, {(0, 0), (3, 2)}),
+             (g.reshape(source((c, a, b, e)), (c, d, e), "middle merge").producer, {(0, 0), (2, 3)}),
+             (g.slice(source((a, b)), (b,), "fewer", select={0: (F(0), F(1, 2))}).producer, {(0, 1)}),
              (g.slice(source((c, a, b)), (c, a, h), "half", select={2: (F(0), F(1, 2))}).producer, {(0, 0), (1, 1)}),
              (g.slice(source((c, h, b, e)), (c, h, b, e2), "past", select={1: (F(0), F(1, 2))}).producer, {(0, 0)}),
              (g.unfold(source((a,), ("batch", 3, a)), (a, taps), "windows",
@@ -586,7 +590,9 @@ def test_reshape_links_are_the_executed_index_map():
     unbind.attrs["physical_index"] = (2, 0)
     moved = g.reshape(source((a, b), ("batch", 3, a, b)), (a, b), "moved").producer
     moved.attrs.update(physical_shape=("batch", a, 3, b), source_batch_axis=0)
-    cases += [(unbind, {(0, 1)}), (moved, {(1, 1)})]
+    merged = g.reshape(source((a, b), ("batch", a, 3, b)), (d,), "merged").producer      # (B, a, T, b) -> (B, T, a b)
+    merged.attrs.update(physical_shape=("batch", 3, d), source_batch_axis=0)
+    cases += [(unbind, {(0, 1)}), (moved, {(1, 1)}), (merged, set())]
     for op, links in cases:
         kept = _kept_coordinates(op, op.inputs[0].physical_layout)
         assert _declared(op) == links and links <= kept, (op.output.name, _declared(op), kept)
@@ -616,8 +622,8 @@ def test_reshape_links_are_the_executed_index_map():
 
 def test_a_feature_reduction_pairs_each_reduced_dim_with_its_own_axis():
     """``over`` (b, c) reduced at physical axes (4, 3), which select (c, b): each entry names the axis holding its dim,
-    so the split graph's ``over`` is those axes' spaces; the retained c is linked to the output, and executed the output
-    varies along it exactly as the input's c does."""
+    so the split graph's ``over`` is those axes' spaces; the retained a is linked to the output, and executed the output
+    varies along it exactly as the input's a does."""
     import torch
     from types import SimpleNamespace
     from tensor_engine.primitives import of
