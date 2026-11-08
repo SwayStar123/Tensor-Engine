@@ -495,12 +495,12 @@ def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
     import torch
 
     from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine.onset import first_block_null
+    from tensor_engine.onset import block_null
     from tensor_engine.parameterization import parameterize
 
     graph = read_graph(distinct=False)
     graph.loss(graph.tensors["read"])
-    assert first_block_null(graph) == frozenset()
+    assert block_null(graph) == frozenset()
     torch.manual_seed(0)
     d = derive_for(graph, ADAM)
     model = GraphModel(graph, d, parameterize(d, ADAM),
@@ -512,12 +512,12 @@ def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
 
 def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser():
     """A weighted read of identical copies is (the weights' sum) x; a normalising consumer ignores that scalar, so the gate's
-    gradient is identically zero in the first block (`nd.first_block_null`, `Primitive.invariance`). Not so for streams that
+    gradient is identically zero in the first block (`nd.block_null`, `Primitive.invariance`). Not so for streams that
     differ, for a reader that is not scale-invariant, nor for the parameters that other consumers also use."""
-    assert nd.onset(read_graph(distinct=False)).first_block_null == {"W_gate", "xh"}      # and the norm gain that only feeds the gate
-    assert nd.onset(read_graph(distinct=True)).first_block_null == frozenset()           # the symmetry-broken control
-    assert nd.onset(read_graph(distinct=False, normalised=False)).first_block_null == frozenset()
-    assert nd.onset(mlp()).first_block_null == frozenset()                                # no copies at all
+    assert nd.onset(read_graph(distinct=False)).block_null == {"W_gate", "xh"}      # and the norm gain that only feeds the gate
+    assert nd.onset(read_graph(distinct=True)).block_null == frozenset()           # the symmetry-broken control
+    assert nd.onset(read_graph(distinct=False, normalised=False)).block_null == frozenset()
+    assert nd.onset(mlp()).block_null == frozenset()                                # no copies at all
 
 
 @pytest.mark.parametrize("random_biases", [False, True])
@@ -529,7 +529,7 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     collapse and the later blocks are live."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
-    assert on.first_block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
+    assert on.block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
 
 

@@ -29,22 +29,22 @@ class Flow:
     per_copy: dict[str, bool]
 
 
-def exact_axes(graph: Graph) -> dict[str, frozenset[str]]:
-    """Copy axes that are structurally exact at each tensor in the given graph prefix."""
-    exact: dict[str, frozenset[str]] = {}
+def exact_axes(graph: Graph) -> dict[str, frozenset[int]]:
+    """The axes (positions) along which each tensor's slices are structurally exact copies in the first block
+    (`Primitive.copy_flow`)."""
+    exact: dict[str, frozenset[int]] = {}
     for op in graph.ops:
-        exact[op.output.name] = of(op).copy_flow(
-            op, [exact.get(t.name, frozenset()) for t in op.inputs])
+        exact[op.output.name] = of(op).copy_flow(op, [exact.get(t.name, frozenset()) for t in op.inputs])
     return exact
 
 
-def computed(graph: Graph) -> dict[str, frozenset[str]]:
+def computed(graph: Graph) -> dict[str, frozenset[int]]:
     """The exact copy axes of each tensor an op computed from copies, not created (an expand's new axes are a broadcast:
     bitwise identical whatever the arithmetic, `assumptions.EXACT_COPIES`)."""
     exact = exact_axes(graph)
     out = {}
     for op in graph.ops:
-        axes = exact[op.output.name] - {op.output.dims[j].name for j in of(op).copy_axes(op)}
+        axes = exact[op.output.name] - set(of(op).copy_axes(op))
         if axes:
             out[op.output.name] = axes
     return out

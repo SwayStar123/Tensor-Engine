@@ -171,7 +171,7 @@ class HyperResidual(Primitive):
                              "executed matrix as a stream mixing over its source axis (`Primitive.mixing_bound`, e.g. "
                              "sinkhorn): an unconstrained mixing's products grow geometrically in depth")
         from .. import copies
-        copy_start = n.name in copies.exact_axes(graph).get(start.name, frozenset())
+        copy_start = 0 in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
         noncancelling_write = (write_producer is not None
                                and of(write_producer).noncancelling(write_producer))
@@ -208,26 +208,23 @@ class HyperResidual(Primitive):
         from .. import copies
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph)
-        starts = copies.exact_axes(graph).get(op.attrs["stream"], frozenset())
-        return frozenset({1}) if op.attrs["copy_axis"].name in starts else frozenset()
+        return frozenset({1}) if 0 in copies.exact_axes(graph).get(op.attrs["stream"], frozenset()) else frozenset()
 
     def copy_flow(self, op, copies):
-        """Identical streams stay identical when the mixing's columns sum to one, and a constant mixing (copies along
-        the stream axis: both its dims) makes any streams identical; either if the write and branch are copies too."""
-        n = op.output.dims[0].name
-        streams = set(copies[0]) if op.attrs["defect"] is None else set()
-        keep = streams | ({n} & copies[1])
-        out = {d.name for d in op.output.dims}
-        for i in (2, 3):
-            keep &= set(copies[i]) | (out - {d.name for d in op.inputs[i].dims})
-        return frozenset(keep & out)
+        """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
+        is one along its target axis k (every target the same sum of the sources) or the streams are and the mixing's
+        columns sum to one; a feature axis is a copy where the stream and the branch are."""
+        stream, mixing, write, branch = copies
+        keep = {k for k in range(1, len(op.output.dims)) if k in stream and k - 1 in branch}
+        if 0 in write and (1 in mixing or (0 in stream and op.attrs["defect"] is None)):
+            keep.add(0)
+        return frozenset(keep)
 
     def invariance(self, op, out, copies):
         """For identical streams the mixing's column sums are one whatever it is: the output does not depend on it (the
         mixing's gradient <g_k, x_j> is the same for every source j, which the fixed-sum projection removes)."""
-        n = op.output.dims[0].name
         operands = [passes(out)] * (len(op.inputs) + (op.param is not None))
-        if op.attrs["defect"] is None and n in copies[0]:
+        if op.attrs["defect"] is None and 0 in copies[0]:
             operands[1] = ALL
         return operands
 

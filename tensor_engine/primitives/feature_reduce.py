@@ -137,10 +137,6 @@ class FeatureReduce(Primitive):
                 centered[0][axis] = None
         return grads, centered
 
-    def copy_flow(self, op, copies):
-        # a keepdim's new singleton dim is no copy axis
-        return super().copy_flow(op, copies) & {dim.name for dim in op.inputs[0].dims}
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
 

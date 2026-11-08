@@ -28,7 +28,7 @@ import torch.nn.functional as F
 from scipy import stats
 from scipy.stats import binom, poisson
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
@@ -1049,7 +1049,7 @@ def test_a_ranking_tied_only_after_a_consensus_block_is_refused(zero_mixing, eps
     two's scores tie: refused at that query (a first-block check misses it). A random mixing makes no consensus, and it
     derives."""
     g = _consensus_stream(zero_mixing, eps)
-    assert "members" not in onset._copies(g)["scores"]
+    assert 0 not in copies.exact_axes(g)["scores"]
     if consensus:
         with pytest.raises(DegenerateInit, match=r"^the ranking of 'routed' is identical copies along 'members' at "
                                                  "init in some block"):
@@ -1089,7 +1089,7 @@ def test_a_ranking_member_specific_at_every_query_derives():
     routed = g.route(g.act(h, "sigmoid", "scores"), g.linear(h, (members, hidden), "W_values"), members,
                      g.dim("top", base_size=1), "routed")
     g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
-    assert "members" not in onset._copies(g)["scores"]
+    assert 0 not in copies.exact_axes(g)["scores"]
     assert "boundary avoidance" in {s.name for s in derive_for(g, ADAM).stated}
 
 
