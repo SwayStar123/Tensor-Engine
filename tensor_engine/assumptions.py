@@ -553,7 +553,7 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "growing count of entries independent along it (Hoeffding) and activations |phi(x)| <= a + b |x|. A join (sum, "
         "product) keeps independence along a dim only for operands with disjoint random sources (random parameters, "
         "a tied one a single source; noise draws; a residual stream's earlier layers), so independent as whole "
-        "vectors: independent coordinates of each do not bound their product's sum. Never a "
+        "vectors given the data: independent coordinates of each do not bound their product's sum. Never a "
         "random map of a sub-Gaussian input (W2 W1 x: E e^(lambda^2 |W1 x|^2 / 2) is infinite at small sizes, and "
         "for W3 W2 W1 x at every size). It rests on i.i.d. zero-mean weight entries at init (Gaussian or uniform: an "
         "orthogonal init's rows are dependent, not covered). "

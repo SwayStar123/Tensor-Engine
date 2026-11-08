@@ -1205,8 +1205,9 @@ def heavier(op: Op, *tails: Tail | None) -> Tail | None:
     (||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2) and a product with a bounded factor (|a b| <= M |b|) stay sub-Gaussian
     at every size, whatever the operands' dependence. Independent along the dims all are only if the operands are
     independent as whole vectors (`independent_operands`): coordinatewise independence of each does not make their
-    product's terms independent (U_i and B_i = Z U_i on an event of probability 1/n, else V_i: sum_i U_i B_i has
-    variance 2n - 1), so otherwise along none."""
+    product's terms independent (U_i and B_i = Z U_i on an event of probability 1/n, else V_i, random signs:
+    E e^(lambda sum_i U_i B_i / sqrt n) >= cosh(lambda sqrt n) / n), so otherwise along none (conservative: a function
+    of the other operand's own entries, tanh(h) h, would keep it)."""
     if None in tails:
         return None
     law = SUBGAUSSIAN if any(t.law == SUBGAUSSIAN for t in tails) else BOUNDED

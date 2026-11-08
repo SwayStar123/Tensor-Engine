@@ -5118,7 +5118,8 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
     independent along no dim (`derived_scale_tail`), so its sum over a growing count, or that of a tanh of it, derives
     none, as the data's own sum does, and exp of such a sum is refused; so is data times or plus a sub-Gaussian map. A
     tanh of a linear map is bounded and independent along its output dim given the map's input: scaled and summed, it
-    is sub-Gaussian. Joined with the map it is a function of, it shares the map's random source: along none."""
+    is sub-Gaussian. Joined with the map it is a function of, it shares the map's random source: along none
+    (conservative: tanh(h_i) h_i are in fact independent given x)."""
     g = Graph()
     n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
     u = g.input("u", n, encoding="dense")
@@ -5148,12 +5149,12 @@ def test_bounded_data_gives_no_independence_a_scale_or_a_bounded_map_could_resto
 @pytest.mark.parametrize("shared", ("chained", "added"))
 def test_a_join_of_operands_sharing_a_random_source_is_independent_along_no_dim(shared):
     """Each operand independent along n does not make their product's terms independent (U_i, B_i = Z U_i on an
-    event of probability 1/n, else V_i: sum_i U_i B_i has variance 2n - 1), so a join (product, sum, bias) of operands
-    sharing a random source (`primitives.base.random_sources`: b reads a's map W1, chained or through a sum; a bias on
-    such a sum) keeps its law but no independence; a growing sum of their product derives none and exp of it is
-    refused. Operands with
-    disjoint sources (other maps, the same data x) are independent as whole vectors: their product summed over n is
-    sub-Gaussian and exp of it reads `subgaussian_input`."""
+    event of probability 1/n, else V_i: E e^(lambda sum_i U_i B_i / sqrt n) >= cosh(lambda sqrt n) / n), so a join
+    (product, sum, bias) of operands sharing a random source (`primitives.base.random_sources`: b reads a's map W1,
+    chained or through a sum; a bias on such a sum) conservatively keeps its law but no independence (here the terms
+    are in fact independent given a; the rule does not see that); a growing sum of their product derives none and exp
+    of it is refused. Operands with disjoint sources (other maps, the same data x) are independent as whole vectors:
+    their product summed over n is sub-Gaussian and exp of it reads `subgaussian_input`."""
     g = Graph()
     n, one = g.dim("hidden", width=1), g.dim("one", base_size=1)
     x, y = g.input("x", g.dim("in")), g.input("y", g.dim("in2"))
