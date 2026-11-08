@@ -111,7 +111,7 @@ class Gpt:
         return self.inputs(draw(data.tokens)), draw(data.targets)
 
     def loss(self, model, inputs, targets, batch):
-        """The mean loss over the batch and positions (`validate._mean_loss`, as `validate.measure`, `step_constants`)."""
+        """The mean cross-entropy over the batch and positions (`validate._mean_loss`, as `step_constants`)."""
         logits, _ = model(None, inputs=inputs)
         return _mean_loss(self.graph, logits, targets, batch)
 

@@ -14,7 +14,7 @@ from tensor_engine.validate import conformance
 
 def selected():
     """The changes the AttnRes case expects to deviate along depth (`depth_read._deviations`)."""
-    return {d.name for d in _deviations(("depth",), dict(ATTNRES_KWARGS)) if d.quantity == "delta"}
+    return {d.name for d in _deviations(("depth",)) if d.quantity == "delta"}
 
 
 def _errors(graph, optimizer, step, seed):
