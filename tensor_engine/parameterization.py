@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
 from .capture import Capture
+from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
@@ -120,7 +121,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if (why := unstepped(d, optimizer)) is not None:
         raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
     if not d.settled:
-        raise ValueError("coefficients not derived: the derivation's fixed points did not settle ("
+        raise DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                          + "; ".join(d.unsettled) + ")")
     rules = {}
     positions = d.graph.positions

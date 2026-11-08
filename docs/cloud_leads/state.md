@@ -11,12 +11,12 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 - #141 (task 77b, eevee): review fixes (M9 clock from fitted powers, pruned shares, route selection slope). Audit
   groups 1, 2, 3, 5 wait on it; group 7 on #134; group 9 after them.
 - #142 (task 81b, psyduck): per-primitive positional axis alignment in tp/spaces.py (review round 3). Then task 97.
-- Task 95 (moonshots 3, chansey, stalled until Sun 02:30): #145 (p27), #146 (p24), #147 (p26), #143 (prompts, p25
-  triage): self-check. Open: attention / pool with keys and values from one input (measured o ~ max(T^-1/2,
-  n^-1/2), engine −1/2).
+- Task 95 (moonshots 3, chansey): #146 merged. #145 (p27 + frozen parameters: keep them in d.params) and #147
+  (p26, pool, attention option A: missed dense shrinking-score rays, stale Lean Attn model, θ ≡ 1 aliasing) in
+  review fixes; #143 (prompts) to merge after them.
 - Task 96 (squirtle): exact Hotelling lack-of-fit for 1a.1, gate 2.1's drift TOST, toy optimum drift; JUPITER seed
   budgets go to the user after its re-derived counts.
-- Merged this round: #135, #138, #139, #144.
+- Merged this round: #135, #138, #139, #144, #146; bd03b7805 (master fix after #135).
 - Master defect (from #138's run, plausible per review, not yet confirmed): RuleCheck
   `test_every_branch_of_a_modelled_rule_is_exercised` fails; `rules.py` `gain_helper.wrapped` arm has no recorder.
 - Fast tier at #139's head: 39 min on a loaded box (29 earlier); watch it.
@@ -31,7 +31,8 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
-P29–P35 (task 95, in results/pro_prompts/; "Beyond" lines de-overlapped) with the user. Answers → a moonshots-4
+P29–P36 (task 95, in results/pro_prompts/; "Beyond" lines de-overlapped; P36 = attention's score scale, (C)) with
+the user. Answers → a moonshots-4
 lead.
 
 ## Pending user decisions (don't act on them)

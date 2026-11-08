@@ -5,8 +5,27 @@ import TensorEngine.Proofs.CLT.HomogeneousRelu
 import TensorEngine.Proofs.CLT.LayeredPL
 import TensorEngine.Proofs.CLT.NetworkNative
 import TensorEngine.Proofs.CLT.ReadoutRateWitness
+import TensorEngine.Proofs.ReadoutL2.RevealCLT
 
 namespace TensorEngine
+
+theorem readout_first_chaos_identity_holds : readout_first_chaos_identity :=
+  fun hf => ⟨ReadoutL2.firstChaos_pythagoras hf, ReadoutL2.variance_firstChaos hf,
+    fun φ m U ξ => ⟨ReadoutL2.readout_firstChaos φ m U ξ, ReadoutL2.readout_variance φ m U ξ⟩⟩
+
+theorem readout_init_second_moment_identity_holds : readout_init_second_moment_identity :=
+  fun hφm ξ hφ => ⟨ReadoutL2.readout_mean hφm ξ hφ, ReadoutL2.readout_second_moment hφm ξ hφ⟩
+
+theorem readout_init_second_moment_scaling_holds : readout_init_second_moment_scaling := by
+  intro n N w hN hn
+  rw [hn, ← Real.rpow_natCast, ← Real.rpow_mul hN.le, one_div, ← Real.rpow_neg hN.le]
+  congr 1
+  norm_num
+  ring
+
+theorem trained_reader_transcript_identity_holds : trained_reader_transcript_identity :=
+  ⟨@ReadoutL2.reveal_out_one, @ReadoutL2.reveal_norm, @ReadoutL2.reveal_none,
+    fun hc hd ηu ηv ξ => ReadoutL2.reveal_step_clt hc hd ηu ηv ξ⟩
 
 theorem netsor_first_layer_joint_clt_identity_holds : netsor_first_layer_joint_clt_identity :=
   fun x ψ hψ => CLT.netsor_first_layer_joint_clt x hψ
