@@ -116,8 +116,8 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     q = lin(a, (heads, head_dim), "W_q")
     if kv_groups:
         kv_heads = g.dim("kv_heads")
-        k = g.expand(lin(a, (kv_heads, head_dim), "W_k"), (heads, head_dim), "k_rep")
-        v = g.expand(lin(a, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep")
+        k = g.expand(lin(a, (kv_heads, head_dim), "W_k"), (heads, head_dim), "k_rep", new=())
+        v = g.expand(lin(a, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep", new=())
     else:
         k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "kv")
     if qk_norm:
@@ -304,8 +304,9 @@ def parallel_block() -> Graph:
     heads, kv_heads, head_dim = g.dim("heads", width=1), g.dim("kv_heads"), g.dim("head_dim")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     q = g.rope(g.linear(h, (heads, head_dim), "W_q"), "q_rope", over=head_dim)
-    k = g.expand(g.rope(g.linear(h, (kv_heads, head_dim), "W_k"), "k_rope", over=head_dim), (heads, head_dim), "k_rep")
-    v = g.expand(g.linear(h, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep")
+    k = g.expand(g.rope(g.linear(h, (kv_heads, head_dim), "W_k"), "k_rope", over=head_dim), (heads, head_dim), "k_rep",
+                 new=())
+    v = g.expand(g.linear(h, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep", new=())
     u = g.mul(g.act(g.linear(h, d_ff, "W_gate"), "silu", name="gate"), g.linear(h, d_ff, "W_up"), "glu")
     mlp = g.gain(g.linear(u, d, "W_down"), "layer_scale", dims=(d,))
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
@@ -492,7 +493,7 @@ def copy_sum(trainable: bool = True, grow_slot: bool = False) -> Graph:
     d_in, slot, heads = g.dim("in"), g.dim("slot", width=int(grow_slot)), g.dim("heads", width=1)
     n, d_out = g.dim("hidden", width=1), g.dim("out")
     v = g.linear(g.input("x", d_in), slot, "V")
-    vr = g.expand(v, (heads, slot), "v_rep")
+    vr = g.expand(v, (heads, slot), "v_rep", new=(0,))
     z = g.act(g.linear(vr, n, "W_c"), "relu", name="z")
     g.loss(g.linear(z, d_out, "W_out"))
     if not trainable:
@@ -509,7 +510,7 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -
     ``eps``: the Sinkhorn's."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
-    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies")
+    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
     for l in range(blocks):
         xh = g.norm(X, f"xh{l}", gain=False)
 
@@ -522,7 +523,7 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -
              else g.act(gate((n, n), "res"), "sigmoid", name=f"B{l}"))
         h = g.norm(g.mix(A, X, n, f"read{l}"), f"ln{l}")
         b = g.linear(g.act(g.linear(h, d_ff, f"W_up{l}"), "relu", name=f"act{l}"), d, f"W_down{l}")
-        write = g.mul(g.expand(C, (n, d), f"Cx{l}"), g.expand(b, (n, d), f"bx{l}"), f"write{l}")
+        write = g.mul(g.expand(C, (n, d), f"Cx{l}", new=(1,)), g.expand(b, (n, d), f"bx{l}", new=(0,)), f"write{l}")
         X = g.add(g.mix(B, X, n, f"mixed{l}"), write, f"X{l + 1}")
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre"), "sigmoid", name="head_pre")
@@ -540,7 +541,7 @@ def gated_residual(broadcast: bool = False) -> Graph:
     f = g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     gate = g.act(g.linear(x, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
     if broadcast:
-        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d", new=(0,))
     h = g.residual(h, g.mul(gate, f, "gated"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     return g

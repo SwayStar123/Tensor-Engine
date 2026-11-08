@@ -883,7 +883,7 @@ def _hyper_graph(width=False, streams=False):
     growth = {"width": 1} if width else {}
     d, d_ff = g.dim("d", **growth), g.dim("d_ff", **growth)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
     A, C = (g.act(g.linear(xh, (n,), "W_" + name), "sigmoid", name=name) for name in ("pre", "post"))
     B = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")

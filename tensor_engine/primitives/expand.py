@@ -2,8 +2,8 @@
 broadcast over heads, a residual stream copied into n streams).
 
 Which input dim each output dim copies is the op's ``sources`` (an input index, or None for a new axis of copies; an
-output dim larger than its source repeats each feature, as torch.repeat_interleave): given by the builder's ``new``
-(the frontend's axis provenance), else read from the dims (`copy_map`)."""
+output dim larger than its source repeats each feature, as torch.repeat_interleave), from the builder's ``new``: never
+read from the dims, which may coincide (e.g. as many kv heads as copies of each)."""
 from __future__ import annotations
 
 from .. import rulelang
@@ -59,12 +59,11 @@ class Expand(Gather, Primitive):
         return (*prefix, *op.output.dims)
 
     @staticmethod
-    def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, new: tuple[int, ...] | None = None) -> Tensor:
+    def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:
         """Repeat x's features into more copies (e.g. key/value heads shared by several query heads
         in grouped-query attention). The gradient then sums over the copies. ``new``: the output axes that are new axes
-        of copies, the others repeating x's in order (default: read from the dims, `copy_map`)."""
-        sources = copy_map(x.dims, dims) if new is None else placed_sources(len(x.dims), len(dims), new)
-        return graph._op(Expand.kind, (x,), dims, name, sources=tuple(sources))
+        of copies, the others repeating x's in order."""
+        return graph._op(Expand.kind, (x,), dims, name, sources=tuple(placed_sources(len(x.dims), len(dims), new)))
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -155,21 +154,6 @@ class Expand(Gather, Primitive):
         copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
         return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
-
-
-def copy_map(in_dims: tuple, out_dims: tuple) -> list:
-    """For each output dim, the index of the input dim it repeats, or None for a new axis of copies: matched from the
-    right, an output dim is the input dim's own (the same `Dim`) or at the same place from the right (repeated, e.g.
-    kv heads -> query heads); otherwise it is new (e.g. (d,) -> (n, d), (kv,) -> (kv, group))."""
-    out: list = [None] * len(out_dims)
-    i = len(in_dims) - 1
-    for j in range(len(out_dims) - 1, -1, -1):
-        if i >= 0 and (out_dims[j] is in_dims[i] or j == i):
-            out[j] = i
-            i -= 1
-    if i >= 0:
-        raise ValueError(f"expand: no copy map from {in_dims} to {out_dims}")
-    return out
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

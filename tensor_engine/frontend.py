@@ -171,6 +171,8 @@ class Axis:
     merged: tuple | None = field(default=None, compare=False)
     # the key positions of pairwise (query, key) scores; None: keys flattened with other positions (no loss role)
     keys: bool | None = field(default=False, compare=False)
+    # a size-1 axis the model inserted (None indexing, unsqueeze, a view's literal 1), not a selected or reduced one
+    inserted: bool = field(default=False, compare=False)
 
 
 def position_axis(n, value: "Value") -> Axis:
@@ -4826,7 +4828,7 @@ class _Builder:
         if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
             dim = node_argument(n1, "dim", 1)
             axes = list(args[0].axes)
-            axes.insert(dim % (len(axes) + 1), Axis("pos"))       # a size-1 axis, as indexing with None
+            axes.insert(dim % (len(axes) + 1), Axis("pos", inserted=True))       # as indexing with None
             x = args[0]
             if x.kind != "float":
                 return replace(x, axes=axes)
@@ -5583,7 +5585,7 @@ class _Builder:
         if x.physical_axes is not None:
             order = self.physical_token_order(n, x, positions=None)
             tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_expand_canonical", order=order)
-        tensor = self.g.expand(tensor, self.feat_dims(axes), n.name + "_expand", ())     # features broadcast in place
+        tensor = self.g.expand(tensor, self.feat_dims(axes), n.name + "_expand", new=())     # broadcast in place
         if order is not None:
             tensor = self.g.reshape(tensor, self.feat_dims(axes), n.name + "_expand_restore",
                                     order=[order.index(k) for k in range(len(order))])
@@ -5969,7 +5971,8 @@ class _Builder:
                     elif not inserted:
                         axes.extend(target_features)
                         inserted = True
-            x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared"),
+            new = tuple(range(len(target_dims) - len(source_dims)))     # target features ahead of the source's
+            x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared", new=new),
                         axes=axes)
             if shared_role is not None:
                 self.traced.internal_nodes[x.tensor.name] = (n.name, shared_role)
@@ -6059,6 +6062,14 @@ class _Builder:
         self.traced.layout_nodes[scores.name] = n.name          # the node's entries, before the rows' reshape
         return Value(rows, [Axis("batch"), Axis("pos", keys=True)])
 
+    def broadcast_heads(self, n, args, i: int) -> tuple[int, ...]:
+        """The size-1 position axes of attention operand ``i`` ahead of its (position, feature) pair that broadcast
+        against a query feature axis (numpy broadcasting: they take the query's axis, so they are copies of it)."""
+        x, offset = args[i], len(args[0].axes) - len(args[i].axes)
+        return tuple(k for k in range(len(x.axes) - 2)
+                     if x.axes[k].role == "pos" and set(self.sizes(n.args[i], k)) == {1} and 0 <= k + offset
+                     and args[0].axes[k + offset].role == "feat" and set(self.sizes(n.args[0], k + offset)) != {1})
+
     def sdpa(self, n, args) -> Value:
         """Lower scaled dot-product attention to a contraction, masked softmax, and attend."""
         if len(n.args) < 3:
@@ -6075,8 +6086,8 @@ class _Builder:
             v_heads = self.sizes(n.args[2], -3)
             for heads in zip(q_heads, k_heads, v_heads):
                 _validate_gqa_heads(n.name, *heads)
-        key_singleton_heads = ((len(args[1].axes) - 3,) if enable_gqa[0] else ())
-        value_singleton_heads = ((len(args[2].axes) - 3,) if enable_gqa[0] else ())
+        key_singleton_heads = ((len(args[1].axes) - 3,) if enable_gqa[0] else self.broadcast_heads(n, args, 1))
+        value_singleton_heads = ((len(args[2].axes) - 3,) if enable_gqa[0] else self.broadcast_heads(n, args, 2))
         query_features = [axis for axis in q.axes if axis.role == "feat"]
         k_features = [axis for axis in args[1].axes if axis.role == "feat"]
         v_features = [axis for axis in args[2].axes if axis.role == "feat"]
@@ -6084,11 +6095,13 @@ class _Builder:
         roles, obstacle = usable_roles(n, dropout_p=rates)
         k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
                                    singleton_indices=key_singleton_heads,
-                                   target_features=query_features[:-1] + k_features[-1:] if enable_gqa[0] else None,
+                                   target_features=query_features[:-1] + k_features[-1:]
+                                   if enable_gqa[0] or key_singleton_heads else None,
                                    grouped=enable_gqa[0], shared_role=operand_role(n, 1, roles))
         v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
                                    singleton_indices=value_singleton_heads,
-                                   target_features=query_features[:-1] + v_features[-1:] if enable_gqa[0] else None,
+                                   target_features=query_features[:-1] + v_features[-1:]
+                                   if enable_gqa[0] or value_singleton_heads else None,
                                    grouped=enable_gqa[0], shared_role=operand_role(n, 2, roles))
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
@@ -6185,7 +6198,7 @@ class _Builder:
             # a traced size-1 output is a new axis unless its extent reads a runtime extent (a split, e.g. one window)
             if j < len(outs) and outs[j] == one and (i >= len(ins) or ins[i] != one) and (
                     i >= len(ins) or j >= len(runtime_shape) or runtime_shape[j] is None):
-                axes.append(Axis("pos"))
+                axes.append(Axis("pos", inserted=True))
                 j += 1
                 continue
             group_in, group_out = [i], [j]
@@ -6735,11 +6748,12 @@ class _Builder:
         new axes of copies are the axes that become features (axis provenance, never their sizes)."""
         features = [k for k, axis in enumerate(axes) if axis.role == "feat"]
         new = tuple(j for j, k in enumerate(features) if x.axes[k].role != "feat")
-        if x.physical_axes is not None:
-            copied = [k for k, (before, after) in enumerate(zip(x.axes, axes))
-                      if before.role == "pos" and after.role == "feat"]
+        copied = [k for k, (before, after) in enumerate(zip(x.axes, axes))
+                  if before.role == "pos" and after.role == "feat"]
+        # executed as laid out: a recorded order, or (batch, its one position axis, features)
+        if x.physical_axes is not None or copied and self.standard_layout(x):
             if not copied:
-                return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new), axes,
+                return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes,
                              physical_axes=list(x.physical_axes))
             if any(self.sizes(source, k)[0] != 1 for k in copied):
                 raise FrontendError(f"{n.name}: copies require singleton position axes")
@@ -6757,20 +6771,20 @@ class _Builder:
                     raise FrontendError(f"{n.name}: copies require a leading batch axis")
                 kept_value = Value(tensor, [x.axes[k] for k in kept], physical_axes=remaining)
                 x = self.canonical_operand(n, kept_value, "_copies_canonical", positions=remaining.count("pos"))
-        return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new), axes)
+        return Value(self.g.expand(x.tensor, self.feat_dims(axes), name, new=new), axes)
 
     def copy_axis(self, n, x: Value, k: int) -> Axis:
-        """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries becomes. A position axis must
-        precede it and only feature axes follow it, or a feature axis precedes it and its copy count is not a
-        runtime position extent (else it could be copies over positions, which are implicit)."""
+        """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries becomes: an axis the model inserted
+        (`Axis.inserted`) copied a count that is not a runtime position extent (e.g. one key head per query head), or
+        one a position axis precedes and only feature axes follow. Else it could be copies over positions (a selected
+        or reduced position axis broadcast back), which are implicit."""
         if any(s != 1 for s in self.sizes(n.args[0], k)):
             raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
         sizes = n.args[1] if len(n.args) == 2 and isinstance(n.args[1], (tuple, list)) else n.args[1:]
-        among_features = k > 0 and x.axes[k - 1].role == "feat" and len(sizes) == len(x.axes) \
-            and not self.depends_on_runtime_extent(sizes[k])     # e.g. grouped-query key heads copied per query
-        if not among_features and not trailing_copies(x.axes, k):
+        inserted = x.axes[k].inserted and len(sizes) == len(x.axes) and not self.depends_on_runtime_extent(sizes[k])
+        if not inserted and not trailing_copies(x.axes, k):
             raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?); copy along "
-                                "a size-1 axis placed after the position axes, among the features")
+                                "an inserted size-1 axis (None, unsqueeze) by a fixed count")
         return Axis("feat", self.dim(*self.sizes(n, k)))
 
     def index(self, n, x: Value, index) -> Value:
@@ -6824,7 +6838,7 @@ class _Builder:
                 if len(set(self.sizes(n.args[0], i))) != 1:
                     raise FrontendError(f"{n.name}: indexing selection from a growing position axis is not supported")
             if it is None:
-                axes.append(Axis("pos"))
+                axes.append(Axis("pos", inserted=True))
             elif isinstance(it, slice):
                 axis = x.axes[i]
                 if axis.role != "feat" and it != slice(None):

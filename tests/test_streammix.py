@@ -25,7 +25,7 @@ from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE
 from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
-from tensor_engine.primitives.expand import copy_map, expand_copies, placed_sources
+from tensor_engine.primitives.expand import expand_copies, placed_sources
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -131,7 +131,7 @@ def test_sinkhorn_requires_bounded_logits():
 def test_hyper_residual_needs_a_substochastic_product_bound():
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
-    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "s", depth=L)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
     with pytest.raises(ValueError, match="mixing_bound"):
@@ -654,17 +654,18 @@ def test_hyper_update_and_mix_against_einsum():
 def test_expand_executes_copies_and_repeats():
     g = Graph()
     d, n, kv, h = g.dim("d"), g.dim("n"), g.dim("kv"), g.dim("h")
-    assert copy_map((d,), (n, d)) == [None, 0]
-    assert copy_map((kv, d), (h, d)) == [0, 1]
-    assert copy_map((kv,), (kv, n)) == [0, None]
+    assert placed_sources(1, 2, (0,)) == [None, 0]
+    assert placed_sources(2, 2, ()) == [0, 1]
+    assert placed_sources(1, 2, (1,)) == [0, None]
+    with pytest.raises(ValueError, match="new axes"):
+        placed_sources(2, 2, (0,))
     sizes = {"d": 3, "n": 2, "kv": 2, "h": 4}
     size = lambda dim: sizes[dim.name]      # noqa: E731
     x = torch.randn(2, 5, 3)
-    assert torch.equal(expand_copies(x, copy_map((d,), (n, d)), (n, d), size), x[:, :, None].expand(2, 5, 2, 3))
+    assert torch.equal(expand_copies(x, placed_sources(1, 2, (0,)), (n, d), size), x[:, :, None].expand(2, 5, 2, 3))
     y = torch.randn(2, 5, 2, 3)
-    assert torch.equal(expand_copies(y, copy_map((kv, d), (h, d)), (h, d), size), y.repeat_interleave(2, dim=2))
+    assert torch.equal(expand_copies(y, placed_sources(2, 2, ()), (h, d), size), y.repeat_interleave(2, dim=2))
     # copies of each kv head placed after it, as many as there are kv heads (the same dim): the given new axis decides
-    assert placed_sources(2, 3, (1,)) == [0, None, 1]
     assert torch.equal(expand_copies(y, placed_sources(2, 3, (1,)), (kv, kv, d), size),
                        y[:, :, :, None].expand(2, 5, 2, 2, 3))
 
@@ -957,19 +958,24 @@ def test_score_clip_rejects_a_one_sided_decoupled_split():
         ScoreClip(model, tau=1.0)
 
 
-class Ambiguous(nn.Module):
-    def __init__(self, width: int):
+class Pooled(nn.Module):
+    def __init__(self, width: int, inserted: bool):
         super().__init__()
-        self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
+        self.inserted = inserted
+        self.emb, self.head = nn.Embedding(64, width), nn.Linear(4 * width, 64)
 
     def forward(self, idx):
-        x = self.emb(idx).mean(dim=1)                    # (B, d): no position axis left
-        return self.head(x.unsqueeze(1).expand(-1, 4, -1))
+        h = self.emb(idx)                                # no position axis left after the pooling
+        x = h.mean(dim=1).unsqueeze(1) if self.inserted else h.mean(dim=1, keepdim=True)
+        return self.head(x.expand(-1, 4, -1).flatten(1))
 
 
-def test_copies_without_a_position_axis_are_refused():
+def test_copies_along_an_inserted_axis_are_features_and_along_a_pooled_position_refused():
+    """An inserted size-1 axis copied a fixed number of times is a feature axis of copies; the same shape from a
+    pooled position axis could be that position broadcast back over positions."""
+    assert "expand" in [op.kind for op in trace(lambda w: Pooled(w, True), TOKENS, (32, 64), {"idx": "BT"}).graph.ops]
     with pytest.raises(FrontendError, match="ambiguous"):
-        trace(Ambiguous, TOKENS, (32, 64), {"idx": "BT"})
+        trace(lambda w: Pooled(w, False), TOKENS, (32, 64), {"idx": "BT"})
 
 
 def _indexer_graph():
@@ -979,7 +985,7 @@ def _indexer_graph():
     vocab, d, heads, hd = g.dim("vocab"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     q = g.linear(x, (heads, hd), "W_q")
-    k = g.expand(g.linear(x, (hd,), "W_k"), (heads, hd), "k_shared")
+    k = g.expand(g.linear(x, (hd,), "W_k"), (heads, hd), "k_shared", new=(0,))
     scores = g.act(g.contract(q, k, hd, "scores"), "relu", name="relu")
     w = g.linear(x, (heads,), "W_w")
     index = g.mix(w, scores, heads, "index", scale=None, keys=g.seq)

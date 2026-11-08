@@ -297,8 +297,36 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
             y = kv[:, :, None].expand(B, self.n_kv, self.n_rep, T, self.hd).reshape(B, self.n_kv * self.n_rep, T, self.hd)
             return self.out(y.transpose(1, 2).reshape(B, T, -1))
 
-    for n_kv, n_rep in ((2, 3), (3, 2), (2, 2), (3, 3), (4, 1)):
+    for n_kv, n_rep in ((2, 3), (3, 2), (2, 2), (3, 3), (4, 1), (1, 4)):
         trace(lambda width: Repeat(width, n_kv, n_rep), TOKENS, (16, 32), {"x": "BTF"})
+
+
+class _OneKeyHead(nn.Module):
+    """Multi-query attention: 4 query heads, one key / value head shared by all of them."""
+
+    def __init__(self, width, how):
+        super().__init__()
+        self.how = how
+        self.a = nn.Linear(width, width, bias=False)
+        self.k = nn.Linear(width, width // 4, bias=False)
+        self.v = nn.Linear(width, width // 4, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        B, T, D = x.shape
+        h = self.a(x)
+        q, k, v = h.view(B, T, 4, -1).transpose(1, 2), self.k(h)[:, None], self.v(h)[:, None]
+        if self.how == "expand":
+            k, v = k.expand(B, 4, T, D // 4), v.expand(B, 4, T, D // 4)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)    # "broadcast": SDPA broadcasts the head axis
+        return self.out(y.transpose(1, 2).reshape(B, T, D))
+
+
+@pytest.mark.parametrize("how", ["expand", "broadcast"])
+def test_one_key_head_copied_to_every_query_head(how):
+    """k[:, None] is an inserted head axis: copied to the query heads, explicitly or by SDPA's broadcasting."""
+    kinds = _kinds(lambda width: _OneKeyHead(width, how))
+    assert kinds.count("expand") == 2 and "attend" in kinds
 
 
 @pytest.mark.parametrize("how, what", [
