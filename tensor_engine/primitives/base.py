@@ -61,6 +61,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
+from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
@@ -228,7 +229,7 @@ class UnsupportedFirstStepError(NotImplementedError):
 
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
-ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
+ANY = "any"                # every change: the loss ignores the tensor (a one-entry gain: every rescaling; contains all)
 LOCAL = "local"            # beside ANY: only every small one (gradient identically zero; a finite change may matter)
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
@@ -886,12 +887,26 @@ class Primitive:
         what ``out`` carries."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
+    def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
+        """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input
+        passes it, and a homogeneous one-entry parameter (nonzero degree) is `ALL` (zero gradient wherever nonzero)."""
+        kinds = self.invariance(op, out, copies)
+        if SCALE not in out:
+            return kinds
+        r = self.rescaling(op)
+        free = {s for s, a in r.degrees.items() if a and s not in r.stated and not any(t.get(s) for t in r.ties)}
+        wise = self.position_map(op) == POSITION_WISE
+        derived = [k | {SCALE} if i in free and wise else k for i, k in enumerate(kinds[:len(op.inputs)])]
+        if op.param is not None:
+            derived.append(ALL if PARAM in free and not op.param.shape else kinds[-1])
+        return derived
+
     def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
-        """`invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances (not
-        ignored at out=∅): those hold of small changes only."""
-        own = self.invariance(op, frozenset(), copies)
+        """`derived_invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances
+        (not ignored at out=∅): those hold of small changes only."""
+        own = self.derived_invariance(op, frozenset(), copies)
         return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
-                for kinds, exact in zip(self.invariance(op, out, copies), own)]
+                for kinds, exact in zip(self.derived_invariance(op, out, copies), own)]
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
@@ -1068,14 +1083,6 @@ def coupled_examples(op: Op) -> tuple[Stated, ...]:
 def undeclared(kind: str, sums: str):
     """A primitive's accumulations that are not declared yet: refuse rather than report none."""
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
-
-
-def sequence_uses(op: Op) -> Mono:
-    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
-    uses = op.attrs.get("uses", ONE)
-    if uses.get("batch") not in (0, 1):
-        raise ValueError(f"{op.output.name}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
-    return uses - Mono.of(batch=uses.get("batch"))
 
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:

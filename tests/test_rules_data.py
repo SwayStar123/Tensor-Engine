@@ -15,7 +15,8 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
-from tensor_engine.roles import ParamRole
+from tensor_engine.roles import ParamRole, parameter_roles
+from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -136,6 +137,57 @@ def test_derivation_diagnostics_reach_the_export():
     data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
     assert data["diagnostics"] == ["parameter W_unused does not reach the loss"]
     assert load_rules(data).diagnostics == ("parameter W_unused does not reach the loss",)
+
+
+def test_unreached_parameter_exports_no_init_and_no_coefficients():
+    graph = mlp(depth=2, biases=False)
+    graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
+                                               include_provenance=True)))
+    entry = data["parameters"]["W_unused"]
+    assert entry["status"] == "unreached"
+    assert rules["W_unused"].role == parameter_roles(graph)["W_unused"]
+    assert {c: entry["entries"][c]["status"] for c in ("init_std", "multiplier", "lr", "eps", "weight_decay")} == {
+        "init_std": "not_applicable", "multiplier": "exponent", "lr": "not_applicable", "eps": "not_applicable",
+        "weight_decay": "not_applicable"}
+    loaded = load_rules(data).rules["W_unused"]
+    assert (loaded.init_std, loaded.lr, loaded.eps, loaded.weight_decay) == (None,) * 4
+    assert loaded.status is Status.UNREACHED
+
+
+def test_a_dropped_loss_invariant_parameter_exports_a_zero_init_not_an_unreached_one():
+    """A zero-init parameter the loss ignores is dropped from the derived graph (`unstepped_graph`) but reached: its
+    status is "unstepped" and its absent init a zero one, unlike an unreached parameter's."""
+    graph = Graph()
+    copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
+    vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
+    scores = graph.contract(vectors, vectors, over=channel, name="scores")
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    derivation = derive_for(graph, ADAM)
+    assert "shift" in derivation.unstepped and "shift" not in derivation.unreached | derivation.graph.params.keys()
+    rules = parameterize(derivation, ADAM)
+    assert rules["shift"].status is Status.UNSTEPPED
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    assert data["parameters"]["shift"]["status"] == "unstepped"
+    assert data["parameters"]["shift"]["entries"]["init_std"]["status"] == "zero_init"
+    assert load_rules(data).rules["shift"].status is Status.UNSTEPPED
+
+
+def test_derive_for_prunes_the_graph_once(monkeypatch):
+    """`derive_for` computes `unstepped_graph` once and derives on it (no second copy of a pruned graph)."""
+    from tensor_engine import solve
+    calls = []
+    original = solve.unstepped_graph
+    monkeypatch.setattr(solve, "unstepped_graph", lambda *args: calls.append(args) or original(*args))
+    graph = Graph()
+    copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
+    vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
+    scores = graph.contract(vectors, vectors, over=channel, name="scores")
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    assert "shift" in derive_for(graph, ADAM).unstepped
+    assert [args[0] is graph for args in calls] == [True]
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [
@@ -314,7 +366,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 17
+    assert data["schema_version"] == 18
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

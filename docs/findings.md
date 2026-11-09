@@ -12,9 +12,10 @@ An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readou
 
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at its fixed-memory point Lion now derives (B/D)^1/2 under stated certificates, as A10 measured); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
-The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules
-returned without an iso-horizon family, and HyperP's unstated full-rank gradient; of the fixed-memory batch rules only
-quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under stated certificates) ([findings
+The theory fuzzer's engine findings (2026-11-04) are fixed or stated (task 77;
+[log](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank));
+of the fixed-memory batch rules only quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under
+stated certificates) ([findings
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
@@ -541,6 +542,10 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
+- [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)
+- [Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×](findings_log.md#2026-11-07--gate-1a1s-lack-of-fit-is-exact-only-with-a-normaliser-independent-of-its-seeds-its-plug-in-count-moves-up-to-15)
+- [The toy's engine optimum drift shrinks with width and decays above 128 at 800 steps; weight decay explains it only partly](findings_log.md#2026-11-07--the-toys-engine-optimum-drift-shrinks-with-width-and-decays-above-128-at-800-steps-weight-decay-explains-it-only-partly)
 - [Conformance's cross-entropy does not execute the engine's loss seed](findings_log.md#2026-11-08--conformances-cross-entropy-does-not-execute-the-engines-loss-seed)
 - [A coherent attention read is an upper bound where its logits shrink](findings_log.md#2026-11-08--a-coherent-attention-read-is-an-upper-bound-where-its-logits-shrink)
 - [Attention over one input's maps reads its values' scale; an issue through ids](findings_log.md#2026-11-08--attention-over-one-inputs-maps-reads-its-values-scale-an-issue-through-ids)
@@ -550,6 +555,7 @@ before they are relied on.
 - [A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy](findings_log.md#2026-11-08--a-tied-heads-own-fraction-fixes-gemmas-init-logits-its-embedding-init-is-set-by-non_lazy)
 - [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)
 - [A random linear map of a sub-Gaussian input is not sub-Gaussian at every size](findings_log.md#2026-11-08--a-random-linear-map-of-a-sub-gaussian-input-is-not-sub-gaussian-at-every-size)
+- [Fuzzer C1 / C2: a loss over a scaled dim is not Θ(1) per coordinate; a trace's example sets the rank](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank)
 - [The TP limit reads dims per index space, not per name](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)
 - [A one-source depth read's query takes no step; the engine reads it nonzero](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)
 - [The q/k-norm gains' common part is attained under SGD, not shown under Adam](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)

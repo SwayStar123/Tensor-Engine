@@ -3,6 +3,71 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
+
+Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after
+an independent review. A three-point vertex at an anchor seed 1 picks is off the argmin by ≈ t(3u₀² − h²)/(6κ) on a
+curve with third derivative t, u₀ the anchor's offset: it differs across widths and seeds do not shrink it, so its
+per-seed TOST declared a ±τ drift fixed at 0.054 → 0.53 (toy) and 0.038 → 0.72 (cubics) from 2 to 256 compared seeds.
+Held-out anchors, best ± 2 with a cubic fit and the derivative test at a fixed point all grow too (the toy's per-seed
+fourth differences reach t = 14 at 32 seeds: its curves are not locally polynomial, so no data bound on the bias exists
+without a shape assumption). The minimum of the not-a-knot spline through the expected grid losses is a fixed
+functional of observable means (exact for curves cubic over the grid; ≤ 0.035 octave off a smooth curve on the toy).
+A score t on it (Newton steps at the seed-mean optima moved onto ±τ) held 0.041–0.056 on the toy and cubics, but is
+not a test of the argmin: it reads the slope where the seed means put it, so on a double well whose deeper well jumps
+across widths (spline drift 0.946, τ 0.125, noise sd 1e-6) it declared fixed in 400 / 400 draws at 2, 16 and 256
+seeds. Shipped instead: per-width reaches of the argmin from exact one-sided t's (the slope, and the loss gap to every grid
+point), Bonferroni over widths: level ≤ 0.05 at any curve and covariance (Gaussian seeds), measured through the
+collector ≤ 0.003 on the toy, cubic, double-well, grid-edge and divergence laws at 2–256 seeds; it never passes the
+counterexample. Its price is power: a drift-0 toy engine passes 0.81 at 8 compared seeds (the score t 0.96 at 4). The rejected candidates' rates and the fourth differences come from scratch drivers only.
+
+## 2026-11-07 — Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds
+
+Task 96, CPU. Truth: Llama's 32-seed registered record (its mean put on each row's law); the true count is measured on
+the shipped gate (`seed_options.gate_rates`: `coord.low_side` and the gate's decision on draws from the truth, each
+normaliser from its own pilot, every rate ≥ 0.95): 1553 / 1009 / 946 / 885 seeds with 6 / 12 / 24 / 48-seed pilots
+(a larger pilot widens K less). Over 400 pilots each, the upper 95 % bound (PROTOCOL change log 2026-11-07, count
+bound) reaches the truth in ≥ 0.993 of pilots, but is finite in 7 / 24 / 58 / 94 % (median ×29 / 15 / 14 / 8.1 the
+truth); the plug-in reaches it in 30–49 %. A first version exempted a decay test wherever the pilot's decayed mean lay
+in K; a review's case (K just inside the true decayed residual) then gave finite bounds of 3–6 seeds where no count
+within 2²⁴ seeds suffices, in about half of 6-seed pilots; the region rule gives none. A synthetic truth
+(`test_release_seeds`) agrees: coverage ≥ 0.95, plug-in below.
+
+## 2026-11-07 — Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×
+
+Task 96, CPU Llama (registered design, 32 seeds, 128–2048) and 6-seed pilots. The distance-to-K Hotelling test (PROTOCOL
+change log 2026-11-07, lack of fit) first normalised each seed's residual by the gate's own seed means, whose variance S
+omits: a review's probe (a tie at K's extreme corner, almost all noise common across widths, 100 seeds) rejected 0.50 at
+nominal 0.05 and at 1.15·10⁻⁴ (on Llama's covariance it had measured 0.021–0.032 at K's corners: no proof). Normalised
+by a disjoint pilot's mean, with K widened by that mean's error bound and the level split, the probe rejects 0.0018 / 0,
+and on Llama's covariance ≤ 0.007 on the law and 0.001–0.013 at K's corners at level 0.05 (3 to 1000 seeds); it fires on
+n^−0.3 and n^−0.15 at different counts on every row. The widening costs power where a decayed mean sits near K: μP's
+logit change needs 1476 seeds against n^−0.3 (774 before). The plug-in count is set by the binding row's decayed-mean
+distance to K, which the pilot's law estimate sets: at the 32-seed covariance it was 443 / 774 / 6780 with the law from
+the 6-seed pilot / 32 seeds / the 3-seed pilot (up to 15×, seed-mean normaliser). A signed or β-union K is invalid or
+gains nothing on Llama's multi-claim rows; a positive-semidefinite path Gram would shrink K by 1 − 1/N, but N is not
+stated for them.
+
+## 2026-11-07 — The toy's engine optimum drift shrinks with width and decays above 128 at 800 steps; weight decay explains it only partly
+
+Task 96 Goal 2, CPU, the gate-2.1 toy (`coupled_optimum`: Llama depth 2, vocab 256, registered design), 3–4 seeds, every
+seed-mean vertex interior; `python -m experiments.toy_optimum_drift run ...` (`--tag=-nowd --set '{"weight_decay":
+0.0}'` for wd 0), then `analyse` prints the vertices, slopes and wd decomposition. Local slopes (octave per doubling)
+over 32→64→128→256→512:
+- Engine 200 steps: −0.58 / −0.39 / −0.22 / −0.16. 100 steps: +0.09 / −0.07 / −0.26 / −0.11. 800 steps: −0.52 / −0.51 /
+  −0.20 [−0.23, −0.18] / −0.08 [−0.09, −0.07]: the drift decays above 128.
+- μP (`arms.predicted` derives the same width rows) 200 steps: flat over 64–512 (−0.03 [−0.07, 0.005]); SP −1.26 (≈ −1).
+- Engine, weight decay 0: 200 steps −0.31 / −0.15 / −0.08 / −0.08; 800 steps −0.54 / −0.45 / −0.33 / −0.26.
+The arms differ along width only in weight decay (the engine's wd ∝ n keeps lr·wd fixed; μP's falls as 1/n) and in base
+constants. Weight decay's part of the drift (engine − wd 0) is −0.25 / −0.25 / −0.13 / −0.05 at 200 steps, shrinking but
+inside every 3-seed CI, and −0.06 to +0.18 at 800 steps (the 256→512 CI, [+0.06, +0.32], excludes 0, with the opposite
+sign), where it lowers the optimum 1.0–1.3 octaves at every width; so at 800 steps the drift is not weight decay, and
+the wd = 0 drift's limit is unsettled. The derivation's width crossovers all predict an upward drift: the opposite sign.
+The 200-step schedule violates the stated "decay equilibrium" (1/(ηλ) ≈ 135 steps). No exponent defect found: μP shares
+every width exponent and does not drift. Settling the rest: wd 0 at 200 and 800 steps with 6–8 seeds at widths 256 / 512
+on a quarter-octave grid, wd 0 at width 1024, μP at 800 steps. Open: why `crossed_along("width", ...)` reports no
+crossing at the ratio-12.6 coherence crossover inside 32–512.
+
 ## 2026-11-08 — Conformance's cross-entropy does not execute the engine's loss seed
 
 `Graph.loss` seeds every loss input with an O(1) gradient per entry (`solve._backward_sweep`). Cross-entropy at
@@ -173,6 +238,16 @@ W3 W2 W1 x (exp of a cubic in Gaussians) at every width, so no v exists. Entry t
 size: a random linear map or gain is sub-Gaussian only of a bounded input; exp of stacked linear maps is refused, exp
 of W2 tanh(W1 x) still derives (refines the 2026-11-06 exp entry).
 
+## 2026-11-07 — Fuzzer C1 / C2: a loss over a scaled dim is not Θ(1) per coordinate; a trace's example sets the rank
+
+C1 (A13 without the sigmoid) is A13 plus finite size: at d = 32 its rows match A13's, and delta W_out follows the
+engine's sign-coherence crossover under Adam (−0.265 vs −0.262; the report's −1.36 came from base widths 2–16). C2
+(loss on the mix): cross-entropy over m ~ width classes has gradient RMS m^-1/2 (l1 ≤ 2), not the seed's Θ(1) per
+coordinate, so SGD's Δ falls as m^-1 (measured −0.99). Stated (`UNIT_LOSS_GRADIENT`); not reachable with one exponent
+per tensor (`research/theory_fuzzer.md`). Rules resting on a full rank (HyperP, Shampoo, SOAP, Balanced) now read a
+trace's example as uses per step: a traced GPT at example (2, 8) gets HyperP hidden lr n^-1/2, not 1; trace with the
+training step's shape.
+
 ## 2026-11-07 — The TP limit reads dims per index space, not per name
 
 TP limit, attnres (heads merged into d_model, read by W_o of d_model x d_model): with keys read by dim name, mapping
@@ -315,7 +390,7 @@ invisible). `Route.invariance` gives the scores `ALL` where its (projected) k is
 a tensor the loss ignores carries no gradient in onset and the derivation (`onset.loss_ignored`). A parameter the loss
 reads but no gradient reaches (this router, a stop-gradient or detached use, a parameter the loss is invariant to
 such as gpt's key biases, which had an lr: `onset.untrained`) is held at its init like a frozen one: init rule, no lr,
-no update variable (a zero-init one keeps it as a stand-in: its exact zero has no scale). TP then agrees on every row
+no update variable (since task 77's merge `solve.unstepped_graph` freezes it, a zero-init one's identity op dropped). TP then agrees on every row
 (SGD, Adam, Muon), the key-bias graph included. A reference
 k = 1 with k growing is an issue; where k does not grow on some axis (moe_block's old reference, experts ray) the
 router has no single rule and derive refuses, so moe_block's reference is now `MOE_BASE`'s k = 2. The zoo model now
@@ -450,6 +525,7 @@ An SGD step of the use mean over P positions on incoherent gradients (noise targ
 step's noise; test_rule_findings `test_sgd_lr_holds_for_the_use_mean_step`). The engine's init-scale reading
 (`ParamResult.grad_init`) gives this on attention, where the positions are a tensor dim (seq^-1/2), but keeps P^0 on the
 `Graph.positions` axis, so there it is pinned, not derived. Open.
+
 ## 2026-11-07 — Coupled widths: the shared data stream gives most of the seed-noise cut; nesting gives no gate-level gain
 
 Task 94, CPU, Llama, 32 seeds (`experiments/coupled_widths.py`, `coupled_optimum.py`, `coupling_stats.py`,

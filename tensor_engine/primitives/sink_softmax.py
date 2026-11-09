@@ -29,8 +29,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   visible_counts, weight_gradient, same_axes)
-from .softmax import MASKS, readable, row_visibility, softmax_pairs, softmax_sums
+                   same_axes, visible_counts, weight_gradient)
+from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -55,7 +55,7 @@ class SinkSoftmax(Primitive):
     sums = Sums.DECLARED
 
     @staticmethod
-    def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",
+    def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: Mask = "none",
                      keys: Mono | None = None, queries: Mono | None = None, zero_init: bool = True) -> Tensor:
         """Softmax of the scores ``x`` over the implicit keys with a learned sink logit per entry of x's feature dims
         (e.g. per head; parameter ``sink``, default ``{name}_sink``, zero at init by default) in the denominator.

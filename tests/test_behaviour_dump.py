@@ -32,14 +32,14 @@ def test_derivation_behaviour_matches_golden():
 def test_frozen_rules_round_trip_plain_step(monkeypatch, tmp_path, plain):
     from types import SimpleNamespace
     from tensor_engine import Mono
-    from tensor_engine.parameterization import Rule
+    from tensor_engine.parameterization import Rule, Status
     import tensor_engine
 
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.roles import parameter_roles
 
     role = parameter_roles(mlp(2))["W_h1"]
-    rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=role, plain_step=plain)
+    rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=role, plain_step=plain, status=Status.STEPPED)
     monkeypatch.setattr(behaviour_dump, "GOLDEN", tmp_path)
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
     monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})
