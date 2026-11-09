@@ -457,8 +457,8 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
-    used_by=("certifies EFFECTIVE_MEMORY's erasure horizon for trained keys (not yet read by a rule): the read's "
-             "squared weights are capped by the query's energy whatever the keys"),
+    used_by=("EFFECTIVE_MEMORY's statement (prose only, not read by a rule): it bounds the uncorrelated read's "
+             "weight energy for any keys; it gives no aligned or count horizon"),
     statement=("Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay "
                "first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, "
                "queries, values, write strengths and decay, with the transition products Phi (Phi(t, t) = id, "
@@ -478,7 +478,8 @@ DELTA_RULE_STATE_CAP = Claim(
                "i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value variance, "
                "w_s carries beta_s: the units of one entry's read, not of a state normalised by beta ||k||^2). "
                "Whatever the key anisotropy or training of the keys; values aligned with the weights (trained "
-               "values) are not covered."),
+               "values) are not covered, and value orthogonality fails at init wherever the input Gram across "
+               "positions is Theta(1) (`UNCORRELATED_SCORES`)."),
     terms=(),
     lean_identity="""
 ∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)

@@ -62,9 +62,9 @@ EFFECTIVE_MEMORY = Stated(
     "keys iid given the trained state, C = E[u u^T] >= (gamma / p) Pi_E on the p-dimensional subspace E they reach "
     "bounds the energy horizon by p / (gamma h) (dk / (gamma h) for a floor (gamma / dk) Pi_E), "
     "h = beta ||k||^2 (2 - beta ||k||^2); a lower bound needs C <= c I (horizon >= 1 / (c h)). "
-    "Anisotropy can shorten or lengthen the memory, and keys with one covariance but different laws differ. Only "
-    "without decay, with unit keys at a fixed beta ||k||^2 and values independent of the keys, is the state's "
-    "covariance at most (beta ||k|| nu)^2 / h I whatever the keys",
+    "Anisotropy can shorten or lengthen the memory, and keys with one covariance but different laws differ. With "
+    "|decay| <= 1, a constant beta ||k||^2 and values uncorrelated across positions, the read's second moment is "
+    "at most (beta ||k|| nu)^2 ||q||^2 / h whatever the keys (claims.DELTA_RULE_STATE_CAP)",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
