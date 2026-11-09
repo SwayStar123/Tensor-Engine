@@ -97,6 +97,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 100 | generality audit group 7: frontend reach (F-1, F-3, F-5…F-9, F-11…F-13, UD5) |
 | 101 | a residual stream's repeated (block-invariant) writes accumulate coherently, not as a CLT sum |
 | 102 | master defects: DeepSeek replica regression from #142, a latent NameError, an 80-min test, a non-settling init |
+| 103 | the fast tier back under 20 minutes without dropping coverage (shared derivations, engine hotspots, sizes) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
