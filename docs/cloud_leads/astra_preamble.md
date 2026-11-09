@@ -5,18 +5,20 @@ per-parameter hyperparameter scaling rules. `CLAUDE.md` is binding: read its goa
 and "Formal work verifies the engine". Then read `docs/formalization.md`, `docs/cloud_tasks.md` ("Statement quality bar"),
 and the existing proofs your goal builds on (named in the task).
 
-**Setup.** If Lean is missing, install elan with the toolchain in `formal/lean-toolchain`, then run `lake exe cache get`
-in `formal/` (prebuilt Mathlib). Install the Python requirements and pytest if you add or touch tests.
+**Setup.** If Lean is missing, install elan with the toolchain in `formal/lean-toolchain`, then run `python tools/lean_cache.py
+build` from the repo root (prebuilt Mathlib and the shared module cache; without the `R2_*` variables it warns and builds
+locally). Install the Python requirements and pytest if you add or touch tests.
 
 **Lean checking: what is enough before you return.** Don't run the full `lake build`, `rulecheck` or the primcheck
 exes: the repo's own modules take hours, and a verification lead runs the full build after you.
-- **First thing, before any math:** run `lake exe cache get`, then start the import closure of the modules you'll build
-  on, in the background with a log. For example: `lake build TensorEngine.Proofs.RatesGeneral.Train > /tmp/closure.log
-  2>&1 &`, naming the existing modules your task cites. It can take an hour. Do the math while it runs, and check the
+- **First thing, before any math:** start the import closure of the modules you'll build on, in the background with a
+  log. For example: `python tools/lean_cache.py build TensorEngine.Proofs.RatesGeneral.Train > /tmp/closure.log 2>&1 &`,
+  naming the existing modules your task cites. From the shared cache it takes minutes; without it, up to an hour. Do the math while it runs, and check the
   log. Being able to check your proofs is what lets you go deep, so don't skip this.
-- Then build only what your work needs: `lake build TensorEngine.Proofs.<YourModule>` (from `formal/`), for each module
+- Then build only what your work needs: `python tools/lean_cache.py build TensorEngine.Proofs.<YourModule>`, for each module
   you add or change. The closure is already built by then, so this is fast.
-- Iterate on a single file with `lake env lean <path/to/File.lean>` once its imports are built.
+- Iterate on a single file with `python tools/lean_check.py <path/to/File.lean>` once its imports are built (re-checks
+  from the first changed command).
 - Don't add your module to a root file, which would force more rebuilds, unless the task needs it.
 - If you add or change a claim: run `python -m tensor_engine.claims --write`, build the regenerated
   `Generated/<Area>` and `Axioms/<Area>` modules the same way, and run that area's claims test

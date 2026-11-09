@@ -514,6 +514,18 @@ re-puts entries older than 7 days that it reuses, and runs the gc at most once a
 outputs in `LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own
 cache, whose trust is Mathlib's CI.
 
+Trust: a cached output proves no more than its uploader is trusted, i.e. anyone holding the bucket's write key. Lake
+verifies each download against its content hash (64-bit, not cryptographic: it catches corruption and truncation, not
+a forger); a stronger digest would not help, since a writer can also write the mapping that names it. Release
+verification therefore runs `build --no-cache`, which re-elaborates and kernel-checks every project module locally
+(~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that (~4.5 s per module), so
+it is not used.
+
+Edit loop on one file: `python tools/lean_check.py <file> [--save]` keeps a Lean incremental snapshot
+(`--incr-save`/`--incr-load`) in `formal/.lake/incr/` and re-elaborates from the first changed command (a one-line
+edit at the end of a 4241-line file: 1.4 s instead of 45 s). A snapshot is discarded when any olean it was taken
+against changes. Only `lake build` counts as checking a module.
+
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
 
