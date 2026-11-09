@@ -90,15 +90,11 @@ if [[ $state == waiting ]]; then    # no ids to wait on: a follow-up is already 
 fi
 [[ $state == submit ]] || exit 0
 if $dry; then
-    for stage in $stages; do
-        echo "generate: ${release_python[*]} -m experiments.release.sweep --variant $variant --stage $stage --phase $sweep_phase"
-    done
+    echo "generate: ${release_python[*]} -m experiments.release.sweep --variant $variant --stage $stages --phase $sweep_phase"
     echo "submit phase: $phase"
     exit 0
 fi
-for stage in $stages; do
-    "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage "$stage" --phase "$sweep_phase"
-done
+"${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage $stages --phase "$sweep_phase"
 # one list per node count over the phase's stages, of the runs without a final.json (sweep names configs after runs)
 configs=$RELEASE_ROOT/configs/$variant
 rm -f "$configs/$phase"-n*.list
