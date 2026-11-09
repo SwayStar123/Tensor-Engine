@@ -498,19 +498,20 @@ tests, tools and experiments; an engine edit selects nearly every file (imports 
 modules together, and conftest reaches the corpus builder).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
-tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the
-Mathlib cache and the build of the nearest published ancestor commit, then `lake build` rebuilds only what changed
-(Lake checks each module's source, imports and toolchain hashes, so a restored artifact is never trusted for a changed
-input):
+tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; the module cache on a
+private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares
+builds module by module, and Lake itself checks each entry's input hash, so a stale entry costs a rebuild, never a
+wrong result:
 
 ```bash
-python tools/lean_cache.py fetch      # once per VM / checkout (Mathlib cache + project build)
-python tools/lean_cache.py publish    # after a full `lake build` of a master commit: share it as lean-cache/<platform>/<commit>
+python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, `lake build`, upload what was built
+python tools/lean_cache.py build --no-cache     # release verification: every module elaborated locally
+python tools/lean_cache.py fetch                # only the download
+python tools/lean_cache.py gc                   # delete objects not written for 30 days
 ```
 
-Published builds are commits on branches `lean-cache/<platform>/<commit>` of `origin`, for master commits only, each
-chained to the previous one so a publish uploads only changed artifacts; a build is restored only on its own platform.
-Cloud sessions cannot delete branches: prune old ones from a local checkout.
+Entries are scoped by toolchain and platform (native objects are only trusted on their own platform); an upload
+refreshes the entries it reuses, and runs the gc at most once a day.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
