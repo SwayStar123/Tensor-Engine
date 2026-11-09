@@ -151,8 +151,10 @@ in `tests/test_generality_audit_<area>.py`.
 ## A2-2
 - **fixed:** `rank_one_lifts` compares total gain at rank one against the resolved transform: the two transforms'
   `entry` at the same stored gradient (a weight-relative step's weight scale cancels in the difference, so a zero init
-  needs no lr) plus `update_gains`, along the requested axis; parameters whose transform, structure, positions
-  and rank agree under both readings are skipped. A flat unit-entry action gains fan_in - rank/2, but entries can
+  needs no lr) plus `update_gains`, along the requested axis; parameters whose transform, structure and rank agree
+  under both readings are skipped. Only the rank varies: P_eff stays the declared one (a one-use run of a larger
+  declared P_eff is a misdeclaration the gate must catch, `test_update_reading_bound`), so it cancels; a reading
+  pair that changes to or from sign is refused. A flat unit-entry action gains fan_in - rank/2, but entries can
   also depend on rank. Polar Muon's entry contributes rank/2, cancelling the action difference; Shampoo2's inverse
   singular map instead makes the rank-one total gain smaller, hence an upper bound. AdaMuon's normalised entries keep its positive difference and lower bound; one-position Adam
   has zero difference. Controls use rank-one derivations, not hand exponents. Removing `Stated.rank_one_lift` adds no

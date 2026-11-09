@@ -18,8 +18,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from . import primitives
-from .assumptions import GROWN_MAP_ATTAINMENT, Stated
-from .exponents import ONE, Mono
+from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
+from .exponents import Mono
 from .rules import Channel, update_gains
 from .solve import unattained_below, unattained_gradients
 
@@ -110,7 +110,9 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
 
 
 def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
-    """Signed differences of total update gain at rank one and the resolved rank, including entry scale."""
+    """Signed differences of total update gain at rank one and the resolved rank, including entry scale. Only the rank
+    varies: a one-use step's P_eff is the declared one under both readings (a run below it is a misdeclaration to
+    catch, not a lift), so it cancels unless the readings differ in a P_eff-diluted (sign) structure, refused."""
     if d.row_steps is None:
         raise ValueError("rank-one first-step bounds need the derivation's executed optimizer")
     optimizer = d.row_steps[0]
@@ -122,13 +124,15 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
         stored = (optimizer.step_gradient(r), fi, fo)        # the same stored gradient under both readings
         readings = [(opt.transform_for(r.param, r.geometry), opt.structure_for(r.param, r.geometry),
-                     opt.rank_for(r.param, r.geometry), positions)
-                    for opt, positions in ((one_optimizer, ONE), (optimizer, d.graph.positions))]
+                     opt.rank_for(r.param, r.geometry)) for opt in (one_optimizer, optimizer)]
         if readings[0] == readings[1]:
             continue
+        if readings[0][1] != readings[1][1] and Structure.SIGN in (readings[0][1], readings[1][1]):
+            raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+                             "use's P_eff; its first-step lift is not derived")
 
-        def gain(transform, how, rank, positions):
-            action = max(g.get(axis) for g in update_gains(fi, fo, how, positions=positions, rank=rank))
+        def gain(transform, how, rank):
+            action = max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank))
             return transform.entry(*stored).get(axis) + action     # the weight scale of a relative step cancels
         lift = gain(*readings[0]) - gain(*readings[1])
         if lift != 0:
