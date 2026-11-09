@@ -51,7 +51,7 @@ SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spaw
           "pty.spawn"}
 NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.sendmsg"}
 WATCHED = {"os.listdir", "os.scandir", "os.rename", *SPAWNS, *NETWORK}
-UNTRACKED_ENVIRONMENT = ("PYTEST_", "RESULT_CACHE_")     # set per worker and test by pytest, xdist and this plugin
+UNTRACKED_ENVIRONMENT = ("PYTEST_", "PY_COLORS", "RESULT_CACHE_")    # set per worker and test by pytest, xdist, this
 SHELL_VARIABLES = {"_", "OLDPWD", "PWD", "SHLVL"}         # the shell's bookkeeping (the working directory is a setting)
 SECRET = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL", re.IGNORECASE)   # recorded by presence, never value
 CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
