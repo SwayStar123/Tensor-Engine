@@ -76,8 +76,8 @@ from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
-                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
+                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
                           attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -2574,7 +2574,8 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         for later in graph.ops:
             if any(t in reached for t in later.inputs):
                 reached.add(later.output)
-                if later.param is not None and later.param.name in d.params and d.params[later.param.name].mu is not None:
+                trained = later.param is not None and later.param.name in d.params
+                if trained and d.params[later.param.name].mu is not None:
                     consumers.add(later.param.name)
         responses = {name: optimizer.column_response(graph.params[name], geometry[name]) for name in sorted(consumers)}
         if None in responses.values():
