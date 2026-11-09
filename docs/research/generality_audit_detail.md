@@ -343,6 +343,12 @@ in `tests/test_generality_audit_<area>.py`.
   `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
 - **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`, `claims/solver_certificates.py`.
+- **fixed**: `_LPContext.le` takes a `RowSource` (term, stream change or bound variable) and `solve.rule_forward` /
+  `rule_delta` log the rule call running into a live `solve.row_log`; `_solve` / `_solve_axis` log into a
+  `solve.solve_log`. `nondegeneracy` and `solver_certificates.capture` read the logs (no `mock.patch`, no row regex;
+  the 67066 rows of the golden models classify as before, both certificate generators unchanged). The attribution
+  hooks (`claims.core.attributing`, `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`) are
+  context-variable hooks of `attainment.Symbolic`, not row patching: kept.
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.

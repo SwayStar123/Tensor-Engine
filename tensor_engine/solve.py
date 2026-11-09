@@ -55,6 +55,7 @@ from contextvars import ContextVar
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
+from typing import NamedTuple
 
 import copy
 import itertools
@@ -504,8 +505,24 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     operands = rules.operands(op)
     for c in CHANNELS:
         ctx.channel = c
-        terms[c] = rules.delta(op, xs, [change[t][c] for t in operands], live if c == Channel.SHARED else frozen, ctx)
+        terms[c] = rule_delta(op, xs, [change[t][c] for t in operands], live if c == Channel.SHARED else frozen, ctx)
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
+
+
+def rule_forward(op: Op, xs: list, p, ctx) -> list:
+    """`rules.forward`, logged where ``ctx`` is an LP context and a `row_log` is live."""
+    log = _row_log.get()
+    if log is None or not isinstance(ctx, _LPContext):
+        return rules.forward(op, xs, p, ctx)
+    return log.called(ctx, op, "forward", (xs, None, p), lambda: rules.forward(op, xs, p, ctx))
+
+
+def rule_delta(op: Op, xs: list, dxs: list, p, ctx) -> list:
+    """`rules.delta` in ``ctx``'s channel, logged where ``ctx`` is an LP context and a `row_log` is live."""
+    log = _row_log.get()
+    if log is None or not isinstance(ctx, _LPContext):
+        return rules.delta(op, xs, dxs, p, ctx)
+    return log.called(ctx, op, str(ctx.channel), (xs, dxs, p), lambda: rules.delta(op, xs, dxs, p, ctx))
 
 
 class _LPContext(_Channels):
@@ -539,10 +556,12 @@ class _LPContext(_Channels):
         self.noise_rows: set[int] = set()        # indices in ``rows`` of the noise channels' rows
         self.capped: dict[Var, None] = {}   # held reads whose proof search hit MAX_PROOF_FORMS (`_proved`)
 
-    def le(self, expr, bound: Mono, why: str) -> None:
+    def le(self, expr, bound: Mono, why: str, source: RowSource | None = None) -> None:
         if not isinstance(expr, Affine):
             expr = Affine(expr)
         self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
+        if (log := _row_log.get()) is not None:
+            log.row(self, source)
 
     def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None:
         if self.operands is None:           # the rule re-read at exact or earlier scales (`_build`)
@@ -876,8 +895,8 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
         ctx.frozen_terms.add(var)
     for term in terms:
         ctx.term_rows[len(ctx.rows)] = var          # the index of the one row `le` appends next
-        ctx.le(term - v, ONE, f"term of {var}")
-    ctx.le(v, ONE, target_why)
+        ctx.le(term - v, ONE, f"term of {var}", RowSource("term", var))
+    ctx.le(v, ONE, target_why, RowSource("bound", var))
     return v
 
 
@@ -1088,7 +1107,22 @@ def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:
 
 
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
-           with_desiderata: bool = False, structure: InitStructure | None = None):
+           with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
+    """`_build_rows`, its rows' provenance logged where a `row_log` is live."""
+    log = _row_log.get()
+    if log is None:
+        return _build_rows(graph, a, known, zero, grown, with_desiderata, structure)
+    log.begin()
+    try:
+        built = _build_rows(graph, a, known, zero, grown, with_desiderata, structure)
+    finally:
+        log.building = False
+    log.keep(built)
+    return built
+
+
+def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
+                with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
     """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
     forward alternatives.
 
@@ -1191,7 +1225,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             exact_inputs = [exact[t] for t in op.inputs]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
             # (a use split by its own fraction is a max of terms: no exact form)
-            exact_terms = list(dict.fromkeys(rules.forward(op, exact_inputs, live.get(name), ctx)
+            exact_terms = list(dict.fromkeys(rule_forward(op, exact_inputs, live.get(name), ctx)
                                              if None not in exact_inputs and not read and own_of.get(out) is None
                                              and means_of.get(out) is None
                                              else []))   # equal terms: one
@@ -1295,14 +1329,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
-            prop = Affine.var(Var("Sprop", stream))
-            grown = Affine.var(Var("S", stream))
+            prop_var, grown_var = Var("Sprop", stream), Var("S", stream)
+            prop, grown = Affine.var(prop_var), Affine.var(grown_var)
             for term in terms[Channel.PROP]:
-                ctx.le(term - prop, ONE, f"init-map change of stream {stream}")
+                ctx.le(term - prop, ONE, f"init-map change of stream {stream}", RowSource("stream", prop_var))
             for term in terms[Channel.PROP_GROWN] + terms[Channel.SHARED] + terms[Channel.LOCAL]:
-                ctx.le(term - grown, ONE, f"grown-map change of stream {stream}")
-            ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step")
-            ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step")
+                ctx.le(term - grown, ONE, f"grown-map change of stream {stream}", RowSource("stream", grown_var))
+            ctx.le(prop, ONE, f"stream {stream}'s init-map change is O(1) per step", RowSource("bound", prop_var))
+            ctx.le(grown, ONE, f"stream {stream}'s grown-map change is O(1) per step", RowSource("bound", grown_var))
             change[out] = {**NO_CHANGE, Channel.PROP: prop, Channel.PROP_GROWN: grown}
             change_terms_of[out] = [prop, grown]
             # a partial stream op carries no attained change: its change is the stream's S, which has no lower-bound form
@@ -1521,7 +1555,7 @@ def _noise_terms(op: Op, xs: list, dxs: list, frozen, ctx, channel) -> list:
     ctx.assumptions, ctx.channel = rules.noise_assumptions(saved, channel), channel
     ctx.emitted = {c: [] for c in Channel}
     try:
-        return [ctx.sound(t) for t in rules.delta(op, xs, dxs, frozen, ctx) + ctx.emitted[channel]]
+        return [ctx.sound(t) for t in rule_delta(op, xs, dxs, frozen, ctx) + ctx.emitted[channel]]
     finally:
         ctx.assumptions, ctx.channel = saved, Channel.SHARED
 
@@ -1896,6 +1930,108 @@ def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> se
     return {op.param.name for op in upstream_ops(tensors, within) if op.param is not None}
 
 
+class RowSource(NamedTuple):
+    """What an LP row bounds, recorded where `_build` emits it: ``kind`` "term" (a term of the upper-bound variable
+    ``var``), "stream" (a term of the residual stream change ``var``) or "bound" (``var`` <= 1)."""
+    kind: str
+    var: Var
+
+
+class RowLog:
+    """The provenance of the LP rows `_build` emits while a `row_log` is live, by build (the id of its rows): per row
+    the op and phase ("forward" or a change channel) of the rule call running, else of the last top-level one, and its
+    `RowSource`; per (id(op), phase) the records ``call(op, direction, xs, dxs, p, ctx)`` makes of the main context's
+    rule calls (each carrying its ``ctx``); and the build's exact-minimum pieces."""
+
+    def __init__(self, call: Callable):
+        self.call = call
+        self.builds: dict[int, tuple] = {}
+        self.building = False
+
+    def begin(self) -> None:
+        self.building = True
+        self.op, self.phase, self.nested = None, "", False
+        self.calls: dict[tuple[int, str], list] = {}
+        self.rows: list[tuple] = []         # (op, phase, the context the row went to, its source)
+
+    def row(self, ctx: _LPContext, source: RowSource | None) -> None:
+        if self.building:
+            self.rows.append((self.op, self.phase, ctx, source))
+
+    def called(self, ctx: _LPContext, op: Op, phase: str, args: tuple, run: Callable):
+        """``run()``, a rule call of ``op`` in ``ctx``: recorded (once per equal record) unless its terms are dropped,
+        and the rows emitted meanwhile attributed to it; a top-level call's attribution stays for the rows of its
+        terms."""
+        if not self.building:
+            return run()
+        if not ctx.requirements_only:
+            calls = self.calls.setdefault((id(op), phase), [])
+            made = self.call(op, "forward" if phase == "forward" else "delta", *args, ctx)
+            if made not in calls:
+                calls.append(made)
+        outer = self.op, self.phase, self.nested
+        self.op, self.phase, self.nested = op, phase, True
+        try:
+            return run()
+        finally:
+            self.nested = outer[2]
+            if outer[2]:
+                self.op, self.phase = outer[:2]
+
+    def keep(self, built: Build) -> None:
+        """The build's log: only its main context's rows and calls (a scratch context's are no LP rows' source)."""
+        rows = built.rows
+        sources = [(op, phase, source) for op, phase, ctx, source in self.rows if ctx.rows is rows]
+        calls = {key: kept for key, records in self.calls.items()
+                 if (kept := [record for record in records if record.ctx.rows is rows])}
+        self.builds[id(rows)] = (rows, sources, calls, dict(built.pieces))
+
+
+class AxisSolve(NamedTuple):
+    """One `_solve_axis` call: its inputs and solution (`solve_log`)."""
+    rows: list
+    variables: list[Var]
+    order: list[Var]
+    axis: str | dict
+    pinned: dict[Var, Fraction]
+    solution: dict[Var, Fraction]
+    desiderata: tuple
+
+
+class SolveLog:
+    """The `_solve_axis` calls of the last `_solve` while a `solve_log` is live (kept only if that solve looked for
+    couplings, `derive`'s final one) and its derivation."""
+
+    def __init__(self):
+        self.final = False
+        self.calls: list[AxisSolve] = []
+        self.derivation: Derivation | None = None
+
+
+@contextmanager
+def row_log(call: Callable):
+    """Log the provenance of every LP row built meanwhile (`RowLog`; ``call`` makes a rule call's record)."""
+    log = RowLog(call)
+    token = _row_log.set(log)
+    try:
+        yield log
+    finally:
+        _row_log.reset(token)
+
+
+@contextmanager
+def solve_log():
+    """Log the final solve's axis solves meanwhile (`SolveLog`)."""
+    log = SolveLog()
+    token = _solve_log.set(log)
+    try:
+        yield log
+    finally:
+        _solve_log.reset(token)
+
+
+_row_log: ContextVar[RowLog | None] = ContextVar("_row_log", default=None)
+_solve_log: ContextVar[SolveLog | None] = ContextVar("_solve_log", default=None)
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)     # `_solve_axis` solutions, `_built`
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
@@ -1905,6 +2041,17 @@ probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
+    """`_solved_axis`, logged where a `solve_log` is live: the final `_solve`'s calls outside probes."""
+    solution = _solved_axis(rows, variables, order, axis, pinned, desiderata)
+    log = _solve_log.get()
+    if log is not None and log.final and not probing.get():
+        log.calls.append(AxisSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
+                                   tuple(desiderata)))
+    return solution
+
+
+def _solved_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
+                 pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
     """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given rates (log-sizes
     proportional to them), over the points that also satisfy each of ``desiderata`` (`desiderata.enforce`).
 
@@ -3322,7 +3469,18 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 
-def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
+def _solve(*args, couplings: bool = False, **kwargs) -> Derivation:
+    """`_solve_rows`; where a `solve_log` is live, its axis solves are logged afresh, kept if it looks for couplings."""
+    log = _solve_log.get()
+    if log is None:
+        return _solve_rows(*args, couplings=couplings, **kwargs)
+    log.final = couplings
+    log.calls.clear()
+    log.derivation = _solve_rows(*args, couplings=couplings, **kwargs)
+    return log.derivation
+
+
+def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None,
            hold_inits: bool = False, every_level: bool = True) -> Derivation:
     """``every_level`` False: `_order_choices` checks only the depths it fixed an exchange at earlier in this `derive`
@@ -5565,13 +5723,13 @@ def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, mean
         a = ctx.assumptions
         ctx.assumptions = _one_vector(a, op)
         try:
-            coherent = [t for ys in _substituted(xs, means) for t in rules.forward(op, ys, p, ctx)]
+            coherent = [t for ys in _substituted(xs, means) for t in rule_forward(op, ys, p, ctx)]
         finally:
             ctx.assumptions = a
         return _forward(op, xs, p, ctx, own) + coherent
     if own is None:
-        return rules.forward(op, xs, p, ctx)
-    return [t for o in own.scales for t in rules.forward(op, [o, *xs[1:]], p, ctx)] + _remainder(op, xs, p, ctx)
+        return rule_forward(op, xs, p, ctx)
+    return [t for o in own.scales for t in rule_forward(op, [o, *xs[1:]], p, ctx)] + _remainder(op, xs, p, ctx)
 
 
 def _one_vector(a: Assumptions, op: Op) -> Assumptions:
@@ -5618,7 +5776,7 @@ def _remainder(op: Op, xs: list, p: ParamScales | None, ctx) -> list:
     a = ctx.assumptions
     ctx.assumptions = _incoherent(a, op)
     try:
-        return rules.forward(op, xs, p, ctx)
+        return rule_forward(op, xs, p, ctx)
     finally:
         ctx.assumptions = a
 
@@ -5703,7 +5861,7 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
                 "may overestimate, the forward may under-read)")
             if own.missing:
                 continue
-        coherent = mono_max(rules.forward(target, [o, *xs[1:]], p, ctx))
+        coherent = mono_max(rule_forward(target, [o, *xs[1:]], p, ctx))
         remainder = mono_max(_remainder(target, xs, p, ctx))
         fractions[target.output.name] = OwnFraction(o - x, remainder - coherent + o - x, coherent, remainder,
                                                     own.inexact)
@@ -5817,12 +5975,12 @@ def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | Non
     ctx.requirements_only = True
     try:
         with claim_reads():
-            rules.forward(op, [trained, *xs[1:]], p, ctx)
+            rule_forward(op, [trained, *xs[1:]], p, ctx)
     finally:
         ctx.requirements_only = False
     checking, ctx.checking = ctx.checking, False
     try:
-        return rules.forward(op, xs, p, ctx)
+        return rule_forward(op, xs, p, ctx)
     finally:
         ctx.checking = checking
 
