@@ -536,13 +536,16 @@ def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_c
     """W_ij iid N(0, 1/d), u, v independent N(0, I_d). Given u, v, row i contributes (W u)_i (W v)_i, a product of jointly
     Gaussian entries of covariance u.v / d, so x . y has mean u.v and variance ((u.u)(v.v) + (u.v)^2) / d; unconditionally
     d^-1/2 x . y has mean 0 and variance (d^2 + d) / d^2 + Var(u.v) / d = 2 + 1/d (with independent W2: 1). The limit has
-    no r^0 term (its LLN is zero: x . y is odd under E1's flip, which W sums out) and an r^-1/2 term of variance 2, whose
+    no law-of-large-numbers term (x . y is odd under E1's flip, which W sums out) and a CLT term of variance 2, whose
     between-row part the particle contraction (variance 1) lacks: the tape refuses it (`tape.UNREPRESENTED`) and keeps no
-    sampled mean. With an independent W2 the particle contraction is the r^-1/2 term. The second moment is the claim
+    sampled mean. With an independent W2 the particle contraction is the CLT term, at the derived order of x and y times
+    a zero-mean sum over d (`claim_bridge.sum_power`). The second moment is the claim
     SHARED_MATRIX_READOUT_SECOND_MOMENT (`claims/clt.py`): E F^2 = 1 + (d_out + 1) / d_in shared, 1 independent."""
     from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.claim_bridge import sum_power
     from tensor_engine.tp.tape import UNREPRESENTED
     g, der, rules, sgd = _shared_pair(shared)
+    clt = der.forward["W"].get("width") + der.forward["W2"].get("width") + sum_power(1, zero_mean=True)
     for seed in range(3):
         model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16, seed=seed)
         score = model.forward(torch.zeros(1, 1, dtype=torch.long),
@@ -550,7 +553,7 @@ def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_c
         refused = [i for i in model.issues if i == f"score@0: {UNREPRESENTED}"]
         assert (score.is_zero, bool(refused)) == (shared, shared)
         if not shared:
-            assert set(score.terms) == {Fraction(-1, 2)}
+            assert set(score.terms) == {clt}
 
 
 def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean():
