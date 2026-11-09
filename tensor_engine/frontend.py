@@ -941,12 +941,17 @@ class Traced:
         set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
+def _manual_seed(seed: int) -> None:
+    """`torch.manual_seed`, which without CUDA also formats and queues a stack per absent device on every call."""
+    (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
+
+
 @contextlib.contextmanager
 def _fixed_rng(seed: int):
     """Torch's CPU and CUDA RNGs seeded with ``seed`` inside, the caller's state restored after (no other library's
     RNG)."""
     with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
-        torch.manual_seed(seed)
+        _manual_seed(seed)
         yield
 
 
@@ -1432,17 +1437,25 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             value.grad = None
         differentiated = trainable if module_output.requires_grad else []
         targets = differentiated + differentiable
-        try:        # differentiable gradients: the roundoff bound differentiates them by the projection
-            gradients = torch.autograd.grad((module_output.to(dtype) * projection).sum(), targets,
-                                            retain_graph=True, create_graph=True, allow_unused=True) if targets else []
-        except RuntimeError as exc:
-            raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
+
+        def module_gradients_of(create_graph: bool, projection=projection, targets=targets):
+            try:
+                return torch.autograd.grad((module_output.to(dtype) * projection).sum(), targets, retain_graph=True,
+                                           create_graph=create_graph, allow_unused=True) if targets else []
+            except RuntimeError as exc:
+                raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
+
+        def differentiable_gradients(differentiated=differentiated):
+            return dict(zip((id(parameter) for parameter in differentiated), module_gradients_of(True)))
+
+        gradients = module_gradients_of(False)
         module_gradients = dict(zip((id(parameter) for parameter in differentiated), gradients))
         module_inputs = gradients[len(differentiated):]
         if engine_output.requires_grad:
             (engine_output.to(dtype) * projection).sum().backward(retain_graph=index == 0)
         engine_inputs = [value.grad for value in differentiable]
-        _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients)
+        _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients,
+                                          differentiable_gradients)
         for input_index, (expected, actual) in enumerate(zip(module_inputs, engine_inputs)):
             if expected is None or actual is None:
                 if expected is not actual:
@@ -1454,10 +1467,15 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
 
 def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                                       members: Mapping[str, tuple[str, ...]] | None, projection,
-                                      gradients) -> None:
-    """Compare gradients with relative, global and cancellation roundoff bounds."""
-    gradients = {key: value.to_dense() if value is not None and value.layout != torch.strided else value
-                 for key, value in gradients.items()}
+                                      gradients, differentiable_gradients: Callable[[], dict]) -> None:
+    """Compare gradients with relative, global and cancellation roundoff bounds; the cancellation bound differentiates
+    the module's gradients by the projection, so they are recomputed with their graph (``differentiable_gradients``)
+    only when an entry exceeds the relative bound."""
+    def dense(gradients):
+        return {key: value.to_dense() if value is not None and value.layout != torch.strided else value
+                for key, value in gradients.items()}
+
+    gradients, graphed = dense(gradients), {}
     global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
                         if gradient is not None), default=0.0)
     compared: set[tuple[str, int]] = set()
@@ -1488,7 +1506,12 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             differences = (expected - actual).abs()
             difference = float(differences.detach().max())
         budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
-        if not missing and math.isfinite(difference):
+        if not missing and math.isfinite(difference) and torch.any(differences > budget):
+            if not graphed:
+                graphed.update(dense(differentiable_gradients()))
+            expected = graphed[id(parameter)]
+            differences = (expected - actual).abs()
+            budget = 1e-8 * expected.abs() + 1e-12 * global_scale
             for entry in torch.nonzero((differences > budget).reshape(-1)).flatten():
                 contributions = torch.autograd.grad(expected.reshape(-1)[entry], projection,
                                                     retain_graph=True)[0] * projection
@@ -1524,9 +1547,14 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
         self.dtype = dtype
         self.leaves = {fn.__code__ for fn in _leaf_functions()}
 
+    def __enter__(self):
+        self.entry = sys._getframe(1)
+        return super().__enter__()
+
     def in_leaf(self) -> bool:
+        """Whether a leaf function runs inside the ``with`` block (the frames above it are not searched)."""
         frame = inspect.currentframe()
-        while frame is not None:
+        while frame is not None and frame is not self.entry:
             if frame.f_code in self.leaves:
                 return True
             frame = frame.f_back
@@ -1585,7 +1613,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             members = _concrete_stack_members(traced, gm) if traced.stacks else None
             engine, parameters = _build_check_graph(traced, check_model, ratios, gm)
             engine.train()
-            torch.manual_seed(1729)
+            _manual_seed(1729)
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)
@@ -1765,6 +1793,7 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
     owners = {id(module.weight): (path, module) for path, module in model.named_modules()
               if type(module) in CONVOLUTION_MODULES}
     parameters = dict(model.named_parameters(remove_duplicate=False))
+    refolded = False
     for node in list(gm.graph.nodes):
         weight = node.args[1] if node.op == "call_function" and len(node.args) > 1 else None
         if not isinstance(weight, fx.Node) or weight.op != "get_attr" \
@@ -1791,7 +1820,9 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
             call = gm.graph.call_module(path, (node.args[0],))
         node.replace_all_uses_with(call)
         gm.graph.erase_node(node)
-    gm.recompile()
+        refolded = True
+    if refolded:
+        gm.recompile()
 
 
 def _third_value(axis: str, low, high):
