@@ -54,8 +54,7 @@ def selected_count(source: Mono, index) -> Mono:
 
 
 def count(graph, tensor, known=None) -> Mono:
-    """Positions of one sample, excluding feature coordinates and the batch; ``known`` memoises one counting pass
-    (graphs are mutated after their ops are built, e.g. the frontend's recorded shapes, so no count outlives it)."""
+    """Positions of one sample, excluding features and the batch; ``known`` memoises one pass (graphs mutate)."""
     known = {} if known is None else known
     pending = [tensor]
     while pending:
@@ -99,28 +98,47 @@ def leading(counts) -> Mono | None:
 
 
 def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
-    """The graph-input count a growing declaration about ``tensors``' data is stated at: their upstream inputs' one
-    count, or the one of them that can hold ``declared``; refuse when that is ambiguous (each input its own
-    declaration is open, docs/todo.md)."""
+    """The graph-input count a growing declaration about ``tensors``' data is stated at. With one input count in the
+    graph, that count (no other count to relate it to: a fixed-count graph may declare a longer one's P_eff); else the
+    one upstream input count that can hold ``declared`` (P_eff <= count), refusing when none or several can."""
     from .graph import Graph
+    every = {count(graph, x, known) for x in graph.tensors.values() if x.producer is None}
+    if len(every) == 1:
+        return next(iter(every))
     sources = [x for x in tensors if x.producer is None]
     sources += [x for op in Graph.upstream_ops(tuple(tensors)) for x in op.inputs if x.producer is None]
     counts = {count(graph, x, known) for x in sources}
-    holding = counts if len(counts) == 1 else {c for c in counts if declared.le(c)}
-    if len(holding) != 1:
+    holding = {c for c in counts if declared.le(c)}
+    names = sorted(x.name for x in tensors)
+    if not holding:
+        raise ValueError(f"the declared {declared} exceeds every graph-input position count upstream of {names} "
+                         f"({sorted(map(str, counts))}); declare this use's own count")
+    if len(holding) > 1:
         raise ValueError(f"transporting the declared {declared} needs one graph-input position count to state it at; "
-                         f"the inputs upstream of {sorted(x.name for x in tensors)} have {sorted(map(str, counts))}")
+                         f"the inputs upstream of {names} have {sorted(map(str, counts))}")
     return next(iter(holding))
 
 
 def transported(declared: Mono, use: Mono, data) -> Mono:
     """A declared P_eff at the inputs' ``data()`` positions read at a use's: equicorrelated positions
     (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged ``data / use`` at a time keep declared x use / data
-    independent ones, at least min(1, use), and duplicated ones add none; a fixed declaration needs no anchor."""
+    independent ones, at least min(1, use), and at most ``use`` (``declared <= data``, `anchor`). Added positions may be
+    copies (no new independent ones) or independent coordinates (proportionally more): no primitive records which, so
+    growth refuses; a fixed declaration needs no anchor."""
     floor = mono_min([ONE, use])
     if declared == ONE:
         return floor
-    return mono_max([floor, mono_min([declared, declared + use - data()])])
+    data = data()
+    if not use.le(data):
+        raise ValueError(f"the declared P_eff {declared} at {data} positions is read at a use's {use}: whether the "
+                         "added positions are copies or independent is not recorded (docs/todo.md)")
+    return mono_max([floor, declared + use - data])
+
+
+def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
+    """Declared hard uses at the inputs' positions moved to ``x``'s over the ``span`` one use reads, uncapped: every
+    position, copy or not, is one more term of the sum; at least one."""
+    return mono_max([ONE, declared + count(graph, x, known) - span - anchor(graph, (x,), declared, known)])
 
 
 def bind(graph) -> None:

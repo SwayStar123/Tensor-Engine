@@ -25,7 +25,7 @@ from typing import Any, Union
 
 from .assumptions import Stated
 from .activations import of_scale
-from .exponents import ONE, Mono, Number, mono_max
+from .exponents import ONE, Mono, Number
 from .norm_ball import NormBall, is_column_lookup
 
 
@@ -544,16 +544,15 @@ class Graph:
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
                         name: str | None = None, base: int | None = None, *, span: Mono = ONE) -> Mono:
         """Hard uses: external axes times feature axes on which the parameter is broadcast. The external part defaults
-        to the graph's ``uses``, declared at the graph inputs' positions (`positions.anchor`) and moved to the use's,
-        ``x``'s over the ``span`` of them one use reads (at least one; an undeclared ONE stays one). ``base``: the
-        external part's traced value at the base build, recorded with the broadcast axes' as use ``name``'s
-        (`base_uses`)."""
-        from .positions import anchor
+        to the graph's ``uses`` moved to ``x``'s positions (`positions.hard_uses`; an undeclared ONE stays one).
+        ``base``: the external part's traced value at the base build, recorded with the broadcast axes' as use
+        ``name``'s (`base_uses`)."""
+        from .positions import hard_uses
         count = uses
         if count is None:
             count = self.uses
             if count != ONE:
-                count = mono_max([ONE, count + self.position_count(x) - span - anchor(self, (x,), count)])
+                count = hard_uses(self, x, count, span)
         indexed = set(parameter_axes(x.dims, dims, name or x.name))
         broadcast = [dim for axis, dim in enumerate(x.dims) if axis not in indexed]
         for dim in broadcast:

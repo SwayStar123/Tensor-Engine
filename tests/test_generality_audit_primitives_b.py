@@ -29,7 +29,7 @@ def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     h = control.linear(control.input("x", control.dim("feats"), encoding="dense"), d, "W_in")
     control.loss(control.linear(control.linear(h, d, "W_v"), control.dim("classes"), "W_out"))
     expected = derive_for(control, ADAM).params["W_v"].grad
-    assert derive_for(conformance_graph(), ADAM).params["W_v"].grad == expected   # today: times compression^-1
+    assert derive_for(conformance_graph(), ADAM).params["W_v"].grad == expected
 
 
 def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
@@ -38,13 +38,14 @@ def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
     g.loss(g.linear(g.position_reduce(h, "pooled", keepdim=True), g.dim("out"), "W_out"))
-    assert derive_for(g, ADAM).issues == []
+    actual = derive_for(g, ADAM)
+    assert actual.issues == []
     # control: the same layers at fixed positions, the mean's input carrying the declared token-level P_eff
     c = Graph()
     y = c.act(c.linear(c.input("x", c.dim("in"), encoding="dense"), c.dim("d", width=1), "W_in", positions=g.positions),
               "relu", "h")
     c.loss(c.linear(y, c.dim("out"), "W_out"))
-    actual, expected = derive_for(g, ADAM), derive_for(c, ADAM)
+    expected = derive_for(c, ADAM)
     for name in ("W_in", "W_out"):
         assert actual.params[name].grad == expected.params[name].grad
         assert actual.params[name].mu == expected.params[name].mu

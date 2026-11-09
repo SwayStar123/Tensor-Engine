@@ -77,7 +77,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Per-position lineage.** Engine counts landed (task 108: `positions.py`). Open: the Lean composition theorem
   (`formalization.md` "Open work by todo item" P0.2); growing `score_bias` row-exposure laws and position-broadcast
   elementwise operands (their backward sum; `research/generality_audit.md` "3."); per-input P_eff carried along the
-  position lineage, each input its own declaration (today one declaration, refused over ambiguous input counts).
+  position lineage, each input its own declaration (today one declaration, refused over ambiguous input counts);
+  whether added positions are copies or independent (a growing declaration read there refuses); the init forward
+  averages positions as independent whatever P_eff is declared (a mean-pooled readout's backward assumes P_eff).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;

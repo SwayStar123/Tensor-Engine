@@ -10,9 +10,12 @@ in `tests/test_generality_audit_<area>.py`.
   (`solve._param_uses`). Before a block-r pool P_use / P_loss = r cancels the backward 1/r: compression^0. The noise
   P_eff is declared for the graph inputs' P_in positions: equicorrelated with K_eff = min(K, 1 / rho)
   (claims.EQUICORRELATED_SUM), merging P_in / P_use of them per use keeps min(1, rho P_in / P_use)-correlated ones, so
-  P_eff(use) = max(min(1, P_use), P_eff P_use / P_in), capped at P_eff where positions are duplicated
-  (`positions.transported`; the pool bias: P_eff / r, master's hand `positions - size`). A fixed declaration needs no
-  anchor; a growing one is stated at the one upstream input count that can hold it, else refused. Pool's
+  P_eff(use) = max(min(1, P_use), P_eff P_use / P_in) for P_use <= P_in (`positions.transported`; the pool bias:
+  P_eff / r, master's hand `positions - size`). Added positions (P_use > P_in) refuse a growing declaration: copies
+  would keep P_eff, CLT-independent ones (features moved to positions) give P_eff P_use / P_in, and no primitive
+  records which (reachable today only at contract's pairs; the frontend refuses features merged into positions). A
+  fixed declaration needs no anchor; a growing one is stated at the one upstream input count that can hold it
+  (P_eff <= count, so P_eff(use) <= P_use), else refused. Hard uses move uncapped (`positions.hard_uses`). Pool's
   conformance case passes with no offsets at the init gradient scale it measures; uniform counts derive as before.
 - **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
   refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter

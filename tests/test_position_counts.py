@@ -1,5 +1,6 @@
 """Position maps compose, and parameter gradients use the loss's normalization."""
 import copy
+from fractions import Fraction
 
 import pytest
 
@@ -236,8 +237,9 @@ def _mean_pooled(seq: Mono) -> Graph:
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
 def test_a_default_declaration_keeps_a_mean_pooled_readout_at_one_independent_position(gradient_scale):
     """The default P_eff (one) read at the mean's single output is one, not 1 / seq: both weights' updates and lrs read
-    as at fixed positions, and so do their gradients, the readout's at init given the mean's init output (the mean of
-    the positions' init activations)."""
+    as at fixed positions, and so do their gradients; the readout's at init checks the backward given the engine's own
+    forward (``read`` scales by the derived ``pooled``, which averages positions independent at init whatever P_eff is
+    declared: open, docs/todo.md)."""
     assumptions = Assumptions(gradient_scale=gradient_scale)
     actual = derive_for(_mean_pooled(Mono.of(seq=1)), ADAM, assumptions)
     fixed = derive_for(_mean_pooled(Mono()), ADAM, assumptions)
@@ -270,9 +272,10 @@ def _cross_attention(keys: Mono, positions: Mono = Mono()) -> Graph:
 
 
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
-def test_cross_attention_over_an_independent_memory_axis_derives_its_coherent_factor(gradient_scale):
-    """Decoder (queries) and memory (keys) counts need no common anchor under the default declaration; the memory-side
-    weights read the loss factor keys / queries, as the same graph with keys = queries^2."""
+def test_cross_attention_over_an_independent_memory_axis_matches_its_substitution_on_a_ray(gradient_scale):
+    """Decoder (queries) and memory (keys) counts need no common anchor under the default declaration, and the derivation
+    commutes with substituting keys = queries^2. This checks substitution consistency, not the memory-side factor
+    keys / queries itself: no public-API graph at fixed length reproduces a growing key axis's softmax backward."""
     assumptions = Assumptions(gradient_scale=gradient_scale)
     actual = derive_for(_cross_attention(Mono.of(keys=1)), ADAM, assumptions)
     expected = derive_for(_cross_attention(Mono.of(queries=2)), ADAM, assumptions)
@@ -292,10 +295,36 @@ def test_a_growing_declaration_over_inputs_of_several_counts_refuses():
         derive_for(graph, ADAM)
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError, reason="position broadcast backward not carried (docs/todo.md)")
-def test_a_position_broadcast_operand_derives_like_a_fixed_length_control():
-    """x(B, T, F) + c(B, F)[:, None]: the broadcast operand's gradient sums over the T positions, which elementwise
-    rules do not carry; its parameters must read as at fixed length."""
+def test_a_declaration_no_upstream_input_count_can_hold_refuses():
+    """P_eff <= count: memory at queries^(1/2) positions cannot hold a declared P_eff of queries."""
+    graph = _cross_attention(Mono.of(queries=Fraction(1, 2)), positions=Mono.of(queries=1))
+    with pytest.raises(ValueError, match="declare this use's own count"):
+        derive_for(graph, ADAM)
+
+
+def test_a_growing_declaration_read_at_added_positions_refuses():
+    """A score bias sits at the (query, key) pairs, more positions than its data's: neither copies nor recorded as
+    independent, so a growing declaration cannot be read there; the default one reads min(1, pairs)."""
+    from tensor_engine.positions import bind, effective_positions
+
+    def scored(positions):
+        length = Mono.of(seq=1)
+        graph = Graph(seq=length, positions=positions, uses=length)
+        width, head = graph.dim("w", width=1), graph.dim("head", width=1)
+        x = graph.input("x", width, encoding="dense")
+        q, k = (graph.linear(x, head, name) for name in ("W_q", "W_k"))
+        graph.loss(graph.bias(graph.contract(q, k, over=head, name="scores", keys=length, queries=length), "b"))
+        return graph
+
+    fixed = scored(Mono())
+    bind(fixed)
+    assert effective_positions(fixed.tensors["b"].producer, fixed.positions) == Mono()
+    with pytest.raises(ValueError, match="added positions are copies or independent is not recorded"):
+        bind(scored(Mono.of(seq=1)))
+
+
+def _conditioned(lengths):
+    """x(B, T, F) + c(B, F)[:, None], traced at these lengths."""
     import torch
     from torch import nn
     from tensor_engine.frontend import trace
@@ -309,12 +338,21 @@ def test_a_position_broadcast_operand_derives_like_a_fixed_length_control():
         def forward(self, x, c):
             return self.o(torch.relu(self.a(x) + self.c(c)[:, None, :]))
 
-    def derive(lengths):
-        traced = trace(Conditioned, lambda m: (torch.randn(2, m.length, 3), torch.randn(2, 3)), widths=None,
-                       axes={"width": (8, 16), "length": lengths}, layouts={"x": "BTF", "c": "BF"})
-        return derive_for(traced.graph, ADAM)
+    traced = trace(Conditioned, lambda m: (torch.randn(2, m.length, 3), torch.randn(2, 3)), widths=None,
+                   axes={"width": (8, 16), "length": lengths}, layouts={"x": "BTF", "c": "BF"})
+    return derive_for(traced.graph, ADAM)
 
-    actual, expected = derive((4, 8)), derive((4, 4))
+
+def test_a_position_broadcast_refuses_for_its_missing_backward_sum():
+    with pytest.raises(ValueError, match="different position counts"):
+        _conditioned((4, 8))
+
+
+@pytest.mark.xfail(strict=True, raises=ValueError, reason="position broadcast backward not carried (docs/todo.md)")
+def test_a_position_broadcast_operand_derives_like_a_fixed_length_control():
+    """The broadcast operand's gradient sums over the T positions, which elementwise rules do not carry; its parameters
+    must read as at fixed length."""
+    actual, expected = _conditioned((4, 8)), _conditioned((4, 4))
     assert actual.issues == expected.issues == []
     for name, result in actual.params.items():
         assert result.grad == expected.params[name].grad
