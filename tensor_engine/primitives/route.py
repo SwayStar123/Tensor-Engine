@@ -131,10 +131,11 @@ def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
     if not unsplit:
         return ()
     names = ", ".join(f"{name} ({getattr(how, 'value', how)})" for name, how in unsplit.items())
-    return (NotDerived(f"coefficients not derived: route {op.output.name}'s router {names} has an update with no "
-                       "coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init "
-                       "reading) is neither derived nor a bound for it; under Muon the router-only change measures "
-                       "above it (findings 2026-10-31, todo P0.10.2)", tuple(unsplit)),)
+    return (NotDerived(f"coefficients not derived: route {op.output.name}: the parameters upstream of its scores "
+                       f"{names} have an update with no coherent / own split, so the weights' change it reads "
+                       "(claims.ROUTE_WEIGHTS_SPLIT at the init reading) is neither derived nor a bound for it; under "
+                       "Muon the router-only change measures above it (findings 2026-10-31, todo P0.10.2)",
+                       tuple(unsplit)),)
 
 
 SELECTED_MEAN_CENTERING = Stated(

@@ -458,8 +458,9 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "For every depth L and block l, assume the grown map's full operator norm ||A_l^(L) - I|| is at most its "
     "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
     "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); a multi-stream residual requires the "
-    "same, its transport being nonexpansive (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; the e^K bound by discrete "
-    "Gronwall is not formalised); an update without the check states `grown response unchecked`.",
+    "same, its transport being nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; the "
+    "e^K bound by discrete Gronwall is not formalised); an update without the applied check states `grown response "
+    "unchecked`.",
     consequence=("forced_response_near_identity",),
 )
 
@@ -498,11 +499,9 @@ LOSS_INVARIANT_PARAMETER = Stated(
 
 GRADIENT_CUT_PARAMETER = Stated(
     "gradient-cut parameter",
-    "Every gradient path from the loss to the parameter is cut (a stop-gradient, a detached use) or passes a use or "
-    "tensor the loss is invariant to (`onset.gradient_free`), some path the latter: its gradient is zero only in exact "
-    "arithmetic (a ~u residue in floats, which a scale-invariant step would make full-size, `exact cancellation`), so "
-    "it is not stepped (no lr, eps, decay or beta clocks: no step reads the residue) and keeps its init, as a frozen "
-    "one. One whose every path the graph's structure cuts (`onset.gradient_cut`) is not stepped without it.")
+    "Every gradient path from the loss is cut or passes a use or tensor the loss is invariant to, some the latter "
+    "(`onset.gradient_free`): the gradient is zero only in exact arithmetic, so the parameter is not stepped (no lr, "
+    "eps, decay or beta clocks; no step reads the float residue) and keeps its init.")
 
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",

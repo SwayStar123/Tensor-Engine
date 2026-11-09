@@ -3595,6 +3595,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
+    derivation.stated += _buffers_attained(derivation, divided)
     uncancelled = _uncancelled_reads(derivation)
     if uncancelled:
         from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
@@ -4959,23 +4960,49 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     return gains
 
 
-def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
-    """The writes read as one vector over depth only because their per-layer buffers are read as coinciding
-    (`roles.buffered_writes`): the coherent sum is the upper bound, maximal only if the values coincide."""
+def _buffered_updates(graph: Graph, a: Assumptions) -> list[Op]:
+    """The stream updates read as one vector over depth only because their per-layer buffers are read as coinciding
+    (`roles.buffered_writes`)."""
     from . import roles
     coherent = set(roles.buffered_writes(graph)) & set(a.depth_tied or ())
+    return [op for op in graph.ops if op.output.name in coherent]
+
+
+def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
+    """`_buffered_updates`: their coherent sum bounds the stability rows, maximal only if the values coincide; the
+    parameters are those the writes are computed from (their scale sets the sum's)."""
+    from .roles import _depends_on
     out = []
-    for block in roles.blocks(graph).values():
-        writes = [op.output.name for op in block.updates if op.output.name in coherent]
-        if writes:
-            params = tuple(dict.fromkeys(op.param.name for op in block.ops if op.param is not None))
-            out.append(NotMaximal(f"{', '.join(writes)}: the per-layer fixed buffers these writes read are read as "
-                                  "coinciding across blocks (the graph does not hold their values), so the writes add "
-                                  "coherently over depth (L), the upper bound; a sign-symmetric per-block draw would "
-                                  "give sqrt L", params,
-                                  "if the buffers' values are a sign-symmetric per-block draw, leave these writes "
-                                  "out of `Assumptions.depth_tied` (stated: per-layer buffers differ)"))
+    for update in _buffered_updates(graph, a):
+        writes = update.inputs[1:]
+        params = tuple(dict.fromkeys(o.param.name for o in graph.ops[:graph.ops.index(update)]
+                                     if o.param is not None and any(_depends_on(w, o.output) for w in writes)))
+        out.append(NotMaximal(f"{update.output.name}: the per-layer fixed buffers its writes read are read as "
+                              "coinciding across blocks (the graph does not hold their values), so the writes add "
+                              "coherently over depth (L), the bound the stability rows read; a sign-symmetric "
+                              "per-block draw would give sqrt L (an attained reading of the sum is stated: "
+                              "`per-layer buffers coincide`)", params,
+                              "if the buffers' values are a sign-symmetric per-block draw, leave these writes out of "
+                              "`Assumptions.depth_tied` (stated: per-layer buffers differ)"))
     return out
+
+
+def _buffers_attained(d: Derivation, divided: frozenset[str]) -> tuple[Stated, ...]:
+    """Where a reading takes the coherent sum of `_buffered_updates` as attained: a rule dividing by a tensor computed
+    from the stream they write (``divided``), or a requested nondegenerate / non-lazy row. Attained only if the
+    buffers' values coincide."""
+    from .roles import _depends_on
+    updates = _buffered_updates(d.graph, d.assumptions)
+    divisors = sorted(name for name in divided for op in updates if _depends_on(d.graph.tensors[name], op.output))
+    rows = [f for f in ("nondegenerate", "non_lazy") if f in d.assumptions.desiderata]
+    if not updates or not (divisors or rows):
+        return ()
+    readers = [*(f"divisor {name}" for name in dict.fromkeys(divisors)), *(f"the {f} rows" for f in rows)]
+    return (Stated("per-layer buffers coincide",
+                   f"{', '.join(op.output.name for op in updates)}: their per-layer fixed buffers are read as the same "
+                   f"in every block, so the writes add coherently over depth (L), which {', '.join(readers)} read as "
+                   "attained; it is attained only if the buffers' values coincide (a sign-symmetric per-block draw "
+                   "gives sqrt L)"),)
 
 
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
@@ -5091,7 +5118,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)
-    if unchecked := [op.output.name for op in grown if not _bounds_grown_response(op)]:
+    if unchecked := [op.output.name for op in grown if not _bounds_grown_response(op, assumptions)]:
         stated.append(_grown_response_unchecked(unchecked))
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
     if "nondegenerate" in assumptions.desiderata and grown:
@@ -5099,22 +5126,24 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     return tuple(dict.fromkeys(stated))
 
 
-def _bounds_grown_response(op: Op) -> bool:
+def _bounds_grown_response(op: Op, a: Assumptions) -> bool:
     """Whether the stream update's change rule bounds what it adds by its incoming stream change (a `Require` against
-    ``Change(0)``: the per-block grown action at most L^-1 relative to it, `GROWN_MAP_NEAR_IDENTITY`)."""
+    ``Change(0)``: the per-block grown action at most L^-1 relative to it, `GROWN_MAP_NEAR_IDENTITY`), and applies it:
+    both rules gate it on the grown channel's depth sum read aligned (`rules.depth_coherence`)."""
     from .rulelang import Change, Require, walk
     rule_set = primitives.of(op).rule_set
-    return rule_set is not None and any(isinstance(node, Require) and isinstance(node.bound, Change)
-                                        and node.bound.index == 0 for node in walk(rule_set.delta))
+    aligned = rules.depth_coherence(Channel.PROP_GROWN, rules.stream_depth_tied(op, a)) == Coherence.ALIGNED
+    return aligned and rule_set is not None and any(isinstance(node, Require) and isinstance(node.bound, Change)
+                                                    and node.bound.index == 0 for node in walk(rule_set.delta))
 
 
 def _grown_response_unchecked(updates: list[str]) -> Stated:
     """The stream updates whose change rule sums the blocks' grown-map changes with no near-identity check."""
     return Stated("grown response unchecked",
-                  f"{', '.join(updates)}: the update sums its blocks' grown-map changes linearly over depth with no "
+                  f"{', '.join(updates)}: the update sums its blocks' grown-map changes over depth with no applied "
                   "check that each block's action is at most L^-1 of the incoming stream change, so their compounded "
-                  "response is assumed within that linear reading (a depth stack's uniform mixture compounds a "
-                  "per-entry action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
+                  "response is assumed within that reading (a depth stack's uniform mixture compounds a per-entry "
+                  "action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
 
 
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:

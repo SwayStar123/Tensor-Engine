@@ -66,9 +66,10 @@ DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mix
 # for a stream on a copy flow, else the stream) and on its mean through the column sums; the transport is by the
 # mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
 # (the mixing's own change is the grown map). A stream change compounds through the L blocks' maps A_l = M_l + G_l: the
-# transport M_l is nonexpansive (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), so with the grown action ||G_l|| at most L^-1
-# relative to the incoming change (required, as a residual's GROWN_RESPONSE) the response stays within e^K of this
-# linear reading (discrete Gronwall, not formalised)
+# transport M_l is nonexpansive in l1 over the streams (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; in the operator norm up
+# to the stream count), so with the grown action ||G_l|| at most L^-1 relative to the incoming change (required, as a
+# residual's GROWN_RESPONSE) the response stays within e^K of this reading, up to the stream count (discrete Gronwall,
+# not formalised)
 GROWN_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"), present_(Change(0))))
 DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let(
     "writes", Sum(Ref("over_depth"), K, WRITE_CHANGE),

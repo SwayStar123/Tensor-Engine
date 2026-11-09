@@ -47,6 +47,7 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
+from tensor_engine.primitives import route as route_primitive
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
 from tensor_engine.exponents import ray_label
@@ -64,7 +65,7 @@ from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side,
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
-from tensor_engine.solve import evaluate, evaluate_resolved, upstream_ops
+from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
 from tests import references as ref
@@ -2117,10 +2118,10 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         routed = checks["delta", "routed"]
         excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
         assert excess == fires, (optimizer, routed)
-        refused = [i for i in d.issues if isinstance(i, NotDerived) and "router" in i]
-        router = {o.param.name for o in d.graph.ops if o.param is not None and o.param.trainable
-                  and o in upstream_ops([next(op for op in d.graph.ops if op.kind == "route").inputs[0]])}
-        assert [set(i.params) for i in refused] == ([router] if fires else []), optimizer
+        route_op = next(op for op in d.graph.ops if op.kind == "route")
+        refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        assert refused == list(route_primitive._unsplit_router(route_op, d.assumptions)), optimizer
+        assert bool(refused) == fires, optimizer
         assert (SUMMED_ROUTER_UPDATE in d.stated) == (not fires), optimizer
 
 

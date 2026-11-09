@@ -5,57 +5,27 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-09 — A router under an unsplit (Muon) update is not derived, no longer stated
 
-Task 110 (latent errors). `unsplit router update` stated a reading known to fail: the 2026-10-31 entry measures Muon's
-router-only routed change above the rule beyond both finite-size factors (−0.40 / −0.37 / −0.32 for −1/2 at 8 / 16 /
-32 positions per step), and `test_muon_router_change_exceeds_its_rises` checks the excess against the rises plus a
-Student-t margin (Adam's does not exceed). Where the route reads its weights' change split at the init reading and a
-trained parameter upstream of its scores has a flat, independent or fractional update, the route now reports a
-`NotDerived` issue for those parameters instead (`Primitive.issues` reads the resolved assumptions). Golden: moe /
-muon and moe / hyperp at init_grads (W_router, and the flat embed) gain the issue and lose the stated name; no
-coefficient changes.
-
-## 2026-11-09 — AdEMAMix's beta3^2 < beta2 does not decide its O(1) step
-
-Task 110 (latent errors). The triage proposed refusing AdEMAMix's O(1) step where the betas violate beta3^2 < beta2
-(the paper's 0.9 / 0.999 / 0.9999, docs/papers/ademamix.md §4.3, do). Refuted: the condition only makes the
-Cauchy-Schwarz bound of alpha |m2| / sqrt(v_hat) uniform in t at fixed betas. Violated, the step is unbounded only for a
-gradient that decays far below what m2 remembers (over a stationary floor sigma a spike G moves the ratio by at most
-(1 - beta3) G / sigma); satisfied, the bound's constant still grows like (D/B)^1/2 on a slow clock, as Adam's own
-does. So the premise is the gradient sequence's at every betas and stays stated (`ademamix slow-moment bound`, its
-statement now says so); no coefficient changes.
+Task 110. `unsplit router update` stated a reading the 2026-10-31 entry measures failing (Muon's router-only change
+above the rule beyond its finite-size factors; `test_muon_router_change_exceeds_its_rises`). The route now reports
+those parameters' coefficients `NotDerived`. Golden: moe / muon and moe / hyperp at init_grads; no rule changes.
 
 ## 2026-11-09 — A parameter zero only by a cancellation in one use and cut in another was stepped
 
-Task 110 (latent errors). The triage read `gradient-cut parameter` as a cancellation zero left without a float-residue
-caveat; that part is refuted: an unstepped parameter gets no lr (`torch_bridge` makes no group for it), so no step reads
-the ~u residue. The audit found the real gap one level down: `onset._live_gradients` dropped a parameter's invariant
-uses only when every use was invariant, so a key bias also read through a detached use (or a tensor the loss ignores)
-was stepped on a gradient zero only by the key shift's cancellation, the residue a scale-invariant step makes
-full-size, with nothing stated. Invariant uses are now dropped per use (`Invariances.null_uses`): such a parameter is
-not stepped, stated `gradient-cut parameter` with the invariance's reliance; one whose every path the graph's structure
-cuts (`onset.gradient_cut`) is not stepped and states nothing (its rule status says so).
+Task 110. `onset._live_gradients` dropped invariant uses only when every use was invariant, so a key bias also read
+detached was stepped on a cancellation zero (a ~u residue Adam makes full-size). Invariant uses now drop per use: it
+is not stepped, stated `gradient-cut parameter`; a structural cut alone states nothing. (No unstepped residue is read.)
 
 ## 2026-11-09 — The multi-stream residual now checks its grown response near identity; a depth stack's push states it
 
-Task 110 (latent errors). A residual requires each block's grown action at most L^-1 of the incoming stream change
-(claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push summed their grown-map changes linearly without
-it, under one global `grown-map near identity`. hyper_residual now carries the same row: its maps are M_l + G_l with M_l
-nonexpansive (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), so ||G_l|| <= K/L keeps the response within e^K of the linear
-reading (discrete Gronwall, not formalised). It binds nowhere in the zoo's mHC graphs (rules unchanged). depth_push has
-no such row: the stack's uniform mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, a
-constant the exponents do not see, and an L^-1 row would refuse Block AttnRes (its entry change equals the stack's), so
-it is stated for those updates only (`grown response unchecked`).
+Task 110. hyper_residual now carries the residual's L^-1 row (nonexpansive transport in l1, Gronwall, unformalised;
+it binds nowhere in the zoo). depth_push's uniform mixture compounds an action a as L^(a - 1), so it, and any update
+whose row does not fire (a non-aligned grown sum), states `grown response unchecked`.
 
 ## 2026-11-09 — Per-layer buffers were read as a CLT sum over depth, an under-estimate where their values coincide
 
-Task 110 (latent errors). A write that differs across blocks only through a per-layer fixed buffer (`GraphModel.fixed_buffer`,
-e.g. eval-mode BatchNorm's running statistics) was read as √L over depth, stated `per-layer buffers differ`. The graph
-holds no buffer values, and coinciding values (BatchNorm's running mean starts at zeros in every block) add as L: the
-√L reading under-estimated a forward sum the stability rows read as an upper bound. Now the buffers are read as
-coinciding (`roles.identical_writes`: the coherent L, an upper bound whatever the values), and the lost maximality is
-a `NotMaximal` issue ("a sign-symmetric per-block draw would give √L"); the stated reading remains only where a user's
-`Assumptions.depth_tied` leaves such writes out. No golden or corpus model has a per-layer buffer; deriving the
-values' identity needs the frontend to record them (not done).
+Task 110. Writes differing only through a per-layer buffer (values not in the graph) were read as √L; coinciding
+buffers add as L. They are now read coherently, the stability bound: `NotMaximal` for the loss, stated `per-layer
+buffers coincide` where a divisor or nondegenerate / non-lazy row reads the sum as attained.
 
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 

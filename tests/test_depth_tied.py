@@ -203,8 +203,8 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
     """The parameter-free write shifted by a fixed table (one vector in every block) or by a per-layer fixed buffer (as
     the frontend records BatchNorm's running mean, `GraphModel.fixed_buffer`), or masked by a fresh dropout draw per
     block. The buffer's values are not in the graph, so it is read as coinciding across blocks, the coherent upper
-    bound, reported as not maximal (a user's `depth_tied` leaving the write out is the stated CLT reading); the noise
-    draw is not one vector."""
+    bound, reported as not maximal and, where a divisor reads it as attained, stated (a user's `depth_tied` leaving the
+    write out is the stated CLT reading); the noise draw is not one vector."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
@@ -223,9 +223,11 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
     assert d.assumptions.depth_tied == tuple(roles.identical_writes(g))
     assert "per-layer buffers differ" not in [item.name for item in d.stated]
     coherent = [issue for issue in d.issues if isinstance(issue, NotMaximal) and issue.startswith("res_c: the per-layer")]
-    block = roles.blocks(g)["stream"]
-    params = tuple(op.param.name for op in block.ops if op.param is not None)
-    assert [issue.params for issue in coherent] == ([params] if source == "buffer" else [])
+    assert [issue.params for issue in coherent] == ([()] if source == "buffer" else [])      # (the write reads none)
+    # ln_f divides by the stream the coherent sum sets: an attained reading of it, stated
+    attained = [s.statement for s in d.stated if s.name == "per-layer buffers coincide"]
+    assert [a.split(":")[0] for a in attained] == (["res_c"] if source == "buffer" else [])
+    assert source != "buffer" or "divisor" in attained[0]
     if source == "buffer":
         clt = derive_for(g, ADAM, Assumptions(depth_tied=()))
         assert "per-layer buffers differ" in [item.name for item in clt.stated]

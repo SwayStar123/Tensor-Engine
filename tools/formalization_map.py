@@ -160,7 +160,7 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
-    "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested), and even then grows like (D/B)^1/2 on a slow clock, so the betas do not decide it",
+    "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested); the premise is the gradient sequence's, which the betas do not decide",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
@@ -211,6 +211,9 @@ ASSUMPTION_DISPOSITIONS = {
     "per-layer buffers differ": "optimistic reading, stated — only where a user's `Assumptions.depth_tied` leaves "
                                 "out writes differing only through a per-layer fixed buffer: read as a CLT sum "
                                 "(sqrt L); by default they are read coherently (L), the bound, reported NotMaximal",
+    "per-layer buffers coincide": ("optimistic reading, stated — writes differing only through per-layer buffers "
+                                   "are read coherently (L), an upper bound; where a divisor or a nondegenerate / "
+                                   "non-lazy row reads it as attained, it holds only if the buffers coincide"),
     "writes mean zero over depth": "optimistic reading, stated — a stream write's part not shown identical in every "
                                    "block or mean zero is read as a CLT sum (sqrt L); a mean kept across blocks adds "
                                    "coherently (L)",
