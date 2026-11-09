@@ -118,7 +118,7 @@ class Pool(Primitive):
             param = graph._param(bias if isinstance(bias, str) else f"{name}_bias", (block,) + values.dims,
                                  zero_init=zero_init)
         uses = graph._parameter_uses(logits, logits.dims, name=param.name,
-                                     positions=graph.position_count(logits) - block.size) if param is not None else None
+                                     span=block.size) if param is not None else None
         return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
 
     def capture_law(self, op, laws, scales):
@@ -148,7 +148,7 @@ class Pool(Primitive):
             how, stated = backward_coherence(d)
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
-            # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
+            # overlap or not, slot j's entry reads slot j of each block once: one use per output block (`pool`)
             sums += (weight_gradient(op, d),)
         return sums
 

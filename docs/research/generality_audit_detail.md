@@ -8,9 +8,15 @@ in `tests/test_generality_audit_<area>.py`.
   inheriting by default). Tensor gradients are the position-summed loss's and the step averages the loss over P_loss
   positions, so a use at P_use positions reads dL/dW = (1/P_loss) sum_uses g x = (P_use / P_loss) mean_uses g x
   (`solve._param_uses`). Before a block-r pool P_use / P_loss = r cancels the backward 1/r: compression^0. The noise
-  P_eff is declared for the graph inputs' positions; a use at P_use of them averages P_use / P_in as many independent
-  terms (the pool bias: P_eff / r, master's hand `positions - size`), at init relative to the declared reading. Pool's
+  P_eff is declared for the graph inputs' P_in positions: equicorrelated with K_eff = min(K, 1 / rho)
+  (claims.EQUICORRELATED_SUM), merging P_in / P_use of them per use keeps min(1, rho P_in / P_use)-correlated ones, so
+  P_eff(use) = max(min(1, P_use), P_eff P_use / P_in), capped at P_eff where positions are duplicated
+  (`positions.transported`; the pool bias: P_eff / r, master's hand `positions - size`). A fixed declaration needs no
+  anchor; a growing one is stated at the one upstream input count that can hold it, else refused. Pool's
   conformance case passes with no offsets at the init gradient scale it measures; uniform counts derive as before.
+- **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
+  refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter
+  feeding c would read 1 / T too small (`test_a_position_broadcast_operand_derives_like_a_fixed_length_control`).
 - **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance, `test_position_counts`.
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
@@ -103,7 +109,7 @@ in `tests/test_generality_audit_<area>.py`.
 ## Q-2
 - **fixed**: a mean over T positions sends g / T upstream and leaves P_loss = 1 (keepdim or not); the factor P_use /
   P_loss = T cancels it, so the growing-reduction refusals are gone. The readout's P_eff is the declared one moved to
-  its single position. Checked against a fixed-position control carrying the same per-use declarations.
+  its single position (one under the default declaration, not 1 / T). Checked against fixed-position controls.
 - **open**: `score_bias` still refuses a table over growing pair counts (now read from the scores' own counts, not the
   graph's `seq` / `positions`). Counts do not give the row-exposure law: the literal index matrix has no law for its
   extension (an exact relative offset is read by Θ(P_q) pairs, a saturated bucket by Θ(P_q P_k)).

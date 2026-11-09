@@ -10,8 +10,9 @@ parameter used at P_use positions per sample reads (P_use / P_loss) times its us
 factor r cancels the 1/r backward: upstream gradients are compression^0, not ^-1 (eps and SGD lr follow); the pool
 conformance case passes without its hand offsets. A mean over T positions cancels its 1/T the same way, so growing
 mean-pooled classifiers derive. The declared P_eff describes the data's positions (the graph inputs'); a use at
-r times fewer positions averages r times fewer independent terms, so a pool bias's P_eff is P_eff / r and a mean's
-readout reads one. Uniform counts derive as before (derivation golden unchanged).
+r times fewer positions averages r times fewer independent terms, at least min(1, P_use) (equicorrelated positions),
+so a pool bias's P_eff is P_eff / r and a mean's readout reads one, also under the default declaration of one. Uniform
+counts derive as before (derivation golden unchanged). Position-broadcast elementwise operands stay refused.
 
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 

@@ -7038,8 +7038,7 @@ class _Builder:
         if src.axes[dim].role != "feat":
             raise FrontendError(f"{n.name}: splitting along positions is not supported")
         axes = src.axes[:dim] + src.axes[dim + 1:]
-        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name)
-        output.producer.attrs["physical_index"] = (dim, selectors[0])
+        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, physical_index=(dim, selectors[0]))
         result = replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
         if result.physical_axes is not None:
             result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]

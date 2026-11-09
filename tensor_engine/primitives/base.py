@@ -389,7 +389,8 @@ class Primitive:
         if self.position_map(op).changes:
             raise ValueError(f"{op.output.name}: position-changing map has no verified output position count")
         if inputs and any(size != inputs[0] for size in inputs[1:]):
-            raise ValueError(f"{op.output.name}: inputs have different position counts {inputs}")
+            raise ValueError(f"{op.output.name}: inputs have different position counts {inputs}; a position "
+                             "broadcast's backward sum over the extra positions is not carried (docs/todo.md)")
         return inputs[0] if inputs else ONE
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:

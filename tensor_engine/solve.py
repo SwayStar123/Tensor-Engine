@@ -93,7 +93,7 @@ from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
 from .param_geometry import ParamGeometry, param_geometry, use_norm
-from .positions import bind as bind_positions, effective_positions
+from .positions import bind as bind_positions, declared_positions, effective_positions
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -4865,10 +4865,9 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
                                                 ctx.factor(op) if op.has_factor else ONE)
             # the executed mean loss is P_use / P_loss times the use mean; at init a use at a transported P_eff
             # averages its independent terms over that many positions, relative to the declared one's
-            declared = op.attrs.get("positions", graph.positions)
-            transported = (rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
-                           - rules.gradient_common(declared, ctx.assumptions))
-            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + transported
+            moved = (rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
+                     - rules.gradient_common(declared_positions(op, graph.positions), ctx.assumptions))
+            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + moved
                                                      + tied.get(op.param.name, ONE))
     return uses
 

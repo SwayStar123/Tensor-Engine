@@ -542,15 +542,18 @@ class Graph:
             pending.extend(op.inputs)
 
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
-                        name: str | None = None, base: int | None = None, *, positions: Mono | None = None) -> Mono:
+                        name: str | None = None, base: int | None = None, *, span: Mono = ONE) -> Mono:
         """Hard uses: external axes times feature axes on which the parameter is broadcast. The external part defaults
-        to the graph's ``uses``, declared at ``seq`` positions, moved to the use's ``positions`` (default ``x``'s; at
-        least one). ``base``: the external part's traced value at the base build, recorded with the broadcast axes' as
-        use ``name``'s (`base_uses`)."""
+        to the graph's ``uses``, declared at the graph inputs' positions (`positions.anchor`) and moved to the use's,
+        ``x``'s over the ``span`` of them one use reads (at least one; an undeclared ONE stays one). ``base``: the
+        external part's traced value at the base build, recorded with the broadcast axes' as use ``name``'s
+        (`base_uses`)."""
+        from .positions import anchor
         count = uses
         if count is None:
-            positions = self.position_count(x) if positions is None else positions
-            count = mono_max([ONE, self.uses + positions - self.seq])
+            count = self.uses
+            if count != ONE:
+                count = mono_max([ONE, count + self.position_count(x) - span - anchor(self, (x,), count)])
         indexed = set(parameter_axes(x.dims, dims, name or x.name))
         broadcast = [dim for axis, dim in enumerate(x.dims) if axis not in indexed]
         for dim in broadcast:

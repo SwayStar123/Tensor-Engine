@@ -1,7 +1,7 @@
 """Per-sample position counts from the executed layouts and primitive position maps."""
 from __future__ import annotations
 
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, mono_max, mono_min
 from .graph import Dim
 
 
@@ -54,20 +54,22 @@ def selected_count(source: Mono, index) -> Mono:
 
 
 def count(graph, tensor, known=None) -> Mono:
-    """Positions of one sample, excluding feature coordinates and the batch; ``known`` memoises (the graph's ops are
-    in build order, so each op's inputs are counted before it)."""
+    """Positions of one sample, excluding feature coordinates and the batch; ``known`` memoises one counting pass
+    (graphs are mutated after their ops are built, e.g. the frontend's recorded shapes, so no count outlives it)."""
     known = {} if known is None else known
-    for op in graph.ops:
-        if tensor in known:
-            break
-        if op.output not in known:
-            known[op.output] = _count(graph, op.output, [_input(graph, x, known) for x in op.inputs])
-    return known[tensor] if tensor in known else _input(graph, tensor, known)
-
-
-def _input(graph, tensor, known) -> Mono:
-    if tensor not in known:
-        known[tensor] = _count(graph, tensor, [])
+    pending = [tensor]
+    while pending:
+        current = pending[-1]
+        if current in known:
+            pending.pop()
+            continue
+        op = current.producer
+        missing = [] if op is None else [x for x in op.inputs if x not in known]
+        if missing:
+            pending.extend(missing)
+            continue
+        pending.pop()
+        known[current] = _count(graph, current, [] if op is None else [known[x] for x in op.inputs])
     return known[tensor]
 
 
@@ -75,8 +77,6 @@ def _count(graph, tensor, inputs: list[Mono]) -> Mono:
     from .primitives import of
 
     op = tensor.producer
-    if tensor.physical_layout is None and op is not None:     # the frontend records selectors after building
-        tensor.layout = of(op).output_layout(op)
     layout = tensor.physical_layout
     if layout is not None and "infer" not in layout:
         return sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
@@ -98,28 +98,54 @@ def leading(counts) -> Mono | None:
     return next((c for c in counts if all(other.le(c) for other in counts)), None)
 
 
+def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
+    """The graph-input count a growing declaration about ``tensors``' data is stated at: their upstream inputs' one
+    count, or the one of them that can hold ``declared``; refuse when that is ambiguous (each input its own
+    declaration is open, docs/todo.md)."""
+    from .graph import Graph
+    sources = [x for x in tensors if x.producer is None]
+    sources += [x for op in Graph.upstream_ops(tuple(tensors)) for x in op.inputs if x.producer is None]
+    counts = {count(graph, x, known) for x in sources}
+    holding = counts if len(counts) == 1 else {c for c in counts if declared.le(c)}
+    if len(holding) != 1:
+        raise ValueError(f"transporting the declared {declared} needs one graph-input position count to state it at; "
+                         f"the inputs upstream of {sorted(x.name for x in tensors)} have {sorted(map(str, counts))}")
+    return next(iter(holding))
+
+
+def transported(declared: Mono, use: Mono, data) -> Mono:
+    """A declared P_eff at the inputs' ``data()`` positions read at a use's: equicorrelated positions
+    (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged ``data / use`` at a time keep declared x use / data
+    independent ones, at least min(1, use), and duplicated ones add none; a fixed declaration needs no anchor."""
+    floor = mono_min([ONE, use])
+    if declared == ONE:
+        return floor
+    return mono_max([floor, mono_min([declared, declared + use - data()])])
+
+
 def bind(graph) -> None:
     """Record each parameter use's count relative to the loss's (``loss_ratio``: the executed mean loss's per-use
-    factor) and to the inputs' (``position_ratio``: transports the declared P_eff, a statement about the data's
-    positions); declarations stay intact."""
+    factor) and its transported P_eff relative to its declared one (``position_ratio``); declarations stay intact."""
     known = {}
     losses = {count(graph, tensor, known) for tensor in graph.loss_inputs}
     if len(losses) > 1:
         raise ValueError(f"parameter gradients need one loss position count; loss inputs have counts {losses}")
     loss = next(iter(losses), graph.seq)
-    uses = {op: parameter_count(graph, op, known) for op in graph.ops if op.param is not None}
-    inputs = {count(graph, t, known) for t in graph.tensors.values() if t.producer is None}
-    data = leading(inputs)
-    if data is None:            # the declaration can then only name the one count every use and the loss share
-        if set(uses.values()) - {loss}:
-            raise ValueError(f"transporting the declared P_eff needs a leading graph-input position count; inputs "
-                             f"have {sorted(map(str, inputs))}")
-        data = loss
-    for op, use in uses.items():
+    for op in graph.ops:
+        if op.param is None:
+            continue
+        use = parameter_count(graph, op, known)
+        declared = declared_positions(op, graph.positions)
         op.attrs["loss_ratio"] = use - loss
-        op.attrs["position_ratio"] = use - data
+        op.attrs["position_ratio"] = transported(declared, use,
+                                                 lambda: anchor(graph, op.inputs, declared, known)) - declared
 
 
-def effective_positions(op, declared: Mono) -> Mono:
-    """The use's declared P_eff (``declared`` where it has none) transported to its positions (`bind`)."""
-    return op.attrs.get("positions", declared) + op.attrs.get("position_ratio", ONE)
+def declared_positions(op, default: Mono) -> Mono:
+    """The P_eff declared for a use: its own ``positions``, else ``default`` (the graph's)."""
+    return op.attrs.get("positions", default)
+
+
+def effective_positions(op, default: Mono) -> Mono:
+    """The use's declared P_eff transported to its positions (`bind`)."""
+    return declared_positions(op, default) + op.attrs.get("position_ratio", ONE)

@@ -37,17 +37,11 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 
 def _key_positions(tensor):
-    """The physical keys summed inside each query's sink gradient, before visibility restrictions."""
+    """The physical keys summed inside each query's sink gradient, before visibility restrictions: its contraction's."""
     pairs = contracted_pairs(tensor)
-    if pairs is not None:
-        return pairs.keys
-    layout = tensor.physical_layout
-    if layout is not None and len(layout) == 3 + len(tensor.dims) and layout[0] == "batch":
-        if isinstance(layout[2], Mono):
-            return layout[2]
-        if isinstance(layout[2], int):
-            return ONE
-    raise ValueError(f"{tensor.name}: sink gradient needs the physical key-position count")
+    if pairs is None:
+        raise ValueError(f"{tensor.name}: sink gradient needs the physical key-position count of a contraction")
+    return pairs.keys
 
 
 class SinkSoftmax(Primitive):
@@ -83,8 +77,7 @@ class SinkSoftmax(Primitive):
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
-        uses = graph._parameter_uses(x, x.dims, name=sink or name,
-                                     positions=graph.position_count(x) - _key_positions(x))
+        uses = graph._parameter_uses(x, x.dims, name=sink or name, span=_key_positions(x))
         shown = softmax_pairs(graph, x, mask, keys, queries)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)

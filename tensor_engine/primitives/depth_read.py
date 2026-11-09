@@ -179,7 +179,7 @@ class DepthRead(Primitive):
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
-            rules.param_structure(op, assumptions), effective_positions(op, ONE), op.output.size))
+            rules.param_structure(op, assumptions), effective_positions(op, op.attrs["positions"]), op.output.size))
         return self.assumes + update
 
     def eps_moment(self, op, ins):

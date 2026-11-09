@@ -75,8 +75,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Engine counts landed (task 108: `positions.py`). Open: the Lean composition theorem
-  (`formalization.md` "Open work by todo item" P0.2) and growing `score_bias` row-exposure laws
-  (`research/generality_audit.md` "3.").
+  (`formalization.md` "Open work by todo item" P0.2); growing `score_bias` row-exposure laws and position-broadcast
+  elementwise operands (their backward sum; `research/generality_audit.md` "3."); per-input P_eff carried along the
+  position lineage, each input its own declaration (today one declaration, refused over ambiguous input counts).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;

@@ -63,8 +63,9 @@ def test_unrecorded_input_extent_refuses_instead_of_assuming_a_count():
     graph = Graph()
     x = graph.input("x", graph.dim("features"), encoding="dense")
     x.layout = ("batch", ("input", "x", 1), *x.dims)
+    graph.loss(graph.linear(x, graph.dim("output"), "weight"))
     with pytest.raises(ValueError, match="no scaling law for input extent"):
-        graph.linear(x, graph.dim("output"), "weight")
+        derive_for(graph, ADAM)
 
 
 @pytest.mark.parametrize("gradient_scale", ["training", "init"])
@@ -164,14 +165,12 @@ def test_a_pool_reads_the_count_ratio_not_the_absolute_count():
     assert changes[0] == changes[1]
 
 
-def test_chained_feature_selectors_refresh_their_verified_layouts():
+def test_chained_feature_selectors_keep_their_verified_layouts():
     graph = Graph(seq=Mono.of(length=1))
     a, b, c = (graph.dim(name) for name in ("a", "b", "c"))
     x = graph.input("x", (a, b, c), encoding="dense")
-    y = graph.slice(x, (b, c), "y")
-    y.producer.attrs["physical_index"] = (2, 0)
-    z = graph.slice(y, (c,), "z")
-    z.producer.attrs["physical_index"] = (2, 0)
+    y = graph.slice(x, (b, c), "y", physical_index=(2, 0))
+    z = graph.slice(y, (c,), "z", physical_index=(2, 0))
     out = graph.linear(z, graph.dim("classes"), "weight")
     graph.loss(out)
     control = Graph(seq=graph.seq)
@@ -224,3 +223,99 @@ def test_uniform_declared_noise_preserves_the_existing_per_use_gradient_baseline
         assert actual.params[name].grad == expected.params[name].grad
         assert actual.params[name].mu == expected.params[name].mu
     assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+def _mean_pooled(seq: Mono) -> Graph:
+    graph = Graph(seq=seq)
+    d = graph.dim("d", width=1)
+    h = graph.act(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
+    graph.loss(graph.linear(graph.position_reduce(h, "pooled", keepdim=True), graph.dim("out"), "W_out"))
+    return graph
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_a_default_declaration_keeps_a_mean_pooled_readout_at_one_independent_position(gradient_scale):
+    """The default P_eff (one) read at the mean's single output is one, not 1 / seq: both weights' updates and lrs read
+    as at fixed positions, and so do their gradients, the readout's at init given the mean's init output (the mean of
+    the positions' init activations)."""
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    actual = derive_for(_mean_pooled(Mono.of(seq=1)), ADAM, assumptions)
+    fixed = derive_for(_mean_pooled(Mono()), ADAM, assumptions)
+    readout = Graph()
+    x = readout.input("x", readout.dim("d", width=1), encoding="dense")
+    x = readout.scale(x, actual.forward["pooled"], "pooled")
+    readout.loss(readout.linear(x, readout.dim("out"), "W_out"))
+    read = derive_for(readout, ADAM, assumptions)
+    assert actual.issues == fixed.issues == read.issues == []
+    rules, fixed_rules = parameterize(actual, ADAM), parameterize(fixed, ADAM)
+    for name in ("W_in", "W_out"):
+        assert actual.params[name].mu == fixed.params[name].mu
+        assert rules[name].lr == fixed_rules[name].lr
+    assert actual.params["W_in"].grad == fixed.params["W_in"].grad
+    readout_control = read if gradient_scale == "init" else fixed
+    assert actual.params["W_out"].grad == readout_control.params["W_out"].grad
+
+
+def _cross_attention(keys: Mono, positions: Mono = Mono()) -> Graph:
+    queries = Mono.of(queries=1)
+    graph = Graph(seq=queries, positions=positions)
+    width, head = graph.dim("w", width=1), graph.dim("head", width=1)
+    x = graph.input("x", width, encoding="dense")
+    memory = graph.input("memory", width, encoding="dense")
+    memory.layout = ("batch", keys, width)
+    q, k, v = (graph.linear(source, head, name) for source, name in ((x, "W_q"), (memory, "W_k"), (memory, "W_v")))
+    scores = graph.contract(q, k, over=head, name="scores", keys=keys, queries=queries)
+    graph.loss(graph.linear(graph.attend(graph.softmax(scores, "probs"), v, "attended"), graph.dim("out"), "W_o"))
+    return graph
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_cross_attention_over_an_independent_memory_axis_derives_its_coherent_factor(gradient_scale):
+    """Decoder (queries) and memory (keys) counts need no common anchor under the default declaration; the memory-side
+    weights read the loss factor keys / queries, as the same graph with keys = queries^2."""
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    actual = derive_for(_cross_attention(Mono.of(keys=1)), ADAM, assumptions)
+    expected = derive_for(_cross_attention(Mono.of(queries=2)), ADAM, assumptions)
+    assert actual.issues == expected.issues == []
+
+    def on_ray(m):
+        return Mono.of(width=m.at({"width": 1}), queries=m.at({"queries": 1, "keys": 2}))
+
+    for name in ("W_q", "W_k", "W_v", "W_o"):
+        assert on_ray(actual.params[name].grad) == expected.params[name].grad
+        assert on_ray(actual.params[name].mu) == expected.params[name].mu
+
+
+def test_a_growing_declaration_over_inputs_of_several_counts_refuses():
+    graph = _cross_attention(Mono.of(queries=2), positions=Mono.of(queries=1))
+    with pytest.raises(ValueError, match="needs one graph-input position count"):
+        derive_for(graph, ADAM)
+
+
+@pytest.mark.xfail(strict=True, raises=ValueError, reason="position broadcast backward not carried (docs/todo.md)")
+def test_a_position_broadcast_operand_derives_like_a_fixed_length_control():
+    """x(B, T, F) + c(B, F)[:, None]: the broadcast operand's gradient sums over the T positions, which elementwise
+    rules do not carry; its parameters must read as at fixed length."""
+    import torch
+    from torch import nn
+    from tensor_engine.frontend import trace
+
+    class Conditioned(nn.Module):
+        def __init__(self, width, length=4):
+            super().__init__()
+            self.a, self.c, self.o = nn.Linear(3, width), nn.Linear(3, width), nn.Linear(width, 2)
+            self.length = length
+
+        def forward(self, x, c):
+            return self.o(torch.relu(self.a(x) + self.c(c)[:, None, :]))
+
+    def derive(lengths):
+        traced = trace(Conditioned, lambda m: (torch.randn(2, m.length, 3), torch.randn(2, 3)), widths=None,
+                       axes={"width": (8, 16), "length": lengths}, layouts={"x": "BTF", "c": "BF"})
+        return derive_for(traced.graph, ADAM)
+
+    actual, expected = derive((4, 8)), derive((4, 4))
+    assert actual.issues == expected.issues == []
+    for name, result in actual.params.items():
+        assert result.grad == expected.params[name].grad
+        assert result.mu == expected.params[name].mu
