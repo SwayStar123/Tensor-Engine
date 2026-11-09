@@ -141,6 +141,10 @@ def test_the_file_times_table_keeps_the_files_and_classes_that_did_not_run():
     assert merged_times(table, seconds, ran) == {
         "tests/test_a.py": {"fast": 1.3, "slow": 50.0}, "tests/test_b.py": {"fast": 2.0},
         "tests/test_c.py": {"fast": 3.0}}
+    dropped = {"tests/test_a.py": {"fast": 1.0, "slow": 0.0}}     # no lean class now; slow collected, all skipped
+    assert merged_times(table | {"tests/test_a.py": {"fast": 10.0, "slow": 50.0, "lean": 7.0}}, dropped,
+                        {("tests/test_a.py", "fast")}) == {"tests/test_a.py": {"fast": 1.0, "slow": 50.0},
+                                                           "tests/test_b.py": {"fast": 2.0}}
     assert list(merged_times(table, {"tests/test_0.py": {"fast": 1.0}}, {("tests/test_0.py", "fast")})) == [
         "tests/test_0.py", "tests/test_a.py", "tests/test_b.py"]
 

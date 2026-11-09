@@ -341,7 +341,7 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--write-file-times", action="store_true",
-                     help="merge this run's durations per file and test class into tests/file_times.json (a complete run)")
+                     help="merge this run's durations per file and class into tests/file_times.json (a complete run)")
     parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
@@ -428,16 +428,18 @@ class FileTimes:
 
 
 def time_class(keywords):
-    """The class of a test, from its marker names: lean, else slow, else fast."""
+    """The class of a test: lean, else slow, else fast (`keywords` holds node names too: none may be named so)."""
     return "lean" if "lean" in keywords else "slow" if "slow" in keywords else "fast"
 
 
 def merged_times(table, seconds, ran):
-    """``table`` with the (file, class) entries of ``ran`` replaced by ``seconds`` (file -> class -> s), in path order."""
+    """``table`` with each file of ``seconds`` (file -> class -> s) rebuilt: measured where the class ran, the old value
+    where it was collected but all skipped, and no entry for a class the file no longer has; in path order."""
     merged = {file: dict(classes) for file, classes in table.items()}
     for file, classes in seconds.items():
-        merged.setdefault(file, {}).update({kind: round(value, 1) for kind, value in classes.items()
-                                            if (file, kind) in ran})
+        old = table.get(file, {})
+        merged[file] = {kind: round(value, 1) if (file, kind) in ran else old[kind]
+                        for kind, value in classes.items() if (file, kind) in ran or kind in old}
     return dict(sorted(merged.items()))
 
 
@@ -616,9 +618,9 @@ def pytest_xdist_make_scheduler(config, log):
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (by the classes of the collected tests), the scopes
-        reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a crashed test is
-        not re-run, so the rest of its scope continues."""
+        """Heavy files share a scope; scopes are handed out longest first (by the classes of the collected tests),
+        the scopes reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a
+        crashed test is not re-run, so the rest of its scope continues."""
 
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
