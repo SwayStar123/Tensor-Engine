@@ -68,7 +68,7 @@ def test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it():
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
     sigma = d.params["merge"].sigma
     assert sigma.le(bound) and not bound.le(sigma)          # stable, and short of the joint bound on some ray
-    assert f"held at {sigma}" in issue and f"by up to {bound - sigma}" in issue
+    assert f"held at {sigma}" in issue and f"by at most {bound - sigma}" in issue
     rules = parameterize(d, ADAM)
     exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"outer": 32, "inner": 32, "depth_a": 2, "depth_b": 2})
     assert str(issue) in str(exported)
