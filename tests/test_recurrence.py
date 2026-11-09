@@ -953,6 +953,24 @@ def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(c
         "gradient is zero, and what only they read is degenerate"])
 
 
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_self_read_key_whose_last_axis_is_not_the_normalised_one_is_not_reported(swapped):
+    """k (dk, dk) normalised over its last axis, read as q and k through one reorder: swapping its two dk axes leaves
+    the dim names but sums the unnormalised axis (theta is not ||k||^2 = 1); the unswapped control reports."""
+    g = Graph(seq=Mono())
+    dk, dv = g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.norm(g.linear(h, (dk, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    key = g.reshape(k, (dk, dk), "key", order=(0, 1, 3, 2) if swapped else (0, 1, 2, 3))
+    o = g.delta_rule(key, key, g.linear(h, (dk, dv), "W_v"), None, None, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=2),), "merge"), g.dim("out"), "W_out"))
+    found = [i for i in of(o.producer).issues(o.producer) if "as its query with no write strength" in i]
+    assert found == ([] if swapped else [
+        "o: delta_rule reads its unit key key as its query with no write strength: theta = ||k||^2 = 1 (up to the "
+        "norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
+        "gradient is zero, and what only they read is degenerate"])
+
+
 def _across_graph(path: str) -> Graph:
     """A growing memory whose keys read x; the values read x through ``path``: "zero" a zero-init map added to an
     input of their own (nothing at init), "mlp" a nonlinear map."""

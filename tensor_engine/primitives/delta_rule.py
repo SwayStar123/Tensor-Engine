@@ -389,12 +389,19 @@ class DeltaRule(Primitive):
         return self._self_read_issues(op) + self._decay_issues(op)
 
     def _self_read_issues(self, op):
-        # q holds k's values, erasing, no write strength, a unit key: theta = ||k||^2 = 1, so o_t = v_t (claims.DELTA_RULE_SELF_READ)
+        # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
+        # exactly a unit-L2 root's normalised axes (its trailing extents): theta = ||k||^2 = 1, so o_t = v_t
+        # (claims.DELTA_RULE_SELF_READ)
+        from . import of
         k = op.inputs[1]
-        unit = _upstream(k, lambda primitive, producer: primitive.unit_l2_over(producer))
         q_held, k_held = _held(op.inputs[0]), _held(k)
-        same = None not in (q_held, k_held) and q_held[0] is k_held[0] and q_held[1] == k_held[1]
-        if not (op.attrs["erase"] and same and "beta" not in op.attrs["slots"] and unit == k.dims[-1:]):
+        if not (op.attrs["erase"] and "beta" not in op.attrs["slots"] and None not in (q_held, k_held)
+                and q_held[0] is k_held[0] and q_held[1] == k_held[1]):
+            return ()
+        root, held = k_held
+        unit = None if root.producer is None else of(root.producer).unit_l2_over(root.producer)
+        axes = range(len(root.dims) - len(unit or ()), len(root.dims))
+        if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
             return ()
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 "theta = ||k||^2 = 1 (up to the norm's eps), so o_t = v_t and the read does not depend on the keys "

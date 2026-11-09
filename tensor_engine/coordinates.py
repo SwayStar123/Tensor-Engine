@@ -41,6 +41,23 @@ def regrouped(held: tuple, lead: int, tail: int, dims: tuple) -> tuple | None:
     return normal(held[:lead] + middle + held[len(held) - tail:])
 
 
+def covers(axis: tuple, atoms: tuple) -> bool:
+    """Whether ``axis`` holds exactly the coordinates of ``atoms``, in any order: each split whole, nothing else."""
+    held = set(axis)
+    if len(held) < len(axis):
+        return False
+    merged = True
+    while merged:
+        merged = False
+        for part in [atom for atom in held if isinstance(atom, Part)]:
+            whole = {Part(part.of, part.dims, i) for i in range(len(part.dims))}
+            if whole <= held:
+                held = (held - whole) | {part.of}
+                merged = True
+                break
+    return held == set(atoms)
+
+
 def normal(held: tuple) -> tuple:
     """Each axis with the parts of one split, in order, merged back into the atom they split."""
     return tuple(_merged(axis) for axis in held)
