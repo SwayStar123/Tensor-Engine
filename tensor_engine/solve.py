@@ -903,9 +903,8 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
-    for claim in dict.fromkeys(used):
-        if claim.unattained:
-            found |= primitives.of(op).unattained_inputs(op, claim, graph)
+    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
+        found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 
 
@@ -2434,7 +2433,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         transform selected from parameter geometry; no role or name selects a rule.
     """
     from .provenance import memoized     # cycle: provenance imports solve
-    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+    # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
+    # readings of it after (`onset.orders`' recurrence repeats its rule calls)
+    with memoized(dict(init or {})), rule_memo.scope():
         return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
 
 
