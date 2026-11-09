@@ -51,7 +51,8 @@ end Mlp2
 
 /- The behaviour dump's `attn_plain` (`tests/models.py`, `attention_block()`: one pre-norm attention block over a
     growing number of positions, width scaling d_model and the heads) with the parameterization `solve.derive_for`
-    finds for Adam under the default assumptions; checked equal to solve's evaluation by the differential test
+    finds for Adam under the default assumptions, its attention read coherent (q, k and v of one token input meet
+    across the keys: `Assumptions.coherent_averages`); checked equal to solve's evaluation by the differential test
     (`sweep_builtin name=attn_plain_adam`). -/
 namespace Attn
 
@@ -61,7 +62,7 @@ def assumptions : Assumptions :=
                    ("W_o", "sign"), ("ln_f", "sign"), ("unembed", "sign")],
     activationAlignment := "aligned", gradientScale := "training",
     valueIndependence := "1", updateRanks := [],
-    initCoherent := some [] }
+    initCoherent := some [], coherentAverages := ["attn"] }
 
 def linear (name : String) (i : Nat) (fi fo : Exp) (sigma mu : Exp) (exact : Exp) : GOp :=
   { op := { kind := "linear", fn := "-", paramName := some name, paramFanIn := fi, paramFanOut := fo,
@@ -95,8 +96,8 @@ def ops : List GOp :=
      inputs := [7, 5], p := none, ctx := { assumptions, exact := some (seq (-1)) } },
    { op := { kind := "reshape", fn := "-", normKind := "-", inputSizes := [width 1], outputSize := width 1,
              outputName := "merge" },
-     inputs := [8], p := none, ctx := { assumptions, exact := some (seq (-1/2)) } },
-   linear "W_o" 9 (width 1) (width 1) (width (-1/2)) (width (-1)) (seq (-1/2)),
+     inputs := [8], p := none, ctx := { assumptions, exact := some Exp.one } },
+   linear "W_o" 9 (width 1) (width 1) (width (-1/2)) (width (-1)) Exp.one,
    { op := { kind := "add", fn := "-", normKind := "-", inputSizes := [width 1, width 1], outputSize := width 1,
              outputName := "res" },
      inputs := [1, 10], p := none, ctx := { assumptions, exact := some Exp.one } },
