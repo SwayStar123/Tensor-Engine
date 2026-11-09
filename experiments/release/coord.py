@@ -37,9 +37,10 @@ SLOPE_TOLERANCE = 0.15
 # the models' runs, then over a run's tests (`test_level`). It does not cover failing to reject (power, 1 - POWER per
 # test) or a check failing as underpowered.
 ERROR_RATE = 0.05
-# PROTOCOL 1a.1, both models: five, so a mixed row of one gap reads to third order with one lack-of-fit df
-# (`law_drops`); other widths, or a CPU run: a CPU check, not the gate
-WIDTHS = (128, 256, 512, 1024, 2048)
+# PROTOCOL 1a.1, per model: a mixed row of one gap reads to the highest order its widths leave one lack-of-fit df
+# (`law_drops`: fourth at Llama's six, change log 2026-11-09; third at DeepSeek's five); other widths, or a CPU run: a
+# CPU check, not the gate
+WIDTHS = {"llama": (128, 256, 512, 1024, 2048, 4096), "deepseek": (128, 256, 512, 1024, 2048)}
 STEPS = 10    # PROTOCOL 1a.1
 PILOT_FIRST_SEED = 10 ** 6    # PROTOCOL 1a.1: the pilot's first seed (`pilot_seeds`); `main` keeps the gate's 1..n below
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
@@ -47,7 +48,7 @@ POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin m
 DECAY = 0.3
 BETAS = np.linspace(1 / 64, 1, 64)    # `mix_null`'s grid of beta over its bound, the bound included
 ARMS = ("sp", "mup", "engine")
-ARCHS = ("llama", "deepseek")
+ARCHS = tuple(WIDTHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
 UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
@@ -707,7 +708,7 @@ def append_sample(path, key, sample):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=ARCHS, required=True)
-    parser.add_argument("--widths", default=",".join(map(str, WIDTHS)))
+    parser.add_argument("--widths", help="comma-separated (default: the model's registered `WIDTHS`)")
     seeding = parser.add_mutually_exclusive_group(required=True)
     seeding.add_argument("--pilot", action="store_true", help="run `pilot_seeds`: the power rule's input")
     seeding.add_argument("--count", type=Path, help="the seed count `seeds.py` derived from this run's pilot")
@@ -723,7 +724,7 @@ def main():
     output = Path(args.out)
     if output.exists():     # published atomically (`_publish`): an existing output is complete
         return 0
-    widths = [int(value) for value in args.widths.split(",")]
+    widths = list(WIDTHS[args.arch]) if args.widths is None else [int(value) for value in args.widths.split(",")]
     run = (args.arch, widths, args.steps)
     if args.count is not None:
         count = json.loads(args.count.read_text())
@@ -737,7 +738,8 @@ def main():
                          "test needs it (`low_side`)")
         scales = {(e["arm"], e["quantity"], e["tensor"]): e["scale"] for e in count["effects"]}
     kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
-            else "gate" if (tuple(widths), args.steps) == (WIDTHS, STEPS) and on_gpu(args.device) else "CPU check")
+            else "gate" if (tuple(widths), args.steps) == (WIDTHS[args.arch], STEPS) and on_gpu(args.device)
+            else "CPU check")
     if kind == "gate" and args.skip_conformance:
         parser.error("the gate runs module_conformance: --skip-conformance is for a CPU check only")
     if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):

@@ -16,7 +16,7 @@ from . import analyze
 from experiments import verdicts
 from . import sweep
 from .arms import TUNED_ROLES
-from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED, on_gpu
+from .coord import ARCHS, ARMS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, on_gpu
 from .data import Order
 from .train import digest, next_logged
 
@@ -557,8 +557,8 @@ def _coord_passed(result):
 def _coord_result(directory, arch):
     """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: a pilot
     that supports no seed count (the chain stops before the gate), a gate result not run at its count file's seeds and
-    widths (a stale gate output that coord skipped over), or one that is not the registered gate on a GPU (PROTOCOL
-    1a.1 never uses a CPU number)."""
+    widths (a stale gate output that coord skipped over) or not at ``arch``'s registered widths (`coord.WIDTHS`), or
+    one that is not the registered gate on a GPU (PROTOCOL 1a.1 never uses a CPU number)."""
     path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
     count = json.loads(count_path.read_text()) if count_path.exists() else None
     if count is not None and count["seeds"] is None:
@@ -569,6 +569,9 @@ def _coord_result(directory, arch):
     if count is None or (result.get("seeds"), result.get("widths")) != (list(range(1, count["seeds"] + 1)),
                                                                          count["widths"]):
         return {"passed": False, "reason": f"{arch}: not run at its count file's seeds and widths"}
+    if result["widths"] != list(WIDTHS[arch]):
+        return {"passed": False, "reason": f"{arch}: run at widths {result['widths']}, not its registered "
+                                           f"{list(WIDTHS[arch])}"}
     device = result.get("device")
     if result.get("kind") != "gate" or device is None or not on_gpu(device):
         return {"passed": False, "reason": f"{arch}: not the gate on a GPU (kind {result.get('kind')}, device "
@@ -581,9 +584,7 @@ def gate_rows(stage, root, runs, output):
     root = Path(root)
     failed = [row for row in runs if row.get("finished") is not True and row.get("diverged") is None]
     if stage == "1a":
-        coords = []
-        for arch in ("llama", "deepseek"):
-            coords.append(_coord_result(root / "coord", arch))
+        coords = [_coord_result(root / "coord", arch) for arch in ARCHS]
         coord_status = (
             "MISSING"
             if any(row is None for row in coords)

@@ -449,7 +449,7 @@ def test_refuses_a_pilot_with_neither_fits_nor_slopes():
     assert _count(rows) == (None, ["the pilot has neither a low-side fit nor a slope check"])
 
 
-PILOT = len(coord.pilot_seeds(len(coord.WIDTHS)))
+PILOT = len(coord.pilot_seeds(len(coord.WIDTHS["llama"])))    # a Llama pilot's seeds
 
 
 def _record(checks, error=None, fits=0):

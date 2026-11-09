@@ -18,6 +18,7 @@ from experiments.release import (
     analyze,
     check_env,
     collect,
+    coord,
     gpt2_reference,
     pack,
     preprocess,
@@ -553,30 +554,33 @@ def _gate_line(root):
                 if line.startswith("| 1a.1 "))
 
 
-def _coord_result(arms=("sp", "mup", "engine")):
-    """A coord JSON as coord.main writes it: every arm's forward and delta rows of the stream and the logits."""
+def _coord_result(arch="llama", arms=("sp", "mup", "engine")):
+    """A coord JSON as coord.main writes it at ``arch``'s registered widths: every arm's forward and delta rows of the
+    stream and the logits."""
+    widths = list(coord.WIDTHS[arch])
     rows = [{"arm": arm, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
-             "rms": {"128": 1.0, "256": 1.0}, "undetermined": None, "passed": True}
+             "rms": {str(width): 1.0 for width in widths}, "undetermined": None, "passed": True}
             for arm in arms for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")]
-    return {"arch": "llama", "widths": [128, 256], "steps": 10, "criteria": rows, "issues": {},
+    return {"arch": arch, "widths": widths, "steps": 10, "criteria": rows, "issues": {},
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
             "conformance_failures": [], "conformance_underpowered": [], "kind": "gate", "device": "cuda",
             "checks_passed": True, "passed": True, "seeds": [1, 2]}
 
 
-def _write_coord(root, arch, result, count=2):
-    """``arch``'s coord JSON and, unless ``count`` is None, the count file the gate run would have been given."""
+def _write_coord(root, arch, result, count=2, widths=None):
+    """``arch``'s coord JSON and, unless ``count`` is None, the count file the gate run would have been given (at
+    ``widths``, default its registered ones)."""
     (root / "coord").mkdir(exist_ok=True)
     (root / "coord" / f"{arch}.json").write_text(json.dumps(result))
     if count is not None:
         (root / "coord" / f"{arch}.count.json").write_text(
-            json.dumps({"arch": arch, "widths": [128, 256], "steps": 10, "seeds": count}))
+            json.dumps({"arch": arch, "widths": widths or list(coord.WIDTHS[arch]), "steps": 10, "seeds": count}))
 
 
 def test_gate_1a1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
-    for arch in ("llama", "deepseek"):
-        _write_coord(tmp_path, arch, _coord_result())
+    for arch in coord.ARCHS:
+        _write_coord(tmp_path, arch, _coord_result(arch))
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
     _write_coord(tmp_path, "llama", {**_coord_result(), "passed": False})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
@@ -587,21 +591,30 @@ def test_gate_1a1_pass_fail_and_missing(tmp_path):
     ({"widths": [128, 256, 512]}, 2), ({}, None)])
 def test_gate_1a1_fails_a_gate_result_not_run_at_its_count_files_seeds_and_widths(tmp_path, changes, count):
     """Every row passes: only the missing or mismatching count file fails it."""
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     result = {**_coord_result(), **changes}
     _write_coord(tmp_path, "llama", result, count)
     assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
+def test_gate_1a1_fails_a_gate_result_at_its_count_files_widths_when_they_are_not_the_registered_ones(tmp_path):
+    """Llama's registered widths reach 4096 (change log 2026-11-09): a gate and its count at DeepSeek's 128-2048 fail."""
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    other = list(coord.WIDTHS["deepseek"])
+    _write_coord(tmp_path, "llama", {**_coord_result(), "widths": other}, widths=other)
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    assert f"llama: run at widths {other}, not its registered {list(coord.WIDTHS['llama'])}" in _gate_line(tmp_path)
+
+
 def test_gate_1a1_passes_a_gate_result_at_its_count_files_seeds_and_widths(tmp_path):
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     _write_coord(tmp_path, "llama", {**_coord_result(), "seeds": [1, 2, 3, 4, 5]}, 5)
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
 
 
 def test_gate_1a1_fails_a_pilot_that_supports_no_seed_count_and_misses_without_either_file(tmp_path):
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"    # neither llama file exists
     (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": None, "reasons": ["a = 0.0"]}))
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"    # the chain ended at the count: no coord JSON follows
@@ -609,7 +622,7 @@ def test_gate_1a1_fails_a_pilot_that_supports_no_seed_count_and_misses_without_e
 
 
 def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     result = _coord_result()
     result["criteria"][0].update(passed=False, undetermined="a cause")
     _write_coord(tmp_path, "llama", {**result, "passed": False})
@@ -618,14 +631,14 @@ def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
 
 
 def test_gate_1a1_does_not_let_a_supported_count_stand_in_for_the_gate_run(tmp_path):
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": 5, "effects": []}))
     assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
 
 
 def test_gate_1a1_fails_a_cpu_check_whose_checks_all_passed(tmp_path):
     """A CPU check (--count at other widths or steps) has no verdict: passed is None."""
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     _write_coord(tmp_path, "llama", {**_coord_result(), "kind": "CPU check", "checks_passed": True, "passed": None})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
@@ -634,7 +647,7 @@ def test_gate_1a1_fails_a_cpu_check_whose_checks_all_passed(tmp_path):
 def test_gate_1a1_fails_a_result_not_the_gate_on_a_gpu_and_says_why(tmp_path, changes):
     """PROTOCOL 1a.1 never uses a CPU number: every row passing, a gate kind run on a CPU (or with no device recorded)
     fails, with the reason in the criterion; the same result on cuda:0 passes."""
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     _write_coord(tmp_path, "llama", {**_coord_result(), **changes})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
     line = _gate_line(tmp_path)
@@ -647,8 +660,8 @@ def test_gate_1a1_fails_a_result_not_the_gate_on_a_gpu_and_says_why(tmp_path, ch
 @pytest.mark.parametrize("incomplete", ["arm", "quantity", "tensor"])
 def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_path, incomplete):
     """An existing but incomplete file is a failed run (coord never reruns over its output), so FAIL, not MISSING."""
-    _write_coord(tmp_path, "deepseek", _coord_result())
-    result = _coord_result(("sp", "engine")) if incomplete == "arm" else _coord_result()
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
+    result = _coord_result(arms=("sp", "engine")) if incomplete == "arm" else _coord_result()
     if incomplete == "quantity":
         result["criteria"] = [row for row in result["criteria"] if row["quantity"] == "forward"]
     if incomplete == "tensor":
@@ -660,7 +673,7 @@ def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_pat
 
 def test_gate_1a1_passes_reported_baseline_rows_but_not_a_reported_engine_row(tmp_path):
     """Reported rows (`coord.UNSOUND_REPORTED` arms resting on violated requirements) do not fail the gate."""
-    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "deepseek", _coord_result("deepseek"))
     result = _coord_result()
     for row in result["criteria"]:
         if row["arm"] == "sp":
