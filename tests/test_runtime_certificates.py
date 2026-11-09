@@ -3,7 +3,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for
+from tensor_engine import ADAM, Mono, derive, derive_for
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver

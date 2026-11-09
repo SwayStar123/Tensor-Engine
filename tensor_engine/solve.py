@@ -82,7 +82,6 @@ from .errors import CaseSplitLimitError, CertificateValidationError, DerivationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
-from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -5195,7 +5194,7 @@ def _reach(d: Derivation, axis: str) -> dict:
         for share, side in ((crossover.PROBE, "lowered"), (-crossover.PROBE, "raised"), (Fraction(1), "whole-gap")):
             try:
                 rows, settled = _probed_rows(along, (carried, share), PROBE_SWEEPS)
-            except (DerivationError, ScaleTooComplex) as error:
+            except DerivationError as error:
                 rows, settled = None, False
                 failed.append(f"its {side} probe's sweep fails ({error})")
             if rows is not None and not settled and share > 0:
@@ -5207,7 +5206,7 @@ def _reach(d: Derivation, axis: str) -> dict:
             start = start or _fixed_point(along)
             try:
                 hopped = _hop_rates(along, start, (carried, -crossover.PROBE))
-            except (DerivationError, ScaleTooComplex) as error:
+            except DerivationError as error:
                 hopped = None
                 failed.append(f"its raised probe's hops fail ({error})")
             if hopped is not None:
