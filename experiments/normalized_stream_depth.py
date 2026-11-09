@@ -119,6 +119,7 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
 
 
 def _derive_limit():
+    """The derivation and rules of the depth-scaled normalised-stream MLP stack with frozen embedding and readout."""
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"), stream="normalized")
     graph.freeze("W_e")
     graph.freeze("W_out")
