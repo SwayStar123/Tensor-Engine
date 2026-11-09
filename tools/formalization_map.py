@@ -300,7 +300,6 @@ ASSUMPTION_DISPOSITIONS = {
                              "read at the declared `Assumptions.activation_alignment`; aligned (LLN, the default) is "
                              "an upper bound, independent (CLT) a typical reading that understates aligned changes"),
     "backward alignment": "conditional modelling assumption — a grown part's output side need not be aligned with the current backward signal; Lean proves only the exact rank-one identity",
-    "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "attainment step undetermined": ("conditional modelling assumption — onset reads the training-scale alignment "
                                      "as built by the first update; the step it is built by is not derived and "
                                      "can grow with the width (fuzz 25 / 34, experiments/onset_attainment.py)"),

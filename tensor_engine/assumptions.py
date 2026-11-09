@@ -464,12 +464,6 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     consequence=("forced_response_near_identity",),
 )
 
-ADAM_EPS_ABOVE_NOISE = Stated(
-    "adam_eps_above_noise",
-    "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
-    "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
-)
-
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
 # deadlock, claim `zero_gradient_fixed_point`) needs no exact-cancellation or exact-copies assumption, only the finiteness
 # and eps condition stated here.
@@ -479,7 +473,8 @@ ZERO_PRODUCTS = Stated(
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
-    "the saddle.")
+    "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
+    "suppress.")
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",

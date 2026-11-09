@@ -325,4 +325,4 @@ def test_a_step_falling_with_the_gradient_states_its_damping_cap(monkeypatch, e_
     assert peak / size(1.0) == pytest.approx(falling_step_cap(degree, power, c * rank), rel=1e-6)
     monkeypatch.setattr(Kronecker, "eps", lambda self, g, fi, fo: None)
     with pytest.raises(DerivationError, match="without bound"):
-        optimizer.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"], None)
+        optimizer.assumptions_for(graph.params["W_h1"], param_geometry(graph)["W_h1"])
