@@ -417,8 +417,10 @@ ASSUMPTION_DISPOSITIONS = {
                                     "useless (w = n - 1 at every width evaluated); order-one eps is open; the Lean "
                                     "StreamTransport theorems are research steps (Doob over intervals, moving frame on "
                                     "an abstract equivariant block model, a nontrivial Householder instance), not tied "
-                                    "to the shipped block; its retraction, trained and attention bounds, the "
-                                    "branch-RMS lower bound and depth-uniform envelopes are open"),
+                                    "to the shipped block; at alpha = 1 the trained transport bound on the executed "
+                                    "block is proved given the K_l Lambda_l average clause (the linked special case), "
+                                    "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
+                                    "depth-uniform envelopes are open"),
     "norm eps dominance": "checked at init on the sampled rows of the base build (`validate.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon",
     "norm eps dominance beyond the sample": "conditional modelling assumption — rows the init check does not sample, and training, need not keep the input mean square above the executor epsilon (a change may cancel the init part)",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",

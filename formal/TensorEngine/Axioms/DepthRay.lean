@@ -20,6 +20,7 @@ namespace TensorEngine
 #print axioms init_stream_ms_joint_ray_identity_holds
 #print axioms prenorm_mlp_trained_alpha_one_identity_holds
 #print axioms ngpt_mlp_transport_identity_holds
+#print axioms ngpt_transport_local_identity_holds
 #print axioms ngpt_mlp_transport_init_identity_holds
 #print axioms init_stream_limit_alpha_one_identity_holds
 #print axioms backward_leave_one_out_identity_holds
@@ -62,6 +63,9 @@ namespace TensorEngine
 #print axioms DepthRay.DriftHalf.prefix_iso
 #print axioms DepthRay.DriftHalf.prefix_tangent
 #print axioms DepthRay.euler_path
+#print axioms NormStreamJoint.ngpt_transport_floor
+#print axioms NormStreamJoint.ngpt_mlp_transport_local
+#print axioms NormStreamJoint.ngpt_transport_local_witness
 #print axioms DepthRay.zbeta_limit_pw
 #print axioms DepthRay.event_compl_le
 #print axioms DepthRay.prob_joint_le
