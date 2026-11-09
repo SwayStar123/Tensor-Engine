@@ -89,6 +89,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
+  Norm eps: attainment without `norm eps dominance` where the moment's exponent is 0 on every axis and the input
+  attains (a lower claim ms(out) >= lo/2 min(1, ms/eps) with its Lean proof; `attainment` reading the input's
+  lower bound in place of the per-draw renormalisation).
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

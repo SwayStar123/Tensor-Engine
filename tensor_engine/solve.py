@@ -5076,7 +5076,8 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     """At the forward row of each op whose fixed eps outgrows, along an axis, the init scale of the moment it is added to
     (`Primitive.eps_moment`): the stated `norm eps dominance`, and the rules with it, hold only below the ratio where
     the moment (its base value read at 1) falls to eps; past it eps sets the scale. Read at init, the smallest moment
-    when the input's change adds to it: for later steps the crossover is an early (conservative) one."""
+    when the input's change adds to it: for later steps the crossover is an early (conservative) one. A moment of
+    exponent 0 has none: its regime, set by base constants, holds at every width (both branches share the exponents)."""
     out = {}
     for op in graph.ops:
         if (found := primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs])) is None:
