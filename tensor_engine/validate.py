@@ -22,11 +22,11 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
-import itertools
 import math
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from functools import cache
 from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
@@ -122,6 +122,18 @@ SMALL_SIZES = 0.25
 ERROR_RATE = 0.05
 
 
+@cache
+def t_ppf(q: float, df: int) -> float:
+    """Student t's ``q`` quantile at ``df`` degrees of freedom, cached: the gates ask a few of them many times."""
+    return float(stats.t.ppf(q, df))
+
+
+@cache
+def t_isf(q: float, df: int) -> float:
+    """Student t's upper ``q`` quantile, cached as `t_ppf`."""
+    return float(stats.t.isf(q, df))
+
+
 @dataclass(frozen=True)
 class Deviation:
     """A known deviation of a measured slope that no derived bound (`bounds`) allows: open on ``side`` in every run of
@@ -198,8 +210,10 @@ class Check:
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
-        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), n - 1))
-        return k * self.se * math.sqrt(self.seeds / n)
+        return t_ppf(self._quantile(level), n - 1) * self.se * math.sqrt(self.seeds / n)
+
+    def _quantile(self, level: float) -> float:
+        return 1 - level / (1 if self.side else 2)
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
@@ -209,7 +223,14 @@ class Check:
             raise ValueError(f"{self.quantity} {self.name}: allowance {allowance}: no seed count brings k se within it")
         if self.margin(level) <= allowance:
             return None
-        return next(n for n in itertools.count(self.seeds + 1) if self.margin(level, n) <= allowance)
+        start = self.seeds + 1
+        while True:    # `margin` at each n from start up, a doubling block at a time
+            n = np.arange(start, 2 * start)
+            hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
+                                  <= allowance)
+            if hits.size:
+                return int(n[hits[0]])
+            start *= 2
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it

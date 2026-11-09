@@ -10,8 +10,11 @@ from pathlib import Path
 import numpy as np
 from scipy import optimize, stats
 
-from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold,
-                    n_row_tests, null_distance, on_gpu, rows_pilot_seeds, slope_check, test_level, tested_null)
+from tensor_engine.validate import t_isf, t_ppf
+
+from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, beyond_null, in_null, lack_of_fit_basis,
+                    lack_of_fit_threshold, n_row_tests, null_distance, on_gpu, rows_pilot_seeds, slope_check, test_level,
+                    tested_null)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -24,7 +27,7 @@ def power(a, spread, seeds, level):
     """The probability that the low-side t-test passes: the noncentral t's tail, the per-seed a normal (the
     approximation)."""
     df = seeds - 1
-    return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
+    return float(stats.nct.sf(t_isf(level, df), df, math.sqrt(seeds) * a / spread))
 
 
 def gate_fit(fit, level):
@@ -63,8 +66,8 @@ def decay_power(found, null, seeds, level, draws=DRAWS):
     bartlett = lower + np.sqrt(stats.chi2.ppf(uniform, seeds - 1 - np.arange(p)))[..., None] * np.eye(p)
     root = chol @ bartlett
     sample = root @ root.transpose(0, 2, 1) / (seeds - 1)
-    d2 = null_distance(mu + centre @ chol.T / math.sqrt(seeds), sample, q, null, seeds)
-    return float(np.mean(d2 > lack_of_fit_threshold(level, p, seeds)))
+    return float(np.mean(beyond_null(mu + centre @ chol.T / math.sqrt(seeds), sample, q, null, seeds,
+                                     lack_of_fit_threshold(level, p, seeds))))
 
 
 def gaps(fit, null, relative=1.0):
@@ -116,7 +119,7 @@ def pilot_needed(estimate, spread, gamma, df=None):
     """The fewest pilot seeds n at which these estimates (``estimate``, per-seed standard deviation ``spread``) would
     bound ``estimate`` above 0 at one-sided (1 − ``gamma``): t_df(1 − gamma) spread / √n < estimate, ``df`` the
     spread's degrees of freedom where it comes from another record (None: the pilot's own, n − 1); None past CAP."""
-    return smallest(lambda n: stats.t.isf(gamma, n - 1 if df is None else df) * spread / math.sqrt(n) < estimate, 2,
+    return smallest(lambda n: t_isf(gamma, n - 1 if df is None else df) * spread / math.sqrt(n) < estimate, 2,
                     CAP)
 
 
@@ -137,7 +140,7 @@ def bounded(e, gamma):
     fit = e["fit"]
     name = f"{e['arm']} {e['quantity']} {e['tensor']}"
     n, m = fit["df"] + 1, fit["sigma_df"]
-    quantile = stats.t.isf(gamma / 2, m)
+    quantile = t_isf(gamma / 2, m)
     other = None if m == n - 1 else m       # Σ and the spreads from another record: their df stays at a larger pilot
     a = e["a"] - quantile * e["spread"] / math.sqrt(n)
     if a <= 0:
@@ -148,7 +151,7 @@ def bounded(e, gamma):
     (estimates, interior) = gaps(fit, e["null"])
     sds = [curve_spread(lambda relative, i=i: gaps(fit, e["null"], relative)[0][i], fit) for i in range(len(estimates))]
     gap_gamma = gamma / (4 * len(estimates))       # each gap's two tails: γ/2 over them all
-    half = [stats.t.isf(gap_gamma, m) * sd / math.sqrt(n) for sd in sds]
+    half = [t_isf(gap_gamma, m) * sd / math.sqrt(n) for sd in sds]
     e["decay_unpowered"] = interior and all(g + h <= 0 for g, h in zip(estimates, half))
     if e["decay_unpowered"]:
         return found, None
@@ -208,7 +211,7 @@ def margin_power(spread, seeds, level, one_sided, tolerance):
     ``tolerance`` at ``seeds`` seeds, when the per-seed slope has standard deviation ``spread``: se^2 = spread^2
     chi^2_{seeds-1} / (seeds - 1) / seeds (the pilot's spread plugged in, normality the approximation)."""
     df = seeds - 1
-    k = stats.t.ppf(1 - level / (1 if one_sided else 2), df)
+    k = t_ppf(1 - level / (1 if one_sided else 2), df)
     return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (tolerance / (k * spread)) ** 2, df))
 
 
