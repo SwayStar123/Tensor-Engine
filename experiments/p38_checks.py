@@ -11,11 +11,14 @@ import argparse
 import itertools
 import math
 from fractions import Fraction
+from pathlib import Path
+import sys
 
 import numpy as np
 import sympy as sp
 from scipy.optimize import linprog
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments import coupled_optimum, verdicts
 from experiments.release import analyze
 
