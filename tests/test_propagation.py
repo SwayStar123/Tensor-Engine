@@ -5,9 +5,8 @@ through that layer's own weight transpose, and what the engine does with its siz
 (`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from types import SimpleNamespace
 
 import pytest
 
@@ -158,13 +157,21 @@ def test_damped_move_between_shares():
     assert damp_propagation(a, a, F(1, 2)) == a
 
 
+@dataclass
+class _Solved:
+    """A fake solver step's result: the assumptions it was solved with."""
+    assumptions: Assumptions
+    issues: list = field(default_factory=list)
+    settled: bool = True
+
+
 def _step(maps):
-    """A fake solver step: the result carries the assumptions it was solved with."""
+    """A fake solver step."""
     calls = []
 
     def step(a):
         calls.append(a.propagation)
-        return SimpleNamespace(assumptions=a, issues=[], settled=True)
+        return _Solved(a)
     return step, calls
 
 

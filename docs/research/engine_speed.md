@@ -14,6 +14,10 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
   0 of 8075 nodes).
 - Done: one-shot LPs share a per-thread `Highs`; the solver evaluates each solution once per `rule_memo` scope
   (2.9k of 5.7k evaluations repeated); both memos restart at a bound (an unsettled sweep keyed new entries per pass).
+- DeepSeek V4 reduced, Adam 3x Muon (task 103): its coupled derivation floats crossed inits that fail at the returned
+  rules, so `_derive` retries with them held, and those shares oscillate (4 propagations, ~20-30 s each) to the
+  operator-norm fallback; Muon settles in two steps. Inherent; the restarted iterations' repeats are now reused
+  (210 -> ~182 CPU-s). The rest is flat: HiGHS solves ~20 %, the parametric atlas ~25 %, rule evaluation ~25 %.
 - Diverging sweeps stop at a proved constant growth (`solve._constant_growth`, `_jump`). Not covered: `copies.deviations`'
   own sweeps and the gradient / noise stream loops.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars).

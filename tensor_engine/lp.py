@@ -342,8 +342,8 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     support = farkas_support(rows, n, fixed, [0.0] * len(rows))
     if support is None:
         raise FeasibleRows("the rows are feasible")
-    equations = [({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0))
-                 for i in range(n) if i not in fixed]
+    forms = ({r: rows[r][0][i] for r in support if i in rows[r][0]} for i in range(n) if i not in fixed)
+    equations = [(form, Fraction(0)) for form in forms if form]     # an empty one reads 0 = 0 (RREF is unique)
     equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
     repaired = solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
