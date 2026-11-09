@@ -532,16 +532,16 @@ COHERENT_AVERAGE = Stated(
     "across-position fourth moment ~ n C_sr^2) does not vanish with the count, so the sum is read as coherent (LLN), "
     "its Cauchy-Schwarz bound (claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), "
     "DEPTHMIX_CONVEX_BOUND): a normalised average keeps the values' scale, an unnormalised sum gains the count. The "
-    "bound holds on every draw; it bounds the expected square at the product "
-    "of the operands' scales where the logits are within O(1) on every draw, so the weights O(1/T) (attention, pool, "
-    "route, a depth read with a non-zero (pseudo-)query; a causal row also needs T <= c (q + 1), which leaves out the "
-    "first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), for the delta rule's unbounded scores under a "
-    "fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2], and unconditionally for a zero-query (uniform) depth "
-    "read; so the derived multipliers and lrs are on the stable side. It is "
-    "attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory "
-    "averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws, "
-    "not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
-    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
+    "bound holds on every draw; it bounds the expected square at the product of the operands' scales where the logits "
+    "are within O(1) on every draw, so the weights O(1/T) (attention, pool, route, a depth read with a non-zero "
+    "(pseudo-)query; a causal row also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone "
+    "give only T^2 ms(P) <= T), for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ "
+    "E[a_s^2] E[v_s^2], and unconditionally for a zero-query (uniform) depth read; so the derived multipliers and lrs "
+    "are on the stable side. It is attained while that cross moment is Theta(1) and the effective count is the declared"
+    " one (a decayed memory averages O(1) positions: the read is smaller). The cross moment's size is a statistic of "
+    "the data and init laws, not derived: the constants read from it refuse. Sums the backward takes through such an "
+    "average are still read as CLT sums at the init gradient scale (executed flatter); the training scale reads them "
+    "aligned")
 
 
 GIVEN_INPUT = Stated(
