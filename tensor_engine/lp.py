@@ -570,7 +570,7 @@ def _float(x: Fraction | float) -> float:
     return x.numerator / x.denominator if type(x) is Fraction else float(x)
 
 
-def colwise(forms: Sequence[dict[int, float]], n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _colwise(forms: Sequence[dict[int, float]], n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The forms as the rows of an n-column matrix in HiGHS's column-wise arrays (start, index, value), row indices
     ascending within a column (scipy's CSC of the same rows)."""
     columns = np.fromiter((i for form in forms for i in form), dtype=np.int32)
@@ -583,7 +583,8 @@ def colwise(forms: Sequence[dict[int, float]], n: int) -> tuple[np.ndarray, np.n
 
 
 class Polyhedron:
-    """``rows`` over ``n`` variables; ``floats``: the rows as float (form, bound), when the caller has them."""
+    """``rows`` over ``n`` variables; ``floats``: the rows as float (form, bound), when the caller has them (kept by
+    reference: callers must not mutate them)."""
 
     def __init__(self, rows: Sequence[Row], n: int,
                  floats: Sequence[tuple[dict[int, float], float]] | None = None):
@@ -593,7 +594,7 @@ class Polyhedron:
             floats = [({i: _float(c) for i, c in form.items()}, _float(bound)) for form, bound in self.rows]
         self._forms = [form for form, _ in floats]
         self._upper = np.array([bound for _, bound in floats], dtype=float)
-        self._colwise = colwise(self._forms, n)
+        self._colwise = _colwise(self._forms, n)
 
     def maximize(self, objective: dict[int, float], fixed: dict[int, Fraction | float] | None = None,
                  extra: Sequence[Row] = (), equalities: Sequence[Row] = ()) -> Result:
@@ -603,7 +604,7 @@ class Polyhedron:
         upper = self._upper
         if extra or equalities:
             added = list(extra) + list(equalities)
-            start, index, data = colwise(self._forms + [{i: _float(c) for i, c in form.items()} for form, _ in added], n)
+            start, index, data = _colwise(self._forms + [{i: _float(c) for i, c in form.items()} for form, _ in added], n)
             upper = np.concatenate([upper, [_float(bound) for _, bound in added]])
         inf = highspy.kHighsInf
         lower_bounds = np.full(n, -inf)

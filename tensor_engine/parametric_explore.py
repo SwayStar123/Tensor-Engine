@@ -12,8 +12,8 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
                          ParameterRegion, ParametricAtlas, ParametricBranch, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
-from ._parametric_affine import (_affine_combination, _affine_scale, _affine_slack, _affine_zero, _charge_work,
-                                 _has_symbolic_bounds, _linear_cell, _memoised_feasibility,
+from ._parametric_affine import (_affine_combination, _affine_difference, _affine_scale, _affine_slack, _affine_zero,
+                                 _charge_work, _has_symbolic_bounds, _linear_cell, _memoised_feasibility,
                                  _parameter_point, _primitive, _region_failures, _strict_feasible, _work_budget)
 from .parametric_verify import (_branch_family, _certificate_outcome, _certificate_stage_values,
                                 _verify_status, certificate_primal, verify_atlas)
@@ -288,7 +288,7 @@ def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
         for right in range(left + 1, len(regional)):
             for a in regional[left]:
                 for b in regional[right]:
-                    forms.extend(_affine_combination(((1, x), (-1, y)), len(x[1]))
+                    forms.extend(_affine_difference(x, y)
                                  for x, y in zip(_certificate_stage_values(a),
                                                  _certificate_stage_values(b)))
     forms = tuple(dict.fromkeys(form for form in forms if any(form[1])))
@@ -346,7 +346,7 @@ def _branch_guards(branch: ParametricBranch, primal: tuple[Affine, ...], k: int)
         elif slack[0] < 0:
             return None
     for pin in branch.pins:
-        difference = _affine_combination(((1, primal[pin.variable]), (-1, pin.value)), len(pin.value[1]))
+        difference = _affine_difference(primal[pin.variable], pin.value)
         if any(difference[1]):
             equal.append(_primitive(difference))
         elif difference[0]:

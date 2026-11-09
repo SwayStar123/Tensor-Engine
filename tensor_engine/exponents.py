@@ -322,7 +322,7 @@ ONE = Mono()
 _POWERS = attrgetter("_powers")
 
 
-def _powers_le(mine, theirs) -> bool:
+def _powers_le(mine: tuple[tuple[str, Fraction], ...], theirs: tuple[tuple[str, Fraction], ...]) -> bool:
     """Every axis's power in ``mine`` at most its power in ``theirs`` (absent: 0), compared as integer cross products."""
     rest = dict(theirs)
     for a, p in mine:
