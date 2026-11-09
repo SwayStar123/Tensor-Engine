@@ -2,6 +2,7 @@
 
     python tools/result_cache_check.py mutants --count N --seed S        # list generated mutants (JSON lines)
     python tools/result_cache_check.py mutate --store DIR --count N --seed S --batch B [pytest args...]
+    python tools/result_cache_check.py isolate --store DIR --work DIR [--tests N] [pytest args...]
     python tools/result_cache_check.py estimate --store DIR --durations XML [--merges N]  # what edits would rerun
 
 ``mutate`` applies batches of generated mutants (one per file, sampled uniformly over every mutation site of the
@@ -9,6 +10,10 @@ engine, its rules and tables, and the test helpers) to a copy of the working tre
 for real (``--result-cache-verify hits``) against the records in ``--store``, and reports every hidden failure: a
 test the cache would have reused that fails. One is a bug in the record. The records must come from a full run of
 the same tree with the same pytest arguments.
+
+``isolate`` records every test file again alone in a fresh process (and ``--tests`` sampled tests each alone): what a
+test depends on when nothing ran before it must be within what the full run recorded for it, else state another test
+left hid a dependency.
 """
 import argparse
 import ast
@@ -173,6 +178,50 @@ def mutate(args, pytest_args) -> int:
     return 1 if total_hidden else 0
 
 
+def pieces_by_test(store: Path) -> dict[str, set]:
+    """Node id -> its recorded pieces (key and hash), over every blob in ``store``."""
+    import numpy as np
+    from tests import result_blob
+    found = {}
+    for blob in store.rglob("*.npz"):
+        for segment in result_blob.load(blob.read_bytes()):
+            table = list(zip(segment.keys, segment.hashes))
+            for row, nodeid in enumerate(segment.nodeids):
+                if segment.outcomes[row] == "passed":
+                    bits = np.flatnonzero(np.unpackbits(segment.bits[row], bitorder="little")[:len(table)])
+                    found[nodeid] = {table[i] for i in bits}
+    return found
+
+
+def isolate(args, pytest_args) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+    full = pieces_by_test(Path(args.store))
+    files = sorted({nodeid.split("::")[0] for nodeid in full})
+    sampled = random.Random(args.seed).sample(sorted(full), min(args.tests, len(full)))
+    work = Path(args.work)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("R2_", "RESULT_CACHE_"))}
+
+    def alone(number_target):
+        number, target = number_target
+        store = work / "stores" / str(number)
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--no-result-cache",
+                        "--basetemp", str(work / "bt" / str(number)), *pytest_args, target], cwd=ROOT,
+                       env={**env, "RESULT_CACHE_STORE": str(store)}, capture_output=True)
+        return target, pieces_by_test(store)
+
+    missing = {}
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for target, recorded in pool.map(alone, enumerate([*files, *sampled])):
+            for nodeid, pieces in recorded.items():
+                if nodeid in full and (extra := pieces - full[nodeid]):
+                    missing[f"{nodeid} (alone: {target})"] = sorted(str(key) for key, _ in extra)[:5]
+            print(json.dumps({"target": target, "tests": len(recorded)}), flush=True)
+    for nodeid, extra in missing.items():
+        print(json.dumps({"incomplete": nodeid, "missing": extra}))
+    print(json.dumps({"files": len(files), "tests alone": len(sampled), "incomplete records": len(missing)}))
+    return 1 if missing else 0
+
+
 SYNTHETIC = {      # edit class -> (file, function) whose body gets one more statement; docs: a line appended
     "docs only": None,
     "one test": ("tests/test_frontend.py", "test_a_cls_token_is_an_embedding_of_one_constant_id"),
@@ -272,12 +321,20 @@ def main() -> int:
     estimated.add_argument("--merges", type=int, default=20)
     estimated.add_argument("--work", required=True)
     sub.add_parser("decisions").add_argument("--store", required=True)
+    isolated = sub.add_parser("isolate")
+    isolated.add_argument("--store", required=True)
+    isolated.add_argument("--work", required=True)
+    isolated.add_argument("--tests", type=int, default=0)
+    isolated.add_argument("--seed", type=int, default=0)
+    isolated.add_argument("--jobs", type=int, default=4)
     args, rest = parser.parse_known_args()
     if args.command == "decisions":
         print(json.dumps(decisions(args.store)))
         return 0
     if args.command == "estimate":
         return estimate(args)
+    if args.command == "isolate":
+        return isolate(args, rest)
     if args.command == "mutants":
         for mutant in generate(args.count, args.seed):
             print(json.dumps(mutant))

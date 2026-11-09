@@ -170,6 +170,8 @@ class Pieces:
         if kind == "u":
             piece = found.units.get(key[2])
             out |= {("b", rel, name) for name in found.enclosing.get(key[2], ())}
+            for target in found.local_imports.get(key[2], ()):      # imports inside the function
+                self._follow(target, piece.names, out, set())
         else:
             piece = found.effects if kind == "e" else found.bindings.get(key[2])
         if piece is not None:
@@ -315,9 +317,12 @@ class Recorder:
 
     # ---- frames
     def push(self, record: Record) -> Record:
+        """Open a frame: it sees every code object it runs. Re-arming only here (not when a frame closes) is enough:
+        a frame links every frame opened inside it (fixture, import, collection), so it reaches what they ran."""
         with self.quiet():
             self._settle()
             self.stack.append(record)
+            sys.monitoring.restart_events()
         return record
 
     def pop(self, record: Record) -> Record:
@@ -343,7 +348,6 @@ class Recorder:
                     self.lru_fills.setdefault(key, []).append(top)
             self.lru_counts[key] = info.hits, info.misses
         self._check_state(top, modules)
-        sys.monitoring.restart_events()
 
     def _check_state(self, top, modules):
         """Charge to ``top`` the module globals rebound or resized since the last check, in the modules whose code
@@ -385,7 +389,6 @@ class Recorder:
             self.close(record)
             if self.stack:
                 self.stack[-1].links.add(record)
-            sys.monitoring.restart_events()
 
     # ---- events
     def _started(self, code, offset):
@@ -404,6 +407,7 @@ class Recorder:
                 self.stack.append(record)
                 self.importing.append((sys._getframe(1).f_globals, record))
                 self.imports[rel] = record
+                sys.monitoring.restart_events()
             elif self.stack:
                 self.stack[-1].codes.add(code)
                 self.stack[-1].files.add(code.co_filename)

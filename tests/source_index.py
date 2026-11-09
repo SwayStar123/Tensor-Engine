@@ -92,6 +92,29 @@ def _imports(stmt):
                 yield from _imports(node)
 
 
+def import_bindings(node, module: str, package: bool):
+    """(bound name, target) of an import statement: ``("module", m)`` or ``("from", m, name)``."""
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            target = alias.name if alias.asname else alias.name.split(".")[0]
+            yield alias.asname or target, ("module", target)
+        return
+    base = absolute(module, package, node.module, node.level)
+    for alias in node.names:
+        if alias.name != "*":
+            yield alias.asname or alias.name, ("from", base, alias.name)
+
+
+def import_targets(node, module: str, package: bool):
+    """The modules and names an import statement reaches (a star import: its module)."""
+    if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names):
+        yield "module", absolute(module, package, node.module, node.level)
+    if isinstance(node, ast.Import):
+        yield from (("module", alias.name) for alias in node.names)     # `import a.b`: a.b, not only a
+        return
+    yield from (target for _, target in import_bindings(node, module, package))
+
+
 def first_line(node) -> int:
     return min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", ())])
 
@@ -108,6 +131,7 @@ class Index:
     module: str
     units: dict[str, Piece] = field(default_factory=dict)
     enclosing: dict[str, frozenset[str]] = field(default_factory=dict)    # unit -> names its statement binds
+    local_imports: dict[str, list[tuple]] = field(default_factory=dict)   # unit -> the imports inside it
     bindings: dict[str, Piece] = field(default_factory=dict)
     effects: Piece = Piece(digest(""), frozenset())
     imports: dict[str, list[tuple]] = field(default_factory=dict)
@@ -163,19 +187,15 @@ def index(path: Path, root: Path) -> Index:
             key = qualname if count == 1 else f"{qualname}#{count}"
             found.units[key] = Piece(digest(ast.dump(node)), names_in(node))
             found.enclosing[key] = frozenset(bound)
+            found.local_imports[key] = [target for sub in ast.walk(node) if isinstance(sub, (ast.Import, ast.ImportFrom))
+                                        for target in import_targets(sub, found.module, package)]
             found.unit_spans.append((first_line(node), node.end_lineno, key))
         for node in _imports(stmt):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    target = alias.name if alias.asname else alias.name.split(".")[0]
-                    found.imports.setdefault(alias.asname or target, []).append(("module", target))
-                continue
-            base = absolute(found.module, package, node.module, node.level)
             for alias in node.names:
                 if alias.name == "*":
-                    found.star.append(base)
-                else:
-                    found.imports.setdefault(alias.asname or alias.name, []).append(("from", base, alias.name))
+                    found.star.append(absolute(found.module, package, node.module, node.level))
+            for name, target in import_bindings(node, found.module, package):
+                found.imports.setdefault(name, []).append(target)
     found.bindings = {name: Piece(digest("\0".join(texts)), frozenset(statement_names[name]))
                       for name, texts in statements.items()}
     found.effects = Piece(digest("\0".join(effects)), frozenset(effect_names))
