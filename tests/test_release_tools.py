@@ -1217,23 +1217,27 @@ def _counts(root):
     return sweep.seed_counts("small", root / "runs")
 
 
-def _rewrite_target(root, label, seed, **fields):
-    """Overwrite one target run per architecture (where it exists); tuned SP's are the seeds at its best seed-1 grid
-    point."""
+def _rewrite_targets(root, label, fields):
+    """Overwrite the target runs of the seeds in ``fields`` ({seed ≥ 2: fields}) per architecture (where they exist);
+    tuned SP's are the seeds at its best seed-1 grid point, which no rewrite moves, so the runs are read once."""
+    runs = [row for row in analyze.load_runs(root) if row["stage"] == "T"]
     for arch in ("llama", "deepseek"):
-        rows = [row for row in analyze.load_runs(root) if row["stage"] == "T" and row["arch"] == arch]
-        arm = [row for row in rows if analyze.target_arm(row) == label]
+        arm = [row for row in runs if row["arch"] == arch and analyze.target_arm(row) == label]
         if label == "tuned sp":
             arm = analyze.best_point(arm)
-        for row in [row for row in arm if row["seed"] == seed]:
+        for row in [row for row in arm if row["seed"] in fields]:
             path = row["path"] / "final.json"
-            path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+            path.write_text(json.dumps({**json.loads(path.read_text()), **fields[row["seed"]]}))
+
+
+def _rewrite_target(root, label, seed, **fields):
+    _rewrite_targets(root, label, {seed: fields})
 
 
 def _rewrite_arm(root, label, loss):
     """Every compared seed (2..n + 1) of one target arm: test loss ``loss(seed)``."""
-    for seed in range(2, max(_counts(root).values()) + 2):
-        _rewrite_target(root, label, seed, test_loss=loss(seed))
+    seeds = range(2, max(_counts(root).values()) + 2)
+    _rewrite_targets(root, label, {seed: {"test_loss": loss(seed)} for seed in seeds})
 
 
 DIVERGED = {"test_loss": None, "val_loss": None, "diverged": 40, "finished": False}    # as train.py writes it
@@ -1309,8 +1313,7 @@ def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds_at_the_derived
 def test_gate_2_3_fails_when_tuned_sp_diverged_at_all_but_one_target_seed(tmp_path, planted):
     planted(tmp_path, _stage2_fixture)
     assert _gate_status("2", tmp_path, "2.3") == "PASS"
-    for seed in range(2, max(_counts(tmp_path).values()) + 1):
-        _rewrite_target(tmp_path, "tuned sp", seed, **DIVERGED)
+    _rewrite_targets(tmp_path, "tuned sp", dict.fromkeys(range(2, max(_counts(tmp_path).values()) + 1), DIVERGED))
     assert _gate_status("2", tmp_path, "2.3") == "FAIL"
 
 
@@ -1352,8 +1355,8 @@ def test_gate_2_4_drops_the_seeds_where_only_the_control_diverged(tmp_path, plan
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
     _rewrite_target(tmp_path, "beta control", 3, **DIVERGED)    # that seed is dropped: the others still flag the control
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
-    for seed in range(2, max(_counts(tmp_path).values()) + 1):
-        _rewrite_target(tmp_path, "beta control", seed, **DIVERGED)    # diverged at all but one seed: no test is possible
+    # diverged at all but one seed: no test is possible
+    _rewrite_targets(tmp_path, "beta control", dict.fromkeys(range(2, max(_counts(tmp_path).values()) + 1), DIVERGED))
     assert _gate_status("2", tmp_path, "2.4") == "FLAG"
     summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
     assert "reference diverged at seeds" in summary and "fewer than 2 finite pairs" in summary

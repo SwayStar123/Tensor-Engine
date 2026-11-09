@@ -3,6 +3,7 @@ import copy
 from dataclasses import replace
 from datetime import timedelta
 from fractions import Fraction
+from functools import cache
 import json
 import math
 from pathlib import Path
@@ -886,11 +887,17 @@ def _pilot_scale(ys):
     return {"mean": ys.mean(axis=0).tolist(), "sd": ys.std(axis=0, ddof=1).tolist(), "seeds": len(ys)}
 
 
+@cache
+def _mix_null(arch, paths, ratios):
+    """`coord.mix_null` of a mix of ``paths`` paths (`_mix_reaches`) at ``arch``'s width ``ratios``, computed once."""
+    return coord.mix_null(_mix_reaches(paths), _drops(arch), list(ratios))
+
+
 def _mixed_fit(arch, rms, paths=2, scale=None):
     """The low-side fit of ``rms`` (per seed, the RMS at ``arch``'s widths) on a mix of ``paths`` paths
     (`_mix_reaches`), against its null set, normalised by ``scale`` (`coord.low_side`; None: the seeds' own mean, a
     pilot's)."""
-    null = coord.mix_null(_mix_reaches(paths), _drops(arch), _ratios(arch))
+    null = copy.deepcopy(_mix_null(arch, paths, tuple(_ratios(arch))))
     return coord.low_side(0.0, 2, [float(x) for x in _drops(arch)], _ratios(arch), rms, null, scale)
 
 
@@ -1092,6 +1099,25 @@ def test_null_distance_is_the_bounded_least_squares_minimum():
                                          options={"ftol": 1e-15, "gtol": 1e-12})
                 assert found[k] == pytest.approx(best.fun, rel=1e-6, abs=1e-12)
                 assert found[k] <= best.fun + 1e-12
+
+
+def test_beyond_null_is_the_null_distance_past_the_threshold():
+    """`coord.beyond_null` equals `coord.null_distance` > threshold on every draw, at p = 1..3 with one width fixed
+    (lo = hi), at thresholds among the draws' distances (one a distance itself: the bounds leave it to BVLS), and on
+    one draw without leading axes."""
+    rng = np.random.default_rng(8)
+    for p in (1, 2, 3):
+        q = np.linalg.qr(rng.standard_normal((5, 5)))[0][:, :p]
+        hi = rng.uniform(0.0, 0.3, 5)
+        null = {"lo": (-hi).tolist(), "hi": hi.tolist()}
+        null["lo"][2] = null["hi"][2] = 0.1
+        centre = 0.3 * rng.standard_normal((2000, p))
+        root = rng.standard_normal((2000, p, p))
+        cov = 0.1 * root @ root.transpose(0, 2, 1) + 0.01 * np.eye(p)
+        distance = coord.null_distance(centre, cov, q, null, 3)
+        for threshold in (*np.quantile(distance, [0.2, 0.8]), np.median(distance[:1001])):
+            assert np.array_equal(coord.beyond_null(centre, cov, q, null, 3, threshold), distance > threshold)
+            assert coord.beyond_null(centre[0], cov[0], q, null, 3, threshold) == (distance[0] > threshold)
 
 
 @EACH_MODEL

@@ -12,10 +12,11 @@ from functools import cache
 from typing import NamedTuple
 
 import numpy as np
-from scipy import integrate, special, stats
+from scipy import integrate, special
 from scipy.interpolate import CubicSpline
 
 from tensor_engine.lp import rref
+from tensor_engine.validate import t_isf
 
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
@@ -42,7 +43,7 @@ def curvature_bound(table, level):
         raise ValueError(f"κ needs at least 2 seeds besides the one that chose the anchor, got {seeds}")
     draws = [(row[0] - 2 * row[1] + row[2]) / STEP**2 for row in table]
     estimate = statistics.fmean(draws)
-    return estimate, estimate - float(stats.t.isf(level, seeds - 1)) * statistics.stdev(draws) / math.sqrt(seeds)
+    return estimate, estimate - t_isf(level, seeds - 1) * statistics.stdev(draws) / math.sqrt(seeds)
 
 
 class Pending(ValueError):
@@ -228,18 +229,19 @@ def argmin_reach(grid, table, sign, level):
         raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
     if not np.isfinite(table).all():
         raise ValueError("an argmin bound needs finite losses")
-    critical = np.array([stats.t.isf(level / 2, n - 1)] + [stats.t.isf(level / (2 * points), n - 1)] * points)
+    critical = np.array([t_isf(level / 2, n - 1)] + [t_isf(level / (2 * points), n - 1)] * points)
     kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
     gamma = (2 * n + points + 32) * np.finfo(float).eps
     pieces = _pieces(tuple(grid))
     powers = np.arange(4)
+    gaps = np.stack([table - table[:, [g]] for g in range(points)])    # per grid point g: seeds × points
+    gaps = np.ldexp(gaps, -np.frexp(np.abs(gaps).max(axis=(1, 2)))[1][:, None, None])    # exact: max in [½, 1)
 
     def far_end(j):    # the far end of piece j's kept set in t, or None where every test certifies a cut
         k = pieces[j]
         width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))    # covers the exact piece
         coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
-        delta = np.stack([table - table[:, [g]] for g in (j, *range(points))])    # tests × seeds × points
-        delta = np.ldexp(delta, -np.frexp(np.abs(delta).max(axis=(1, 2)))[1][:, None, None])    # exact: max in [½, 1)
+        delta = np.concatenate([gaps[[j]], gaps])    # tests × seeds × points: the slope's differenced to grid[j]
         amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3    # an absolute error's growth downstream
         floor = 2 * (2 * n + points + 32) * 2.0**-1074 * amplified    # every rounded operation's underflow, ≤ 2⁻¹⁰⁷⁵
         mean = delta.mean(axis=1)
@@ -248,13 +250,15 @@ def argmin_reach(grid, table, sign, level):
         mu_size = np.einsum("akg,ag->ak", np.abs(coefficients), size)
         dev = np.einsum("akg,aig->aik", coefficients, delta - mean[:, None]).reshape(-1, 4)    # (tests · seeds) × 4
         dev_size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]).reshape(-1, 4)
+        mu_up, mu_down, mu_error = np.maximum(mu, 0), np.minimum(mu, 0), gamma * mu_size
+        dev_up, dev_down, dev_error = np.maximum(dev, 0), np.minimum(dev, 0), gamma * dev_size
 
         def cut(a, b):    # per interval [a_i, b_i] (0 ≤ a_i ≤ b_i): some test certifies a cut on all of it
             at_a, at_b = (a[:, None] ** powers).T, (b[:, None] ** powers).T    # t^k is increasing on t ≥ 0
-            low = np.maximum(mu, 0) @ at_a + np.minimum(mu, 0) @ at_b - gamma * mu_size @ at_b - floor
-            above = np.maximum(dev, 0) @ at_b + np.minimum(dev, 0) @ at_a
-            below = np.maximum(dev, 0) @ at_a + np.minimum(dev, 0) @ at_b
-            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b + floor).reshape(len(mu), n, -1)
+            low = mu_up @ at_a + mu_down @ at_b - mu_error @ at_b - floor
+            above = dev_up @ at_b + dev_down @ at_a
+            below = dev_up @ at_a + dev_down @ at_b
+            spread = (np.maximum(above, -below) + dev_error @ at_b + floor).reshape(len(mu), n, -1)
             top = np.frexp(spread.max(axis=1))[1]    # each comparison scaled by a power of two: max in [½, 1)
             norm = np.sqrt((np.ldexp(spread, -top[:, None]) ** 2).sum(axis=1))    # an underflowed square is < 2⁻¹⁰⁰⁰ of it
             certain = np.isfinite(low) & np.isfinite(spread).all(axis=1)
@@ -317,7 +321,7 @@ def interval(d, level=LEVEL):
     """The two one-sided (1 − level) confidence bounds on the mean of the finite differences ``d``."""
     n = len(d)
     mean = sum(d) / n
-    half = float(stats.t.isf(level, n - 1)) * math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1) / n)
+    half = t_isf(level, n - 1) * math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1) / n)
     return float(mean - half), float(mean + half)
 
 
@@ -377,7 +381,7 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
     """P(`equivalent`) at a true mean difference 0, per-seed differences N(0, spread²): the mean's normal law integrated
     over the sample variance's χ² law. It bounds `non_inferior`'s power at 0 from below."""
     df = seeds - 1
-    quantile = float(stats.t.isf(level, df))
+    quantile = t_isf(level, df)
     # the χ² cdf; past it the interval exceeds ±Δ
     top = special.gammainc(df / 2, df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2 / 2)
 
