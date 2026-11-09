@@ -109,20 +109,8 @@ def test_seed_disagreement_shifts_the_three_seed_window_outward_twice():
     assert h.fit_condition(val, -18, P).optimum == pytest.approx(-8.0)
 
 
-TAU = verdicts.drift_tolerance(2)                        # both default sweeps span two doublings to their target
 KAPPA = 2 * 0.1                                          # bowl()'s second derivative in log2 lr, nats per octave^2
 DELTA = KAPPA * h.LOG2_STEP ** 2 / 8                     # a noise-free bowl's κ bound is κ itself
-
-
-def test_each_sweeps_drift_tolerance_comes_from_its_doublings_to_the_target():
-    assert h.doublings(P.proxy, h.target(P, "W"), (h.AXIS["W"],)) == math.log2(512 / 128) == 2
-    assert h.doublings(P.proxy, h.target(P, "L"), (h.AXIS["L"],)) == math.log2(8 / 2) == 2
-    assert h.doublings((32, 64, 1, 1), (128, 256, 1, 1), (0, 1)) == 2           # a pair grows both axes together
-    with pytest.raises(ValueError, match="different doublings"):
-        h.doublings((32, 64, 1, 1), (128, 128, 1, 1), (0, 1))
-    runs = {(arm, w, 2): {} for arm in h.ARMS["W"] for w in P.widths}
-    summary = h.analyze_model(runs, dataclasses.replace(P, widths=(128, 256, 512, 1024), sweeps=("W",)))
-    assert summary["W"]["arms"]["engine"]["tolerance"] == verdicts.drift_tolerance(3) == 0.5 / 6
 
 
 def test_per_seed_optima_and_arm_statistics_on_a_drifting_landscape():
@@ -132,98 +120,33 @@ def test_per_seed_optima_and_arm_statistics_on_a_drifting_landscape():
     for x0 in optima:
         val, _ = play(bowl(x0, seed_shift=0.1), centre=h.grid_index(x0))
         fits.append(h.fit_condition(val, h.grid_index(x0), P))
-    stats = h.arm_stats([math.log2(w) for w in widths], fits, TAU)
-    assert stats["determined"] and stats["tolerance"] == TAU
-    assert stats["slope"] == pytest.approx(-0.3)
-    assert stats["bounds"] == pytest.approx([-0.3, -0.3])          # on the line: no residual, no width
-    assert stats["negative"] and stats["drifts"] and not stats["fixed"]
+    stats = h.arm_stats([math.log2(w) for w in widths], fits)
+    assert stats["determined"] and stats["slope"] == pytest.approx(-0.3)
     assert fits[0].seed_optima == pytest.approx([optima[0] - 0.1, optima[0], optima[0] + 0.1])
 
 
-def test_each_optimum_is_weighted_by_its_offset_from_its_fits_centre_point():
+def test_the_slope_weights_each_optimum_by_its_offset_from_its_fits_centre_point():
     axis, optima, bests = [6.0, 7.0, 8.0, 9.0], [-9.0, -9.2, -8.5, -9.1], [-18, -18, -17, -18]    # offsets 0, -0.2, 0, -0.1
-    stats = h.arm_stats(axis, [h.Fit([], k, o, None, [o] * 3) for k, o in zip(bests, optima)], TAU)
-    offsets = [0.0, -0.2, 0.0, -0.1]
-    assert stats["bounds"] == pytest.approx(list(verdicts.drift_bounds(axis, optima, offsets)))
-    assert stats["bounds"] != pytest.approx(list(verdicts.drift_bounds(axis, optima, [0.0] * 4)))
-    assert stats["slope"] == pytest.approx(verdicts.drift_slope(axis, optima, offsets))
+    stats = h.arm_stats(axis, [h.Fit([], k, o, None, [o] * 3) for k, o in zip(bests, optima)])
+    assert stats["slope"] == pytest.approx(verdicts.drift_slope(axis, optima, [0.0, -0.2, 0.0, -0.1]))
     assert stats["slope"] != pytest.approx(verdicts.drift_slope(axis, optima, [0.0] * 4))
-    assert stats["fixed"] is verdicts.drift_fixed(axis, optima, offsets, TAU)
 
 
 def test_slope_needs_three_points():
-    fits = [h.Fit([], 0, o, None, [o] * 3) for o in (-9.0, -9.5)]
-    stats = h.arm_stats([6.0, 7.0], fits, TAU)
-    assert stats["slope"] is None and stats["bounds"] is None
-    assert not (stats["fixed"] or stats["negative"] or stats["drifts"])
+    fits = [h.Fit([], 0, o, None, [o] * 3) for o in (-9.0, -9.5, None)]
+    assert h.arm_stats([6.0, 7.0, 8.0], fits)["slope"] is None
 
 
 def stats_for(optima, axis=(6.0, 7.0, 8.0)):
-    return h.arm_stats(list(axis), [h.Fit([], None if o is None else round(o / h.LOG2_STEP), o, None, [o] * 3) for o in optima], TAU)
+    return h.arm_stats(list(axis), [h.Fit([], None if o is None else round(o / h.LOG2_STEP), o, None, [o] * 3) for o in optima])
 
 
-def test_the_drift_verdicts_pass_fail_at_their_null_and_fire_on_a_mutant():
-    axis = (6.0, 7.0, 8.0, 9.0)
-    def line(slope, noise=(0.0,) * 4):
-        return [-9.0 + slope * (x - 7) + e for x, e in zip(axis, noise)]
-    assert h.engine_verdict(stats_for(line(0.0), axis))["pass"]
-    assert not h.engine_verdict(stats_for(line(TAU), axis))["pass"]                    # the null's boundary: |β| = τ
-    assert not h.engine_verdict(stats_for(line(-TAU), axis))["pass"]
-    assert not h.engine_verdict(stats_for(line(2 * TAU), axis))["pass"]                # a mutant past τ
-    wander = (0.3, -0.3, -0.3, 0.3)                                                     # slope 0, a wide residual
-    assert stats_for(line(0.0, wander), axis)["slope"] == pytest.approx(0.0)
-    assert not h.engine_verdict(stats_for(line(0.0, wander), axis))["pass"]
-    def failure(optima):
-        return h.engine_verdict(stats_for(optima, axis))["failure"]
-    assert failure(line(0.0)) is None and failure(line(2 * TAU)) == "drifts" and failure(line(-2 * TAU)) == "drifts"
-    assert failure(line(TAU)) == "unshown" and failure(line(0.0, wander)) == "unshown"    # neither shown fixed nor shown past ±τ
-    assert failure([-9.0, None, -9.0, -9.0]) == "undetermined"
-    assert stats_for(line(-0.5), axis)["negative"]                                     # SP's falling optimum
-    assert not stats_for(line(0.0), axis)["negative"] and not stats_for(line(-0.5, wander), axis)["negative"]
-
-
-@pytest.mark.parametrize("statistic, slope", [("fixed", TAU), ("fixed", -TAU), ("negative", 0.0)])
-def test_each_drift_verdict_holds_its_level_at_its_null(statistic, slope):
-    rng = np.random.default_rng(0)
-    axis = (6.0, 7.0, 8.0, 9.0)
-    draws = 4000
-    hits = sum(stats_for([-9.0 + slope * (x - 7) + e for x, e in zip(axis, rng.normal(0, 0.1, 4))], axis)[statistic]
-               for _ in range(draws))
-    assert hits / draws <= verdicts.LEVEL + 3 * math.sqrt(verdicts.LEVEL * (1 - verdicts.LEVEL) / draws)
-
-
-def test_width_gate_pass_fail_and_readings():
-    flat, drifting = stats_for([-9.0, -9.0, -9.0]), stats_for([-8.5, -9.0, -9.5])
-    noisy = stats_for([-9.0, -9.1, -9.0])                  # slope 0, but the residual SE leaves ±τ open (1 df)
-    assert not noisy["fixed"] and not noisy["drifts"]
-    sp_down = stats_for([-8.0, -9.0, -10.0])
-    assert h.gate("W", {"engine": flat, "sp": sp_down, "mup": flat})["pass"]
-    sp_up = stats_for([-10.0, -9.0, -8.0])
-    assert h.gate("W", {"engine": flat, "sp": sp_up, "mup": flat})["checks"]["sp_drift"] is False
-    broken = h.gate("W", {"engine": drifting, "sp": sp_down, "mup": drifting})
-    assert not broken["pass"] and broken["reading"] == "finite-size first"
-    assert h.gate("W", {"engine": drifting, "sp": sp_down, "mup": flat})["reading"] == "engine finding"
-    assert h.gate("W", {"engine": drifting, "sp": sp_down, "mup": noisy})["reading"] is None      # μP inconclusive
-    assert h.gate("W", {"engine": flat, "sp": sp_down, "mup": drifting})["reading"] is None
-    for mup in (flat, drifting):    # unshown is no finding, whatever μP shows
-        unshown = h.gate("W", {"engine": noisy, "sp": sp_down, "mup": mup})
-        assert not unshown["pass"] and unshown["failure"] == "unshown" and unshown["reading"] == "unshown"
-    undetermined = stats_for([-9.0, None, -9.0])
-    assert h.gate("W", {"engine": undetermined, "sp": sp_down, "mup": flat})["pass"] is False
-
-
-def test_sp_slope_with_two_determined_optima_fails_the_width_gate():
-    flat = stats_for([-9.0, -9.0, -9.0])
-    two_points = h.arm_stats([6.0, 7.0, 8.0, 9.0], [h.Fit([], 0, o, None, [o] * 3) for o in (-8.0, None, -9.0, None)],
-                             TAU)
-    assert two_points["slope"] is None
-    assert h.gate("W", {"engine": flat, "sp": two_points, "mup": flat})["pass"] is False
-
-
-def test_depth_gate_has_no_sp_criterion():
-    flat = stats_for([-9.0, -9.0, -9.0])
-    out = h.gate("L", {"engine": flat, "sp": stats_for([-9.0, -9.0, -9.0])})
-    assert out["pass"] and "sp_drift" not in out["checks"]
+def test_the_engine_verdict_never_passes_it_fails_undetermined_and_is_otherwise_undecided():
+    """No calibrated drift test fits this design (`h.UNDECIDED`): a flat, a drifting and a wandering sweep alike are
+    undecided; an undetermined optimum fails."""
+    for optima in ([-9.0, -9.0, -9.0], [-8.0, -9.0, -10.0], [-9.0, -9.3, -9.0]):
+        assert h.engine_verdict(stats_for(optima)) == {"pass": None, "why": h.UNDECIDED}
+    assert h.engine_verdict(stats_for([-9.0, None, -9.0])) == {"pass": False, "why": "undetermined"}
 
 
 def row(test, seeds=(1, 2, 3)):
@@ -339,20 +262,14 @@ def test_vit_run_requires_the_cifar_folder(capsys):
     assert "--data" in capsys.readouterr().err
 
 
-def test_width_verdict_needs_both_models_complete():
+def test_width_verdict_fails_on_a_complete_failing_sweep_and_is_otherwise_undecided():
     def sweep(passed, complete=True):
         return {"W": {"gate": {"pass": passed}, "complete": complete}}
-    assert h.width_verdict({"llama": sweep(True), "vit": sweep(True)}) is True
-    assert h.width_verdict({"llama": sweep(True), "vit": sweep(False)}) is False
-    assert h.width_verdict({"llama": sweep(True)}) is None
-    assert h.width_verdict({"llama": sweep(False)}) is None                       # vit has not run
-    assert h.width_verdict({"llama": sweep(False), "vit": sweep(True, complete=False)}) is None
-
-
-def test_width_verdict_is_none_for_a_protocol_without_a_gate():
-    ungated = {"W": {"gate": None, "complete": True}}
-    assert h.width_verdict({"llama": ungated, "vit": ungated}) is None
-    assert h.width_verdict({"llama": ungated, "vit": {"W": {"gate": {"pass": True}, "complete": True}}}) is None
+    assert h.width_verdict({"llama": sweep(None), "vit": sweep(None)}) is None          # no gate passes
+    assert h.width_verdict({"llama": sweep(None), "vit": sweep(False)}) is False
+    assert h.width_verdict({"llama": sweep(False)}) is False                            # both must pass: vit cannot save it
+    assert h.width_verdict({"llama": sweep(None), "vit": sweep(False, complete=False)}) is None    # not judged while open
+    assert h.width_verdict({"llama": {"W": {"gate": None, "complete": True}}}) is None   # a protocol without a gate
 
 
 def test_a_sweep_is_complete_only_when_every_arm_has_every_condition():
@@ -401,7 +318,7 @@ def test_mup_runs_only_its_budgeted_seeds():
     assert {pt.seed for pt in h.sweep_points(runs, P, "W") if pt.arm == "mup"} == {1}
     fit = h.fit_condition(val, -18, P, P.mup_seeds)
     assert fit.optimum == pytest.approx(-9.2) and len(fit.seed_optima) == 1
-    assert h.arm_stats([6.0, 7.0, 8.0], [fit] * 3, TAU)["fixed"]
+    assert h.arm_stats([6.0, 7.0, 8.0], [fit] * 3)["slope"] == pytest.approx(0.0)
 
 
 @pytest.mark.parametrize("engine_offset, matches", [(0.0, True), (DELTA, False), (0.2, False)])
@@ -830,7 +747,7 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
     w = summary["W"]
     assert w["arms"]["engine"]["slope"] == pytest.approx(0.0, abs=1e-9)
     assert w["arms"]["sp"]["slope"] == pytest.approx(-0.5)
-    assert w["gate"]["pass"] and w["complete"] and w["design"]["delta"] == pytest.approx(DELTA)
+    assert w["gate"] == {"pass": None, "why": h.UNDECIDED} and w["complete"] and w["design"]["delta"] == pytest.approx(DELTA)
     assert w["transfer"]["engine"]["log2_lr"] == -9.0 and w["transfer"]["sp"]["log2_lr"] == -9.0
     assert w["tuned"]["sp"]["log2_lr"] == -10.0                # tuned SP at d512 sits at its own optimum
     claim = w["claims"]["Engine vs tuned SP"]
@@ -840,7 +757,7 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
     assert {r["seed"] for (arm, _, _), rs in runs.items() if arm == "mup" for r in rs.values()} == {1}
     assert len(w["transfer"]["sp"]["test"]) == len(w["transfer"]["mup"]["test"]) == 1
     assert len(w["transfer"]["engine"]["test"]) == 3 and len(w["tuned"]["sp"]["test"]) == 2
-    assert summary["L"]["gate"]["pass"] and "sp_drift" not in summary["L"]["gate"]["checks"]
+    assert summary["L"]["gate"]["pass"] is None
     assert [w["tuned"][arm] and w["tuned"][arm]["seeds"] for arm in ("sp", "mup", "engine")] == [2, None, 2]    # muP: one seed, the chooser's
     assert w["shift"] == pytest.approx({"sp": -1.0, "mup": 0.0, "engine": 0.0})
     assert w["claims"]["Engine vs muP transfer"]["seeds"] == [[1, 2, 3], [1]]
@@ -989,7 +906,7 @@ def test_a_condition_with_no_finite_seed1_loss_ends_its_arm_without_raising(tmp_
     assert "sp: no finite seed-1 loss to centre [(64, 2), (256, 2), (512, 2)]" in capsys.readouterr().out
     out = h.analyze(tmp_path)["llama"]["W"]
     assert [f["why"] for f in out["arms"]["sp"]["fits"]] == ["no finite loss", "no centre", "no centre", "no centre"]
-    assert out["arms"]["engine"]["determined"] and out["tuned"]["sp"] is None and out["gate"]["pass"] is False
+    assert out["arms"]["engine"]["determined"] and out["tuned"]["sp"] is None and out["gate"]["pass"] is None
     assert out["complete"]
     summary = {"llama": {"W": out}, "clipping": {"llama": {}}, "transfers_along_width": None}
     assert "(no centre)" in h.format_summary(summary)
@@ -1159,7 +1076,7 @@ def test_a_pooled_clipping_section_and_the_summary_carry_the_statistics(tmp_path
     assert summary["clipping"] == {"llama": {"sp": {"runs": sp_runs, "median": 0.25, "min": 0.25, "max": 0.25}}}
     text = h.format_summary(summary)
     assert "sp: 0.250, 0.250 .. 0.250 (" in text and "sp tuned (log2 lr -10.0): 0.250, 0.250" in text
-    assert "| slope | 90% interval | fixed within ±τ | falls |" in text
+    assert "| slope |" in text and "Slope: octaves per doubling, descriptive" in text
 
 
 def test_code_version_records_head_and_whether_tracked_files_are_dirty(tmp_path):

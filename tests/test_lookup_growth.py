@@ -1,9 +1,12 @@
 """Growing one-hot lookup dimensions preserve lookup scaling."""
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
 from tensor_engine import Law, Mono, derive_for, parameterize
+from tensor_engine.graph import Graph
+from tensor_engine.param_geometry import per_example
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
@@ -79,6 +82,30 @@ def test_lookup_only_geometry_reads_one_column():
     assert not param_geometry(lookup_mlp())["W_h"].lookup_only
 
 
+def _token_table_over_seq():
+    """A token table (vocab growing like width) read once per position, the positions growing like seq."""
+    g = Graph(uses=Mono.of(batch=1, seq=1))
+    vocab, d = g.dim("vocab", width=1, base_size=256), g.dim("d", width=1, base_size=64)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    g.loss(g.linear(g.act(g.linear(x, d, "W"), "relu", name="h"), g.dim("out", base_size=8), "head"))
+    return g
+
+
+@pytest.mark.parametrize("rates", [{"width": 1}, {"seq": 1}, {"width": 1, "seq": 2}, {"width": 2, "seq": 1}],
+                         ids=str)
+def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
+    """The rows a step reads, min(vocab, seq), differ by scaling ray: refused (a stated limitation,
+    `ParamGeometry._lookup_rows`); on each ray they are the min there and the graph derives."""
+    graph = _token_table_over_seq()
+    with pytest.raises(ValueError, match="differ by scaling ray; project the graph onto one with Graph.along"):
+        derive_for(graph, MUON)
+    rates = {axis: Fraction(r) for axis, r in rates.items()}
+    along = graph.along(rates)
+    ids, uses = param_geometry(graph)["embed"].fan_in, per_example(param_geometry(graph)["embed"].uses, "embed")
+    assert param_geometry(along)["embed"].read_fan_in == Mono.of(t=min(ids.at(rates), uses.at(rates)))
+    _rules(along, MUON)
+
+
 @pytest.mark.usefixtures("one_thread")
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
@@ -115,12 +142,28 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
 
 
 def test_the_lookup_encodings_are_one_list():
-    """The geometry (torch-free) and the executor name the same inputs as column lookups."""
+    """The executor executes every graph input encoding; the column lookups among them are the torch-free table's."""
     from tensor_engine.graph import INPUT_ENCODINGS
     from tensor_engine.param_geometry import LOOKUP_ENCODINGS
     from tensor_engine.torch_ops import ENCODINGS
     assert set(ENCODINGS) == set(INPUT_ENCODINGS)
-    assert {name for name, encoding in ENCODINGS.items() if encoding.selects} == set(LOOKUP_ENCODINGS)
+    assert set(LOOKUP_ENCODINGS) < set(INPUT_ENCODINGS)
+
+
+def test_every_encoding_the_executor_builds_as_one_hot_rows_is_a_lookup_encoding():
+    """An executed input whose every use is a standard-basis row selects a table row: it must be a lookup encoding."""
+    import torch
+    from tensor_engine.param_geometry import LOOKUP_ENCODINGS
+    from tensor_engine.torch_ops import ENCODINGS
+    tokens, size = torch.tensor([[3, 1, 3, 0], [2, 2, 5, 7]]), 8
+    basis = torch.eye(size)
+    for name, encoding in ENCODINGS.items():
+        if encoding.build is None:
+            assert name not in LOOKUP_ENCODINGS, name
+            continue
+        uses = encoding.build(tokens, size).reshape(-1, size)
+        selects = all(any(torch.equal(use, row) for row in basis) for use in uses)
+        assert selects == (name in LOOKUP_ENCODINGS), name
 
 
 def test_lookup_role_key_ignores_vocabulary_growth_but_not_a_dense_read():

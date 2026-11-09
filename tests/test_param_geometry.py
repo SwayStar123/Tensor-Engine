@@ -1,4 +1,6 @@
 """Parameter geometry (`param_geometry`) and geometry-keyed optimizer assignments (`calculus.Assignment`)."""
+from dataclasses import replace
+
 import pytest
 import torch
 
@@ -143,6 +145,9 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
     for name, p in g.params.items():
         for method in ("transform_for", "manifold_for", "structure_for", "rank_for", "noise_powers"):
             assert getattr(assignment, method)(p, geo[name]) == getattr(sphere, method)(p, geo[name]), (name, method)
-    d = derive_for(g, sphere, init_independent_of=("depth",))
-    assert derive_for(g, assignment, init_independent_of=("depth",)).params == d.params
+    d, by_preset = (derive_for(g, o, init_independent_of=("depth",)) for o in (sphere, assignment))
+    assert by_preset.unstepped == d.unstepped
+    # each derivation steps its own copy of a graph it prunes (`Param` compares by identity): compare by name
+    assert ({n: replace(r, param=n) for n, r in by_preset.params.items()}
+            == {n: replace(r, param=n) for n, r in d.params.items()})
     assert parameterize(d, assignment) == parameterize(d, sphere)

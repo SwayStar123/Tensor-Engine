@@ -75,7 +75,7 @@ class RowInfo:
     # minimum it reads (`solve._LPContext.minimum`; one without one), all needed
     cites: tuple[attainment.Form, ...] = ()
     assumption: str | None = None  # structural assumption the row's attainment rests on
-    # the term's dependence on its op's inputs, in `claims.positivity`'s role names (x<i>, dx<i>, sigma, mu,
+    # the term's dependence on its op's inputs, in `claims.positivity`'s role names (x<input>, dx<input>, sigma, mu,
     # factor; "?<var>" for a variable that is none of them), with coefficients; and an activation's function
     symbols: tuple[tuple[str, Fraction], ...] = ()
     fn: str | None = None
@@ -134,14 +134,15 @@ class _Call:
 
 
 def _call(op: Op, direction: str, xs: list, dxs: list | None, p, ctx) -> _Call:
-    values = {f"x{i}": x for i, x in enumerate(xs)}
-    values |= {f"dx{i}": dx for i, dx in enumerate(dxs or ()) if dx is not None}
+    names = attainment.operand_names(op)        # a delta's xs are its operands (`rules.operands`)
+    values = {f"x{name}": x for name, x in zip(names[:len(xs)], xs, strict=True)}
+    values |= {f"dx{name}": dx for name, dx in zip(names, dxs or ()) if dx is not None}
     kinds = ("sigma", "mu", "grown")
     if p is not None:
         values |= {kind: getattr(p, kind) for kind in kinds if getattr(p, kind) is not None}
     deviating = tuple(sorted((i, axis, value is None) for (t, axis), value in ctx.deviations.items()
                              for i, x in enumerate(op.inputs) if t is x))
-    values |= {f"dev{i}": ctx.deviations[(op.inputs[i], axis)] for i, axis, exact in deviating if not exact}
+    values |= {f"dev{names[i]}": ctx.deviations[(op.inputs[i], axis)] for i, axis, exact in deviating if not exact}
     config = _Config(op, direction, None if direction == "forward" else str(ctx.channel), ctx.assumptions,
                      None if p is None else tuple(getattr(p, kind) is not None for kind in kinds),
                      tuple(dx is not None for dx in dxs) if dxs is not None else (True,) * len(xs),

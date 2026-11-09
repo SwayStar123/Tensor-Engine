@@ -20,7 +20,6 @@ import torch
 import torch.nn.functional as F
 
 from .activations import function, resolve, torch_functions
-from .assumptions import UNIFORM_IDS, Stated
 from .primitives.rope import ROPE_BASE
 from .exponents import Mono
 from .graph import DENSE, ONE_HOT, POSITION_INDEX, CountExpr, Dim, Op, count_value
@@ -426,26 +425,16 @@ class Context:
 class Encoding:
     """How a graph input with this encoding (`Graph.input`) is executed. ``build(tokens, size)``: its value from
     the token ids (None: it must be given to `GraphModel.forward`). ``moments(size, input_rho)``: its init
-    `Moments`. ``selects``: it is one-hot, so a linear map of it selects one weight column (base gain 1)
-    instead of summing over its fan-in (CLT). ``from_ids``: ``build`` reads the ids' values (not only their
-    shape)."""
+    `Moments`. Which encodings a linear map reads by column lookup: `param_geometry.LOOKUP_ENCODINGS`. ``from_ids``:
+    ``build`` reads the ids' values (not only their shape)."""
     build: Callable | None
     moments: Callable[[int, float | None], Moments]
-    selects: bool
     from_ids: bool = False
     # probability that two uses in different sequences hold the identical input (given the input's size and the
     # sequence length): a token id repeats with chance 1/size, a position index at the same position of two sequences
     identical_across: Callable[[int, int], float] = lambda size, seq_len: 0.0
-    # a selecting input: the share of an example's uses that hold one given id, an exponent of (the input's size, the
-    # uses per example): a token id 1/size, a position index one use per sequence
-    row_share: Callable[[Mono, Mono], Mono] | None = None
-    row_stated: tuple[Stated, ...] = ()      # what ``row_share`` rests on
     # the indices a sequence of seq_len uses holds, when the encoding fixes them (None: the data does): its least size
     indices: Callable[[int], int | None] = lambda seq_len: None
-
-    def __post_init__(self):
-        if self.selects and self.row_share is None:
-            raise ValueError("a selecting encoding declares its row_share (a lookup's row gradient reads it)")
 
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
@@ -456,13 +445,12 @@ def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
 ENCODINGS: dict[str, Encoding] = {
     # random tokens: two positions hold the same token with chance 1/size, unless given
     ONE_HOT: Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
-                      lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True,
-                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size,
-                      row_share=lambda size, uses: -size, row_stated=(UNIFORM_IDS,)),
+                      lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho),
+                      from_ids=True, identical_across=lambda size, seq_len: 1.0 / size),
     # different positions never share an index
-    POSITION_INDEX: Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0), True,
+    POSITION_INDEX: Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0),
                              identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
-                             row_share=lambda size, uses: -uses, indices=lambda seq_len: seq_len),
+                             indices=lambda seq_len: seq_len),
     # assumed unit RMS, independent and zero-mean across positions
-    DENSE: Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
+    DENSE: Encoding(None, lambda size, input_rho: (1.0, 0.0)),
 }

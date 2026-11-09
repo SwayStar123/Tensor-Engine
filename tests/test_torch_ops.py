@@ -8,7 +8,7 @@ from torch import nn
 
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.parameterization import Rule
+from tensor_engine.parameterization import Rule, Status
 from tensor_engine.roles import parameter_roles
 from tensor_engine.solve import _EvalContext
 from tensor_engine.torch_model import GraphModel, Shape
@@ -39,7 +39,8 @@ def test_batch_position_norm_multidimensional_features(kind, gain):
                    over=_reduce(graph, ("batch", graph.seq, first, last), (0, 1)))
     y = graph.act(h, "sin", "output")
     roles = parameter_roles(graph)
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True,
+                        status=Status.STEPPED)
              for name in graph.params}
     engine = GraphModel(graph, None, rules, Shape({"first": 2, "last": 3}, {"width": 2}, {})).double()
     model = BatchPositions(6).double()
@@ -275,7 +276,8 @@ def test_grouped_reduction_executes_group_norm(gain, channels_first):
     if channels_first:
         y.producer.attrs["channel_axis"] = 1
     roles = parameter_roles(graph)
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True,
+                        status=Status.STEPPED)
              for name in graph.params}
     engine = GraphModel(graph, None, rules, Shape({"channels": 4}, {"width": 2}, {})).double()
     weight = None

@@ -584,14 +584,14 @@ PRO_ANSWER_CLAIMS = {
     },
 }
 KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
-    "Unverified p11 Thm 5.1. The fuzzer (`python -m experiments.fuzz.optim cases`) measures B^1.008 (SGD), "
-    "0.507 (Adam, Lion) and 0.518 (Muon); the engine gives B^1/2, B^0, Undetermined, Undetermined "
-    "(slow-memory transforms; SGD is heavy ball) at a `TrainingScale` with no iso-horizon family, because the slow "
-    "branch of `sde.py` skips the "
-    "joint-scaling check (finding A3). We believe the claim: the engine is wrong there, though inside the weak-force "
-    "family it is right at K = 1 (B^1/2). Checked by tests/test_fuzz_optim.py."
+    "Unverified p11 Thm 5.1, measured B^1.008 (SGD), 0.507 (Adam, Lion), 0.518 (Muon) by the fuzzer. The engine "
+    "refuses all four: a fixed A has no iso-horizon family (A3), and Lion / Muon's fixed memory is underived."
 )
 
+FIXED_MEMORY_ALPHA = (
+    "A differing assumption: fixed memory holds 1 - beta1 at O(1), which is the paper's alpha at its BST point B ~ "
+    "T^2/3 (constant, asserted in the test) and nowhere else. The paper's constant is an upper-bound choice that is 1 "
+    "at the crossover (9a.2), the engine's a fixed clock; neither is derived against the other.")
 KNOWN_DISAGREEMENTS.update({
     ("SCG_BATCH", "one_minus_beta1"): (
         "A differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the paper's "
@@ -622,17 +622,12 @@ KNOWN_DISAGREEMENTS.update({
         "of `docs/research/scg_batch.md` §7 (unreviewed) gives lr ~ (h1 B / D)^1/2 = B D^-5/6 under weak force, not "
         "1/steps; the paper's 1/steps at its clock rests on a fixed force saturating the normalised step (research "
         "M2)."),
-    ("SCG_BATCH_FIXED_MEMORY", "fw_stepsize"): (
-        "An engine gap (fuzzer finding A10, `results/fuzz/REPORT.md`): default Muon and Lion keep a fixed-beta filter "
-        "before the normalisation, with no stationary response in the engine, so their decoupled decay is "
-        "Undetermined. The fuzzer measured the lr, ~ (B / D)^1/2 as fixed-beta Adam derives, not the decay; none was "
-        "measured, and the Muon verdicts rest on an uncalibrated null (REPORT.md, optimizer gate). The paper's beta ~ "
-        "1/K = lr * wd is compared with nothing; the engine's slow undamped sign step (SCG_BATCH, fw_stepsize) derives "
-        "it, though through a filter check that step skips."),
-    ("SCG_BATCH_FIXED_MEMORY", "one_minus_beta1"): (
-        "A differing assumption: fixed memory holds 1 - beta1 at O(1), which is the paper's alpha at its BST point B ~ "
-        "T^2/3 (constant, asserted in the test) and nowhere else. The paper's constant is an upper-bound choice that "
-        "is 1 at the crossover (9a.2), the engine's a fixed clock; neither is derived against the other."),
+    ("SCG_BATCH_QUINTIC_MUON", "fw_stepsize"): (
+        "An engine gap (fuzzer finding A10, `results/fuzz/REPORT.md`): default Muon's executed Newton-Schulz quintic is "
+        "not monotone, so its fixed-beta stationary response is underived and its decoupled decay Undetermined. Lion's "
+        "monotone sign readout derives it and meets the paper's beta ~ 1/K = lr * wd."),
+    ("SCG_BATCH_LION", "one_minus_beta1"): FIXED_MEMORY_ALPHA,
+    ("SCG_BATCH_QUINTIC_MUON", "one_minus_beta1"): FIXED_MEMORY_ALPHA,
 })
 
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
