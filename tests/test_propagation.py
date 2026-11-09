@@ -229,7 +229,7 @@ def test_a_restarted_iteration_evaluates_each_exact_shares_once_and_the_fallback
         return _Solved(a, final=True)
     result = solve._derived_propagation(Assumptions(), step, final=final)
     assert len(calls) == len(set(calls)) == solve.MAX_FIXED_POINT_ITERATIONS and calls[0] == Propagation()
-    assert result.issues == _Solved(Assumptions()).issues + [
+    assert result.issues == [
         f"{solve.UNSETTLED_SHARES}did not settle ({drift[solve.MAX_FIXED_POINT_ITERATIONS]}): "
         "read as the whole change built (the operator-norm bound)"]
     assert result.assumptions.propagation == Propagation()

@@ -88,7 +88,8 @@ def test_program_stability_and_transfer():
     prev_delta = prev_diff = None
     for n in (128, 512, 2048):
         ws = [_gauss(n, 100 + n), _gauss(n, 200 + n)]
-        op2 = [float(torch.linalg.eigvalsh(g.T @ g / n)[-1]) for g in (w.double() for w in ws)]       # ||W/sqrt(n)||^2, 4x cheaper than an SVD
+        # ||W/sqrt(n)||^2, 4x cheaper than an SVD
+        op2 = [float(torch.linalg.eigvalsh(w64.T @ w64 / n)[-1]) for w64 in (w.double() for w in ws)]
         g, xs, uses = _run(ws, n, 0.0, 1)
         big_s = float(g.abs().amax(dim=1).pow(2).mean())
         deltas, diffs = [], []
