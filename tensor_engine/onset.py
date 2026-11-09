@@ -645,7 +645,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
 
 def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
     # both recurrences start from one reading and steady state (`rule_memo.once`: the second replays its logs)
-    read = (derivation.graph, derivation.assumptions, derivation.scales, derivation.forward,
+    read = (derivation.graph, rule_memo.token(derivation.assumptions), derivation.scales, derivation.forward,
             derivation.evaluated_factors, reading)
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
