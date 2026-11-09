@@ -33,17 +33,23 @@ class FakeStore:
 
     def __init__(self, root: Path):
         self.root, self.scratch, self.puts, self.deletes = root, root.parent / f"{root.name}-scratch", [], []
+        self.calls = []         # (kind, key) of every get, head, list and put
         self.scratch.mkdir(parents=True)
 
     def path(self, key: str) -> Path:
         return self.root / key
 
     def get(self, key):
+        self.calls.append(("get", key))
         return self.path(key).read_bytes() if self.path(key).is_file() else None
 
-    def head(self, key):
+    def modified(self, key):
         path = self.path(key)
         return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) if path.is_file() else None
+
+    def head(self, key):
+        self.calls.append(("head", key))
+        return self.modified(key)
 
     def put(self, key, data):
         if "/modules/" in key:      # a visible module object implies its artifacts
@@ -51,6 +57,7 @@ class FakeStore:
             for line in read_object(data)[1].values():
                 assert self.path(lean_cache.artifact_key(prefix, json.loads(line)[1])).is_file(), line
         self.puts.append(key)
+        self.calls.append(("put", key))
         fd, tmp = tempfile.mkstemp(dir=self.scratch)
         os.write(fd, data)
         os.close(fd)
@@ -58,10 +65,11 @@ class FakeStore:
         os.replace(tmp, self.path(key))
 
     def list(self, prefix):
+        self.calls.append(("list", prefix))
         for path in sorted(self.root.rglob("*")):
             key = path.relative_to(self.root).as_posix()
             if path.is_file() and key.startswith(prefix):
-                yield key, self.head(key), path.stat().st_size
+                yield key, self.modified(key), path.stat().st_size
 
     def delete(self, key):
         self.deletes.append(key)
@@ -274,8 +282,12 @@ def test_upload_groups_mappings_per_module_and_puts_artifacts_before_its_module_
 def test_an_identical_fresh_module_is_left_a_changed_or_stale_one_is_put_again(project, store, tmp_path):
     uploaded(store, tmp_path)
     store.puts.clear()
+    store.calls.clear()
     uploaded(store, tmp_path)
     assert store.puts == []
+    kinds = {kind for kind, _ in store.calls}
+    assert kinds == {"get", "list"} and sum(kind == "list" for kind, _ in store.calls) == 1    # one listing, no heads
+    assert sorted(key for kind, key in store.calls if kind == "get") == sorted(module_key(m) for m in TARGETS)
     key, art = module_key("Fake.B"), f"{lean_cache.scope()}/b1.art"
     store.age(key, 8)
     store.age(art, 8)
@@ -468,7 +480,14 @@ def test_build_continues_when_the_fetch_fails_and_warns_when_the_upload_fails(pr
 
 
 def test_a_gc_failure_has_its_own_warning(project, store, capsys, monkeypatch):
-    monkeypatch.setattr(store, "list", lambda prefix: (_ for _ in ()).throw(lean_cache.CacheError("LIST: HTTP 500")))
+    real = store.list
+
+    def listing(prefix):
+        if prefix == "lake/":           # the gc's listing; the upload lists its own scope
+            raise lean_cache.CacheError("LIST: HTTP 500")
+        return real(prefix)
+
+    monkeypatch.setattr(store, "list", listing)
     assert lean_cache.build([], False) == 0
     err = capsys.readouterr().err
     assert "WARNING: the Lean cache gc failed" in err and "not shared" not in err

@@ -42,7 +42,7 @@ from tools.lean_import_closure import imports  # noqa: E402
 
 FORMAL = ROOT / "formal"
 BUILD = FORMAL / ".lake" / "build"
-WORKERS = 32
+WORKERS = 64
 REFRESH = timedelta(days=7)         # re-put an identical entry this old, so live entries outlast EXPIRY
 EXPIRY = timedelta(days=30)
 ARTIFACT_MARGIN = timedelta(days=1)  # artifacts expire after the module objects naming them
@@ -332,14 +332,15 @@ def is_fresh(modified: datetime | None) -> bool:
 
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
-                  artifacts: Path) -> tuple[int, int]:
+                  artifacts: Path, listing: dict[str, datetime]) -> tuple[int, int]:
     """Put a module's mappings, merged over the stored ones, after their artifacts; (objects, bytes) sent.
 
-    An entry stays only if its artifact is fresh or was re-put here from the local cache, so the object never
-    outlives an artifact; an unchanged fresh object is left.
+    ``listing`` maps the scope's stored keys to their last-modified times. An entry stays only if its artifact is
+    fresh or was re-put here from the local cache, so the object never outlives an artifact; an unchanged fresh
+    object is left.
     """
     key, sent, old = f"{prefix}/modules/{digest}.jsonl", [0, 0], {}
-    old_body = store.get(key)
+    old_body = store.get(key) if key in listing else None
     if old_body is not None:
         with contextlib.suppress(CacheError):
             old_schema, old_entries = read_object(old_body)
@@ -348,7 +349,7 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
     for input_hash, line in {**old, **entries}.items():
         name = json.loads(line)[1]
         art_key = artifact_key(prefix, name)
-        if is_fresh(store.head(art_key)):
+        if is_fresh(listing.get(art_key)):
             kept[input_hash] = line
         elif (artifacts / name).is_file():
             data = (artifacts / name).read_bytes()
@@ -356,7 +357,7 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
             kept[input_hash] = line
             sent[0], sent[1] = sent[0] + 1, sent[1] + len(data)
     body = ("\n".join([schema, *sorted(kept.values())]) + "\n").encode()
-    if body == old_body and is_fresh(store.head(key)):
+    if body == old_body and is_fresh(listing.get(key)):
         return sent[0], sent[1]
     store.put(key, body)
     return sent[0] + 1, sent[1] + len(body)
@@ -381,10 +382,10 @@ def upload(store, mappings: Path, digests: dict[str, str]) -> None:
     if orphans:
         print(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}",
               file=sys.stderr)
-    artifacts = cache_artifacts()
+    artifacts, listing = cache_artifacts(), {key: modified for key, modified, _ in store.list(f"{prefix}/")}
     with ThreadPoolExecutor(WORKERS) as pool:
         sent = list(pool.map(lambda module: upload_module(store, prefix, digests[module], schema, per_module[module],
-                                                          artifacts), per_module))
+                                                          artifacts, listing), per_module))
     print(f"lean cache: uploaded {sum(n for n, _ in sent)} objects, {sum(b for _, b in sent)} bytes "
           f"({time.time() - started:.0f}s)")
 
