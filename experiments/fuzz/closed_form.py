@@ -35,6 +35,19 @@ def _heavy_ball(rendered: Rendered, quad: Quadratic) -> None:
         raise ValueError(f"the closed form is heavy ball; {rendered.group['transform'].name}'s executed step is not")
 
 
+def _propagate(a, noise, steps: int):
+    """``a**steps`` and the noise the steps add (the sum of ``a**j noise a**j.T``, ``j < steps``), by binary powers."""
+    power, noise_sum = np.broadcast_to(np.eye(2), a.shape), np.zeros(a.shape)
+    block, block_noise = a, np.broadcast_to(noise, a.shape)
+    while steps:
+        if steps & 1:
+            power, noise_sum = block @ power, block_noise + block @ noise_sum @ block.transpose(0, 2, 1)
+        steps >>= 1
+        if steps:
+            block, block_noise = block @ block, block_noise + block @ block_noise @ block.transpose(0, 2, 1)
+    return power, noise_sum
+
+
 def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float, beta: float) -> float:
     """E L_K / L_0 of heavy ball (m <- beta m + g, W <- W - lr m) by the exact second-moment recursion of the linear
     system (exact for any noise law of variance sigma^2 / B per entry), m warmed at W_0 for `warm_steps` steps."""
@@ -50,8 +63,9 @@ def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float
     cov = np.zeros((len(h), 2, 2))
     cov[:, 1, 1] = (1 - warm ** 2) / (1 - beta ** 2) / condition.batch
     with np.errstate(over="ignore", invalid="ignore"):      # a diverging lr: its loss is inf
-        for _ in range(condition.steps):
-            mean, cov = np.einsum("nij,nj->ni", a, mean), a @ cov @ a.transpose(0, 2, 1) + noise
+        power, noise_sum = _propagate(a, noise, condition.steps)
+        mean = np.einsum("nij,nj->ni", power, mean)
+        cov = power @ cov @ power.transpose(0, 2, 1) + noise_sum
         total = float((h * (mean[:, 0] ** 2 * offset2 + columns * cov[:, 0, 0])).sum()) / 2
     return total / (float((h * offset2).sum()) / 2) if math.isfinite(total) else math.inf
 
