@@ -7,6 +7,7 @@
    real change carried in the propagated channels: through the init maps at most its own prop channel, through the
    grown maps at most the sum of the others), the norms' deltas by the lower
    bounds of their inputs, propagated from the embedding through the stream and the residual sums. -/
+import Mathlib.Tactic.IntervalCases
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepRule
 
@@ -113,6 +114,9 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     linarith
   refine (evaluate_sound_lower hr Deep.lowerSet q Deep.ops 1 Deep.vals [("stream", (some (Deep.depth (-1/2)), some one))] 2
     Deep.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0

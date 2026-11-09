@@ -237,6 +237,18 @@ def diluted_tied_head(block_scale: Mono | None = None) -> Graph:
     return g
 
 
+def gated_writes(gate=None, head_scale: Mono | None = None) -> Graph:
+    """Token rows written beside W norm(stream) in every block, through an optional gate, into a tied head."""
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    rows = g.linear(g.input("tokens", vocab), d, "embed")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    write = rows if gate is None else gate(g, rows)
+    s = g.residual(s, g.add(write, g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=head_scale))
+    return g
+
+
 def tied_depth_writes(prefix: str = "", writes: int = 1, final_norm: bool = True, tied: bool = True,
                       in_block: tuple[bool, ...] | bool = False) -> Graph:
     """An independent stream U x and ``writes`` residual writes of a tied embedding's token row per block, repeated over

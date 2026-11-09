@@ -10,6 +10,7 @@
 import TensorEngine.AbsInt.Compose
 import TensorEngine.AbsInt.StepBasic
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
+import TensorEngine.Proofs.RuleCheck.SplitBasic
 import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.AbsInt
@@ -109,11 +110,11 @@ theorem StepNode.unchanged_of_twoSided {d : UpdateDecl} {n : StepNode Ω} {c0 : 
   · rfl
   · simp [StepNode.twoSided, hlive, hc0] at h
 
-theorem changeNode_rule (op : OpInfo) (inputs : List ℕ) (p : Option ParamScales) (ctx : Ctx)
+theorem changeNode_rule {sp : Split} (hsp : sp = {}) (op : OpInfo) (inputs : List ℕ) (p : Option ParamScales) (ctx : Ctx)
     (vs : List ChangeVal) : (changeNode op inputs p ctx).rule vs =
-      (nodeRun true op p ctx vs).map fun v => (v.1, maxList v.2.1, maxList v.2.2.1, maxList v.2.2.2.1,
+      (nodeRun true sp op p ctx vs).map fun v => (v.1, maxList v.2.1, maxList v.2.2.1, maxList v.2.2.2.1,
         maxList v.2.2.2.2) := by
-  simp only [changeNode, nodeRun]
+  simp only [changeNode, nodeRun, hsp, splitForward_nil]
   cases (forward op (vs.map (·.1)) p ctx).run {} with
   | error => rfl
   | ok fr =>
@@ -138,11 +139,11 @@ theorem sweep_eq_propagateV (S : Streams) : ∀ (ops : List FOp) (env : List Cha
     intro env
     simp only [sweep, List.map_cons, List.foldlM_cons] at ih ⊢
     have hin : (changeNode o.op o.inputs o.p o.ctx).inputs = o.inputs := rfl
-    simp only [sweepOp, propagateV, Option.bind_eq_bind, changeNode_rule, hin]
+    simp only [sweepOp, propagateV, Option.bind_eq_bind, changeNode_rule rfl, hin]
     cases o.inputs.mapM (env[·]?) with
     | none => simp
     | some vs =>
-      cases hn : nodeRun true o.op o.p o.ctx vs with
+      cases hn : nodeRun true {} o.op o.p o.ctx vs with
       | none => simp [hn]
       | some v => simp [hn, ih]
 

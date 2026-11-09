@@ -13,6 +13,7 @@
    path's: the head's stream bound is assumed, not derived from the residuals' per-op claims. Deriving it would need an
    induction over the L blocks: the per-op relations are circular (each block's change contains the stream's own,
    and the stream's change sums the blocks'), and upper bounds of the form q ≤ K (a + b q) do not bound q. -/
+import Mathlib.Tactic.IntervalCases
 import TensorEngine.Proofs.RuleCheck.ConcreteDeep
 import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Rules.ExamplesMore
@@ -231,6 +232,9 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
   have hlen : Ngpt.ops.length = 22 := rfl
   refine (evaluate_sound_lower hr Ngpt.lowerSet q Ngpt.ops 1 Ngpt.vals [("stream", (some (Ex.depth (-1/2)), some one))] 2
     Ngpt.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0

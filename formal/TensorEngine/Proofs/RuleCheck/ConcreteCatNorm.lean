@@ -3,6 +3,7 @@
    parameterization solve derives, checked by the differential test). The norm's delta divides by its input's scale,
    the concatenation's, which is attained through its first part (claims.CONCAT_FORWARD's exact size-weighted mean
    from below, the part's dominance computed on the evaluator's inputs). -/
+import Mathlib.Tactic.IntervalCases
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
 import TensorEngine.Proofs.RuleCheck.LowerConcat
 
@@ -85,7 +86,11 @@ theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     ∀ i (hi : i < CatNorm.vals.length), ChangeR A r (q i) CatNorm.vals[i] := by
   have hlen : CatNorm.ops.length = 5 := rfl
   refine (evaluate_sound_lowerC hr CatNorm.lowerSet (fun _ => 0) q CatNorm.ops 1 CatNorm.vals [] 1
-    CatNorm.evaluate_eq (fun i hi => by
+    CatNorm.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
+    (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0
       exact ⟨hx, fun _ => hxl⟩)

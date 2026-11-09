@@ -1,5 +1,6 @@
 /- The per-op hypotheses of the sweep (`NodeHyp`). -/
 import TensorEngine.Proofs.RuleCheck.BridgeHyp
+import TensorEngine.Proofs.RuleCheck.SplitBasic
 import TensorEngine.Proofs.RuleCheck.SweepBasic
 
 set_option linter.unusedSimpArgs false
@@ -14,10 +15,10 @@ variable {A : Finset String} {r : String → ℝ}
 
 /-! ### soundness at the fixed point -/
 
-/-- The per-op hypotheses of one op of a graph: its forward claim (`FwdHyp`) and its change claims (`DeltaHyp` for
+/-- The per-op hypotheses of one op of a graph: its forward split claim (`SplitHyp`) and its change claims (`DeltaHyp` for
     an ordinary op, `StreamHyp` for a stream op). -/
 def NodeHyp (A : Finset String) (r : String → ℝ) (o : GOp) (qIn : List ChangeQ) (qOut : ChangeQ) : Prop :=
-  FwdHyp A r o.op o.p o.ctx (qIn.map (·.1)) qOut.1 ∧
+  SplitHyp A r o.split o.op o.p o.ctx (qIn.map (·.1)) qOut.1 ∧
   match o.stream with
   | none => DeltaHyp A r o.op o.p o.ctx qIn qOut ∧ Nonneg qOut.2.1 ∧ Nonneg qOut.2.2.1 ∧ Nonneg qOut.2.2.2.1 ∧
     Nonneg qOut.2.2.2.2

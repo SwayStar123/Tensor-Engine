@@ -6,6 +6,7 @@
    bounds of their inputs' forward scales (`evaluate_sound_lower`), here the embedding's output and the residual sum,
    attained from the linear init identity and the sum's non-cancellation. -/
 import Mathlib.Probability.Independence.Basic
+import Mathlib.Tactic.IntervalCases
 import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
 import TensorEngine.Proofs.RuleCheck.ConcreteModel
 import TensorEngine.Proofs.RuleCheck.Lower
@@ -113,6 +114,9 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     ∀ i (hi : i < Attn.vals.length), ChangeR A r (q i) Attn.vals[i] := by
   have hlen : Attn.ops.length = 13 := rfl
   refine (evaluate_sound_lower hr Attn.lowerSet q Attn.ops 1 Attn.vals [] 1 Attn.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0

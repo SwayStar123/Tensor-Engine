@@ -54,7 +54,7 @@ import re
 import random
 from types import SimpleNamespace
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from dataclasses import replace
 from fractions import Fraction
 
@@ -63,7 +63,7 @@ import pytest
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.exponents import Envelope, exact_key, sweeping
+from tensor_engine.exponents import Envelope, exact_key, mono_max, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -76,6 +76,7 @@ from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.tp_models import diluted_tied_head, gated_writes
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -435,6 +436,8 @@ def _tie_blocks(g: Graph) -> Graph:
 
 
 GRAPHS = {
+    "diluted_tied_head": diluted_tied_head,
+    "gated_writes": lambda: gated_writes(head_scale=Mono()),
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
@@ -840,13 +843,19 @@ def _along_param(p, rates):
     return None if p is None else rules.ParamScales(*(_along(m, rates) for m in (p.sigma, p.mu, p.grown)))
 
 
-def _along_args(args, rates):
-    """An evaluation's arguments on the graph grown along ``rates`` (`Graph.along`): every scale one power law."""
+def _along_args(args, rates, splits=None):
+    """Evaluation arguments along ``rates`` (`Graph.along`), with any recorded forward splits projected too."""
     graph, scales, assumptions, factors = args
     g = graph.along(rates)
-    return (g, {name: _along_param(s, rates) for name, s in scales.items()},
-            solve._along_assumptions(assumptions, rates, graph, g),
-            None if factors is None else {name: _along(m, rates) for name, m in factors.items()})
+    projected = (g, {name: _along_param(s, rates) for name, s in scales.items()},
+                 solve._along_assumptions(assumptions, rates, graph, g),
+                 None if factors is None else {name: _along(m, rates) for name, m in factors.items()})
+    if splits is None:
+        return projected
+    return (*projected, {g.tensors[t.name]: (
+        None if own is None else tuple(_along(m, rates) for m in own),
+        None if means is None else {i: tuple(_along(m, rates) for m in ms) for i, ms in means.items()})
+        for t, (own, means) in splits.items()})
 
 
 def _copies(op, ctx) -> tuple:
@@ -979,10 +988,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     propagation_calls = []
 
     def propagate(*propagate_args):
-        out = real_propagate(*propagate_args)
-        _, scales, ctx, streams, *_ = propagate_args
-        propagation_calls.append((scales, ctx, dict(streams), out))
-        return out
+        return _capture_propagate(real_propagate, propagation_calls, *propagate_args)
 
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
@@ -1049,29 +1055,53 @@ def _pinned(args):
     if args[2].propagation is not None:
         return args
     graph = args[0]
-    derived = solve._evaluated(*args, unsettled=True)
+    derived = solve._evaluated(*args[:4], unsettled=True)
     return (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
 
+def _capture_propagate(real, captured, g, scales, ctx, streams, *rest):
+    """Record a sweep and the outer `_forward` calls' splits, before its recursive calls remove the means."""
+    splits = {}
+    forward = solve._forward
+
+    def record(op, xs, p, ctx, own, means=None):
+        splits.setdefault(op.output, (None if own is None else tuple(own.scales),
+                                     None if means is None else {i: tuple(ms) for i, ms in means.items()}))
+        return forward(op, xs, p, ctx, own, means)
+
+    solve._forward = record
+    try:
+        out = real(g, scales, ctx, streams, *rest)
+    finally:
+        solve._forward = forward
+    if not sweeping():
+        captured.append((scales, ctx, dict(streams), out, splits))
+    return out
+
+
 def _propagate_calls(args) -> list:
-    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output), but those of
-    a proof's swept step (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean
-    model's capped run."""
+    """Every evaluation sweep (scales, ctx, streams in, output, splits), excluding `_constant_growth`'s proof steps."""
     captured = []
     real = solve._propagate
+    evaluated_forward = solve._evaluated_forward
 
-    def spy(g, scales, ctx, streams, *rest):
-        out = real(g, scales, ctx, streams, *rest)
-        if not sweeping():
-            captured.append((scales, ctx, dict(streams), out))
-        return out
+    def spy(*propagate_args):
+        return _capture_propagate(real, captured, *propagate_args)
+
+    def projected_forward(graph, op, fwd, scales, ctx):
+        own, means = args[4].get(op.output, (None, None))
+        return solve._forward(op, [fwd[t] for t in op.inputs], scales.get(op.param.name if op.param else None), ctx,
+                              None if own is None else solve.Own(own, ()), means)
 
     solve._propagate = spy
     try:
-        solve._evaluated(*args, unsettled=True)
+        if len(args) == 5:
+            solve._evaluated_forward = projected_forward
+        solve._evaluated(*args[:4], unsettled=True)
     finally:
         solve._propagate = real
+        solve._evaluated_forward = evaluated_forward
     return captured
 
 
@@ -1086,7 +1116,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         calls = _propagate_calls(args)
     # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
     calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
-    scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
+    scales, ctx, streams_in, (fwd, change, updated), splits = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     order = inputs + [op.output for op in graph.ops]
     if values_only:
@@ -1096,7 +1126,11 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     encoded = []
     for op in graph.ops:
         name = op.param.name if op.param else None
+        own, means = splits.get(op.output, (None, None))
         fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
+                  "own": "_" if own is None else _l(own),
+                  "means": "_" if means is None else ";".join(
+                      f"{i}>{'|'.join(_m(m) for m in ms)}" for i, ms in means.items()),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
@@ -1123,7 +1157,7 @@ def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
     try:
         return [_sweep_query(args, calls=calls)]
     except _Piecewise:
-        return [_sweep_query(_along_args(args, rates)) for rates in _rays(_evaluation_axes(calls))]
+        return [_sweep_query(_along_args(args, rates, calls[-1][-1])) for rates in _rays(_evaluation_axes(calls))]
 
 
 def _envelope_axes(value) -> set[str]:
@@ -1141,10 +1175,10 @@ def _envelope_axes(value) -> set[str]:
 
 def _evaluation_axes(calls) -> list[str]:
     """Every axis of a piecewise value the sweep query of recorded `_propagate` calls encodes: the parameters' scales,
-    the multipliers, the copies' deviations, the forward scales, every channel's change and every stream's prop /
+    the multipliers, the copies' deviations, forward splits and scales, every channel's change and every stream's prop /
     prop_grown value. Called only once a query met a piecewise value, so it is never empty."""
-    axes = set().union(*(_envelope_axes([scales, ctx.factors, ctx.deviations, streams, out])
-                         for scales, ctx, streams, out in calls))
+    axes = set().union(*(_envelope_axes([scales, ctx.factors, ctx.deviations, streams, out, splits])
+                         for scales, ctx, streams, out, splits in calls))
     assert axes, "a piecewise value the recorded evaluation does not hold"
     return sorted(axes)
 
@@ -1238,6 +1272,76 @@ def test_sweep_carries_the_copy_deviations():
                for q, e in queries.items()}
     assert all("deviation" not in q for q in dropped)
     assert _mismatches(dropped)
+
+
+@requires_lean
+@pytest.mark.parametrize("gname", ["diluted_tied_head", "gated_writes"])
+@pytest.mark.parametrize("rates", [None, {"width": Fraction(2, 3), "depth": Fraction(1, 2)}], ids=["axes", "ray"])
+def test_sweep_carries_forward_splits(monkeypatch, gname, rates):
+    """Recorded own scales and write means reach Lean, on axes and rays; a plain reading changes the head's value."""
+    args = _pinned(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()))
+    derived = solve._evaluated(*args, unsettled=True)
+    fraction = derived.own_fractions["head"].fraction
+    assert fraction.le(Mono()) and fraction != Mono()
+    calls = _propagate_calls(args)
+    recorded = _record(args, {}, variants=0)
+    assert recorded[-1][-1] == calls[-1][-1]
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the query recomputed a recorded split")
+
+    with monkeypatch.context() as m:
+        m.setattr(solve, "_own_scales", unexpected)
+        m.setattr(solve, "_write_means", unexpected)
+        if rates is not None:
+            args = _along_args(args, rates, calls[-1][-1])
+            calls = _propagate_calls(args)
+        queries = dict(_sweep_queries(args, calls))
+    for query in queries:
+        fields = [dict(field.split("=", 1) for field in unquote(enc).split())
+                  for enc in query.split(" ops=", 1)[1].split(",")]
+        assert all("own" in f and "means" in f for f in fields)
+        by_name = {f["oname"]: f for f in fields}
+        assert by_name["head"]["own"] == _l(calls[-1][-1][args[0].tensors["head"]][0]) != "_"
+        if gname == "gated_writes":
+            means = calls[-1][-1][args[0].tensors["r"]][1]
+            assert means is not None
+            assert by_name["r"]["means"] == ";".join(f"{i}>{'|'.join(_m(m) for m in ms)}" for i, ms in means.items())
+        else:
+            assert all(f["means"] == "_" for f in fields)
+    values = _sweep_query(args, values_only=True, calls=calls)
+    with monkeypatch.context() as m:
+        m.setattr(solve, "_forward", lambda op, xs, p, ctx, own, means=None: rules.forward(op, xs, p, ctx))
+        plain = _sweep_query(args, values_only=True)
+    assert values["head"][0] != plain["head"][0], (values, plain)
+    assert not _mismatches(queries)
+    dropped = {re.sub(r"%20(?:own|means)%3D(?:(?!%20|,).)*", "", q): e for q, e in queries.items()}
+    assert len(_mismatches(dropped)) == len(queries)
+
+
+@requires_lean
+def test_sweep_carries_write_mean_requirements():
+    """A write's coherent part adds a depth check: dropping only means makes a strict, overgrown sweep succeed."""
+    args = _pinned(_final_evaluation(GRAPHS["gated_writes"](), ADAM, Assumptions()))
+    graph, scales, a, factors = args
+    embed = scales["embed"]
+    args = graph, {**scales, "embed": replace(embed, sigma=embed.sigma + Mono.of(depth=Fraction(1, 4)))}, a, factors
+    calls = _propagate_calls(args)
+    _, ctx, _, (fwd, _, _), splits = calls[-1]
+    op = graph.tensors["r"].producer
+    own, means = splits[op.output]
+    assert own is None and means is not None
+    xs = [fwd[t] for t in op.inputs]
+    plain_ctx = solve._EvalContext(graph, ctx.assumptions, ctx.factors)
+    split_ctx = solve._EvalContext(graph, ctx.assumptions, ctx.factors)
+    plain = mono_max(rules.forward(op, xs, None, plain_ctx))
+    split = mono_max(solve._forward(op, xs, None, split_ctx, None, means))
+    assert plain == split
+    assert not plain_ctx.issues and split_ctx.issues
+    query, expected = _sweep_query(args, calls=calls)
+    strict = query.replace(" strict=0 ", " strict=1 ")
+    dropped = re.sub(r"%20means%3D(?:(?!%20|,).)*", "", strict)
+    assert not _mismatches({strict: ("sweep", "error a rule failed"), dropped: expected})
 
 
 def test_copy_axis_name_is_encoded():

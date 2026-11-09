@@ -232,10 +232,10 @@ theorem lowHyp_sound {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : L
 
 /-! ### through the sweep -/
 
-theorem nodeRun_forward {strict : Bool} {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {vs : List ChangeVal}
-    {f : Exp} {tS tL tP tG : List Exp} (h : nodeRun strict op p ctx vs = some (f, tS, tL, tP, tG)) :
+theorem nodeRun_forward {sp : Split} {strict : Bool} {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {vs : List ChangeVal}
+    {f : Exp} {tS tL tP tG : List Exp} (hsp : sp = {}) (h : nodeRun strict sp op p ctx vs = some (f, tS, tL, tP, tG)) :
     ∃ ts eff, (forward op (vs.map (·.1)) p ctx).run {} = .ok (ts, eff) ∧ maxList ts = some f := by
-  simp only [nodeRun] at h
+  simp only [nodeRun, hsp, splitForward_nil] at h
   cases hf : (forward op (vs.map (·.1)) p ctx).run {} with
   | error e => rw [hf] at h; cases h
   | ok fr =>
@@ -280,10 +280,11 @@ theorem fold_prefix (strict : Bool) (S : Streams) : ∀ (rest : List GOp) (env :
 /-- **The forward exponents of the sweep are attained**, on a set P of tensors closed under first inputs (each op with
     its output in P has its first input in P): every computed forward exponent there is, up to a constant, a lower
     bound of the real second moment, given the inputs', each such op's lower claim (`LowHyp`) and the dominance checks
-    (`lowerOK`, on the computed inputs). Any sweep (the forward scales do not depend on the streams). -/
+    (`lowerOK`, on the computed inputs). Ops producing P have no forward split. Any sweep. -/
 theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool) (S : Streams) :
     ∀ (rest : List GOp) (env : List ChangeVal) (U : Streams) (vals : List ChangeVal) (V : Streams),
       rest.foldlM (sweepOp strict S) (env, U) = some (vals, V) →
+      (∀ k (hk : k < rest.length), P (env.length + k) = true → rest[k].split = {}) →
       (∀ i (hi : i < env.length), P i = true → Lower A r (qF i) env[i].1) →
       (∀ k (hk : k < rest.length), P (env.length + k) = true →
         LowHyp A r rest[k].op rest[k].p rest[k].ctx (rest[k].inputs.map qF) (qF (env.length + k)) ∧
@@ -294,12 +295,12 @@ theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool)
   intro rest
   induction rest with
   | nil =>
-    intro env U vals V h henv _ _
+    intro env U vals V h _ henv _ _
     simp at h
     obtain ⟨rfl, -⟩ := h
     exact henv
   | cons o rest ih =>
-    intro env U vals V h henv hnode hok
+    intro env U vals V h hsplit henv hnode hok
     rw [List.foldlM_cons] at h
     cases hst : sweepOp strict S (env, U) o with
     | none => simp [hst] at h
@@ -312,7 +313,6 @@ theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool)
         | none => rw [hs] at hcase; dsimp only at hcase; exact ⟨_, (Prod.mk.inj hcase).1, rfl⟩
         | some s => rw [hs] at hcase; dsimp only at hcase; exact ⟨_, (Prod.mk.inj hcase).1, rfl⟩
       obtain ⟨v, rfl, hv1⟩ := hpre
-      obtain ⟨ts, eff, hrun, hmax⟩ := nodeRun_forward hn
       -- the inputs as read in the final values are those read here (an earlier prefix)
       have hpref : ∀ (ins : List Nat) (ws : List ChangeVal), ins.mapM (env[·]?) = some ws →
           ins.mapM (vals[·]?) = some ws := by
@@ -339,6 +339,7 @@ theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool)
               simp [ihi ws' hrest]
       have hL : P env.length = true → Lower A r (qF env.length) f := by
         intro hP
+        obtain ⟨ts, eff, hrun, hmax⟩ := nodeRun_forward (hsplit 0 (by simp) (by simpa using hP)) hn
         have hN := hnode 0 (by simp) (by simpa using hP)
         simp only [List.getElem_cons_zero, add_zero] at hN
         have hok0 := hok 0 (by simp) vs (by simpa using hP) (hpref _ _ hm)
@@ -369,7 +370,10 @@ theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool)
               have := henv i0 hlt (hN.2 i0 (by rw [hi]; rfl))
               rw [hv0] at this
               exact this
-      refine ih (env ++ [v]) U' vals V h ?_ ?_ ?_
+      refine ih (env ++ [v]) U' vals V h ?_ ?_ ?_ ?_
+      · intro k hk hP
+        simpa using hsplit (k + 1) (by simp; omega)
+          (by simpa [List.length_append, Nat.add_assoc, Nat.add_comm 1 k] using hP)
       · intro i hi hP
         simp only [List.length_append, List.length_singleton] at hi
         by_cases hlt : i < env.length
@@ -390,11 +394,12 @@ theorem fold_lower (P : Nat → Bool) (qF : Nat → ℝ → ℝ) (strict : Bool)
     to use lower bounds of the forward scales on a set P of tensors (a norm's delta needs its input's scale from
     below at `ctx.exact`, `DeltaHyp.normRms`; P: the norms' inputs, closed under first inputs), which the forward
     pass gives (`fold_lower`, from the lower claims `LowHyp` of the ops producing P and the computed dominance checks
-    `lowerOK`). Concludes both: every computed exponent bounds its real quantity from above, and the computed
-    forward exponents of P are attained. -/
+    `lowerOK`, with no forward split on those ops). Concludes both: every computed exponent bounds its real quantity
+    from above, and the computed forward exponents of P are attained. -/
 theorem evaluate_sound_lower (hr : ∀ a, 0 ≤ r a) (P : Nat → Bool) (q : Nat → ChangeQ) (ops : List GOp) (nIn : Nat)
     (vals : List ChangeVal) (S : Streams) (k : Nat)
     (h : evaluateStreams true ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k))
+    (hsplit : ∀ j (hj : j < ops.length), P (nIn + j) = true → ops[j].split = {})
     (hin : ∀ i, i < nIn → ChangeR A r (q i) (Exp.one, none, none, none, none) ∧ (P i = true → Lower A r (q i).1 Exp.one))
     (hlow : ∀ j (hj : j < ops.length), P (nIn + j) = true →
       LowHyp A r ops[j].op ops[j].p ops[j].ctx (ops[j].inputs.map fun i => (q i).1) (q (nIn + j)).1 ∧
@@ -408,6 +413,7 @@ theorem evaluate_sound_lower (hr : ∀ a, 0 ≤ r a) (P : Nat → Bool) (q : Nat
   obtain ⟨hfix, -⟩ := evaluateStreams_fixed true ops (inputVals nIn) _ [] 0 vals S k h
   have hL : ∀ i (hi : i < vals.length), P i = true → Lower A r (q i).1 vals[i].1 :=
     fold_lower P (fun i => (q i).1) true S ops (inputVals nIn) S vals S hfix
+      (fun j hj hP => hsplit j hj (by simpa [inputVals] using hP))
       (fun i hi hP => by
         simp only [inputVals, List.length_replicate] at hi
         simpa [inputVals] using (hin i hi).2 hP)
