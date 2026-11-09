@@ -86,9 +86,11 @@ ABSINT_STEP_SWEEP = Claim(
     name="absint_step_sweep",
     used_by=_STEP_USED_BY,
     statement=("The step exponents are the sweep's: when no tensor of a successful step run is UNKNOWN, its "
-               "exponents are the sweep (`sweep`) of the nodes with every op's stream field erased and no forward split, for any streams. "
-               "So they are the engine's `solve._propagate` sweep only for graphs where no op has a stream role (no "
-               "residual streams): a stream op's change there is its stream's accumulated change, not its rule's."),
+               "exponents are the sweep (`sweep`) of the nodes with every op's stream field erased and no forward "
+               "split, for any streams. So they are the engine's `solve._propagate` sweep only for graphs where no op "
+               "has a stream role (no residual streams; a stream op's change there is its stream's accumulated "
+               "change, not its rule's) or a forward split (no init-coherent own reading, no repeated writes with an "
+               "identical part)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert) "
                    "(final : List (Except String StepCert)), stepRun d env nodes = some final → "

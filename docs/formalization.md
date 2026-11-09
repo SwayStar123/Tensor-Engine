@@ -590,8 +590,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `splitForward_sound` (any split, given `SplitHyp`), the decompositions from the claims on the executed ops
   (`splitHyp_linear_own_of_claim`: `linear_init_coherent`; `splitHyp_residual_means_of_claim`:
   `sum_of_mean_plus_noise`, `Ops.residualStack`). `NodeHyp` reads `SplitHyp`; lower bounds (`fold_lower`,
-  `evaluate_sound_lower` and their concat forms, `changeNode_rule`) need ops without a split. Open: solve's own
-  scales and write means bound the real components only by hypothesis (the own walk is Python-only).
+  `evaluate_sound_lower` and their concat forms, `changeNode_rule`) need ops without a split; witnesses
+  `splitHyp_*_signs` (fair signs). Scope: the own decomposition takes a deterministic own coefficient and a remainder
+  independent of the row, so #151's tied head behind a final norm (random divisor, blocks reading the row) rests on
+  LINEAR_INIT_COHERENT's stated approximation; the write split takes a deterministic identical part (conditional on
+  the embedding) and plain `residual` writes. Open: solve's own scales and write means bound the real components only
+  by hypothesis (the own walk is Python-only); lower bounds through a split.
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;

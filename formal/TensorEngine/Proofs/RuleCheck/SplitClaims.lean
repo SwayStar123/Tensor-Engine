@@ -81,12 +81,14 @@ theorem linear_split_bound {n P Z c2 M kf sd c m4 : ℝ} (hn1 : 1 ≤ n) (hnP : 
   have k2 : c2 ≤ (max M 0 + 1) * c2 ^ 2 + c2 := by nlinarith [mul_nonneg (add_nonneg hM zero_le_one) (sq_nonneg c2)]
   nlinarith [mul_le_mul_of_nonneg_right k1 q1, mul_le_mul_of_nonneg_right k2 q2]
 
-/-- An init-coherent linear use split at one own scale `o` (`Split.own`), from claims.LINEAR_INIT_COHERENT: for every
-    N ≥ 1 the input is x_j = c W_ij + z_j with the claim's hypotheses (row i's entries orthogonal, second moment sd²,
-    fourth moment m4 ≤ M sd⁴, squares uncorrelated; z mean zero, in L², independent of the row), n of order
-    N^fan_in; solve's own scale `o` bounds the own component's mean square (c sd)², and the op reads the input's mean
-    square. Then `SplitHyp` holds for the output entry's second moment E[(Ops.linear kf W x)_i²]. -/
-theorem splitHyp_linear_own_of_claim (op : OpInfo) (hk : op.kind = "linear") (o σ k : Exp) (μ : Option Exp)
+/-- An init-coherent linear use split at own scales `os` (`Split.own`), from claims.LINEAR_INIT_COHERENT: for every
+    N ≥ 1 the input is x_j = c W_ij + z_j (the coefficient c deterministic; row i's entries orthogonal, second moment
+    sd², fourth moment m4 ≤ M sd⁴, squares uncorrelated; the remainder z mean zero, in L², independent of the row),
+    n of order at most N^fan_in (and positive). One of solve's own scales, `o`, bounds the own component's mean square
+    (c sd)²; the others read the zero component. Then `SplitHyp` holds for the output entry's second moment
+    E[(Ops.linear kf W x)_i²]. -/
+theorem splitHyp_linear_own_of_claim (op : OpInfo) (hk : op.kind = "linear") (os : List Exp) (o σ k : Exp)
+    (hos : o ∈ os) (μ : Option Exp)
     (ctx : Ctx) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = true) (qrest : List (ℝ → ℝ))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (m nn : ℝ → ℕ) (kf c sd m4 : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (z : ∀ N, Fin (nn N) → Ω N → ℝ)
@@ -96,15 +98,16 @@ theorem splitHyp_linear_own_of_claim (op : OpInfo) (hk : op.kind = "linear") (o 
     (hsq : ∀ N j j', j ≠ j' → ∫ ω, (W N (i N) j ω) ^ 2 * (W N (i N) j' ω) ^ 2 = sd N ^ 4)
     (h4 : ∀ N j, ∫ ω, (W N (i N) j ω) ^ 4 = m4 N) (hz0 : ∀ N j, ∫ ω, z N j ω = 0)
     (hind : ∀ N, IndepFun (fun ω j => W N (i N) j ω) (fun ω j => z N j ω))
-    (M : ℝ) (hm4 : ∀ N : ℝ, 1 ≤ N → m4 N ≤ M * sd N ^ 4) (hn : SizeTheta A r nn (fans op).1)
+    (M : ℝ) (hm4 : ∀ N : ℝ, 1 ≤ N → m4 N ≤ M * sd N ^ 4) (hn : SizeUpper A r nn (fans op).1)
+    (hnpos : ∀ N : ℝ, 1 ≤ N → 0 < nn N)
     (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k)
     (ho : Upper A r (fun N => c N ^ 2 * sd N ^ 2) o) :
-    SplitHyp A r ⟨some [o], none⟩ op (some ⟨some σ, μ, none⟩) ctx
+    SplitHyp A r ⟨some os, none⟩ op (some ⟨some σ, μ, none⟩) ctx
       ((fun N => (∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N) :: qrest)
       (fun N => ∫ ω, (Ops.linear (kf N) (fun i' j => W N i' j ω)
         (fun j => c N * W N (i N) j ω + z N j ω) (i N)) ^ 2) := by
-  obtain ⟨c2, hc2, hnle⟩ := hn.le_rpow
-  have hpos := count_pos_c hn
+  obtain ⟨c2, hc2, hnle⟩ := hn
+  have hpos : ∀ N : ℝ, 1 ≤ N → (0 : ℝ) < nn N := fun N hN => by exact_mod_cast hnpos N hN
   have hW2 : ∀ N j, MemLp (W N (i N) j) 2 := fun N j => (hW4 N j).mono_exponent (by norm_num)
   have hind1 : ∀ N j, IndepFun (W N (i N) j) (z N j) := fun N j =>
     (hind N).comp (φ := fun y : Fin (nn N) → ℝ => y j) (ψ := fun y : Fin (nn N) → ℝ => y j) (by fun_prop)
@@ -124,28 +127,52 @@ theorem splitHyp_linear_own_of_claim (op : OpInfo) (hk : op.kind = "linear") (o 
     simp only [initCoherent, incoherentCtx]
     cases ctx.assumptions.initCoherent <;> simp
   have hng : pretrainedShape (some ⟨some σ, μ, none⟩) = false := by cases μ <;> rfl
-  have hrd : readings ⟨some [o], none⟩ op ctx = [⟨[(0, o)], ctx⟩, ⟨[], incoherentCtx op ctx⟩] := by
-    simp [readings]
   have hnn : ∀ N : ℝ, 0 ≤ (∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N := fun N =>
     div_nonneg (Finset.sum_nonneg fun j _ => integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _)
+  obtain ⟨l1, l2, rfl⟩ := List.append_of_mem hos
+  have hrd : readings ⟨some (l1 ++ o :: l2), none⟩ op ctx =
+      l1.map (fun o' => (⟨[(0, o')], ctx⟩ : Reading)) ++ (⟨[(0, o)], ctx⟩ :: (l2.map
+        (fun o' => (⟨[(0, o')], ctx⟩ : Reading)) ++ [⟨[], incoherentCtx op ctx⟩])) := by
+    simp [readings]
+  have hzero : ∀ N : ℝ, ((l1.map fun _ => (([fun _ => (0 : ℝ)] : List (ℝ → ℝ)), fun _ : ℝ => (0 : ℝ))).map
+      fun q => q.2 N).sum = 0 := fun N => by simp
+  have hzero2 : ∀ N : ℝ, ((l2.map fun _ => (([fun _ => (0 : ℝ)] : List (ℝ → ℝ)), fun _ : ℝ => (0 : ℝ))).map
+      fun q => q.2 N).sum = 0 := fun N => by simp
+  have hzr : ∀ o' : Exp, List.Forall₂ (fun qi (im : Nat × Exp) => Upper A r qi im.2) [fun _ => (0 : ℝ)] [(0, o')] ∧
+      FwdHyp A r op (some ⟨some σ, μ, none⟩) ctx
+        (substQ [(0, o')] [fun _ => (0 : ℝ)] ((fun N => (∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N) ::
+          qrest)) (fun _ => (0 : ℝ)) ∧ Nonneg (fun _ => (0 : ℝ)) := fun o' =>
+    ⟨.cons ⟨0, fun N _ => by simp⟩ .nil, FwdHyp.prim (FwdHypPrim.linearCoherent
+      (n := fun N => N ^ val A r (fans op).1) hk hf hcoh hs hk2 (fun N _ => rfl)
+      ⟨fun N _ => sq_nonneg _, fun N _ => le_rfl, fun N _ => sq_nonneg _⟩ 1 fun N _ => by simp) hng,
+      fun _ _ => le_rfl⟩
   simp only [SplitHyp, hrd]
-  refine ⟨[([fun N => c N ^ 2 * sd N ^ 2], fun N => kf N ^ 2 * sd N ^ 2 *
-      ((N ^ val A r (fans op).1) ^ 2 * (c N ^ 2 * sd N ^ 2))),
-    ([], fun N => kf N ^ 2 * sd N ^ 2 * (N ^ val A r (fans op).1 *
-      ((∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N)))],
+  refine ⟨(l1.map fun _ => (([fun _ => (0 : ℝ)] : List (ℝ → ℝ)), fun _ : ℝ => (0 : ℝ))) ++
+    (([fun N => c N ^ 2 * sd N ^ 2], fun N => kf N ^ 2 * sd N ^ 2 *
+      ((N ^ val A r (fans op).1) ^ 2 * (c N ^ 2 * sd N ^ 2))) ::
+    ((l2.map fun _ => (([fun _ => (0 : ℝ)] : List (ℝ → ℝ)), fun _ : ℝ => (0 : ℝ))) ++
+    [([], fun N => kf N ^ 2 * sd N ^ 2 * (N ^ val A r (fans op).1 *
+      ((∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N)))])),
     (max M 0 + 1) * c2 ^ 2 + c2, ?_, fun N hN => ?_⟩
-  · refine .cons ⟨.cons ho .nil, FwdHyp.prim (FwdHypPrim.linearCoherent (n := fun N => N ^ val A r (fans op).1) hk hf
-      hcoh hs hk2 (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => mul_nonneg (sq_nonneg _) (sq_nonneg _),
-        fun N _ => sq_nonneg _⟩ 1 fun N _ => by simp) hng, fun N _ => by positivity⟩ (.cons ⟨.nil,
-      FwdHyp.prim (FwdHypPrim.linearInit (n := fun N => N ^ val A r (fans op).1) hk hf hinc hs hk2 (fun N _ => rfl)
-        ⟨fun N _ => sq_nonneg _, fun N _ => hnn N, fun N _ => sq_nonneg _⟩ fun N _ => rfl) hng,
-      fun N hN => by
-        have := Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) (val A r (fans op).1)
-        exact mul_nonneg (by positivity) (mul_nonneg this (hnn N))⟩ .nil)
+  · refine List.rel_append ?_ (.cons ?_ (List.rel_append ?_ (.cons ?_ .nil)))
+    · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+      exact List.forall₂_same.2 fun o' _ => hzr o'
+    · exact ⟨.cons ho .nil, FwdHyp.prim (FwdHypPrim.linearCoherent (n := fun N => N ^ val A r (fans op).1) hk hf
+        hcoh hs hk2 (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => mul_nonneg (sq_nonneg _) (sq_nonneg _),
+          fun N _ => sq_nonneg _⟩ 1 fun N _ => by simp) hng, fun N _ => by positivity⟩
+    · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+      exact List.forall₂_same.2 fun o' _ => hzr o'
+    · exact ⟨.nil,
+        FwdHyp.prim (FwdHypPrim.linearInit (n := fun N => N ^ val A r (fans op).1) hk hf hinc hs hk2
+          (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => hnn N, fun N _ => sq_nonneg _⟩ fun N _ => rfl) hng,
+        fun N hN => by
+          have := Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) (val A r (fans op).1)
+          exact mul_nonneg (by positivity) (mul_nonneg this (hnn N))⟩
   · rw [(linear_init_coherent_identity_holds (m N) (nn N) (kf N) (c N) (sd N) (m4 N) (W N) (z N) (i N) (hW4 N)
       (hz2 N) (horth N) (hsd N) (hsq N) (h4 N) (hz0 N) (hind N)).2]
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, hX N hN]
-    exact linear_split_bound (by exact_mod_cast hpos N hN) (hnle N hN) hc2 (hZ N) (hm4 N hN)
+    simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons, List.sum_nil, add_zero,
+      hzero N, hzero2 N, zero_add, hX N hN]
+    exact linear_split_bound (by exact_mod_cast hnpos N hN) (hnle N hN) hc2 (hZ N) (hm4 N hN)
 
 /-- Every depth sum's aligned gain exists (the rule reads constants it has and adds exponents). -/
 theorem sumGains_aligned_exists (d : Exp) : ∃ gs, sumGains d "aligned" one = pure gs := by
@@ -176,46 +203,73 @@ theorem residual_stack_bound {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasur
       rw [integral_add (hx0.integrable_sq.const_mul 2) (hS.integrable_sq.const_mul _), integral_const_mul,
         integral_const_mul, hid]
 
-/-- A residual update whose branch input (index 1) is split at one identical-part scale `c` (`Split.means`), from
-    claims.SUM_OF_MEAN_PLUS_NOISE: for every N ≥ 1, L blocks (L of order N^depth) write m + ξ_l per coordinate, m the
-    part identical in every block, the ξ_l pairwise uncorrelated, mean zero, second moment s², in L², onto a start x0 in
-    L²; solve's identical-part scale `c` bounds m², and the op reads the start's and one write's mean squares. Then
-    `SplitHyp` holds for the second moment of the executed stack `Ops.residualStack`. -/
+/-- A residual update whose branch input (index 1) is split at identical-part scales `cs` (`Split.means`), from
+    claims.SUM_OF_MEAN_PLUS_NOISE: for every N ≥ 1, L blocks (L of order at most N^depth) write m + ξ_l per
+    coordinate, m the deterministic part identical in every block (conditional on the embedding), the ξ_l pairwise
+    uncorrelated, mean zero, second moment s², in L², onto a start x0 in L². One of solve's identical-part scales, `c`,
+    bounds m²; the others read the zero part. The op reads the start's and one write's mean squares. Then `SplitHyp`
+    holds for the second moment of the executed stack `Ops.residualStack`. -/
 theorem splitHyp_residual_means_of_claim (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
-    (c k d : Exp) (p : Option ParamScales) (hp : pretrainedShape p = false) (ctx : Ctx)
+    (cs : List Exp) (c k d : Exp) (hcs : c ∈ cs) (p : Option ParamScales) (hp : pretrainedShape p = false)
+    (ctx : Ctx)
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (qrest : List (ℝ → ℝ))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (L : ℝ → ℕ) (kf mean s : ℝ → ℝ) (x0 : ∀ N, Ω N → ℝ) (ξ : ∀ N, Fin (L N) → Ω N → ℝ)
     (hx0 : ∀ N, MemLp (x0 N) 2) (hξ2 : ∀ N l, MemLp (ξ N l) 2)
     (horth : ∀ N l l', l ≠ l' → ∫ ω, ξ N l ω * ξ N l' ω = 0) (hξ0 : ∀ N l, ∫ ω, ξ N l ω = 0)
-    (hs : ∀ N l, ∫ ω, (ξ N l ω) ^ 2 = s N ^ 2) (hL : SizeTheta A r L d)
+    (hs : ∀ N l, ∫ ω, (ξ N l ω) ^ 2 = s N ^ 2) (hL : SizeUpper A r L d)
     (hk2 : Upper A r (fun N => kf N ^ 2) k) (hc : Upper A r (fun N => mean N ^ 2) c) :
-    SplitHyp A r ⟨none, some [(1, [c])]⟩ op p ctx
+    SplitHyp A r ⟨none, some [(1, cs)]⟩ op p ctx
       ((fun N => ∫ ω, (x0 N ω) ^ 2) :: (fun N => mean N ^ 2 + s N ^ 2) :: qrest)
       (fun N => ∫ ω, (Ops.residualStack (kf N) (x0 N ω) (fun l => mean N + ξ N l ω)) ^ 2) := by
   obtain ⟨gs, hgs⟩ := sumGains_aligned_exists d
-  obtain ⟨c2, hc2, hLle⟩ := hL.le_rpow
-  have hrd : readings ⟨none, some [(1, [c])]⟩ op ctx = [⟨[], ctx⟩, ⟨[(1, c)], oneVectorCtx op ctx⟩] := by
-    simp [readings, meanChoices]
+  obtain ⟨c2, hc2, hLle⟩ := hL
+  obtain ⟨l1, l2, rfl⟩ := List.append_of_mem hcs
+  have hrd : readings ⟨none, some [(1, l1 ++ c :: l2)]⟩ op ctx = ⟨[], ctx⟩ ::
+      (l1.map (fun m => (⟨[(1, m)], oneVectorCtx op ctx⟩ : Reading)) ++ (⟨[(1, c)], oneVectorCtx op ctx⟩ ::
+        l2.map (fun m => (⟨[(1, m)], oneVectorCtx op ctx⟩ : Reading)))) := by
+    have hfm : ∀ l : List Exp, List.flatMap (fun m => [[((1 : Nat), m)]]) l = l.map fun m => [(1, m)] := fun l => by
+      induction l with
+      | nil => rfl
+      | cons a t ih => simp [List.flatMap_cons, ih]
+    simp [readings, meanChoices, hfm, List.map_map, Function.comp_def]
   have hX : ∀ N, 0 ≤ ∫ ω, (x0 N ω) ^ 2 := fun N => integral_nonneg fun ω => sq_nonneg _
+  have hzero : ∀ (l : List Exp) (N : ℝ), ((l.map fun _ => (([fun _ => (0 : ℝ)] : List (ℝ → ℝ)),
+      fun _ : ℝ => (0 : ℝ))).map fun q => q.2 N).sum = 0 := fun l N => by simp
+  have hzr : ∀ m' : Exp, List.Forall₂ (fun qi (im : Nat × Exp) => Upper A r qi im.2) [fun _ => (0 : ℝ)] [(1, m')] ∧
+      FwdHyp A r op p (oneVectorCtx op ctx) (substQ [(1, m')] [fun _ => (0 : ℝ)]
+        ((fun N => ∫ ω, (x0 N ω) ^ 2) :: (fun N => mean N ^ 2 + s N ^ 2) :: qrest)) (fun _ => (0 : ℝ)) ∧
+      Nonneg (fun _ => (0 : ℝ)) := fun m' =>
+    ⟨.cons ⟨0, fun N _ => by simp⟩ .nil, FwdHyp.prim (FwdHypPrim.residualTied (gs := gs) hk hn
+      (by simp [oneVectorCtx]) hf hd hgs hk2 (fun N _ => rfl)
+      ⟨fun N _ => hX N, fun N _ => le_rfl, fun N _ => sq_nonneg _⟩ 1 fun N _ => by simpa using hX N) hp,
+      fun _ _ => le_rfl⟩
   simp only [SplitHyp, hrd]
-  refine ⟨[([], fun N => (∫ ω, (x0 N ω) ^ 2) + N ^ val A r d * kf N ^ 2 * (mean N ^ 2 + s N ^ 2)),
-    ([fun N => mean N ^ 2], fun N => (∫ ω, (x0 N ω) ^ 2) + kf N ^ 2 * (N ^ val A r d) ^ 2 * mean N ^ 2)],
+  have hN0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ N ^ val A r d := fun N hN =>
+    Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) _
+  refine ⟨([], fun N => (∫ ω, (x0 N ω) ^ 2) + N ^ val A r d * kf N ^ 2 * (mean N ^ 2 + s N ^ 2)) ::
+    ((l1.map fun _ => (([fun _ => (0 : ℝ)] : List (ℝ → ℝ)), fun _ : ℝ => (0 : ℝ))) ++
+    (([fun N => mean N ^ 2], fun N => (∫ ω, (x0 N ω) ^ 2) + kf N ^ 2 * (N ^ val A r d) ^ 2 * mean N ^ 2) ::
+    (l2.map fun _ => (([fun _ => (0 : ℝ)] : List (ℝ → ℝ)), fun _ : ℝ => (0 : ℝ))))),
     2 * (c2 ^ 2 + c2 + 1), ?_, fun N hN => ?_⟩
-  · have hN0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ N ^ val A r d := fun N hN =>
-      Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) _
-    refine .cons ⟨.nil, FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hk2 (fun N _ => rfl)
+  · refine .cons ⟨.nil, FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hk2 (fun N _ => rfl)
       ⟨fun N _ => hX N, fun N _ => by positivity, fun N _ => sq_nonneg _⟩ fun N _ => rfl) hp,
-      fun N hN => add_nonneg (hX N) (by have := hN0 N hN; positivity)⟩ (.cons ⟨.cons hc .nil,
-      FwdHyp.prim (FwdHypPrim.residualTied (gs := gs) hk hn (by simp [oneVectorCtx]) hf hd hgs hk2
-        (fun N _ => rfl) ⟨fun N _ => hX N, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ 1 fun N _ => by
-          simp) hp, fun N _ => add_nonneg (hX N) (by positivity)⟩ .nil)
+      fun N hN => add_nonneg (hX N) (by have := hN0 N hN; positivity)⟩
+      (List.rel_append ?_ (.cons ?_ ?_))
+    · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+      exact List.forall₂_same.2 fun m' _ => hzr m'
+    · exact ⟨.cons hc .nil, FwdHyp.prim (FwdHypPrim.residualTied (gs := gs) hk hn (by simp [oneVectorCtx]) hf hd hgs
+        hk2 (fun N _ => rfl) ⟨fun N _ => hX N, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ 1 fun N _ => by
+          simp) hp, fun N _ => add_nonneg (hX N) (by positivity)⟩
+    · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+      exact List.forall₂_same.2 fun m' _ => hzr m'
   · have hb := residual_stack_bound (kf N) (mean N) (s N) (x0 N) (ξ N) (hx0 N) (hξ2 N) (horth N) (hξ0 N) (hs N)
     have hl := hLle N hN
     have hLn : (0 : ℝ) ≤ L N := Nat.cast_nonneg _
     have hP : 0 ≤ N ^ val A r d := Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) _
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+    simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons, List.sum_nil, add_zero,
+      hzero _ N, zero_add]
     have e1 : kf N ^ 2 * ((L N : ℝ) ^ 2 * mean N ^ 2) ≤ c2 ^ 2 * (kf N ^ 2 * (N ^ val A r d) ^ 2 * mean N ^ 2) := by
       have := pow_le_pow_left₀ hLn hl 2
       nlinarith [mul_le_mul_of_nonneg_left this (by positivity : 0 ≤ kf N ^ 2 * mean N ^ 2)]
@@ -300,53 +354,56 @@ private theorem splitSigns_orth {n : ℕ} {j j' : Fin n} (h : j ≠ j') :
     (splitSign_memLp (fun ω : Fin n → Bool => ω j') (measurable_pi_apply j') 2).aestronglyMeasurable,
     splitSigns_mean, zero_mul]
 
-/-- Fair-sign branch noise gives a concrete residual means split on the executed stack. -/
+/-- Fair-sign branch noise (mean zero, unit variance; the identical part `mean` deterministic) gives a concrete
+    residual means split on the executed stack, with L = ⌈N^depth⌉ blocks. -/
 theorem splitHyp_residual_means_signs (op : OpInfo) (hk : op.kind = "residual")
-    (hn : op.normalized = false) (c k d : Exp) (p : Option ParamScales)
+    (hn : op.normalized = false) (cs : List Exp) (c k d : Exp) (hcs : c ∈ cs) (p : Option ParamScales)
     (hp : pretrainedShape p = false) (ctx : Ctx) (hu : op.outputName ∉ ctx.assumptions.depthTied)
     (hf : ctx.factor = some k) (hd : op.depth = some d) (qrest : List (ℝ → ℝ))
-    (kf mean : ℝ → ℝ) (hL : SizeTheta A r (fun N => ⌈N⌉₊) d)
+    (kf mean : ℝ → ℝ) (hv : 0 ≤ val A r d)
     (hk2 : Upper A r (fun N => kf N ^ 2) k) (hc : Upper A r (fun N => mean N ^ 2) c) :
-    SplitHyp A r ⟨none, some [(1, [c])]⟩ op p ctx
+    SplitHyp A r ⟨none, some [(1, cs)]⟩ op p ctx
       ((fun _ => 1) :: (fun N => mean N ^ 2 + 1) :: qrest)
-      (fun N => ∫ ω : Fin ⌈N⌉₊ → Bool,
+      (fun N => ∫ ω : Fin ⌈N ^ val A r d⌉₊ → Bool,
         (Ops.residualStack (kf N) 1 (fun l => mean N + splitSign (ω l))) ^ 2) := by
   simpa only [one_pow, integral_const, probReal_univ, one_smul] using
-    (splitHyp_residual_means_of_claim op hk hn c k d p hp ctx hu hf hd qrest
-      (fun N => Fin ⌈N⌉₊ → Bool) (fun N => ⌈N⌉₊) kf mean (fun _ => 1)
+    (splitHyp_residual_means_of_claim op hk hn cs c k d hcs p hp ctx hu hf hd qrest
+      (fun N => Fin ⌈N ^ val A r d⌉₊ → Bool) (fun N => ⌈N ^ val A r d⌉₊) kf mean (fun _ => 1)
       (fun _ _ => 1) (fun _ l ω => splitSign (ω l))
       (fun _ => memLp_const 1)
-      (fun N l => splitSign_memLp (fun ω : Fin ⌈N⌉₊ → Bool => ω l) (measurable_pi_apply l) 2)
+      (fun N l => splitSign_memLp (fun ω : Fin ⌈N ^ val A r d⌉₊ → Bool => ω l) (measurable_pi_apply l) 2)
       (fun _ _ _ h => splitSigns_orth h) (fun _ l => splitSigns_mean l)
-      (fun _ _ => by simp [splitSign_sq]) hL hk2 hc)
+      (fun _ _ => by simp [splitSign_sq]) (sizeTheta_ceil hv).upper' hk2 hc)
 
-/-- An independent fair-sign row and remainder give a concrete linear own split. -/
-theorem splitHyp_linear_own_signs (op : OpInfo) (hk : op.kind = "linear") (o σ k : Exp)
+/-- An independent fair-sign row and remainder (coefficient `c` deterministic) give a concrete linear own split,
+    with n = ⌈N^fan_in⌉. -/
+theorem splitHyp_linear_own_signs (op : OpInfo) (hk : op.kind = "linear") (os : List Exp) (o σ k : Exp) (hos : o ∈ os)
     (μ : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = true) (qrest : List (ℝ → ℝ))
-    (kf c sd : ℝ → ℝ) (hn : SizeTheta A r (fun N => ⌈N⌉₊) (fans op).1)
+    (kf c sd : ℝ → ℝ) (hv : 0 ≤ val A r (fans op).1)
     (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k)
     (ho : Upper A r (fun N => c N ^ 2 * sd N ^ 2) o) :
-    SplitHyp A r ⟨some [o], none⟩ op (some ⟨some σ, μ, none⟩) ctx
-      ((fun N => (∑ j : Fin ⌈N⌉₊, ∫ ω : (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool),
-        (c N * (sd N * splitSign (ω.1 j)) + splitSign (ω.2 j)) ^ 2) / ⌈N⌉₊) :: qrest)
-      (fun N => ∫ ω : (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool),
+    SplitHyp A r ⟨some os, none⟩ op (some ⟨some σ, μ, none⟩) ctx
+      ((fun N => (∑ j : Fin ⌈N ^ val A r (fans op).1⌉₊, ∫ ω : (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) × (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool),
+        (c N * (sd N * splitSign (ω.1 j)) + splitSign (ω.2 j)) ^ 2) / ⌈N ^ val A r (fans op).1⌉₊) :: qrest)
+      (fun N => ∫ ω : (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) × (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool),
         (Ops.linear (kf N) (fun (_ : Fin 1) j => sd N * splitSign (ω.1 j))
           (fun j => c N * (sd N * splitSign (ω.1 j)) + splitSign (ω.2 j)) 0) ^ 2) := by
-  refine splitHyp_linear_own_of_claim op hk o σ k μ ctx hf hcoh qrest
-    (fun N => (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool))
-    (fun _ => 1) (fun N => ⌈N⌉₊) kf c sd (fun N => sd N ^ 4)
+  refine splitHyp_linear_own_of_claim op hk os o σ k hos μ ctx hf hcoh qrest
+    (fun N => (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) × (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool))
+    (fun _ => 1) (fun N => ⌈N ^ val A r (fans op).1⌉₊) kf c sd (fun N => sd N ^ 4)
     (fun N _ j ω => sd N * splitSign (ω.1 j)) (fun _ j ω => splitSign (ω.2 j))
-    (fun _ => 0) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ 1 (fun _ _ => by simp) hn hs hk2 ho
+    (fun _ => 0) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ 1 (fun _ _ => by simp) (sizeTheta_ceil hv).upper'
+    (fun N hN => Nat.cast_pos.1 ((sizeTheta_ceil hv).pos N hN)) hs hk2 ho
   · intro N j
-    exact (splitSign_memLp (fun ω : (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool) => ω.1 j) ((measurable_pi_apply j).comp measurable_fst) 4).const_mul (sd N)
+    exact (splitSign_memLp (fun ω : (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) × (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) => ω.1 j) ((measurable_pi_apply j).comp measurable_fst) 4).const_mul (sd N)
   · intro N j
-    exact splitSign_memLp (fun ω : (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool) => ω.2 j) ((measurable_pi_apply j).comp measurable_snd) 2
+    exact splitSign_memLp (fun ω : (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) × (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) => ω.2 j) ((measurable_pi_apply j).comp measurable_snd) 2
   · intro N j j' hj
     calc
-      ∫ ω : (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool),
+      ∫ ω : (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) × (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool),
           (sd N * splitSign (ω.1 j)) * (sd N * splitSign (ω.1 j')) =
-          sd N ^ 2 * ∫ ω : (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool),
+          sd N ^ 2 * ∫ ω : (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) × (Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool),
             splitSign (ω.1 j) * splitSign (ω.1 j') := by
         rw [← integral_const_mul]
         congr 1
@@ -365,8 +422,8 @@ theorem splitHyp_linear_own_signs (op : OpInfo) (hk : op.kind = "linear") (o σ 
     rw [integral_snd (fun x => splitSign (x j)), splitSigns_mean]
   · intro N
     rw [Measure.volume_eq_prod]
-    exact indepFun_prod (X := fun (x : Fin ⌈N⌉₊ → Bool) j => sd N * splitSign (x j))
-      (Y := fun (x : Fin ⌈N⌉₊ → Bool) j => splitSign (x j))
+    exact indepFun_prod (X := fun (x : Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) j => sd N * splitSign (x j))
+      (Y := fun (x : Fin ⌈N ^ val A r (fans op).1⌉₊ → Bool) j => splitSign (x j))
       (measurable_of_finite _) (measurable_of_finite _)
 
 end SignWitnesses
