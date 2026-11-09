@@ -40,6 +40,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
 from .exponents import ONE, Affine, Envelope, Mono, NotUniform, Scale, frac, freed, mono_max
 from .errors import DerivationError
 from .graph import Op, Tensor
+from .param_geometry import is_lookup_input
 
 
 class Channel(Choice):
@@ -368,8 +369,9 @@ def param_structure(op: Op, a: Assumptions) -> Structure | str:
 
 
 def update_rank(op: Op, a: Assumptions) -> Mono | ExactRank | None:
-    """Cap R on the rank of op's parameter's "flat" updates, or the rank itself (`ExactRank`); None: R >= every fan."""
-    return dict(a.update_ranks).get(op.param.name)
+    """Cap R on the rank of op's parameter's "flat" updates, or the rank itself (`ExactRank`); None: R >= every fan,
+    and for a lookup use, which reads one column of the update whatever its rank (claims.LINEAR_LOOKUP)."""
+    return None if is_lookup_input(op.inputs[0]) else dict(a.update_ranks).get(op.param.name)
 
 
 def built_share(a: Assumptions, op: Op) -> Mono | None:

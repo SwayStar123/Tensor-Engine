@@ -149,6 +149,16 @@ W3 W2 W1 x (exp of a cubic in Gaussians) at every width, so no v exists. Entry t
 size: a random linear map or gain is sub-Gaussian only of a bounded input; exp of stacked linear maps is refused, exp
 of W2 tanh(W1 x) still derives (refines the 2026-11-06 exp entry).
 
+## 2026-11-07 — Fuzzer C1 / C2: a loss over a scaled dim is not Θ(1) per coordinate; a trace's example sets the rank
+
+C1 (A13 without the sigmoid) is A13 plus finite size: at d = 32 its rows match A13's, and delta W_out follows the
+engine's sign-coherence crossover under Adam (−0.265 vs −0.262; the report's −1.36 came from base widths 2–16). C2
+(loss on the mix): cross-entropy over m ~ width classes has gradient RMS m^-1/2 (l1 ≤ 2), not the seed's Θ(1) per
+coordinate, so SGD's Δ falls as m^-1 (measured −0.99). Stated (`UNIT_LOSS_GRADIENT`); not reachable with one exponent
+per tensor (`research/theory_fuzzer.md`). Rules resting on a full rank (HyperP, Shampoo, SOAP, Balanced) now read a
+trace's example as uses per step: a traced GPT at example (2, 8) gets HyperP hidden lr n^-1/2, not 1; trace with the
+training step's shape.
+
 ## 2026-11-07 — The TP limit reads dims per index space, not per name
 
 TP limit, attnres (heads merged into d_model, read by W_o of d_model x d_model): with keys read by dim name, mapping
@@ -291,7 +301,7 @@ invisible). `Route.invariance` gives the scores `ALL` where its (projected) k is
 a tensor the loss ignores carries no gradient in onset and the derivation (`onset.loss_ignored`). A parameter the loss
 reads but no gradient reaches (this router, a stop-gradient or detached use, a parameter the loss is invariant to
 such as gpt's key biases, which had an lr: `onset.untrained`) is held at its init like a frozen one: init rule, no lr,
-no update variable (a zero-init one keeps it as a stand-in: its exact zero has no scale). TP then agrees on every row
+no update variable (since task 77's merge `solve.unstepped_graph` freezes it, a zero-init one's identity op dropped). TP then agrees on every row
 (SGD, Adam, Muon), the key-bias graph included. A reference
 k = 1 with k growing is an issue; where k does not grow on some axis (moe_block's old reference, experts ray) the
 router has no single rule and derive refuses, so moe_block's reference is now `MOE_BASE`'s k = 2. The zoo model now

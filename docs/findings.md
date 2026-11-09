@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-06)
+## Current beliefs (summary; updated 2026-11-07)
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
@@ -12,9 +12,10 @@ An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readou
 
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at its fixed-memory point Lion now derives (B/D)^1/2 under stated certificates, as A10 measured); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
-The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules
-returned without an iso-horizon family, and HyperP's unstated full-rank gradient; of the fixed-memory batch rules only
-quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under stated certificates) ([findings
+The theory fuzzer's engine findings (2026-11-04) are fixed or stated (task 77;
+[log](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank));
+of the fixed-memory batch rules only quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under
+stated certificates) ([findings
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
@@ -541,6 +542,7 @@ before they are relied on.
 - [A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy](findings_log.md#2026-11-08--a-tied-heads-own-fraction-fixes-gemmas-init-logits-its-embedding-init-is-set-by-non_lazy)
 - [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)
 - [A random linear map of a sub-Gaussian input is not sub-Gaussian at every size](findings_log.md#2026-11-08--a-random-linear-map-of-a-sub-gaussian-input-is-not-sub-gaussian-at-every-size)
+- [Fuzzer C1 / C2: a loss over a scaled dim is not Θ(1) per coordinate; a trace's example sets the rank](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank)
 - [The TP limit reads dims per index space, not per name](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)
 - [A one-source depth read's query takes no step; the engine reads it nonzero](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)
 - [The q/k-norm gains' common part is attained under SGD, not shown under Adam](findings_log.md#2026-11-07--the-qk-norm-gains-common-part-is-attained-under-sgd-not-shown-under-adam)

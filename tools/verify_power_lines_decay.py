@@ -262,7 +262,8 @@ def slope(x, y):
 
 def engine_horizon_exponent():
     """The tokens exponent of the engine's decay timescale (`sde.schedule`, the iso-horizon reading)."""
-    scale = TrainingScale(Mono(), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=1)
+    scale = TrainingScale(Mono.of(tokens="-1/2"), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                          mean_noise_ratio=1)          # on the iso-horizon family: off it the schedule is refused
     return float(references.engine_iso_horizon_adamw(schedule(Elementwise(), scale))["timescale_tpp"].get("tokens"))
 
 
