@@ -584,6 +584,14 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `nodeHyp_linear_split`. Grouped ops (routed MoE experts) have no grown theorem (`withEmits_delta_ke`).
   AbsInt's step obligations `Pre.linearStepUpdate` / `Pre.linearStepOuter` require `supportOver = none`; the routed
   one is open (`tools/absint_queue.py` `linear_step_routed`).
+- [x] **The forward split (task 107):** `solve._forward`'s own / remainder split (#151) and write-mean split (#154) in
+  the sweep (`Rules/Split.lean`, `GOp.split`: solve's own scales and write means per op, passed in, not derived);
+  the differential compares them (`test_sweep_carries_the_own_split`, `test_sweep_carries_write_mean_requirements`).
+  `splitForward_sound` (any split, given `SplitHyp`), the decompositions from the claims on the executed ops
+  (`splitHyp_linear_own_of_claim`: `linear_init_coherent`; `splitHyp_residual_means_of_claim`:
+  `sum_of_mean_plus_noise`, `Ops.residualStack`). `NodeHyp` reads `SplitHyp`; lower bounds (`fold_lower`,
+  `evaluate_sound_lower` and their concat forms, `changeNode_rule`) need ops without a split. Open: solve's own
+  scales and write means bound the real components only by hypothesis (the own walk is Python-only).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;

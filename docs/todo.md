@@ -82,12 +82,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
-  Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
-  is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
+  Own fraction (task 97): own rows through attention or contractions are underived (issue, full reading);
+  `provenance.grows` reads the width axis by name, so on `Graph.along` no matrix grows and the own split is lost on
+  rays (strict xfail `test_sweep_carries_the_own_split[ray]`, task 107);
   uses reading copies of the rows from different blocks are underived (issue, full reading); own rows written over
   depth through hyper-residual streams untested.
   Repeated writes (task 101): a write's part identical in every block is read coherently (`roles._block_means`,
-  `solve._write_means`; solve-side like the own split, not in the Lean rule model). Not derived, stated as "writes mean
+  `solve._write_means`). Not derived, stated as "writes mean
   zero over depth" and read as a CLT sum: a write reading the stream other than through a per-block draw (e.g.
   gain · norm(stream)), a nonlinear op of a varying input (relu(W x) written directly keeps a mean), an identical part
   through a depth-tied matrix (no carrying rule), a per-layer buffer; a hyper-residual's per-block write weights and
