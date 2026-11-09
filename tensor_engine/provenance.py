@@ -241,6 +241,7 @@ class InitProvenance:
     fixed: frozenset = frozenset()                                   # parameters of no growing dim (fixed-size draws)
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
                                             # adding none (random biases and dropout masks are no lineage source)
+    reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
     moving: list = field(default_factory=list)                       # sources whose parity still changes then
@@ -341,8 +342,24 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
                                                            if of(op).stream_role == "update" for t in op.inputs[1:]),
                                             local[name])
                           for name, block in streams.items()}
+            out.reads = _reads(graph, streams, out.deterministic)
             return out
         written = settled
+
+
+def _reads(graph: Graph, streams: dict, deterministic: frozenset) -> dict[str, frozenset]:
+    """The graph inputs each tensor reads at init by graph edges (none through a tensor deterministic at init, e.g. a
+    zero-init map), a stream's start also those its other layers write (a fixed point: the sets only grow)."""
+    reads = {t.name: frozenset({t.name}) for t in graph.tensors.values() if t.producer is None}
+    layers: dict[str, frozenset] = {}
+    while True:
+        for op in graph.ops:
+            reads[op.output.name] = frozenset() if op.output.name in deterministic else frozenset().union(
+                layers.get(op.output.name, frozenset()), *(reads[t.name] for t in op.inputs))
+        settled = {name: reads[block.output.name] for name, block in streams.items()}
+        if settled == layers:
+            return reads
+        layers = settled
 
 
 def _changed(before: dict, after: dict) -> set[str]:
@@ -528,20 +545,19 @@ NONCANCELLING = Stated(
 COHERENT_AVERAGE = Stated(
     "coherent averages",
     "averages over a growing count whose operands meet at init (`Assumptions.coherent_averages`): their cross moment "
-    "(E[p_s v_s] at one position; a delta rule's E[(q . k_s) v_s] is 0 by sign symmetry, its coherence is the "
-    "across-position fourth moment ~ n C_sr^2) does not vanish with the count, so the sum is read as coherent (LLN), "
-    "its Cauchy-Schwarz bound (claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), "
-    "DEPTHMIX_CONVEX_BOUND): a normalised average keeps the values' scale, an unnormalised sum gains the count. The "
-    "bound holds on every draw; it bounds the expected square at the product of the operands' scales where the logits "
-    "are within O(1) on every draw, so the weights O(1/T) (attention, pool, route, a depth read with a non-zero "
-    "(pseudo-)query; a causal row also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone "
-    "give only T^2 ms(P) <= T), for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ "
-    "E[a_s^2] E[v_s^2], and unconditionally for a zero-query (uniform) depth read; so the derived multipliers and lrs "
-    "are on the stable side. It is attained while that cross moment is Theta(1) and the effective count is the declared"
-    " one (a decayed memory averages O(1) positions: the read is smaller). The cross moment's size is a statistic of "
-    "the data and init laws, not derived: the constants read from it refuse. Sums the backward takes through such an "
-    "average are still read as CLT sums at the init gradient scale (executed flatter); the training scale reads them "
-    "aligned")
+    "at one position (E[p_s v_s]), or across positions for `Dependence.across` pairs (a delta rule's: its "
+    "E[(q . k_s) v_s] is 0 by sign symmetry, the across-position fourth moment ~ n C_sr^2 is not) does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
+    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a "
+    "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; "
+    "it bounds the expected square at the product of the operands' scales where the logits are within O(1) on every "
+    "draw, so the weights O(1/T) (attention, pool, route, a depth read with a non-zero (pseudo-)query; a causal row "
+    "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
+    "for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2], and "
+    "unconditionally for a zero-query (uniform) depth read; so the derived multipliers and lrs are on the stable side."
+    " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
+    " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
+    " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
+    "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
 
 
 GIVEN_INPUT = Stated(
@@ -551,6 +567,20 @@ GIVEN_INPUT = Stated(
     "derived (a self-score's E|x|^4 / E[|x|^2]^2, 1 + 2/k for Gaussian x of k features; an attention's covariance of "
     "its weights with its values' norms); over a fixed count of positions, also their meeting across positions "
     "through x_s . x_s', an O(1) constant that depends on the count")
+
+GRAM_ACROSS_POSITIONS = Stated(
+    "a shared input's Gram across positions",
+    "averages whose operands meet across positions through one graph input (`Dependence.across`; for the delta "
+    "rule's keys and values the second moment is bounded below by the Gram's rank, "
+    "claims.DELTA_RULE_SHARED_PROJECTION) are read coherent, "
+    "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
+    "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant), and through a "
+    "nonlinear map (rank up to min(T, d)) an assumption on the data and the map's kernel, E[K(x_s, x_r)^2] = Theta(1); "
+    "a vanishing kernel leaves the reading an upper bound. An average whose init moment carries the meeting "
+    "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E m^2), rho the "
+    "values' mean correlation across positions (ids: the chance two positions hold one id, 1/vocab for uniform ids) "
+    "and m the row mass: exact for exchangeable positions and weights independent of the values' Gram (the score rows' "
+    "law, `softmax.SCORE_ROWS`); self-attention over repeated ids also repeats their scores, which that law drops")
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -571,7 +601,10 @@ class Correlated:
     exponents account for it (a coherent contraction or average); ``growing``: the axes the count it averages them
     over grows along (a coherent average, `COHERENT_AVERAGE`); ``uncorrelated``: their cross moments vanish (a product
     odd under a source flip; an own-value flip is a symmetry of the width limit only), so a sum of their second moments
-    (`Dependence.sum`) holds."""
+    (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
+    ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
+    (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
+    ``across``: a meeting only across positions (not at the same ones)."""
     op: str
     kind: str
     reason: str
@@ -579,6 +612,11 @@ class Correlated:
     derived: bool = False
     growing: tuple[str, ...] = ()
     uncorrelated: bool = False
+    issue: str | None = None
+    repeated_ids: bool = False
+    logits: str | None = None
+    count: Mono | None = None
+    across: bool = False
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -615,7 +653,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
-    found, stated, given, rotated = [], [], [], []
+    found, stated, given, rotated, gram = [], [], [], [], []
     for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
@@ -628,6 +666,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                            "whose size, the operands' cross moment, is a statistic of the data and init laws")
             found.append(Correlated(op.output.name, op.kind, reason, tuple(sources), derived=bool(growing),
                                     growing=growing, **kw))
+        met_pairs = {}                      # pair -> its record in found
         for i, j in dependence.pairs:
             if {i, j} <= coherent:          # read as a coherent sum, not as independent operands: its own record
                 continue
@@ -652,8 +691,46 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
+                met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
+        for i, j in dependence.across if growing else ():
+            a, b = op.inputs[i], op.inputs[j]
+            shared = sorted(prov.reads[a.name] & prov.reads[b.name])
+            if {a.name, b.name} & prov.deterministic or not shared:
+                continue
+            # a fixed-size input's Gram across positions has a fixed rank, which bounds the sum below
+            # (GRAM_ACROSS_POSITIONS); inputs whose features grow leave it to the data law; ids' Gram is its own mean
+            pair, issue = a.name if a is b else f"{a.name} and {b.name}", None
+            ids = all(is_lookup_input(graph.tensors[name]) for name in shared)
+            repeats = ids and any(graph.tensors[name].encoding == "one_hot" for name in shared)
+            if all(count_grows(graph.tensors[name].size) for name in shared):
+                issue = (f"{op.output.name}: {op.kind} reads {pair} across its growing count through "
+                         f"{_names(shared)} only, whose features grow: their Gram across positions, and so the sum's "
+                         "growth (the count's square for repeated positions; count + count^2 / features, at least the "
+                         "count, for independent ones), is a statistic of the data law; read coherent, an upper bound "
+                         "(the output may fall below it)")
+            elif ids:
+                issue = (f"{op.output.name}: {op.kind} reads {pair} across its growing count through "
+                         f"{_names(shared)} only: ids, whose Gram across positions is its own mean (C o C = C), "
+                         "count^-beta (value_independence; position ids: count^-1); past it the operands meet only "
+                         "through their maps' overlap, ~ 1 / width: read coherent, exact along the count at a fixed "
+                         "width past the crossover, an upper bound below it and where the width grows with the count "
+                         "(attention: o ~ max(seq^-beta/2, sd(scores) width^-1/2) v, measured; P36 (#143))")
+            across = dict(issue=issue, repeated_ids=repeats, count=averaged,
+                          logits=None if dependence.logits is None else dependence.logits.name)
+            if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
+                found[met_pairs[i, j]] = replace(found[met_pairs[i, j]], **across)
+            elif a is b:    # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
+                if issue:
+                    found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
+                                            tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
+                continue
+            else:
+                record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
+                       f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
+                       across=True, **across)
+            gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
                 continue
@@ -687,8 +764,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
         stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
     stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
-    stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated))
-               if labels]
+    stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),
+                                                       (GRAM_ACROSS_POSITIONS, gram)) if labels]
     return found, tuple(dict.fromkeys(stated))
 
 

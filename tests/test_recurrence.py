@@ -36,7 +36,7 @@ from tensor_engine.assumptions import Coherence
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
-from .slope_checks import slope_check
+from .slope_checks import ratio_check, slope_check
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -237,14 +237,16 @@ def test_heads_scaling_gives_the_attention_projection_rules():
 
 
 def test_memory_is_an_axis():
-    """A memory growing with the sequence length (linear attention without decay): the read is a CLT sum over the
-    memory at init (+ seq/2) and an aligned one in training (+ seq), which the engine compensates in the values. (A decay
+    """A memory growing with the sequence length (linear attention without decay): over keys and values of one input
+    the read is a coherent sum over the memory at init (+ seq, claims.DELTA_RULE_SHARED_PROJECTION; of inputs of their
+    own a CLT one, `test_growing_memory_read_lies_between_the_clt_and_aligned_readings`) as in training, which the
+    engine compensates in the values. (A decay
     gate bounds the memory: declaring it growing with a gate present is inconsistent, and no derivation of that model
     conforms to measurement, with or without the desiderata; the measured models are `_sequence_checks`.)"""
     d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM)
     fixed = derive_for(_kda_graph(erase=False, decay=False, seq=Mono()), ADAM)      # a fixed sequence: fixed memory
     assert d.issues == []
-    assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=Fraction(1, 2))
+    assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=1)
     assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
     pure = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM, Assumptions(desiderata=()))
     assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
@@ -869,6 +871,222 @@ def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
     from tensor_engine.provenance import GIVEN_INPUT, correlated_operands
     found, stated = correlated_operands(_sequence_graph(None, True))
     assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
+
+
+# Along width with the sequence tied to it (T = 16 x ratio): over a 4-feature input the Gram's part of the read's mean
+# square, ~ T / in of it, dominates from the base (claims.DELTA_RULE_SHARED_PROJECTION)
+SHARED_KWARGS = dict(ratios=(1, 4, 16), base={**WIDTH_MEMORY_KWARGS["base"], "in": 4}, seq=16, batch=1)
+# the power rule's needs (`validate.off`'s "needs ~N seeds" at a first run): 10 for the reads and the value gradient,
+# 26 for the write strength's noisier gradient
+SHARED_SEEDS, BETA_SEEDS = powered_seeds(10), powered_seeds(26)
+
+
+def _ratio_check(graph, d, quantity, num, den, axis="width", seeds=SHARED_SEEDS, **kwargs) -> Check:
+    """The measured slope of ``num`` over ``den`` (one RMS each, `quantity`) along ``axis`` against the derivation's."""
+    return ratio_check(graph, d, ADAM, axis, SHARED_KWARGS["ratios"], SHARED_KWARGS["base"], quantity, num, den,
+                       seeds=seeds, seq=SHARED_KWARGS["seq"], batch=SHARED_KWARGS["batch"], **kwargs)
+
+
+def _shared_read(own_inputs: bool) -> Check:
+    graph = _sequence_graph(None, False, decay=False, own_inputs=own_inputs, seq=n(1), width=True)
+    return _ratio_check(graph, derive_for(graph, ADAM), "forward", "o", "W_v", positions=n(1))
+
+
+def test_keys_and_values_of_one_input_read_coherent_along_width():
+    """A growing memory (seq ~ n, no decay) whose keys and values are maps of one fixed-size input: they meet across
+    positions through its Gram (`Dependence.across`), so the read over the values is coherent at init, seq n^-1/2 =
+    n^1/2 (claims.DELTA_RULE_SHARED_PROJECTION), where values of an input of their own keep the CLT seq^1/2 n^-1/2 = 1.
+    Both conform; the shared read misses the CLT reading."""
+    shared, own = _shared_read(False), _shared_read(True)
+    assert (shared.engine, own.engine) == (pytest.approx(0.5), pytest.approx(0))
+    assert off([shared, own], MEMORY_SIZES) == []
+    assert fired([replace(shared, engine=own.engine)], MEMORY_SIZES)
+
+
+def _self_query_graph(same: bool) -> Graph:
+    """An erasing scan over a fixed sequence, width growing; the query is the key (``same``) or a map of its own."""
+    g = Graph(seq=Mono())
+    d_in, d, heads, out = g.dim("in"), g.dim("d", width=1), g.dim("heads"), g.dim("out")
+    dk, dv, hv = (g.dim(name, width=1) for name in ("dk", "dv", "hv"))
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_x"), "h")
+    v, beta = g.linear(h, (heads, dv), "W_v"), g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    q = k if same else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    o = g.delta_rule(q, k, v, None, beta, "o")
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    return g
+
+
+def _gradient(same: bool, name: str) -> Check:
+    graph = _self_query_graph(same)
+    init = Assumptions(gradient_scale="init")
+    return _ratio_check(graph, derive_for(graph, ADAM, init), "grad", name, "o", assumptions=init,
+                        seeds=BETA_SEEDS if name == "beta" else SHARED_SEEDS)
+
+
+@pytest.mark.parametrize("name", ["W_v", "beta"])
+def test_a_query_that_is_the_key_reads_its_own_score_aligned_in_the_gradient(name):
+    """q is k: the gradients at the values (tensor W_v: sum_t c_ts do_t) and at the write strength (tensor beta:
+    (G^T k) . (v - X^T k), G holding q_t do_t^T) at init read the score q_s . k_s = |k_s|^2 aligned
+    (claims.DELTA_RULE_SELF_READ), dk^1/2 above their reading with a query of its own, whose scores are CLT sums. Both
+    conform; the self-query's misses the CLT reading."""
+    same, own = _gradient(True, name), _gradient(False, name)
+    assert same.engine - own.engine == pytest.approx(0.5)
+    assert off([same, own], MEMORY_SIZES) == []
+    assert fired([replace(same, engine=own.engine)], MEMORY_SIZES)
+
+
+def _issue(pair: str) -> str:
+    return (f"o: delta_rule reads {pair} across its growing count through 'x' only, whose features grow: their Gram "
+            "across positions, and so the sum's growth (the count's square for repeated positions; count + count^2 / "
+            "features, at least the count, for independent ones), is a statistic of the data law; read coherent, an "
+            "upper bound (the output may fall below it)")
+
+
+@pytest.mark.parametrize("same", [False, True])
+def test_keys_and_values_meeting_only_through_a_growing_input_is_an_issue(same):
+    """Through an input whose features grow the Gram across positions is the data law's (independent positions give
+    T + T^2 / in, repeated ones T^2): the coherent reading is kept, an upper bound, and reported; with q is k also its
+    scores' Gram, which the rule reads aligned."""
+    graph = _sequence_graph(None, False, decay=False, seq=Mono.of(seq=1), width=True)
+    grown = Graph(seq=Mono.of(seq=1))
+    x = grown.input("x", grown.dim("in", width=1), encoding="dense")
+    heads, dk, dv = grown.dim("heads"), grown.dim("dk", width=1), grown.dim("dv", width=1)
+    k = grown.norm(grown.linear(x, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    q = k if same else grown.norm(grown.linear(x, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    o = grown.delta_rule(q, k, grown.linear(x, (heads, dv), "W_v"), None, None, "o", erase=False)
+    grown.loss(grown.linear(grown.reshape(o, (grown.dim("hv", width=1),), "merge"), grown.dim("out"), "W_out"))
+    fixed, growing = derive_for(graph, ADAM), derive_for(grown, ADAM)
+    assert fixed.assumptions.coherent_averages == growing.assumptions.coherent_averages == ("o",)
+    assert fixed.issues == []
+    assert [i for i in growing.issues if "across its growing count" in i] == [_issue("k and W_v")] + (
+        [_issue("k")] if same else [])
+
+
+# each control breaks one conjunct of theta = beta ||k||^2 = 1 with erasure and q is k ("decay" breaks none: theta does
+# not depend on it, nor does an alias of k as q or a split and flatten of it, so they still report). The paths split dk
+# into (a, b, c), order the executed axes (batch, position, heads, a, b, c) and flatten: q . k is ||k||^2 only where both
+# paths' coordinate maps are equal ("same order": one (b, a, c) on both). "permuted" reads k's values at other coordinates
+# (executed: max|o - v| = 2.58, W_k's gradient norm 7.88); "both permuted", (b, a, c) for q and (c, b, a) for k, does too
+# though both paths spread k's lineage alike (executed: max|o - v| = 2.061, the source gradient norm 3.483)
+IDENTITY, BAC, CBA = (0, 1, 2, 3, 4, 5), (0, 1, 2, 4, 3, 5), (0, 1, 2, 5, 4, 3)
+THETA_ONE_CASES = {"theta one": {}, "decay": dict(decay=True), "alias": dict(alias=True), "beta": dict(beta=True),
+                   "no erase": dict(erase=False), "own query": dict(same=False), "key gain": dict(gain=True),
+                   "rms key": dict(kind="rms"), "regrouped": dict(q_order=IDENTITY), "permuted": dict(q_order=BAC),
+                   "both permuted": dict(q_order=BAC, k_order=CBA), "same order": dict(q_order=BAC, k_order=BAC),
+                   "detached query": dict(q_cut=True), "detached key": dict(k_cut=True),
+                   "both detached": dict(q_cut=True, k_cut=True)}
+REPORTED = ("theta one", "decay", "alias", "regrouped", "same order")
+
+
+@pytest.mark.parametrize("case", THETA_ONE_CASES)
+def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(case):
+    """q is k, erasing, no write strength, a gainless L2 key: theta = ||k||^2 = 1, so o_t = v_t and the keys' gradient
+    vanishes (claims.DELTA_RULE_SELF_READ; executed: o equals v, W_k's gradient ~1e-16 of W_v's). Reported with a decay
+    too and where q and k hold k's coordinates by equal exact maps through which the gradient passes; each other control
+    breaks one conjunct (a detached q or k leaves the other's gradient term: `test_a_detached_self_read_keeps_its_key_gradient`)."""
+    c = {**dict(decay=False, beta=False, erase=True, same=True, alias=False, q_order=None, k_order=None, gain=False,
+                kind="l2", q_cut=False, k_cut=False), **THETA_ONE_CASES[case]}
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    split = (heads, g.dim("a", width=1), g.dim("b"), g.dim("c"))
+
+    def reordered(t, order, name):          # split dk, reorder the executed axes by ``order``, flatten
+        moved = tuple(split[i - 2] for i in order[2:])
+        swapped = g.reshape(g.reshape(t, split, f"{name}_split"), moved, f"{name}_swap", order=order)
+        return g.reshape(swapped, (heads, dk), f"{name}_flat")
+
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=c["gain"], over=(dk,), kind=c["kind"])
+    q = k if c["same"] else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    q = g.reshape(q, q.dims, "alias") if c["alias"] else q
+    q = reordered(q, c["q_order"], "q") if c["q_order"] else q
+    key = reordered(k, c["k_order"], "key") if c["k_order"] else k
+    q = g.stop_gradient(q, "q_cut") if c["q_cut"] else q
+    key = g.stop_gradient(key, "key_cut") if c["k_cut"] else key
+    gate = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if c["beta"] else None
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if c["decay"] else None
+    o = g.delta_rule(q, key, g.linear(h, (heads, dv), "W_v"), decay, gate, "o", erase=c["erase"])
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    issues = of(o.producer).issues(o.producer)      # the rule's own (an rms key's erasing scan derives infeasible)
+    if case in ("theta one", "alias", "regrouped"):
+        assert derive_for(g, ADAM).issues == list(issues)
+    found = [i for i in issues if "as its query with no write strength" in i]
+    assert found == ([] if case not in REPORTED else [
+        f"o: delta_rule reads its unit key {key.name} as its query with no write strength: theta = ||k||^2 = 1 (up to "
+        "the norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
+        "gradient is zero, and what only they read is degenerate"])
+
+
+@pytest.mark.parametrize("cut", ["none", "query", "key"])
+def test_a_detached_self_read_keeps_its_key_gradient(cut):
+    """The executed scan: unit keys (1, 0), (3/5, 4/5), values (1, 0), erasing, no beta or decay: o_2 = v_2 either way,
+    but d o_2[0] / d z_2 (z the keys' L2-normalised input) is 0 only when q is k on one differentiated path; detaching q
+    (or k) leaves the other's term, -+(16/25, -12/25)."""
+    z = torch.tensor([[1.0, 0.0], [0.6, 0.8]], dtype=torch.float64, requires_grad=True)
+    k = F.normalize(z, dim=-1)
+    q, key = (k.detach(), k) if cut == "query" else (k, k.detach()) if cut == "key" else (k, k)
+    v = torch.tensor([[1.0, 0.0], [1.0, 0.0]], dtype=torch.float64)
+    o = delta_rule(q[None], key[None], v[None])
+    o[0, -1, 0].backward()
+    assert torch.allclose(o[0, -1], v[-1], atol=1e-15)
+    sign = {"none": 0, "query": 1, "key": -1}[cut]
+    assert torch.allclose(z.grad, torch.tensor([[0.0, 0.0], [-0.64 * sign, 0.48 * sign]], dtype=torch.float64),
+                          atol=1e-15)
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_self_read_key_whose_last_axis_is_not_the_normalised_one_is_not_reported(swapped):
+    """k (dk, dk) normalised over its last axis, read as q and k through one reorder: swapping its two dk axes leaves
+    the dim names but sums the unnormalised axis (theta is not ||k||^2 = 1); the unswapped control reports."""
+    g = Graph(seq=Mono())
+    dk, dv = g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.norm(g.linear(h, (dk, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    key = g.reshape(k, (dk, dk), "key", order=(0, 1, 3, 2) if swapped else (0, 1, 2, 3))
+    o = g.delta_rule(key, key, g.linear(h, (dk, dv), "W_v"), None, None, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=2),), "merge"), g.dim("out"), "W_out"))
+    found = [i for i in of(o.producer).issues(o.producer) if "as its query with no write strength" in i]
+    assert found == ([] if swapped else [
+        "o: delta_rule reads its unit key key as its query with no write strength: theta = ||k||^2 = 1 (up to the "
+        "norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
+        "gradient is zero, and what only they read is degenerate"])
+
+
+def _across_graph(path: str) -> Graph:
+    """A growing memory whose keys read x; the values read x through ``path``: "zero" a zero-init map added to an
+    input of their own (nothing at init), "mlp" a nonlinear map."""
+    g = Graph(seq=Mono.of(seq=1))
+    d_in, heads, dk, dv = g.dim("in"), g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_x"), "h")
+    k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    if path == "zero":
+        own = g.norm(g.linear(g.input("x_v", d_in, encoding="dense"), d, "W_xv"), "h_v")
+        v = g.add(g.linear(own, (heads, dv), "W_v"), g.linear(h, (heads, dv), "W_z", zero_init=True), "v")
+    else:
+        v = g.linear(g.act(g.linear(h, d, "W_up"), "gelu", "mlp"), (heads, dv), "W_v")
+    o = g.delta_rule(q, k, v, None, None, "o", erase=False)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_a_zero_init_map_of_the_keys_input_does_not_meet_them():
+    """Values reading the keys' input only through a zero-init map read nothing of it at init: no record, CLT."""
+    from tensor_engine.provenance import correlated_operands
+    graph = _across_graph("zero")
+    assert correlated_operands(graph)[0] == [] and derive_for(graph, ADAM).assumptions.coherent_averages == ()
+
+
+def test_a_nonlinear_path_meets_under_the_stated_kernel_assumption():
+    """Through a nonlinear map the Gram's rank is not bounded by the input's features: the coherent reading is kept,
+    resting on the stated kernel assumption (`provenance.GRAM_ACROSS_POSITIONS`)."""
+    from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
+    d = derive_for(_across_graph("mlp"), ADAM)
+    assert d.assumptions.coherent_averages == ("o",) and d.issues == []
+    assert [s.statement for s in d.stated if s.name == GRAM_ACROSS_POSITIONS.name] == [
+        f"o: {GRAM_ACROSS_POSITIONS.statement}"]
 
 
 # ===== the short convolution ========================================================================================
