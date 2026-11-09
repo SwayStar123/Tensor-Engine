@@ -4235,7 +4235,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
     stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
-    unread = {}         # step -> a copy of its result at the default shares before `implied` (which can append notes)
+    unread = {}         # final -> a copy of its result at the default shares before `implied` (which can append notes)
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
@@ -4249,7 +4249,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     if id(current) not in assumed:
                         assumed[id(current)] = (current, replace(assumptions, propagation=current))
                     result = step(assumed[id(current)][1])
-                    if key[1:] == ((), ONE):           # the default shares, exactly
+                    if step is final and key[1:] == ((), ONE):           # the final step at the default shares, exactly
                         unread[step] = _own_copy(result)
                     stepped[key] = (result, implied(result) if result.settled else None)
                 evaluations[current] = stepped[key]

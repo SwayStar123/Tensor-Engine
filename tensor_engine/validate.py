@@ -47,7 +47,7 @@ from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
+from .frontend import _MULTIPLIERS, _manual_seed, _symbolic_trace, set_multiplier_values
 from .fused_reference import REFERENCES
 
 
@@ -825,8 +825,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
     path (forward and backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their
     intermediates are retained under ``(node, role)``."""
 
-    def __init__(self, traced_module, stacks, reference_positions=frozenset()):
-        super().__init__(traced_module)
+    def __init__(self, model, inputs, stacks, reference_positions=frozenset()):
+        super().__init__(_symbolic_trace(model, inputs))
         self.reference_positions = reference_positions
         self.values = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
@@ -1029,8 +1029,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     traced.hold_modes(model.eval())
-                    eval_graph = _symbolic_trace(model, inputs)    # also the after-pass's: the same instance
-                    recorder = _ModuleRecorder(eval_graph, traced.stacks, reference_positions)
+                    recorder = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
@@ -1048,13 +1047,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
                     opt = EngineOptimizer(groups)
-                    train_graph = None
                     for step in range(steps):
                         opt.zero_grad()
                         held.rewind()
                         traced.hold_modes(model.train())
-                        train_graph = train_graph or _symbolic_trace(model, inputs)
-                        stepper = _ModuleRecorder(train_graph, traced.stacks, reference_positions)
+                        stepper = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if step == 0:
@@ -1069,7 +1066,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():
-                        after = _ModuleRecorder(eval_graph, traced.stacks, reference_positions)
+                        after = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
                         after.run(*inputs)
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(after, name, position, role)
@@ -1327,7 +1324,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.default_generator.manual_seed(int(seed))
+    _manual_seed(int(seed))
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     return model, _draw_inputs(model, batch, seq, data)
 
@@ -1392,7 +1389,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
-        torch.default_generator.manual_seed(int(seed))   # `torch.manual_seed` also queues a stack per absent device
+        _manual_seed(int(seed))
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))

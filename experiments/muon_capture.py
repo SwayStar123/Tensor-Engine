@@ -112,12 +112,11 @@ class _CaptureRecorder:
 
     def __new__(cls, model, inputs, stacks):
         from tensor_engine.primitives.route import route
-        from tensor_engine.frontend import _symbolic_trace
         from tensor_engine.validate import _ModuleRecorder
 
         class Recorder(_ModuleRecorder):
             def __init__(self):
-                super().__init__(_symbolic_trace(model, inputs), stacks)
+                super().__init__(model, inputs, stacks)
                 self.selections = {}
 
             def run_node(self, node):

@@ -942,7 +942,8 @@ class Traced:
 
 
 def _manual_seed(seed: int) -> None:
-    """`torch.manual_seed`, which without CUDA also formats and queues a stack per absent device on every call."""
+    """Seed torch's default CPU generator and, where CUDA is present, its generators (`torch.manual_seed`, which on a
+    machine without CUDA also formats and queues a stack per absent device on every call). No other library's RNG."""
     (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
 
 
@@ -1395,8 +1396,8 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     for device, state in zip(sorted({value.device.index for value in inputs
                                      if isinstance(value, torch.Tensor) and value.is_cuda}), cuda_rng):
         torch.cuda.set_rng_state(state, device)
-    # the gradient check differentiates this output twice; the fused SDPA kernels have no double backward on some
-    # torch versions, and the math kernel computes the same function
+    # the gradient check's cancellation bound can differentiate this output twice (only past the relative bound); the
+    # fused SDPA kernels have no double backward on some torch versions, and the math kernel computes the same function
     try:
         with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
             output = model(*inputs)
@@ -1508,7 +1509,12 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
         budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
         if not missing and math.isfinite(difference) and torch.any(differences > budget):
             if not graphed:
-                graphed.update(dense(differentiable_gradients()))
+                try:
+                    graphed.update(dense(differentiable_gradients()))
+                except FrontendError as exc:
+                    raise FrontendError(f"graph check parameter gradient differs for {name!r} (max abs difference "
+                                        f"{difference:.3g}) and the cancellation bound needs a double backward: "
+                                        f"{exc}") from exc
             expected = graphed[id(parameter)]
             differences = (expected - actual).abs()
             budget = 1e-8 * expected.abs() + 1e-12 * global_scale
@@ -1550,6 +1556,10 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
     def __enter__(self):
         self.entry = sys._getframe(1)
         return super().__enter__()
+
+    def __exit__(self, *exc):
+        self.entry = None
+        return super().__exit__(*exc)
 
     def in_leaf(self) -> bool:
         """Whether a leaf function runs inside the ``with`` block (the frames above it are not searched)."""
