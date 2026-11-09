@@ -289,20 +289,26 @@ class Verdict:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
 
 
-_JOINT_RULE_CAVEATS = {
-    Checked.SAMPLED: ". Each rule is the min or max of linear pieces read by finite differences on sampled rays (no "
-                     "certified atlas covers its axes) and checked at those rays' certificates only, not on every ray "
-                     "along which its axes grow together",
-    Checked.HELD: ". Each init is held at the product of its per-axis rules, below the joint maximal init "
-                  "min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its fans grow on different axes together "
-                  "(`solve._crossed_fans`)",
-    Checked.KEPT: ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked",
-}
+# the statements `solve._held_stated` makes of the unexact kinds, their caveats; `joint_rule` prefixes the reasons
+SAMPLED_COUPLED_RULES = Stated(
+    "coupled rules sampled",
+    ". Each rule is the min or max of linear pieces read by finite differences on sampled rays (no certified atlas "
+    "covers its axes) and checked at those rays' certificates only, not on every ray along which its axes grow together")
+CROSSED_INITS_HELD = Stated(
+    "crossed-fan inits held",
+    ". Each init is held at the product of its per-axis rules, below the joint maximal init min(fan_in^-1/2, "
+    "fan_out^1/2 / fan_in) wherever its fans grow on different axes together (`solve._crossed_fans`)")
+PER_AXIS_PRODUCT_KEPT = Stated(
+    "per-axis product kept",
+    ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.HELD: CROSSED_INITS_HELD,
+                Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
 
 
 def joint_rule(kind: Checked, reasons: str) -> Stated:
     """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
-    return Stated(kind.value, reasons + _JOINT_RULE_CAVEATS[kind])
+    caveat = _JOINT_RULES[kind]
+    return replace(caveat, statement=reasons + caveat.statement)
 
 
 READOUT_COHERENCE = "readout coherence"
