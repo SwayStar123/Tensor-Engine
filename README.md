@@ -524,7 +524,9 @@ it is not used.
 Edit loop on one file: `python tools/lean_check.py <file> [--save]` keeps a Lean incremental snapshot
 (`--incr-save`/`--incr-load`) in `formal/.lake/incr/` and re-elaborates from the first changed command (a one-line
 edit at the end of `Proofs/Solver/NgptAdam.lean`: 1.4 s instead of 45 s). A snapshot is discarded when any olean it
-was taken against changes or disappears, or the toolchain, `lakefile.toml`, `lake-manifest.json` or `ELAN_TOOLCHAIN` changes: Lean itself would load it against the new inputs and can accept a false proof. Only `lake build` counts as checking a module.
+was taken against changes or disappears, or the toolchain, `lakefile.toml`, `lake-manifest.json` or `ELAN_TOOLCHAIN`
+changes: Lean itself would load it against the new inputs and can accept a false proof. Only `lake build` counts as
+checking a module.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.

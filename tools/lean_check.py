@@ -2,13 +2,14 @@
 
     python tools/lean_check.py <file.lean> [--save]    # --save rolls the snapshot forward to the file as it is now
 
-Edit loop only: a module counts as checked after `lake build`, never after this. Lean maps whatever dependency files
-are on disk without checking them against the snapshot, so a fingerprint of every file in `<snap>.deps` (path, inode,
-size, ctime_ns), the snapshot's own inode and size, and the config (hashes of lean-toolchain, lakefile.toml and
-lake-manifest.json, ELAN_TOOLCHAIN, identity of the lean binary) is stored at save time; a mismatch or a missing file
-forces a fresh save. A changed header (imports) needs no entry: Lean itself falls back to a full run. ctime moves even when Lake hard-links an old cache artifact into place, and a dependency whose ctime is
-newer than the start of the saving run is not recorded at all (the snapshot may hold the old olean). Hashing GBs of
-oleans per check would cost more than the check saves. Concurrent checks of one file are otherwise not coordinated.
+Edit loop only: a module counts as checked after `lake build`, never after this. Lean maps whatever dependency files are
+on disk without checking them against the snapshot, so a fingerprint of every file in `<snap>.deps` (path, inode, size,
+ctime_ns), the snapshot's own inode and size, and the config (hashes of lean-toolchain, lakefile.toml and lake-
+manifest.json, ELAN_TOOLCHAIN, identity of the lean binary) is stored at save time; a mismatch or a missing file forces
+a fresh save. A changed header (imports) needs no entry: Lean itself falls back to a full run. ctime moves even when
+Lake hard-links an old cache artifact into place, and a dependency whose ctime is newer than the start of the saving run
+is not recorded at all (the snapshot may hold the old olean). Hashing GBs of oleans per check would cost more than the
+check saves. Concurrent checks of one file are otherwise not coordinated.
 """
 from __future__ import annotations
 
