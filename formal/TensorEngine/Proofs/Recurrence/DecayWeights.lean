@@ -2,11 +2,8 @@
    read at t carried by w_s = ∏_{s<j≤t} decay_j (`deltaRuleScan_read`). With 0 < α_j ≤ ρ < 1 the weights' effective
    count H₁²/H₂ is at most (1+ρ)/(1-ρ) and at most the number of positions, with a lower bound from a floor on the
    decay; a constant decay has the exact closed form; the lag-weighted sums of the weights are at most ρ/(1-ρ)². -/
-import Mathlib.Algebra.BigOperators.Intervals
 import Mathlib.Algebra.Order.Chebyshev
-import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Analysis.Convex.SpecificFunctions.Basic
-import Mathlib.Analysis.SpecialFunctions.Exp
 import TensorEngine.OpsReal.Recurrence
 
 open Finset

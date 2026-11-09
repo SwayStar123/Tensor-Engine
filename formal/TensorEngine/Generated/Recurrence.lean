@@ -4,7 +4,7 @@ import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.Gates
 import TensorEngine.OpsReal
-import TensorEngine.OpsReal.Recurrence
+import TensorEngine.Ops.Recurrence
 open MeasureTheory
 open ProbabilityTheory
 
