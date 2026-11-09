@@ -19,6 +19,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from .cached import cache
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
+from tensor_engine.tp.program import SHARED_SLICES
 from .tp_models import lerp_offset, shared_kv_attention
 
 pytestmark = pytest.mark.slow
@@ -370,7 +371,7 @@ def test_sink_softmax_limit():
     tokens, targets, inputs = data(positions=8, dense=8)
     base = {"feats": 16, "d": 16, "heads": 2, "head_dim": 8, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
-    assert_matches(cmp, 32, at_least=6)
+    assert_matches(cmp, 32, at_least=6, issues=(SHARED_SLICES,))       # W_out: 64 slices
     assert_converges(cmp)
 
 
@@ -409,7 +410,8 @@ def test_hyper_residual_limit():
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
                           other={"depth": 1.0})
-    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
+    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
+                   issues=(SHARED_SLICES,))        # W_res: 64 slices
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -677,7 +679,7 @@ def test_compressed_attention_limit():
     base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
     assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
-                                   "scores_far"}, at_least=8)
+                                   "scores_far"}, at_least=8, issues=(SHARED_SLICES,))        # W_out: 64 slices
 
 
 def test_attnres_limit():

@@ -6,6 +6,7 @@ exactly zero (an integrand odd under an init source) the sampled mean is Monte C
 factor r would turn into a spurious larger order. The limit keeps the exact zeros it can prove (parity), and what parity
 cannot prove it resolves from zero only by a calibrated test.
 """
+import functools
 import math
 from fractions import Fraction
 
@@ -544,24 +545,56 @@ def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean():
         assert set(logits.terms) == {Fraction(-1, 2)}
 
 
+def test_slices_beyond_the_cap_share_the_inits_source_and_say_so():
+    """An embedding of SLICES + 1 rows keeps one parity source for its rows (`LimitModel._slices`), recorded as an
+    issue naming it and its row count; at SLICES rows it has one per row and no issue."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import SHARED_SLICES, SLICES, LimitModel
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h"), vocab, "head"))
+    der = derive_for(g, SGD)
+    for rows in (SLICES, SLICES + 1):
+        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1}, virtual=8)
+        trace = model.train(torch.tensor([[0]]), torch.tensor([[1]]), 0)
+        shared = [i for i in trace.issues if i.startswith(f"E__0: its {rows} {SHARED_SLICES}")]
+        assert (len(shared), "E__0[0]" in model.layout.sources) == ((0, True) if rows == SLICES else (1, False))
+
+
+@functools.cache
+def _moe_trace(steps: int):
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.tp.program import LimitModel
+    g = moe_block("sigmoid", shared_act="softplus")
+    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 8, "topk": 2, "shared_ff": 16}
+    gen = torch.Generator().manual_seed(0)
+    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
+    der = derive_for(g, SGD, init_independent_of=("depth",))
+    return LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=32, sample=256).train(
+        tokens, targets, steps)
+
+
+def test_a_selection_decided_by_monte_carlo_noise_is_reported():
+    """moe_block's routing. At init and after one step the selection is decided by the logits' fresh-readout terms,
+    which are not sampled means: no issue. After two steps rows selected before carry an order-0 logit that samples a
+    mixed-parity mean (it falls like V^-1/2), and the deciding gap at some positions is within z standard errors of
+    those sums (`select.topk_mask`): reported."""
+    from tensor_engine.tp.select import NOISY_GAP
+    noisy = f"routed: {NOISY_GAP}"
+    assert not [i for i in _moe_trace(1).issues if i.startswith(noisy)]
+    assert [i for i in _moe_trace(2).issues if i.startswith(noisy)]
+
+
 def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():
     """moe_block, 8 experts, two SGD steps in the limit. A router row the limit never selected has zero score gradient,
     so it stays at its init, and every feature the stream holds is even under its flip (`LimitModel._slices`): its logit
     has no order-0 term, and within the order-0 tie the lexicographic top-k (`select.topk_mask`) ranks such rows by their
     r^-1/2 fresh-readout coefficients (with one source per router, its order 0 was a sampled mean of order V^-1/2 that
     ranked them)."""
-    from tensor_engine import SGD, derive_for, parameterize
-    from tensor_engine.primitives.route import moe_block
-    from tensor_engine.tp.program import LimitModel
     from tensor_engine.tp.select import topk_mask
     experts, k = 8, 2
-    g = moe_block("sigmoid", shared_act="softplus")
-    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": experts, "topk": k, "shared_ff": 16}
-    gen = torch.Generator().manual_seed(0)
-    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
-    der = derive_for(g, SGD, init_independent_of=("depth",))
-    trace = LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=32, sample=256).train(
-        tokens, targets, 2)
+    trace = _moe_trace(2)
     logits = [trace.values[t][("W_router", 0)] for t in range(3)]
     shape = tuple(logits[2].terms[logits[2].lead].coef.shape)
     used = torch.zeros(experts, dtype=torch.bool)

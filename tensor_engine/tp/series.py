@@ -40,7 +40,12 @@ from fractions import Fraction
 import torch
 
 WINDOW = Fraction(1)
-MAX_PARTS = 6         # parts of different parity kept apart in one order (`Term.of`)
+# Parts of different parity kept apart in one order (`Term.of`); beyond them the pair differing in the fewest keys (then
+# the weakest) merges into one of mixed parity in those keys: conservative (a moment it no longer zeroes is sampled), and
+# a source both parts are odd under stays odd. The slices of a random init (`LimitModel._slices`) carry the whole init's key as well, so a
+# merge loses only the slices' exactness, never what one source per init gives; an init holds its own slices apart
+# (`program.with_init`), at most `program.SLICES`.
+MAX_PARTS = 6
 ENUMERATED_DEGREE = 8  # Explicit mixed-direction combinations are manageable through this degree.
 DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many evaluations in the degree.
 
@@ -129,6 +134,12 @@ def derivation_origin(*terms: tuple[Fraction, "Series", Term]) -> Origin:
 def sum_origin(*origins: Origin) -> Origin:
     return origins[0] if origins and all(origin is origins[0] for origin in origins) else Origin.MIXED
 
+def _lost(a: tuple, b: tuple) -> int:
+    """The parity keys and families on which two parts differ: what merging them (`Term.of`) makes mixed or shared."""
+    (_, p, d, _), (_, q, e, _) = a, b
+    return ((p.odd ^ q.odd) | (p.mixed ^ q.mixed)).bit_count() + (d.mask ^ e.mask).bit_count()
+
+
 @dataclass
 class Term:
     """One coefficient order, retaining distinct parity/dependency components for structural-zero checks; weak
@@ -161,11 +172,16 @@ class Term:
         comps = list(merged.values())
         if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
             comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
-        # Bound provenance storage by conservatively merging the weakest components.
-        while len(comps) > bound:
-            comps.sort(key=lambda cp: float(cp[0].detach().abs().max()))
-            (c1, p1, d1), (c2, p2, d2) = comps[0], comps[1]
-            comps = [(c1 + c2, par_merge(p1, p2), d1 | d2)] + comps[2:]
+        if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
+            comps = [(c, p, d, float(c.detach().abs().max())) for c, p, d in comps]
+            while len(comps) > bound:
+                i, j = min(itertools.combinations(range(len(comps)), 2),
+                           key=lambda ij: (_lost(comps[ij[0]], comps[ij[1]]), comps[ij[0]][3] + comps[ij[1]][3]))
+                (c1, p1, d1, _), (c2, p2, d2, _) = comps[i], comps[j]
+                c = c1 + c2
+                comps = [(c, par_merge(p1, p2), d1 | d2, float(c.detach().abs().max()))] + [
+                    cp for k, cp in enumerate(comps) if k not in (i, j)]
+            comps = [cp[:3] for cp in comps]
         if len(comps) == 1:
             return Term(comps[0][0], comps[0][1], component_dependencies=comps[0][2], origin=origin)
         total, parity = comps[0][0], comps[0][1]
