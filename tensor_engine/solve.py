@@ -4234,6 +4234,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         return final(assumptions)
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
+    stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
+    unread = {}         # step -> a copy of its result at the default shares before `implied` (which can append notes)
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
@@ -4242,10 +4244,15 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def evaluate(current):
             if current not in evaluations:
-                if id(current) not in assumed:
-                    assumed[id(current)] = (current, replace(assumptions, propagation=current))
-                result = step(assumed[id(current)][1])
-                evaluations[current] = (result, implied(result) if result.settled else None)
+                key = step, tuple((use, exact_key(share)) for use, share in current.shares), exact_key(current.default)
+                if key not in stepped:
+                    if id(current) not in assumed:
+                        assumed[id(current)] = (current, replace(assumptions, propagation=current))
+                    result = step(assumed[id(current)][1])
+                    if key[1:] == ((), ONE):           # the default shares, exactly
+                        unread[step] = _own_copy(result)
+                    stepped[key] = (result, implied(result) if result.settled else None)
+                evaluations[current] = stepped[key]
             return evaluations[current]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -4292,7 +4299,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if why is None:
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
-        derivation = final(replace(assumptions, propagation=Propagation()))
+        derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm bound)")
     return derivation
 
