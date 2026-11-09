@@ -21,7 +21,6 @@ from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
-from tests.slope_null import expected_miss
 
 LLAMA_WIDTHS = coord.WIDTHS["llama"]      # PROTOCOL 1a.1's registered widths of the llama derivations below
 PAIR = {"llama": (128, 256)}    # coord's registered widths patched to a CPU-sized pair
