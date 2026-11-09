@@ -388,7 +388,8 @@ def _cached_engine(key, gauge):
 
 def engine_training(traced):
     """The batch / duration assumptions the engine arm derives its coefficients under."""
-    axes = {axis for exposure in parameter_exposures(traced.graph).values() for axis in exposure.scale.axes}
+    exposures = parameter_exposures(traced.graph, traced.graph.params)
+    axes = {axis for exposure in exposures.values() for axis in exposure.scale.axes}
     return TrainingScale.weak_force(*sorted(axes))
 
 

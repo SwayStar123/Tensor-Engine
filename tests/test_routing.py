@@ -38,7 +38,8 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
-from tensor_engine.parameterization import UnitInit, parameterize
+from tensor_engine.parameterization import Status, UnitInit, parameterize
+from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
@@ -563,6 +564,42 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
     out.square().mean().backward()
     largest = router.grad.abs().max().item()
     assert largest < 1e-12 if ignored else largest > 1e-3
+
+
+def _tied_top1_router(cut: bool) -> Graph:
+    """A normalised top-1 router (loss-invariant, `onset.invariant_params`) tied to a dense use whose output is cut
+    (``cut``: so the router gets no gradient at all) or read by the loss."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed")
+    dense = g.linear(x, experts, "router_dense", shared="router")
+    g.loss(g.add(routed, g.linear(g.stop_gradient(dense, "dense_cut") if cut else dense, d, "readout"), "out"))
+    return g
+
+
+def test_a_gradient_free_weight_shared_across_exposures_keeps_the_neutral_exposure():
+    """An unstepped parameter has no clock to read a data exposure: its uses' differing exposures (a routed and a dense
+    use) do not refuse the rules, and its rule carries the neutral one."""
+    graph = _tied_top1_router(cut=True)
+    exposures = {op.output.name: op.attrs.get("exposure_scale") for op in graph.ops if op.param is not None
+                 and op.param.name == "router"}
+    assert exposures == {"router": -graph.dims["experts"].size, "router_dense": None}     # k / N on the routed use
+    d = derive_for(graph, ADAM)
+    assert d.params["router"].mu is None and "router" in d.unstepped
+    rules_by_param = parameterize(d, ADAM, training=TrainingScale())
+    assert rules_by_param["router"].status is Status.UNSTEPPED and rules_by_param["router"].exposure == Exposure()
+    assert "router" not in parameter_schedules(d, ADAM, TrainingScale())
+
+
+def test_a_stepped_weight_shared_across_exposures_is_refused():
+    d = derive_for(_tied_top1_router(cut=False), ADAM)
+    assert d.params["router"].mu is not None
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameterize(d, ADAM, training=TrainingScale())
+    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+        parameter_schedules(d, ADAM, TrainingScale())
 
 
 @pytest.mark.parametrize("bias", [False, True])

@@ -154,7 +154,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if training and positions.axes & (B + D).axes:
         raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
     per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
-    exposures = parameter_exposures(d.graph)
+    exposures = parameter_exposures(d.graph, {n for n, r in d.params.items() if r.mu is not None})
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
@@ -177,8 +177,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=d.unstepped.get(name, ()), exposure=exposures[name], role=roles[name],
-                               plain_step=False, status=status)
+                               assumes=d.unstepped.get(name, ()), role=roles[name], plain_step=False, status=status)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled

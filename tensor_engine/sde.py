@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -41,11 +41,12 @@ class Exposure:
             raise ValueError("exposure constant must be positive")
 
 
-def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
-    """Per-parameter data factors read by batch/duration clocks from routed supports."""
-    uses: dict[str, list[tuple[str, Exposure]]] = {name: [] for name in graph.params}
+def parameter_exposures(graph: Graph, stepped: Iterable[str]) -> dict[str, Exposure]:
+    """Per-parameter data factors read by batch/duration clocks from routed supports, for the ``stepped`` parameters
+    (an unstepped one has no clock to read them)."""
+    uses: dict[str, list[tuple[str, Exposure]]] = {name: [] for name in stepped}
     for op in graph.ops:
-        if op.param is None or op.attrs.get("parameter_detached"):
+        if op.param is None or op.param.name not in uses or op.attrs.get("parameter_detached"):
             continue
         over = op.attrs.get("support_over")
         exposure = Exposure()
@@ -70,7 +71,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     if IN_BATCH_SCORES in d.stated:
         raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
-    exposures = parameter_exposures(d.graph)
+    exposures = parameter_exposures(d.graph, {n for n, r in d.params.items() if r.mu is not None})
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
