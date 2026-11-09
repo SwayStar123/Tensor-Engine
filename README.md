@@ -503,7 +503,7 @@ it passed, starting from the same process-wide settings, is reported `cached` in
 `sys.monitoring`), the whole import-time part of every module it touches, the files it read, stat'ed or listed, the
 environment variables it read, its fixtures, and what earlier frames left that it read (cache entries, module state,
 files, everything the earlier tests of its file ran). A test that runs a subprocess, uses the network, reads the clock
-itself or draws unseeded randomness is untrackable and always runs; failures and flaky outcomes are never reused;
+itself, copies the whole environment or draws unseeded randomness is untrackable and always runs; failures and flaky outcomes are never reused;
 torch's global generator starts each test phase in its fresh-process state. Records live in the R2 bucket
 (`test-results/`, the same credentials; a directory with `RESULT_CACHE_STORE`); without credentials or on a transfer
 error the run says so loudly and runs everything. Task PRs run the fast tier with the cache; integration trains and

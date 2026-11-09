@@ -153,7 +153,7 @@ class Record:
     def __init__(self):
         self.codes = set()
         self.reads = {}         # ("f" | "s" | "d", relative path) -> its hash when first read, stat'ed or listed
-        self.environment = {}   # environment variable read ("*": all) -> its hash when read (None: a frame wrote it)
+        self.environment = {}   # environment variable read -> its hash when read (None: a frame wrote it)
         self.flags = set()
         self.files = set()      # the files whose code ran (whose module state it may have changed)
         self.links = set()      # records it depends on, flags included (fixtures, imports, collections, module state)
@@ -550,8 +550,8 @@ class Recorder:
 
     def _track_environment(self):
         """Record the environment variables read while repository code runs: one no frame of this process wrote is an
-        input (its value as read); one a frame wrote links that writer. Iterating the whole environment counts only when
-        repository code does it itself (every variable but the run's own)."""
+        input (its value as read); one a frame wrote links that writer. Repository code iterating the whole environment
+        (to start a child, mostly) makes the frame untrackable unless the child is declared."""
         recorder, environ = self, type(os.environ)
         getitem, setitem, delitem, iterate = environ.__getitem__, environ.__setitem__, environ.__delitem__, \
             environ.__iter__
@@ -585,9 +585,10 @@ class Recorder:
             caller = sys._getframe(1)
             while caller.f_code.co_filename in ("<frozen os>", "<frozen _collections_abc>"):   # copy(), items()
                 caller = caller.f_back
-            if env is os.environ and recorder.stack and not recorder.busy and _called_from_repo(caller):
-                with recorder.quiet():      # a library scanning for its own prefix is not seen
-                    recorder.stack[-1].environment["*"] = environment_digest("*")
+            # a copy for a declared child is its input; a library scanning for its own prefix is not seen
+            if (env is os.environ and recorder.stack and not recorder.busy and not recorder.declared
+                    and _called_from_repo(caller)):
+                recorder.flag("reads the whole environment")
             return iterate(env)
         environ.__getitem__, environ.__iter__ = read, every
         environ.__setitem__, environ.__delitem__ = written(setitem), written(delitem)

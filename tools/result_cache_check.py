@@ -280,7 +280,7 @@ def isolate(args, pytest_args) -> int:
 SYNTHETIC = {      # edit class -> (file, function) whose body gets one more statement; docs: a line appended
     "docs only": None,
     "one test": ("tests/test_frontend.py", "test_a_cls_token_is_an_embedding_of_one_constant_id"),
-    "one primitive's rule": ("tensor_engine/primitives/act.py", None),
+    "one primitive's rule": ("tensor_engine/primitives/rope.py", "capture_law"),
     "solver core": ("tensor_engine/solve.py", "_sweep"),
 }
 
