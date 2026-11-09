@@ -256,7 +256,8 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
     over the sample variance's χ² law. It bounds `non_inferior`'s power at 0 from below."""
     df = seeds - 1
     quantile = float(stats.t.isf(level, df))
-    top = special.gammainc(df / 2, df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2 / 2)    # χ² cdf; past it the interval exceeds ±Δ
+    # the χ² cdf; past it the interval exceeds ±Δ
+    top = special.gammainc(df / 2, df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2 / 2)
 
     def passing(u):    # u: the χ² law's quantile, so the integrand stays on its bulk at any df
         chi2 = 2 * special.gammaincinv(df / 2, u)    # the χ² quantile, without the frozen-law overhead per call
