@@ -37,11 +37,11 @@ from tests.derivation_grid import GRAPHS
 
 # hdit is left out: its encoder norm's offset is a fixed table (a buffer), which GraphModel does not execute
 EXECUTED = ("mlp2_relu", "mlp2_unitbias", "transformer", "transformer_heads_qk_glu", "deep", "deep_modern_tied_pos",
-            "deep_biases_posembed", "attn_plain", "moe", "pretrained_deep", "readout_stack")
+            "deep_biases_posembed", "attn_plain", "moe", "pretrained_deep", "readout_stack", "hourglass",
+            "readout_stack_final_norm", "deep_normalized_logit")
 BASE = {"heads": 2, "head_dim": 4, "topk": 2, "experts": 4, "ctx": 3}     # d_model = heads * head_dim at the base
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}
-NO_FLIPS = {"readout_stack"}    # every parameter's use is a fixed-size or non-random draw: nothing to flip (asserted)
 SIZE, DEPTH, BATCH, SEQ = 8, 2, 2, 3
 SIDES = ("group_dims", "out_dims", "in_dims")      # `Param.shape`'s order
 
@@ -161,9 +161,6 @@ def flip_records(layers: dict, layer: int | None):
 
 def test_parity(case):
     name, exp, facts, layers, local = case
-    if name in NO_FLIPS:
-        assert not facts.flips
-        return
     odd = even = 0
     for flip in sorted(facts.flips):
         for layer in range(local[flip]) if flip in local else [None]:
@@ -190,9 +187,6 @@ def stored_axis(model, pname: str, side: str, j: int) -> int:
 
 def test_slices(case):
     name, exp, facts, layers, local = case
-    if name in NO_FLIPS:
-        assert not facts.flips
-        return
     model, checked = exp.model, 0
     for flip, side, j in sorted({(f, side, j) for per in facts.sliced.values() for f, pairs in per.items()
                                  for _, (side, j) in pairs}):

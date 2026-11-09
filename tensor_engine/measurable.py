@@ -46,7 +46,8 @@ class Facts:
     atoms: dict[str, frozenset[str] | None] = field(default_factory=dict)
     parity: dict[str, Parity] = field(default_factory=dict)
     sliced: dict[str, dict[str, frozenset[tuple]]] = field(default_factory=dict)
-    flips: frozenset[str] = frozenset()     # the certified flips (parameter names)
+    draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
+    flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     unsettled: frozenset[str] = frozenset()  # streams whose facts did not settle within SWEEP_BUDGET
 
     def atoms_of(self, t: Tensor, phase: Phase = Phase.INIT) -> frozenset[str] | None:
@@ -96,17 +97,21 @@ def param_atom(op: Op, zero: frozenset) -> str | None:
     return None if p is None or p.name in zero or unknown_value(op) is None else p.name
 
 
-def certified_flips(graph: Graph, zero: frozenset) -> frozenset[str]:
+def random_draws(graph: Graph, zero: frozenset) -> frozenset[str]:
     """The parameters every use of which reads a random sign-symmetric draw (`unknown_value`: Gaussian, uniform or
-    orthogonal, each invariant under negation and under negating any slice) with a growing dimension."""
+    orthogonal, each invariant under negation and under negating any slice)."""
     from .primitives.base import unknown_value
     uses: dict[str, list[Op]] = {}
     for op in graph.ops:
         if op.param is not None:
             uses.setdefault(op.param.name, []).append(op)
     return frozenset(name for name, ops in uses.items()
-                     if name not in zero and provenance.grows(graph.params[name].shape)
-                     and all(unknown_value(o) == "random draw" for o in ops))
+                     if name not in zero and all(unknown_value(o) == "random draw" for o in ops))
+
+
+def certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
+    """The draws with a dimension growing along some axis (a fixed-size one is shared by every term of a width sum)."""
+    return frozenset(name for name in draws if any(provenance.count_grows(d.size) for d in graph.params[name].shape))
 
 
 def _analyse(graph: Graph, init: dict) -> Facts:
@@ -114,12 +119,13 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     from .roles import blocks
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
-    flips = certified_flips(graph, zero)
+    draws = random_draws(graph, zero)
+    flips = certified_flips(graph, draws)
     streams = blocks(graph)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple] = {}
     for sweeps in range(SWEEP_BUDGET + 1):
-        facts = _sweep(graph, written, zero, zeros, flips)
+        facts = _sweep(graph, written, zero, zeros, draws, flips)
         settled = {name: _layers(facts, block, local[name]) for name, block in streams.items()}
         if settled == written:
             return facts
@@ -154,9 +160,9 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
     return atoms, Parity.of(facts.parity[name]).without(provenance.source_mask(local))
 
 
-def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, flips: frozenset) -> Facts:
+def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: frozenset, flips: frozenset) -> Facts:
     from .primitives import of
-    facts = Facts(flips=flips)
+    facts = Facts(draws=draws, flips=flips)
     atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
     for t in graph.tensors.values():
         if t.producer is None:
@@ -259,8 +265,8 @@ def _of(op: Op):
 
 
 def independent_of_weight(facts: Facts, op: Op) -> bool:
-    """A use's weight is a certified random draw its input is independent of: W x is exactly the CLT product."""
-    return op.param.name in facts.flips and facts.independent(op.inputs[0], op.param.name)
+    """A use's weight is a random draw its input is independent of: W x is exactly the CLT product."""
+    return op.param.name in facts.draws and facts.independent(op.inputs[0], op.param.name)
 
 
 def symmetric_input(facts: Facts, op: Op) -> bool:

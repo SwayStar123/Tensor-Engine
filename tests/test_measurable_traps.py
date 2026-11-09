@@ -203,17 +203,13 @@ def _readout(growing: bool):
     return _finish(g, z, g.dim("vocab"))
 
 
-def test_fixed_size_matrix_on_independent_input_stays_stated():
-    g = _readout(growing=False)
+@pytest.mark.parametrize("growing", [False, True])
+def test_a_matrix_on_an_independent_input_discharges_whatever_its_size(growing):
+    """Z-dot is an independence reading: a random draw its input does not read discharges it, fixed-size or not (only
+    the symmetry readings need a growing flip)."""
+    g = _readout(growing=growing)
     f = measurable.analyse(g)
-    assert f.independent(g.tensors["P0"], "P") and "P" not in f.flips
-    assert VANISHING_Z_DOT in _stated(g, "P")
-
-
-def test_growing_matrix_on_independent_input_discharges():
-    g = _readout(growing=True)
-    f = measurable.analyse(g)
-    assert f.independent(g.tensors["P0"], "P") and "P" in f.flips
+    assert f.independent(g.tensors["P0"], "P") and "P" in f.draws and ("P" in f.flips) == growing
     assert VANISHING_Z_DOT not in _stated(g, "P")
 
 
