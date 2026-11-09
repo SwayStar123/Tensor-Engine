@@ -15,6 +15,33 @@ not follow from Adam's movement cap: the same φ gives n^((k−1)/2)
 along one interpolated training input after one Adam step at fixed large L (p32 Thm 5.1, (5.1)); for α ∈ [½, 1) one
 block's gain is n^(a−β(k−1+α)), a = (k−1)/2, L = n^β (5.2). The loss is an auxiliary parameter loss (p32: not a
 counterexample for a loss that is a prescribed function of the final output). The clause stays a stated assumption.
+## 2026-11-08 — Conformance's cross-entropy does not execute the engine's loss seed
+
+`Graph.loss` seeds every loss input with an O(1) gradient per entry (`solve._backward_sweep`). Cross-entropy at
+uniform random labels (the graph path's objective) gives a C^-1/2 entry over C growing classes (a width-channel conv
+measured grad slope −1/2 against 0), no row mean (`broadcast_parameter_means` states one in training), and a logits
+term (`depth_read.FINAL_GAIN_MEAN`'s bend); the module path's sum loss gives a rank-one head gradient (F-1). A squared
+error is no fix: its gradient carries y, O(1) at small widths (pool W_out −0.47 against 0). The linear loss −Σ t·y,
+t ~ N(μ, 1) per entry (μ = 0 at the init scale, 1 at the training scale) executes the seed exactly on both paths
+(pool W_out −0.02, ln_f −0.95 / −1.01 against −1 with no bend). Open (branch `cl-audit-frontend-f1`): 33 checks
+calibrated under cross-entropy flip: ~29 lack seed power only (slopes inside the allowance), the rest are the pool
+W_z lineage offset (+0.39 against its hand +1 offset; +0.29 under cross-entropy), three known deviations no longer
+seen, and the fuzz gate's band.
+## 2026-11-08 — A write repeated in every block adds coherently; its mean-zero rest does not
+
+Task 101. A residual write w_l = c + v_l with c the same in every block and v_l mean zero given the earlier blocks
+sums to L c + O(sqrt L |v|) (claims.SUM_OF_MEAN_PLUS_NOISE). Master read every non-identical write as a CLT sum: for
+w = E[token] + W norm(stream) it derived σ(E) = L^-1/2 and a unit stream, while the stream grows as L^1/2. Measured at
+init on width = depth = r (r = 4..64, held-out seeds 1000-1005, `tests/test_coherent_writes_finite.py`): at the
+engine's σ(E) = L^-1 RMS(stream) slope 0.006 ± 0.005 (derived 0), its component along the rows −0.004 ± 0.003; at
+master's σ(E) the stream grows 0.512 ± 0.004 (rows 0.499 ± 0.002), rejecting the unit stream master derived. Through a
+per-block sign-symmetric gate the writes are mean zero: a random gain 0.068 ± 0.053, a random scalar gate
+0.009 ± 0.015 against 0, both rejecting the coherent +1/2. A plain log-log fit rejected the derived slope at these
+sizes on seeds 0-5 (−0.017 ± 0.003, the varying writes' √L sum still decaying beneath); the fit carries the next part
+as an independent correction. Not derived (stated): writes reading the stream directly, nonlinear ops of varying
+inputs (relu(W x) keeps a mean), identical parts through tied matrices or hyper-residual write weights, per-layer
+buffers, pretrained per-block values (read coherently, the bound).
+
 
 ## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
 

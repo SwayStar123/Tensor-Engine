@@ -766,7 +766,7 @@ def test_a_tied_parameter_around_a_fixed_map_scan_or_roll_keeps_the_map_free_rul
 
 
 def test_a_parameter_shared_across_a_depth_stack_is_refused():
-    with pytest.raises(FrontendError, match="parameter '1.fc.weight' is shared between repeated blocks"):
+    with pytest.raises(FrontendError, match="parameter 'h.1.fc.weight' is shared between repeated blocks"):
         _stacked(BODIES["segment_sum"], shared=True)
 
 
