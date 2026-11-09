@@ -279,7 +279,7 @@ def isolate(args, pytest_args) -> int:
 
 SYNTHETIC = {      # edit class -> (file, function) whose body gets one more statement; docs: a line appended
     "docs only": None,
-    "one test": ("tests/test_frontend.py", "test_a_cls_token_is_an_embedding_of_one_constant_id"),
+    "one test": ("tests/test_liveness.py", "test_invariance_rules_are_unions_of_single_kinds"),
     "one primitive's rule": ("tensor_engine/primitives/rope.py", "capture_law"),
     "solver core": ("tensor_engine/solve.py", "_sweep"),
 }
@@ -295,6 +295,16 @@ def touch_function(tree: Path, rel: str, name: str | None) -> str:
     lines.insert(node.end_lineno, f"{indent}pass\n")
     path.write_text("".join(lines))
     return node.name
+
+
+def edit(tree: Path, label: str) -> None:
+    """Make the synthetic edit ``label`` (`SYNTHETIC`) in ``tree``."""
+    if SYNTHETIC[label] is None:
+        for rel in ("README.md", "docs/todo.md"):
+            with open(tree / rel, "a") as handle:
+                handle.write("\nAn added line.\n")
+    else:
+        touch_function(tree, *SYNTHETIC[label])
 
 
 def durations(xml: str) -> dict[str, float]:
@@ -329,14 +339,9 @@ def estimate(args) -> int:
     seconds = durations(args.durations)
     total = sum(seconds.values())
     cases = {}
-    for label, target in SYNTHETIC.items():
+    for label in SYNTHETIC:
         tree = copy_tree(Path(args.work) / "tree")
-        if target is None:
-            for rel in ("README.md", "docs/todo.md"):
-                with open(tree / rel, "a") as handle:
-                    handle.write("\nAn added line.\n")
-        else:
-            touch_function(tree, *target)
+        edit(tree, label)
         cases[label] = estimate_tree(tree, args.store)
     merges = subprocess.run(["git", "rev-list", "--first-parent", f"-{args.merges}", "origin/master"], cwd=ROOT,
                             check=True, capture_output=True, text=True).stdout.split()
@@ -378,6 +383,9 @@ def main() -> int:
     estimated.add_argument("--merges", type=int, default=20)
     estimated.add_argument("--work", required=True)
     sub.add_parser("decisions").add_argument("--store", required=True)
+    edited = sub.add_parser("edit", help="make a synthetic edit in a tree (for timed runs)")
+    edited.add_argument("--tree", required=True)
+    edited.add_argument("label", choices=SYNTHETIC)
     isolated = sub.add_parser("isolate")
     isolated.add_argument("--store", required=True)
     isolated.add_argument("--work", required=True)
@@ -385,6 +393,9 @@ def main() -> int:
     isolated.add_argument("--seed", type=int, default=0)
     isolated.add_argument("--jobs", type=int, default=4)
     args, rest = parser.parse_known_args()
+    if args.command == "edit":
+        edit(Path(args.tree), args.label)
+        return 0
     if args.command == "decisions":
         print(json.dumps(decisions(args.store)))
         return 0
