@@ -1,8 +1,8 @@
-# Notes for prompts P39–P46 (task 110, goal 4)
+# Notes for prompts P39–P47 (task 110, goal 4)
 
-Hand over in order: P39 → P40 → P41 → P42 → P43 → P44 → P45 → P46. P44 quotes P41, P43 may quote P39, P46 quotes P45;
-the others are independent. Each answer is unverified until formalised and statement-reviewed. The theorem names below
-are placeholders for the local Codex batch; no Lean exists yet.
+Hand over in order: P39 → P40 → P41 → P42 → P43 → P44 → P45 → P46 → P47. P44 quotes P41, P43 may quote P39, P46
+and P47 quote P45; the others are independent. Each answer is unverified until formalised and statement-reviewed. The
+theorem names below are placeholders for the local Codex batch; no Lean exists yet.
 
 **Two deviations from the triage, both forced by the mathematics.** (1) c1's upper constant is 1 + ρ (ρ = fan_out/fan_in
 of the transposed use), not 2: the transcribed limit gives Ż² ≤ ρ² E x̃² against a Gaussian part ρ E x̃², so 2 is the
@@ -66,3 +66,24 @@ assumption narrows to class membership and the decay constant gains the correlat
 exponent changes per part 4 (a finding). Lean: `formal/TensorEngine/Proofs/SchedulesWd.lean` gains
 `decay_radius_corr_quadratic` (the elementary radius equation with c ≠ 0); the model theorem, if any, goes to
 `formal/TensorEngine/Proofs/Schedules/DecayCorrelation.lean` (`decay_corr_exponent`).
+
+**P47 (end goal, Adam-family diffusion limit).** Targets the batch / duration families: iso-horizon training dynamics
+(185), linear step-diffusion response (185), two-moment dominance (185: its corner test is exact already, only A/σ is
+data; the proof removes the regime caveat on the weak-force family), uniform terminal-risk transfer (185), filtered step
+RMS (179), slow-memory OU limit (152), beta clock kept (152), iid Gaussian innovations, frozen parameter (146),
+moving-beta step bound (115), and the zero-reach fixed / hybrid / fast / declared response family. Expected change:
+`sde.schedule` cites a new claim for the slow and hybrid limits instead of stating them, and for fixed or fast memory
+derives m and Γ from the averaged fast state where the stationary response is differentiable (refusing at atoms of the
+filtered noise, e.g. sign-like readouts on lattice innovations below the B-versus-√D threshold part 5c finds);
+`Innovations` gains a bounded-fourth-moment law (sign symmetry or the skew condition of 3c for fixed memory);
+`STEP_DIFFUSION_RESPONSE` and `FILTERED_RMS` become derived readings; `BETA_CLOCK_KEPT` records that both conventions
+share the limit; `OPTIMUM_TRANSFER` narrows to a strict minimiser of the limit risk; the moving-beta bound is stated as
+an adversarial worst case beside the stochastic L^p bound. If part 4 corrects the centred response law or part 6
+finds a different lr, ε or clock exponent, the rule changes (a finding; the ε D-exponent is the recorded Complete(d)P
+disagreement). Lean can carry the quantitative ingredients, not the weak-convergence step (Mathlib has no SDEs; that
+step stays a paper proof): `formal/TensorEngine/Proofs/AdamSdeLimit/Generator.lean` (`slow_one_step_moments`,
+`hybrid_one_step_moments`, `step_moment_bound_any_kappa`), `.../AdamSdeLimit/FastState.lean` (`fast_chain_contraction`,
+`stationary_response_deriv`, `long_run_covariance_pos`, `skew_offset_drift`), `.../AdamSdeLimit/SignAtoms.lean`
+(`sign_response_atom`, `lattice_batch_threshold`), `.../AdamSdeLimit/Exponents.lean` (`limit_lr_exponent_iff`,
+`centred_response_law`, `eps_token_exponent_zero`, `beta_clock_limit_same`); claim `adam_sde_diffusion_limit` in
+`tensor_engine/claims/adam_sde_limit.py`.
