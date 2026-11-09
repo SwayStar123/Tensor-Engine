@@ -10,7 +10,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, parameterize
-from tensor_engine.assumptions import one_sided_gradient_coefficients
+from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import Rule
@@ -198,13 +198,17 @@ def fused_mhc():
 def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer(fused_mhc, name):
     """The DeepSeek replicas' `test_mhc_mixing_only_gradients_are_upper_bounds` on V4's mHC block alone (the replica's
     classes and Sinkhorn eps, an MLP body), under each frontier optimizer: exactly the mixing-only parameters have an
-    upper-bound gradient; the fused projection, upstream of the logits but also feeding the gates, does not."""
+    upper-bound gradient; the fused projection, upstream of the logits but also feeding the gates, does not; an
+    optimizer stepping its slices together leaves exactly its coefficients underived, as on the replicas."""
     d = derive_for(fused_mhc, OPTIMIZERS[name])
     behind = behind_sinkhorns(d.graph)
     (fused,) = mhc_projections(d.graph)
     assert fused in upstream_params(mixing_logits(d.graph)) - behind
     assert behind and upper_gradients(d) == behind
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
+    from tests.frontier_replicas_shared import ROW_COUPLED     # it imports this module
+    assert [issue.params for issue in d.issues] == ([(fused,)] if name in ROW_COUPLED else [])
+    assert all(isinstance(issue, NotDerived) and ROW_COUPLED[name] in issue for issue in d.issues)
 
 
 GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}

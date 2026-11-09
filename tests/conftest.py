@@ -143,7 +143,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontend.py::test_param_groups_cover_every_block_of_a_deeper_model",
     "test_frontend.py::test_shape_assert_uses_export_fallback_and_matches_fx_graph",
     # the same reading of V4's fused mHC block (replica classes, MLP body) is fast under every optimizer in
-    # test_mhc_depth.py::test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer
+    # test_mhc_depth.py::test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer;
+    # the replica's attention / MoE bodies stay fast only in the Muon replica's case
     "test_frontier_replicas_deepseek_v4_adam.py::test_mhc_mixing_only_gradients_are_upper_bounds",
     "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_mhc_mixing_only_gradients_are_upper_bounds",
     "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_rules_export_the_exposure_the_clocks_use",
@@ -496,6 +497,7 @@ def pytest_runtest_protocol(item, nextitem):
     with prebuild.running(item):
         result = yield
     if nextitem is None or nextitem.module is not item.module:
+        sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None   # a failure's frames, else frozen
         cached.clear()
         gc.collect()
         gc.freeze()
