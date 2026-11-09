@@ -7,7 +7,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "GateLevel"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Notation", "Mathlib.Data.Matrix.Mul")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Notation",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Matrix")
 
 LACK_OF_FIT_LEVEL = Claim(
