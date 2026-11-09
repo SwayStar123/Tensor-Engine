@@ -237,7 +237,7 @@ lemma initStream_ms {A d0 : ℝ} (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4) (hep
     (hstep : ∀ l < L, ∀ i, |factor * step l i| ≤ A / L) (ω : Fin L → MBlk m n) {l : ℕ} (hl : l < L) :
     1 / 4 ≤ Programs.Stab.ms (initStream eps epsB factor ka kb step x0 ω l) := by
   obtain ⟨ha, ha', -⟩ := step_scale hA hL
-  have h := stream_inv (F := fun l => ngptMlp ka kb (wa ω l) (wb ω l)) heps heps' hepsB ha ha' hd0 hd0' hx0 hstep
+  have h := stream_inv (F := fun l => ngptMlp ka kb (wa ω l) (wb ω l)) heps heps' hepsB ha ha' hd0 (by linarith) hx0 hstep
     l hl.le
   have hp : d0 * (1 / 2) ^ l ≤ d0 := mul_le_of_le_one_right hd0 (pow_le_one₀ (by norm_num) (by norm_num))
   have := h.2

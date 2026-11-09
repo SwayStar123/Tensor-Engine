@@ -1,7 +1,9 @@
-# versions tests/test_community_model_corpus.py records its outcomes at (matplotlib: the plot tests, unpinned)
+# versions tests/test_community_model_corpus.py records its outcomes at (matplotlib: the plot tests; pyarrow: the
+# release preprocess tests; both unpinned)
 torch==2.14.1
 torchvision==0.29.1
 transformers==5.20.2
 diffusers==0.42.0
 timm==1.0.30
 matplotlib
+pyarrow
