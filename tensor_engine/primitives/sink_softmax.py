@@ -36,12 +36,15 @@ from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softm
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 
-def _key_positions(tensor):
-    """The physical keys summed inside each query's sink gradient, before visibility restrictions: its contraction's."""
+def _key_positions(tensor, keys: Mono | None):
+    """The physical keys summed inside each query's sink gradient, before visibility restrictions: the scores'
+    contraction's, else the declared ``keys`` of scores no contraction forms."""
     pairs = contracted_pairs(tensor)
-    if pairs is None:
-        raise ValueError(f"{tensor.name}: sink gradient needs the physical key-position count of a contraction")
-    return pairs.keys
+    if pairs is not None:
+        return pairs.keys
+    if keys is None:
+        raise ValueError(f"{tensor.name}: sink gradient needs a contraction's or a declared key-position count")
+    return keys
 
 
 class SinkSoftmax(Primitive):
@@ -55,7 +58,7 @@ class SinkSoftmax(Primitive):
     def position_count(self, op, inputs, parameter=None):
         if parameter is None:
             return super().position_count(op, inputs)
-        return parameter - _key_positions(op.inputs[0])
+        return parameter - _key_positions(op.inputs[0], op.attrs["keys"])
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims
@@ -77,8 +80,8 @@ class SinkSoftmax(Primitive):
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
-        uses = graph._parameter_uses(x, x.dims, name=sink or name, span=_key_positions(x))
         shown = softmax_pairs(graph, x, mask, keys, queries)
+        uses = graph._parameter_uses(x, x.dims, name=sink or name, span=_key_positions(x, shown.keys))
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)
 
@@ -227,7 +230,7 @@ class SinkSoftmax(Primitive):
                                      keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
         feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
         out.producer.attrs["uses"] = (builder.parameter_uses(node.name, feature_axis=feature_axes)
-                                      - _key_positions(scores.tensor))
+                                      - _key_positions(scores.tensor, shown.keys))
         return Value(out, list(scores.axes))
 
 

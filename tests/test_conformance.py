@@ -1417,6 +1417,7 @@ def test_the_pool_gradient_check_fires_on_a_mutated_values_multiplier():
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
                     case.deviations(), "compression")
     assert _fired(checks, case.allowance, "param   W_z "), validate.fired(checks, case.allowance)
+    assert next(c for c in checks if (c.quantity, c.name) == ("param", "W_z")).error > 0     # larger values: upward
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
