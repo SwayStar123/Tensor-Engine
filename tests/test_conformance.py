@@ -23,7 +23,7 @@ from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.exponents import ONE
-from tensor_engine import validate
+from tensor_engine import solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -1401,9 +1401,34 @@ def _case_ids():
 
 @cache
 def _cases():
-    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`)."""
+    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`); a case's
+    deviations derive its graph through `_plain_derivation`."""
     from tensor_engine.primitives import conformance_cases
-    return conformance_cases()
+    return {kind: _sharing_deviations(case) for kind, case in conformance_cases().items()}
+
+
+def _sharing_deviations(case):
+    if case.deviations is tuple:
+        return case
+
+    def deviations():
+        with _deriving(_plain_derivation(case), solve):
+            return case.deviations()
+    return replace(case, deviations=deviations)
+
+
+@copied
+def _plain_graph_derivation(build, optimizer, arguments, options):
+    return derive_for(build(), optimizer, *arguments, **dict(options))
+
+
+def _plain_derivation(case):
+    """A `derive_for` of a case's graph as built (a deviation's, at no measurement's counts), shared across a case's
+    deviations and tests."""
+    def shared(graph, optimizer, *arguments, **options):
+        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph derived"
+        return _plain_graph_derivation(case.graph, optimizer, arguments, tuple(sorted(options.items())))
+    return shared
 
 
 def _counts(case):
@@ -1427,8 +1452,8 @@ def _case_derivation(build, opt, counts, arguments, options):
 
 
 @contextmanager
-def _deriving(derive):
-    """`validate`'s `derive_for` routed through ``derive``; yields the list of the derivations it returns."""
+def _deriving(derive, module=validate):
+    """``module``'s `derive_for` routed through ``derive``; yields the list of the derivations it returns."""
     derived = []
 
     def record(*args, **kwargs):
@@ -1436,22 +1461,26 @@ def _deriving(derive):
         return derived[-1]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(validate, "derive_for", record)
+        patch.setattr(module, "derive_for", record)
         yield derived
 
 
-@cache
-def _case_run(kind, axis, opt):
-    """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
+def _shared_derivation(case, opt):
+    """A `derive_for` for a case's graph under ``opt``, answered from `_case_derivation`."""
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
         assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
             "the cache key does not stand for the graph run built"
         return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
+    return shared
 
+
+@cache
+def _case_run(kind, axis, opt):
+    """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
-    with _deriving(shared) as derived:
+    with _deriving(_shared_derivation(case, opt)) as derived:
         checks = tuple(case.measure(axis, _optimizer(opt)))
     (derivation,) = derived
     return checks, derivation
@@ -1500,14 +1529,14 @@ def test_final_gain_bend_is_the_same_under_each_case_optimizer():
         for dev in (d for d in case.deviations() if d.why == FINAL_GAIN_MEAN):
             checked += 1
             for opt in case.optimizers:
-                bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
+                with _deriving(_plain_derivation(case), solve):
+                    bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
                 assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
     assert checked, "no case carries the final gain's mean"
 
 
 def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_not_of_earlier_steps(monkeypatch):
-    from tensor_engine.primitives import conformance_cases
-    case = conformance_cases()["route"]
+    case = _cases()["route"]
     draws = []
     mask = validate.HeldSelection.mask
 
@@ -1517,7 +1546,8 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
         return used
 
     monkeypatch.setattr(validate.HeldSelection, "mask", spy)
-    conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
+    with _deriving(_shared_derivation(case, "adam")):
+        conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
     assert len(draws) == 3 * 2 * 2                                  # before and after the step, per seed and ratio
     moved = False
     for before, after in (draws[i:i + 2] for i in range(0, len(draws), 2)):
