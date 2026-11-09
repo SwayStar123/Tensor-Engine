@@ -1,5 +1,6 @@
-"""The test-result cache's records as stored: segments of (piece table, node ids, outcomes, flags, packed dependency
-bits), and the reuse decision over them. A piece is a key (`tests.result_record`) and its hash when recorded."""
+"""The test-result cache's records as stored: segments of (piece table, node ids, outcomes, flags, the settings each test
+started with, packed dependency bits), and the reuse decision over them. A piece is a key (`tests.result_record`) and
+its hash when recorded."""
 import io
 import json
 
@@ -10,10 +11,13 @@ from tests import result_record
 HIT = "hit"
 
 
+ROWS = ("nodeids", "outcomes", "flags", "starts")
+
+
 class Segment:
-    def __init__(self, keys, hashes, nodeids, outcomes, flags, bits):
+    def __init__(self, keys, hashes, nodeids, outcomes, flags, starts, bits):
         self.keys, self.hashes = [tuple(k) for k in keys], list(hashes)
-        self.nodeids, self.outcomes, self.flags = list(nodeids), list(outcomes), list(flags)
+        self.nodeids, self.outcomes, self.flags, self.starts = list(nodeids), list(outcomes), list(flags), list(starts)
         self.bits = bits        # uint8 (tests, ceil(pieces / 8)), little bit order
 
     def changed(self, current) -> np.ndarray:
@@ -23,8 +27,8 @@ class Segment:
 
     def take(self, rows) -> "Segment":
         rows = list(rows)
-        return Segment(self.keys, self.hashes, [self.nodeids[r] for r in rows], [self.outcomes[r] for r in rows],
-                       [self.flags[r] for r in rows], self.bits[rows])
+        return Segment(self.keys, self.hashes, *([getattr(self, field)[r] for r in rows] for field in ROWS),
+                       self.bits[rows])
 
 
 def merge(segments) -> Segment:
@@ -34,7 +38,7 @@ def merge(segments) -> Segment:
         for key, value in zip(segment.keys, segment.hashes):
             table.setdefault((key, value), len(table))
     width = (len(table) + 7) // 8
-    rows, nodeids, outcomes, flags = [], [], [], []
+    rows, fields = [], {field: [] for field in ROWS}
     for segment in segments:
         columns = np.array([table[(k, h)] for k, h in zip(segment.keys, segment.hashes)], dtype=np.int64)
         for start in range(0, len(segment.nodeids), 512):
@@ -42,19 +46,17 @@ def merge(segments) -> Segment:
             wide = np.zeros((dense.shape[0], width * 8), dtype=np.uint8)
             wide[:, columns] = dense
             rows.append(np.packbits(wide, axis=1, bitorder="little"))
-        nodeids += segment.nodeids
-        outcomes += segment.outcomes
-        flags += segment.flags
+        for field in ROWS:
+            fields[field] += getattr(segment, field)
     keys = [k for k, _ in table]
     hashes = [h for _, h in table]
     bits = np.concatenate(rows) if rows else np.zeros((0, width), dtype=np.uint8)
-    return Segment(keys, hashes, nodeids, outcomes, flags, bits)
+    return Segment(keys, hashes, *fields.values(), bits)
 
 
 def dump(env: dict, segments) -> bytes:
     arrays = {"meta": json.dumps({"env": env, "segments": [
-        {"keys": s.keys, "hashes": s.hashes, "nodeids": s.nodeids, "outcomes": s.outcomes, "flags": s.flags}
-        for s in segments]})}
+        {"keys": s.keys, "hashes": s.hashes, **{field: getattr(s, field) for field in ROWS}} for s in segments]})}
     buffer = io.BytesIO()
     np.savez_compressed(buffer, meta=np.frombuffer(arrays["meta"].encode(), dtype=np.uint8),
                         **{f"bits{i}": s.bits for i, s in enumerate(segments)})
@@ -64,7 +66,7 @@ def dump(env: dict, segments) -> bytes:
 def load(data: bytes) -> list[Segment]:
     with np.load(io.BytesIO(data), allow_pickle=False) as arrays:
         meta = json.loads(arrays["meta"].tobytes())
-        return [Segment(m["keys"], m["hashes"], m["nodeids"], m["outcomes"], m["flags"], arrays[f"bits{i}"])
+        return [Segment(m["keys"], m["hashes"], *(m[field] for field in ROWS), arrays[f"bits{i}"])
                 for i, m in enumerate(meta["segments"])]
 
 
@@ -81,10 +83,11 @@ class Current:
         return self.memo[key]
 
 
-def decide(segments) -> dict:
-    """Node id -> ``hit`` or the reason it runs, over every segment's record of it."""
+def decide(segments) -> tuple[dict, dict]:
+    """(node id -> ``hit`` or the reason it runs, node id of a hit -> (segment, row) of the record it reuses). A failed
+    or flaky record on unchanged dependencies outweighs a reusable pass."""
     current, found = Current(), {}
-    for segment in segments:
+    for number, segment in enumerate(segments):
         changed = segment.changed(current)
         stale = (segment.bits & changed).any(axis=1) if len(segment.nodeids) else []
         for row, nodeid in enumerate(segment.nodeids):
@@ -95,10 +98,15 @@ def decide(segments) -> dict:
                 verdict = "changed: " + _first_changed(segment, row, changed)
             else:
                 verdict = HIT if outcome == "passed" else outcome    # failed / flaky on unchanged dependencies
-            found.setdefault(nodeid, []).append(verdict)
-    return {nodeid: (HIT if HIT in verdicts and not {"failed", "flaky"} & set(verdicts) else
-                     next((v for v in verdicts if v in ("failed", "flaky")), verdicts[0]))
-            for nodeid, verdicts in found.items()}
+            found.setdefault(nodeid, []).append((verdict, number, row))
+    decisions, reused = {}, {}
+    for nodeid, entries in found.items():
+        verdicts = [verdict for verdict, *_ in entries]
+        decisions[nodeid] = next((v for v in verdicts if v in ("failed", "flaky")), HIT if HIT in verdicts
+                                 else verdicts[0])
+        if decisions[nodeid] == HIT:
+            reused[nodeid] = next((number, row) for verdict, number, row in entries if verdict == HIT)
+    return decisions, reused
 
 
 def _first_changed(segment, row, changed) -> str:

@@ -195,6 +195,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   with the header's `frontier replicas:` line, into the PR. The full suite (`python -m pytest -n auto --dist loadfile`,
   default `--replicas full`) runs once per integration train, at its final head; a task whose file says to run it, or
   that changes a frontier replica, does too.
+  Task PRs run the fast tier with the result cache (the default; README "Running the tests"): paste the
+  `result cache: N ran, M cached (...)` line too. `N passed, M cached` means N tests ran; a reviewer checks that the
+  cached count fits the change (an engine-core edit reruns most tests). Trains, releases and every touched test
+  file's full run pass `--no-result-cache`; a cache-only pass never replaces them.
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**

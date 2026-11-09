@@ -2,20 +2,25 @@
 unchanged).
 
 A record is a set of pieces (`tests.source_index`), each with its content hash:
-  * every unit whose code ran (``sys.monitoring``; a location is disabled after its first hit and re-enabled when the
-    frame changes, so the cost is one callback per code object per frame), and the module-level names it can look up,
-    followed through imports and through the names their statements use, plus each touched module's unbound statements;
-  * files read, stat'ed or listed in the repository (an audit hook; os.stat wrapped);
-  * what other frames left behind and this one read: a module's import (its import-time execution), the setup of a
-    fixture it uses, an `functools.lru_cache` entry or `functools.cached_property` it hit, a container of a module it
-    touched that changed in an earlier frame. Each is the record of the frame that made it.
-What cannot be recorded makes the test untrackable (a flag): a subprocess (unless declared, `declared_children`), the
-network, the global random state read unseeded, global state another test leaked.
+  * every unit whose code ran (``sys.monitoring``; a location is disabled after its first hit and re-armed when a frame
+    opens), the module-level names it can look up, followed through imports, and every touched module's import-time
+    part whole (all its bindings and unbound statements, its packages' too);
+  * files read, stat'ed or listed in the repository, environment variables read (an audit hook; os.stat and
+    os.environ wrapped);
+  * what other frames left behind and this one read, as that frame's pieces: a module's import, a fixture's setup, an
+    `functools.lru_cache` entry or `functools.cached_property` it read, a module global (by object, two levels deep)
+    changed in an earlier frame, a file an earlier frame wrote.
+What cannot be recorded makes the test untrackable (a flag): a subprocess (unless declared, `declared`), the network,
+the clock read by repository code, an unseeded random source, a file another process wrote under the run's temporary
+directory. A frame's flags reach the frames that link it (fixtures, imports, collections) and the readers of a cache
+entry computed while the flag was raised; state another frame left brings that frame's pieces, not its flags.
 """
 import collections
 import contextlib
+import decimal
 import functools
 import hashlib
+import itertools
 import os
 import random
 import sys
@@ -37,11 +42,13 @@ EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begi
 TOOL = 3
 EVENTS = sys.monitoring.events
 DISABLE = sys.monitoring.DISABLE
+SIZED = 1000
 CONTAINERS = (dict, list, set, collections.deque, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
           "pty.spawn"}
 NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.sendmsg"}
-WATCHED = {"os.listdir", "os.scandir", *SPAWNS, *NETWORK}
+WATCHED = {"os.listdir", "os.scandir", "os.rename", *SPAWNS, *NETWORK}
+UNTRACKED_ENVIRONMENT = ("PYTEST_", "RESULT_CACHE_")     # set per worker and test by pytest, xdist and this plugin
 CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
 WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 
@@ -81,6 +88,15 @@ def listing_digest(rel: str) -> str:
     return source_index.digest("\0".join(names))
 
 
+def environment_digest(name: str) -> str:
+    """The hash of environment variable ``name`` ("*": the whole environment but the run's own variables)."""
+    if name == "*":
+        return source_index.digest(repr(sorted(item for item in os.environ.items()
+                                               if not item[0].startswith(UNTRACKED_ENVIRONMENT))))
+    value = os.environ.get(name)
+    return "absent" if value is None else source_index.digest(value)
+
+
 def module_file(name: str) -> str | None:
     """The repository file of module ``name``, None outside the repository."""
     base = REPO.joinpath(*name.split("."))
@@ -96,7 +112,7 @@ class Record:
 
     def __init__(self):
         self.codes = set()
-        self.reads = set()      # ("f" | "s" | "d", relative path)
+        self.reads = set()      # ("f" | "s" | "d", relative path) or ("v", environment variable)
         self.flags = set()
         self.files = set()      # the files whose code ran (whose module state it may have changed)
         self.links = set()      # records it depends on, flags included (fixtures, imports, collections, module state)
@@ -149,6 +165,8 @@ class Pieces:
             return stat_digest(rel)
         if kind == "d":
             return listing_digest(rel)
+        if kind == "v":
+            return environment_digest(rel)
         found = self.index(rel)
         if found is None:
             return "absent"
@@ -171,10 +189,16 @@ class Pieces:
         if kind == "u":
             piece = found.units.get(key[2])
             out |= {("b", rel, name) for name in found.enclosing.get(key[2], ())}
-            for target in found.local_imports.get(key[2], ()):      # imports inside the function
+            for target in found.local_imports.get(key[2], ()) if piece is not None else ():   # imports inside it
                 self._follow(target, piece.names, out, set())
+        elif kind == "e":       # a touched module: its whole import-time part, and its packages' (they ran first)
+            piece = found.effects
+            out |= {("b", rel, name) for name in found.bindings}
+            parts = rel.split("/")[:-1] if not rel.endswith("__init__.py") else rel.split("/")[:-2]
+            out |= {("e", init) for depth in range(1, len(parts) + 1)
+                    if (init := "/".join(parts[:depth]) + "/__init__.py") != rel and (REPO / init).is_file()}
         else:
-            piece = found.effects if kind == "e" else found.bindings.get(key[2])
+            piece = found.bindings.get(key[2])
         if piece is not None:
             self._resolve(rel, found, piece.names, out, set())
         return out
@@ -271,11 +295,14 @@ class Recorder:
         self.filling: list[set] = []        # the flags of the cache entries being computed now
         self.property_fills: dict[tuple[int, str], Fills] = {}
         self.state: dict[tuple[str, str], tuple[int, int]] = {}    # (module file, global) -> (id, size)
+        self.owners: dict[int, set[str]] = {}       # id of a tracked object -> the modules binding it
         self.module_fills: dict[str, list[Record]] = {}
         self.namespaces: dict[str, dict] = {}
         self.module_count = 0
         self.declared = 0
         self.busy = False
+        self.temp: str | None = None        # the run's temporary root: files there are handed between frames
+        self.written: dict[str, Record] = {}    # a file under it -> the frame that wrote it
         self.preloaded = {rel for m in list(sys.modules.values())
                           if (rel := relative(getattr(m, "__file__", None) or ""))}
 
@@ -298,6 +325,8 @@ class Recorder:
         functools.cached_property = _tracked_property(self)
         for name in CLOCKS:
             setattr(time, name, self._clock(getattr(time, name)))
+        os.urandom = self._unseeded(os.urandom)
+        self._track_environment()
 
     def stop(self):
         """Record nothing more (the interpreter's shutdown clears the globals the hooks read)."""
@@ -318,6 +347,7 @@ class Recorder:
         """Open a frame: it sees every code object it runs. Re-arming only here (not when a frame closes) is enough:
         a frame links every frame opened inside it (fixture, import, collection), so it reaches what they ran."""
         with self.quiet():
+            self._end_imports()
             self._settle()
             self.stack.append(record)
             sys.monitoring.restart_events()
@@ -331,35 +361,32 @@ class Recorder:
                 raise RuntimeError("result cache: frames closed out of order")
         return record
 
-    def _settle(self, modules=None):
-        """Charge the cache and module-state changes since the last settle to the frame running now."""
+    def _settle(self, files=None):
+        """Charge the module-state changes since the last settle to the frame running now: in the modules whose code
+        ran in an open frame (``files``: in those), and the repository modules those hold."""
         top = self.stack[-1] if self.stack else None
-        self._check_state(top, modules)
-
-    def _check_state(self, top, modules):
-        """Charge to ``top`` the module globals rebound or resized since the last check, in the modules whose code
-        ran in an open frame and the repository modules those hold (a frame changes state only through its code)."""
-        if modules is None:
-            if len(sys.modules) != self.module_count:
-                self.module_count = len(sys.modules)
-                self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
-                                   if (rel := relative(getattr(m, "__file__", None) or ""))}
-            ran = set().union(*(frame.files for frame in self.stack))
-            names = {relative(name) for name in ran}
-            for rel in list(names):
-                namespace = self.namespaces.get(rel, {})
-                names |= {r for value in list(namespace.values()) if type(value) is ModuleType
-                          and (r := relative(getattr(value, "__file__", None) or ""))}
-            modules = [(rel, self.namespaces[rel]) for rel in names if rel in self.namespaces]
-        for rel, namespace in modules:
-            for name, value in list(namespace.items()):
+        if len(sys.modules) != self.module_count:
+            self.module_count = len(sys.modules)
+            self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
+                               if (rel := relative(getattr(m, "__file__", None) or ""))}
+        ran = set().union(*(frame.files for frame in self.stack)) if files is None else files
+        names = {relative(name) for name in ran}
+        for rel in list(names):
+            names |= {r for value in list(self.namespaces.get(rel, {}).values()) if type(value) is ModuleType
+                      and (r := relative(getattr(value, "__file__", None) or ""))}
+        for rel in names:
+            namespace = self.namespaces.get(rel)
+            for name, value in list(namespace.items()) if namespace is not None else ():
                 size = _size(value, namespace)
                 if size is None:
                     continue
-                key, seen = (rel, name), (id(value), size)
-                if self.state.get(key, seen) != seen and top is not None:
-                    self.module_fills.setdefault(rel, []).append(top)
-                self.state[key] = seen
+                owners = self.owners.setdefault(id(value), set())
+                owners.add(rel)
+                seen, now = self.state.get((rel, name)), (id(value), size)
+                if seen is not None and seen != now and top is not None:
+                    for owner in owners:        # every module binding the object reads the change
+                        self.module_fills.setdefault(owner, []).append(top)
+                self.state[rel, name] = now
 
     # ---- imports
     def _end_imports(self, above=None):
@@ -367,10 +394,7 @@ class Recorder:
         while self.importing and self.stack[-1] is not above and (
                 above is not None or not _initializing(self.importing[-1][0])):
             namespace, record = self.importing.pop()
-            ran = {relative(code.co_filename) for code in record.codes if not isinstance(code, tuple)}
-            ran.add(relative(namespace.get("__file__") or ""))
-            self._settle([(rel, vars(m)) for m in list(sys.modules.values())
-                          if (rel := relative(getattr(m, "__file__", None) or "")) in ran])
+            self._settle(record.files)      # the module's state as imported, and what its import changed
             if self.stack.pop() is not record:
                 raise RuntimeError("result cache: an import closed out of order")
             self.close(record)
@@ -391,6 +415,7 @@ class Recorder:
                 self._settle()
                 record = Record()
                 record.codes.add(("<module>", rel))
+                record.files.add(code.co_filename)
                 self.stack.append(record)
                 self.importing.append((sys._getframe(1).f_globals, record))
                 self.imports[rel] = record
@@ -406,21 +431,71 @@ class Recorder:
         top = self.stack[-1]
         if event == "open":
             path, mode, flags = args
-            rel = relative(path) if isinstance(path, (str, bytes, os.PathLike)) else None
-            if rel is None:
+            if not isinstance(path, (str, bytes, os.PathLike)):
                 return
-            if (mode and any(c in mode for c in "wax+")) or (mode is None and flags & WRITE):
+            rel = relative(path)
+            writing = (mode and any(c in mode for c in "wax+")) or (mode is None and flags & WRITE)
+            if rel is None:
+                self._handed(os.path.abspath(os.fsdecode(path)), writing)
+                return
+            if writing:
                 self.flag(f"writes {rel}")
             elif not sys._getframe(1).f_code.co_filename.startswith("<frozen importlib"):
                 top.reads.add(("f", rel))
         elif event in ("os.listdir", "os.scandir"):
             if (rel := relative(args[0] if args[0] is not None else ".")) is not None:
                 top.reads.add(("d", rel))
+        elif event == "os.rename":
+            source, target = (os.path.abspath(os.fsdecode(p)) for p in args[:2])
+            if source in self.written:
+                self.written[target] = self.written.pop(source)
         elif event in SPAWNS:
             if not self.declared:
                 self.flag("runs a subprocess")
         else:
             self.flag("uses the network")
+
+    def _handed(self, path: str, writing: bool):
+        """A file outside the repository: under the run's temporary root, a write makes the frame its writer and a read
+        depends on the writer (another process's file, unless declared, is a flag)."""
+        if self.temp is None or not path.startswith(self.temp):
+            return
+        top = self.stack[-1]
+        if writing:
+            self.written[path] = top
+        elif (writer := self.written.get(path)) is not None:
+            if writer is not top:
+                handed = Fills()
+                handed.records.append(writer)
+                top.fills.add(handed)
+        elif not self.declared:
+            self.flag("reads a file another process wrote")
+
+    def _track_environment(self):
+        """Record the environment variables repository code reads (a whole read: every variable but the run's own)."""
+        recorder, environ = self, type(os.environ)
+        getitem, iterate = environ.__getitem__, environ.__iter__
+
+        def read(env, key):
+            if recorder.stack and not recorder.busy and not str(key).startswith(UNTRACKED_ENVIRONMENT) and (
+                    _caused_by_repo()):
+                recorder.stack[-1].reads.add(("v", key))
+            return getitem(env, key)
+
+        def every(env):
+            if recorder.stack and not recorder.busy and _caused_by_repo():
+                recorder.stack[-1].reads.add(("v", "*"))
+            return iterate(env)
+        environ.__getitem__, environ.__iter__ = read, every
+
+    def _unseeded(self, source):
+        """``source`` (a source of fresh randomness), flagged when repository code calls it directly."""
+        @functools.wraps(source)
+        def drawn(*args, **kwargs):
+            if self.stack and not self.busy and _called_from_repo(sys._getframe(1)):
+                self.flag("draws unseeded randomness")
+            return source(*args, **kwargs)
+        return drawn
 
     def _statting(self, stat):
         @functools.wraps(stat)
@@ -434,8 +509,7 @@ class Recorder:
     def _clock(self, clock):
         @functools.wraps(clock)
         def read():
-            caller = sys._getframe(1).f_code.co_filename      # a library's timeout or log is not a dependency
-            if self.stack and not self.busy and caller.startswith(PREFIX) and caller not in OWN_FILES:
+            if self.stack and not self.busy and _called_from_repo(sys._getframe(1)):     # not a library's timeout
                 self.flag("reads the clock")
             return clock()
         return read
@@ -585,14 +659,25 @@ def _caused_by_repo() -> bool:
     return False
 
 
+def _called_from_repo(frame) -> bool:
+    name = frame.f_code.co_filename
+    return name.startswith(PREFIX) and name not in OWN_FILES
+
+
 def _initializing(namespace) -> bool:
     return bool(getattr(namespace.get("__spec__"), "_initializing", False))
 
 
 def _size(value, namespace):
-    """A module global's size for change detection: a container's length, a class's or instance's attribute count."""
+    """A module global's size for change detection (None: not tracked): a container's length with its items' lengths
+    (the first ``SIZED`` items), a class's or instance's attribute count."""
     if isinstance(value, CONTAINERS):
-        return len(value)
+        items = value.values() if isinstance(value, (dict, weakref.WeakValueDictionary)) else value
+        try:
+            inner = sum(len(item) for item in itertools.islice(items, SIZED) if isinstance(item, CONTAINERS))
+        except RuntimeError:        # resized while read (another thread): a change
+            inner = -1
+        return len(value), inner
     if isinstance(value, type):
         return len(vars(value)) if value.__module__ == namespace.get("__name__") else None
     defined = getattr(sys.modules.get(getattr(type(value), "__module__", "")), "__file__", None) or ""
@@ -629,28 +714,36 @@ def _tracked_property(recorder):
 
 
 class State:
-    """The process-wide settings a test may leave changed, and the states of the global generators seeded from the
-    operating system (python's and numpy's: a test drawing from them unseeded differs from run to run)."""
+    """The process-wide settings a test may change for later tests, the environment, and the states of python's and
+    numpy's global generators (seeded from the operating system: a test drawing from them unseeded differs per run)."""
 
     def __init__(self):
         import numpy
         import torch
+        mpmath = sys.modules.get("mpmath")
         self.settings = (torch.get_default_dtype(), torch.get_num_threads(), torch.is_grad_enabled(),
                          torch.are_deterministic_algorithms_enabled(), torch.get_float32_matmul_precision(),
-                         tuple(sorted(numpy.geterr().items())), str(numpy.get_printoptions()), os.getcwd(),
-                         tuple(sys.path), sorted((k, v) for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"))
+                         tuple(sorted(numpy.geterr().items())), str(numpy.get_printoptions()), _portable(os.getcwd()),
+                         tuple(map(_portable, sys.path)), sys.getrecursionlimit(), str(decimal.getcontext()),
+                         mpmath.mp.prec if mpmath else None)
+        self.environment = environment_digest("*")
         self.random = (random.getstate(), numpy.random.get_state(legacy=False))
         self.seeds = SEEDS[0]
 
+    def digest(self) -> str:
+        return source_index.digest(repr(self.settings))
 
-def global_state() -> State:
-    return State()
+
+def _portable(path: str) -> str:
+    """``path`` relative to the repository when inside it (records move between checkouts)."""
+    if os.path.abspath(path or ".") == str(REPO):
+        return "<repository>"
+    return "<repository>/" + rel if (rel := relative(path or ".")) is not None else path
 
 
-def random_flags(before: State) -> set[str]:
+def random_flags(before: State, after: State) -> set[str]:
     """``{"draws from an unseeded global generator"}`` when the test advanced python's or numpy's global generator
     without seeding it."""
-    after = State()
     drew = before.random[0] != after.random[0] or not _same(before.random[1], after.random[1])
     return {"draws from an unseeded global generator"} if drew and SEEDS[0] == before.seeds else set()
 
@@ -673,20 +766,31 @@ def _same(a, b) -> bool:
     return bool(numpy.array_equal(a, b)) if isinstance(a, numpy.ndarray) else a == b
 
 
-def _counting(seed):
+def _seeding(seed, depth=1):
+    """``seed``, counted; with no seed (fresh randomness) flagged when repository code asked for it."""
     @functools.wraps(seed)
     def counted(*args, **kwargs):
         SEEDS[0] += 1
+        fresh = (args[depth - 1] if len(args) >= depth else kwargs.get("a", kwargs.get("seed"))) is None
+        caller = sys._getframe(1)
+        if caller.f_code.co_name == "__init__" and caller.f_code.co_filename == random.__file__:
+            caller = caller.f_back      # random.Random() seeds itself in its __init__
+        if fresh and RECORDER is not None and RECORDER.stack and not RECORDER.busy and _called_from_repo(caller):
+            RECORDER.flag("draws unseeded randomness")
         return seed(*args, **kwargs)
     return counted
 
 
 def patch_seeds():
-    """Count every seeding of python's and numpy's global generators (the repository calls them as module attributes);
-    note torch's fresh seed. Called once torch is imported with its thread count (importing it here first would give
-    every xdist worker all the cores' threads)."""
+    """Count every seeding of python's and numpy's generators and flag fresh (unseeded) ones; note torch's fresh seed.
+    Called once torch is imported with its thread count (importing it here first would give every xdist worker all the
+    cores' threads)."""
     import numpy
     import torch
-    random.seed = _counting(random.seed)
-    numpy.random.seed = _counting(numpy.random.seed)
+    import uuid
+    random.seed = _seeding(random.seed)
+    random.Random.seed = _seeding(random.Random.seed, depth=2)
+    numpy.random.seed = _seeding(numpy.random.seed)
+    numpy.random.default_rng = _seeding(numpy.random.default_rng)
+    uuid.uuid4 = RECORDER._unseeded(uuid.uuid4)
     TORCH_SEED.append((torch.random.manual_seed, torch.initial_seed()))

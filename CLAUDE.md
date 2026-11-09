@@ -148,7 +148,8 @@ paper's rule from memory.
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
-- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README).
+- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README). Runs reuse
+  unchanged passes (`tests/result_cache.py`, reported `cached`); trains and releases pass `--no-result-cache`.
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   needs the `R2_*` variables), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.

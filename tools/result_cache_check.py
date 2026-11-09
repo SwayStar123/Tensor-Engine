@@ -5,11 +5,11 @@
     python tools/result_cache_check.py isolate --store DIR --work DIR [--tests N] [pytest args...]
     python tools/result_cache_check.py estimate --store DIR --durations XML [--merges N]  # what edits would rerun
 
-``mutate`` applies batches of generated mutants (one per file, sampled uniformly over every mutation site of the
-engine, its rules and tables, and the test helpers) to a copy of the working tree, runs the would-be cached tests
-for real (``--result-cache-verify hits``) against the records in ``--store``, and reports every hidden failure: a
-test the cache would have reused that fails. One is a bug in the record. The records must come from a full run of
-the same tree with the same pytest arguments.
+``mutate`` applies batches of generated mutants (one per file; an operator kind drawn uniformly, then a site of it
+over the engine, its rules and tables, the test helpers, test modules and conftest) to a copy of the working tree,
+runs every test for real in the normal order (``--result-cache-verify all``) against a copy of the records in
+``--store``, and reports every hidden failure: a test the cache would have reused that fails. One is a bug in the
+record. The records must come from a full run of the same tree with the same pytest arguments.
 
 ``isolate`` records every test file again alone in a fresh process (and ``--tests`` sampled tests each alone): what a
 test depends on when nothing ran before it must be within what the full run recorded for it, else state another test
@@ -28,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-TARGETS = ("tensor_engine/**/*.py", "tests/*.py")
+TARGETS = ("tensor_engine/**/*.py", "tests/*.py", "experiments/**/*.py")
 SWAPS = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult, ast.FloorDiv: ast.Mod,
          ast.Mod: ast.FloorDiv, ast.Pow: ast.Mult, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE,
          ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.In: ast.NotIn, ast.NotIn: ast.In,
@@ -38,8 +38,8 @@ VERIFY = re.compile(r"result cache verify: (\d+) hidden failures")
 
 def target_files() -> list[str]:
     files = {p.relative_to(ROOT).as_posix() for pattern in TARGETS for p in ROOT.glob(pattern)}
-    return sorted(f for f in files if not Path(f).name.startswith("test_") and Path(f).name != "conftest.py"
-                  and "__pycache__" not in f and not f.startswith(("tests/result_", "tests/source_index")))
+    return sorted(f for f in files if "__pycache__" not in f
+                  and not f.startswith(("tests/result_", "tests/source_index", "tests/test_result_cache")))
 
 
 def unmutable(tree) -> set[int]:
@@ -105,6 +105,8 @@ def generate(count: int, seed: int) -> list[dict]:
         for site in sites(rel):
             by_kind.setdefault(site[-1], []).append((rel, *site))
     rng, kinds, chosen = random.Random(seed), sorted(by_kind), []
+    if count > sum(map(len, by_kind.values())):
+        raise ValueError(f"only {sum(map(len, by_kind.values()))} mutation sites")
     while len(chosen) < count:
         site = rng.choice(by_kind[rng.choice(kinds)])
         if site not in chosen:
@@ -158,18 +160,24 @@ def mutate(args, pytest_args) -> int:
     mutants = generate(args.count, args.seed)
     total_hidden = 0
     for number, batch in enumerate(batches(mutants, args.batch)):
-        tree = copy_tree(Path(args.work) / "tree")
+        work = Path(args.work)
+        tree = copy_tree(work / "tree")
         apply(tree, batch)
+        store = work / "store"      # the verify run stores its own records: never into the base records
+        if store.exists():
+            shutil.rmtree(store)
+        shutil.copytree(args.store, store)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("R2_", "RESULT_CACHE_"))}
-        env["RESULT_CACHE_STORE"] = str(Path(args.store).resolve())
-        done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", "hits", "-p", "no:cacheprovider",
-                               "--basetemp", str(Path(args.work) / "basetemp"), *pytest_args], cwd=tree, env=env,
+        env["RESULT_CACHE_STORE"] = str(store)
+        done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", "all", "-p", "no:cacheprovider",
+                               "--basetemp", str(work / "basetemp"), *pytest_args], cwd=tree, env=env,
                               capture_output=True, text=True)
         found = VERIFY.search(done.stdout)
         hidden = [line.strip() for line in done.stdout.splitlines() if line.strip().startswith("HIDDEN ")]
+        failed = [line for line in done.stdout.splitlines() if line.startswith(("FAILED ", "ERROR "))]
         summary = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-500:]
-        print(json.dumps({"batch": number, "mutants": batch, "hidden": hidden, "summary": summary,
-                          "verified": found is not None}), flush=True)
+        print(json.dumps({"batch": number, "mutants": batch, "hidden": hidden, "failed": len(failed),
+                          "summary": summary, "verified": found is not None}), flush=True)
         if found is None:
             print(done.stdout[-3000:], done.stderr[-3000:], file=sys.stderr)
             return 2
@@ -204,7 +212,7 @@ def isolate(args, pytest_args) -> int:
     def alone(number_target):
         number, target = number_target
         store = work / "stores" / str(number)
-        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--no-result-cache",
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",  # an empty store: all record
                         "--basetemp", str(work / "bt" / str(number)), *pytest_args, target], cwd=ROOT,
                        env={**env, "RESULT_CACHE_STORE": str(store)}, capture_output=True)
         return target, pieces_by_test(store)
@@ -257,8 +265,9 @@ def durations(xml: str) -> dict[str, float]:
 def decisions(store: str) -> dict[str, str]:
     """The decisions of the newest blobs in ``store`` for the tree ``RESULT_CACHE_ROOT`` names."""
     from tests import result_blob
-    blobs = sorted(Path(store).rglob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True)[:3]
-    return result_blob.decide([s for blob in blobs for s in result_blob.load(blob.read_bytes())])
+    newest = max(Path(store).rglob("*.npz"), key=lambda p: p.stat().st_mtime)
+    blobs = sorted(newest.parent.glob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True)[:3]
+    return result_blob.decide([s for blob in blobs for s in result_blob.load(blob.read_bytes())])[0]
 
 
 def estimate_tree(tree: Path, store: str) -> dict[str, str]:

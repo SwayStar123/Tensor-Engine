@@ -497,6 +497,20 @@ substitute for the fast tier or suite (it cannot see state one test file leaves 
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
 modules together, and conftest reaches the corpus builder).
 
+Every run goes through the test-result cache (`tests/result_cache.py`): a test whose recorded dependencies all hash as
+they did when it passed is reported `cached` instead of run. While a test runs, `tests/result_record.py` records what
+it depended on: each function and method that ran (by content; `sys.monitoring`), the module-level names those can
+reach through imports, the files it read, stat'ed or listed, its fixtures and module imports, and what earlier tests
+left that it read (lru_cache and cached_property entries, module state). A test that runs a subprocess, uses the
+network, reads the wall clock itself or draws from python's or numpy's unseeded global generator is untrackable and always
+runs; failures and flaky outcomes are never reused; torch's global generator starts each test phase in its
+fresh-process state. Records live in the R2 bucket (`test-results/`, the same credentials; a directory with
+`RESULT_CACHE_STORE`); without credentials or on a transfer error the run says so loudly and runs everything. Task PRs
+run the fast tier with the cache; integration trains and releases pass `--no-result-cache`. Reading a summary:
+`120 passed, 17100 cached` means 120 tests really ran; the line above it, `result cache: 120 ran, 17100 cached (...)`,
+says why each ran (changed, with the files; no record; untrackable, with the reason; failed or flaky last time).
+`python tools/result_cache_check.py` checks the cache cannot hide a failure (generated mutants, isolated re-records).
+
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; the module cache on a
 private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares

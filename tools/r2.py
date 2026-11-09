@@ -70,7 +70,7 @@ class Store:
         return conn
 
     def request(self, method: str, key: str, query: dict | None = None, body: bytes = b"", ok=(200,)):
-        """(status, headers, data) of a request whose status is in ``ok`` or 404; anything else raises."""
+        """(status, headers, data) of a request whose status is in ``ok`` (or 404 for a read); anything else raises."""
         query, path = query or {}, f"/{self.bucket}/{key}"
         payload = hashlib.sha256(body).hexdigest()
         headers = {"host": self.endpoint.netloc, "x-amz-content-sha256": payload,
@@ -90,7 +90,7 @@ class Store:
                 self.local.conn = None
                 if attempt:
                     raise CacheError(f"{method} {key}: {type(error).__name__}") from error
-        if response.status not in (*ok, 404):
+        if response.status not in ok and not (response.status == 404 and method in ("GET", "HEAD")):
             raise CacheError(f"{method} {key}: HTTP {response.status}")
         return response.status, response.headers, data
 
