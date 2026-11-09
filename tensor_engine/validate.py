@@ -1352,7 +1352,7 @@ class UserModule:
         for op in ops:
             try:
                 positions[op] = [_structural_position(traced, base_positions, t.name) for t in op.inputs]
-            except UnsupportedMeasurementError as error:
+            except (UnsupportedMeasurementError, ValueError) as error:     # no record, or a node the base build lacks
                 out[op] = str(error)
         reference_positions = frozenset(p for found in positions.values() for p, role in found if role is not None)
         previous_multipliers = dict(_MULTIPLIERS)
