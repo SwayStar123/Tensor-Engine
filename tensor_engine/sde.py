@@ -44,6 +44,8 @@ class Exposure:
 def parameter_exposures(graph: Graph, stepped: Iterable[str]) -> dict[str, Exposure]:
     """Per-parameter data factors read by batch/duration clocks from routed supports, for the ``stepped`` parameters
     (an unstepped one has no clock to read them)."""
+    if unknown := sorted(set(stepped) - set(graph.params)):
+        raise ValueError(f"exposures asked for names that are not parameters of the graph: {unknown}")
     uses: dict[str, list[tuple[str, Exposure]]] = {name: [] for name in stepped}
     for op in graph.ops:
         if op.param is None or op.param.name not in uses or op.attrs.get("parameter_detached"):
@@ -71,7 +73,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
     if IN_BATCH_SCORES in d.stated:
         raise ValueError("batch and duration rules are not derived, even at the identity TrainingScale (its "
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
-    exposures = parameter_exposures(d.graph, {n for n, r in d.params.items() if r.mu is not None})
+    exposures = parameter_exposures(d.graph, d.stepped)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():

@@ -260,8 +260,7 @@ class ParamResult:
     param: Param
     sigma: Mono | None   # effective weight entries at init (None: zero init)
     mu: Mono | None      # effective weight entry change per step (None: frozen or `onset.untrained`)
-    grad_out: Mono | None    # gradient entry scale, its uses' largest (`_param_uses`; None: none, `onset.untrained`)
-    activation: Mono     # activation multiplying the parameter in its gradient
+    grad: Mono | None    # entry scale of the gradient w.r.t. the effective parameter, its uses' largest (`_param_uses`; None: none, `onset.untrained`)
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
     # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
@@ -269,11 +268,6 @@ class ParamResult:
     grad_init: Mono | None = None
     # the gradient its damping eps is sized at where not its own: the smallest row slice's (`parts.row_block_steps`)
     eps_gradient: Mono | Envelope | None = None
-
-    @property
-    def grad(self) -> Mono | None:
-        """Entry scale of the gradient w.r.t. the *effective* parameter."""
-        return None if self.grad_out is None else self.grad_out + self.activation
 
     @property
     def grad_peak(self) -> Mono:
@@ -390,6 +384,11 @@ class Derivation(DesiderataReport):
     @property
     def settled(self) -> bool:
         return not self.unsettled
+
+    @property
+    def stepped(self) -> frozenset[str]:
+        """The parameters with a step (mu is not None): neither frozen nor unstepped."""
+        return frozenset(name for name, r in self.params.items() if r.mu is not None)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -3204,8 +3203,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         for name in names:
             if name in d.unstepped:
                 why = "; ".join(s.name for s in d.unstepped[name])
-                raise DerivationError(f"pretrained {name}: trainable, it gets no step ({why}), so pretraining never "
-                                      "trained it: it has no trained scales; freeze it without pretrained=")
+                raise DerivationError(f"pretrained {name}: trainable but unstepped ({why}): pretraining never "
+                                      "trained it; freeze it without pretrained=")
             r = d.params[name]
             if not isinstance(r.mu, Mono) or not (r.sigma is None or isinstance(r.sigma, Mono)):
                 raise DerivationError(f"pretrained {name}: its trained scales ({r.sigma}, {r.mu}) are not single power "
@@ -4869,8 +4868,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                               "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if name in free
-                        else ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure))
+        params[name] = (ParamResult(param, s.sigma, None, None, geometry[name], structure) if name in free
+                        else ParamResult(param, s.sigma, s.mu, param_grads[name], geometry[name], structure))
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

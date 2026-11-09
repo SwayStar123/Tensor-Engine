@@ -39,7 +39,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, 
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
-from tensor_engine.sde import TrainingScale, parameter_schedules
+from tensor_engine.sde import TrainingScale, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
@@ -600,6 +600,12 @@ def test_a_stepped_weight_shared_across_exposures_is_refused():
         parameterize(d, ADAM, training=TrainingScale())
     with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
         parameter_schedules(d, ADAM, TrainingScale())
+
+
+@pytest.mark.parametrize("names", ["router", ("not_a_parameter",)], ids=["bare str", "unknown name"])
+def test_exposures_of_names_that_are_not_parameters_are_refused(names):
+    with pytest.raises(ValueError, match="not parameters of the graph"):
+        parameter_exposures(_tied_top1_router(cut=False), names)
 
 
 @pytest.mark.parametrize("bias", [False, True])

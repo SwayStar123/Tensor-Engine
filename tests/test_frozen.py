@@ -185,7 +185,7 @@ def test_a_gradient_free_pretrained_parameter_was_never_trained():
     h = g.stop_gradient(g.linear(g.input("x", d, encoding="dense"), d, "W_cut"), "h_cut")
     g.loss(g.linear(g.linear(h, d, "W"), d, "W_out"))
     g.freeze("W_cut", pretrained=True)
-    message = rf"pretrained W_cut: trainable, it gets no step \({GRADIENT_CUT_PARAMETER.name}\), so pretraining never"
+    message = rf"pretrained W_cut: trainable but unstepped \({GRADIENT_CUT_PARAMETER.name}\): pretraining never"
     with pytest.raises(DerivationError, match=message):
         derive_for(g, ADAM)
 

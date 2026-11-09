@@ -564,7 +564,7 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     try:
         rests = orders(derivation, optimizer).trained_alignment
     except (InvalidState, NoLimit, ScaleTooComplex):
-        return frozenset(p for p, r in derivation.params.items() if r.mu is not None), REFUSED_RECURRENCE
+        return derivation.stepped, REFUSED_RECURRENCE
     changed = {op.param.name for op in derivation.graph.ops
                if op.param is not None and op.output.name in rests.get("delta", ())}
     return frozenset(rests.get("grad", frozenset()) | rests.get("update", frozenset()) | changed), TRAINED_ALIGNMENT
@@ -682,7 +682,7 @@ def init_forward(derivation) -> dict[str, Scale | None]:
     there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
     graph = derivation.graph
     zero = zero_init_params(derivation)
-    trained = {p for p, r in derivation.params.items() if r.mu is not None}
+    trained = derivation.stepped
     _, exact = zero_at_init(graph, zero)
     now = {p: replace(s, mu=None, grown=None) if p in trained else s for p, s in derivation.scales.items()}
     a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)

@@ -100,7 +100,7 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
 
     def corrupt(graph, d, refuse=False):
         d = original(graph, d, refuse)
-        d.params["W_in"].grad_out = d.params["W_in"].grad_out + Mono.of(width=1)
+        d.params["W_in"].grad = d.params["W_in"].grad + Mono.of(width=1)
         return d
 
     monkeypatch.setattr(solver, "_at_returned_rules", corrupt)

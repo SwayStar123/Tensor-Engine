@@ -415,7 +415,7 @@ class Linear(Primitive):
         routed = support_stated(op)
         sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
         if gradient_formed(op, d, 0):
-            g = d.grad[y]           # this use's output gradient (a detached or shared parameter's own is not it)
+            g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
             contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
             members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
             summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)

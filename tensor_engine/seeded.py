@@ -279,7 +279,7 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
 
     def spaces(t, axes) -> dict:
         return {union.find(("t", t.name, k)): t.dims[k].name for k in axes}
-    stepped = {name for name, r in d.params.items() if r.mu is not None}
+    stepped = d.stepped
     found = []
     for first in graph.ops:
         for last in graph.ops:

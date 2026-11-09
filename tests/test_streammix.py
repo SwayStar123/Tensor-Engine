@@ -391,7 +391,7 @@ def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_grad
         d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
                                    eps=eps)
         r = parameterize(d, optimizer)
-        return {name: (d.params[name].grad_out, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
+        return {name: (d.params[name].grad, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
 
     exact = scales(0.0)
     assert scales(1e-6) == exact
