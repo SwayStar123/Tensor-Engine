@@ -58,8 +58,8 @@ theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → Chan
     (hunembed : LinearInitClaims A r (q 12) (q 13) (Attn.width (-1)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width 1) [Attn.width 1]) :
     EvaluatesTo 1 Attn.ops Attn.vals ∧ ∀ i (hi : i < Attn.vals.length), ChangeR A r (q i) Attn.vals[i] := by
-  have hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) (Attn.seq 1) (Attn.seq 1) := by
-    rw [h7, h5, h8]; exact R.claims
+  have hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) one (Attn.seq 1) := by
+    rw [h7, h5, h8]; exact R.claims.coherent hr
   exact ⟨Attn.evaluates, attn_plain_adam_bounds hr q hx hxl hembed hembed_low hln hW_q hW_k hW_v hscores hprobs hattn
     hmerge hW_o hres hres_low hln_f hunembed⟩
 
