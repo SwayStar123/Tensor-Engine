@@ -11,10 +11,10 @@ import Mathlib.Algebra.Field.GeomSum
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Recurrence
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
 
 open MeasureTheory ProbabilityTheory
 
@@ -25,29 +25,6 @@ namespace RecurrenceProofs
 /-- The line t ↦ x + t dx has derivative dx at 0. -/
 lemma line_hasDerivAt (x dx : ℝ) : HasDerivAt (fun t : ℝ => x + t * dx) dx 0 := by
   simpa using ((hasDerivAt_id (0 : ℝ)).mul_const dx).const_add x
-
-/-- ‖y - c k (k · y)‖² = ‖y‖² - c (2 - c ‖k‖²) (k · y)² for the decayed column y = α ⊙ x. -/
-lemma erase_sq_sum {n : ℕ} (c : ℝ) (α k x : Fin n → ℝ) :
-    ∑ i, (α i * x i - c * k i * ∑ l, k l * (α l * x l)) ^ 2
-      = ∑ i, (α i * x i) ^ 2 - c * (2 - c * ∑ i, k i ^ 2) * (∑ l, k l * (α l * x l)) ^ 2 := by
-  generalize hd : ∑ l, k l * (α l * x l) = d
-  have h : ∑ i, (α i * x i - c * k i * d) ^ 2
-      = ∑ i, (α i * x i) ^ 2 - 2 * c * d * (∑ i, k i * (α i * x i)) + c ^ 2 * d ^ 2 * ∑ i, k i ^ 2 := by
-    rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun i _ => by ring
-  rw [h, hd]
-  ring
-
-/-- A decay bounded by amax in absolute value shrinks the squared norm by at most amax². -/
-lemma decay_sq_sum_le {n : ℕ} (amax : ℝ) (α x : Fin n → ℝ) (h : ∀ i, |α i| ≤ amax) :
-    ∑ i, (α i * x i) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2 := by
-  rw [Finset.mul_sum]
-  refine Finset.sum_le_sum fun i _ => ?_
-  have ha : α i ^ 2 ≤ amax ^ 2 := by
-    rw [← sq_abs]
-    exact pow_le_pow_left₀ (abs_nonneg _) (h i) 2
-  rw [mul_pow]
-  exact mul_le_mul_of_nonneg_right ha (sq_nonneg _)
 
 end RecurrenceProofs
 
@@ -94,28 +71,6 @@ theorem delta_rule_unroll_scaling_holds : delta_rule_unroll_scaling := by
   simp only [← Real.rpow_add hN]
   congr 1
   ring
-
-/-! ### delta_rule_contraction -/
-
-theorem delta_rule_contraction_identity_holds : delta_rule_contraction_identity := by
-  intro n e β amax α k x
-  have hid := erase_sq_sum (e * β) α k x
-  refine ⟨hid, decay_sq_sum_le amax α x, fun ha hc hc2 => ?_, fun ha hc hc2 => ?_⟩
-  · have hnn : 0 ≤ e * β * (2 - e * β * ∑ i, k i ^ 2) * (∑ l, k l * (α l * x l)) ^ 2 :=
-      mul_nonneg (mul_nonneg hc (by linarith)) (sq_nonneg _)
-    rw [hid]
-    linarith [decay_sq_sum_le amax α x ha]
-  · -- the transpose: decay after the erasure; the erasure alone (α = 1) does not increase the norm
-    have h1 := erase_sq_sum (e * β) (fun _ => (1 : ℝ)) k x
-    simp only [one_mul] at h1
-    have hnn : 0 ≤ e * β * (2 - e * β * ∑ i, k i ^ 2) * (∑ l, k l * x l) ^ 2 :=
-      mul_nonneg (mul_nonneg hc (by linarith)) (sq_nonneg _)
-    have hle : ∑ i, (x i - e * β * k i * ∑ l, k l * x l) ^ 2 ≤ ∑ i, x i ^ 2 := by
-      rw [h1]; linarith
-    have ham : 0 ≤ amax ^ 2 := sq_nonneg _
-    calc ∑ i, (α i * (x i - e * β * k i * ∑ l, k l * x l)) ^ 2
-        ≤ amax ^ 2 * ∑ i, (x i - e * β * k i * ∑ l, k l * x l) ^ 2 := decay_sq_sum_le amax α _ ha
-      _ ≤ amax ^ 2 * ∑ i, x i ^ 2 := mul_le_mul_of_nonneg_left hle ham
 
 theorem delta_rule_contraction_scaling_holds : delta_rule_contraction_scaling := by
   intro N b ξ s hN

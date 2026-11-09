@@ -84,7 +84,8 @@ theorem Attn.evaluates : EvaluatesTo 1 Attn.ops Attn.vals := evaluatesTo_of_run 
     `Rules/Examples.lean`, solve's network by the differential test), at every tensor: the second moment at init
     and the mean-square change per step in each channel are at most a constant times N^(2 e) along any ray of the
     axes (width, seq) for the exponents e the engine derives (the attention weights seq^-1, the attention output
-    and the residual branch seq^-1/2 at init, the logits width^-1/2; every change O(1), the weights' seq^-1).
+    and the residual branch O(1) at init: q, k and v of one input, read coherent; the logits width^-1/2; every
+    change O(1), the weights' seq^-1).
     Given only the claims on the real quantities at each op, the input's scale, and (for the norms' inputs: the
     embedding's output and the residual sum) the lower claims: the embedding's init identity with its variance from
     below, the sum not cancelling its stream part. -/
@@ -101,7 +102,7 @@ theorem attn_plain_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])
     (hscores : ContractClaims A r (q 3) (q 4) (q 6) one one one)
     (hprobs : SoftmaxClaims A r (q 6) (q 7) (Attn.seq 1))
-    (hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) (Attn.seq 1) (Attn.seq 1))
+    (hattn : AttendClaims A r (q 7) (q 5) (q 8) (Attn.seq 1) one (Attn.seq 1))
     (hmerge : ReshapeClaims A r (q 8) (q 9))
     (hW_o : LinearInitClaims A r (q 9) (q 10) (Attn.width (-1/2)) (Attn.width (-1)) (Attn.width (-1)) one
       (Attn.width 1) (Attn.width (1/2)) [Attn.width 1])

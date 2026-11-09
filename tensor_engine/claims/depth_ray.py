@@ -16,7 +16,8 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "Mathlib.Analysis.SpecialFunctions.Pow.Real", "TensorEngine.Proofs.DepthRay.AdamMlp",
     "TensorEngine.Proofs.DepthRay.DriftHalfBridge", "TensorEngine.Proofs.DepthRay.InitLimit",
     "TensorEngine.Proofs.DepthRay.Lower", "TensorEngine.Proofs.DepthRay.OneStepJoint",
-    "TensorEngine.Proofs.DepthRay.Prefix", "TensorEngine.Proofs.DepthRay.SphereInit")
+    "TensorEngine.Proofs.DepthRay.Prefix", "TensorEngine.Proofs.DepthRay.SphereInit",
+    "TensorEngine.Proofs.NormStreamJoint.Floor")
 LEAN_OPENS = ("MeasureTheory",)
 
 DEPTH_RAY_SGD_EXPONENTS = Claim(
@@ -446,6 +447,34 @@ NGPT_MLP_TRANSPORT = Claim(
         ≤ lam * (2 * (2 * S + A * (dB * aA + aB * dA) / β)) / L""".replace("NGM", _NGM).replace("NG ", _NG + " "),
 )
 
+NGPT_TRANSPORT_LOCAL = Claim(
+    name="ngpt_transport_local",
+    used_by=("a special case of NORMALIZED_STREAM_TRANSPORT (its `special_cases`): the transport bound at alpha = 1 (p27 "
+             "Thm 8, deterministic core) on the executed `ngptStream`, conditional on the realised average of K_l Λ_l "
+             "being O(1), the assumption's own average clause; step init and lr L^-1, so |factor·step| <= A/L with A "
+             "growing with the number of Adam steps"),
+    statement=("For the executed normalised stream with |factor·step_l| <= A/L, L >= 32A, stream eps in [0, 1/4], "
+               "eps_B > 0, K_l-Lipschitz branches (a metric bound: no Jacobians, ReLU included) and starts with "
+               "ms <= 1, ms + eps >= 1 - d0, d0 + 4A/L <= 1/8: the distance of two streams grows from block j to m by at "
+               "most exp(4(d0 + 4A/L) + (A/L) sum_(j<=k<m) (17 + K_k Λ_k)), Λ_k = min(1/√eps_B, 2/max(r(F x_k), r(F y_k))) "
+               "the branch normaliser's local constant at the realised states, r = √(ms + eps_B). Free of width and depth "
+               "given the realised average of K_k Λ_k is O(1): that average (p27 (5.2)) is probabilistic and open here. "
+               "No lower bound on the raw branch RMS is assumed; the global floor Λ <= 1/√eps_B is a corollary, vacuous "
+               "at eps_B = 1e-12."),
+    terms=(),
+    lean_identity="""∀ (n L : ℕ) (eps epsB factor A d0 : ℝ) (step : ℕ → Fin n → ℝ) (F : ℕ → (Fin n → ℝ) → Fin n → ℝ) (K : ℕ → ℝ)
+    (x0 y0 : Fin n → ℝ),
+  0 ≤ eps → eps ≤ 1 / 4 → 0 < epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 + 4 * (A / L) ≤ 1 / 8 →
+  DepthRay.SInv eps d0 x0 → DepthRay.SInv eps d0 y0 → (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
+  (∀ l < L, 0 ≤ K l) →
+  (∀ l < L, ∀ x y, Programs.ResNet.nrm (fun i => F l x i - F l y i) ≤ K l * Programs.ResNet.nrm (fun i => x i - y i)) →
+  ∀ j m : ℕ, j ≤ m → m ≤ L →
+    Programs.ResNet.nrm (fun i => NG step F x0 m i - NG step F y0 m i)
+      ≤ Real.exp (4 * (d0 + 4 * (A / L)) + A / L * ∑ k ∈ Finset.Ico j m,
+          (17 + K k * NormStreamJoint.branchLam epsB (F k (NG step F x0 k)) (F k (NG step F y0 k))))
+        * Programs.ResNet.nrm (fun i => NG step F x0 j i - NG step F y0 j i)""".replace("NG ", _NG + " "),
+)
+
 NGPT_MLP_TRANSPORT_INIT = Claim(
     name="ngpt_mlp_transport_init",
     used_by=("the same alpha = 1 normalised-stream rows as `ngpt_mlp_transport` at a Gaussian init (iid N(0,1) blocks, the "
@@ -701,7 +730,7 @@ PREFIX_LINEAR_ONE_STEP_ALPHA_HALF = Claim(
 CLAIMS = (DEPTH_RAY_SGD_EXPONENTS, AVG_OPNORM_EVENT, PRENORM_SGD_T_STEPS_ALPHA_ONE, PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO,
           PRENORM_ONE_STEP_LOWER_ALPHA_ONE, PRENORM_ONE_STEP_LOWER_ALPHA_ONE_SMALL, DEPTH_COHERENCE_SLACK, PREFIX_L2,
           PREFIX_MAX_SLACK, STREAM_MIN_MS, INIT_BACKWARD_ALPHA_HALF, INIT_STREAM_MS_JOINT_RAY, PRENORM_MLP_TRAINED_ALPHA_ONE,
-          NGPT_MLP_TRANSPORT, NGPT_MLP_TRANSPORT_INIT, INIT_STREAM_LIMIT_ALPHA_ONE, BACKWARD_LEAVE_ONE_OUT,
+          NGPT_MLP_TRANSPORT, NGPT_TRANSPORT_LOCAL, NGPT_MLP_TRANSPORT_INIT, INIT_STREAM_LIMIT_ALPHA_ONE, BACKWARD_LEAVE_ONE_OUT,
           TRAINED_LIMIT_ONE_STEP_ALPHA_ONE, ZERO_BRANCH_ODE_ALPHA_ONE, TRAINED_LIMIT_JOINT_RAY_ALPHA_ONE,
           TRAINED_LIMIT_JOINT_RAY_NONDEGENERATE, PREFIX_LINEAR_ONE_STEP_ALPHA_HALF)
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -714,7 +743,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "DepthRay.loo_core", "DepthRay.hadamard_loo", "DepthRay.init_fwd_L2", "DepthRay.init_bwd_L2", "DepthRay.x1_loo_L2",
     "DepthRay.noise_L2", "DepthRay.stream1_L2", "DepthRay.ode_exists", "DepthRay.lln_L2",
     "DepthRay.DriftHalf.prefix_iso", "DepthRay.DriftHalf.prefix_tangent", "DepthRay.euler_path",
-    "DepthRay.zbeta_limit_pw", "DepthRay.event_compl_le", "DepthRay.prob_joint_le", "DepthRay.prob_zero_le",
+    "NormStreamJoint.ngpt_transport_floor", "NormStreamJoint.ngpt_mlp_transport_local",
+    "NormStreamJoint.ngpt_transport_local_witness", "DepthRay.zbeta_limit_pw", "DepthRay.event_compl_le", "DepthRay.prob_joint_le", "DepthRay.prob_zero_le",
 )
 
 __all__ = claim_exports(globals())
