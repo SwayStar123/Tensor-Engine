@@ -70,6 +70,8 @@ from .tape import Layout, Node, Tape, Unknown, exact, regroup
 from .updates import Hyper, take_unreached
 
 SLICES = 16     # the most slices of a random init given their own parity sources (a product computes one part each)
+SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
+             "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
 SHARED_SLICES = "slices along fixed axes share one parity source"      # the issue `LimitModel._slices` records
 
 INDEPENDENT_COORDINATES = Stated(
@@ -975,6 +977,9 @@ class LimitModel:
         matrices = [m for p in self.params.values()
                     for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
         trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
+        for m in matrices:
+            if m.gauss is not None and m.gauss.fill >= 1:
+                trace.issues.append(f"{m.key}: {SATURATED}")
         trace.zdot_raw_moment_standard_errors = {
             m.key: m.gauss.zdot_raw_moment_standard_errors for m in matrices
             if m.gauss is not None and m.gauss.zdot_raw_moment_standard_errors}

@@ -638,9 +638,10 @@ def test_expand_over_growing_heads_limit():
     one that is odd under a source (`Tape._summed`)."""
     tokens, targets, _ = data(batch=4, positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8}
-    # eight particles per base unit, so the limit's sum over the heads is rescaled (r = 16, 64 times the base) rather than
-    # equal to the finite sum by coincidence; the gradient of the shared value is the row the backward sum decides
-    cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
+    # 32 particles per base unit, so the limit's sum over the heads is rescaled (r = 16, 64 times the base) rather than
+    # equal to the finite sum by coincidence (8 per unit saturated W_o's regression basis, 128 of 128: `SATURATED`); the
+    # gradient of the shared value is the row the backward sum decides
+    cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=32,
                           limit_seeds=3, finite_seeds=4, gradients=True)
     assert_matches(cmp, 64, at_least=2, slack=0.1)
     # without the sum's factor the shared value's gradient is 59% off at r = 16, with it 13% (tolerance 14%)
@@ -822,14 +823,24 @@ def test_runtime_selected_table_offset_limit_at_two_extents():
 def test_dropout_limit(per):
     """The mask is a fresh i.i.d. vector of the program every pass (per-example: one value per example): the
     network's RMS with the masks drawn, through training, against finite width. A per-example mask is a few random
-    numbers (one per example), so its tolerance is the sampling error of that many."""
+    numbers (one per example), so its tolerance is the sampling error of that many. Per example the batch is 128: the
+    loss seed's expansion over the logits' series (orders 0, -1/2, -1) gives each matrix about 3 x 128 backward columns
+    per step, which at 32 particles per unit (512 hidden) span all of them (`SATURATED`, reported); 64 per unit leave
+    the regressions about half the particles."""
+    from tensor_engine.tp.program import SATURATED, LimitModel
     gen = torch.Generator().manual_seed(0)
     batch = 128 if per == "example" else 4
     x = torch.randn(batch, 1, 8, generator=gen)
     tokens, targets = torch.zeros(batch, 1, dtype=torch.long), torch.randint(0, 4, (batch, 1), generator=gen)
-    cmp = limit_vs_finite(dropout_mlp(p=0.3, per=per), ADAM, {"in": 8, "hidden": 16, "out": 4}, tokens, targets, 2,
-                          inputs={"x": x}, finite_seeds=4, limit_seeds=3)
+    graph, base, virtual = dropout_mlp(p=0.3, per=per), {"in": 8, "hidden": 16, "out": 4}, 64 if per == "example" else 32
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, inputs={"x": x}, finite_seeds=4, limit_seeds=3,
+                          virtual=virtual)
     assert_matches(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8, slack=0.15 if per == "example" else 0.05)
+    if per == "example":
+        d = derive_for(graph, ADAM, init_independent_of=("depth",))
+        saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
+            tokens, targets, 2, {"x": x})
+        assert [i.split(": ", 1)[1] for i in saturated.issues] == [SATURATED]
 
 
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------

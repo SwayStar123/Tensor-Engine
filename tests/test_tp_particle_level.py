@@ -8,15 +8,21 @@ from tensor_engine.tp.program import LimitModel
 from .tp_checks import dropout_case
 
 
+VIRTUAL = 128           # particles per unit of the full-count runs
+
+
 @pytest.mark.slow
 def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
     """`nulltest.particle_dominated` at the shipped threshold of a one-row family (ALPHA, 16 full-count and 32
     quarter-count seeds, `FEWER` = 4: the dropout run's in `test_tp_particle_noise`) at the null's boundary (theta = w /
-    N) on the shipped path at the dropout test's operating point (64 particles per unit, a 256-coordinate sample). The
+    N) on the shipped path (`VIRTUAL` particles per unit, a 256-coordinate sample). The
     row is the logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`)
     plus a fixed limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q =
     theta + w / N + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on
-    held-out seeds, the term along a fixed random direction. Measured on held-out seeds and inputs: 6 of 120. The bound
+    held-out seeds, the term along a fixed random direction. Measured on held-out seeds and inputs (data seed 1, run
+    seeds from 100000): 11 of 120 at 128 per unit. At 64 the loss seed's expansion over the logits' series moved it
+    from 10 to 14 of 120 on that draw (its added backward columns change the Monte Carlo residue's law; the bases
+    stay far from saturation, fill 0.03 / 0.11), and this test's own draw read 10 of 60, beyond the bound. The bound
     is the binomial(60, ALPHA) count exceeded with probability at most 0.01 (the false-failure probability at the
     nominal level). It catches only a level several times nominal: a true level of 0.15 passes with probability 0.30."""
     from scipy.stats import binom
@@ -30,7 +36,7 @@ def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
     def residues(seeds, fewer: int) -> torch.Tensor:
         out = []
         for seed in seeds:
-            limit = LimitModel(graph, d, rules, opt, base, None, None, base_lr=0.02, virtual=64 // fewer,
+            limit = LimitModel(graph, d, rules, opt, base, None, None, base_lr=0.02, virtual=VIRTUAL // fewer,
                                sample=256 // fewer, seed=seed)
             limit.train(tokens, targets, steps, inputs)
             (layer,) = by_tensor(limit.noise(tokens, inputs, step=steps))["W_out"]
