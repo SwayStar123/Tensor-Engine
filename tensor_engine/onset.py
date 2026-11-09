@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 import math
-from typing import Callable, Iterable
+from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
 from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
@@ -28,7 +28,7 @@ from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witne
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, LOCAL
+from .primitives.base import ANY, LOCAL, PARAM, passes
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -197,24 +197,46 @@ def _init_blocks(graph: Graph, pzero: dict[str, bool]) -> tuple[dict[str, bool],
             {t: frozenset().union(*(copies[t] for _, copies in blocks)) for t in blocks[0][1]})
 
 
-def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = None, finite: bool = False
-                     ) -> frozenset[str]:
-    """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse
-    sweep of the ops' invariances (`Primitive.invariance`), a parameter being invariant (`ANY`) if every use of it is.
-    ``finite``: only those the loss ignores whatever their values (none of their uses only locally invariant, `LOCAL`).
-    ``copies``: the axes along which each tensor's slices are identical (one block's, `_blocks`), at which some
-    invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias
-    on a softmax's keys)."""
-    _, null, _ = invariances(graph, copies, finite)
-    return frozenset(p for p, flag in null.items() if flag)
+def invariant_params(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
+                     zero: Iterable[str] = (), finite: bool = False) -> frozenset[str]:
+    """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.LOSS_INVARIANT_PARAMETER`): a
+    reverse sweep of the ops' invariances (`Primitive.operand_invariances`), a parameter being invariant (`ANY`) if every
+    use of it is. ``copies``: the axes (positions) along which each tensor's slices are identical (one block's, `_blocks`), at which
+    some invariances hold only; default none, the invariances of every block at every step (e.g. a position-constant bias on
+    a softmax's keys). ``zero``: as `onset`'s, for `eps_dominated`. ``finite``: only those the loss ignores whatever
+    their values (none of their uses only locally invariant, `LOCAL`)."""
+    return frozenset(invariant_reliance(graph, copies, zero, finite))
 
 
-def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None, finite: bool = False
-                ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str]]:
-    """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.invariance`), per parameter
-    whether the loss ignores its complete gradient, and the outputs of the parameter uses whose own contribution is
-    structurally zero. ``copies`` maps tensor names to the axes they are copied along (default none); ``finite``: as
-    `invariant_params`'. The result is (kinds per tensor, null flag per parameter, names of the null use outputs)."""
+def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
+                       zero: Iterable[str] = (), finite: bool = False) -> dict[str, tuple[Stated, ...]]:
+    """`invariant_params` with the assumptions each one's invariance rests on (the ops' `Rescaling.stated`, e.g. a
+    norm's eps dominance for a gain before it)."""
+    found = invariances(graph, copies, eps_dominated(graph, zero), finite)
+    return {p: tuple(found.reliance[p]) for p, flag in found.null.items() if flag}
+
+
+def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
+    """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
+    (`Primitive.eps_dominated`)."""
+    z = _zeros(graph, dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True))
+    return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
+
+
+class Invariances(NamedTuple):
+    """`invariances`' result."""
+    kinds: dict[str, frozenset]                 # per tensor, its invariance kinds
+    null: dict[str, bool]                       # per parameter, whether the loss ignores its complete gradient
+    null_uses: frozenset[str]                   # the outputs of the parameter uses structurally zero on their own
+    reliance: dict[str, dict[Stated, None]]     # per parameter, the assumptions its invariance rests on
+
+
+def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
+                dominated: Collection[str] = (), finite: bool = False) -> Invariances:
+    """The reverse sweep of `invariant_params` (`Primitive.operand_invariances`); a parameter's reliance is what is
+    stated on the slots whose invariance an op derived. ``copies`` maps tensor names to the axes they are copied along
+    (default none); an op whose output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need
+    its normalising moment above its eps; ``finite``: as `invariant_params`'."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
@@ -222,27 +244,41 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None, f
     kinds_of: dict[str, frozenset] = {}
     null: dict[str, bool] = {}
     null_uses: set[str] = set()
+    relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
+    reliance: dict[str, dict[Stated, None]] = {}
     for op in reversed(graph.ops):
         out = _joined(uses[op.output.name])
         kinds_of[op.output.name] = out
-        operands = of(op).operand_invariances(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
-        for t, kinds in zip(op.inputs, operands):
+        operands, own = (
+            [of(op).operand_invariances(op, o, [copies.get(t.name, frozenset()) for t in op.inputs])
+             if op.output.name not in dominated else [passes(o)] * (len(op.inputs) + (op.param is not None))
+             for o in (out, frozenset())])
+        stated = of(op).rescaling(op).stated
+        slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
+        # a slot inherits the output's reliance where the output's invariance changed what the op derived for it
+        reads = [{**(relies[op.output.name] if kinds != base else {}),
+                  **dict.fromkeys(stated.get(slot, ()) if kinds - passes(out) else ())}
+                 for slot, kinds, base in zip(slots, operands, own)]
+        for t, kinds, read in zip(op.inputs, operands, reads):
             uses[t.name].append(kinds)
+            relies[t.name] |= read
         if op.param is not None:
             invariant = ANY in operands[len(op.inputs)] and not (finite and LOCAL in operands[len(op.inputs)])
             null[op.param.name] = null.get(op.param.name, True) and invariant
+            reliance.setdefault(op.param.name, {}).update(reads[-1])
             if invariant:
                 null_uses.add(op.output.name)
     for name, kinds in uses.items():
         kinds_of.setdefault(name, _joined(kinds))
-    return kinds_of, null, frozenset(null_uses)
+    return Invariances(kinds_of, null, frozenset(null_uses), reliance)
 
 
-def loss_ignored(graph: Graph) -> frozenset[str]:
-    """Tensors the loss is invariant to whatever their values (`invariances`: `ANY`): their gradient is identically
-    zero, by a cancellation (`cancelled`)."""
-    return rule_memo.once(("loss ignored", graph), graph, lambda: frozenset(
-        t for t, kinds in invariances(graph)[0].items() if ANY in kinds))
+def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
+    """Tensors the loss is invariant to whatever their values (`invariances`: `ANY`; ``zero``: as `invariant_params`'):
+    their gradient is identically zero, by a cancellation (`cancelled`)."""
+    zero = tuple(sorted(zero))
+    return rule_memo.once(("loss ignored", graph, zero), graph, lambda: frozenset(
+        t for t, kinds in invariances(graph, dominated=eps_dominated(graph, zero)).kinds.items() if ANY in kinds))
 
 
 def loss_read(graph: Graph) -> frozenset[str]:
@@ -254,20 +290,22 @@ def loss_read(graph: Graph) -> frozenset[str]:
     return frozenset(op.param.name for op in graph.ops if op.param is not None and op.output.name in upstream)
 
 
-def gradient_free(graph: Graph) -> frozenset[str]:
+def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     """Parameters, frozen or not, the loss reads (`loss_read`) whose gradient is identically zero at every block (every
     use passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
-    `invariant_params`; not `block_null`'s)."""
+    `invariant_params`; not `block_null`'s). ``zero``: as `invariant_params`'."""
+    zero = tuple(sorted(zero))
+
     def compute():
         reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False),
-                                     invariant_params(graph), loss_ignored(graph))
+                                     invariant_params(graph, zero=zero), loss_ignored(graph, zero))
         return loss_read(graph) - reached
-    return rule_memo.once(("gradient free", graph), graph, compute)
+    return rule_memo.once(("gradient free", graph, zero), graph, compute)
 
 
-def untrained(graph: Graph) -> frozenset[str]:
-    """The trainable `gradient_free` parameters: never stepped, they keep their init as a frozen one."""
-    return frozenset(p for p in gradient_free(graph) if graph.params[p].trainable)
+def untrained(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
+    """The trainable `gradient_free` parameters: the derivation does not step them (`solve.unstepped_graph`)."""
+    return frozenset(p for p in gradient_free(graph, zero) if graph.params[p].trainable)
 
 
 def _joined(kinds: list[frozenset]) -> frozenset:
@@ -284,7 +322,7 @@ def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     mixing's consensus), a normalising consumer ignores a weighted read's scalar, so the read and mixing gates are not
     seen by the loss (`invariant_params` at that block's copies). A block whose start the earlier writes made distinct
     reads them live. A cancellation (`cancelled`): in floats a rounding residue."""
-    return cancelled(graph, zero) - invariant_params(graph)
+    return cancelled(graph, zero) - invariant_params(graph, zero=zero)
 
 
 def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
@@ -293,7 +331,7 @@ def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     tensor's own copies are left out, its consumers' kept: an invariance at a zero is a zero product)."""
     def compute():
         pzero = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-        return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]})
+        return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]}, zero)
                                    for zeros, copies in _blocks(graph, pzero)))
     return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
 
@@ -404,7 +442,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
-    null, ignored = invariant_params(graph), loss_ignored(graph)
+    null, ignored = invariant_params(graph, zero=zero), loss_ignored(graph, zero)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -444,9 +482,6 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
                 change[t] = k
     used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null,
                               ignored)
-    init_zero = states[0][1]
-    eps_dominated = [op.output.name for op in graph.ops
-                     if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
     rankings = {op.output.name: rules.ranking_tensor(rules.ranked(op)) for op in graph.ops if rules.reselects(op)}
     zeros, copies = _init_blocks(graph, states[0][0]) if rankings else ({}, {})
     sources = _zero_sources(graph, zero) if any(zeros[t.name] for t in rankings.values()) else {}
@@ -454,7 +489,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     copied = {op: t.dims[-1].name for op, t in rankings.items()
               if op not in tied and len(t.dims) - 1 in copies[t.name]}
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
-                   sorted(set(graph.params) - used), eps_dominated,
+                   sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
                    copied)
     return result.check() if strict else result
@@ -608,8 +643,8 @@ def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dic
 
 
 def zero_init_params(derivation) -> frozenset[str]:
-    """The parameters exactly zero at init: zero-init (no sigma), trained or not (an untrained one stays zero: its
-    scales' grown part is a stand-in), but no pretrained one (its grown part is its init)."""
+    """The parameters exactly zero at init: zero-init (no sigma), trained or not (a frozen one stays zero: its scales'
+    grown part is a stand-in), but no pretrained one (its grown part is its init)."""
     graph = derivation.graph
     return frozenset(p for p, s in derivation.scales.items() if s.sigma is None and not graph.params[p].pretrained)
 
@@ -692,7 +727,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     geometry = param_geometry(graph)
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
-    dormant = zero - set(trained)       # untrained zero-init: zero for good, never read at its stand-in growth
+    dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
     on = onset(graph, zero, strict=False)
     scales = derivation.scales
     read, unsettled, change, tensor_grad, training, at_init = start()

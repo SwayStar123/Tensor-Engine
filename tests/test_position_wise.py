@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import Graph, Mono
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.parameterization import Rule
+from tensor_engine.parameterization import Rule, Status
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_model import GraphModel, Shape
@@ -21,7 +21,8 @@ def _slots(value, order):
 
 def _model(g, base, ratios, depths):
     roles = parameter_roles(g)
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], plain_step=True,
+                        status=Status.STEPPED)
              for name in g.params}
     fixed = {d.name: d.base_size for d in g.dims.values() if d.base_size is not None}
     return GraphModel(g, None, rules, Shape(fixed | base, {"width": 1.0, "depth": 1.0} | dict(ratios), depths)).double()
@@ -83,7 +84,7 @@ def _pointwise():
     z = g.stop_gradient(g.zero(z, "zeroed"), "detached")
     z = g.linear(z, ff, "W")
     one, copies, cls = g.dim("one", base_size=1), g.dim("copies", base_size=2), g.dim("cls", base_size=3)
-    g.loss(g.expand(g.feature_reduce(z, ff, one, "pooled", "mean", (2,), True), (copies, one), "expanded"))
+    g.loss(g.expand(g.feature_reduce(z, ff, one, "pooled", "mean", (2,), True), (copies, one), "expanded", new=(0,)))
     split = g.reshape(z, (h, hd), "split")
     g.loss(g.concat([split, split], (h, g.dim("hd2", width=1)), "cat_features"))
     g.loss(g.feature_softmax(g.linear(z, cls, "W_cls"), cls, "soft"))
@@ -108,7 +109,7 @@ def _stream_ops():
     block = g.linear(x, d, "W_block")
     g.loss(g.depth_read(stack, "read", partial=block))
     g.loss(g.depth_push(stack, block, "push"))
-    hyper = g.stream(g.expand(g.linear(x, d, "embed_n"), (n, d), "copies"), "hyper", depth=Mono.of(depth=1))
+    hyper = g.stream(g.expand(g.linear(x, d, "embed_n"), (n, d), "copies", new=(0,)), "hyper", depth=Mono.of(depth=1))
     xh = g.norm(hyper, "xh", gain=False)
     mixing = g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_mix"), "S_mix"), n, n, "mixing", eps=0.0)
     write = g.act(g.bias(g.linear(xh, (n,), "W_write"), "S_write"), "sigmoid", "write")

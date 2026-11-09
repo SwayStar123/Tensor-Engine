@@ -120,11 +120,12 @@ for list in "$configs/$phase"-n*.list; do
     pairs+=("$nodes:$count")
 done
 ((${#lists[@]})) || { echo "phase $phase generated no work"; exit 1; }
-throttles=$(array_throttles "${pairs[@]}")    # the phase's arrays run at once: together within MAX_NODES
-readarray -t throttles <<<"$throttles"
+arrays=$(array_jobs "${pairs[@]}")    # the phase's arrays run at once: together within MAX_NODES
+readarray -t arrays <<<"$arrays"
 jobs=()
-for i in "${!lists[@]}"; do
-    job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes="${pairs[i]%:*}" --array="0-$((${pairs[i]#*:} - 1))${throttles[i]}" experiments/release/slurm/run.sbatch "${lists[i]}")
+for array in "${arrays[@]}"; do
+    read -r i nodes offset size throttle <<<"$array"
+    job=$(sbatch --parsable --account="${ACCOUNT:?}" --nodes="$nodes" --array="0-$((size - 1))$throttle" experiments/release/slurm/run.sbatch "${lists[i]}" "$offset")
     jobs+=("${job%%;*}")
     # after every sbatch (the latest record wins): a failure on a later one must not leave the earlier arrays unrecorded
     printf '{"kind":"phase","variant":"%s","phase":"%s","jobs":[%s]}\n' "$variant" "$phase" "$(printf '"%s",' "${jobs[@]}" | sed 's/,$//')" >>"$log"

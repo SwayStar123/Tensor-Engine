@@ -155,6 +155,8 @@ sampling margin exceeds it ("underpowered") and names the seeds needed (at 60 se
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
+The example's batch x positions are read as the training step's uses per step and cap gradient ranks (uses below a
+width read rank one under HyperP, Shampoo and other full-rank rules), so trace with the training step's shape.
 The model must be built at `scale` (each parameter's sizes, each stack's depth), or setup refuses it. `param_groups`
 needs `base_betas` and, wherever a rule scales eps, `base_eps`. The base init std is read from the trace's base build under a fixed seed,
 so `init_` is reproducible across processes (only torch's CPU and CUDA RNGs are seeded, and restored after).

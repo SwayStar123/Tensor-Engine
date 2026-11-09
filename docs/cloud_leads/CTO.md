@@ -97,8 +97,8 @@ transfer, reached by keeping the engine general and principled.
 - Local sol for implementation and formalisation. No astra or `ultra` by default: it eats the plan's limits.
 - Hard maths goes to gpt-6-pro (no repo access, so put everything in the prompt). Its proof goes into
   `docs/research/` as unverified; then sol formalises it, and a Claude reviewer checks the statements.
-- A larger Codex job gets a local Opus pool lead that writes the Codex prompts, checks their output and opens the PR.
-  Pushing its execution to Codex Cloud keeps this PC free.
+- A larger Codex job gets a local Opus lead (ccpool `mode: local`) that splits it, runs Codex workers here, reviews
+  their output and pushes; every test and Lean build runs on the pushed branch in the cloud (CLAUDE.md "Agents").
 
 ## Next actions
 - Live state, open PRs and the critical path: `state.md`.

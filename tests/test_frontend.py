@@ -13,13 +13,15 @@ import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
+import torch.nn.utils.parametrize as parametrize
 
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
-from tensor_engine.assumptions import (ExactRank, bounded_data, bounded_input_range, positive_input_floor,
-                                       subgaussian_input)
+from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, ExactRank, bounded_data,
+                                       bounded_input_range, positive_input_floor, subgaussian_input)
+from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -40,6 +42,7 @@ from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGA
                                           data_premises, entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import module_conformance
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
 from tests.cached import copied
@@ -1323,7 +1326,7 @@ def test_repeated_blocks_accepts_structurally_indexed_module_names():
             self.layers = nn.Sequential(OrderedDict(
                 (f"encoder_layer_{i}", Block()) for i in range(depth)))
 
-    assert repeated_blocks(Stack(1), Stack(2)) == {"layers"}
+    assert repeated_blocks(Stack(1), Stack(2)) == {"layers": frozenset()}
 
 
 class FunctionalNorms(nn.Module):
@@ -1907,7 +1910,7 @@ def test_parameter_detachment_and_value_maps_are_per_use():
     trace(lambda width: PerUse(width, mapped=True), example, (16, 32), {"x": "BF"})
 
 
-def test_a_parameter_read_only_detached_by_the_loss_is_held_at_its_init():
+def test_a_parameter_read_only_detached_by_the_loss_is_not_stepped():
     class DetachedFirst(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -1920,9 +1923,103 @@ def test_a_parameter_read_only_detached_by_the_loss_is_held_at_its_init():
 
     traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
-    assert "parameter gain gets an identically zero gradient: held at its init (no step)" in derivation.issues
+    assert derivation.unstepped == {"gain": (GRADIENT_CUT_PARAMETER,)}
     assert derivation.params["gain"].mu is None and derivation.params["gain"].grad is None
     assert derivation.params["gain"].sigma is not None
+
+
+OPTIMIZERS = [None, SGD, ADAM, MUON]
+
+
+def _derived(graph, optimizer):
+    return derive(graph) if optimizer is None else derive_for(graph, optimizer)
+
+
+def _assert_live_derivation_unchanged_by_dead_branch(live, reference, dead):
+    assert {f"parameter {name} does not reach the loss" for name in dead} <= set(live.issues)
+    assert not dead & set(live.params) and not dead & set(live.param_stated)
+    assert {name: (r.sigma, r.mu, r.grad) for name, r in live.params.items()} == {
+        name: (r.sigma, r.mu, r.grad) for name, r in reference.params.items()}
+    for field in ("scales", "forward", "delta", "attained_delta", "param_stated", "rises", "stated"):
+        assert getattr(live, field) == getattr(reference, field), field
+
+
+def _dead_branch_graph(dead, trunk):
+    g = Graph()
+    d_in, d = g.dim("in"), g.dim("d", width=1)
+    h = g.linear(g.input("x", d_in, encoding="dense"), d, "embed")
+    if trunk:
+        t = g.add(g.linear(h, d, "a"), g.act(g.linear(h, d, "b"), "gelu", name="g"), "trunk")
+    else:
+        t = g.linear(h, d, "a")
+    if dead:
+        n = g.norm(h, "ln")
+        branch = g.act(g.linear(n, d, "d"), "gelu", name="dg")
+        g.norm(g.mul(branch, h, "prod") if trunk else branch, "ln2")
+    g.loss(g.linear(t, g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: "derive" if o is None else o.name)
+@pytest.mark.parametrize("trunk", [False, True], ids=["chain", "trunk"])
+def test_dead_graph_branch_ending_in_a_norm_leaves_the_live_derivation_unchanged(optimizer, trunk):
+    _assert_live_derivation_unchanged_by_dead_branch(
+        _derived(_dead_branch_graph(True, trunk), optimizer), _derived(_dead_branch_graph(False, trunk), optimizer),
+        {"d", "ln", "ln2"})
+
+
+class _Head(nn.Module):
+    def __init__(self, width, dead):
+        super().__init__()
+        self.fc = nn.Linear(8, width, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+        self.aux = nn.Linear(8, width, bias=False)
+        self.norm = nn.LayerNorm(width)
+        self.dead = dead
+
+    def forward(self, x):
+        if self.dead:
+            self.norm(self.aux(x))
+        return self.out(self.fc(x))
+
+
+def _trace_head(dead):
+    return trace(lambda width: _Head(width, dead), lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+
+
+@pytest.mark.parametrize("optimizer", [None, SGD, ADAM], ids=lambda o: "derive" if o is None else o.name)
+def test_dead_traced_head_ending_in_a_norm_leaves_the_live_derivation_unchanged(optimizer):
+    _assert_live_derivation_unchanged_by_dead_branch(
+        _derived(_trace_head(True).graph, optimizer), _derived(_trace_head(False).graph, optimizer),
+        {"aux.weight", "norm.weight"})
+
+
+def test_module_conformance_compares_the_live_graph_of_a_module_with_an_unused_head():
+    traced = _trace_head(True)
+    derivation = derive_for(traced.graph, ADAM)
+    result = module_conformance(lambda width: _Head(width, True), lambda m: (torch.randn(2, 8),), traced, derivation,
+                                parameterize(derivation, ADAM), ADAM, ratios=(2, 4, 8), seeds=2,
+                                gradient_scale="init")
+    dead = {"aux.weight", "norm.weight", "norm.bias"}
+    assert dead == set(result.unstepped) and result["width"]
+    assert not dead & {c.name for c in result["width"]}
+
+
+def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_and_the_multipliers():
+    traced, model, scale = _trace_head(True), _Head(16, True), {"width": 16}
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    dead = {"aux.weight", "norm.weight", "norm.bias"}
+    assert all(rules[name].status is Status.UNREACHED and UNREACHED_PARAMETER in rules[name].assumes
+               and rules[name].lr is None for name in dead)
+    before = {name: p.detach().clone() for name, p in model.named_parameters() if name.split(".")[0] in ("aux", "norm")}
+    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    assert {g["name"] for g in groups} == {"fc.weight", "out.weight"}
+    kept = traced.init_(model, rules, scale)
+    assert UNREACHED_PARAMETER in kept
+    assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
+    traced.apply_multipliers(model, rules, scale)
+    assert not any(parametrize.is_parametrized(m) for m in (model.aux, model.norm))
+    assert all(torch.equal(p, before[name]) for name, p in model.named_parameters() if name in before)
 
 
 def test_graph_model_executes_parameter_map_chains_after_perturbation():
@@ -6394,7 +6491,9 @@ def test_repeated_block_names_with_nonzero_indices_check_and_execute_depth(label
 
     traced = trace(Stack, lambda m: (torch.randn(2, 3, next(m.parameters()).shape[0]),), None, {"x": "BTF"},
                    axes={"width": (4, 8), "depth": (1, 2)})
-    assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in labels[:2])}
+    executed = labels[1::-1] if reverse else labels[:2]
+    assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in executed)}
+    assert traced.stack_blocks == {"layers": "layer_5"}
     assert traced.engine_name(f"layers.layer_{labels[1]}.proj.weight") == "layers.layer_5.proj.weight"
     deeper = Stack(4, 3)
     inputs = (torch.randn(2, 3, 4),)
@@ -6757,7 +6856,9 @@ def test_repeated_blocks_reject_swapped_parameter_uses():
         def forward(self, x):
             return self.blocks(x)
 
-    with pytest.raises(FrontendError, match="do not execute the same operations"):
+    first, second = (re.escape(f"'{name}', ('{name}.weight',), ('{name}.bias',)") for name in ("first", "second"))
+    with pytest.raises(FrontendError, match=f"block '1' executes the same operations as base block '0' on differently "
+                       f"named attributes \\(\\({second}, {first}\\) for \\({first}, {second}\\)\\)"):
         trace(Model, lambda _: (torch.randn(2, 2, 3),), None, {"x": "BTF"},
               axes={"depth": (1, 2)})
 
@@ -9605,3 +9706,34 @@ def test_tracing_leaves_fx_patch_table_unchanged():
     gm.recompile()
     assert [n.target for n in gm.graph.nodes if n.op == "call_function"] == [sqrt_softplus]
     assert _wrapped_fns_to_patch == before
+
+
+class _Hidden(nn.Module):
+    def __init__(self, width, batch, seq):
+        super().__init__()
+        self.inp = nn.Linear(8, width, bias=False)
+        self.hidden = nn.Linear(width, width, bias=False)
+        self.out = nn.Linear(width, 8, bias=False)
+        self.batch = batch
+        self.seq = seq
+
+    def forward(self, x):
+        return self.out(torch.relu(self.hidden(torch.relu(self.inp(x)))))
+
+
+@pytest.mark.parametrize(("batch", "seq", "rank"), [(2, 8, "one"), (8, 16, "full")])
+def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
+    """The example's batch x positions are the uses per step that cap a gradient's rank: HyperP's hidden matrix reads
+    rank one below the width (16 uses < 32) and full above it (128 uses), each equal to the same derivation with that
+    rank given."""
+    from tensor_engine.calculus import Assignment, Chain, Orthogonal
+    from tensor_engine.geometry import HYPERP
+    traced = trace(lambda width: _Hidden(width, batch, seq), lambda m: (torch.ones(m.batch, m.seq, 8),), (32, 64),
+                   {"x": "BTF"})
+    graph = traced.graph
+    hidden = graph.params["hidden.weight"]
+    assert HYPERP.transform_for(hidden, param_geometry(graph)["hidden.weight"]).rank == rank
+    given = Assignment([(applies, Chain(Orthogonal(rank=rank)) if update.name == "muon" else update, manifold)
+                        for applies, update, manifold in HYPERP.rules], "hyperp")
+    assert (parameterize(derive_for(graph, HYPERP), HYPERP)["hidden.weight"].lr
+            == parameterize(derive_for(graph, given), given)["hidden.weight"].lr)

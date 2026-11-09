@@ -51,7 +51,7 @@ def _mixed(batch_statistics: bool, doubled: bool) -> Graph:
     g = Graph(seq=Mono.of(seq=1))
     n, d = g.dim("n", base_size=2), g.dim("d", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
-    m = g.mix(g.linear(x, n, "W_w"), g.expand(g.linear(x, d, "W_v"), (n, d), "copies"), n, "mixed")
+    m = g.mix(g.linear(x, n, "W_w"), g.expand(g.linear(x, d, "W_v"), (n, d), "copies", new=(0,)), n, "mixed")
     if doubled:
         m = g.scale(m, Mono(), "doubled")
     over = (Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
@@ -75,8 +75,6 @@ def _executed_w_w_gradient(batch_statistics: bool) -> float:
     return torch.autograd.grad(loss, w_w)[0].abs().max().item()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-Q-3: BatchNorm statistics are declared per-position SCALE invariant, so W_w reads gradient-free")
 def test_batch_statistics_are_not_per_position_scale_invariant():
     """BatchNorm's statistic spans positions, so the factor (sum_i w_i) does not cancel (executed gradient O(1)); under LayerNorm it does."""
     assert _executed_w_w_gradient(batch_statistics=False) < 1e-6
@@ -85,8 +83,6 @@ def test_batch_statistics_are_not_per_position_scale_invariant():
     assert "W_w" not in cancelled(_mixed(batch_statistics=True, doubled=False))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-Q-4: SCALE invariance does not pass through a fixed multiplier, so W_w gets an lr")
 def test_scale_invariance_passes_through_a_fixed_multiplier():
     """2 (sum_i w_i) v before a per-position LayerNorm is still a per-position rescaling, so W_w cancels (executed in Q-3)."""
     assert "W_w" in cancelled(_mixed(batch_statistics=False, doubled=True))

@@ -165,6 +165,7 @@ ASSUMPTION_DISPOSITIONS = {
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
+    "gradient-cut parameter": "structural fact, not a modelling assumption — every gradient path from the loss is cut (a stop-gradient, a detached use) or passes a tensor the loss ignores (`onset.gradient_free`), so the gradient is exactly zero",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
@@ -200,6 +201,8 @@ ASSUMPTION_DISPOSITIONS = {
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
+    "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
+    "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
@@ -208,6 +211,9 @@ ASSUMPTION_DISPOSITIONS = {
     "per-layer buffers differ": "optimistic reading, stated — a per-layer fixed buffer whose values the graph does "
                                 "not hold is read as differing across blocks (CLT, sqrt L); coinciding values add "
                                 "coherently (L), which this under-estimates",
+    "writes mean zero over depth": "optimistic reading, stated — a stream write's part not shown identical in every "
+                                   "block or mean zero is read as a CLT sum (sqrt L); a mean kept across blocks adds "
+                                   "coherently (L)",
     "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
                             "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
                             "at its zero init",
@@ -302,6 +308,7 @@ ASSUMPTION_DISPOSITIONS = {
                                                "state, so no order's attainment step is derived"),
     "attained step magnitude": "conditional modelling assumption — damping claims are upper bounds; step-1 attainment at init is proved for a norm gain (a batch: under an aggregated-cotangent condition), trained attainment is not derived (docs/research/gain_cotangent_nondegeneracy.md)",
     "exact cancellation": "conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py)",
+    "loss-invariant parameter": "conditional numerical regime, not proved: the loss's invariance (`onset.invariant_params`) is exact over ℝ, a normaliser's up to its eps; executed, the gradient is a rounding residue (checked against autograd in tests/test_liveness.py, tests/test_nondegeneracy.py)",
     "exact zero products": "conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py)",
     "bitwise copies": "conditional numerical regime, not proved: the Lean statements are over ℝ; copies stay bitwise identical only under copy-alike arithmetic (tests/test_exact_arithmetic.py)",
     "uniform rounding position": "conditional numerical model, not proved: seed laws `seeded.reordered_sum_seed`, `seeded.stochastic_rounding_seed`; checked against executed rounding in tests/test_seeded.py",
@@ -315,6 +322,7 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned members": "conditional modelling assumption — the members' or routed blocks' update directions depend on training data and state; `claims.SPARSE_ALIGNED_SUM`'s regime, carried by the parameters upstream (`provenance.backward_regimes`)",
     "per-block grown action": "conditional modelling assumption — a grown part's top singular directions need not spread over its row blocks; read by `primitives.linear.routed_grown`, carried by the parameters upstream (`provenance.backward_regimes`)",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
+    "routed member selected every step": "conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope",
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
@@ -370,6 +378,10 @@ ASSUMPTION_DISPOSITIONS = {
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
+    "gradient-linear lr at the training gradient": "conditional modelling assumption — the update sits below maximal by the init-scale / training-scale gradient ratio until training aligns the sum",
+    "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
+                                           "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "
+                                           "classes^-1/2)"),
     "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
@@ -643,6 +655,8 @@ ASSUMPTION_DISPOSITIONS = {
     "step independent of the weight": "conditional modelling assumption — step entries symmetric, independent of the weight entry, with no atoms on grid half-spacings",
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
+    "unreached parameter": "structural fact, not a modelling assumption — `graph.Graph.reaching` finds no loss or returned tensor computed from the parameter, so its gradient is exactly zero",
+    "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) are proved for a centred symmetric input law; a biased or skewed pre-activation is outside them",
     "uniform ids": "conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
 }

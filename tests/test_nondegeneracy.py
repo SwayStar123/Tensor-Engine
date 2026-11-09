@@ -4,11 +4,11 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, parameterize, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
+from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
@@ -422,8 +422,8 @@ def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph
 # ----- invariances: a loss shift-invariant parameter never moves -------------------------------------------------------
 def test_a_key_bias_is_invariant_through_the_softmax():
     """A bias on the keys adds q . b0 to every score of a query: softmax shift invariance, so its gradient is exactly zero
-    (the executed graph agrees) and it is held at its init with no lr, as a frozen parameter (`onset.untrained`); the
-    query and value biases are not invariant, and neither is a key bias that is rotated (rope) or normalised after the
+    (the executed graph agrees) and it is not stepped, zero at init its op dropped (`onset.untrained`,
+    `Derivation.unstepped`); the query and value biases are not invariant, and neither is a key bias that is rotated (rope) or normalised after the
     bias."""
     import torch
 
@@ -436,8 +436,7 @@ def test_a_key_bias_is_invariant_through_the_softmax():
     d = derive_for(graph, ADAM)
     held = parameterize(d, ADAM)
     for name in ("b_k0", "b_k1"):
-        assert d.params[name].mu is None and d.params[name].grad is None and held[name].lr is None
-        assert f"parameter {name} gets an identically zero gradient: held at its init (no step)" in d.issues
+        assert name not in d.params and d.unstepped[name][0] is LOSS_INVARIANT_PARAMETER and held[name].lr is None
     assert all(held[name].lr is not None for name in ("b_q0", "b_v0", "b_q1", "b_v1"))
     base = {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
@@ -451,6 +450,93 @@ def test_a_key_bias_is_invariant_through_the_softmax():
     norms = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items() if p.grad is not None}
     assert norms["b_k0"] < 1e-12 and norms["b_k1"] < 1e-12
     assert min(norms[n] for n in ("b_q0", "b_v0", "b_q1", "b_v1")) > 1e-6
+
+
+def _gain_before_norm(where, eps=0.0):
+    """tokens -> embed -> a gain ``s`` placed by ``where(graph, h, s_dims) -> norm input`` -> RMSNorm (default eps 0, so
+    the invariance is exact up to rounding) -> head."""
+    def build(dims):
+        g = Graph()
+        vocab, d = g.dim("vocab"), g.dim("d", width=1)
+        h = g.linear(g.input("tokens", vocab), d, "embed")
+        g.loss(g.linear(g.norm(where(g, h, dims(d)), "ln", eps=eps), vocab, "head"))
+        return g
+    return build
+
+
+GAIN_PLACEMENTS = {
+    "direct": lambda g, h, dims: g.gain(h, "s", dims),                                     # the fuzzer's norm(gain(x))
+    "through_relu_linear": lambda g, h, dims: g.linear(g.act(g.gain(h, "s", dims), "relu", name="a"), h.dims[-1], "W"),
+    "one_summand": lambda g, h, dims: g.add(g.gain(h, "s", dims), g.linear(h, h.dims[-1], "W"), "sum"),
+}
+
+
+@pytest.mark.parametrize("placement, scalar, invariant", [
+    ("direct", True, True), ("through_relu_linear", True, True),
+    ("direct", False, False), ("through_relu_linear", False, False), ("one_summand", True, False)])
+def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(placement, scalar, invariant):
+    """A one-entry gain whose every path to the loss rescales a norm's whole input (through position-wise homogeneous
+    ops) has an identically zero gradient wherever it is nonzero (the executed graph agrees): the derivation does not
+    step it (no update) and its rule has no lr, eps or weight decay, stated. A per-feature gain, or one on one summand
+    of a sum, is not invariant and keeps its rule."""
+    import torch
+
+    from tensor_engine.torch_bridge import param_groups
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = _gain_before_norm(GAIN_PLACEMENTS[placement])(lambda d: () if scalar else (d,))
+    assert ("s" in nd.onset(graph).unused) is invariant
+    d = derive_for(graph, ADAM)
+    assert (d.params["s"].mu is None and set(d.unstepped) == {"s"}) is invariant
+    rules = parameterize(d, ADAM)
+    s = rules["s"]
+    coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
+    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)) is invariant
+    assert all(c is not None for c in coefficients) is not invariant
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
+    with torch.no_grad():
+        model.params["s__0"].fill_(1.7)                 # away from its init: zero gradient at every nonzero value
+    (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
+    torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
+    grads = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items()}
+    assert (grads["s"] < 1e-12 * grads["embed"]) is invariant
+    groups = param_groups(model.params, rules, {"width": 1.0}, 1e-3, 1e-8, engine_name=lambda k: k.rsplit("__", 1)[0],
+                          base_betas=(0.9, 0.99), base_weight_decay=0.1)
+    assert ("s__0" in [g["name"] for g in groups]) is not invariant
+
+
+def test_a_zero_init_scalar_gain_before_a_norm_is_not_invariant():
+    """At zero the norm's input is zero, its eps sets the output and the gain's gradient is not zero: no invariance
+    (onset only: the gain's rules need a random init, so a zero-init gain is not derived)."""
+    graph = _gain_before_norm(GAIN_PLACEMENTS["direct"])(lambda d: ())
+    assert "s" in nd.onset(graph).unused and "s" not in nd.onset(graph, zero=["s"]).unused
+
+
+def test_a_scalar_gain_before_an_eps_dominated_norm_is_trained():
+    """A zero-init matrix before the gain makes the norm's input zero at init, so its eps sets the output and its scale
+    invariance does not hold: the gain's gradient is not zero (the executed graph agrees, the matrix small) and it
+    keeps its rule."""
+    import torch
+
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    w = g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W", zero_init=True)
+    g.loss(g.linear(g.norm(g.gain(w, "s", ()), "ln", eps=1e-5), vocab, "head"))
+    on = nd.onset(g)
+    assert on.eps_dominated == ["ln"] and "s" not in on.unused
+    derivation = derive_for(g, ADAM)
+    rules = parameterize(derivation, ADAM)
+    assert derivation.unstepped == {} and rules["s"].lr is not None and rules["s"].weight_decay is not None
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
+    with torch.no_grad():
+        model.params["W__0"].normal_(0.0, 1e-4)
+    (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
+    torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
+    assert model.params["s__0"].grad.norm() > 1e-6 * model.params["embed__0"].grad.norm()
 
 
 def _attention(keys):
@@ -481,7 +567,8 @@ def read_graph(distinct: bool, normalised: bool = True) -> Graph:
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     tokens = g.input("tokens", vocab)
-    start = g.linear(tokens, (n, d), "embed") if distinct else g.expand(g.linear(tokens, d, "embed"), (n, d), "copies")
+    start = (g.linear(tokens, (n, d), "embed") if distinct
+             else g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,)))
     streams = g.stream(start, "stream", depth=Mono.of(depth=1))
     xh = g.norm(streams, "xh", over=(n, d))
     weights = g.act(g.linear(xh, (n,), "W_gate"), "sigmoid", name="A")
@@ -531,6 +618,15 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
     assert on.block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
+
+
+def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
+    """The freeze holds only while the norm's moment dominates its eps (a large eps makes the gain's gradient nonzero):
+    the frozen gain's rule states the norm's own eps-dominance, derived from the norm's `Rescaling.stated`."""
+
+    for eps in (0.0, 100.0):
+        d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
+        assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)
 
 
 def distinct_start_mhc(consensus: bool) -> Graph:

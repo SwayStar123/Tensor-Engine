@@ -15,7 +15,6 @@ from tensor_engine.assumptions import EXACT_CANCELLATION
 from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
                                            transformer)
 from tensor_engine.onset import REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, orders
-from tensor_engine.parameterization import rule_for
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, evaluate
@@ -330,7 +329,7 @@ def scalar_gate(broadcast: bool = True, final_norm: bool = True) -> Graph:
     h = g.linear(g.input("x", d_in), d, "embed")
     gate = g.act(g.linear(h, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
     if broadcast:
-        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d", new=(0,))
     res = g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res")
     g.loss(g.linear(g.norm(res, "ln_f") if final_norm else res, out, "head"))
     return g
@@ -571,20 +570,20 @@ def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
     assert limit_reference(d, {**base, "d_model": 32}, lr=0.02, **CHEAP).applicable
 
 
-def test_a_parameter_that_does_not_reach_the_loss_is_refused_naming_it():
-    """The derivation gives it no rule (an issue); the limit refuses it (`rule_for`), not with a KeyError."""
+def test_a_parameter_that_does_not_reach_the_loss_is_left_out_of_the_limit():
+    """The derivation leaves it out (`Derivation.unreached`: an issue, a rule with no coefficients); the limit runs on
+    the graph it derives, and every row agrees."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
     g.linear(h, n, "W_dead")
     g.loss(g.linear(h, d_out, "W_out"))
     d = derive_for(g, ADAM)
-    assert "parameter W_dead does not reach the loss" in d.issues
-    refusal = _refusal(d, {"in": 8, "hidden": 16, "out": 8})
-    assert (refusal.kind, refusal.triage) == ("ValueError", UNSUPPORTED_OR_ERROR)
-    with pytest.raises(ValueError) as shared:       # the one check `GraphModel` and the torch bridge share
-        rule_for(parameterize(d, ADAM), "W_dead", True)
-    assert refusal.reason == str(shared.value)
+    assert "parameter W_dead does not reach the loss" in d.issues and d.unreached == {"W_dead"}
+    assert parameterize(d, ADAM)["W_dead"].lr is None
+    result = limit_reference(d, {"in": 8, "hidden": 16, "out": 8}, lr=base_lr(d.graph, d.row_steps[0]), **CHEAP)
+    assert result.rows and not result.out_of_reach and "W_dead" not in {r.name for r in result.rows}
+    assert {r.kind for r in result.rows} <= {"agree", "convention"}
 
 
 def _tied_norm(eps: float):

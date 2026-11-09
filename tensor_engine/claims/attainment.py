@@ -81,13 +81,33 @@ def missing(readings, table: Table) -> list:
                    for factor in reading.factors for key in factor if key not in table})
 
 
+def input_names(op: Op) -> tuple[str, ...]:
+    """How roles name op's inputs (x<name>, dx<name>, in<name>, dev<name>): by slot (`attrs["slots"]`, so an absent
+    optional slot renames no other), else by position. Each slot has its own symbol, so an input that is an earlier
+    one's tensor (q is k) gives the roles of distinct inputs, its values that tensor's."""
+    return tuple(f"_{slot}" for slot in op.attrs.get("slots", ())) or tuple(map(str, range(len(op.inputs))))
+
+
+def operand_names(op: Op) -> tuple[str, ...]:
+    """`input_names`, then the further operands a delta reads (`rules.operands`) by position."""
+    names = input_names(op)
+    return names + tuple(map(str, range(len(names), len(rules.operands(op)))))
+
+
+def role_prefix(op: Op) -> str:
+    """What every role of op's terms starts with: the op's variant, where its claims differ by one."""
+    variant = primitives.of(op).variant(op)
+    return "" if variant is None else f"{variant}: "
+
+
 def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
     """Name a term's variables as positivity-table roles name the rule's inputs."""
     out: dict[str, Fraction] = {}
+    names = input_names(op)
     for var, coefficient in term.coeffs:
         index = _input_of(op, var) if var.kind in _INPUT_KINDS or var.kind in _NOISE_KINDS else None
         if index is not None:       # a noise row reads its inputs' trained scales T as x, their noise as dx
-            name = f"x{index}" if var.kind in ("F", "T") else f"dx{index}"
+            name = f"x{names[index]}" if var.kind in ("F", "T") else f"dx{names[index]}"
         elif var.kind in ("sigma", "mu", "grown") and op.param is not None and var.owner == op.param.name:
             name = var.kind
         elif var.kind == "alpha" and var.owner == op.output.name:
@@ -210,10 +230,12 @@ class InitStructure:
         return self._met[op]
 
     def readings(self) -> tuple:
-        """What attained structural entries rest on (`positivity.READINGS`): stated where some op meets all of an
-        entry's conditions."""
-        return tuple(reading for key, reading in READINGS.items()
-                     if any(o.kind == key[0] and set(STRUCTURAL[key]) <= self.met(o) for o in self.graph.ops))
+        """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
+        prefix (an activation's function) meets all of its structural conditions."""
+        return tuple(dict.fromkeys(
+            reading for key, reading in READINGS.items()
+            if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
+                   and set(STRUCTURAL.get(key, {})) <= self.met(o) for o in self.graph.ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:
@@ -304,13 +326,13 @@ class _SymbolicContext:
         self.op, self.deviating, self.log = op, deviating, log
 
     def deviation(self, t, axis):
-        """An input's deviation along a copy axis: a symbol ``dev<i>`` where ``deviating`` says it deviates, [] where it
-        is an exact copy, None off the flow."""
+        """An input's deviation along a copy axis: a symbol ``dev<input>`` (`input_names`) where ``deviating`` says it
+        deviates, [] where it is an exact copy, None off the flow."""
         i = self.op.inputs.index(t)
         self.log.deviations.append((i, axis))
         if (i, axis) not in self.deviating:
             return None
-        return [] if self.deviating[(i, axis)] else [sym(f"dev{i}")]
+        return [] if self.deviating[(i, axis)] else [sym(f"dev{input_names(self.op)[i]}")]
 
     def factor(self, op):
         return sym("factor")
@@ -418,10 +440,10 @@ class Symbolic:
         if self.running:
             raise DerivationError("Symbolic.run is not reentrant")
         self.log, self.running = _Log(), True
-        n, m = len(op.inputs), len(rules.operands(op))     # a delta reads its operands (`rules.operands`)
-        operand_xs, g = [sym(f"x{i}") for i in range(m)], sym("g")
-        xs = operand_xs[:n]
-        dxs = [sym(f"dx{i}", sign) if present[i] else None for i in range(len(present))]
+        names, operands = input_names(op), operand_names(op)     # a delta reads its operands (`rules.operands`)
+        operand_xs, g = [sym(f"x{name}") for name in operands], sym("g")
+        xs = operand_xs[:len(names)]
+        dxs = [sym(f"dx{name}", sign) if on else None for name, on in zip(operands, present)]
         ctx = _SymbolicContext(op, a, channel, deviation_axis, deviating or {}, self.log)
         try:
             with attributing(self), maxes_reported(self.max), unlogged():
@@ -431,16 +453,16 @@ class Symbolic:
                     out = [("", t) for t in rules.delta(op, operand_xs, dxs, params, ctx)]
                     out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
                 elif direction == "backward":
-                    out = [(f"in{i}: ", t) for i, t in enumerate(rules.backward(op, xs, g, params, sym("factor"), a))]
+                    out = [(f"in{name}: ", t) for name, t in
+                           zip(names, rules.backward(op, xs, g, params, sym("factor"), a), strict=True)]
                 else:
                     out = [("", rules.param_activation(op, xs, a, sym("factor")))]
         except (NotImplementedError, ValueError):
             return None
         finally:
             self.running = False
-        signs = {f"dx{i}": sign for i in range(m)}
-        variant = primitives.of(op).variant(op)     # the claims differ by variant (an activation's fn)
-        prefix = "" if variant is None else f"{variant}: "
+        signs = {f"dx{name}": sign for name in operands}
+        prefix = role_prefix(op)
         found = []
         for slot, t in out:
             for factors, instances, term in self._attribute(t):

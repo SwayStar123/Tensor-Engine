@@ -278,3 +278,13 @@ proxy's 53 s.
     SP / μP transfer is unpaired and untested.
   - The CPU results in `docs/findings_log.md` (2026-11-01) were judged under the range rule. The JUPITER bundle is
     registered with the calibrated tests before any run.
+- 2026-11-08, after the sweep, analysis only (no run or selection changes): the engine verdict's residual-SE drift
+  test (`verdicts.drift_fixed` / `drift_negative` on the seed-mean vertices) is removed; the verdict fails on an
+  undetermined optimum and is otherwise undecided (never passes), and the drift slopes are reported as descriptive.
+  Reason (task 96 re-review): per-seed tilts shared across conditions move every vertex along a line, leaving ~0
+  residual and an uncertain slope; at a true drift τ = 0.125 the shipped planner → fits → verdict declared fixed in
+  229/500 draws (W sweep, tilt sd 0.2 octave per doubling, run and shift noise 0.002 nat, κ = 1; the reviewer's
+  228/500). Gate 2.1's calibrated test (`verdicts.optimum_drift`) needs compared seeds on seed 1's whole window; here
+  seeds 2, 3 run best ± 1 and shifts their own losses choose, and 2 compared seeds have no power even on the window
+  (0/200 at drift 0 under those tilts), so no decision is made until a registered design gives it one. The informative
+  label, gate 2.1's readings and the overall rule's "pass" go with it (overall: False on a failure, else undecided).

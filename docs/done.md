@@ -9,6 +9,21 @@
   to slow: `test_mhc_depth` traces V4's own mHC block (fused gate and mixing projection, MLP body) under every
   frontier optimizer; the replica's attention and MoE bodies stay covered fast by the Muon case only. Derivation
   golden byte-identical.
+- **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
+  remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
+  `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
+  (per-width argmin reaches, Bonferroni; `verdicts.optimum_drift`, `collect._arm21`), compared seeds on the whole W
+  grid, calibrated through the collector. Counts re-derived (PROTOCOL change
+  log 2026-11-07); the toy optimum drift is a finite-width correction (findings 2026-11-07).
+- **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
+  a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
+  tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
+  MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
+- **Repeated writes accumulate coherently (task 101, 2026-11-08).** A stream write splits into its part identical in
+  every block (`roles._block_means`: computed outside the block or from nothing differing, carried by exact linear own
+  rules) and a rest shown mean zero by a block-local sign-symmetric draw; the first is read as one vector (L), the rest
+  as a CLT sum. E[token] + W norm(stream): σ(E) L^-1/2 -> L^-1, unit stream (finite depth agrees); own rows through
+  mean-zero writes add as √L; `differs_at_init` and `Gain.init` read a traced init law. Unshown parts are stated.
 - **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
   (`Primitive.own_gains`, on the LP's affine forms, over a stream's depth) and the coherent reading takes it beside
   the remainder's CLT sum (`Derivation.own_fractions` names the active term and
@@ -26,6 +41,9 @@
   rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,
   closed-form one-equation thresholds), checked by a concrete sweep; refused with the reason where the rule does not
   decide it. Route-flip streams settle; the derivation golden is unchanged.
+- **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
+  generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Merged with task 81's untrained parameters: one mechanism, `solve.unstepped_graph`
+  freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
@@ -53,7 +71,8 @@
   over #131's executed-route claims) at the margin law's β (`Assumptions.route_margin_exponent`), an upper reading;
   measured passes read it held; a stream it makes converge geometrically is refused, and every reader of an unsettled
   evaluation is refused with its reasons (`Derivation.unsettled`, `solve.Unsettled`); a
-  normalised one-member route's router has an identically zero gradient, locally only (`LOCAL`).
+  normalised one-member route's router has an identically zero gradient, locally only (`LOCAL`), so is not
+  stepped (`Derivation.unstepped`).
 - **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
   one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
 - **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the

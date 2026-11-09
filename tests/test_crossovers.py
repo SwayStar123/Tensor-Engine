@@ -5,14 +5,16 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
+import mpmath as mp
 import pytest
 
+from tensor_engine import crossover as crossover_module
 from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
-                                     BaseCount, Reach, crossovers, reach)
+                                     BaseCount, Crossover, Reach, coverage_max_ratio, crossovers, reach)
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
@@ -425,3 +427,155 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     target = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     reached = reach(target, None, None, no_base[0]["a"], None)
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why
+
+
+def _coverage(draws: int, covered: int, along=0, dropped=Fraction(-1)) -> Crossover:
+    """A coverage 1 - (1 - q)^P over P = ``draws`` growing as n^``along``, P q = ``covered`` as n^``dropped``."""
+    counts = (BaseCount("covered", "P q", Mono.of(n=dropped), covered),
+              BaseCount("draws", "P", Mono.of(n=along), draws))
+    return Crossover("t", "delta", "n", "c", "coverage", Fraction(0), Fraction(dropped), counts,
+                     covered ** (-1 / float(dropped)), 1, 1.0, (), False, holds="below")
+
+
+def _first_departure(draws, covered, along, dropped, tolerance, decades=8, digits=40):
+    """Independently: the first ratio, on a grid log-spaced from where q = 1 or P = 1 ends the ray (or from r = e^-60),
+    at which the slope of log(1 - (1 - q)^P) in log r (mpmath, ``digits`` digits) exceeds ``tolerance``, refined by
+    bisection; inf when none up to r = 10^decades."""
+    with mp.workdps(digits):
+        a = mp.mpf(along.numerator) / along.denominator
+        b = mp.mpf(dropped.numerator) / dropped.denominator - a
+        q0 = mp.mpf(covered) / draws
+
+        def excess(u):
+            def log_p(x):
+                return mp.log(-mp.expm1(draws * mp.exp(a * x) * mp.log1p(-q0 * mp.exp(b * x))))
+            return abs(mp.diff(log_p, u)) - tolerance
+        ends = [(mp.log(q0) / -b, b)] + ([(mp.log(draws) / -a, -a)] if a else [])
+        low = max([end for end, rate in ends if rate < 0], default=mp.mpf(-60))
+        high = min([end for end, rate in ends if rate > 0], default=mp.log(mp.mpf(10) ** decades))
+        grid = [low + (high - low) * mp.mpf(10) ** (-30 + 30 * mp.mpf(k) / 3000) for k in range(3001)]
+        assert excess(grid[0]) < 0
+        for left, right in zip(grid, grid[1:]):
+            if excess(right) > 0:
+                return mp.exp(mp.findroot(excess, (left, right), solver="bisect", maxsteps=4 * digits,
+                                          tol=mp.mpf(10) ** (-digits + 10)))
+        return mp.exp(high) if high < mp.log(mp.mpf(10) ** decades) else math.inf
+
+
+@pytest.mark.parametrize("draws, covered, along, dropped", [
+    (2, 1, 0, Fraction(-1)), (8, 4, 0, Fraction(-1)), (64, 32, 0, Fraction(-1)),
+    (8, 4, 1, Fraction(-2)),                            # P grows, q ~ n^-3
+    (2, 1, Fraction(1, 2), Fraction(-1, 10)),           # P grows: the slope rises past the tolerance, then falls to
+                                                        # |a + b| below it (no limit or monotone reading sees it)
+    (16, 1, Fraction(1, 4), Fraction(-1, 20)),          # ... and never crosses it: unbounded
+    (8, 4, -1, Fraction(-1, 2)),                        # P shrinks faster than P q: q grows, the ray starts at 0
+], ids=str)
+def test_a_coverage_holds_until_its_exact_slope_departs_by_the_tolerance(draws, covered, along, dropped):
+    """`coverage_max_ratio` against an independent numerical solve of the slope of log(1 - (1 - q)^P) in log r."""
+    expected = _first_departure(draws, covered, along, dropped, TOLERANCE)
+    assert _coverage(draws, covered, along, dropped).max_ratio(TOLERANCE) == pytest.approx(expected, rel=1e-6)
+
+
+def test_coverage_edge_cases():
+    """P = 1 fixed: the slope is b everywhere, so the exponent holds only up to q = 1 (here the base); a tolerance
+    above |b| is never crossed; no tolerance reads the crossover; P < 1 at the base is refused."""
+    assert _coverage(1, 1).max_ratio(TOLERANCE) == 1.0
+    c = _coverage(8, 4)
+    assert c.max_ratio(2.0) == math.inf and c.max_ratio() == c.crossover
+    with pytest.raises(ValueError, match="needs P >= 1"):
+        coverage_max_ratio(replace(c, base=(BaseCount("covered", "P q", Mono.of(n=-1), 1),
+                                            BaseCount("draws", "P", Mono(), Fraction(1, 2)))), TOLERANCE)
+    with pytest.raises(ValueError, match="below crossover's terms are alternatives, an identity or a coverage"):
+        replace(c, kind="bound")
+
+
+def test_a_below_identity_departs_where_the_dropped_term_reaches_its_share():
+    """A sum m r^g + e (a norm's eps, g = -1, crossover where m r^g = e): its log slope g m r^g / (m r^g + e) departs
+    from g by ``tolerance`` where e / (m r^g) = tolerance / (|g| - tolerance), i.e. at crossover / 9 for 0.1; a gap
+    within the tolerance never departs."""
+    c = Crossover("t", "forward", "n", "c", "identity", Fraction(-1), Fraction(0), (), 100.0, 1, 1.0, (), False,
+                  holds="below")
+    ratio = c.max_ratio(0.1)
+    assert ratio == pytest.approx(100.0 / 9)
+    slope = -1 / (1 + ratio / 100.0)        # m r^-1 / (m r^-1 + e) with m r^-1 = e at r = 100
+    assert slope == pytest.approx(-0.9)
+    assert c.max_ratio() == 100.0 and replace(c, leading=Fraction(-1, 20)).max_ratio(0.1) == math.inf
+    for unit in (replace(c, constant=None), replace(c, unit=("eps",))):     # no derived constant: no slope reading
+        assert unit.max_ratio(0.1) == 100.0
+
+
+@pytest.mark.parametrize("draws, covered, along, dropped, expected", [
+    (8, 4, Fraction(-1, 1000), Fraction(-2, 1000), math.inf),   # slope within |a| + |b|: held to the ray's end, P^1000
+    (4, 4, -1, Fraction(-1), 4.0),                              # q = 1 identically (b = 0): p = 1, held to P = 1 (r = 4)
+    (4, 4, -1, Fraction(-2), None),                             # q = 1 at the base, q ~ 1/r: independent solve
+], ids=str)
+def test_a_coverage_search_survives_overflow_and_a_certain_cover(draws, covered, along, dropped, expected):
+    """No OverflowError or nan: a ray end beyond the float range reads inf, a certain cover (q = 1) holds to its end."""
+    if expected is None:
+        expected = _first_departure(draws, covered, along, Fraction(dropped), TOLERANCE)
+    assert _coverage(draws, covered, along, dropped).max_ratio(TOLERANCE) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_departure_just_below_float_overflow_is_finite():
+    """A departure at r ~ 1.0038e308 (representable, log r = 709.7 > 709) is found, not read as inf."""
+    tolerance = 0.0008597369002496463
+    expected = _first_departure(2, 1, 0, Fraction(-1, 1000), tolerance, decades=309)
+    assert expected < math.inf
+    assert _coverage(2, 1, 0, Fraction(-1, 1000)).max_ratio(tolerance) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_departure_past_an_overflowing_draw_count_is_exact():
+    """P = 2000 r^2 overflows a float long before the departure at r ~ 1.655e308: the search reads P, q and P y in
+    log space (a product of floats departed at 5.77e160, where the true slope is 4.7e-12)."""
+    tolerance = 0.006426415660625267
+    expected = _first_departure(2000, 1000, 2, Fraction(-1, 100), tolerance, decades=309, digits=100)
+    assert 1.6e308 < expected < math.inf
+    assert _coverage(2000, 1000, 2, Fraction(-1, 100)).max_ratio(tolerance) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_starting_where_q_rounds_to_one_is_certified():
+    """At the ray's start log q = -5.55e-17, which a float exp rounds to q = 1 (log1p(-1) raises): the certificate reads
+    q in outward-rounded intervals."""
+    c = _coverage(287, 193, Fraction(1, 4), Fraction(-1, 10))
+    expected = _first_departure(287, 193, Fraction(1, 4), Fraction(-1, 10), 0.1)
+    assert c.max_ratio(0.1) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_departure_a_hair_below_the_largest_float_is_finite():
+    """A departure at 1.7976931348083871e308 (100-digit mpmath), 3e-11 below the largest float in log ratio, is
+    reported finite: the certified prefix's end is rounded down, never up to inf."""
+    tolerance = 0.006428914463400074
+    expected = _first_departure(2000, 1000, 2, Fraction(-1, 100), tolerance, decades=309, digits=100)
+    found = _coverage(2000, 1000, 2, Fraction(-1, 100)).max_ratio(tolerance)
+    with mp.workdps(100):
+        assert 0 < mp.mpf(found) <= expected < mp.mpf(float.fromhex('0x1.fffffffffffffp+1023'))
+        assert mp.mpf(found) / expected > 1 - mp.mpf('1e-12')
+
+
+@pytest.mark.parametrize("draws, covered, along, tolerance", [
+    (10, 5, Fraction(-1), 2),
+    (22, 11, Fraction(-5020873643994785, 1152921504606846976), 0.15),
+])
+def test_a_coverage_ray_endpoint_is_rounded_conservatively(draws, covered, along, tolerance):
+    """Constant q: the slope stays within tolerance until P = 1, including a ray ending just below float overflow."""
+    found = _coverage(draws, covered, along, along).max_ratio(tolerance)
+    with mp.workdps(100):
+        endpoint = mp.exp(mp.log(draws) / (-mp.mpf(along.numerator) / along.denominator))
+        assert abs(mp.mpf(along.numerator) / along.denominator) < tolerance
+        assert 0 < mp.mpf(found) <= endpoint
+        assert mp.mpf(found) / endpoint > 1 - mp.mpf('1e-14')
+
+
+def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():
+    c = _coverage(8, 4, 0, Fraction(1, 2))
+    with pytest.raises(ValueError, match="P q shrinking"):
+        coverage_max_ratio(c, TOLERANCE)
+
+
+def test_a_coverage_search_exhausting_its_steps_is_undetermined(monkeypatch):
+    """The un-capped search departs at a finite ratio; with one step allowed it is undetermined (None, read as crossed)."""
+    c = _coverage(8, 4)
+    assert c.max_ratio(TOLERANCE) < math.inf
+    monkeypatch.setattr(crossover_module, "COVERAGE_STEPS", 1)
+    assert c.max_ratio(TOLERANCE) is None
+    assert c.crossed_by(1.0, 1.0, TOLERANCE)

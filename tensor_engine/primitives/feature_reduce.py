@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from collections import Counter
 import math
+from typing import Literal, get_args
 
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
@@ -32,6 +33,10 @@ def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
 
 
 SIZE = Var("over_size")
+
+
+Operation = Literal["mean", "sum"]
+OPERATIONS = get_args(Operation)
 
 
 class FeatureReduce(Primitive):
@@ -84,11 +89,11 @@ class FeatureReduce(Primitive):
         return tuple(result)
 
     @staticmethod
-    def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: str,
+    def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: Operation,
                        axes: tuple[int, ...], keepdim: bool) -> Tensor:
         over = as_dims(over)
         out = as_dims(out)
-        if operation not in ("mean", "sum"):
+        if operation not in OPERATIONS:
             raise ValueError(f"{name}: unsupported feature reduction {operation}")
         if any(dim not in x.dims for dim in over):
             raise ValueError(f"{name}: reduced dimensions {over} are not all in {x.dims}")
@@ -289,7 +294,7 @@ def conformance_graph():
     g = Graph()
     width = g.dim("width", width=1)
     one = g.dim("one", base_size=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     mean = g.feature_reduce(h, width, one, "mean", "mean", (2,), True)
     total = g.feature_reduce(h, width, one, "sum", "sum", (2,), True)
     out = g.dim("out")

@@ -11,9 +11,9 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError
-from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
-from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, VALUE_SHARED,
-                                           matmul, sdpa, usable_roles)
+from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, stack_stream, trace
+from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
+                                           VALUE_SHARED, matmul, reverse_subtract, sdpa, subtract, usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
@@ -339,6 +339,35 @@ def test_the_broadcast_operands_of_a_matmul_attention_are_measured_by_a_referenc
     _assert_internals_measured_and_conform(traced, result, names)
 
 
+class SubtractingMLP(BiaslessMLP):
+    def __init__(self, width):
+        super().__init__(width)
+        self.mid = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        return self.down(torch.sub(h, self.mid(h), alpha=0.5))
+
+
+def test_the_subtraction_reference_adds_the_negated_subtrahend():
+    torch.manual_seed(0)
+    a, b = torch.randn(3, 4), torch.randn(3, 4)
+    for run, out, subtrahend in ((subtract, a - 2 * b, b), (reverse_subtract, b - 2 * a, a)):
+        value, roles = run(a, b, alpha=2)
+        torch.testing.assert_close(value, out)
+        assert roles == {SUBTRAHEND: roles[SUBTRAHEND]} and torch.equal(roles[SUBTRAHEND], -2 * subtrahend)
+
+
+def test_a_float_subtraction_is_measured_through_its_node_and_its_negated_subtrahend_and_conforms():
+    """GA2-F-3: the module's FX nodes are the trace's (no inserted nodes), the negated subtrahend is measured on the
+    subtraction's reference path, and every quantity conforms."""
+    traced, result = _conformance(SubtractingMLP, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    assert traced.internal_nodes == {"sub_scaled": ("sub", SUBTRAHEND)}
+    _assert_internals_measured_and_conform(traced, result, ["sub_scaled"])
+    assert expected_quantities(traced.graph) <= measured(result["width"])
+    assert off(result["width"], MODULE_SIZES) == []
+
+
 class DroppedAttention(SharedHeadsAttention):
     """SDPA with attention dropout: its random mask has no reference path."""
 
@@ -442,8 +471,8 @@ def _recorded_sdpa(cls):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
-    positions = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
-    recorder = _ModuleRecorder(model, inputs, traced.stacks,
+    positions = _node_positions(_symbolic_trace(model, inputs), traced.stack_outside)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_outside,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
@@ -629,7 +658,7 @@ def test_a_layout_step_aliases_its_node_only_for_the_quantities_it_keeps_exactly
     cut = g.slice(x, (half,), "cut", select={"f": (0, 0.5)})
     scaled = g.scale(x, Mono.of(width="-1/2"), "scaled")
     shifted = g.offset(x, "shifted", value=0.7)
-    repeated = g.expand(x, (copies, f), "repeated")
+    repeated = g.expand(x, (copies, f), "repeated", new=(0,))
     builder = SimpleNamespace(traced=SimpleNamespace(tensor_nodes={"x": "node_x"}, layout_nodes={}, unobservable={}))
     builder.hide = partial(_Builder.hide, builder)
     for op in g.ops:
@@ -699,7 +728,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stacks)
+    recorder = _ModuleRecorder(model, inputs, traced.stack_outside)
     out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
@@ -725,7 +754,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
     inputs = SDPA_EXAMPLE(None)
-    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stacks)
+    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stack_outside)
     recorder.run(*inputs)
     with pytest.raises(ValueError, match="no traced axis roles"):
         recorder.rows({})
@@ -949,10 +978,15 @@ class ReluBlock(nn.Module):
         return x + torch.relu(self.proj(x))
 
 
+class MarkedReluBlock(ReluBlock):
+    def forward(self, x):
+        return x + multiplier(torch.relu(self.proj(x)), "branch")
+
+
 class ReluStack(nn.Module):
-    def __init__(self, width, depth):
+    def __init__(self, width, depth, block=ReluBlock):
         super().__init__()
-        self.blocks = nn.ModuleList(ReluBlock(width) for _ in range(depth))
+        self.blocks = nn.ModuleList(block(width) for _ in range(depth))
 
     def forward(self, x):
         for block in self.blocks:
@@ -999,6 +1033,31 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
                                       ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
 
+
+@pytest.mark.slow
+def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
+    """A `multiplier` marker repeated in every block may depend on depth: with inits held along depth it carries the
+    depth scaling the unmarked stack puts on the branch weight (abc symmetry), and the module executes it."""
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    marked = partial(ReluStack, block=MarkedReluBlock)
+    axes = {"width": (8, 16), "depth": (1, 2)}
+    traced = trace(marked, example, None, {"x": "BTF"}, axes=axes)
+    plain = parameterize(derive(trace(ReluStack, example, None, {"x": "BTF"}, axes=axes).graph), ADAM)
+    derivation = derive(traced.graph, init_independent_of=("depth",))
+    rules = parameterize(derivation, ADAM)
+    factor, proj = derivation.factors["branch"], rules["blocks.0.proj.weight"]
+    assert "depth" in factor.axes
+    assert (factor + proj.init_std, factor + proj.lr) == (plain["blocks.0.proj.weight"].init_std,
+                                                          plain["blocks.0.proj.weight"].lr)
+    with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
+        traced.set_multipliers(derivation.factors, {"width": 8})
+    checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
+                                seeds=MODULE_SEEDS)
+    assert expected_quantities(traced.graph) <= measured(checks["depth"])
+    assert off(checks["depth"], MODULE_SIZES) == []
+    unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
+    wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    assert fired(wrong["depth"], MODULE_SIZES)
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     traced, derivation, rules = _case()
@@ -1069,6 +1128,36 @@ def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_block
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=8)
+    assert expected_quantities(traced.graph) <= measured(checks["depth"])
+    assert off(checks["depth"], MODULE_SIZES) == []
+
+
+class RootPreNormStack(nn.Module):
+    """PreNormStack's blocks registered on the model root, after an input layer and before a final norm."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.inp = nn.Linear(width, width, bias=False)
+        self.layers = [f"layer{i}" for i in range(depth)]
+        for name in self.layers:
+            self.add_module(name, PreNormBlock(width))
+        self.norm = nn.RMSNorm(width)
+
+    def forward(self, x):
+        x = self.inp(x)
+        for name in self.layers:
+            x = getattr(self, name)(x)
+        return self.norm(x)
+
+
+@pytest.mark.slow
+def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
+    example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
+    traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
+    derivation = derive(traced.graph)
+    checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 

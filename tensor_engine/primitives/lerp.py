@@ -48,7 +48,7 @@ class Lerp(Primitive):
         """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
         graph._same(a, b)
         dims = graph._suffix(a, dims) if dims else ()        # broadcast against a's trailing axes when executed
-        p = graph.params.get(param_name) or graph._param(param_name, dims)
+        p = graph._param(param_name, dims, shared=True)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
 

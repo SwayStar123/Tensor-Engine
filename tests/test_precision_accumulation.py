@@ -21,8 +21,8 @@ import torch
 from experiments.precision_emulation import recursive_sum, relative_rms_error
 from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
-from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, TRAINED_GAIN_READING,
-                                       UNIFORM_IDS, Assumptions, Coherence)
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
+                                       TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
 from tensor_engine.exponents import ONE
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
@@ -46,7 +46,7 @@ from tensor_engine.primitives.score_bias import conformance_graph as score_bias_
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_ops import NORMALIZED_EPS, Encoding
+from tensor_engine.torch_ops import NORMALIZED_EPS
 from tests.cached import copied
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
@@ -79,7 +79,7 @@ def copies() -> Graph:
     g = Graph()
     d = g.dim("d")
     e = g.expand(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), (g.dim("copies", width=1), d),
-                 "copied")
+                 "copied", new=(0,))
     g.loss(g.linear(e, g.dim("out"), "W_out"))
     return g
 
@@ -1041,12 +1041,6 @@ def test_incomparable_weight_gradient_counts():
     assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_IDS,))
 
 
-def test_selecting_encoding_declares_its_row_share():
-    """A one-hot encoding's row gradient reads its row share: an encoding that selects without one is refused."""
-    with pytest.raises(ValueError, match="row_share"):
-        Encoding(None, lambda size, input_rho: (1.0, 0.0), True)
-
-
 def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
@@ -1071,13 +1065,14 @@ def test_declared_lengths_and_gains():
       aligned sum over the active member, (k + N) / 2 + ... = n over the RMS over all members, is n - n/2 over the
       nonzero terms' RMS (N / k)^1/2 larger: n^1/2 (one member's fan-out). The gate's input gradient: one nonzero
       score, K = gain = 1. A member's weight gradient: the B / n positions selecting it, (B n^-1)^1/2. All rest on the
-      route's balance and spread weights (`BALANCED_EXPOSURE`, `SPREAD_ROUTING`).
+      route's balance, every-step selection and spread weights (`BALANCED_EXPOSURE`, `ROUTED_SELECTION`,
+      `SPREAD_ROUTING`).
     """
     half = Fraction(1, 2)
     n, b, groups, c = Mono.of(width=1), Mono.of(batch=1), Mono.of(groups=1), Mono.of(compression=1)
     seq = Mono.of(seq=1)
     trained = TRAINED_GAIN_READING
-    routed = (BALANCED_EXPOSURE, SPREAD_ROUTING)
+    routed = (BALANCED_EXPOSURE, ROUTED_SELECTION, SPREAD_ROUTING)
 
     def sums(setup, name, graph=None):
         graph, d = graph if graph is not None else SETUPS[setup][:2]

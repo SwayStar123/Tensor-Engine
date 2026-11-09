@@ -20,9 +20,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY
+from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
+from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
 from .core import F, Claim, PROBABILITY, claim_exports
-from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
 AREA = "Positivity"
@@ -575,13 +576,13 @@ def _renormalised_inputs(op, init) -> bool:
 
 
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
-# where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated.
+# where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
+# op of its kind (and activation) meets its structural conditions.
 STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
 }
-READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY}
 
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
@@ -621,11 +622,15 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
 #   scales), dx0, dx1 (their changes), g (the output gradient), sigma, mu, grown (the parameter's init / step / grown
 #   scales), factor (the multiplier), gain (a helper gain); "in<i>: " prefixes a backward term with the input it
 #   flows to, "emit <channel>: " a delta term a call sends to another channel, "<fn>: " an activation's function;
-#   "1" is a term with no input dependence. Roles separate terms one claim serves twice (e.g. linear's update action
-#   on its input, mu + x0, and on the input's change, grown + dx0).
+#   "1" is a term with no input dependence. An op that names its inputs (`attrs["slots"]`) has them named by slot
+#   (x_q, dx_beta, in_k: `attainment.input_names`), so an absent optional slot renames nothing; each slot has its own
+#   symbol, so an input that is an earlier one's tensor (q is k) gives distinct inputs' roles. Roles separate terms one
+#   claim serves twice (e.g. linear's update action on its input, mu + x0, and on the input's change, grown + dx0).
 # tests/test_claims_positivity.py derives the keys by running every rule on symbolic inputs (`attainment.Symbolic`,
 # also what `nondegeneracy` cites rows with) over many graphs and assumption sets, and checks ATTAINS has exactly
-# those keys.
+# those keys. The graphs include every builder's first call with each optional bool flipped, each Literal argument
+# varied, each optional tensor slot left out and each same-shaped tensor slot aliased, every registered activation and
+# the delta rule's decay shapes (its CONFIGURATIONS).
 # Value: "exact" (the claim's identity is exact and the term is one of its nonnegative summands, so it is attained
 # under the identity's stated hypotheses), "lower: <claim>" (attained by that lower-bound claim, under its side
 # conditions; those in STRUCTURAL are checked per op), or "upper_only: <reason>" (no lower bound: cancellation, an
@@ -1056,6 +1061,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: grown part acting on the gradient: '
          + _GROWN),
     ('linear', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
+    ('linear', 'param_activation', 'linear_lookup_rows', 0, 'factor+x0'):
+        ('upper_only: a row\'s share of the uses holding its id is reached only when those uses carry aligned '
+         'gradients (the training reading); linear_lookup_rows proves the bound'),
+    ('linear', 'param_activation', 'linear_lookup_rows', 1, 'factor+x0'): 'exact',
     # ----- mul -----
     ('mul', 'forward', 'mul_forward', 0, 'x0+x1'): 'lower: mul_lower_glu',
     ('mul', 'delta', 'mul_delta', 0, 'dx0+x1'): 'upper_only: ' + _TIES,
@@ -1245,6 +1254,13 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
                    "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),)}
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
+
+# the Gaussian lower bounds that pair phi(z) with phi(-z) (relu6: relu's half), so rest on a symmetric input
+_PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
+                                    ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
+READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
+            **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
+               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 

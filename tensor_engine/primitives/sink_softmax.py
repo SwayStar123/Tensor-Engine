@@ -22,15 +22,15 @@ from __future__ import annotations
 from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from ..rulelang import semantics
 from . import softmax
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   visible_counts, weight_gradient, same_axes)
-from .softmax import MASKS, readable, row_visibility, softmax_pairs, softmax_sums
+                   same_axes, visible_counts, weight_gradient)
+from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -55,7 +55,7 @@ class SinkSoftmax(Primitive):
     sums = Sums.DECLARED
 
     @staticmethod
-    def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",
+    def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: Mask = "none",
                      keys: Mono | None = None, queries: Mono | None = None, zero_init: bool = True) -> Tensor:
         """Softmax of the scores ``x`` over the implicit keys with a learned sink logit per entry of x's feature dims
         (e.g. per head; parameter ``sink``, default ``{name}_sink``, zero at init by default) in the denominator.
@@ -221,7 +221,7 @@ def conformance_graph() -> Graph:
     """Causal multi-head attention whose softmax has a learned sink per head."""
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
-    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     q, k, v = (g.linear(h, (heads, hd), name) for name in ("W_q", "W_k", "W_v"))
     probs = g.sink_softmax(g.contract(q, k, over=hd, name="scores", scale=ONE), "probs", sink="sink", mask="causal")
     g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"))

@@ -553,16 +553,17 @@ def test_piecewise_moe_scales_read_each_axis():
 
 
 def test_piecewise_rounding_reads_each_axis():
-    """The MoE block under Adam with stochastic rounding and a training scale: W_down's piecewise weight and step give a
-    piecewise bound min(max(1, granularity^(-1/2) n^(1/2)), max(1, granularity^-1 n)), read per axis: width min(1/2,
-    1) > 0 grows, granularity min(max(0, -1/2), max(0, -1)) = 0 does not. It is a rounding finding with no crossing
-    size, not an unchecked piecewise row."""
+    """The MoE block under Adam with stochastic rounding and a training scale: W_down's piecewise weight and step (its lr
+    carrying the batch / duration factor (B / D)^1/2, read at the experts' exposure) give a piecewise bound
+    min(max(1, granularity^(-1/2) n^(1/2)), max(B^-1 granularity^-1 D n, B^-1 D)), read per axis: width min(1/2, 1) > 0
+    grows, granularity min(max(0, -1/2), max(0, -1)) = 0, tokens min(0, 1) = 0 and batch min(0, -1) < 0 do not. It
+    is a rounding finding with no crossing size, not an unchecked piecewise row."""
     derivation = _moe_derivation()
     found = lint(derivation.graph, ADAM, derivation=derivation, training=WEAK,
                  precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
     (down,) = [f for f in of_kind(found, "rounding") if f.params == ("W_down",)]
-    assert down.scaling == ("bound like min(max(1, granularity^(-1/2) n^(1/2)), max(1, granularity^-1 n)), growing "
-                            "along width")
+    assert down.scaling == ("bound like min(max(1, granularity^(-1/2) n^(1/2)), max(B^-1 granularity^-1 D n, B^-1 D)), "
+                            "growing along width")
     assert down.fix == ("fp32 master weights or a format with more significand bits; no sizes: a crossing size needs "
                         "one power law, and the scale is piecewise")
     assert not [f for f in of_kind(found, "precision unchecked") if "piecewise" in f.reason]
