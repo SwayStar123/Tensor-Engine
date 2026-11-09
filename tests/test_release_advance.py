@@ -382,7 +382,7 @@ def test_a_target_run_costs_the_protocols_compute_arithmetic(variant):
     (width, depth), = sweep._shape("T", "llama", variant)
     tokens = sweep.base_config(variant, "T", "llama", "sp", width, depth, 0.0, 1)["tokens"]
     flops = tokens * (6 * (nonembedding_params("llama", width, depth) + 50304 * width) + 6 * depth * 1024 * width)
-    mfu = 0.25 if width <= 512 else 0.35 if width == 1024 else 0.40
+    mfu = 0.25 if width <= 512 else 0.35 if width <= 1024 else 0.40
     assert sweep.run_gpu_hours(variant, "T", "llama") == pytest.approx(flops / (989e12 * mfu) / 3600)
 
 

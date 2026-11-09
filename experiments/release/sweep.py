@@ -24,6 +24,11 @@ from .arms import TUNED_ROLES
 
 GPUS_PER_NODE = 4    # JUPITER booster node
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
+MAX_ARRAY_SIZE = 1001    # Slurm's default MaxArraySize (indices 0..1000), assumed for JUPITER; the release preflight reads it
+ARCHS = ("llama", "deepseek")
+COMPUTE_STAGES = ("W", "L", "D", "P", "T")    # the Compute table's columns
+DURATION_FACTORS = (0.25, 1.0, 4.0)    # D's durations, in units of the proxy's tokens
+W_COMPARED_ARMS = ("engine", "sp")    # gate 2.1's arms: their W seeds run seed 1's finite grid
 
 # Single source of truth for protocol dimensions, grids, and compute accounting.
 PROTOCOL = {
@@ -33,18 +38,21 @@ PROTOCOL = {
             "d_L": {"llama": 512, "deepseek": 512},
             "targets": {"llama": (1024, 16), "deepseek": (1024, 4)},
             "target_batch": 256,
+            "parity": True,    # the pilot runs gate 2.2's GPT-2 parity run
         },
         "medium": {
             "D_W": 2_100_000_000,
             "d_L": {"llama": 1024, "deepseek": 512},
             "targets": {"llama": (2048, 24), "deepseek": (1536, 6)},
             "target_batch": 512,
+            "parity": False,
         },
         "large": {
             "D_W": 4_200_000_000,
             "d_L": {"llama": 1024, "deepseek": 1024},
             "targets": {"llama": (2560, 32), "deepseek": (2048, 8)},
             "target_batch": 512,
+            "parity": False,
         },
     },
     "widths": [256, 512, 1024, 2048],
@@ -58,6 +66,7 @@ PROTOCOL = {
     "seeds": [1, 2, 3],
     "w_compared_seeds": 16,    # gate 2.1: the Engine's and SP's W seeds 2..n + 1 on seed 1's finite grid
     "peak_flops": 989e12,
+    "contingency": 0.15,    # the Compute table's margin for grid extensions and failed or requeued jobs
     # Stage 1b.3: a 2-node job of `minutes` limit with SIGUSR1 `lead_minutes` before the end; the run is sized to `slices`
     # of the remaining time at the assumed MFU, so it must requeue at least once and must finish within three slices.
     "requeue": {"nodes": 2, "minutes": 20, "lead_minutes": 5, "slices": 2, "batch_seqs": 256},
@@ -83,6 +92,22 @@ SHAPE_FIELDS = (
 
 def shape_key(config):
     return json.dumps([config[field] for field in SHAPE_FIELDS], separators=(",", ":"))
+
+
+def array_chunks(elements, limit=MAX_ARRAY_SIZE):
+    """Contiguous (offset, count) slices of an array of ``elements`` tasks: the fewest that fit ``limit`` (indices
+    0..limit - 1), their counts within one."""
+    parts = -(-elements // limit)
+    bounds = [i * elements // parts for i in range(parts + 1)]
+    return [(start, end - start) for start, end in zip(bounds, bounds[1:])]
+
+
+def array_jobs(jobs, limit=MAX_ARRAY_SIZE):
+    """The arrays that run (nodes, elements) lists at once, each list split by `array_chunks`: (list index, nodes,
+    offset, count, throttle) per array, the throttles by `array_throttles` over all of them."""
+    arrays = [(i, nodes, *chunk) for i, (nodes, elements) in enumerate(jobs) for chunk in array_chunks(elements, limit)]
+    throttles = array_throttles([(nodes, count) for _, nodes, _, count in arrays])
+    return [(*array, throttle) for array, throttle in zip(arrays, throttles)]
 
 
 def array_throttles(jobs):
@@ -183,7 +208,7 @@ def _estimate_params(arch, width, depth, vocab=50304, experts=8):
 
 
 def _assumed_mfu(arch, width):
-    mfu = (0.25 if width <= 512 else 0.35 if width == 1024 else 0.40)
+    mfu = 0.25 if width <= 512 else 0.35 if width <= 1024 else 0.40
     return mfu / 2 if arch == "deepseek" else mfu
 
 
@@ -500,18 +525,105 @@ def seed_counts(variant, results):
     return {arch: design["seeds"] for arch, design in seed_designs(variant, results).items()}
 
 
-def run_gpu_hours(variant, stage, arch, width=None):
-    """One run's GPU-hours at the assumed MFU (the PROTOCOL's Compute arithmetic, no contingency): the stage's depth,
-    at ``width`` (default: the stage's first); `base_config` raises when the run does not fit the memory budget."""
-    (first, depth), *_ = _shape(stage, arch, variant)
-    width = width or first
-    config = base_config(variant, stage, arch, "engine", width, depth, 0.0, 1)
-    flops = _flops_per_token(arch, width, depth, config["seq"], config["vocab"], config["experts"]) * config["tokens"]
-    return flops / (PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)) / 3600
+def config_gpu_hours(config):
+    """A run's GPU-hours at the assumed MFU (the PROTOCOL's Compute arithmetic, no contingency)."""
+    flops = _flops_per_token(
+        config["arch"], config["width"], config["depth"], config["seq"], config["vocab"], config["experts"]
+    ) * config["tokens"]
+    return flops / (PROTOCOL["peak_flops"] * _assumed_mfu(config["arch"], config["width"])) / 3600
+
+
+def run_gpu_hours(variant, stage, arch):
+    """`config_gpu_hours` of the stage's first shape; `base_config` raises when the run does not fit the memory budget."""
+    return config_gpu_hours(base_config(variant, stage, arch, "engine", *_shape(stage, arch, variant)[0], 0.0, 1))
+
+
+def stage_arms(stage):
+    return ["sp", "engine"] if stage == "D" else ["sp", "mup", "engine"]
+
+
+def parity_config(variant):
+    """Gate 2.2's GPT-2 parity run (nanoGPT's 124M recipe)."""
+    c = base_config(variant, "parity", "llama", "sp", 768, 12, math.log2(6e-4), 1)
+    c.update(
+        batch_seqs=512,
+        tokens=10_000_000_000,
+        warmup_frac=715 / (10_000_000_000 / (512 * 1024)),
+        reference={"batch_seqs": 512, "tokens": 10_000_000_000},
+    )
+    return c
+
+
+def planned_runs(variant, stage, arch):
+    """(config, runs) per planned shape and duration of a stage and architecture: seed 1's grid and the seeds phase
+    before extensions and divergences (the contingency covers them), so a W compared seed runs seed 1's whole grid; T
+    the target set at the registered seeds, and the parity run where the variant has one."""
+    seeds = len(PROTOCOL["seeds"]) - 1
+    if stage == "T":
+        target = base_config(variant, "T", arch, "engine", *_shape("T", arch, variant)[0], 0.0, 1)
+        parity = [(parity_config(variant), 1)] if arch == "llama" and PROTOCOL["variants"][variant]["parity"] else []
+        return [(target, target_runs(seeds)), *parity]
+    points = PROTOCOL["grid_points"][stage]
+    compared = points * PROTOCOL["w_compared_seeds"]
+    runs = sum(
+        points + (compared if stage == "W" and arm in W_COMPARED_ARMS else 3 * seeds)    # 3: best ± one grid step
+        for arm in stage_arms(stage)
+    )
+    planned = []
+    for shape in _shape(stage, arch, variant):
+        for factor in DURATION_FACTORS if stage == "D" else (1.0,):
+            config = base_config(variant, stage, arch, "engine", *shape, 0.0, 1)
+            config["tokens"] = round(config["tokens"] * factor)
+            planned.append((config, runs))
+    return planned
+
+
+def _count(value):
+    return f"{value / 1e9:.3g}B" if value >= 1e9 else f"{value / 1e6:.3g}M"
+
+
+def stage_gpu_hours(variant, stage):
+    return sum(config_gpu_hours(config) * runs for arch in ARCHS for config, runs in planned_runs(variant, stage, arch))
+
+
+def budget(variant):
+    """The variant's planned GPU-hours with contingency, and its days on MAX_NODES nodes."""
+    total = sum(stage_gpu_hours(variant, stage) for stage in COMPUTE_STAGES) * (1 + PROTOCOL["contingency"])
+    return total, total / (GPUS_PER_NODE * MAX_NODES * 24)
+
+
+def compute_table():
+    """PROTOCOL.md's Compute table."""
+    lines = [
+        "| variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | "
+        f"total (+{PROTOCOL['contingency']:.0%}) | days on {GPUS_PER_NODE * MAX_NODES} GPUs |",
+        "|---" * 12 + "|",
+    ]
+    for variant, spec in PROTOCOL["variants"].items():
+        targets = []
+        for arch in ARCHS:
+            width, depth = _shape("T", arch, variant)[0]
+            config = base_config(variant, "T", arch, "engine", width, depth, 0.0, 1)
+            targets.append(
+                f"d{width} L{depth}, {_count(_estimate_params(arch, width, depth))}, {_count(config['tokens'])} tok "
+                f"({config_gpu_hours(config):.1f} GPU-h/run)"
+            )
+        total, days = budget(variant)
+        cells = [
+            variant + (" (+ parity run)" if spec["parity"] else ""),
+            _count(spec["D_W"]),
+            " / ".join(str(spec["d_L"][arch]) for arch in ARCHS),
+            *targets,
+            *(f"{stage_gpu_hours(variant, stage):.0f}" for stage in COMPUTE_STAGES),
+            f"**{total:.0f}**",
+            f"{days:.1f}",
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 def generate(variant, stage, phase, results):
-    arms = ["sp", "mup", "engine"] if stage != "D" else ["sp", "engine"]
+    arms = stage_arms(stage)
     rows = [row for row in _results(results) if in_variant(variant, row)]
     configs = []
     if phase == "tiny":
@@ -575,8 +687,7 @@ def generate(variant, stage, phase, results):
         for arch in ("llama", "deepseek"):
             for arm in arms:
                 for width, depth in _shape(stage, arch, variant):
-                    factors = (0.25, 1.0, 4.0) if stage == "D" else (1.0,)
-                    for factor in factors:
+                    for factor in DURATION_FACTORS if stage == "D" else (1.0,):
                         for lr in half_grid(
                             PROTOCOL["centres"][arch][arm],
                             PROTOCOL["grid_points"][stage],
@@ -605,14 +716,14 @@ def generate(variant, stage, phase, results):
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
                 chosen = extension_lrs(stage, key[0], key[1], curve)
                 run_seeds = [1]
-            elif stage == "W" and key[1] in ("engine", "sp"):    # gate 2.1's compared seeds: seed 1's finite grid
+            elif stage == "W" and key[1] in W_COMPARED_ARMS:    # gate 2.1's compared seeds: seed 1's finite grid
                 curve.sort(key=analyze.log2_lr)
                 chosen = finite_block([r["log2_lr"] for r in curve], [analyze.measured_loss(r) for r in curve])
                 run_seeds = w_compared_seeds()
             else:
                 optimum = analyze.best_lr(curve)
                 chosen = [optimum - 0.5, optimum, optimum + 0.5]
-                run_seeds = [2, 3]
+                run_seeds = PROTOCOL["seeds"][1:]
             for lr in chosen:
                 for seed in run_seeds:
                     config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
@@ -664,14 +775,7 @@ def generate(variant, stage, phase, results):
             for seed in range(2, analyze.arch_seed_count(rows, arch) + 2):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, optimum, seed))
     elif phase == "parity":
-        c = base_config(variant, "parity", "llama", "sp", 768, 12, math.log2(6e-4), 1)
-        c.update(
-            batch_seqs=512,
-            tokens=10_000_000_000,
-            warmup_frac=715 / (10_000_000_000 / (512 * 1024)),
-            reference={"batch_seqs": 512, "tokens": 10_000_000_000},
-        )
-        configs.append(c)
+        configs.append(parity_config(variant))
     elif phase == "requeue":
         spec = PROTOCOL["requeue"]
         c = base_config(
@@ -899,8 +1003,9 @@ def generate(variant, stage, phase, results):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("--variant", choices=PROTOCOL["variants"], required=True)
-    p.add_argument("--stage", required=True)
+    p.add_argument("--compute-table", action="store_true", help="print PROTOCOL.md's Compute table and exit")
+    p.add_argument("--variant", choices=PROTOCOL["variants"])
+    p.add_argument("--stage")
     p.add_argument(
         "--phase",
         choices=(
@@ -924,10 +1029,15 @@ def main(argv=None):
             "xtransfer-seeds",
             "xtarget",
         ),
-        required=True,
     )
     p.add_argument("--results")
     a = p.parse_args(argv)
+    if a.compute_table:
+        print(compute_table())
+        return
+    missing = [f"--{name}" for name in ("variant", "stage", "phase") if getattr(a, name) is None]
+    if missing:
+        p.error(f"the following arguments are required: {', '.join(missing)}")
     root = Path(
         os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
     ).resolve()

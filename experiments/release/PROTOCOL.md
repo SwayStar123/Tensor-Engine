@@ -246,12 +246,13 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   | target cost at the median n | r = 0.1 | 0.25 | 0.5 | 1 |
   |---|---|---|---|---|
   | T multiplier (3n + 7)/13 | 14.2 | 89.6 | 481 | 8534 |
-  | T GPU-h small / medium | 2.3k / 30k | 14k / 190k | 77k / 1.0M | 1.4M / 18M |
-  | T GPU-h large | 118k | 745k | 4.0M | 71M |
-  | extra P GPU-h per architecture, median | 11 | 57 | 117 | 117 |
+  | T GPU-h small / medium | 3.1k / 34k | 19k / 217k | 104k / 1.2M | 1.9M / 21M |
+  | T GPU-h large | 130k | 825k | 4.4M | 79M |
+  | extra P GPU-h, median, Llama / DeepSeek | 14 / 22 | 70 / 110 | 145 / 227 | 145 / 227 |
 
   A target set is 5 SP grid + n SP + n Engine + n β control + 2 transfer = 3n + 7 runs per architecture (one n for
-  both) against the Compute table's T column taken as 13 equal-cost runs; no contingency; 0.63 GPU-h per P run; the
+  both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.78 / 1.22 GPU-h per
+  Llama / DeepSeek P run (`sweep.run_gpu_hours`); the
   exploratory arm's n-dependent DeepSeek P-shape runs are 6n (2 gauges × own, zero-shot and retuned seeds), 6n + 75 in
   all. From r ≈ 0.25 the budget is far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority
   alone needs about 20% fewer). r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
@@ -399,7 +400,7 @@ Arm (d) runs only when the engine exports the role key with branch membership an
 
 **Cost.** About 100 GPU-h at the proxy (both gauges, both architectures), plus about 25 GPU-h for arm (d): κ
 measurement, plus about 30 DeepSeek P runs (d0, d1, and the replacement runs for each group). It runs inside Stage 2, because P is
-shared by every variant. The optional target run costs one DeepSeek T run (33 GPU-h for medium, 6 for small).
+shared by every variant. The optional target run costs one DeepSeek T run (41 GPU-h for medium, 8.5 for small).
 
 ## Validation ladder (go / no-go before MEDIUM)
 
@@ -454,20 +455,26 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 ## Compute (GPU-hours, GH200 at 989 TF bf16 peak; MFU assumed until Stage 1b measures it)
 
-- **FLOPs per token:**
+The table is generated: `python -m experiments.release.sweep --compute-table` prints it (`sweep.compute_table`) and
+`tests/test_release_tools.py` checks this copy. Nothing in it is measured; Stage 1b's throughput replaces the MFU.
+- **GPU-hours per run** (`sweep.config_gpu_hours`) = FLOPs per token × tokens / (peak × MFU), the FLOP model
+  `arms.flops_per_token`:
   - Llama: 6·(non-embedding + head params) + 6·L·T·d.
   - DeepSeek: 6·(active non-embedding + head params) + 42·L·T·d (materialised attention). Active means 2 of the 8
     routed experts, since the MoE is sparse.
-- **Assumed MFU:** Llama 25% (d ≤ 512), 35% (1024), 40% (≥ 2048); DeepSeek half of that.
-- **Tokens** = 20 × total params, embeddings and all experts included.
-- **Contingency:** +15% for grid extensions and failed or requeued jobs.
-- **Exploratory arm:** about 125 GPU-h in Stage 2 (including arm (d)) (pilot) for every variant, at the 3-seed pilot
-  (its n-dependent DeepSeek P-shape runs add 6n at the chosen n, "Noise floor and power"), plus at most one DeepSeek
-  T run in Stage 3. It is not in the totals below.
-- **Seeds:** the totals assume 3 target seeds; the paired verdicts' counts and their cost are in "Noise floor and power".
-  W's Engine and SP run 16 compared seeds on seed 1's grid (gate 2.1): the 14 beyond seeds 2 and 3 add 14 × 144 /
-  288 / 576 GPU-h (small / medium / large; `sweep.run_gpu_hours`, 7 lrs × 4 widths × 2 arms × 2 architectures per
-  seed) to the W column.
+- **Assumed MFU:** Llama 25% (d ≤ 512), 35% (d ≤ 1024), 40% (wider); DeepSeek half of that.
+- **Tokens:** W and L D_W; the others 20 × total params (embeddings and all experts included, counted exactly on the
+  model), D at 0.25 / 1 / 4 × the proxy's.
+- **Runs** (`sweep.planned_runs`): seed 1's grid per arm (7 lrs, P 9; SP, μP and Engine, D SP and Engine), seeds 2 and
+  3 at best ± one grid step, except W's Engine and SP, whose 16 compared seeds run seed 1's whole grid (gate 2.1);
+  T the target set at the 3 registered seeds (`sweep.target_runs(2)` = 13 runs per architecture), small adding the
+  parity run. A row counts its own P and D, which MEDIUM reuses from the pilot (the same runs).
+- **Contingency** (assumed): +15% for grid extensions and failed or requeued jobs.
+- **Not in the totals:** Stages 1a / 1b; P's κ looks and T beyond 3 seeds ("Noise floor and power"); the
+  exploratory arm, about 125 GPU-h in Stage 2 (including arm (d)) for every variant at the 3-seed pilot (its
+  n-dependent DeepSeek P-shape runs add 6n at the chosen n), plus at most one DeepSeek T run in Stage 3.
+- **W's compared seeds:** each adds 144 / 288 / 576 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
+  architectures).
 - **Gate 1a.1** (Stage 1a, not in the totals): a measurement is one one-block model, 10 steps of 8 × 128 tokens and
   two recording forwards; measurements = seeds × widths × 3 arms: Llama 274 × 6 × 3 = 4932 at the CPU pilot's
   bound (change log 2026-11-09), its 7-seed pilot 126; DeepSeek's 6-seed pilot 90 (its count open). The FLOP model at
@@ -479,11 +486,16 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| small = pilot (+ μP in W, + parity run) | 1.05B | 512 / 512 | d1024 L16, 280M, 5.6B tok (7 h/run) | d1024 L4, 234M, 4.7B (6 h) | 2313 | 140 | 74 | 68 | 160 | **3170** | 4.1 |
-| medium | 2.1B | 1024 / 512 | d2048 L24, 1.27B, 25B (130 h) | d1536 L6, 594M, 12B (33 h) | 4624 | 627 | 74 | 68 | 2118 | **8640** | 11.2 |
-| large | 4.2B | 1024 / 1024 | d2560 L32, 2.47B, 49B (503 h) | d2048 L8, 1.24B, 25B (137 h) | 9246 | 1625 | 74 | 68 | 8310 | **22200** | 29 |
+| small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (8.2 GPU-h/run) | d1024 L4, 234M, 4.69B tok (8.5 GPU-h/run) | 2583 | 287 | 273 | 90 | 225 | **3977** | 5.2 |
+| medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (145.3 GPU-h/run) | d1536 L6, 594M, 11.9B tok (40.5 GPU-h/run) | 5166 | 804 | 273 | 90 | 2416 | **10061** | 13.1 |
+| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (549.5 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (158.4 GPU-h/run) | 10331 | 2062 | 273 | 90 | 9203 | **25253** | 32.9 |
 
-- Each run uses whole nodes (4 GPUs).
+- Each run uses whole nodes (4 GPUs); a stage runs at most 8 nodes at once (`sweep.MAX_NODES`).
+- A Slurm array holds at most MaxArraySize elements (indices 0..MaxArraySize − 1): Slurm's default 1001
+  (`sweep.MAX_ARRAY_SIZE`), assumed for JUPITER (no JUPITER source in the repository states it); the release preflight
+  (step 4) reads it from `scontrol show config` and fails below 1001. A longer list is submitted as the fewest arrays
+  that fit, contiguous, sizes within one (`sweep.array_chunks`), together within the 8 nodes: W's seeds phase at small
+  (1840 one-node runs) is two arrays of 920.
 - Jobs stop at 12 h. A job checkpoints on SIGUSR1 (sent 10 min before the limit) and every 30 min, then requeues
   itself.
 - Resume restores model, optimizer, RNG and data position exactly.
@@ -537,9 +549,9 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    ```
 
 4. **Preflight** (login node, minutes; it hashes every shard). It checks the install's binaries against the machine
-   (aarch64), that nothing shadows the module's torch / numpy, the paths (absolute, writable, not under `$HOME`), the
-   disk needed for the variant's checkpoints, and that everything later stages read is present offline. Fix every
-   `PREFLIGHT FAIL` line before submitting.
+   (aarch64), that nothing shadows the module's torch / numpy, the paths (absolute, writable, not under `$HOME`),
+   Slurm's MaxArraySize (≥ 1001, Compute), the disk needed for the variant's checkpoints, and that everything later
+   stages read is present offline. Fix every `PREFLIGHT FAIL` line before submitting.
 
    ```bash
    "${release_python[@]}" -m experiments.release.check_env --preflight release --variant small
@@ -579,9 +591,10 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
    ```
 
-8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 3170 GPU-h; ≥ 4.1 days on 32 GPUs:
-   phases run in sequence, each as long as its longest run, ≈ 7 h for the targets). `advance.sh` submits one phase at a
-   time (one array per node count, together ≤ 8 nodes) and a follow-up job (≤ 30 min) that submits the next; a failure
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 3977 GPU-h; ≥ 5.2 days on 32 GPUs:
+   phases run in sequence, each as long as its longest run, ≈ 2 h for the targets on one node). `advance.sh` submits
+   one phase at a time (one array per node count and MaxArraySize slice, together ≤ 8 nodes) and a follow-up job
+   (≤ 30 min) that submits the next; a failure
    in it is written to `STOPPED` too. A diverged run is a result (loss ∞). The ladder stops, writing the reason to
    `$RELEASE_ROOT/advance/STOPPED`, when a run crashes, a run is missing after its phase ends, or a curve has only
    diverged runs (a DeepSeek transfer source whose seed-1 runs all diverged just does not qualify for the optional
@@ -608,9 +621,9 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
    ```
 
-9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 8640 GPU-h; ≥ 11.2 days on 32
-   GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG unless the Engine is non-inferior to the β
-   control within Δ; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 10061 GPU-h, less the P and D
+   it shares with the pilot; ≥ 13.1 days on 32 GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG
+   unless the Engine is non-inferior to the β control within Δ; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
 
    ```bash
    grep '^| 2\.4 ' "$RELEASE_ROOT/collect/2/summary.md" > "$RELEASE_ROOT/ACCEPT_2.4"
@@ -650,7 +663,8 @@ Apptainer fallback:
 3. Re-run `setup_env.sh`; all launchers then use the container with `--nv`.
 
 For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch --account="$ACCOUNT"
---array=0-<elements - 1>%8 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per
+--array=0-<elements - 1>%8 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE [OFFSET]]`, one array per
+`sweep.array_chunks` slice beyond 1001 elements (OFFSET its first element). The packer assigns one GPU per
 command and requeues an array element when any trainer exits with the checkpoint code. The P0.6 bundle:
 `"${release_python[@]}" -m experiments.p06_jupiter prefetch` (it refuses unless `HF_HOME`, `TE_DATA` and `TE_BASES` are
 env.sh's, under `$RELEASE_ROOT`), then the `sbatch` lines `"${release_python[@]}" -m experiments.p06_jupiter tasks
@@ -1019,8 +1033,8 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   seeds (2..17, `sweep.PROTOCOL["w_compared_seeds"]`) for W's Engine and SP runs, on seed 1's whole finite grid
   (`sweep.finite_block`); μP's W seeds stay at best ± 1. Reason: power ≥ 0.95 on the toy's measured curves and
   covariance (drift-0 pass 1.00 at 16, "Gate 2.1, size and power"); the synthetic laws pass less at 16: cubic 0.14,
-  quartic double well 0.39, grid edge 0.14. Cost: 14 × 144 GPU-h at small (+2017; 296 → 2313 in W, total 850 → 3170
-  with contingency), + 4034 at medium (total 4000 → 8640), + 8067 at large (12900 → 22200). The fail rule for a
+  quartic double well 0.39, grid edge 0.14. Cost: 14 × 144 / 288 / 576 GPU-h at small / medium / large (+2017 / 4034
+  / 8067; totals with contingency as re-derived the same day, Compute table: 3977 / 10061 / 25253). The fail rule for a
   compared seed diverging inside seed 1's block stays, **interim**: a divergence-valid exact test is being derived
   (P38) and may replace it. The unused `budget_runs` is dropped; the Compute table states the W cost.
 - 2026-11-09, before any release stage ran (user decision on gate 1a.1's seed-count options, change log 2026-11-07):
@@ -1038,3 +1052,14 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
     resolve them); plug-in 143 246. Read with those rows' decay unpowered instead of blocking (not registered), the
     bound would be 3734 (binding μP enc.stream).
   - Cost: Compute, gate 1a.1. Arms, levels and thresholds unchanged.
+- 2026-11-09, before any release stage ran (user decision: Compute table from the code): the table is generated from
+  `sweep.config_gpu_hours` and `sweep.planned_runs` (`python -m experiments.release.sweep --compute-table`; a test
+  checks PROTOCOL's copy and the totals steps 8 and 9 quote). Reason: the hand table did not reproduce (W at small 296
+  GPU-h before the compared seeds against the code's 566, T 7 / 6 h per run against 8.2 / 8.5; D omitted the 4×
+  duration). Totals with contingency: small 3170 → 3977, medium 8640 → 10061, large 22200 → 25253 GPU-h. The assumed
+  MFU now steps at d ≤ 1024 (the code gave the d768 parity run 40%). Grids, seeds, arms and gates unchanged.
+- 2026-11-09, before any release stage ran (user decision: Slurm array size): every array holds at most MaxArraySize
+  elements, Slurm's default 1001 assumed for JUPITER (`sweep.MAX_ARRAY_SIZE`), which the release preflight confirms
+  from `scontrol show config`; longer lists are split by `sweep.array_chunks` (advance.sh, stage1a.sh, stage1b.sh,
+  `p06_jupiter tasks`; run.sbatch / pack.sbatch take the slice's offset). Reason: W's seeds phase at small is 1840
+  one-node runs. Runs, throttles and the 8-node cap unchanged.

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from experiments.release import check_env, preprocess
+from experiments.release import check_env, preprocess, sweep
 
 SLURM = Path(__file__).parents[1] / "experiments" / "release" / "slurm"
 GIB = 2**30
@@ -39,6 +39,15 @@ def release(tmp_path, monkeypatch):
     monkeypatch.delenv("RELEASE_CONTAINER", raising=False)
     monkeypatch.setattr(check_env, "QUOTA_TOOLS", ())
     monkeypatch.setattr(check_env.shutil, "disk_usage", lambda path: SimpleNamespace(free=10**15))
+    scontrol = tmp_path / "slurm-bin" / "scontrol"    # Slurm's config at the MaxArraySize the arrays assume
+    scontrol.parent.mkdir()
+    scontrol.write_text(
+        '#!/bin/bash\n[[ $* == "show config" ]] || exit 1\n'
+        'printf "MaxArrayLength          = 9\\nMaxArraySize            = %s\\nMaxJobCount             = 10000\\n" "$STUB_MAX_ARRAY_SIZE"\n'
+    )
+    scontrol.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{scontrol.parent}:{os.environ['PATH']}")
+    monkeypatch.setenv("STUB_MAX_ARRAY_SIZE", str(sweep.MAX_ARRAY_SIZE))
     return root
 
 
@@ -192,6 +201,24 @@ def test_preflight_shows_the_quota_tool_output_next_to_the_estimate(release, mon
     assert problems == []
     assert any("quota: `jutil user dataquota` exit 0:\nquota args: user dataquota" in line for line in info)
     assert not any("quota not checked" in line for line in info)
+
+
+def test_preflight_fails_below_the_array_size_the_arrays_are_split_to(release, monkeypatch):
+    monkeypatch.setenv("STUB_MAX_ARRAY_SIZE", str(sweep.MAX_ARRAY_SIZE - 1))
+    assert _fails() == [
+        f"Slurm's MaxArraySize {sweep.MAX_ARRAY_SIZE - 1} is below the {sweep.MAX_ARRAY_SIZE} the arrays are split to "
+        "(sweep.MAX_ARRAY_SIZE)"
+    ]
+    monkeypatch.setenv("STUB_MAX_ARRAY_SIZE", str(sweep.MAX_ARRAY_SIZE + 1000))    # a larger limit fits the split arrays
+    assert _fails() == []
+
+
+def test_preflight_fails_when_slurm_names_no_array_size(release, monkeypatch):
+    monkeypatch.setenv("STUB_MAX_ARRAY_SIZE", "")
+    assert _fails() == ["cannot read Slurm's MaxArraySize: `scontrol show config` exit 0 names none"]
+    monkeypatch.setenv("PATH", "/nonexistent")    # no scontrol (nor anything else: only this check's problem is read)
+    (problem,) = [p for p in _fails() if "MaxArraySize" in p]
+    assert problem.startswith("cannot read Slurm's MaxArraySize: `scontrol show config` failed (FileNotFoundError")
 
 
 def test_preflight_counts_the_shards_while_the_data_is_missing(release, monkeypatch):

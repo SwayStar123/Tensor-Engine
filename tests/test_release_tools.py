@@ -1,3 +1,4 @@
+import collections
 import csv
 import json
 import math
@@ -5,6 +6,7 @@ import random
 import re
 import shutil
 import statistics
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -15,6 +17,7 @@ from experiments import verdicts
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from experiments.release import (
+    advance,
     analyze,
     check_env,
     collect,
@@ -252,6 +255,44 @@ def test_duration_followups_preserve_each_curve_identity(tmp_path):
         assert row["tokens"] == round(row["reference"]["tokens"] * row["duration_factor"])
         center = -10.5 + 0.5 * math.log2(row["duration_factor"])
         assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
+
+
+def test_protocols_compute_table_and_the_stage_totals_it_quotes_are_the_generated_ones(capsys):
+    protocol = (Path(sweep.__file__).parent / "PROTOCOL.md").read_text(encoding="utf-8")
+    sweep.main(["--compute-table"])
+    printed = capsys.readouterr().out
+    assert printed == f"{sweep.compute_table()}\n" and f"\n{printed}\n" in protocol
+    for variant in ("small", "medium"):    # Running on JUPITER, steps 8 and 9
+        total, days = sweep.budget(variant)
+        assert f"≈ {total:.0f} GPU-h" in protocol and f"≥ {days:.1f} days on 32 GPUs" in protocol
+
+
+@pytest.mark.parametrize("variant", sorted(sweep.PROTOCOL["variants"]))
+@pytest.mark.parametrize("stage", ["W", "L", "D", "P"])
+def test_planned_runs_are_the_grid_and_seeds_phases_without_extensions_or_divergences(tmp_path, variant, stage):
+    grid = sweep.generate(variant, stage, "grid", tmp_path / "runs")
+    write_planted(tmp_path, grid)    # every seed-1 run finite: a W compared seed runs seed 1's whole grid
+    configs = grid + sweep.generate(variant, stage, "seeds", tmp_path / "runs")
+    planned = [pair for arch in sweep.ARCHS for pair in sweep.planned_runs(variant, stage, arch)]
+    identity = ("arch", "width", "depth", "tokens")
+    assert collections.Counter(tuple(c[key] for key in identity) for c in configs) == {
+        tuple(config[key] for key in identity): runs for config, runs in planned
+    }
+    assert sweep.stage_gpu_hours(variant, stage) == pytest.approx(sum(sweep.config_gpu_hours(c) for c in configs))
+
+
+@pytest.mark.parametrize("variant", sorted(sweep.PROTOCOL["variants"]))
+def test_planned_targets_are_the_registered_seeds_target_set_and_the_ladders_parity_run(tmp_path, variant):
+    for arch in sweep.ARCHS:
+        (target, runs), *parity = sweep.planned_runs(variant, "T", arch)
+        assert (target["width"], target["depth"]) == sweep.PROTOCOL["variants"][variant]["targets"][arch]
+        assert runs == sweep.target_runs(len(sweep.PROTOCOL["seeds"]) - 1)
+        ladder = any(due.key == "parity" for due in advance.phases(variant, []))
+        expected = sweep.generate(variant, "T", "parity", tmp_path) if arch == "llama" and ladder else []
+        identity = ("stage", "arch", "width", "depth", "batch_seqs", "tokens")
+        assert [(tuple(config[key] for key in identity), runs) for config, runs in parity] == [
+            (tuple(config[key] for key in identity), 1) for config in expected
+        ]
 
 
 def test_identity_requires_embedded_fields_and_distinguishes_beta_control():

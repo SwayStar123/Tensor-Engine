@@ -42,9 +42,9 @@ finish() {
 main() {
     source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh" || return 1
     source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
-    local list=${1:?usage: run.sbatch LIST} config run pid code index
+    local list=${1:?usage: run.sbatch LIST [OFFSET]} config run pid code index
     [[ -f $list ]] || { echo "task list not found: $list (stage1b.sh / advance.sh write it)" >&2; return 1; }
-    index=${SLURM_ARRAY_TASK_ID:-0}
+    index=$((${2:-0} + ${SLURM_ARRAY_TASK_ID:-0}))    # OFFSET: this array's first line, a list split within MaxArraySize
     config=$(sed -n "$((index + 1))p" "$list")
     [[ -n $config ]] || { echo "no config for array index $index in $list" >&2; return 1; }
     run=$RELEASE_ROOT/runs/$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$config")

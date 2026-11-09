@@ -28,15 +28,16 @@ source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
     echo "environment preflight failed on $(hostname): no task started" >&2
     exit 1
 }
-list=${1:?usage: pack.sbatch LIST [TASKS_PER_NODE]}
+list=${1:?usage: pack.sbatch LIST [TASKS_PER_NODE [OFFSET]]}
 [[ -f $list ]] || { echo "task list not found: $list" >&2; exit 1; }
 per_node=${2:-4}
+element=$((${3:-0} + ${SLURM_ARRAY_TASK_ID:-0}))    # OFFSET: this array's first element, a list split within MaxArraySize
 name=$(basename "$list")
 name=${name%.*}
 logdir=${RELEASE_ROOT:?}/logs/$name
 mkdir -p "$logdir"
 
-mapfile -t selected < <("${release_python[@]}" - "$list" "${SLURM_ARRAY_TASK_ID:-0}" "$per_node" <<'PY'
+mapfile -t selected < <("${release_python[@]}" - "$list" "$element" "$per_node" <<'PY'
 import sys
 from experiments.release.pack import commands
 for number, command in commands(sys.argv[1], int(sys.argv[2]), int(sys.argv[3])):
@@ -44,7 +45,7 @@ for number, command in commands(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
 PY
 )
 
-[[ ${#selected[@]} -gt 0 ]] || { echo "no tasks for array index ${SLURM_ARRAY_TASK_ID:-0} in $list" >&2; exit 1; }
+[[ ${#selected[@]} -gt 0 ]] || { echo "no tasks for element $element in $list" >&2; exit 1; }
 
 pids=()
 numbers=()
