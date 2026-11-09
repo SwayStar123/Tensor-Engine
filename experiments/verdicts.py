@@ -7,9 +7,15 @@ from __future__ import annotations
 import math
 import statistics
 import warnings
+from fractions import Fraction
+from functools import cache
 from typing import NamedTuple
 
+import numpy as np
 from scipy import integrate, stats
+from scipy.interpolate import CubicSpline
+
+from tensor_engine.lp import rref
 
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
@@ -134,50 +140,166 @@ def vertex_weight(offset):
     return 1 / (1 + 12 * offset**2 / STEP**2)
 
 
-class WeightedLine(NamedTuple):
-    slope: float
-    sxx: float    # Σw(x − x̄)²
-    residual: float    # Σw(y − ŷ)²
-
-
-def weighted_line(axis, optima, offsets):
-    """The `vertex_weight`ed least-squares line of ``optima`` against ``axis``."""
+def drift_slope(axis, optima, offsets):
+    """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each point weighted by
+    `vertex_weight` of its offset from its fit's centre."""
     weights = [vertex_weight(d) for d in offsets]
     total = sum(weights)
     mean_x = sum(w * x for w, x in zip(weights, axis)) / total
     mean_y = sum(w * y for w, y in zip(weights, optima)) / total
     sxx = sum(w * (x - mean_x) ** 2 for w, x in zip(weights, axis))
-    slope = sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx
-    residual = sum(w * (y - mean_y - slope * (x - mean_x)) ** 2 for w, x, y in zip(weights, axis, optima))
-    return WeightedLine(slope, sxx, residual)
+    return float(sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx)
 
 
-def drift_slope(axis, optima, offsets):
-    """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each point weighted by
-    `vertex_weight` of its offset from its fit's centre."""
-    return float(weighted_line(axis, optima, offsets).slope)
+def drift_interval(axis, vertices, offsets, level=LEVEL):
+    """The per-seed drift slopes of ``vertices`` (seeds × widths; `drift_slope` at ``offsets``, linear in each seed's
+    vertices): their mean, sd and two one-sided (1 − level) bounds (`interval`, n − 1 df), exact for Gaussian vertices
+    at any cross-width covariance when the vertices and offsets are fixed functionals of the seeds."""
+    coefficients = [drift_slope(axis, unit, offsets) for unit in np.eye(len(axis))]
+    slopes = np.asarray(vertices, dtype=float) @ coefficients
+    return {"slope": float(slopes.mean()), "spread": float(slopes.std(ddof=1)), "bounds": list(interval(slopes, level))}
 
 
-def drift_bounds(axis, optima, offsets, level=LEVEL):
-    """The two one-sided (1 − level) bounds on `drift_slope`, the SE from the weighted residuals (df = k − 2): a curve
-    that wanders off the line widens them."""
-    k = len(axis)
-    if k < 3:
-        raise ValueError(f"a drift test needs at least 3 conditions, got {k}")
-    slope, sxx, residual = weighted_line(axis, optima, offsets)
-    half = float(stats.t.isf(level, k - 2)) * math.sqrt(residual / (k - 2) / sxx)
-    return float(slope - half), float(slope + half)
+def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
+    """`drift_interval` and whether it shows the slope within ±``tolerance`` (TOST, each side at ``level``)."""
+    record = drift_interval(axis, vertices, offsets, level)
+    low, high = record["bounds"]
+    return {**record, "fixed": -tolerance < low and high < tolerance}
 
 
-def drift_fixed(axis, optima, offsets, tolerance):
-    """The optimum is shown fixed within ±τ per doubling: both one-sided tests (TOST) at LEVEL."""
-    low, high = drift_bounds(axis, optima, offsets)
-    return -tolerance < low and high < tolerance
+@cache
+def _pieces(grid):
+    """Per piece j of ``grid`` (a tuple of ≥ 3 points), K[j] (4 × points): the not-a-knot spline through y is
+    Σ_k t^k (K[j] @ y)[k] at grid[j] + t; solved in exact rationals (scipy's `CubicSpline`; a parabola at 3 points), so
+    each float entry is within half an ulp."""
+    x = [Fraction(v) for v in grid]
+    p = len(x)
+    h = [b - a for a, b in zip(x, x[1:])]
+    rows = []    # [coefficients of the second derivatives M | of y], from continuity of S'' and not-a-knot
+    for j in range(1, p - 1):
+        row = [Fraction(0)] * (2 * p)
+        row[j - 1:j + 2] = h[j - 1], 2 * (h[j - 1] + h[j]), h[j]
+        row[p + j - 1:p + j + 2] = 6 / h[j - 1], -6 / h[j - 1] - 6 / h[j], 6 / h[j]
+        rows.append(row)
+    for j in sorted({1, p - 2}):    # S''' continuous at the second and second-last knots
+        row = [Fraction(0)] * (2 * p)
+        row[j - 1:j + 2] = -h[j], h[j - 1] + h[j], -h[j - 1]
+        rows.append(row)
+    if p == 3:
+        rows.append([Fraction(1), Fraction(-1)] + [Fraction(0)] * (2 * p - 2))
+    m = [row[p:] for row in rref(rows, p)[0]]
+    unit = [[Fraction(int(g == j)) for g in range(p)] for j in range(p)]
+    return np.array([[unit[j],
+                      [(b - a) / h[j] - h[j] * (2 * c + d) / 6 for a, b, c, d in zip(unit[j], unit[j + 1], m[j], m[j + 1])],
+                      [c / 2 for c in m[j]],
+                      [(d - c) / (6 * h[j]) for c, d in zip(m[j], m[j + 1])]] for j in range(p - 1)], dtype=float)
 
 
-def drift_negative(axis, optima, offsets):
-    """The optimum is shown to fall with size: the one-sided test of slope ≥ 0 at LEVEL."""
-    return drift_bounds(axis, optima, offsets)[1] < 0
+def spline_optimum(grid, curve):
+    """The minimum of the not-a-knot cubic spline through ``curve`` on ``grid`` (the argmin itself for a curve cubic over
+    the grid); ValueError unless it is interior (below both grid ends)."""
+    if len(grid) < 3:
+        raise ValueError(f"the seed-mean curve has {len(grid)} finite point(s): no interior minimum")
+    spline = CubicSpline(grid, curve)
+    minima = [x for x in spline.derivative().roots(extrapolate=False) if spline(x, 2) > 0]
+    if not minima or min(spline(minima)) >= min(curve[0], curve[-1]):
+        raise ValueError("the seed-mean curve's spline has no interior minimum")
+    return float(min(minima, key=spline))
+
+
+def argmin_reach(grid, table, sign, level):
+    """How far in direction ``sign`` (±1) the argmin m* of the spline S through the expected losses on ``grid`` can lie
+    (``table``: seeds × grid losses): the extreme m in [grid ends] that survives one-sided t's on per-seed splines (n − 1
+    df), slope sign·S'(m) > 0 at ``level`` / 2 and, per grid point x, gap S(m) − S(x) > 0 at ``level`` / (2 · points);
+    the end opposite ``sign`` is always kept. Exact at any curve: m* has E S'(m*) = 0 (interior) or sign·E S'(m*) ≤ 0
+    (at the ``sign`` end), and E S(m*) ≤ E S(x), so it is cut with probability ≤ ``level`` (Gaussian seeds).
+
+    Each test's per-seed values y(t) on a piece are cubics in t; m is cut iff some test has κ·mean(y) > ‖y − mean(y)‖
+    (κ = √(n(n − 1)) / critical: the t above its critical value). The kept set's far end is found by subdivision, a
+    part discarded only where interval bounds certify a cut on all of it: per-term endpoint bounds on t ≥ 0, every
+    rounding covered by γ (twice the longest rounded chain, as Higham's γ_N) times the bound with absolute values, the
+    data differenced to the gap's own grid point so offsets carry no rounding, each test's differences and each
+    comparison's deviations scaled by exact powers of two (so neither underflows nor overflows at any loss scale; each
+    operation's underflow covered by an absolute floor), and a non-finite bound never cuts. So the reach only ever errs
+    outward: on the far side of the kept set's true end, by at most 2⁻⁴⁰ of a piece where the cut is certifiable."""
+    table = np.asarray(table, dtype=float)
+    n, points = table.shape
+    if n < 2:
+        raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
+    if not np.isfinite(table).all():
+        raise ValueError("an argmin bound needs finite losses")
+    critical = np.array([stats.t.isf(level / 2, n - 1)] + [stats.t.isf(level / (2 * points), n - 1)] * points)
+    kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
+    gamma = (2 * n + points + 32) * np.finfo(float).eps
+    pieces = _pieces(tuple(grid))
+    powers = np.arange(4)
+
+    def far_end(j):    # the far end of piece j's kept set in t, or None where every test certifies a cut
+        k = pieces[j]
+        width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))    # covers the exact piece
+        coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
+        delta = np.stack([table - table[:, [g]] for g in (j, *range(points))])    # tests × seeds × points
+        delta = np.ldexp(delta, -np.frexp(np.abs(delta).max(axis=(1, 2)))[1][:, None, None])    # exact: max in [½, 1)
+        amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3    # an absolute error's growth downstream
+        floor = 2 * (2 * n + points + 32) * 2.0**-1074 * amplified    # every rounded operation's underflow, ≤ 2⁻¹⁰⁷⁵
+        mean = delta.mean(axis=1)
+        size = np.abs(delta).mean(axis=1)
+        mu = np.einsum("akg,ag->ak", coefficients, mean)
+        mu_size = np.einsum("akg,ag->ak", np.abs(coefficients), size)
+        dev = np.einsum("akg,aig->aik", coefficients, delta - mean[:, None]).reshape(-1, 4)    # (tests · seeds) × 4
+        dev_size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]).reshape(-1, 4)
+
+        def cut(a, b):    # per interval [a_i, b_i] (0 ≤ a_i ≤ b_i): some test certifies a cut on all of it
+            at_a, at_b = (a[:, None] ** powers).T, (b[:, None] ** powers).T    # t^k is increasing on t ≥ 0
+            low = np.maximum(mu, 0) @ at_a + np.minimum(mu, 0) @ at_b - gamma * mu_size @ at_b - floor
+            above = np.maximum(dev, 0) @ at_b + np.minimum(dev, 0) @ at_a
+            below = np.maximum(dev, 0) @ at_a + np.minimum(dev, 0) @ at_b
+            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b + floor).reshape(len(mu), n, -1)
+            top = np.frexp(spread.max(axis=1))[1]    # each comparison scaled by a power of two: max in [½, 1)
+            norm = np.sqrt((np.ldexp(spread, -top[:, None]) ** 2).sum(axis=1))    # an underflowed square is < 2⁻¹⁰⁰⁰ of it
+            certain = np.isfinite(low) & np.isfinite(spread).all(axis=1)
+            return np.any(certain & (kappa[:, None] * np.ldexp(low, -top) * (1 - gamma) > norm * (1 + gamma)), axis=0)
+
+        def search(a, b):    # the far end of the kept set on [a, b] in t, or None: 16 parts, farthest first
+            edges = np.linspace(a, b, 17)
+            low, high = edges[:-1], edges[1:]
+            far = high if sign > 0 else low
+            alive = ~cut(np.concatenate([low, far]), np.concatenate([high, far]))    # the parts, then their far ends
+            for i in range(15, -1, -1) if sign > 0 else range(16):
+                if alive[i] and (alive[16 + i] or high[i] - low[i] <= resolution):
+                    return far[i]
+                if alive[i] and (t := search(low[i], high[i])) is not None:
+                    return t
+            return None
+
+        resolution = width * 2.0**-40
+        return search(0.0, width)
+
+    for j in range(len(grid) - 2, -1, -1) if sign > 0 else range(len(grid) - 1):
+        if (t := far_end(j)) is not None:
+            return float(min(max(np.nextafter(grid[j] + t, sign * math.inf), grid[j]), grid[j + 1]))
+    return grid[0] if sign > 0 else grid[-1]
+
+
+def optimum_drift(curves, axis, tolerance, level=LEVEL):
+    """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses): {"slope": the OLS slope against ``axis``
+    of the seed-mean curves' `spline_optimum`s, "bounds": one-sided (1 − ``level``) bounds Σ a_k·reach_k on
+    θ = Σ a_k m*_k, the OLS slope of the expected-loss splines' argmins, each width's `argmin_reach` toward sign(±a_k)
+    at ``level`` / (widths with a_k ≠ 0), "fixed": both within ±``tolerance`` (TOST), "falls": the upper bound below 0}.
+    A bound misses θ only if some reach misses its m*_k (union bound): level ≤ ``level`` at any curves and covariance,
+    every n ≥ 2, Gaussian seeds."""
+    z = np.asarray(axis, dtype=float) - np.mean(axis)
+    a = z / (z @ z)
+    share = level / np.count_nonzero(a)
+    optima = [spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
+
+    def bound(side):
+        return float(sum(a_k * argmin_reach(grid, table, side * np.sign(a_k), share)
+                         for a_k, (grid, table) in zip(a, curves) if a_k))
+
+    low, high = bound(-1), bound(1)
+    return {"slope": float(a @ optima), "bounds": [low, high], "fixed": -tolerance < low and high < tolerance,
+            "falls": high < 0}
 
 
 def differences(losses, reference):

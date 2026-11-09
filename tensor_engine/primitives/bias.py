@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import rulelang
+from .. import lineage, provenance, rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
@@ -52,7 +52,6 @@ class Bias(Primitive):
              param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,
              param_dims: tuple[Dim, ...] | None = None) -> Tensor:
         """Add a learned vector, optionally backed by a slice of shared storage."""
-        p = graph.params.get(param_name) if param_name else None
         expected = graph._suffix(x, dims)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):
@@ -62,10 +61,7 @@ class Bias(Primitive):
             if (len(expected) != 1 or len(stored) != 1 or expected[0].size != stored[0].size
                     or not Fraction(0) <= start < end <= Fraction(1)):
                 raise ValueError(f"bias {name}: invalid parameter slice {param_slice} for {stored} -> {expected}")
-        if p is not None and p.out_dims != stored:
-            raise ValueError(f"bias {name}: shared parameter {p.name!r} has shape {p.out_dims}, expected {stored}")
-        if p is None:
-            p = graph._param(param_name or name, stored, zero_init=zero_init)
+        p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
         attrs = {"bias_dims": expected} if param_slice is not None else {}
         return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
                          uses=graph._parameter_uses(x, expected, name=name), **attrs)
@@ -156,10 +152,20 @@ class Bias(Primitive):
         return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # b is deterministic at init
+        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
+        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law
+        if _reread_draw(op, sweep):
+            return provenance.par_merge(xs[0], provenance.source(op.param.name))
+        return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
+
+    def lineage(self, op, ins, sweep):
+        read = super().lineage(op, ins, sweep)
+        if not _reread_draw(op, sweep):
+            return read
+        return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
 
     def law(self, op, ins, sweep):
-        return None if op.param.name in sweep.out.pretrained else ins[0]    # plus zero or an independent Gaussian vector
+        return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
@@ -247,3 +253,17 @@ def _init_std(op, ctx) -> tuple[float, float]:
     """(stored, effective) entry std of the bias at init (`stored_std`, `weight_std`); 0 for a zero-init one
     (`Bias.init`)."""
     return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))
+
+
+def _shifts(op, sweep) -> bool:
+    """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
+    pretrained value)."""
+    p = op.param
+    return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))
+
+
+def _reread_draw(op, sweep) -> bool:
+    """Whether the bias is a sign-symmetric draw whose entries another read also sees (`provenance.reread_params`): a
+    flip of x and of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
+    p = op.param
+    return p.name not in sweep.out.zero and not _shifts(op, sweep) and p.name in sweep.out.reread

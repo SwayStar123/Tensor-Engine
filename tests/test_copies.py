@@ -42,7 +42,7 @@ def test_generic_copy_graph_derives_its_copies_from_expand():
 def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypatch):
     graph = Graph()
     copies_dim, features = graph.dim("n"), graph.dim("d", width=1)
-    shared = graph.expand(graph.input("x", features, encoding="dense"), (copies_dim, features), "copies")
+    shared = graph.expand(graph.input("x", features, encoding="dense"), (copies_dim, features), "copies", new=(0,))
     mixed = graph.add(shared, graph.input("z", (copies_dim, features), encoding="dense"), "mixed")
     reduced = graph.feature_reduce(mixed, copies_dim, features, "mean", "mean", (2,), False)
     graph.loss(graph.linear(reduced, graph.dim("out"), "W_out"))
@@ -181,8 +181,8 @@ def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monk
     are n^-1."""
     graph = Graph()
     copies_dim, features = graph.dim("n", width=1), graph.dim("d")
-    a = graph.expand(graph.input("a0", features, encoding="dense"), (features, copies_dim), "a")
-    b = graph.expand(graph.input("b0", features, encoding="dense"), (features, copies_dim), "b")
+    a = graph.expand(graph.input("a0", features, encoding="dense"), (features, copies_dim), "a", new=(1,))
+    b = graph.expand(graph.input("b0", features, encoding="dense"), (features, copies_dim), "b", new=(1,))
     mixed = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,))
     reduced = graph.feature_reduce(mixed, copies_dim, features, "mean", "mean", (3,), False)
     graph.loss(graph.linear(reduced, graph.dim("out"), "W_out"))
@@ -494,7 +494,7 @@ def test_stream_noise_nonconvergence_is_reported(monkeypatch):
 def _nonlinear_centered_graph(kind, source):
     graph = Graph()
     d, n = graph.dim("d", width=1), graph.dim("n")
-    value = graph.expand(graph.input("x", (d,), encoding="dense"), (n, d), "copies")
+    value = graph.expand(graph.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
     if source == "input":
         value = graph.add(value, graph.input("dx", (n, d), encoding="dense"), "deviating_input")
     value = graph.bias(value, "probe", dims=(n, d), zero_init=True)
@@ -545,7 +545,7 @@ def test_nonlinear_centered_backward_matches_torch_first_order(kind):
 
     graph = Graph()
     feature, copy = graph.dim("d", width=1), graph.dim("n")
-    value = graph.expand(graph.input("x", (feature,), encoding="dense"), (copy, feature), "copies")
+    value = graph.expand(graph.input("x", (feature,), encoding="dense"), (copy, feature), "copies", new=(0,))
     value = (graph.act(value, "sigmoid", "nonlinear") if kind == "act" else
              graph.norm(value, "normalised", over=(feature,), gain=False))
     op = value.producer
@@ -563,7 +563,7 @@ def test_copy_indexed_constant_parameter_keeps_stream_exact(kind):
     """A deterministic copy-indexed parameter is exact initially; its later updates are a separate deviation source."""
     graph = Graph()
     d, n = graph.dim("d", width=1), graph.dim("n")
-    value = graph.expand(graph.input("x", (d,), encoding="dense"), (n, d), "copies")
+    value = graph.expand(graph.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
     if kind == "gain":
         value = graph.gain(value, "gain", dims=(n,))
     else:
@@ -608,13 +608,13 @@ def test_copy_axes_are_positions_not_names():
     n, d = g.dim("n", base_size=4), g.dim("d", width=1)
     kv, heads = g.dim("kv", base_size=2), g.dim("heads", base_size=4)
     v = g.linear(g.input("tokens", g.dim("vocab")), n, "W_v")
-    rows = g.expand(v, (n, n), "rows")
-    start = g.expand(g.linear(g.input("x", d, encoding="dense"), d, "embed"), (n, d), "copies")
+    rows = g.expand(v, (n, n), "rows", new=(0,))
+    start = g.expand(g.linear(g.input("x", d, encoding="dense"), d, "embed"), (n, d), "copies", new=(0,))
     g.linear(start, n, "W_shared", over=(d,))
     y = g.input("y", d, encoding="dense")
-    repeated = g.expand(g.linear(y, (kv, d), "W_kv"), (heads, d), "repeated")
-    g.expand(g.expand(y, (kv, d), "kv_copies"), (heads, d), "repeated_copies")
-    trailing = g.expand(y, (d, n), "trailing")
+    repeated = g.expand(g.linear(y, (kv, d), "W_kv"), (heads, d), "repeated", new=())
+    g.expand(g.expand(y, (kv, d), "kv_copies", new=(0,)), (heads, d), "repeated_copies", new=())
+    trailing = g.expand(y, (d, n), "trailing", new=(1,))
     g.bias(trailing, "sliced", dims=(n,), zero_init=False, param_dims=(g.dim("stored", base_size=4),),
            param_slice=(Fraction(0), Fraction(1)))
     g.bias(trailing, "sliced_zero", dims=(n,), param_dims=(g.dim("stored_zero", base_size=4),),
@@ -627,7 +627,7 @@ def test_copy_axes_are_positions_not_names():
     sizes = {"n": 4, "d": 3, "kv": 2, "heads": 4}
     for tensor in (rows, repeated):
         x = torch.randn(2, 1, *(sizes[dim.name] for dim in tensor.producer.inputs[0].dims), dtype=torch.float64)
-        y = expand_copies(x, tensor.producer.inputs[0].dims, tensor.dims, lambda dim: sizes[dim.name])
+        y = expand_copies(x, tensor.producer.attrs["sources"], tensor.dims, lambda dim: sizes[dim.name])
         assert {k for k in range(len(tensor.dims)) if _spread(y, 2 + k) == 0} == exact[tensor.name]
 
 
@@ -641,7 +641,7 @@ def test_attention_carries_copies_along_its_kept_axes():
     g = Graph()
     heads, hd = g.dim("heads", base_size=4), g.dim("head_dim", width=1)
     x = g.input("x", hd, encoding="dense")
-    q, k, v = (g.expand(g.linear(x, hd, f"W_{n}"), (heads, hd), n) for n in "qkv")
+    q, k, v = (g.expand(g.linear(x, hd, f"W_{n}"), (heads, hd), n, new=(0,)) for n in "qkv")
     probs = g.softmax(g.contract(q, k, hd, "scores"), "probs")
     out = g.attend(probs, v, "out")
     kept = g.reshape(out, (heads, hd), "kept")
@@ -667,7 +667,7 @@ def test_a_scan_keeps_copies_but_along_its_scanned_axis(fn, axis):
     products of equal slices differ, every other axis stays a copy; checked on the executed scan."""
     g = Graph()
     n, d = g.dim("n", base_size=4), g.dim("d", base_size=3)
-    scanned = g.scan(g.expand(g.input("x", d, encoding="dense"), (n, d), "copies"), "scanned", fn, axis)
+    scanned = g.scan(g.expand(g.input("x", d, encoding="dense"), (n, d), "copies", new=(0,)), "scanned", fn, axis)
     predicted = copies.exact_axes(g)["scanned"]
     x = torch.rand(2, 5, 1, 3, generator=torch.Generator().manual_seed(0), dtype=torch.float64).add(0.5).expand(
         2, 5, 4, 3)
@@ -680,7 +680,8 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     once raised KeyError reading it), while a per-copy bias after it breaks the copies."""
     g = Graph()
     members, hidden = g.dim("members", base_size=4), g.dim("hidden", width=1)
-    start = g.expand(g.linear(g.input("tokens", g.dim("vocab")), hidden, "embed"), (members, hidden), "copies")
+    start = g.expand(g.linear(g.input("tokens", g.dim("vocab")), hidden, "embed"), (members, hidden), "copies",
+                     new=(0,))
     shared = g.linear(start, hidden, "W_shared", over=(hidden,))
     g.loss(g.linear(g.bias(shared, "b", zero_init=False), g.dim("classes"), "W_out"))
     (flow,) = copies.flows(g)

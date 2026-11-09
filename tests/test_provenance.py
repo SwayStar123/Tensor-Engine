@@ -1,19 +1,21 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
 import math
-from dataclasses import replace
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import pytest
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, limit_reference,
-                           rules)
-from tensor_engine.assumptions import BroadcastMean, GradientScale
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
+                           limit_reference, rules)
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
 from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
+from tensor_engine import solve
 from tensor_engine.tp.tape import Layout, regroup
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, evaluate_resolved
+from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _without_pruned, evaluate_resolved,
+                                 unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
 from tensor_engine import provenance
@@ -168,7 +170,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
     graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
 
-    assert shifted.name not in invariances(graph)[2]
+    assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
     assert mean.exponent == Mono()
     assert mean.statistic == "training-time mean loss-gradient contribution over queries at key_shift"
@@ -188,19 +190,111 @@ def _stated_mean(derivation, param, output):
     return dict(derivation.assumptions.broadcast_means)[output]
 
 
-def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
+def _shift_graph(shared: bool):
     graph = Graph()
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
     graph.loss(graph.softmax(shifted, "probabilities"))
-    assert shifted.name in invariances(graph)[2]
+    if shared:
+        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"))
+    return graph, shifted
+
+
+def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
+    graph, shifted = _shift_graph(shared=True)
+    assert shifted.name in invariances(graph).null_uses
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
     derivation = derive_for(graph, ADAM, supplied)
+    assert "shift" not in derivation.unstepped
     mean = _stated_mean(derivation, "shift", shifted.name)
     assert mean.exponent == Mono()
     assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
+
+
+def test_assumptions_naming_what_no_loss_reaches_are_reported_as_dropped():
+    graph = mlp(depth=2, biases=False)
+    unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    supplied = Assumptions(update_ranks=(("W_unused", Mono()),), depth_tied=(unused.name,))
+    issues = derive(graph, supplied).issues
+    assert issues == ["parameter W_unused does not reach the loss",
+                      "assumption update_ranks names W_unused, which no loss reaches; dropped",
+                      f"assumption depth_tied names {unused.name}, which no loss reaches; dropped"]
+
+
+def test_propagation_share_naming_a_dead_use_is_dropped_with_an_issue():
+    graph = mlp(depth=2, biases=False)
+    unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    derivation = derive(graph, Assumptions(propagation=Propagation(shares=((unused.name, Mono()),))))
+    assert (f"assumption propagation.shares names {unused.name}, which no loss reaches; dropped"
+            in derivation.issues)
+
+
+def _supplying(path: tuple[str, ...], value, cls=Assumptions):
+    """``cls`` holding ``value`` at ``path``, each nested dataclass built from its field's ``nested`` metadata."""
+    if len(path) > 1:
+        value = _supplying(path[1:], value, next(f for f in fields(cls) if f.name == path[0]).metadata["nested"])
+    return cls(**{path[0]: value})
+
+
+def test_a_field_declaring_no_names_is_refused_at_any_depth():
+    @dataclass(frozen=True)
+    class Inner:
+        loose: int = 0
+
+    @dataclass(frozen=True)
+    class Outer:
+        inner: Inner | None = field(default=None, metadata={"nested": Inner})
+
+    with pytest.raises(TypeError, match="Inner.loose declares neither names nor nested metadata"):
+        name_fields(Outer)
+
+
+def test_a_field_declaring_both_names_and_nested_is_refused():
+    @dataclass(frozen=True)
+    class Inner:
+        loose: int = field(default=0, metadata={"names": "param"})
+
+    @dataclass(frozen=True)
+    class Outer:
+        inner: Inner | None = field(default=None, metadata={"names": "param", "nested": Inner})
+
+    with pytest.raises(TypeError, match="Outer.inner declares both names and nested metadata"):
+        name_fields(Outer)
+
+
+def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
+    """Each name-carrying field `name_fields` finds (it walks every nested dataclass and refuses an undeclared field)
+    is dropped with an issue when it names something the loss does not reach."""
+    graph = mlp(depth=2, biases=False)
+    unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    monkeypatch.setattr(solve, "_check_assumed_names", lambda *_: None)    # (they refuse names no op has)
+    for named in name_fields():
+        if named.kind == "random":
+            value = (unused,)
+        else:
+            name = "W_unused" if named.kind == "param" else unused.name
+            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares"}
+            payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono())}.get(named.path[-1], Mono())
+            value = ((name, payload),) if pair else (name,)
+        _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
+        assert [issue for issue in issues if f"assumption {'.'.join(named.path)} names " in issue
+                and issue.endswith("dropped")], named
+
+
+def test_mean_on_a_pruned_use_is_accepted_and_states_nothing():
+    graph, shifted = _shift_graph(shared=False)
+    supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
+    derivation = derive_for(graph, ADAM, supplied)
+    assert derivation.unstepped["shift"][0] == LOSS_INVARIANT_PARAMETER
+    assert derivation.issues == [f"assumption broadcast_means names {shifted.name}, which only an unstepped "
+                                 "parameter's dropped op outputs; dropped"]
+    assert shifted.name not in derivation.graph.tensors
+    assert shifted.name in derivation.source.tensors
+    assert not any(shifted.name in item.name for item in derivation.stated)
+    with pytest.raises(DerivationError, match="names no broadcast parameter use"):
+        derive_for(graph, ADAM, Assumptions(broadcast_means=(("no_such_use", BroadcastMean(Mono())),)))
 
 
 def test_exact_zero_override_of_a_default_mean_is_stated():
@@ -284,7 +378,7 @@ def test_transpose_after_matrix_is_a_z_dot_site():
 READS = {    # a code-sized output of the sum over hidden of a, b (target "s")
     "contract": lambda g, a, b, x, code: g.attend(g.softmax(g.contract(a, b, a.dims, "s"), "probs"),
                                                   g.linear(x, code, "Vv"), "o"),
-    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o"),
+    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o", new=(0,)),
     "delta_rule": lambda g, a, b, x, code: g.delta_rule(a, b, g.linear(x, code, "Vv"), None, None, "s"),
 }
 
@@ -448,7 +542,7 @@ def test_axes_are_linked_by_position_not_by_name(copies):
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     c = b if copies == "b" else g.dim("c", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
-    rows = g.linear(g.expand(g.linear(x, a, "W_in"), (c, a), "copied"), b, "W", over=(a,))
+    rows = g.linear(g.expand(g.linear(x, a, "W_in"), (c, a), "copied", new=(0,)), b, "W", over=(a,))
     summed = g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False)
     g.loss(g.linear(summed, g.dim("out"), "W_out"))
     split_graph, base = split(g, {"in": 4, "a": 8, "b": 8, "c": 8, "out": 4})

@@ -11,10 +11,11 @@ import pytest
 from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
                                   LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
-                                  LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
+                                   LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
+from tensor_engine.rulelang.vocabulary import read_share
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
 from tests.patching import patch_claim
 from tests.tp_models import attention_graph
@@ -426,17 +427,37 @@ def test_a_depth_fold_on_an_inexact_path_is_noted(in_block):
     assert any("aligned over depth" in why for why in inexact) != in_block
 
 
-def test_an_own_component_above_its_tensors_scale_is_a_violation():
-    """A write adding the same rows in every block to a part that varies per block: the residual's depth sum reads the
-    write as a CLT sum, below the own component the blocks repeat; the derivation says so."""
+def _repeated_rows(write):
+    """Rows looked up before a unit-scale stream, every block writing ``write(g, rows, stream)``, read by the tied
+    head after a final norm."""
     from tensor_engine import ADAM, derive_for
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
     rows = g.linear(g.input("tokens", vocab), d, "embed")
     s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
-    s = g.residual(s, g.add(rows, g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
+    s = g.residual(s, write(g, rows, s), "r", scale=Mono())
     g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
-    d = derive_for(g, ADAM)
+    return derive_for(g, ADAM)
+
+
+def test_rows_every_block_repeats_beside_a_per_block_part_add_coherently():
+    """w = E[token] + W norm(stream): the rows are the same in every block, the rest mean zero, so the L writes hold
+    L E[token] (claims.SUM_OF_MEAN_PLUS_NOISE): their coherent sum is held within the stream and attains it; the head's
+    own fraction stays within its input."""
+    d = _repeated_rows(lambda g, rows, s: g.add(rows, g.linear(g.norm(s, "ln", gain=False), rows.dims[-1], "W"), "w"))
+    depth = d.graph.tensors["r"].producer.attrs["depth"]
+    assert d.forward["embed"] + depth == d.forward["st"] == d.forward["r"]
+    assert d.own_fractions["head"].fraction.le(ONE)
+    assert not d.issues and not d.unsound
+
+
+def test_a_forward_reading_repeated_rows_as_a_clt_sum_is_a_violation(monkeypatch):
+    """The detector fires: with the writes' identical part unread (`roles.write_means` patched to find none: the whole
+    write read as a CLT sum), the forward reads the stream below the own component the blocks repeat, and the
+    derivation says so (a violation: the path is attained)."""
+    from tensor_engine import roles
+    monkeypatch.setattr(roles, "write_means", lambda graph, op: None)
+    d = _repeated_rows(lambda g, rows, s: g.add(rows, g.linear(g.norm(s, "ln", gain=False), rows.dims[-1], "W"), "w"))
     assert not d.own_fractions["head"].fraction.le(ONE)
     assert any(i.startswith("violated: head's input's own component") for i in d.issues)
     assert d.unsound[("forward", "head")]
@@ -458,7 +479,8 @@ def _gated_writes(gate, init=None):
 def _scalar_gate(g, rows):
     """A scalar per-block random gate: a block's linear map of an independent input onto one coordinate."""
     one = g.dim("one")
-    return g.mul(rows, g.expand(g.linear(g.input("z", g.dims["feat"]), one, "Wg"), rows.dims, "gx"), name="gated")
+    gx = g.expand(g.linear(g.input("z", g.dims["feat"]), one, "Wg"), rows.dims, "gx", new=())
+    return g.mul(rows, gx, name="gated")
 
 
 def _random_gain(g, rows):
@@ -472,30 +494,34 @@ def _pretrained_gain(g, rows):
     return out
 
 
-@pytest.mark.parametrize("gate, init, attained", [
+@pytest.mark.parametrize("gate, init, coherent", [
     (lambda g, rows: rows, None, True),
     (lambda g, rows: g.bias(rows, "gated", zero_init=False), None, True),     # adds, the rows' coefficient untouched
     (lambda g, rows: g.gain(rows, "gated", dims=(), param_name="gate"), {"gate": Mono()}, True),     # ones
     (_random_gain, {"gate": Mono()}, False),
-    (_pretrained_gain, {"gate": Mono()}, False),
+    (_pretrained_gain, {"gate": Mono()}, True),
     (_scalar_gate, {"Wg": Mono()}, False)],
     ids=["plain", "random_bias", "constant_gain", "random_gain", "pretrained_gain", "random_scalar_gate"])
-def test_an_own_component_above_its_input_is_a_violation_only_where_attained(gate, init, attained):
-    """Rows written in every block (aligned over depth) above the head's input's scale: a violation of its forward
-    where the path's coefficients have a certified sign (exact rules reading no parameter value unknown at init:
-    attained); through a random gate or a random or pretrained gain, an upper bound only, reported as undetermined."""
+def test_gated_rows_add_coherently_unless_the_gate_is_mean_zero(gate, init, coherent):
+    """Rows written in every block through a gate beside W norm(stream): through a constant or additive gate their L
+    writes add coherently (L); through a per-block sign-symmetric draw they are mean zero, a CLT sum (sqrt L), in the
+    stream's forward and in the head's own component alike; through a pretrained per-block gain (a mean not known)
+    coherently, the upper bound, stated. Each sum is held within the stream and attains it."""
     d = _gated_writes(gate, init)
-    assert not d.own_fractions["head"].fraction.le(ONE)
-    violated = any(i.startswith("violated: head's input's own component") for i in d.issues)
-    assert violated == attained == (("forward", "head") in d.unsound)
-    assert any(i.startswith("assumed: head's input's own component") and "undetermined" in i
-               for i in d.issues) != attained
+    depth = d.graph.tensors["r"].producer.attrs["depth"]
+    assert d.forward["embed"] + (depth if coherent else rules.init_gain(depth)) == d.forward["r"]
+    assert d.own_fractions["head"].fraction.le(ONE) and not d.issues
+    stated = next((s.statement for s in d.stated if s.name == "writes mean zero over depth"), "")
+    assert ("gate, whose value differs per block" in stated) == (gate is _pretrained_gain)
 
 
-def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation():
-    """The over-unit write beside a per-block copy of the rows: not derived, but the part every block writes already
-    exceeds the head's input, so the full-scale reading is no upper bound: a violation, not an overestimate."""
-    from tensor_engine import ADAM, derive_for
+def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation(monkeypatch):
+    """The over-unit write (the writes' identical part unread, as in
+    `test_a_forward_reading_repeated_rows_as_a_clt_sum_is_a_violation`) beside a per-block copy of the rows: not derived,
+    but the part every block writes already exceeds the head's input, so the full-scale reading is no upper bound: a
+    violation, not an overestimate."""
+    from tensor_engine import ADAM, derive_for, roles
+    monkeypatch.setattr(roles, "write_means", lambda graph, op: None)
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
     tokens = g.input("tokens", vocab)
@@ -667,6 +693,57 @@ def test_lookup_identity_on_the_executed_linear():
         assert (sign[:, torch.arange(n) != J] == 0).all()
         assert torch.equal(linear(x, sign, 1, 1, k), k * torch.sign(a))
         assert x.pow(2).sum() == 1 and x.pow(2).mean().item() == pytest.approx(1 / n)
+
+
+
+@pytest.mark.parametrize("ids,injective", [((2, 7, 2, 0, 2, 7, 4), False), ((5, 0, 8, 3, 6), True)])
+def test_lookup_rows_identity_on_the_executed_vjp(ids, injective):
+    """`linear_lookup_rows` on torch autograd of torch_ops.linear, float64: under the mean loss over U uses, row t's
+    gradient is k (sum of the holding uses' output gradients) / U, unread rows are exact zeros, ms(row t) <= (c_t /
+    U)^2 k^2 max_u ms(g_u), the counts sum to U, a read row's share is >= 1/U, and injective ids (a position index)
+    give share <= 1/U."""
+    import torch
+    from tensor_engine.torch_ops import ENCODINGS, linear
+    gen = torch.Generator().manual_seed(5)
+    m, V, k = 6, 9, 0.41
+    ids = torch.tensor(ids)
+    U = len(ids)
+    x = ENCODINGS["one_hot"].build(ids, V).to(torch.float64)
+    W = torch.randn(m, V, generator=gen, dtype=torch.float64, requires_grad=True)
+    g = torch.randn(U, m, generator=gen, dtype=torch.float64)
+    (linear(x, W, 1, 1, k) * g).sum(-1).mean().backward()
+    counts = torch.bincount(ids, minlength=V)
+    assert counts.sum() == U
+    bound = g.pow(2).mean(-1).max()
+    for t in range(V):
+        expected = k * g[ids == t].sum(0) / U
+        assert torch.allclose(W.grad[:, t], expected, rtol=1e-12, atol=0)
+        assert W.grad[:, t].pow(2).mean() <= (counts[t] / U) ** 2 * k ** 2 * bound
+        assert (counts[t] == 0) == bool((W.grad[:, t] == 0).all())
+        if counts[t] > 0:
+            assert 1 / U <= counts[t] / U <= 1
+        if injective:
+            assert counts[t] / U <= 1 / U
+
+
+def _lookup_with_uses(uses):
+    g = Graph()
+    x = g.linear(g.input("tokens", g.dim("vocab", width=1)), g.dim("hidden", width=1), "embed", uses=uses)
+    g.loss(g.linear(x, g.dim("out"), "W_out"))
+    return next(op for op in g.ops if op.param is not None and op.param.name == "embed")
+
+
+def test_lookup_rows_claim_drives_read_share(monkeypatch):
+    """`read_share` is the claim's reading: max(1 / vocab, 1 / uses) of one use's gradient, and a changed claim
+    changes it."""
+    _, op = _lookup_op(vocab_grows=True)
+    assert read_share(op) == Mono()             # one use per example: the one-use floor dominates a growing vocab
+    assert read_share(_lookup_with_uses(Mono.of(width=F(1, 2)))) == Mono.of(width=F(-1, 2))   # -uses beats -vocab
+    assert read_share(_lookup_with_uses(Mono.of(width=2))) == Mono.of(width=-1)               # -vocab beats -uses
+    changed = LINEAR_LOOKUP_ROWS.__class__(**{**LINEAR_LOOKUP_ROWS.__dict__, "terms": ((("share", F(1, 2)),),),
+                                              "counts": (), "terms_kind": None})
+    patch_claim(monkeypatch, claims, "LINEAR_LOOKUP_ROWS", changed)
+    assert read_share(op) == -op.inputs[0].size / 2
 
 
 def test_lookup_rule_is_the_entry_for_every_structure():

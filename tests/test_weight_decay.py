@@ -319,7 +319,7 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
 
 
 def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
-    from tensor_engine.parameterization import Rule
+    from tensor_engine.parameterization import Rule, Status
     from tensor_engine.roles import parameter_roles
 
     g = mlp(2)
@@ -327,5 +327,5 @@ def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
         Rule("W_h1", "n", Mono(), Mono(), Mono(), None, role=parameter_roles(g)["W_h1"])
     g.freeze("W_h1")
     _, rules = _rules(Sphere(MUON), g)
-    assert rules["W_h1"].lr is None
+    assert rules["W_h1"].lr is None and rules["W_h1"].status is Status.FROZEN
     assert rules["W_h1"].plain_step is False

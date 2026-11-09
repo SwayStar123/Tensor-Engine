@@ -22,7 +22,7 @@ from .. import provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..crossover import BaseCount
-from ..graph import Dim, Graph, Tensor
+from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
@@ -268,7 +268,7 @@ def conformance_graph() -> Graph:
     """A short convolution between two linear maps along width, as on KDA's q / k / v projections."""
     g = Graph()
     d_in, d, kernel, out = g.dim("in"), g.dim("d", width=1), g.dim("kernel"), g.dim("out")
-    h = g.linear(g.input("x", d_in, encoding="dense"), d, "W_in")
+    h = g.linear(g.input("x", d_in, encoding=DENSE), d, "W_in")
     y = g.act(g.shortconv(h, kernel, "conv"), "silu", "act")
     g.loss(g.linear(y, out, "W_out"))
     return g

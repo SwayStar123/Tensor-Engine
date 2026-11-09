@@ -30,7 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .exponents import Mono
-from .graph import Graph, Op, Tensor
+from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
 from .parameterization import Rule, rule_for
@@ -321,7 +321,7 @@ class GraphModel(torch.nn.Module):
         for t in self.graph.tensors.values():
             if t.producer is not None:
                 continue
-            if t.name in stated and t.encoding != "dense":
+            if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
             state[t] = ((math.sqrt(stated.pop(t.name)), 0.0) if t.name in stated
                         else ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho))

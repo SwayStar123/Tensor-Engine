@@ -61,6 +61,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
+from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
                            Coherence, GradientScale, Stated)
@@ -68,6 +69,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
@@ -214,7 +216,7 @@ class UnsupportedFirstStepError(NotImplementedError):
 
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
-ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
+ANY = "any"                # every change: the loss ignores the tensor (a one-entry gain: every rescaling; contains all)
 LOCAL = "local"            # beside ANY: only every small one (gradient identically zero; a finite change may matter)
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
@@ -857,12 +859,26 @@ class Primitive:
         what ``out`` carries."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
+    def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
+        """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input
+        passes it, and a homogeneous one-entry parameter (nonzero degree) is `ALL` (zero gradient wherever nonzero)."""
+        kinds = self.invariance(op, out, copies)
+        if SCALE not in out:
+            return kinds
+        r = self.rescaling(op)
+        free = {s for s, a in r.degrees.items() if a and s not in r.stated and not any(t.get(s) for t in r.ties)}
+        wise = self.position_map(op) == POSITION_WISE
+        derived = [k | {SCALE} if i in free and wise else k for i, k in enumerate(kinds[:len(op.inputs)])]
+        if op.param is not None:
+            derived.append(ALL if PARAM in free and not op.param.shape else kinds[-1])
+        return derived
+
     def operand_invariances(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
-        """`invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances (not
-        ignored at out=∅): those hold of small changes only."""
-        own = self.invariance(op, frozenset(), copies)
+        """`derived_invariance`, with the output's `LOCAL` on each operand ignored only through the output's invariances
+        (not ignored at out=∅): those hold of small changes only."""
+        own = self.derived_invariance(op, frozenset(), copies)
         return [kinds | (out & {LOCAL}) if ANY in kinds and ANY not in exact else kinds
-                for kinds, exact in zip(self.invariance(op, out, copies), own)]
+                for kinds, exact in zip(self.derived_invariance(op, out, copies), own)]
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
         """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
@@ -938,17 +954,9 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
-        """The stored parameter at init, ``scale`` being its rule's init scale: entries of std = the base std (1 for
-        unit scaling, else the op's base gain) x scale, drawn from ``ctx.init_law`` (`init_law`; each group member's
-        out x in matrix is one orthogonal draw)."""
-        import torch
-        from ..init_law import InitLaw, matrices, orthogonal_, uniform_
-        std = base_std(op, ctx) * scale
-        if ctx.init_law == InitLaw.ORTHOGONAL:
-            return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
-        if ctx.init_law == InitLaw.UNIFORM:
-            return uniform_(torch.empty(shape), std)
-        return torch.randn(shape) * std
+        """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
+        scaling, else the op's base gain) x scale."""
+        return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -1049,14 +1057,6 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def sequence_uses(op: Op) -> Mono:
-    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
-    uses = op.attrs.get("uses", ONE)
-    if uses.get("batch") not in (0, 1):
-        raise ValueError(f"{op.output.name}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
-    return uses - Mono.of(batch=uses.get("batch"))
-
-
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
@@ -1113,7 +1113,9 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     init, own and propagated parts adding as `rules.depth_coherence` reads them (resting on ``assumes``); backward,
     one branch gradient per block."""
     depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
+    mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
+             (mean, Coherence.ALIGNED),
              (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
              (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
     present = [(scale, how) for scale, how in parts if scale is not None]
@@ -1126,6 +1128,26 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     if how == Coherence.INDEPENDENT:
         how = rules.depth_coherence(rules.Channel.PROP, tied)     # untied blocks' Jacobians are independent
     return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
+
+
+IDENTICAL_PART = ("the writes' part identical in every block coherently, the mean-zero rest a CLT sum "
+                  "(claims.SUM_OF_MEAN_PLUS_NOISE, `Derivation.write_means`)")
+
+
+def identical_share(op: Op, d: Derivation) -> Mono | None:
+    """At init, the depth sum of the stream update's writes' part identical in every block (`Derivation.write_means`):
+    its forward rule's depth bound read as for one vector, at that part's scale, plus the stream (None: no such
+    part)."""
+    from .. import roles
+    from . import of
+    mean = d.write_means.get(op.output.name)
+    if mean is None:
+        return None
+    one_vector = replace(d.assumptions, depth_tied=(*(d.assumptions.depth_tied or ()), op.output.name))
+    forward = {**d.forward, **{op.inputs[i].name: mean for i in roles.summed_writes(op)}}
+    required, _ = of(op).depth_rules(op, replace(d, assumptions=one_vector, forward=forward),
+                                               [None] * len(op.inputs))
+    return mono_max(required) + d.forward[op.inputs[0].name]
 
 
 def derived_factor(op: Op, d: Derivation) -> Mono:
@@ -1146,6 +1168,35 @@ class OwnGains:
     reading only (no numeric coefficient); None: exact at leading order in the width limit."""
     gains: Any
     inexact: str | None = None
+
+
+class Passes:
+    """`OwnGains`' algebra reading only which inputs pass (a gain not None) and whether the gains read
+    the op's parameter value (``read``)."""
+    one = ONE
+    read = False
+
+    def factor(self, op):
+        return ONE
+
+    def param(self, op):
+        self.read = True
+        return ONE
+
+    def size(self, dims):
+        return ONE
+
+    def sign(self, gain):
+        return ONE
+
+    def blocks(self, op):
+        return ONE
+
+    def mul(self, *gains):
+        return None if None in gains else ONE
+
+    def div(self, gain, by):
+        return None if gain is None or by is None else ONE
 
 
 def own_first(inexact: str | None = None) -> OwnGains:
@@ -1169,6 +1220,46 @@ def init_value(op: Op, ctx) -> float:
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
+
+
+def draw(op: Op, shape, std: float, ctx):
+    """Entries of RMS ``std`` drawn from ``ctx.init_law`` (`init_law`; each group member's out x in matrix is one
+    orthogonal draw)."""
+    import torch
+    from ..init_law import InitLaw, matrices, orthogonal_, uniform_
+    if ctx.init_law == InitLaw.ORTHOGONAL:
+        return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
+    if ctx.init_law == InitLaw.UNIFORM:
+        return uniform_(torch.empty(shape), std)
+    return torch.randn(shape) * std
+
+
+def unknown_value(op: Op) -> str | None:
+    """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
+    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
+    from . import of
+    p = op.param
+    if p.pretrained is not None:
+        return "pretrained value"
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+        return None
+    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
+
+
+def refuse_unknown_gain(op: Op) -> None:
+    """Refuse first-step coefficients through a gain whose value is unknown at init (`unknown_value`: a random draw, a
+    kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
+    gain times a normalised Gaussian has kurtosis 9, not 3)."""
+    if op.param is not None and (unknown := unknown_value(op)):
+        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                                  f"{unknown} at init, read as a known value")
+
+
+def constant_start(op: Op, shape, scale, ctx):
+    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
+    RMS."""
+    import torch
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
 def base_std(op: Op, ctx) -> float:
@@ -1380,7 +1471,7 @@ def entry_floor(t) -> str | None:
 
 def _assumed_data(x) -> bool:
     """Whether graph input ``x`` is dense data, whose entries are taken bounded (`assumptions.bounded_data`)."""
-    return x.encoding == "dense" and x.origin == "data"
+    return x.encoding == DENSE and x.origin == "data"
 
 
 def data_premises(t) -> tuple[str, ...]:

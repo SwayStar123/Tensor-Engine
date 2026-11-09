@@ -6,8 +6,6 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
-- **O-2** `rank="full"` not checked by `read_rank` at base counts (`calculus.py:1565`; task 77). xfail calculus. S-M.
-- **Q-3** BatchNorm / GroupNorm declared SCALE invariant: false cancellation (`norm.py:158`). xfail primitives_b. S.
 - **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
 
 ## 2. Silent overreach
@@ -17,7 +15,6 @@ Effort: S < 1 day, M days, L a week+.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
 
 ## 3. Missed coverage
-- **Q-4 / P-1** SCALE invariance not derived from `rescaling` (`base.py:784`; A6, task 77). xfail primitives_a, _b. S-M.
 - **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.
 - **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
@@ -30,16 +27,12 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
 - **A2-2** `Stated.rank_one_lift` is a hand flag (`update_norms.py:401`). M.
-- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. M.
-- **F-3** float subtraction unsupported. xfail frontend. S.
+- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. Resolved in theory
+  (findings 2026-11-08 'Conformance's cross-entropy...'): the linear loss −Σ t·y on both paths; landing needs the
+  33 cross-entropy calibrations redone (`cl-audit-frontend-f1`). M.
 - **F-4** norms matched by one text template (no isolable xfail). M.
-- **F-5** every `torch.nn` module is an fx leaf. xfail frontend. M.
-- **F-6** stacks found only via integers in parameter paths. xfail frontend. M.
-- **F-7** a reused module shares weights, not bias / norm gain. xfail frontend. S.
-- **F-9** `repeat_kv` with n_kv == n_rep misread. xfail frontend. S.
 - **F-12** elementwise maps by registry name (leaky_relu now a registry family, task 80). Open: classifying unknown
   maps by probe, which would leave them with no proved claim (L-1). M.
-- **UD5** `frontend.multiplier` along depth axes (`frontier_primitives.md`; task 87). M.
 - **T-1** attention-mask zero-slot rule has no powered check (`test_attention_mask_signals.py:546`). M.
 - **T-2** ~144 slope asserts with hand tolerances (`test_rule_findings.py:104`). L.
 - **T-4** paper tables in tests (`test_calculus.py:120`). S-M.
@@ -62,8 +55,9 @@ Effort: S < 1 day, M days, L a week+.
 - **A2-5** desiderata stated when applicable, not binding (`solve.py:2728`). S-M.
 - **A2-7** row provenance rebuilt by `mock.patch` (`nondegeneracy.py`). M.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
-- **F-11** raw `AttributeError`s (`frontend.py:3686`). xfail frontend. S.
-- **F-13** hand op lists and encoding strings in the frontend (`frontend.py:3068`). S.
+- **F-13** layout capability is one frontend table (`LAYOUT_OPS`), not declared per op: the lowering is an if-chain
+  on fx targets with no per-op object to carry it (encoding constants and the `ROPE_BASE` fallbacks done, task 100). M.
+- **F-6b** two stacks in one container refused: a concrete model's names map to stacks by container only (task 100). M.
 - **F-14** `SMALL_SIZES` / `POWER_MARGIN` without a null (task 84). S.
 - **T-3** no negative control per primitive conformance case. M.
 - **T-9** `importorskip` silently skips corpus checks (`test_dropout.py:401`). S.
@@ -81,7 +75,15 @@ Effort: S < 1 day, M days, L a week+.
 ## Closed
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
+- Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1
+  (`Primitive.derived_invariance` from `rescaling`), L-1 forward, L-2.
+- Task 92 (#132): L-1 (every routed activation's executed op), L-1b, L-2 / L-2b (symbolic attribution), L-3, L-5
+  to L-8.
 - Task 80: F-8 (size-1 feature broadcasts).
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
   under a stated law, a growing state refused.
+- UD5: a `multiplier` marker is free along the stacks' depth axes too (`test_module_conformance`, `test_streammix`).
+- Task 100: F-3 (sub lowered as add of a negation), F-5 (a module is a leaf only with a rule), F-6 (stacks paired by
+  structure, anywhere), F-7 (a parameter tensor is one parameter), F-9 and F-8's MQA expand (copy axes from axis
+  provenance), F-11.

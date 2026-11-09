@@ -14,20 +14,18 @@ def _homogeneous_ops() -> dict:
     r = g.act(h, "relu", "relu")
     v = g.gain(r, "vector_gain", dims=(d,))
     m = g.feature_reduce(v, d, one, "mean", "mean", (2,), True)
-    e = g.expand(v, (copies, d), "expand")
+    e = g.expand(v, (copies, d), "expand", new=(0,))
     g.loss(g.linear(m, d2, "W_m"))
     g.loss(g.linear(g.reshape(e, (g.dim("flat", width=1),), "flat"), d2, "W_e"))
     return {op.output.name: op for op in g.ops}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-1/Q-4: SCALE invariance is not passed through degree-one position-wise ops")
 @pytest.mark.parametrize("name", ["linear", "relu", "vector_gain", "mean", "expand"])
 def test_degree_one_position_wise_ops_pass_scale(name):
     """A position-keeping op of degree one in input 0 (its `Rescaling`) passes a per-position rescaling (SCALE) through."""
     op = _homogeneous_ops()[name]
     assert of(op).rescaling(op).degrees.get(0) == 1
-    assert SCALE in of(op).invariance(op, frozenset({SCALE}), [frozenset()] * len(op.inputs))[0]
+    assert SCALE in of(op).derived_invariance(op, frozenset({SCALE}), [frozenset()] * len(op.inputs))[0]
 
 
 def _linear_attention(memory) -> Graph:

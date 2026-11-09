@@ -151,14 +151,16 @@ in `tests/test_generality_audit_<area>.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.
-- **replacement**: one declared objective for both paths (CE at independent labels; scalar heads a stated MSE law).
+- **replacement**: one declared objective for both paths that executes the loss seed: the linear loss −Σ t·y,
+  t ~ N(μ, 1) (findings 2026-11-08 'Conformance's cross-entropy...'; CE and MSE do not); on `cl-audit-frontend-f1`.
 - **evidence**: `test_module_conformance_loss_is_not_rank_one_across_rows`.
 - **files**: `validate.py`, `frontend.py` (`loss_roles`), `assumptions.py`.
 ## F-3
 - **narrow**: float `sub` raises "unsupported op sub" (`frontend.py:4528`); `x - mean` is misworded as a layout error.
-- **replacement**: rewrite `sub(a, b)` to `add(a, neg(b))` in the existing canonicalisation pass.
+- **replacement**: lower `sub(a, b, alpha)` in the builder (`_Builder.subtract`) as an addition of `-alpha * b`.
 - **evidence**: `test_subtraction_traces_as_add_of_a_negation` (parametrised "sub").
 - **files**: `frontend.py`.
+- **closed**: task 100.
 ## F-4
 - **narrow**: norms are matched as one text template (`frontend.py:1745, 1773, 1827-1890`); manual LayerNorm,
   `h/h.norm`, `.std` / `.var` spellings fail on whichever op comes first.
@@ -168,23 +170,25 @@ in `tests/test_generality_audit_<area>.py`.
   on keepdim broadcast).
 - **files**: `frontend.py`, `activations.py`.
 ## F-5
-- **narrow**: every `torch.nn` module is an fx leaf (`frontend.py:3893`); `nn.Softmax` refused, `F.softmax` traces
-  (nn.Softmax mapped in task 80; the leaf rule stays).
+- **narrow**: every `torch.nn` module is an fx leaf (`frontend.py:3893`); `nn.Softmax` refused, `F.softmax` traces.
 - **replacement**: leaf only when `call_module` has a rule; trace through the rest (`is_leaf_module`).
 - **evidence**: `test_softmax_module_traces_like_the_function`.
 - **files**: `frontend.py` (`_symbolic_trace`, `call_module`).
+- **closed**: task 100.
 ## F-6
 - **narrow**: stacks found only by an integer in the parameter path (`_indexed_part`, `frontend.py:2418`); ModuleDict
   keys and root-level `layer0..N` refused.
 - **replacement**: pair new parameter-owning children with a base child of equal `_block_graph` signature, by structure.
 - **evidence**: `test_depth_stack_found_by_structure_not_by_numbered_names`.
 - **files**: `frontend.py` (`repeated_blocks`, `_matches`).
+- **closed**: task 100.
 ## F-7
 - **narrow**: a module applied twice shares weights but a Linear bias or LayerNorm gain raises "duplicate parameter".
 - **replacement**: `bias` / `norm` / `gain` take the shared-use declaration, or the frontend passes `shared=` for the
   same module object.
 - **evidence**: `test_shared_biased_linear_traces`.
 - **files**: `frontend.py:3858-3883, 4319`, `graph.py`.
+- **closed**: task 100.
 ## F-8
 - **narrow**: a size-1 feature axis does not broadcast (`multiply` `:5257`, `broadcast_dims` `:5355`, `expand` `:6107`):
   per-token gates, float masks, MQA expand (test: the gate only). Overlaps task 80.
@@ -198,6 +202,7 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: take the copy axis from the inserted size-1 axis (axis provenance).
 - **evidence**: `test_repeat_kv_expand_with_equal_group_and_repeat_counts`.
 - **files**: `frontend.py`.
+- **closed**: task 100.
 ## F-12
 - **narrow**: elementwise maps are recognised by registry name (`activations.py` `traced_*`, `frontend.py:4345-4390`);
   `_parameter_operation` (`:2158-2250`) already classifies unknown maps of a parameter numerically. Overlaps task 80.
@@ -338,6 +343,7 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_unsupported_tuple_module_is_a_frontend_error`,
   `test_position_numbers_as_data_is_refused_with_a_frontend_error`.
 - **files**: `frontend.py`.
+- **closed**: task 100.
 ## F-13
 - **narrow**: layout capability is a hand op list (`frontend.py:3068-3135`); encoding strings compared in six places
   (`capture.py:203`, `frontend.py:3193, 3200, 4643, 4816, 5689`); dead `ROPE_BASE` fallbacks (`:2059, :3059`).

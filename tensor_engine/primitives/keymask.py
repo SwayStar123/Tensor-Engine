@@ -28,18 +28,20 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal, get_args
 
 from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, mono_max, mono_min
-from ..graph import Dim, Graph, Tensor
+from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
                    visible_counts, same_axes)
 
-MODES = ("window", "blocks", "topk")
+Mode = Literal["window", "blocks", "topk"]
+MODES = get_args(Mode)
 
 SELECTION_FIXED = Stated(
     "selection fixed over a step",
@@ -91,7 +93,7 @@ class Keymask(Primitive):
         return (0,)
 
     @staticmethod
-    def keymask(graph: Graph, scores: Tensor, name: str, mode: str, keys: Mono | None = None,
+    def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,
                 queries: Mono | None = None, selector: Tensor | None = None, count: int | Dim | None = None,
                 block: Dim | None = None) -> Tensor:
         """Restrict the keys each query of ``scores`` (a pairwise tensor, e.g. a `Graph.contract`) sees. ``mode``:
@@ -299,7 +301,7 @@ def conformance_graph() -> Graph:
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     di, block = g.dim("index_dim"), g.dim("block")
-    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
     kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
     near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)

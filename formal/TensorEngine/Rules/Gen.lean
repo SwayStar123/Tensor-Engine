@@ -338,7 +338,7 @@ def linearDelta : Expr :=
 
 /-- `primitives.linear.PARAM_ACTIVATION` -/
 def linearParamActivation : Expr :=
-  (.sum (.input 0) (.var .factor))
+  (.ite (.flag .selects) (.sum (.sum (.input 0) (.var .factor)) (.var .readShare)) (.sum (.input 0) (.var .factor)))
 
 /-- `primitives.mix.REST` -/
 def mixRest : Expr :=
