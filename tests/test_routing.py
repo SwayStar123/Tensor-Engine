@@ -37,7 +37,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterization import UnitInit, parameterize
-from tensor_engine.assumptions import EXACT_CANCELLATION
+from tensor_engine.assumptions import EXACT_CANCELLATION, attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -60,6 +60,7 @@ from tensor_engine.primitives.act import _lipschitz_claim
 from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
+from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
 from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
@@ -1105,6 +1106,59 @@ def test_a_ranking_member_specific_at_every_query_derives():
     g.loss(g.linear(g.residual(h, g.linear(routed, members, "W_back"), "res"), g.dim("classes"), "W_out"))
     assert 0 not in copies.exact_axes(g)["scores"]
     assert "boundary avoidance" in {s.name for s in derive_for(g, ADAM).stated}
+
+
+def _stacked_moe(squashed: bool = False) -> Graph:
+    """Two MoE blocks whose expert hidden width is fixed (output-like expert maps, init below their trained scale) and
+    whose fused up projection is read through a reshape, as Qwen3-MoE's; ``squashed``: each routed sum read by a tanh
+    before the residual add."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts, top = g.dim("experts", base_size=4), g.dim("top", base_size=2)
+    halves, ff, fused = g.dim("halves", base_size=2), g.dim("ff", base_size=8), g.dim("fused", base_size=16)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    for i in range(2):
+        x = g.norm(h, f"ln{i}")
+        scores = g.feature_softmax(g.linear(x, experts, f"router{i}"), experts, f"scores{i}")
+        up = g.reshape(g.grouped(x, experts, fused, f"up{i}"), (experts, halves, ff), f"view{i}")
+        hidden = g.reshape(g.act(up, "silu", f"hidden{i}"), (experts, fused), f"merge{i}")
+        values = g.grouped(hidden, experts, d, f"down{i}")
+        routed = g.route(scores, values, experts, top, f"routed{i}", normalize=False)
+        h = g.add(h, g.act(routed, "tanh", f"squash{i}") if squashed else routed, f"res{i}")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
+
+
+def test_an_unattained_flip_term_keeps_the_attained_change_below_it():
+    """The first route's flip term is only an upper bound (`route margin`), so the changes downstream of it are partly
+    unattained; their attained part still reaches the second block: the reshape of its expert map keeps the map's
+    attained update, so its silu read is nondegenerate and the desiderata do not conflict with stability."""
+    d = derive_for(_stacked_moe(), ADAM)
+    assert "route margin" in {s.name for s in d.stated}
+    # the second route's own change, partly unattained below the first flip, keeps its attained part (master: none)
+    assert d.attained_delta["routed1"] == Mono()
+    assert d.attained_delta["view1"] == d.delta["view1"] == Mono()
+    (read,) = [r for r in d.reads if r.tensor == "view1"]
+    assert read.attained_scale(d) == Mono()
+    assert not d.desiderata_conflicts
+
+
+def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_that_part_is_smaller():
+    """A read met only through the attained part of a change rests on that part not being cancelled by the unattained
+    rest: decided where the rest is strictly smaller (the first route's own change, read by its tanh: the flip term
+    n^-1/2 under the held Theta(1)), stated otherwise (the second block's reads below the flip, where the unattained
+    part is bounded only by the whole change). The second route's tanh reads no attained change (its rule needs a new
+    exact minimum at the attained-change variables, `solve._attained_change`), so it rests on neither."""
+    d = derive_for(_stacked_moe(squashed=True), ADAM)
+    first, second = ([r for r in d.reads if r.tensor == name] for name in ("routed0", "routed1"))
+    assert first[0].change_attained and not Mono().le(d.forward["routed0"] + first[0].gain)
+    assert d.attained_delta["routed0"] == Mono() and d.unattained_delta["routed0"] == Mono.of(width=Fraction(-1, 2))
+    assert not second[0].change_attained and d.regimes()[second[0]] == "unknown"
+    uncancelled = solve._uncancelled_reads(d)
+    assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1")}
+    (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
+    assert stated == attained_change_uncancelled(f"{r.tensor} (read by {r.op})" for r in uncancelled)
+    assert all(stated in d.param_stated[name] for name in ("router1", "up1"))
 
 
 def test_a_vanishing_init_margin_is_a_diagnostic_on_its_ray():

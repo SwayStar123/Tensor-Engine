@@ -18,7 +18,7 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   review fixes; #143 (prompts) to merge after them.
 - Task 96 (squirtle): exact Hotelling lack-of-fit for 1a.1, gate 2.1's drift TOST, toy optimum drift; JUPITER seed
   budgets go to the user after its re-derived counts.
-- Merged this round: #134, #135, #149, #150, #151, cf3349a5a (scan NO_LIMIT), #138, #139, #142, #144, #146; bd03b7805 (master fix after #135).
+- Merged this round: #134, #135, #149, #150, #151, #152, cf3349a5a (scan NO_LIMIT), #138, #139, #142, #144, #146; bd03b7805 (master fix after #135).
 - Master defect (from #138's run, plausible per review, not yet confirmed): RuleCheck
   `test_every_branch_of_a_modelled_rule_is_exercised` fails; `rules.py` `gain_helper.wrapped` arm has no recorder.
 - Fast tier at #139's head: 39 min on a loaded box (29 earlier); watch it.
@@ -33,6 +33,7 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
+P37 (path-mix null set, gate 1a.1's count) and P38 (drift test under loss-dependent divergence, gate 2.1) written;
 P29–P36 (task 95, in results/pro_prompts/; "Beyond" lines de-overlapped; P36 = attention's score scale, (C)) with
 the user. Answers → a moonshots-4
 lead.
