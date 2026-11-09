@@ -1315,8 +1315,9 @@ def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
     assert check.margin(level, needed) <= 0.15 < check.margin(level, needed - 1)
     with pytest.raises(ValueError, match="no finite standard error"):
         _check(0.0, se=float("nan")).seeds_needed(0.15, level)
-    with pytest.raises(ValueError, match="no seed count brings"):
-        _check(0.0).seeds_needed(0.0, level)
+    for allowance in (0.0, float("nan")):
+        with pytest.raises(ValueError, match="no seed count brings"):
+            _check(0.0).seeds_needed(allowance, level)
 
 
 def test_an_underpowered_check_beyond_its_margin_still_fails():
