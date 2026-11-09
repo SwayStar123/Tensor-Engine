@@ -151,8 +151,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   it through `explicit_step`), so trained MoE / keymask limits report UNTRACKED. The state cap is not read by a rule
   (STATE's aligned reading is another regime). Row exclusion is unformalised (no executed route backward).
   Per-parameter "undetermined" statements have no channel (use-sum noncancellation states nothing where positions are
-  unknown). The particle-level null's measured level is ~0.09 at 128 particles per unit (nominal 0.05; already above
-  nominal before the task). Erasing-scan change rules: P41. Trained data-stream transport: P42. Exposure: P44, P45.
+  unknown). Lean: the shared-matrix pair's cross moment and joint CLT (p33 Thm 3) beyond its second moment. The
+  particle-level null's measured level is ~0.09 at 128 particles per unit (nominal 0.05; already above nominal before
+  the task). Erasing-scan change rules: P41. Trained data-stream transport: P42. Exposure: P44, P45.
 
 ## Verification (Lean)
 
