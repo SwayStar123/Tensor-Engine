@@ -55,9 +55,8 @@ def derive(graph, init=None, independent=()):
     return d, parameterize(d, ADAM)
 
 
-def build(graph, derived, base: dict, ratios: dict, base_depth: dict | None = None, seed: int = 0):
-    """A `GraphModel` of ``derived`` (`derive`'s) at the sizes ``base`` x ``ratios``."""
-    d, rules = derived
+def build(graph, d, rules, base: dict, ratios: dict, base_depth: dict | None = None, seed: int = 0):
+    """A `GraphModel` of ``d`` and ``rules`` (`derive`'s) at the sizes ``base`` x ``ratios``."""
     torch.manual_seed(seed)
     return GraphModel(graph, d, rules, Shape(base, ratios, base_depth or {}))
 
@@ -161,8 +160,7 @@ def e1(widths, seeds, steps, pairs, p=0.2, lr=BASE_LR):
                                ("readout pin only", "coordinate", {"W_out": half}),
                                ("null p=0", "coordinate", None)):
         graph = dropout_mlp(p=0.0 if variant == "null p=0" else p, per=per)
-        derived = derive(graph, init=init)
-        d = derived[0]
+        d, rules = derive(graph, init=init)
         assert d.issues == [], d.issues
         engine = engine_ratios(d, names, "width")
         data = {n: {"init": {"noise": [], "signal": []}, "trained": {"noise": [], "signal": []}} for n in names}
@@ -170,7 +168,7 @@ def e1(widths, seeds, steps, pairs, p=0.2, lr=BASE_LR):
         for seed in range(seeds):
             per_w = {"init": [], "trained": []}
             for width in widths:
-                model = build(graph, derived, {"in": D_IN, "hidden": widths[0], "out": D_OUT},
+                model = build(graph, d, rules, {"in": D_IN, "hidden": widths[0], "out": D_OUT},
                               {"width": width / widths[0]}, seed=seed)
                 batches, probe = mlp_task(64, seed)
                 per_w["init"].append(measure(model, probe, names, pairs))
@@ -210,8 +208,7 @@ def e2(depths, seeds, steps, pairs, width=128, p=0.2, lr=BASE_LR):
     for alpha in (Fraction(1, 2), Fraction(1)):
         for per in ("coordinate", "example"):
             graph = dropout_stack(alpha, p=p, per=per)
-            derived = derive(graph, independent=("depth",))
-            d = derived[0]
+            d, rules = derive(graph, independent=("depth",))
             assert d.issues == [], d.issues
             engine = engine_ratios(d, names, "depth")
             data = {n: {ph: {"noise": [], "signal": [], "last_noise": [], "last_signal": []}
@@ -219,7 +216,7 @@ def e2(depths, seeds, steps, pairs, width=128, p=0.2, lr=BASE_LR):
             for seed in range(seeds):
                 per_l = {"init": [], "trained": []}
                 for L in depths:
-                    model = build(graph, derived, base, {"depth": L / depths[0], "width": 1.0}, {"stream": depths[0]},
+                    model = build(graph, d, rules, base, {"depth": L / depths[0], "width": 1.0}, {"stream": depths[0]},
                                   seed=seed)
                     batches, probe = bigram_task(32, 16, seed)
                     per_l["init"].append(measure(model, probe, names, pairs))
