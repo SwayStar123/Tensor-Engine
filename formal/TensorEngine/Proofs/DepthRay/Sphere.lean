@@ -129,11 +129,11 @@ lemma sInv_normResidual (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4) (ha : 0 ≤ a
   apply div_nonneg _ hqp.le
   nlinarith
 
-/-- Both trajectories keep the invariant with D_l = d0 2^-l + 4a. -/
+/-- Both trajectories keep the invariant with D_l = d0 2^-l + 4a (any start with d0 + 4a ≤ 1/4, so any window). -/
 lemma stream_inv {L : ℕ} {d0 : ℝ} {step : ℕ → Fin n → ℝ} {F : ℕ → (Fin n → ℝ) → Fin n → ℝ}
     {x0 : Fin n → ℝ}
     (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4) (hepsB : 0 ≤ epsB) (ha : 0 ≤ a) (ha' : a ≤ 1 / 32) (hd0 : 0 ≤ d0)
-    (hd0' : d0 ≤ 1 / 8) (hx0 : SInv eps d0 x0) (he : ∀ l < L, ∀ i, |factor * step l i| ≤ a) :
+    (hd : d0 + 4 * a ≤ 1 / 4) (hx0 : SInv eps d0 x0) (he : ∀ l < L, ∀ i, |factor * step l i| ≤ a) :
     ∀ l ≤ L, SInv eps (d0 * (1 / 2) ^ l + 4 * a) (ngptStream eps epsB factor step F x0 l) := by
   intro l hl
   induction l with
@@ -166,25 +166,19 @@ lemma nrm_renorm_sub (heps : 0 ≤ eps) {t : ℝ} (ht0 : 0 ≤ t) (ht : t ≤ 1 
     nrm (fun i => rmsnorm eps M i - rmsnorm eps M' i) ≤ (1 + 2 * t) * nrm (fun i => M i - M' i) :=
   nrm_rmsnorm_sub_le heps (by linarith) (by linarith) (by nlinarith [mul_nonneg ht0 ht0]) M M' hM hM'
 
-/-- **Block Lipschitz bound**: between two states with the invariant, with the branch K-Lipschitz and of RMS ≥ β at
-    both (BF), the block is (1 + 2(D + 4a))(1 + a(1 + K/β))-Lipschitz. -/
-lemma block_lip {F : (Fin n → ℝ) → Fin n → ℝ} {K β : ℝ} {y : Fin n → ℝ} (heps : 0 ≤ eps)
-    (heps' : eps ≤ 1 / 4) (hepsB : 0 ≤ epsB) (ha : 0 ≤ a) (ha' : a ≤ 1 / 32) (hD0 : 0 ≤ D) (hD : D ≤ 1 / 4)
-    (hβ : 0 < β)
-    (hx : SInv eps D x) (hy : SInv eps D y) (he : ∀ i, |factor * step i| ≤ a) (hFx : β ≤ nrm (F x))
-    (hFy : β ≤ nrm (F y)) (hF : nrm (fun i => F x i - F y i) ≤ K * nrm (fun i => x i - y i)) :
+/-- A block whose normalised branch is Λ-Lipschitz between two invariant states is (1 + 2(D + 4a))(1 + a(1 + Λ))-Lipschitz
+    there. -/
+lemma block_lip_of {F : (Fin n → ℝ) → Fin n → ℝ} {Λ : ℝ} {y : Fin n → ℝ} (heps : 0 ≤ eps) (heps' : eps ≤ 1 / 4)
+    (hepsB : 0 ≤ epsB) (ha : 0 ≤ a) (ha' : a ≤ 1 / 32) (hD0 : 0 ≤ D) (hD : D ≤ 1 / 4) (hx : SInv eps D x)
+    (hy : SInv eps D y) (he : ∀ i, |factor * step i| ≤ a)
+    (hb : nrm (fun i => rmsnorm epsB (F x) i - rmsnorm epsB (F y) i) ≤ Λ * nrm (fun i => x i - y i)) :
     nrm (fun i => ngptBlock eps epsB factor step F x i - ngptBlock eps epsB factor step F y i)
-      ≤ (1 + 2 * (D + 4 * a)) * (1 + a * (1 + K / β)) * nrm (fun i => x i - y i) := by
+      ≤ (1 + 2 * (D + 4 * a)) * (1 + a * (1 + Λ)) * nrm (fun i => x i - y i) := by
   set bx := rmsnorm epsB (F x)
   set bY := rmsnorm epsB (F y)
   set d := nrm (fun i => x i - y i)
-  have hd := nrm_nonneg (fun i => x i - y i)
-  have hb : nrm (fun i => bx i - bY i) ≤ K / β * d := by
-    refine (nrm_branch_sub hepsB hβ hFx hFy).trans ?_
-    rw [div_eq_mul_one_div K, mul_comm K, mul_assoc]
-    exact mul_le_mul_of_nonneg_left hF (one_div_nonneg.2 hβ.le)
   have hmix : nrm (fun i => normResidualMix factor step x bx i - normResidualMix factor step y bY i)
-      ≤ (1 + a * (1 + K / β)) * d := by
+      ≤ (1 + a * (1 + Λ)) * d := by
     have e : (fun i => normResidualMix factor step x bx i - normResidualMix factor step y bY i)
         = fun i => (x i - y i) + factor * step i * ((bx i - bY i) - (x i - y i)) := by
       funext i
@@ -195,15 +189,27 @@ lemma block_lip {F : (Fin n → ℝ) → Fin n → ℝ} {K β : ℝ} {y : Fin n 
       _ ≤ d + a * (nrm (fun i => bx i - bY i) + d) := by
           gcongr
           exact (nrm_emul_le ha he).trans (mul_le_mul_of_nonneg_left (nrm_sub_le _ _) ha)
-      _ ≤ d + a * (K / β * d + d) := by gcongr
-      _ = (1 + a * (1 + K / β)) * d := by ring
-  have hbx := ms_rmsnorm_le_one hepsB (F x)
-  have hby := ms_rmsnorm_le_one hepsB (F y)
-  have h := nrm_renorm_sub heps (by positivity) (by linarith) (mix_q ha ha' (by linarith) hx he hbx)
-    (mix_q ha ha' (by linarith) hy he hby)
+      _ ≤ d + a * (Λ * d + d) := by gcongr
+      _ = (1 + a * (1 + Λ)) * d := by ring
+  have h := nrm_renorm_sub heps (by positivity) (by linarith)
+    (mix_q ha ha' (by linarith) hx he (ms_rmsnorm_le_one hepsB (F x)))
+    (mix_q ha ha' (by linarith) hy he (ms_rmsnorm_le_one hepsB (F y)))
   calc _ ≤ _ := h
-    _ ≤ (1 + 2 * (D + 4 * a)) * ((1 + a * (1 + K / β)) * d) := by gcongr
+    _ ≤ (1 + 2 * (D + 4 * a)) * ((1 + a * (1 + Λ)) * d) := by gcongr
     _ = _ := by ring
+
+/-- **Block Lipschitz bound**: between two states with the invariant, with the branch K-Lipschitz and of RMS ≥ β at
+    both (BF), the block is (1 + 2(D + 4a))(1 + a(1 + K/β))-Lipschitz. -/
+lemma block_lip {F : (Fin n → ℝ) → Fin n → ℝ} {K β : ℝ} {y : Fin n → ℝ} (heps : 0 ≤ eps)
+    (heps' : eps ≤ 1 / 4) (hepsB : 0 ≤ epsB) (ha : 0 ≤ a) (ha' : a ≤ 1 / 32) (hD0 : 0 ≤ D) (hD : D ≤ 1 / 4)
+    (hβ : 0 < β)
+    (hx : SInv eps D x) (hy : SInv eps D y) (he : ∀ i, |factor * step i| ≤ a) (hFx : β ≤ nrm (F x))
+    (hFy : β ≤ nrm (F y)) (hF : nrm (fun i => F x i - F y i) ≤ K * nrm (fun i => x i - y i)) :
+    nrm (fun i => ngptBlock eps epsB factor step F x i - ngptBlock eps epsB factor step F y i)
+      ≤ (1 + 2 * (D + 4 * a)) * (1 + a * (1 + K / β)) * nrm (fun i => x i - y i) :=
+  block_lip_of heps heps' hepsB ha ha' hD0 hD hx hy he <| (nrm_branch_sub hepsB hβ hFx hFy).trans <| by
+    rw [div_eq_mul_one_div K, mul_comm K, mul_assoc]
+    exact mul_le_mul_of_nonneg_left hF (one_div_nonneg.2 hβ.le)
 
 /-- **Block own change**: at a state with the invariant, moving the step by s and the branch by δ (with RMS ≥ β before
     and after, BF) moves the block output by (1 + 2(D + 4a))(2s + aδ/β). -/
@@ -282,8 +288,8 @@ theorem transport_prefix (h : Hist L factor A S Δ K lam step step' F F') (heps 
   set X' := ngptStream eps epsB factor step' F' x0
   obtain ⟨ha, ha', haL⟩ := step_scale hA hL
   set a := A / L
-  have hI := stream_inv (F := F) heps heps' hepsB ha ha' hd0 hd0' hx0 h.step_le
-  have hI' := stream_inv (F := F') heps heps' hepsB ha ha' hd0 hd0' hx0 h.step_le'
+  have hI := stream_inv (F := F) heps heps' hepsB ha ha' hd0 (by linarith) hx0 h.step_le
+  have hI' := stream_inv (F := F') heps heps' hepsB ha ha' hd0 (by linarith) hx0 h.step_le'
   set c1 := 1 + K / β
   have hc1 : 0 ≤ c1 := by positivity
   set D : ℕ → ℝ := fun k => d0 * (1 / 2) ^ k + 4 * a
@@ -376,7 +382,7 @@ theorem ngpt_transport (h : Hist L factor A S Δ K lam step step' F F') (heps : 
         ≤ lam * (2 * (2 * S + A * Δ / β)) / L := by
   refine ⟨transport_prefix h heps heps' hepsB hA hL hd0 hd0' hx0 hS hΔ hK hβ hlam L le_rfl hbf, fun l hl => ?_⟩
   obtain ⟨ha, ha', -⟩ := step_scale hA hL
-  have hx := stream_inv (F := F) heps heps' hepsB ha ha' hd0 hd0' hx0 h.step_le l hl.le
+  have hx := stream_inv (F := F) heps heps' hepsB ha ha' hd0 (by linarith) hx0 h.step_le l hl.le
   have hp : d0 * (1 / 2) ^ l ≤ d0 := mul_le_of_le_one_right hd0 (pow_le_one₀ (by norm_num) (by norm_num))
   obtain ⟨b1, b2, -⟩ := hbf l hl
   have hown := block_own heps heps' hepsB ha ha' (by positivity) (by linarith) (by positivity) hβ hx
@@ -415,7 +421,7 @@ theorem ngpt_transport_init_bf (h : Hist L factor A S Δ K lam step step' F F') 
         have ih' := ih (by omega)
         rcases Nat.lt_succ_iff_lt_or_eq.1 hj with hj | rfl
         · exact ih' j hj
-        have hx := stream_inv (F := F) heps heps' hepsB ha ha' hd0 hd0' hx0 h.step_le j (by omega)
+        have hx := stream_inv (F := F) heps heps' hepsB ha ha' hd0 (by linarith) hx0 h.step_le j (by omega)
         have h0 := hbf0 j (by omega)
         have hown := h.own j (by omega) (X j) (nrm_le_one hx.1)
         have hb2 : 2 * β - lam * Δ ≤ nrm (F' j (X j)) := by linarith [nrm_le_add_sub (F j (X j)) (F' j (X j))]
@@ -445,7 +451,7 @@ theorem ngpt_transport_expanding (h : Hist L factor A S Δ K lam step step' F F'
       (∀ l < L, ∀ i, |factor * st l i| ≤ A / L) →
       ∀ l < L, 1 / 2 ≤ nrm (ngptStream eps epsB factor st G x0 l) := by
     intro st G hst l hl
-    have hx := stream_inv (F := G) heps heps' hepsB ha ha' hd0 hd0' hx0 hst l hl.le
+    have hx := stream_inv (F := G) heps heps' hepsB ha ha' hd0 (by linarith) hx0 hst l hl.le
     have hp : d0 * (1 / 2) ^ l ≤ d0 := mul_le_of_le_one_right hd0 (pow_le_one₀ (by norm_num) (by norm_num))
     have h2 := nrm_sq (ngptStream eps epsB factor st G x0 l)
     nlinarith [hx.2, nrm_nonneg (ngptStream eps epsB factor st G x0 l)]
