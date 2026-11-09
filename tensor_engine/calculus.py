@@ -358,6 +358,7 @@ class TransformRuleData:
     output: Expression
     damping: tuple[Expression, ...] | None
     second_moment_sized: bool
+    keeps_second_moment: bool
     centred_response: bool
     entrywise: bool
     memory_clocks: MemoryClocks | None = None
@@ -389,7 +390,8 @@ class TransformRuleData:
 
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output=None, damping=...,
-                        second_moment_sized=None, memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
+                        second_moment_sized=None, keeps_second_moment=None,
+                        memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
     """Resolve the duration-rule declaration for an executed transform."""
     return TransformRuleData(
         transform=transform,
@@ -398,6 +400,8 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
         damping=transform.damping if damping is ... else damping,
         second_moment_sized=(transform.second_moment_sized if second_moment_sized is None else
                              second_moment_sized),
+        keeps_second_moment=(transform.keeps_second_moment if keeps_second_moment is None else
+                             keeps_second_moment),
         centred_response=transform.centred_response,
         entrywise=transform.entrywise,
         memory_clocks=memory_clocks,
@@ -2107,11 +2111,10 @@ class Kronecker(Transform):
     bias_corrected = True
 
     spectral = True
+    keeps_second_moment = True
     second_moment_sized = True
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
-
-    keeps_second_moment = True
 
     def __post_init__(self):
         try:
@@ -2301,10 +2304,9 @@ class Rotated(Transform):
     every: int = 10          # executed: steps between eigenbasis refreshes
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
+    keeps_second_moment = True
     second_moment_sized = True
     second_moment_bias_corrected = True
-
-    keeps_second_moment = True
 
     def __post_init__(self):
         try:

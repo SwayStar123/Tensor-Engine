@@ -851,7 +851,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     orders = clocks.orders
-    if memory is MemoryClass.HYBRID and not (data.second_moment_sized or data.transform.keeps_second_moment):
+    if memory is MemoryClass.HYBRID and not data.keeps_second_moment:
         raise ValueError(f"keeps_second_moment: transform {name} has no running second moment")
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
@@ -892,7 +892,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
-    uncorrected = data.second_moment_sized and not data.second_moment_bias_corrected
+    # (zero-init V mis-sizes eps wherever V is in the damping, renormalised step or not)
+    uncorrected = data.keeps_second_moment and data.damping is not None and not data.second_moment_bias_corrected
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")

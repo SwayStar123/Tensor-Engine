@@ -626,7 +626,7 @@ def bounded_data(name: str) -> Stated:
 
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
-    "Every transform with a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
+    "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the duration rules and b1 "
     "differs from it (as a clock or a base value). Proved for b1 = b2 only (`adam_direction_bound` (c)); otherwise "
     "spiky gradient histories break it: with b1 faster, a spike after zeros gives a step ~ (1-b1) sqrt(t) for t up to "
     "~1/(1-b2); with b1^2 > b2, a spike then zeros gives a step growing like (b1 / sqrt(b2))^k.",

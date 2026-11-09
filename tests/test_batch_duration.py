@@ -1658,7 +1658,7 @@ def test_hybrid_memory_refuses_a_first_moment_tail_on_the_moving_beta2_clock():
     """Lion's sign argument decays at beta2, so on hybrid memory (first clock fixed, second moving) its first moment
     moves; the declaration is refused, the slow class (both clocks move) derives."""
     transform = Elementwise(damped=False)
-    hybrid = schedule(transform_rule_data(transform, memory_class="hybrid", second_moment_sized=True), WEAK)
+    hybrid = schedule(transform_rule_data(transform, memory_class="hybrid", keeps_second_moment=True), WEAK)
     assert isinstance(hybrid.lr, Undetermined) and "first-moment clock" in hybrid.lr.reason
     slow = schedule(transform_rule_data(transform, memory_class="slow"), WEAK)
     assert not isinstance(slow.lr, Undetermined)

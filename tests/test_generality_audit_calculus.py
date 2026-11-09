@@ -1,4 +1,4 @@
-"""Generality audit 2, area calculus (ids GA2-O-n): xfail demonstrations of the must-fix findings."""
+"""Generality audit 2, area calculus (ids GA2-O-n): the executed state and declarations the audit found wrong."""
 import numpy as np
 import pytest
 import torch
@@ -53,6 +53,7 @@ def _executed_second_moment(transform, manifold=None):
 @pytest.mark.parametrize("transform", executed_transforms(), ids=lambda t: t.name)
 def test_declared_second_moment_is_the_executed_state(transform):
     assert transform.keeps_second_moment == _executed_second_moment(transform)
+    assert not transform.second_moment_sized or transform.keeps_second_moment
 
 
 @pytest.mark.parametrize("optimizer", [Sphere(ADAM, step="raw"), Sphere(ADAM), LAMB], ids=lambda o: o.name)
@@ -91,8 +92,6 @@ def _rule_or_refused(graph, optimizer, param: str):
             raise
         return None
     return rule.lr, rule.eps
-
-
 
 
 def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():

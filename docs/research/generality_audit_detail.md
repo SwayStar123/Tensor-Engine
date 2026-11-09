@@ -42,8 +42,9 @@ in `tests/test_generality_audit_<area>.py`.
 - **files**: `primitives/norm.py`.
 ## O-1a
 - **fixed:** Whether a transform executes a running second moment is declared per transform (`keeps_second_moment`);
-  Grafted and PostSecondMoment compose it, other wrappers forward it; range and compounding read it independently of
-  `second_moment_sized`. A stored EMA v <- beta2 v + (1-beta2) g^2 still has scale g^2 when an outer normalisation cancels its contribution to the final step size. Thus Sphere (raw or normalised) and LAMB
+  Grafted composes it, PostSecondMoment declares it, other wrappers forward it; range and compounding read it
+  independently of `second_moment_sized`. A stored EMA v <- beta2 v + (1-beta2) g^2 still has scale g^2 when an outer
+  normalisation cancels its contribution to the final step size. Thus Sphere (raw or normalised) and LAMB
   retain the same second-moment range as their inner transform, under `INSTANTANEOUS_SQUARE`; normalising Q / RMS(Q)
   changes neither the executed EMA nor its stored scale.
 - **covers**: nGPT preset (Adam on `ROW_SPHERE_RAW`), HyperP / synthesis sphere edges, LAMB.
@@ -150,11 +151,10 @@ in `tests/test_generality_audit_<area>.py`.
 ## A2-2
 - **fixed:** `rank_one_lifts` compares total gain at rank one against the resolved transform: the two transforms'
   `entry` at the same stored gradient (a weight-relative step's weight scale cancels in the difference, so a zero init
-  needs no lr) plus `update_gains`, along the requested axis; parameters whose transform, structure and positions agree
-  under both readings are skipped. A flat unit-
-  entry action gains fan_in - rank/2, but entries can also depend on rank. Polar Muon's entry contributes rank/2,
-  cancelling the action difference; Shampoo2's inverse singular map instead makes the rank-one total gain smaller,
-  hence an upper bound. AdaMuon's normalised entries keep its positive difference and lower bound; one-position Adam
+  needs no lr) plus `update_gains`, along the requested axis; parameters whose transform, structure, positions
+  and rank agree under both readings are skipped. A flat unit-entry action gains fan_in - rank/2, but entries can
+  also depend on rank. Polar Muon's entry contributes rank/2, cancelling the action difference; Shampoo2's inverse
+  singular map instead makes the rank-one total gain smaller, hence an upper bound. AdaMuon's normalised entries keep its positive difference and lower bound; one-position Adam
   has zero difference. Controls use rank-one derivations, not hand exponents. Removing `Stated.rank_one_lift` adds no
   transform hook; a missing optimizer is refused. Each `Bound` names the parameters and lifts it rests on and carries
   the resolved rank reading's premise as `stated`.

@@ -26,7 +26,7 @@
 * `clip_factor` / `score_clip_factors`: QK-Clip's factor on a bilinear score from the score's trained scale
   (`claims.QK_CLIP`); the executed clip is `score_clip.ScoreClip`.
 
-Imported by `calculus` (which the transforms register with); torch-free (the execution is in `torch_optim`).
+Imported by `calculus` (which the transforms register with); torch-free (each transform's `execute` runs in `torch_optim`).
 """
 from __future__ import annotations
 
@@ -578,14 +578,13 @@ class PostSecondMoment(Wrapper):
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
+    keeps_second_moment = True
     second_moment_sized = True
     second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     clip_premise = None             # and renormalises a clipped step
     spectral = False                # D Q is not U f(S) V^T
-
-    keeps_second_moment = True
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)

@@ -120,7 +120,7 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
         if r.mu is None:
             continue
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
-        stored = (ONE + optimizer.step_gradient(r), fi, fo)        # the same stored gradient under both readings
+        stored = (optimizer.step_gradient(r), fi, fo)        # the same stored gradient under both readings
         readings = [(opt.transform_for(r.param, r.geometry), opt.structure_for(r.param, r.geometry),
                      opt.rank_for(r.param, r.geometry), positions)
                     for opt, positions in ((one_optimizer, ONE), (optimizer, d.graph.positions))]
