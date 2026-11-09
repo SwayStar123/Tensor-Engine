@@ -33,8 +33,8 @@ def _key(*, side, fan_in, fan_out, tail, paths=("",)):
 
 def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
     derivation = rules("deepseek_v41", "adam", replica_tier)[0]
-    training = TrainingScale(axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)),
-                             mean_noise_ratio=0.5)
+    training = TrainingScale(Mono.of(tokens="-1/2"),      # each parameter's family at its own tokens D E
+                             axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)), mean_noise_ratio=0.5)
     plain = parameterize(derivation, ADAM)
     rendered = parameterize(derivation, ADAM, training=training)
     routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))

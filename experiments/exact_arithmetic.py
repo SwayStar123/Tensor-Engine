@@ -104,8 +104,9 @@ def derived(model_name: str, optimizer):
 
 
 def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float]:
-    """One step of gpt(2) (base lr 1e-2, base ``eps``): the untrained key bias's largest gradient and step entry
-    relative to the live query bias's."""
+    """One step of gpt(2) under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``), the key bias (a
+    cancelled gradient, which the rules do not step) stepped as the live query bias is: its largest gradient and step
+    entry relative to the query bias's."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ENCODINGS
@@ -114,7 +115,9 @@ def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {})).to(dtype)
-    executor = EngineOptimizer(param_groups(model, 1e-2, eps, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    groups = param_groups(model, 1e-2, eps, optimizer=optimizer, base_betas=(0.9, 0.99))
+    live = next(group for group in groups if group["name"] == "b_q0__0")
+    executor = EngineOptimizer(groups + [{**live, "params": [model.params["b_k0__0"]], "name": "b_k0__0"}])
     ids = torch.randint(0, 16, (3, 8))
     inputs = {"tokens": ENCODINGS["one_hot"].build(ids, 16).to(dtype),
               "positions": ENCODINGS["position_index"].build(torch.zeros(3, 8, dtype=torch.long), 8).to(dtype)}

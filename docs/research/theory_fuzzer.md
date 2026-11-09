@@ -3,20 +3,24 @@
 IDs (A1-A13, B1, C1-C2, V1-V8, Q1-Q2) and minimal cases are in `results/fuzz/REPORT.md` (the "Follow-up PRs
 (not here)" list there maps the engine items to PRs); each line below is one follow-up PR's scope.
 
-## Engine bugs
-- A2: feed the row-share law into the parameter-gradient scale (position tables).
-- A3: run `_has_joint_scaling` in sde.py's slow / hybrid branches.
-- A4 / B1: positivity attainment keys by slot, the missing rows, and a configuration-space coverage test.
-- A6: scale invariance for a dimensionless gain before a norm.
-- A12: divisors restricted to the loss's ancestors.
-
-## Missing preconditions
-- A1: HyperP-family flat steps state `FULL_RANK_GRADIENT`.
-- A5: the displacement scale in `TrainingScale` or `ISO_HORIZON`.
-- A7: P·k/N ≳ 1 in `BALANCED_EXPOSURE`.
-- A8: refuse a binding clip.
-- A9: document `mean_noise_ratio`.
-- A13: the training-gradient reading in the affected rules' `assumes`.
+## Open after task 77
+Task 77 fixed A1-A9, A12, A13, B1, M9 (A3 also refuses the fixed-force K^0 case, A8 also through wrappers; A5 is
+derived: `TrainingScale.displacement`); C1 is A13 plus finite size, C2 is stated (`UNIT_LOSS_GRADIENT`). A9 has
+nothing left to derive: the absolute reading is the only one with constant-free noise candidates, and the crossover
+at K* = r² (`_dominant` refuses it inside the ranges) is not a monomial; r is a property of the loss, a user input.
+Open:
+- C2: not reachable with one exponent per tensor. g = p − onehot has RMS C^-1/2, l1 ≤ 2, peak Θ(1)
+  (`cross_entropy_uniform_gradient`); CLT and g-built aligned sums need the RMS, aligned sums against a dense partner
+  not built from g need Hölder l1(g) × peak(partner), the readout's maximal update needs the peak. Seeding the RMS
+  alone fixes the mix grad row but leaves W_gate's training gradient +1/2 off and raises a scaled-class readout's SGD
+  lr to n^-1/2. Missing: a peak (ℓ∞ per dim) exponent beside the RMS one, read by contractions' aligned sums (min of
+  Cauchy-Schwarz and Hölder, with a Hölder claim) and by the loss input's maximal-update desideratum.
+- C1: SGD's batch-mean cross-sample crossover is not recorded.
+- A lookup whose ids and uses grow along different rays is refused (`Graph.along` per ray).
+- `TRAINING_GRADIENT_LR` is read per parameter, not per coupled slice (`parts._slice_gradients`).
+- The router's exposure is the experts' (experts^-1) though it reads every token: unchecked.
+- `experiments/fuzz/clocks.py`'s fixed family is off the iso-horizon family: its rows run at base lr, so the
+  2026-11-05 fixed-problem numbers are stale until a rerun.
 
 ## Validator and diagnostics
 
@@ -27,7 +31,7 @@ V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank che
 - the random-graph false-alarm rate at base widths matched to calibration, with the A13 structure out of the null;
 - a seq-axis calibration set;
 - full common random numbers in `validate.measure`;
-- the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2;
+- the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25);
 - the band re-selected to 0.23 at train 11 (was 0.20): the AttnRes case's in-allowance depth profile now enters
   the null (findings 2026-11-06); whether the fuzzer should drop a case's documented in-allowance mechanisms; the
   random-graph rate and power are not re-measured at 0.23;
@@ -38,19 +42,3 @@ V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank che
 
 Q2 (zero-init depth read) and the α = 1 stream `delta` decay along depth. Q1 (fixed-filter sign / polar batch rule)
 is derived under stated assumptions (task 79, `optimizer_calculus.md`).
-
-## Bug-fix task (roadmap, 2026-11-05)
-
-From `results/fuzz/REPORT.md` on #114; each has a minimal case:
-- A2: a learned position table's gradient goes as seq^-1;
-- A6: a zero-gradient gain before a norm still gets an lr;
-- A12: a dead branch ending in a norm raises KeyError;
-- A13: SGD parameters whose init-scale gradient is below the training-scale gradient their lr is sized from; the
-  training reading is missing from `Rule.assumes` (`vocabulary.py:93`, `mix.py:119`, `solve.py:254` / `:1776`,
-  `calculus.py:2145`); plus C1 / C2 from its shrink;
-- the slow-memory K^0 case;
-- the positivity-classification refusals (hardswish / relu6 / hardsigmoid before a norm, delta-rule variants, zero-init
-  shortconv);
-- the B^((d+1)/2) one-step case;
-- the HyperP full-rank and MoE all-experts-get-tokens preconditions;
-- an active clip on SGD.
