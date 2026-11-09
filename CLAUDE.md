@@ -79,18 +79,16 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Codex is the workhorse** for tightly scoped work: implementation to a spec, fixes, intermediate reviews,
   verification runs, and research with a stated goal (e.g. prove this lemma). Never open-ended or taste work (what to
   build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
-  it; a Codex-backed lead is a local Opus pool task (`mode: local`, own worktree) driving cloud Codex tasks.
+  it; a Codex-backed lead is a local Opus pool task (`mode: local`, own worktree) driving local Codex runs.
   - Models: local `gpt-6.1-sol` for implementation and formalisation (best usage). No `ultra` or astra by default:
     `ultra` launches ~10 subagents per task and eats the plan's limits. Hard mathematics goes to gpt-6-pro (the user
     pastes one self-contained problem per message; prompts in `results/pro_prompts/`). Its answers are unverified until
     formalised and statement-reviewed.
   - Lean in local Codex runs stays thin: `lake env lean <file>` against already-built imports, plus `lake build` of
     only the touched leaf modules. No closure or full builds; those go to a cloud verification lead.
-  - Cloud first, so execution and verification stay off this PC: `codex cloud exec --env "SwayStar123/Tensor-Engine"
-    --branch <pushed branch> "<prompt>"`, then `codex cloud status|diff|apply <id>` (apply leaves an `error.log`;
-    delete it). Cloud tasks run the account's Codex default model and effort; the CLI can't choose them per task (no
-    model field in the request; `-c model` is ignored). Batch cloud work by the model it needs and ask the user to set
-    the default.
+  - Never Codex Cloud: it ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at
+    light). Code with local Codex, push, and send heavy verification (fast tier, full suites, Lean builds) to a ccpool
+    cloud Claude task on the pushed branch.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
   - Local: `codex exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file> "<prompt>" < /dev/null`
     (without `< /dev/null` a background run waits on stdin forever).
