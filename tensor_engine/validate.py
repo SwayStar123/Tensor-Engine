@@ -47,7 +47,7 @@ from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
+from .frontend import _MULTIPLIERS, _manual_seed, _symbolic_trace, set_multiplier_values
 from .fused_reference import REFERENCES
 
 
@@ -1324,7 +1324,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.default_generator.manual_seed(int(seed))
+    _manual_seed(int(seed))
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     return model, _draw_inputs(model, batch, seq, data)
 
@@ -1389,7 +1389,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
-        torch.default_generator.manual_seed(int(seed))   # `torch.manual_seed` also queues a stack per absent device
+        _manual_seed(int(seed))
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))

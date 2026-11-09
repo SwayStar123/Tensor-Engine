@@ -942,7 +942,8 @@ class Traced:
 
 
 def _manual_seed(seed: int) -> None:
-    """`torch.manual_seed`, which without CUDA also formats and queues a stack per absent device on every call."""
+    """Seed torch's default CPU generator and, where CUDA is present, its generators (`torch.manual_seed`, which on a
+    machine without CUDA also formats and queues a stack per absent device on every call). No other library's RNG."""
     (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
 
 
@@ -1555,6 +1556,10 @@ class _FloatDtype(torch.overrides.TorchFunctionMode):
     def __enter__(self):
         self.entry = sys._getframe(1)
         return super().__enter__()
+
+    def __exit__(self, *exc):
+        self.entry = None
+        return super().__exit__(*exc)
 
     def in_leaf(self) -> bool:
         """Whether a leaf function runs inside the ``with`` block (the frames above it are not searched)."""
