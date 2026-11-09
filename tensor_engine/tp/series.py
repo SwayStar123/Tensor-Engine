@@ -336,11 +336,12 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     moment sum_j G h_j = G sum_j h_j is zero exactly when sum_j h_j is, whatever source G depends on (each coordinate j
     moves G by O(n^-1/2), negligible in the LLN). This assumes the later integrand odd under its source flip for every
     value of the global (p33 Lemma 2, eq. (5)); being a scalar, or held fixed, does not give it. Mixed parity (the
-    earlier choice) sampled every such moment, a Monte Carlo residue of N^-1/2 that a growth factor r then amplified; odd would zero e.g. sum_i sign(g_i u) g_i = sign(u)
-    sum_i |g_i| (the sign of u enters through a nonlinear function of the *product* g_i u, whose own parity the smooth
-    rule makes mixed in g's sources). Only odd pairs get a fluctuation: for any other pair it is a relative r^-1/2
-    correction to a nonzero LLN term (not represented, see the module docstring). It is the leading behaviour of the
-    product, for a fixed-dimension output (a LoRA's rank, a head's logits) and coordinatewise for a growing one."""
+    earlier choice) sampled every such moment, a Monte Carlo residue of N^-1/2 that a growth factor r then amplified;
+    odd would zero e.g. sum_i sign(g_i u) g_i = sign(u) sum_i |g_i| (the sign of u enters through a nonlinear function
+    of the *product* g_i u, whose own parity the smooth rule makes mixed in g's sources). Only odd pairs get a
+    fluctuation: for any other pair it is a relative r^-1/2 correction to a nonzero LLN term (not represented, see the
+    module docstring). It is the leading behaviour of the product, for a fixed-dimension output (a LoRA's rank, a head's
+    logits) and coordinatewise for a growing one."""
     out = Series()
     shift = Fraction(shift)
     collapse = collapse or (lambda parity: {})

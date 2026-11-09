@@ -280,7 +280,8 @@ class AdamRunning:
     that exponent adds to the denominator (shift 0: the step is O(1)); a larger eps dominates it and the step is SGD-like
     with the damping as its learning rate, psi = m / eps - m sqrt(v) / eps^2 + ... in powers of sqrt(v) / eps, whose orders
     (the gradient's exponent minus eps's, per power) are kept down to ``window`` below the first. This is the asymptotic
-    regime even when a small damping coefficient puts its crossover at a very large finite width. The EMAs are the state,
+    regime even when a small damping coefficient puts its crossover at a very large finite width (one beyond REACH is
+    recorded, `take_unreached`). The EMAs are the state,
     so a step costs O(entries) whatever the number of steps before it."""
 
     def __init__(self, betas, eps: Scalar | None, window: Fraction = WINDOW):
@@ -306,6 +307,9 @@ class AdamRunning:
         if eps is not None and eps.exp > self.top:
             gap = self.top - eps.exp
             step, root, j = {}, v_hat.sqrt(), 0
+            crossover = (float(root.max()) / eps.coef) ** (1 / float(-gap)) if root.numel() else 0.0   # sqrt(v) = eps
+            if crossover > REACH:
+                UNREACHED.append(crossover)
             while j == 0 or j * -gap <= self.window:
                 step[(j + 1) * gap] = (-1) ** j * m_hat * root ** j / eps.coef ** (j + 1)
                 j += 1

@@ -144,6 +144,15 @@ def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover()
     assert torch.equal(step[Fraction(-1)], g / 1e-12)
 
 
+@pytest.mark.parametrize("crossover, reported", [(REACH / 2, False), (2 * REACH, True)])
+def test_adam_reports_an_eps_dominated_crossover_beyond_reach(crossover, reported):
+    """Adam's damped series holds once sqrt(v) r^-1/2 falls below eps r^0, beyond r = (sqrt(v) / eps)^2."""
+    take_unreached()
+    g = torch.tensor([crossover ** 0.5, -1.0], dtype=torch.float64)
+    adam_direction([g], [Fraction(-1, 2)], (0.9, 0.99), Scalar(1.0))
+    assert take_unreached() == (pytest.approx([crossover]) if reported else [])
+
+
 def test_muon_keeps_damping_that_wins_beyond_reach():
     """A remote crossover is diagnostic: the retained series still has Muon's epsilon-dominated leading order."""
     take_unreached()
