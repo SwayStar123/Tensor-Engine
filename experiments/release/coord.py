@@ -4,12 +4,14 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
+from heapq import heappop, heappush
 import json
 import math
 import os
 from pathlib import Path
 import numpy as np
-from scipy import optimize, stats
+from mpmath import iv, libmp, mp
+from scipy import stats
 import sys
 import torch
 
@@ -51,7 +53,10 @@ PILOT_SIZES = {"deepseek": 2800}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
-BETAS = np.linspace(1 / 64, 1, 64)    # `mix_null`'s grid of beta over its bound, the bound included
+BETA_GRID = np.linspace(0, 1, 1025)    # `cone_generators`' beta over its bound, both ends included
+SUPPORT_TOLERANCE = 1e-10    # `polar_support` stops within this of the max, relative to its terms' size at beta = 0
+SUPPORT_SPLITS = 1000    # `polar_support`'s guard on its splits per atom: past it, its bound is the leaves' largest
+CERTIFY_SHARE = 0.5    # `certified_distance`'s budget: this share of the shift that would bring its bound to the target
 ARMS = ("sp", "mup", "engine")
 ARCHS = tuple(WIDTHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -275,74 +280,262 @@ def lack_of_fit_basis(exponents, ratios, mean):
     return np.linalg.qr(terms, mode="complete")[0][:, len(exponents):]
 
 
-def null_distance(centre, cov, basis, null, seeds):
-    """D² = min over m in K = {Qᵀρ : lo ≤ ρ ≤ hi} of ``seeds`` (centre − m)ᵀ cov⁻¹ (centre − m), Q = ``basis`` (W × p),
-    ``null`` {"lo", "hi"} per width, over the leading axes of ``centre`` (..., p) and ``cov`` (..., p, p): K is an
-    interval at p = 1 (closed form), else a bounded least squares in ρ (BVLS on C⁻¹Qᵀ, C cov's Cholesky factor)."""
-    q = np.asarray(basis, dtype=float)
-    lo, hi = np.asarray(null["lo"], dtype=float), np.asarray(null["hi"], dtype=float)
-    centre, cov = np.asarray(centre, dtype=float), np.asarray(cov, dtype=float)
-    if q.shape[1] == 1:
-        ends = np.sort(np.stack([q[:, 0] * lo, q[:, 0] * hi]), axis=0).sum(axis=1)
-        gap = np.maximum(ends[0] - centre[..., 0], 0) + np.maximum(centre[..., 0] - ends[1], 0)
-        return seeds * gap ** 2 / cov[..., 0, 0]
-    free = lo < hi
-    chol = np.linalg.cholesky(cov)
-    a = np.linalg.solve(chol, np.broadcast_to(q.T, cov.shape[:-1] + q.shape[:1]))      # C⁻¹Qᵀ
-    b = np.linalg.solve(chol, (centre - q[~free].T @ lo[~free])[..., None])[..., 0]
-    if not free.any():
-        return seeds * (b ** 2).sum(axis=-1)
-    flat = zip(a.reshape(-1, *a.shape[-2:]), b.reshape(-1, b.shape[-1]))
-    cost = [optimize.lsq_linear(ai[:, free], bi, bounds=(lo[free], hi[free]), method="bvls").cost for ai, bi in flat]
-    return seeds * 2 * np.reshape(cost, b.shape[:-1])
+def mix_atoms(reached):
+    """A one-gap mix's null family (`crossover.PATH_MIX`; p37 Theorems 8, 12): {"rate": p (leading − dropped),
+    "atoms": [(s kappa / p, the crossover's ratio)]} as exact strings, over every ``reached`` crossover and s =
+    1..2 max(1, M) (M: the distinct tensors of its cycle reaches), with the constant ("0", None). An atom is
+    f = r^lead (1 + beta u)^(s kappa / p), u = r^-rate, 0 ≤ beta ≤ ratio^rate (`low_side` adds lead = power e). None
+    where a reaching crossover's ratio is unknown."""
+    if any(r.crossover.crossover is None for r in reached):
+        return None
+    passes = max(1, len({r.crossover.tensor for r in reached if r.cycle}))
+    (rate,) = {Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped) for r in reached}
+    atoms = {("0", None)} | {(str(s * Fraction(reach.coefficient) / reach.crossover.power),
+                              float(reach.crossover.crossover))
+                             for reach in reached for s in range(1, 2 * passes + 1)}
+    return {"rate": str(rate), "atoms": [list(atom) for atom in sorted(atoms, key=str)]}
 
 
-def in_null(centre, basis, null):
-    """Whether ``centre`` (p) lies in K = {Qᵀρ : lo ≤ ρ ≤ hi} (`null_distance`), decided in the identity metric, where
-    the bounded least squares is well conditioned (Q orthonormal): squared distance ≤ √eps |centre|² + (W eps)², the
-    floor reading a centre within rounding of 0 (which K always holds) as 0."""
+def _family(fit):
+    """(u per width, [(exponent, beta bound)]) of a mixed ``fit``'s family in floats (the numerical cone's)."""
+    rate = float(Fraction(fit["mix"]["rate"]))
+    return (np.asarray(fit["ratios"], dtype=float) ** -rate,
+            [(float(Fraction(a)), 0.0 if ratio is None else ratio ** rate) for a, ratio in fit["mix"]["atoms"]])
+
+
+def family_atoms(fit):
+    """The y-space atoms (widths x J) of a mixed ``fit``'s family at BETA_GRID times each bound (floats)."""
+    r = np.asarray(fit["ratios"], dtype=float)
+    u, atoms = _family(fit)
+    lead = r[:, None] ** float(Fraction(fit["mix"]["lead"]))
+    return np.concatenate([lead * (1 + np.outer(u, bound * BETA_GRID)) ** exponent if bound else lead
+                           for exponent, bound in atoms], axis=1)
+
+
+def cone_generators(fit, mapping):
+    """The numerical null cone of a mixed ``fit`` in Z = ``mapping``ᵀ y: Mᵀ f over `family_atoms`, scaled to amplitude
+    1 (an inner approximation of K)."""
+    found = np.asarray(mapping, dtype=float).T @ family_atoms(fit)
+    return found / found[0]
+
+
+def cone_distance(centre, cov, generators):
+    """(d², w) per leading index of ``centre`` (..., 2) and ``cov`` (..., 2, 2) or (2, 2): the squared S⁻¹-distance to
+    the wedge of ``generators``' extreme slopes (amplitude 1; None: K = {0}, any dimension) and w = S⁻¹(centre − P),
+    P the nearest point (w = 0 inside): wᵀg ≤ 0 on the wedge."""
     centre = np.asarray(centre, dtype=float)
-    width = len(basis)
-    distance = null_distance(centre, np.eye(len(centre)), basis, null, 1)
-    eps = np.finfo(float).eps
-    return bool(distance <= math.sqrt(eps) * centre @ centre + (width * eps) ** 2)
+    cov = np.broadcast_to(np.asarray(cov, dtype=float), centre.shape + centre.shape[-1:])
+    near = np.zeros_like(centre) if generators is None else _wedge_nearest(centre, cov, *cross_section(generators))
+    gap = centre - near
+    w = np.linalg.solve(cov, gap[..., None])[..., 0]
+    return (w * gap).sum(axis=-1), w
 
 
-def low_side(e, power, drops, ratios, seeds, null=None, scale=None):
+def _wedge_nearest(centre, cov, low, high):
+    """The S⁻¹-nearest point to each centre of the wedge {a (1, low) + b (1, high) : a, b ≥ 0}: the centre inside it,
+    else the nearer of its projections on the two rays (the apex where both clip)."""
+    inverse = np.linalg.inv(cov)
+    inside = (centre[..., 0] >= 0) & (centre[..., 1] >= low * centre[..., 0]) & (centre[..., 1] <= high * centre[..., 0])
+    gains, points = [], []
+    for slope in (low, high):
+        ray = np.array([1.0, slope])
+        metric = inverse @ ray
+        along = np.maximum((metric * centre).sum(axis=-1), 0)
+        length = (metric * ray).sum(axis=-1)
+        gains.append(along ** 2 / length)
+        points.append((along / length)[..., None] * ray)
+    near = np.where((gains[0] >= gains[1])[..., None], *points)
+    return np.where(inside[..., None], centre, near)
+
+
+def two_cone_distance(centre, cov, generators):
+    """p37's T± per seed: min(d²(centre, K), d²(−centre, K)) (`cone_distance`)."""
+    centre = np.asarray(centre, dtype=float)
+    return np.minimum(cone_distance(centre, cov, generators)[0], cone_distance(-centre, cov, generators)[0])
+
+
+def cross_section(generators):
+    """(low, high): the numerical cone's cross-section at amplitude 1, an interval (p = 1)."""
+    return generators[1].min(), generators[1].max()
+
+
+def _fraction(x):
+    """The exact value of an mpmath number (an interval's endpoint)."""
+    return Fraction(*libmp.to_rational(x))
+
+
+def _interval(value):
+    """An mpmath interval holding the Fraction ``value``."""
+    value = Fraction(value)
+    return iv.mpf(value.numerator) / value.denominator
+
+
+def _float_above(value):
+    """The least float at least the Fraction ``value``."""
+    found = float(value)
+    return found if Fraction(found) >= value else math.nextafter(found, math.inf)
+
+
+def polar_support(c, fit, budget, limit):
+    """A certified upper bound (a Fraction) on max c·f / f_W over ``fit``'s atoms and beta ∈ [0, its bound] (p37 (24)),
+    c per width as Fractions, for the stated family: rate, exponents, lead and ratios exact, u and each bound in
+    outward interval arithmetic (mpmath.iv; beta up to the bound's upper end). Branch and bound on beta: on an
+    interval each term c_w (r_w / r_W)^lead ((1 + beta u_w) / (1 + beta u_W))^s is monotone (the hull of its end
+    enclosures), and the mean-value form bounds the sum; it stops once the largest bound is within ``budget`` or
+    SUPPORT_TOLERANCE of the best value found, or that best exceeds ``limit`` (SUPPORT_SPLITS splits per atom at
+    most)."""
+    rate = _interval(Fraction(fit["mix"]["rate"]))
+    logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
+    u = [iv.exp(-rate * x) for x in logs]
+    lead = _interval(Fraction(fit["mix"]["lead"]))
+    used = [w for w in range(len(logs) - 1) if c[w]]
+    scale = [_interval(c[w]) * iv.exp(lead * (logs[w] - logs[-1])) for w in used]
+    constant = _interval(c[-1])
+    tolerance = SUPPORT_TOLERANCE * sum(abs(_fraction(k._mpi_[1])) for k in [constant, *scale])
+
+    def enclosure(exponent, beta):
+        """Per term (the constant first), the (lower, upper) ends of its enclosure at ``beta`` (a float)."""
+        point = iv.mpf(beta)
+        top = iv.log(1 + point * u[-1])
+        found = [constant, *(k * iv.exp(exponent * (iv.log(1 + point * u[w]) - top)) for k, w in zip(scale, used))]
+        return [(_fraction(x._mpi_[0]), _fraction(x._mpi_[1])) for x in found]
+
+    def slope(exponent, b1, b2):
+        """The largest |d/dbeta (c·f / f_W)| on [b1, b2], from the derivative's natural interval extension."""
+        span = iv.mpf([b1, b2])
+        top = 1 + span * u[-1]
+        found = sum((k * exponent * iv.exp((exponent - 1) * (iv.log(1 + span * u[w]) - iv.log(top))) * (u[w] - u[-1])
+                     / (top * top) for k, w in zip(scale, used)), iv.mpf(0))
+        return max(abs(_fraction(found._mpi_[0])), abs(_fraction(found._mpi_[1])))
+
+    bounds = []
+    for exponent, ratio in fit["mix"]["atoms"]:
+        exponent = _interval(Fraction(exponent))
+        bound = 0.0 if ratio is None else _float_above(_fraction(iv.exp(rate * iv.log(_interval(Fraction(ratio))))
+                                                               ._mpi_[1]))
+        values = {beta: enclosure(exponent, beta) for beta in {0.0, bound}}
+
+        def upper(b1, b2):
+            """A bound on c·f / f_W over [b1, b2], its midpoint evaluated (``values``)."""
+            mid = (b1 + b2) / 2
+            if mid not in values:
+                values[mid] = enclosure(exponent, mid)
+            hull = sum(max(x[1], y[1]) for x, y in zip(values[b1], values[b2]))
+            reach = max(Fraction(mid) - Fraction(b1), Fraction(b2) - Fraction(mid))
+            return min(hull, sum(high for _, high in values[mid]) + slope(exponent, b1, b2) * reach)
+
+        if not bound:
+            bounds.append(sum(high for _, high in values[0.0]))
+            continue
+        heap = [(-upper(0.0, bound), 0.0, bound)]
+        best = max(sum(low for low, _ in v) for v in values.values())
+        for _ in range(SUPPORT_SPLITS):
+            top, b1, b2 = heap[0]
+            mid = (b1 + b2) / 2
+            if -top <= max(budget, best + tolerance) or best > limit or not b1 < mid < b2:
+                break
+            heappop(heap)
+            best = max(best, sum(low for low, _ in values[mid]))
+            heappush(heap, (-upper(b1, mid), b1, mid))
+            heappush(heap, (-upper(mid, b2), mid, b2))
+        bounds.append(-heap[0][0])
+    return max(bounds)
+
+
+def polar(c, fit, budget, limit):
+    """``c`` (Fractions per width) with its last width lowered by `polar_support`'s bound where positive: c·f ≤ 0 on
+    every atom, so c is polar to K (still in M's span: M's amplitude column is e_W / v_W)."""
+    return [*c[:-1], c[-1] - max(polar_support(c, fit, budget, limit), 0)]
+
+
+def certified_distance(fit, samples, direction, sign, target):
+    """An exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z: c = `polar` of M w
+    (exact; M ``fit["map"]`` as its floats) is M w' with w'ᵀm ≤ 0 on K, so by Mahalanobis Cauchy–Schwarz d² ≥
+    mean(c·x)² / var(c·x) over the seeds' x = sign y (``samples``, Fractions) where the mean is positive; else 0.
+    `polar` may spend CERTIFY_SHARE of the shift h_max that would bring the bound to ``target`` (floats: a guide) and
+    gives up past h_max; 0 where the unshifted bound misses ``target``."""
+    w = [Fraction(float(x)) for x in direction]
+    c = [sum(Fraction(m) * x for m, x in zip(row, w)) for row in fit["map"]]
+    most = _shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"], dtype=float), sign, target)
+    if most is None:
+        return Fraction(0)
+    c = polar(c, fit, CERTIFY_SHARE * most, most)
+    xs = [sign * sum(k * y for k, y in zip(c, seed)) for seed in samples]
+    n, total = len(xs), sum(xs)
+    spread = sum(x * x for x in xs) - total * total / n
+    return total * total * (n - 1) / (n * n * spread) if total > 0 and spread > 0 else Fraction(0)
+
+
+def _shift_room(c, ys, sign, target):
+    """The largest h ≥ 0 (by bisection, floats) at which x = sign (c − h e_W)·y keeps a positive mean and mean(x)² /
+    var(x) above ``target``; None where h = 0 does not."""
+    x, top = sign * ys @ c, sign * ys[:, -1]
+
+    def reaches(h):
+        shifted = x - h * top
+        return shifted.mean() > 0 and shifted.mean() ** 2 > target * shifted.var(ddof=1)
+
+    if not reaches(0.0):
+        return None
+    high, ceiling = 1.0, 1e15 * np.abs(c).max()     # past the ceiling: any shift the support needs is affordable
+    while reaches(high):
+        if high > ceiling:
+            return high
+        high *= 2
+    low = 0.0
+    for _ in range(60):
+        mid = (low + high) / 2
+        low, high = (mid, high) if reaches(mid) else (low, mid)
+    return low
+
+
+def certified_threshold(level, p, seeds):
+    """A Fraction at least Hotelling's T²(p, seeds − 1) quantile at ``level`` (`lack_of_fit_threshold`): the F(p, seeds
+    − p) quantile solved at 50 digits (mpmath's regularised incomplete beta, P(F > t) = I_{d₂/(d₂ + d₁t)}(d₂/2, d₁/2))
+    and stepped up until its tail there is at most ``level``."""
+    with mp.workdps(50):
+        d1, d2 = mp.mpf(p), mp.mpf(seeds - p)
+
+        def excess(t):
+            return mp.betainc(d2 / 2, d1 / 2, 0, d2 / (d2 + d1 * t), regularized=True) - mp.mpf(level)
+
+        guess = mp.mpf(float(stats.f.isf(level, p, seeds - p)))
+        t = mp.findroot(excess, (guess * (1 - mp.mpf(10) ** -6), guess * (1 + mp.mpf(10) ** -6)), solver="anderson")
+        t *= 1 + mp.mpf(10) ** -30
+        while excess(t) > 0:
+            t *= 1 + mp.mpf(10) ** -20
+        return Fraction(*libmp.to_rational(t._mpf_)) * Fraction(p * (seeds - 1), seeds - p)
+
+
+def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
     """The law a row's crossovers declare (`row_law`, `law_drops`), RMS^power = a r^(power e) + sum_i b_i
-    r^(power (e - drops_i)) with r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
-    ratio) by least squares relative to a per-width normaliser v (seed noise is multiplicative): ``scale``'s "mean", the
-    seed mean of RMS^power of a disjoint pilot of the row (`pilot_seeds`; with its per-width "sd" and "seeds"), or None:
-    these seeds' own mean ȳ (a pilot or a diagnostic). Records a's mean, its standard error over the seeds and their
-    degrees of freedom; the largest cosine between the leading term and another over the ratios (near 1: barely
-    separable, which the standard error carries); and the per-seed lack-of-fit residuals z_s = Qᵀ(y_s / v)
-    (`lack_of_fit_basis` at v, p columns): their mean ``centre``, sample covariance ``cov`` (ddof 1), tested by
-    `lack_of_fit` against the null set K = {Qᵀρ : ρ in ``null``} (`mix_null`; None: {0}, an exact law).
-    Exactness. With v fixed by the pilot, a_s and z_s are fixed linear maps of y_s, so a's t and Hotelling's T² are exact
-    for Gaussian seeds at any cross-width covariance. With m the true mean of RMS^power, m = Tc + ρ ⊙ m (T the law's
-    columns, |ρ_w| ≤ b_w on the mix family, ρ = 0 on an exact law) and Qᵀ(T / v) = 0, so E z = Qᵀ(ρ ⊙ m / v): 0 exactly
-    on an exact law whatever v, and in K' = {Qᵀρ' : |ρ'_w| ≤ b_w (1 + e_w)} wherever m_w / v_w ≤ 1 + e_w, which
-    `tested_null` bounds from the pilot with probability ≥ 1 − γ; then D² ≤ n (z̄ − E z)ᵀ S⁻¹ (z̄ − E z) ~ T²(p, n − 1),
-    so the test's level is ≤ α_T + γ (`tested_null` splits α). With ȳ (``scale`` None) the normaliser moves with the
-    seeds and S omits that variance: no level is claimed (a mixed row's rejection reached 0.5 at nominal 0.05 on a
-    strongly correlated covariance), and the record is the power rule's input, not a verdict. ``sigma``: the seeds'
-    covariance of y_s / v (ddof 1); ``mean`` and ``sd``: these seeds' per-width mean and sd of RMS^power, the
-    normaliser a later gate takes from them as a pilot. Unidentifiable (a reason, not a fit) without more widths than
-    terms (no fit to test), with fewer than two seeds or no more seeds than p (S singular), or seeds that do not vary
-    (S singular relative to its trace). ``sigma_df``: the degrees of freedom of ``sigma`` and of a's spread (the seeds'
-    − 1; `seed_options.plug_in` takes both from a larger record). A term the law omits (`law_drops`) biases a with its
-    own sign, which is not derived, and enters the lack of fit as far as the law cannot carry it."""
-    exponents = [power * e, *(power * (e - drop) for drop in drops)]
+    r^(power (e − drops_i)), r the width over the base width, fitted per seed (``seeds``: per seed, the RMS at each
+    ratio) by least squares relative to a per-width normaliser v: ``scale``'s "mean" (a disjoint pilot's seed mean of
+    RMS^power) or None, these seeds' own mean (a pilot or a diagnostic). Records a's mean, standard error and df; the
+    largest cosine between the leading term and another; ``curve``, the law at the seed means; ``sigma``, the seeds'
+    covariance of y / v (y = RMS^power; ``sigma_df`` its df); ``mean``, these seeds' mean of y (a later gate's
+    normaliser); and the lack-of-fit coordinates Z = Mᵀy, their mean ``centre`` and covariance ``cov`` (ddof 1), tested
+    by `lack_of_fit`: M = diag(1/v) Q (Q `lack_of_fit_basis` at v, p columns) for an exact law; for a mix (``mix``,
+    `mix_atoms`, with lead = power e added) M = diag(1/v) [e_W, Q] (``map``), with the seeds' y (``samples``) for the
+    certificate (p37 Theorem 8). M's span does not depend on v, so the lack-of-fit statistic does not either up to
+    rounding (p37 Lemma 7); a's t has its level only with v fixed by a pilot. A mix needs p = 1 (`law_drops` reads a
+    one-gap mix to one lack-of-fit df; other orders are refused). Unidentifiable (a reason, not a fit) without more
+    widths than terms, with no more seeds than Z's dimension, or seeds that do not vary. A term the law omits biases a
+    with its own sign (not derived)."""
+    exponents = [float(power * e), *(float(power * (e - drop)) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
                                                                  for b, x in zip(names, exponents[1:]))
     if len(set(ratios)) <= len(exponents):
         return {"law": law, "unidentifiable": f"{law}: {len(exponents)} coefficients leave no fit to test at "
                                               f"{len(set(ratios))} widths"}
+    if mix is not None and len(set(ratios)) != len(exponents) + 1:
+        raise ValueError(f"{law}: a path mix's null cone is derived at one lack-of-fit df (`law_drops` reads a one-gap "
+                         f"mix to the order leaving one), not {len(set(ratios)) - len(exponents)}")
     if len(seeds) < 2:
         return {"law": law, "unidentifiable": f"{law}: a single seed gives no standard error"}
     r = np.asarray(ratios, dtype=float)
-    ys = np.asarray(seeds, dtype=float) ** power                # seeds x widths
+    ys = np.asarray(seeds, dtype=float) ** float(power)                # seeds x widths
     if not (np.isfinite(ys).all() and (ys > 0).all()):
         return {"law": law, "unidentifiable": f"{law}: an RMS is zero or not finite"}
     mean = ys.mean(axis=0)
@@ -354,49 +547,64 @@ def low_side(e, power, drops, ratios, seeds, null=None, scale=None):
     if not (se > 0 and math.isfinite(se)):
         return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
     q = lack_of_fit_basis(exponents, r, normaliser)
-    p = q.shape[1]
-    if len(a) <= p:
-        return {"law": law, "unidentifiable": f"{law}: {len(a)} seeds leave the covariance of {p} lack-of-fit "
-                                              "residuals singular"}
-    z = relative @ q
+    mapping = (q if mix is None else np.column_stack([np.eye(len(r))[-1], q])) / normaliser[:, None]
+    dims = mapping.shape[1]
+    if len(a) <= dims:
+        return {"law": law, "unidentifiable": f"{law}: {len(a)} seeds leave the covariance of the {dims} lack-of-fit "
+                                              "coordinates singular"}
+    z = ys @ mapping
     cov = np.atleast_2d(np.cov(z, rowvar=False, ddof=1))
-    if np.linalg.eigvalsh(cov)[0] <= p * np.finfo(float).eps * np.trace(cov):
-        return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit residuals do not vary"}
-    null = null or {"lo": [0.0] * len(r), "hi": [0.0] * len(r)}
+    if np.linalg.eigvalsh(cov)[0] <= dims * np.finfo(float).eps * np.trace(cov):
+        return {"law": law, "unidentifiable": f"{law}: the seeds' lack-of-fit coordinates do not vary"}
     fitted = terms @ np.linalg.lstsq(terms, mean / normaliser, rcond=None)[0]     # the law at the seed means
     unit = terms / np.linalg.norm(terms, axis=0)
-    return {"law": law, "power": power, "exponents": exponents, "ratios": list(ratios),
-            "curve": (fitted * normaliser).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1, "p": p,
-            "null": null, "scale": scale, "normaliser": normaliser.tolist(), "mean": mean.tolist(),
-            "sd": ys.std(axis=0, ddof=1).tolist(), "sigma": np.cov(relative, rowvar=False, ddof=1).tolist(),
-            "sigma_df": len(a) - 1, "centre": z.mean(axis=0).tolist(), "cov": cov.tolist(),
-            "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents))))}
+    return {"law": law, "power": float(power), "exponents": exponents, "ratios": list(ratios),
+            "curve": (fitted * normaliser).tolist(), "a": float(a.mean()), "se": se, "df": len(a) - 1,
+            "p": q.shape[1], "scale": scale, "normaliser": normaliser.tolist(), "mean": mean.tolist(),
+            "sigma": np.cov(relative, rowvar=False, ddof=1).tolist(), "sigma_df": len(a) - 1,
+            "centre": z.mean(axis=0).tolist(), "cov": cov.tolist(),
+            "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents)))),
+            **({} if mix is None else {"mix": {**mix, "lead": str(Fraction(power) * Fraction(e))},
+                                       "map": mapping.tolist(), "samples": ys.tolist()})}
 
 
-def tested_null(fit, level):
-    """(the box ρ ranges over in the null set `lack_of_fit` tests ``fit`` against at ``level``, Hotelling's level
-    there). An exact law (box {0}), or ``fit`` normalised by its own seeds: ``fit["null"]`` at ``level``. A mixed row
-    normalised by a pilot (``fit["scale"]``: mean m_p, sd s, n seeds): ρ' = ρ m / m_p with m / m_p > 0, and γ = level / 2
-    bounds it above, m_w / m_p,w ≤ 1 + e_w, e_w = t_{n−1}(1 − γ / W) s_w / (√n m_p,w), at every width with probability
-    ≥ 1 − γ (one-sided Student t per width, Bonferroni over the W widths); the box scaled by [0, 1 + e] is tested at
-    level / 2, so the level is ≤ level (`low_side`)."""
-    lo, hi = np.asarray(fit["null"]["lo"], dtype=float), np.asarray(fit["null"]["hi"], dtype=float)
-    if fit["scale"] is None or not (lo.any() or hi.any()):
-        return fit["null"], level
-    n = fit["scale"]["seeds"]
-    grow = 1 + (stats.t.isf(level / (2 * len(lo)), n - 1) * np.asarray(fit["scale"]["sd"], dtype=float)
-                / (math.sqrt(n) * np.asarray(fit["scale"]["mean"], dtype=float)))
-    return {"lo": np.minimum(lo * grow, 0).tolist(), "hi": np.maximum(hi * grow, 0).tolist()}, level / 2
+def law_arguments(fit):
+    """(e, drops) `low_side` was called with to give ``fit``: e exact where a mix carries it."""
+    e = Fraction(fit["mix"]["lead"]) / Fraction(fit["power"]) if "mix" in fit else fit["exponents"][0] / fit["power"]
+    return e, [float(e) - x / fit["power"] for x in fit["exponents"][1:]]
 
 
 def lack_of_fit(fit, level):
-    """(D², its rejection threshold) of ``fit``'s lack-of-fit test at ``level``: D² = min over m in K of
-    n (z̄ − m)ᵀ S⁻¹ (z̄ − m) (`null_distance`) to `tested_null`'s set K, against `lack_of_fit_threshold` at its level."""
-    box, at = tested_null(fit, level)
-    seeds = fit["df"] + 1
-    q = lack_of_fit_basis(fit["exponents"], fit["ratios"], fit["normaliser"])
-    return (float(null_distance(fit["centre"], fit["cov"], q, box, seeds)),
-            lack_of_fit_threshold(at, fit["p"], seeds))
+    """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
+    `lack_of_fit_threshold` at p). An exact law: Hotelling's T². A mix: p37's two-cone T± = n min(d²(Z̄, K),
+    d²(−Z̄, K)) (Theorem 9), rejected only on a certified bound: the numerical cone's T± (an upper bound) within the
+    threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from
+    its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their smaller); a
+    numerical rejection not certified passes."""
+    n = fit["df"] + 1
+    threshold = lack_of_fit_threshold(level, fit["p"], n)
+    if "mix" not in fit:
+        d2 = float(n * cone_distance(fit["centre"], fit["cov"], None)[0])
+        return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": d2 > threshold}
+    generators = cone_generators(fit, fit["map"])
+    sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
+    numerical = n * min(float(d2) for d2, _ in sides)
+    if numerical <= threshold:
+        return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False}
+    samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
+    target = certified_threshold(level, fit["p"], n)
+    bounds = []
+    for sign, (_, w) in zip((1, -1), sides):
+        for direction in (-np.eye(len(w))[0], w):        # −e₀ first: it needs no support search
+            bound = n * certified_distance(fit, samples, direction, sign, float(target) / n)
+            if bound > target:
+                bounds.append(bound)
+                break
+        else:
+            return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical, its rejection not certified",
+                    "D2_rejects": False}
+    return {"D2": float(min(bounds)), "D2_threshold": threshold, "D2_reading": "certified lower bound",
+            "D2_rejects": True}
 
 
 def row_law(reached):
@@ -460,39 +668,12 @@ def law_drops(gaps, mixed, widths):
     return tuple(drops), order, None
 
 
-def mix_null(reached, drops, ratios):
-    """{"lo": -b, "hi": b}: per width at ``ratios``, the bound b on a mixed row's relative residual ρ off its law
-    (``drops``, `law_drops`) under `crossover.PATH_MIX`'s family, the null set of `low_side`'s lack-of-fit test. The
-    family's RMS² is m = sum_k α_k g_k, α ≥ 0, over factors g = (1 + beta u)^(s kappa / p) of the ``reached``
-    crossovers (u = r^(-p (leading - dropped)), kappa the reach's coefficient), s = 1..2 max(1, M) (M: the distinct
-    tensors of its cycle reaches), beta on BETAS times its bound, the crossover's ratio^(p (leading - dropped)) (where
-    the unit-constant crossover puts the dropped term equal to the leading one). With r_k g_k's own relative
-    least-squares residual off the law (coefficients c_k), the law at c = sum_k α_k c_k leaves
-    ρ_w = sum_k (α_k g_k,w / m_w) r_k,w, weights nonnegative and summing to 1 at each width, so |ρ_w| ≤ max_k |r_k,w|
-    = b_w. Products of several claims' factors are within b on the grid (stated, `crossover.PATH_MIX`), not within the
-    signed range [min_k r_k,w, max_k r_k,w], so the bound is symmetric. None where a reaching crossover is unknown (no
-    beta bound)."""
-    if any(r.crossover.crossover is None for r in reached):
-        return None
-    passes = max(1, len({r.crossover.tensor for r in reached if r.cycle}))
-    r = np.asarray(ratios, dtype=float)
-    law = np.stack([r ** (-2.0 * d) for d in (0, *drops)], axis=1)
-    factors = {(Fraction(c.power) * (c.leading - c.dropped), s * reach.coefficient / c.power,
-                c.crossover ** float(Fraction(c.power) * (c.leading - c.dropped)))
-               for reach in reached for c in (reach.crossover,) for s in range(1, 2 * passes + 1)}
-    bound = np.zeros(len(r))
-    for rate, exponent, beta in factors:
-        for g in ((1 + r[:, None] ** -float(rate) * beta * BETAS) ** float(exponent)).T:
-            shape = law / g[:, None]
-            bound = np.maximum(bound, np.abs(1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]))
-    return {"lo": (-bound).tolist(), "hi": bound.tolist()}
-
-
 def law_fit(reached, engine, ratios, seeds, scale):
-    """(why the low side is undetermined, else None; its fits) of a row of derived exponent ``engine`` that the
-    crossovers ``reached`` reach one-sidedly (`row_law`), its RMS per seed at ``ratios`` (``seeds``), normalised by
-    ``scale`` (`low_side`): the law to the order `law_drops` reads, a mix's with its `mix_null`; a mix of several gaps
-    or an unknown crossover, or a law the widths and seeds cannot identify, is undetermined."""
+    """(why the low side is undetermined, else None; its fits) of a row of derived width exponent ``engine`` (a
+    Fraction: a mix's atoms carry it exactly) that the crossovers ``reached`` reach one-sidedly (`row_law`), its RMS
+    per seed at ``ratios`` (``seeds``), normalised by ``scale`` (`low_side`): the law to the order `law_drops` reads, a
+    mix's with its null family (`mix_atoms`); a mix of several gaps or an unknown crossover, or a law the widths and
+    seeds cannot identify, is undetermined."""
     _, power, gaps, _, mixed = row_law(reached)
     drops, order, unidentified = law_drops(gaps, mixed, len(ratios))
     if unidentified:
@@ -500,11 +681,11 @@ def law_fit(reached, engine, ratios, seeds, scale):
     if mixed and len(gaps) > 1:
         return ("its path mix has several gaps; the null set its lack-of-fit test rests on is derived for one gap "
                 "(`crossover.PATH_MIX`)"), []
-    null = mix_null(reached, drops, ratios) if mixed else None
-    if mixed and null is None:
-        return ("a reaching crossover's ratio is unknown, so its path mix's residual has no bound "
+    mix = mix_atoms(reached) if mixed else None
+    if mixed and mix is None:
+        return ("a reaching crossover's ratio is unknown, so its path mix's null family has no bound "
                 "(`crossover.PATH_MIX`)"), []
-    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, null, scale)
+    fit = low_side(engine, float(power), [float(g) for g in drops], ratios, seeds, mix, scale)
     if "unidentifiable" in fit:
         return f"the low-side law is unidentifiable at the measured widths and seeds: {fit['unidentifiable']}", []
     return None, [{**fit, "order": order}]
@@ -520,7 +701,8 @@ def criteria(arm, derivation, widths, rms, steps, scales=None):
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`, `slope_check`):
     none, two-sided within SLOPE_TOLERANCE plus its margin of e; lowering it, at most that above e and, below, their
     law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
-    `mix_null`, one of several gaps undetermined) with its leading coefficient significantly positive (`judge`);
+    null family, `mix_atoms`, one of several gaps undetermined) with its leading coefficient significantly positive
+    (`judge`);
     raising it, the mirror (at least SLOPE_TOLERANCE plus its margin below e; the law's power is negative). A quantity
     without a single derived exponent (missing, an Envelope, Undetermined, not finitely
     evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
@@ -590,8 +772,12 @@ def criteria(arm, derivation, widths, rms, steps, scales=None):
         seeds = [[rms[width][key][seed] for width in widths] for seed in range(len(rms[widths[0]][key]))]
         if reason is None and direction is not None and scales is not None and key not in scales:
             reason = "the count's pilot has no normaliser for its low-side fit (`low_side`)"
-        reason, fits = (law_fit(reached, check.engine, ratios, seeds, None if scales is None else scales[key])
-                        if reason is None and direction is not None else (reason, []))
+        if reason is None and direction is not None:
+            exponent = (derivation.forward if key[0] == "forward" else derivation.delta)[key[1]]
+            reason, fits = law_fit(reached, exponent.at({"width": Fraction(1)}), ratios, seeds,
+                                   None if scales is None else scales[key])
+        else:
+            fits = []
         rows.append({
             "arm": arm,
             "quantity": key[0],
@@ -630,19 +816,19 @@ def n_row_tests(rows):
 
 
 def lack_of_fit_threshold(level, p, seeds):
-    """The lack-of-fit D²'s rejection threshold at ``level`` (`low_side`): Hotelling's T²(p, seeds − 1) quantile,
+    """The lack-of-fit D²'s rejection threshold at ``level`` (`lack_of_fit`): Hotelling's T²(p, seeds − 1) quantile,
     p (seeds − 1) / (seeds − p) times the F(p, seeds − p) quantile."""
     return p * (seeds - 1) / (seeds - p) * float(stats.f.isf(level, p, seeds - p))
 
 
 def fit_passes(fit, level):
     """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the lack-of-fit
-    D² stays within its threshold (`lack_of_fit`; each recorded on ``fit``)."""
+    test does not reject (`lack_of_fit`; each recorded on ``fit``)."""
     fit["level"] = level
     fit["threshold"] = float(stats.t.isf(level, fit["df"]))
-    fit["D2"], fit["D2_threshold"] = lack_of_fit(fit, level)
+    fit.update(lack_of_fit(fit, level))
     fit["t"] = fit["a"] / fit["se"]
-    fit["passed"] = fit["t"] >= fit["threshold"] and fit["D2"] <= fit["D2_threshold"]
+    fit["passed"] = fit["t"] >= fit["threshold"] and not fit["D2_rejects"]
     return fit["passed"]
 
 
@@ -838,8 +1024,9 @@ def main():
         for fit in row["low_side"]:
             print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
                   f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); lack-of-fit D² = {fit['D2']:.3g} "
-                  f"vs ≤ {fit['D2_threshold']:.3g} (Hotelling T², p {fit['p']}, df {fit['df']}, normalised by "
-                  f"{'the pilot' if fit['scale'] else 'these seeds: no level'}); level "
+                  f"({fit['D2_reading']}) vs ≤ {fit['D2_threshold']:.3g} "
+                  f"({'two-cone T±' if 'mix' in fit else 'Hotelling T²'}, p {fit['p']}, df {fit['df']}, normalised by "
+                  f"{'the pilot' if fit['scale'] else 'these seeds: the t-test has no level'}); level "
                   f"{fit['level']:.2g}, term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})

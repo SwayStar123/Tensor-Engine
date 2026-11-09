@@ -155,21 +155,17 @@ PATH_MIX = Stated(
     "A tied or cyclic row (`Reach.mixed`) sums paths V_k reading the claim with coefficients 0, kappa, 2 kappa, ... (a "
     "path passes each of the row's M cycle mixers at most once per forward pass, a tie's at most once): RMS^2 = "
     "sum_ij <V_i, V_j> z^(i+j), z = y^(kappa / p), y the claim's power-p value over its leading term, with a path Gram "
-    "matrix not derived (it depends on more than the initialization). It is read as RMS^2 = a + sum_j c_j u^j in the "
-    "dropped term's ratio u = n^(-p gap), analytic at u = 0, to the highest order the widths identify with a "
-    "lack-of-fit df, at least the second, where a mix first departs from a pure power. Its lack-of-fit test's null "
-    "set is that of a stated family: y = 1 + beta u, 0 < beta <= the crossover's ratio^(p gap) (the dropped term at most what the "
-    "unit-constant crossover reads at the base width; the bound needs no convergent series: the residuals are "
-    "least-squares ones), and nonnegative path correlations <V_i, V_j> >= 0. There RMS^2 is a nonnegative sum "
-    "of (1 + beta u)^(s kappa / p), s <= 2 max(1, M), so its relative residual off the law is within the largest of "
-    "theirs at every width, a box whose image K the lack-of-fit residuals' mean must lie in; the test is the "
-    "Hotelling distance of their seed mean to K (one gap only; factors of several claims of distinct beta in one path "
-    "checked on a grid, not derived). Outside the family (cancelling paths, a larger beta) the null set does not "
-    "hold the mean, and the test may fail a correct mix. a = |sum_k V_k|^2 at the asymptote is positive "
-    "only where the paths do not cancel there, and the slope check's side is the probe's: paths cancelling enough to "
-    "reverse it fail the row. The remainder also biases a, unsigned, by at most the law fit's constant-term gain times "
-    "the family's Taylor remainder; that bias is not added to the t-test's threshold. A tie from a hard min or max "
-    "switching within the measured widths is not such a mix; the probe cannot tell it apart (stated, not checked).")
+    "matrix not derived. Its law is RMS^2 = a + sum_j c_j u^j in u = n^(-p gap), to the highest order the widths "
+    "identify with one lack-of-fit df (at least the second). The lack-of-fit null is a stated family: y = 1 + beta u, "
+    "0 <= beta <= the crossover's ratio^(p gap), nonnegative path correlations, so RMS^2 is a nonnegative sum of atoms "
+    "(1 + beta u)^(s kappa / p), s = 0..2 max(1, M); the test keeps the amplitude beside the lack-of-fit coordinate, "
+    "whose mean lies in the cone K over the atoms, and rejects only where a certified lower bound on the two-cone "
+    "distance n min(d^2(Z, K), d^2(-Z, K)) exceeds Hotelling's p-dimensional threshold (one gap only; products of "
+    "several claims' factors of distinct beta in one path are outside the family). Outside it (cancelling paths, a "
+    "larger beta) the test may fail a correct mix. a = |sum_k V_k|^2 at the asymptote is positive only where the "
+    "paths do not cancel there; the omitted orders bias a, unsigned, and that bias is not in the t-test's threshold. "
+    "A tie from a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it "
+    "apart (stated, not checked).")
 
 
 @dataclass(frozen=True)

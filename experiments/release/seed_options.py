@@ -18,9 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
-from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, in_null,
-                    judge_at, low_side, n_row_tests, pilot_seeds, slope_check, test_level)
-from .seeds import (CAP, CONFIDENCE, DRAWS, POWER, conformance_count, decayed, estimate, gate_fit, margin_power,
+from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
+                    law_arguments, low_side, n_row_tests, pilot_seeds, slope_check, test_level)
+from .seeds import (CAP, CONFIDENCE, DRAWS, POWER, conformance_count, decayed, estimate, in_null, margin_power,
                     seed_count)
 
 SPLITS = (1.0, 0.9, 0.5)    # (b): the rows' tests' share of ERROR_RATE (1.0: the registered split of one family)
@@ -63,7 +63,6 @@ def option(rows, conformance, split, noise):
     the bound (``reasons`` where there is none)."""
     scaled = [{**row, "slope": row["slope"] and {**row["slope"], "se": row["slope"]["se"] * math.sqrt(noise)},
                "low_side": [{**fit, "sigma": (noise * np.asarray(fit["sigma"])).tolist(),
-                             "sd": (np.asarray(fit["sd"]) * math.sqrt(noise)).tolist(),
                              "se": fit["se"] * math.sqrt(noise)} for fit in row["low_side"]]} for row in rows]
     tests = 0 if conformance is None else conformance["tests"]
     row_tests = n_row_tests(scaled)
@@ -98,7 +97,7 @@ def options(rows, conformance):
 
 def resampled(rows, log_rms, scales=None):
     """``rows`` (gated) re-measured at per-seed RMS exp(``log_rms``) (seeds x rows x widths): each fit by
-    `coord.low_side` on its law and null set, normalised by ``scales`` (per row, its pilot's `low_side` scale; None:
+    `coord.low_side` on its law and null family, normalised by ``scales`` (per row, its pilot's `low_side` scale; None:
     the seeds' own), each slope by `validate.fit` (not judged)."""
     out = []
     for k, (row, logs) in enumerate(zip(rows, np.moveaxis(log_rms, 1, 0), strict=True)):
@@ -106,9 +105,11 @@ def resampled(rows, log_rms, scales=None):
         ratios = [w / widths[0] for w in widths]
         rms = np.exp(logs)
         slope = slope_fit(np.log(ratios), rms.T, 1)
-        fits = [low_side(fit["exponents"][0] / fit["power"], fit["power"],
-                         [(fit["exponents"][0] - x) / fit["power"] for x in fit["exponents"][1:]], ratios, rms,
-                         fit["null"], None if scales is None else scales[k]) for fit in row["low_side"]]
+        fits = []
+        for fit in row["low_side"]:
+            e, drops = law_arguments(fit)
+            fits.append(low_side(e, fit["power"], drops, ratios, rms, fit.get("mix"),
+                                 None if scales is None else scales[k]))
         out.append({**row, "rms": {str(w): rms[:, i].tolist() for i, w in enumerate(widths)}, "measured": slope.slope,
                     "slope": {"se": slope.se, "seeds": len(rms)}, "low_side": fits})
     return out
@@ -116,8 +117,7 @@ def resampled(rows, log_rms, scales=None):
 
 def scale(log_rms, power):
     """The `coord.low_side` scale of a pilot's per-seed RMS exp(``log_rms``) (seeds x widths) at ``power``."""
-    y = np.exp(power * np.asarray(log_rms))
-    return {"mean": y.mean(axis=0).tolist(), "sd": y.std(axis=0, ddof=1).tolist(), "seeds": len(y)}
+    return {"mean": np.exp(power * np.asarray(log_rms)).mean(axis=0).tolist()}
 
 
 def gate_rates(gated, draw, pilot, level, n, reps, decay_tested):
@@ -153,8 +153,7 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
     is the decay rule's alternative); each gated row a slope check and its fits, at the level of those tests and
     ``tests`` conformance tests. {"level"; "truth": the count the shipped gate needs (`gate_rates` over ``reps`` draws,
     the smallest count where every rate reaches POWER, `seeds.estimate`; a decay test is required where the true
-    decayed mean lies outside the null set the gate tests with a pilot of ``pilot`` seeds at the true spread,
-    `seeds.gate_fit`), None where not reached by ``cap``; "rates": `gate_rates` there; "bound", "plug_in": per simulated
+    decayed mean lies outside its null set, `seeds.in_null`), None where not reached by ``cap``; "rates": `gate_rates` there; "bound", "plug_in": per simulated
     pilot of ``pilot`` seeds (``pilots`` of them) its counts (None: undetermined); "reasons": the bound's first reason
     where it is undetermined; "unpowered": the truth's decay tests not required, and per pilot those its plug-in
     leaves unpowered}. The gated rows are the truth's in every pilot."""
@@ -174,8 +173,7 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
         terms = np.stack([r ** x for x in fit["exponents"]], axis=1)
         curve = terms @ np.linalg.lstsq(terms / moment[:, None], np.ones(len(r)), rcond=None)[0]
         mean[k] += np.log(curve / moment) / p
-        true_fits.append({**fit, "curve": curve.tolist(), "mean": curve.tolist(), "df": pilot - 1,
-                          "sd": (curve * np.sqrt(np.exp(p ** 2 * var[k]) - 1)).tolist()})
+        true_fits.append({**fit, "curve": curve.tolist(), "mean": curve.tolist(), "df": pilot - 1})
 
     def draw(n, generator=rng):
         found = mean.ravel() + generator.standard_normal((n, len(flat))) @ centre / math.sqrt(len(flat) - 1)
@@ -185,14 +183,10 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
         return sorted(f"{e['arm']} {e['quantity']} {e['tensor']}" for e in effects if e["decay_unpowered"])
 
     level = test_level(n_row_tests(resampled(gated, logs)) + tests)
-    def required(fit):
-        q, mu, _ = decayed(fit)
-        return not in_null(mu, q, gate_fit(fit, level)[0])
-
-    decay_tested = [fit is not None and required(fit) for fit in true_fits]
+    decay_tested = [fit is not None and not in_null(decayed(fit)) for fit in true_fits]
     rates = cache(lambda n: gate_rates(gated, lambda rep, count, stream: draw(count, np.random.default_rng(
         [stream, rep])), pilot, level, n, reps, decay_tested))
-    start = max([2] + [fit["p"] + 1 for row in gated for fit in row["low_side"]])
+    start = max([2] + [len(fit["centre"]) + 1 for row in gated for fit in row["low_side"]])     # S_z invertible
     true = estimate(lambda n: min(rates(n).values()), POWER, reps, start, cap)
     found = {"level": level, "truth": true, "rates": true and rates(true["n"]), "bound": [], "plug_in": [],
              "reasons": [], "unpowered": {"truth": sorted(f"{row['arm']} {row['quantity']} {row['tensor']}"
