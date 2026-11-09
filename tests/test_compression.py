@@ -797,7 +797,7 @@ def test_feature_slices_and_copies_keep_zero_weights_but_position_slices_do_not(
     window = g.softmax(masked, "window", mask="none")
     restriction = of(window.producer).visible_keys(window.producer)
     half = g.slice(window, (g.dim("half"),), "half", select={0: (F(0), F(1, 2))})
-    copies = g.expand(window, (g.dim("copies", width=1), heads), "copies")
+    copies = g.expand(window, (g.dim("copies", width=1), heads), "copies", new=(0,))
     first = g.slice(window, (heads,), "first_position", position_index=(1, slice(0, 1)))
     assert [of(x.producer).visible_keys(x.producer) for x in (half, copies)] == [restriction, restriction]
     assert of(first.producer).visible_keys(first.producer) == KeyRestriction(

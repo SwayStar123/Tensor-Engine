@@ -5,6 +5,15 @@
   approach the solve refuses stops early (test_damping_regime's DeepSeek case: hours to ~12 min); onset reads no
   init-scale peak it does not size by (readout_into_stack(final_norm=True) compares under Adam / Muon); coord reads a
   refused arm as undetermined. The solve.py NameError was not reachable (the lambda ran inside its except block).
+- **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
+  a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
+  tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
+  MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
+- **Repeated writes accumulate coherently (task 101, 2026-11-08).** A stream write splits into its part identical in
+  every block (`roles._block_means`: computed outside the block or from nothing differing, carried by exact linear own
+  rules) and a rest shown mean zero by a block-local sign-symmetric draw; the first is read as one vector (L), the rest
+  as a CLT sum. E[token] + W norm(stream): σ(E) L^-1/2 -> L^-1, unit stream (finite depth agrees); own rows through
+  mean-zero writes add as √L; `differs_at_init` and `Gain.init` read a traced init law. Unshown parts are stated.
 - **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
   (`Primitive.own_gains`, on the LP's affine forms, over a stream's depth) and the coherent reading takes it beside
   the remainder's CLT sum (`Derivation.own_fractions` names the active term and

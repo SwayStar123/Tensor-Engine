@@ -15,13 +15,14 @@ import torch.nn.functional as F
 
 SCORES, MASKED, PROBS = "scores", "masked", "probs"
 KEY_SHARED, VALUE_SHARED, OPERAND_SHARED = "key_shared", "value_shared", "operand_shared"
+SUBTRAHEND = "subtrahend"
 
 
 @dataclass(frozen=True)
 class Reference:
     run: Callable                               # the op's arguments -> (output, {role: intermediate})
     ops: dict[str, str] = field(default_factory=dict)   # engine op kind of the frontend's lowering -> its output's role
-    operands: dict[int, str] = field(default_factory=dict)   # argument index -> role of its shared copies
+    operands: dict[int, str] = field(default_factory=dict)   # argument index -> role of the lowering's copy of it
     obstacle: Callable[..., str | None] = lambda **literals: None   # why `run` cannot equal the op, per literal argument
 
     @property
@@ -65,13 +66,29 @@ def matmul(a, b):
     return a @ shared, {OPERAND_SHARED: shared}
 
 
+def subtract(input, other, alpha=1):
+    """Role ``subtrahend``: ``-alpha * other``, which the output adds."""
+    subtrahend = -alpha * other
+    return input + subtrahend, {SUBTRAHEND: subtrahend}
+
+
+def reverse_subtract(input, other, alpha=1):
+    """``torch.rsub``: role ``subtrahend``, ``-alpha * input``."""
+    return subtract(other, input, alpha)
+
+
 _SDPA_OPS = {"contract": SCORES, "keymask": MASKED, "softmax": PROBS}
 _SDPA = Reference(sdpa, _SDPA_OPS, {1: KEY_SHARED, 2: VALUE_SHARED},
                   lambda dropout_p=(0.0,): "dropout mask no reference path reproduces" if any(dropout_p) else None)
 _MATMUL = Reference(matmul, operands={1: OPERAND_SHARED})
+_SUBTRACT = Reference(subtract, operands={1: SUBTRAHEND})
 _NO_REFERENCE = Reference(None)
 REFERENCES = {("call_function", F.scaled_dot_product_attention): _SDPA, ("call_function", operator.matmul): _MATMUL,
-              ("call_function", torch.matmul): _MATMUL, ("call_method", "matmul"): _MATMUL}
+              ("call_function", torch.matmul): _MATMUL, ("call_method", "matmul"): _MATMUL,
+              ("call_function", operator.sub): _SUBTRACT, ("call_function", torch.sub): _SUBTRACT,
+              ("call_function", torch.subtract): _SUBTRACT, ("call_method", "sub"): _SUBTRACT,
+              ("call_method", "subtract"): _SUBTRACT,
+              ("call_function", torch.rsub): Reference(reverse_subtract, operands={0: SUBTRAHEND})}
 
 
 def _reference(node) -> Reference:
