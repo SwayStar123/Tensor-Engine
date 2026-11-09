@@ -201,6 +201,7 @@ ASSUMPTION_DISPOSITIONS = {
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
+    "use-sum noncancellation": "conditional modelling assumption — a parameter's gradients can cancel across its uses",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "

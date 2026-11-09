@@ -46,9 +46,11 @@ UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
     "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they "
     "weight, and the sums over the key and value channels are sums of independent mean-zero terms, so all three "
-    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis); q and k computed from the same, causally "
-    "correlated input stream (repeated tokens, the short convolution's overlapping windows) correlate them, so this is "
-    "an approximation; once trained the sums are read as aligned")
+    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis). It holds only where the query and key input's "
+    "Gram C_sr across positions vanishes (e.g. i.i.d. inputs on a growing sphere, T << d); where C_sr is Theta(1) "
+    "(maps of a fixed-rank input, repeated tokens, the short convolution's windows) E[a_s a_r] ~ C_sr: false. Once "
+    "trained the sums are read aligned: an upper bound, attained only where the keys' and values' input's Gram is "
+    "Theta(1)")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",

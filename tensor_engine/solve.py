@@ -73,9 +73,10 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
-                          GradientScale, Propagation, Stated, Structure, attained_change_uncancelled, attained_divisors,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence)
+                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
+                          Coherence, ExactRank, GradientScale, Propagation, Stated, Structure,
+                          attained_change_uncancelled, attained_divisors, one_sided_gradient_coefficients,
+                          previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
@@ -2481,7 +2482,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
-                              *_copy_param_stated(d).items()):
+                              *_copy_param_stated(d).items(), *_use_sum_stated(graph, d).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -2586,6 +2587,56 @@ BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
 # a training-built mean read at its largest order, not derived: below it, the coefficients read off the gradient are off
 UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an upper bound: where the mean is "
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
+
+
+def _count_grows(graph: Graph, axis) -> bool | None:
+    """Whether a lead axis's count grows (a layout entry or `graph.count_value` expression); None: not known (a traced
+    extent of no recorded scale, a slice or a remainder)."""
+    from .graph import Dim
+    if axis is None:
+        axis = graph.seq
+    if isinstance(axis, Dim):
+        axis = axis.size
+    if isinstance(axis, Mono):
+        return any(power > 0 for _, power in axis.powers)
+    if not isinstance(axis, tuple):
+        return False                                    # "batch" or an exact extent
+    if axis[0] == "input":
+        scale = graph.position_extents.get(axis[1:], (None, None))[1]
+        return None if scale is None else _count_grows(graph, scale)
+    kind, *args = axis
+    grows = [_count_grows(graph, arg) for arg in args]
+    if kind in ("add", "mul"):
+        return True if True in grows else None if None in grows else False
+    if kind in ("floordiv", "conv", "pool") and not any(g is not False for g in grows[1:]):
+        return grows[0]
+    return None
+
+
+def _positions_grow(graph: Graph, t: Tensor) -> bool | None:
+    """Whether ``t``'s positions per example grow: its recorded layout's lead axes, else those of the input an op
+    keeping positions reads first, a graph input's ``seq`` (the default layout, `validate._lead_entries`); None after
+    a position change no layout records, or an axis `_count_grows` does not know."""
+    while t.physical_layout is None:
+        if t.producer is None or not t.producer.inputs:
+            return _count_grows(graph, graph.seq)
+        if primitives.of(t.producer).position_map(t.producer).changes:
+            return None
+        t = t.producer.inputs[0]
+    grows = [_count_grows(graph, axis) for axis in t.physical_layout[:len(t.physical_layout) - len(t.dims)]]
+    return True if True in grows else None if None in grows else False
+
+
+def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`USE_SUM_NONCANCELLATION` on each parameter a use of which gets a gradient at a growing count of positions per
+    example (its inputs' or output's, `_positions_grow`); a count not known states nothing (undetermined)."""
+    result: dict[str, tuple[Stated, ...]] = {}
+    for op in graph.ops:
+        if op.param is None or op.attrs.get("parameter_detached") or d.grad.get(op.output.name) is None:
+            continue
+        if any(_positions_grow(graph, t) for t in (*op.inputs, op.output)):
+            result[op.param.name] = (USE_SUM_NONCANCELLATION,)
+    return result
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:

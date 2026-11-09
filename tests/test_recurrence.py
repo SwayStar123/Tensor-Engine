@@ -779,17 +779,77 @@ def test_the_memory_read_gate_fires_on_a_read_that_does_not_grow():
 
 @pytest.mark.parametrize("decay", [True, False])
 def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
-    """Values and gates of the fixed-size input the scores read meet them at each position (E[(q . k_s) v_s] does not
-    vanish with T): the read over the declared growing memory is read as a coherent sum (claims.DELTA_RULE_READOUT_MOMENT
-    (1): T, not the CLT T^1/2). With a decay gate the effective memory is O(1) and the reading is only an upper bound
-    (the declaration is inconsistent; this test checks the record and the derived assumption, not the executed read,
-    which `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
+    """Values and gates of the fixed-size input the scores read meet them across positions (a fourth moment ~ n C_sr^2
+    that does not vanish with T): the read over the declared growing memory is read as a coherent sum
+    (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2). With a decay gate the effective memory is O(1) and the
+    reading is only an upper bound (the declaration is inconsistent; this test checks the record and the derived
+    assumption, not the executed read, which
+    `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
     from tensor_engine.provenance import correlated_operands
     graph = _sequence_graph(Mono.of(seq=1), False, decay)
     assert str(correlated_operands(graph)[0][0]).startswith(
         "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
         "averaged over a count growing along seq: read as a coherent (LLN) sum")
     assert derive_for(graph, ADAM).assumptions.coherent_averages == ("o",)
+
+
+def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_every_optimizer():
+    """A step's gradient sums a parameter's uses over the positions (`rules.param_activation` reads one use's coherent
+    part). A degenerate data law cancels that sum on the executed scan: inputs x_t = eps_t x with signs (+,-,-,+)
+    give F_t = eps_t t Z, so the position-averaged gradient is 0 while one position's is not (all signs + keep it).
+    Every optimizer's derivation of a scan over growing positions states `USE_SUM_NONCANCELLATION` on each trained
+    parameter (all used per position), and none over fixed positions."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    generator = torch.Generator().manual_seed(3)
+    d, T = 32, 16
+    x = torch.randn(d, generator=generator, dtype=torch.float64)
+    x = x / x.norm() * math.sqrt(d)
+    weights = [torch.randn(d, d, generator=generator, dtype=torch.float64) / math.sqrt(d) for _ in range(3)]
+    ratios = {}
+    for signs in ((1, 1, 1, 1), (1, -1, -1, 1)):
+        xs = torch.tensor(signs * (T // 4), dtype=torch.float64)[:, None] * x
+        w = [m.clone().requires_grad_() for m in weights]
+        q, k, v = ((xs @ m.T)[None] for m in w)
+        out = delta_rule(q, k, v, None, None, erase=False)[0, :, 0]
+        mean = torch.autograd.grad(out.mean(), w, retain_graph=True)
+        one = torch.autograd.grad(out[5], w)
+        ratios[signs] = max(float(a.norm() / b.norm()) for a, b in zip(mean, one))
+    assert ratios[(1, -1, -1, 1)] < 1e-12 < 0.1 < ratios[(1, 1, 1, 1)]
+    for seq in (ONE, Mono.of(seq=1)):
+        graph = _sequence_graph(seq, False, decay=False, seq=seq)
+        for optimizer in (SGD, ADAM, MUON):
+            derivation = derive_for(graph, optimizer)
+            carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
+            assert carriers == (set(graph.params) if seq != ONE else set())
+
+
+def test_use_sum_noncancellation_follows_each_use_s_own_positions():
+    """The count is a use's own positions, not the graph's ``seq``: a recorded fixed lead (4 positions) states nothing
+    in a graph whose ``seq`` grows; a block pool keeps T / block growing, so the parameters after it carry it too. A
+    head after a growing position reduction, whose uses would not sum over positions, is refused at build."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+
+    def graph(lead):
+        g = Graph(seq=Mono.of(seq=1))
+        x = g.input("x", g.dim("d", width=1), encoding="dense")
+        x.layout = ("batch", lead or g.seq, *x.dims)
+        return g, x
+
+    def carriers(g):
+        return {name for name, stated in derive_for(g, SGD).param_stated.items() if USE_SUM_NONCANCELLATION in stated}
+    g, x = graph(4)
+    g.loss(g.linear(g.act(g.linear(x, x.dims, "W_in"), "relu", "a"), g.dim("out"), "W_out"))
+    assert carriers(g) == set()
+    g, x = graph(None)
+    h = g.linear(x, x.dims, "W_in")
+    blocked = g.pool(h, g.linear(h, h.dims, "W_logits", zero_init=True), g.dim("block"), "blocked")
+    g.loss(g.linear(blocked, g.dim("out"), "W_out"))
+    assert carriers(g) == set(g.params)
+    g, x = graph(None)
+    with pytest.raises(ValueError, match="follows growing position reduction"):
+        g.linear(g.position_reduce(x, "pooled", axes=(1,)), g.dim("out"), "W_head")
 
 
 def test_a_coherent_growing_memory_conforms():
