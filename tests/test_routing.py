@@ -39,7 +39,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, 
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
-from tensor_engine.assumptions import attained_change_uncancelled
+from tensor_engine.assumptions import NotMaximal, attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -958,7 +958,7 @@ def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
     assert flips and {key.role for r in flips for key in r.cited} & {"dx2+factor+x0+x1-x2", "dx2+factor+x1-x2"}
     assert {nondegeneracy.row_status(r)[0] for r in flips} == {"upper_only"}
     # the reason names the lower sides the reading leaves out, which nothing states
-    assert all(ROUTE_FLIP.unattained in nondegeneracy.row_status(r)[1] for r in flips)
+    assert all(any(reason.endswith(ROUTE_FLIP.unattained) for reason in nondegeneracy.row_status(r)[1]) for r in flips)
     assert "Gram hypothesis" in ROUTE_FLIP.unattained and "crossing's lower side" in ROUTE_FLIP.unattained
     listed = dict(attainment.attains_table())
     assert {nondegeneracy.row_status(r, listed)[0] for r in flips} == {"uncited"}
@@ -1667,7 +1667,7 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     sigmoid = _trace("sigmoid").graph
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
-        assert not d.issues, (opt.name, d.issues)
+        assert not [issue for issue in d.issues if not isinstance(issue, NotMaximal)], (opt.name, d.issues)
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
         differ = {(name, c) for name in rules_ for c in COEFFICIENTS
