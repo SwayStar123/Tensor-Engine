@@ -1056,6 +1056,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         build_with_keywords = True
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+    probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
     path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
                          if parametrize.is_parametrized(module)), (None, None))
     if module is not None:
@@ -1077,11 +1078,14 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     axes = {a: (*v, _third_value(a, *v)) for a, v in axes.items() if a not in found.values()}
     stacks = {**found, **(stacks or {})}
     with _fixed_rng(2):     # the other builds' draws and examples are those of a trace without third builds
-        thirds = [call({**base, a: v[2]}) for a, v in axes.items() if v[2] != v[1]]
-    models = [built[None]] + [built[a] for a in axes] + thirds
+        thirds = {f"the {a}={v[2]} build": call({**base, a: v[2]}) for a, v in axes.items() if v[2] != v[1]}
+    models = [built[None]] + [built[a] for a in axes] + list(thirds.values())
     _check_stacks(outside, models)
     # a container's own parameters and buffers are not blocks (`repeated_blocks` adds them for the stacks it finds)
     outside = {prefix: names | _own_tensors(models[0].get_submodule(prefix)) for prefix, names in outside.items()}
+    with _fixed_rng(1):
+        redraw = call(base)
+    _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     for gm, model in zip(gms, models):
@@ -1107,10 +1111,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             record = _record(gm, inputs)
         records.append(record)
         exact_records.append(_exact_record(gm, inputs))
-    with _fixed_rng(1):
-        redraw = dict(call(base).named_parameters(remove_duplicate=False))
     builder = _Builder(dict(axes), models, gms, records, exact_records, layouts, free or {}, stacks, outside,
-                       _rotary_candidates(gms, models, exact_records), redraw, pretrained)
+                       _rotary_candidates(gms, models, exact_records),
+                       dict(redraw.named_parameters(remove_duplicate=False)), pretrained)
     builder.result.build_axes = tuple(base)
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
@@ -1147,6 +1150,35 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
     return builder.result
+
+
+def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
+    """Every build reads the same parameter names as one tensor (aliases and owners are derived from the base build);
+    names in a stack block are compared with the block index elided."""
+    def sharing(model: nn.Module) -> dict[str, set[tuple[str, ...]]]:
+        tensors: dict[tuple, list[str]] = {}
+        for name, parameter in model.named_parameters(remove_duplicate=False):
+            member = stack_member(outside, name)
+            key = name if member is None else child_path(member[0], "*") + name[len(child_path(*member)):]
+            tensors.setdefault(parameter_identity(parameter), []).append(key)
+        out: dict[str, set[tuple[str, ...]]] = {}
+        for names in tensors.values():
+            for name in names:
+                out.setdefault(name, set()).add(tuple(sorted(names)))
+        return out
+
+    def shown(tensor: tuple[str, ...]) -> str:
+        return "its own tensor" if len(tensor) == 1 else f"one tensor with {', '.join(tensor)}"
+
+    (base_label, base), *others = builds.items()
+    reference = sharing(base)
+    for label, model in others:
+        found = sharing(model)
+        name = next((n for n in sorted(reference.keys() & found.keys()) if reference[n] != found[n]), None)
+        if name is not None:
+            raise FrontendError(f"parameter {name!r} is {' and '.join(map(shown, sorted(reference[name])))} in "
+                                f"{base_label} but {' and '.join(map(shown, sorted(found[name])))} in {label}: "
+                                "parameter sharing must be the same in every build")
 
 
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
