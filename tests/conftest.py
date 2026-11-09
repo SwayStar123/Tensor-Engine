@@ -30,6 +30,7 @@ last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
+import gc
 import importlib.metadata
 import json
 import os
@@ -766,6 +767,11 @@ def release_freed_memory():
 
 @pytest.fixture(autouse=True, scope="module")
 def _clear_caches_after_module():
+    """After a module: its cached values dropped, the cyclic garbage collected and what survives (modules, the engine's
+    caches) frozen out of later collections, which would otherwise walk it again (~9 % of a derivation-heavy file's
+    time), then the freed pages returned."""
     yield
     cached.clear()
+    gc.collect()
+    gc.freeze()
     release_freed_memory()
