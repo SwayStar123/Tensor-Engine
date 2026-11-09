@@ -524,6 +524,16 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
+def axes_carried(x: Scale, prefix: str) -> frozenset[str]:
+    """The axes named with ``prefix`` that a monomial of ``x`` carries: while axes are swept, refused (`NotUniform`)
+    where its monomials carry different such axes (a slice can drop some)."""
+    found = {frozenset(a for a, _ in m._powers if a.startswith(prefix)) for g in _groups(x) for m in g}
+    if len(found) > 1 and _SWEPT.get() & _carried(x) and not _EXACT.get():
+        with message():
+            raise NotUniform(f"which axes {prefix}... {x} carries along the swept axes {sorted(_SWEPT.get())}")
+    return frozenset().union(*found)
+
+
 def carries_axis(x: Scale, prefix: str) -> bool:
     """Whether a monomial of ``x`` carries an axis named with ``prefix``: while axes are swept, refused (`NotUniform`)
     where ``x`` carries one and only some of its monomials carry such an axis (a slice can drop them)."""
