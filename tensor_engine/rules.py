@@ -578,10 +578,11 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     A shared (broadcast) vector parameter's gradient sums over its copies. A multiplier fused
     into a linear use scales that use's gradient contribution.
 
-    Tensor gradients are the position-summed loss's (O(1) per output entry). The executed position-mean loss reads
-    (P_use / P_loss) times the mean over this parameter's uses (`solve._param_uses`). Its coherent part is one use's;
-    its independent part transports the declared loss-level P_eff by P_use/P_loss relative to the existing per-use
-    baseline, with the batch factor read by `sde`.
+    Convention: this is one use's gradient; the step's is (P_use / P_loss) times the mean over the parameter's uses
+    (`solve._param_uses`, `positions.bind`): the executed loss is the mean over its P_loss positions
+    (`torch_model.loss_fn`, `validate`, `step_constants`) and tensor gradients are the position-summed loss's (O(1) per
+    output entry). The mean's coherent part is one use's (the aligned reading), its noise one use's / sqrt(P_noise), which
+    `sde` reads as B^-1/2; the declared P_eff moves with a use's positions (`positions.effective_positions`).
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 
