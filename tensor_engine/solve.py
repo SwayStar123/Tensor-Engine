@@ -56,6 +56,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
+import copy
 import itertools
 import math
 import re
@@ -4282,13 +4283,11 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                                        derived.default)
 
         def fixed(derivation):
-            """``derivation`` at the fixed point, each pinned share an issue."""
-            for use, why in pinned.items():
-                issue = (f"{UNSETTLED_SHARES}read by {use} are not derived ({why}): read as the whole change built "
-                         f"(the operator-norm bound)")
-                if issue not in derivation.issues:
-                    derivation.issues.append(issue)
-            return derivation, None
+            """A copy of ``derivation`` at the fixed point, each pinned share an issue (the evaluation itself, kept in
+            ``evaluations`` or a memo, carries no pin into a retry)."""
+            pins = [f"{UNSETTLED_SHARES}read by {use} are not derived ({why}): read as the whole change built (the "
+                    f"operator-norm bound)" for use, why in pinned.items()]
+            return _with_issues(derivation, [i for i in pins if i not in derivation.issues]), None
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
@@ -4335,8 +4334,15 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = final(replace(assumptions, propagation=Propagation()))
-    derivation.issues.append(f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm bound)")
-    return derivation
+    return _with_issues(derivation, [f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm "
+                                     f"bound)"])
+
+
+def _with_issues(derivation, issues: list[str]):
+    """A shallow copy of ``derivation`` with ``issues`` added: the one an evaluation memo holds stays without them."""
+    out = copy.copy(derivation)
+    out.issues = derivation.issues + issues
+    return out
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],

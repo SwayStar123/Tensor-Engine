@@ -286,7 +286,13 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
         return Propagation((("u", quarter if u == half else half), ("v", None)))
     monkeypatch.setattr(solve, "derive_propagation", implied)
     step, calls = _step(None)
-    result = solve._derived_propagation(Assumptions(), step)
+    evaluated = []
+
+    def kept(a):
+        evaluated.append(step(a))
+        return evaluated[-1]
+    result = solve._derived_propagation(Assumptions(), kept)
+    assert all(d.issues == [] for d in evaluated)       # the evaluations kept (`evaluations`) carry no pin into a retry
     assert result.assumptions.propagation == Propagation((("v", None),))
     assert result.issues == [f"{solve.UNSETTLED_SHARES}read by u are not derived (a reduced scale of 33 monomials (more "
                              "than 32)): read as the whole change built (the operator-norm bound)"]
