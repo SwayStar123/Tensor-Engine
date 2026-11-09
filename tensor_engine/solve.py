@@ -67,6 +67,7 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
+from .primitives.base import use_sum_stated
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -2491,7 +2492,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
-                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
+                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)
+                + use_sum_stated(op, d)))
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))

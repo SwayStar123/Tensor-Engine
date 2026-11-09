@@ -503,6 +503,7 @@ ASSUMPTION_DISPOSITIONS = {
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
+    "use-sum noncancellation": "conditional modelling assumption — a parameter's gradients can cancel across its uses (pro answer p29, Counterexample 11A)",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",

@@ -641,6 +641,13 @@ TESTED_USE_NONCANCELLATION = Stated(
     "alone do not imply it.",
 )
 
+USE_SUM_NONCANCELLATION = Stated(
+    "use-sum noncancellation",
+    "A parameter's step gradient, the mean over a growing count of uses per example (`rules.param_activation`), keeps "
+    "a fixed fraction of one use's: its coherent part does not cancel across the uses, under every optimizer. It is "
+    "a joint-law assumption, not implied by structure: through a scan, inputs x_t = eps_t x with signs (+,-,-,+) give "
+    "an exactly zero averaged gradient while each position's is not; there the derived step overstates the update.")
+
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",
     "each member of a top-k selection (a router's expert, a key mask's selected key) is selected at a fraction k / N "

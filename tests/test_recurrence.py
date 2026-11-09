@@ -519,12 +519,12 @@ SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "
                        batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
 
 
-def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq=1), width=False):
-    """``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
+def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq=1), width=False, uses=ONE):
+    """``uses``: the graph's hard uses per step. ``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
     fixed-size input is read coherent: `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`). ``width``:
     d and the head dims grow with width. An erasing scan's growing memory, which the builder refuses, is built past the
     refusal (`Graph._op` at its derived memory), to measure what the refusal rests on."""
-    g = Graph(seq=seq)
+    g = Graph(seq=seq, uses=uses)
     grows = {"width": 1} if width else {}
     d_in, d, heads, dk, dv, hv, out = (g.dim(s, **(grows if s in ("d", "dk", "dv", "hv") else {}))
                                        for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
@@ -779,8 +779,8 @@ def test_the_memory_read_gate_fires_on_a_read_that_does_not_grow():
 
 @pytest.mark.parametrize("decay", [True, False])
 def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
-    """Values and gates of the fixed-size input the scores read meet them at each position (E[(q . k_s) v_s] does not
-    vanish with T): the read over the declared growing memory is read as a coherent sum (claims.DELTA_RULE_READOUT_MOMENT
+    """Values and gates of the fixed-size input the scores read meet them across positions (a fourth moment ~ n C_sr^2
+    that does not vanish with T): the read over the declared growing memory is read as a coherent sum (claims.DELTA_RULE_READOUT_MOMENT
     (1): T, not the CLT T^1/2). With a decay gate the effective memory is O(1) and the reading is only an upper bound
     (the declaration is inconsistent; this test checks the record and the derived assumption, not the executed read,
     which `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
@@ -790,6 +790,23 @@ def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
         "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
         "averaged over a count growing along seq: read as a coherent (LLN) sum")
     assert derive_for(graph, ADAM).assumptions.coherent_averages == ("o",)
+
+
+def test_a_scan_over_growing_uses_states_their_noncancellation_under_every_optimizer():
+    """`rules.param_activation` reads a step's mean over a parameter's uses at one use's coherent part, which a scan's
+    position gradients can cancel exactly (x_t = eps_t x, signs (+,-,-,+)): every optimizer's derivation states
+    `USE_SUM_NONCANCELLATION` on exactly the parameters whose uses per example grow, and nowhere over a fixed count."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    for uses in (ONE, Mono.of(seq=1)):
+        graph = _sequence_graph(Mono.of(seq=1), False, decay=False, uses=uses)
+        grows = {op.param.name for op in graph.ops if op.param is not None and op.attrs["uses"] != ONE}
+        assert bool(grows) == (uses != ONE)
+        for optimizer in (SGD, ADAM, MUON):
+            derivation = derive_for(graph, optimizer)
+            assert {name for name, stated in derivation.param_stated.items()
+                    if USE_SUM_NONCANCELLATION in stated} == grows
+            assert (USE_SUM_NONCANCELLATION in derivation.stated) == bool(grows)
 
 
 def test_a_coherent_growing_memory_conforms():
