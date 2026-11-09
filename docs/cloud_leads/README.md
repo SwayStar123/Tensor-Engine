@@ -103,6 +103,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 106 | moonshots 4: p29–p35, engine triage first, then formalise the core |
 | 107 | Codex-driven formalisation: the gates' level theorems (p37/p38) and #151 / #154's splits in the Lean rule model |
 | 108 | generality audit groups 1, 2, 3, 5, implemented by local Codex (one PR per group) |
+| 109 | Lean build time: module-level cache on R2, incremental checks, lean-beam trial |
+| 110 | fewer assumptions: derive, check or prove what the engine only states |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
