@@ -67,10 +67,11 @@ or stated, never filled in empirically. Results resting on an approximation say 
     docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
   - Cloud VMs start bare (Python and numpy only). Cloud agents are allowed to install whatever they need without
     asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
-  - **This PC runs no agents, builds or test suites:** it froze or crashed from memory on 2026-10-15 and twice on
-    2026-11-09. ccpool refuses local tasks (`allow_local` false). Locally: git, edits, Codex (below), and the
-    execution-golden test, each under `C:\Users\ASUS\ccpool\capped.py <GB> --` (a job-wide memory cap; start
-    Python by full path, the `py` launcher escapes it).
+  - **Local agents write code; the cloud runs it.** This PC froze or crashed from memory on 2026-10-15 and twice on
+    2026-11-09. Local agents (ccpool `mode: local`, Codex swarms) read, edit, commit and push; they never run pytest,
+    `lake`, `lean` or any build or benchmark. Every local prompt says so; the tests and builds run on the pushed
+    branch in the cloud. The one local run is the Windows execution-golden test. Backstop: all local agents, their
+    children and `ccpool run -- <cmd>` share one job capped at `local_memory_gb` (24 GB).
   - Keep one `ccpool watch` running under the Monitor tool while pool tasks exist (`py C:\Users\ASUS\ccpool\ccpool.py
     watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
     question: act on it. Never wait on or poll agents one by one.
@@ -81,20 +82,19 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Codex is the workhorse** for tightly scoped work: implementation to a spec, fixes, intermediate reviews,
   verification runs, and research with a stated goal (e.g. prove this lemma). Never open-ended or taste work (what to
   build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
-  it. It runs from the main session only, under `capped.py 8 --`, and writes code or reviews without running builds
-  or suites: its work is verified on a pushed branch in the cloud. Proof work that needs Lean feedback goes to cloud
-  Claude leads.
+  it. Codex runs here, many at once when the work splits, from the main session or a local lead. It writes code and
+  reviews; the code's tests and Lean builds run on the pushed branch in the cloud.
   - Models: local `gpt-6.1-sol` for implementation and formalisation (best usage). No `ultra` or astra by default:
     `ultra` launches ~10 subagents per task and eats the plan's limits. Hard mathematics goes to gpt-6-pro (the user
     pastes one self-contained problem per message; prompts in `results/pro_prompts/`). Its answers are unverified until
     formalised and statement-reviewed.
-  - Local Codex runs no `lake` and no pytest beyond one small test file.
+  - Local Codex runs no pytest, `lake` or `lean` (above).
   - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
     it only to run tests on a pushed branch (fast tier, full suites, Lean builds; raw summary lines in its reply):
     `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
     status|diff <id>`. Code and review with local Codex.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
-  - Local: `capped.py 8 -- codex.cmd exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file>
+  - Local: `ccpool run -- codex.cmd exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file>
     "<prompt>" < /dev/null`
     (without `< /dev/null` a background run waits on stdin forever).
   - Same prompt rules as pool agents, and the same review before merge.

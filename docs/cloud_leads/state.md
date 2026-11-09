@@ -12,7 +12,7 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   resets 19:09. Bulbasaur is removed when it closes.
 - Tasks 107 (formalisation, cl-formal-splits / -proofs / -gates) and 108 (audit groups; cl-audit-g1, g3; specs on
   cl-audit-specs, never merge): moved to cloud Claude leads after the PC froze from RAM at ~19:45 on 2026-11-09.
-  This PC now runs no agents, builds or suites (CLAUDE.md "Agents"; ccpool `allow_local` false).
+  Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
 - Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
 - Task 110 (fewer assumptions): cloud, running; hard proofs go to a later local Codex batch or gpt-6-pro.
 - Later: audit group 9 and F-1 (cl-audit-frontend-f1, 33 checks to recalibrate); TP reference gaps (score_bias, scan,

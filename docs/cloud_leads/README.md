@@ -152,6 +152,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - As each one returns, give its result to a fresh reviewer subagent, and its must-fix items to a fixer subagent.
   - Your own time goes to the decomposition, judgement calls, integration and the final verification. Writing the
     bulk of the code yourself is the slow path.
+  - **On the user's PC (local mode), run nothing heavy.** You and your Codex or subagent workers read, edit, commit
+    and push. Never run pytest, `lake`, `lean`, a build or a benchmark there, and say so in every worker prompt. Run
+    tests and Lean builds on the pushed branch with `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch
+    <branch> "<commands; paste raw summary lines>"`, then read `codex cloud diff <id>`.
   - **Shared-box limit.** Subagents share your container's memory. Parallelise the coding, the theory and the
     reviews, but run at most one heavy job at a time (the full pytest suite, a full `lake build`). Subagents run only
     their own targeted test files or Lean modules.
