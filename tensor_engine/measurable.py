@@ -192,7 +192,12 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, flips: froze
     an input locally (`Primitive.local_along`), the parameter where the output axis is linked to one of its axes (each
     output entry then reads its own slice only)."""
     from .primitives.base import PARAM, linked_slots
-    links = linked_slots(op, prim.axis_links(op))
+    if not any(ins_ for ins_ in ins if ins_) and (w is None or not any(v == -1 for v in w.values())):
+        return {}                                       # nothing sliced reaches it and its parameter is no flip
+    try:
+        links = linked_slots(op, prim.axis_links(op))
+    except NotImplementedError:                         # positions not derived (an unrecorded layout): no slice facts
+        return {}
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     out: dict[str, set] = {}
