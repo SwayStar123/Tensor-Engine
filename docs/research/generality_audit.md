@@ -30,16 +30,12 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
 - **A2-2** `Stated.rank_one_lift` is a hand flag (`update_norms.py:401`). M.
-- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. M.
-- **F-3** float subtraction unsupported. xfail frontend. S.
+- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. Resolved in theory
+  (findings 2026-11-08 'Conformance's cross-entropy...'): the linear loss −Σ t·y on both paths; landing needs the
+  33 cross-entropy calibrations redone (`cl-audit-frontend-f1`). M.
 - **F-4** norms matched by one text template (no isolable xfail). M.
-- **F-5** every `torch.nn` module is an fx leaf. xfail frontend. M.
-- **F-6** stacks found only via integers in parameter paths. xfail frontend. M.
-- **F-7** a reused module shares weights, not bias / norm gain. xfail frontend. S.
-- **F-9** `repeat_kv` with n_kv == n_rep misread. xfail frontend. S.
 - **F-12** elementwise maps by registry name (leaky_relu now a registry family, task 80). Open: classifying unknown
   maps by probe, which would leave them with no proved claim (L-1). M.
-- **UD5** `frontend.multiplier` along depth axes (`frontier_primitives.md`; task 87). M.
 - **T-1** attention-mask zero-slot rule has no powered check (`test_attention_mask_signals.py:546`). M.
 - **T-2** ~144 slope asserts with hand tolerances (`test_rule_findings.py:104`). L.
 - **T-4** paper tables in tests (`test_calculus.py:120`). S-M.
@@ -62,8 +58,9 @@ Effort: S < 1 day, M days, L a week+.
 - **A2-5** desiderata stated when applicable, not binding (`solve.py:2728`). S-M.
 - **A2-7** row provenance rebuilt by `mock.patch` (`nondegeneracy.py`). M.
 - **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
-- **F-11** raw `AttributeError`s (`frontend.py:3686`). xfail frontend. S.
-- **F-13** hand op lists and encoding strings in the frontend (`frontend.py:3068`). S.
+- **F-13** layout capability is one frontend table (`LAYOUT_OPS`), not declared per op: the lowering is an if-chain
+  on fx targets with no per-op object to carry it (encoding constants and the `ROPE_BASE` fallbacks done, task 100). M.
+- **F-6b** two stacks in one container refused: a concrete model's names map to stacks by container only (task 100). M.
 - **F-14** `SMALL_SIZES` / `POWER_MARGIN` without a null (task 84). S.
 - **T-3** no negative control per primitive conformance case. M.
 - **T-9** `importorskip` silently skips corpus checks (`test_dropout.py:401`). S.
@@ -85,3 +82,7 @@ Effort: S < 1 day, M days, L a week+.
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact
   under a stated law, a growing state refused.
+- UD5: a `multiplier` marker is free along the stacks' depth axes too (`test_module_conformance`, `test_streammix`).
+- Task 100: F-3 (sub lowered as add of a negation), F-5 (a module is a leaf only with a rule), F-6 (stacks paired by
+  structure, anywhere), F-7 (a parameter tensor is one parameter), F-9 and F-8's MQA expand (copy axes from axis
+  provenance), F-11.

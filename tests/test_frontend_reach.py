@@ -668,9 +668,12 @@ def test_embedding_at_a_fixed_index_table_rejects_outside_a_score_bias():
         trace(Relative, TOKENS, (8, 16), {"x": "BTF"})
 
 
-def test_constant_minus_a_tensor_rejects_as_an_unsupported_op():
-    with pytest.raises(FrontendError, match="unsupported op .*sub"):
-        _trace(lambda self, y: 1 - torch.sigmoid(y))
+def test_constant_minus_a_tensor_traces_as_the_constant_plus_its_negation():
+    """GA2-F-3: ``1 - s`` is ``-s + 1``."""
+    ops = [[(op.kind, op.attrs) for op in _trace(body).graph.ops]
+           for body in (lambda self, y: 1 - torch.sigmoid(y), lambda self, y: torch.neg(torch.sigmoid(y)) + 1)]
+    assert "offset" in [kind for kind, _ in ops[0]]
+    assert ops[0] == ops[1]
 
 
 def test_exact_record_computes_default_dtype_factories_in_float64():
