@@ -656,7 +656,8 @@ def test_slices_of_a_reread_bias_are_read_coherently_as_a_bound():
     class Net(nn.Module):
         def __init__(self, w, random):
             super().__init__()
-            self.inp, self.attn, self.out = nn.Linear(8, w), nn.MultiheadAttention(w, 4, batch_first=True), nn.Linear(w, 4)
+            self.inp, self.out = nn.Linear(8, w), nn.Linear(w, 4)
+            self.attn = nn.MultiheadAttention(w, 4, batch_first=True)
             if random:
                 nn.init.normal_(self.attn.in_proj_bias)
 
@@ -666,6 +667,7 @@ def test_slices_of_a_reread_bias_are_read_coherently_as_a_bound():
 
     for random in (False, True):
         torch.manual_seed(0)
-        g = trace(lambda w: Net(w, random), lambda m: (torch.randn(4, 3, 8),), (16, 32), {"x": "BTF"}, check=False).graph
+        g = trace(lambda w: Net(w, random), lambda m: (torch.randn(4, 3, 8),), (16, 32), {"x": "BTF"},
+                  check=False).graph
         scores = next(c for c in init_coherence(g) if c.op.endswith("scores"))
         assert "attn.in_proj_bias" in reread_params(g) and scores.coherent == random
