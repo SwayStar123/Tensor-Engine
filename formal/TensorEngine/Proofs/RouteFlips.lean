@@ -4,6 +4,7 @@ import TensorEngine.Generated.RouteFlips
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.RouteFlips.Crossing
 import TensorEngine.Proofs.RouteFlips.FlipRms
+import TensorEngine.Proofs.RouteFlips.TwoScale
 
 namespace TensorEngine
 
@@ -29,6 +30,12 @@ theorem route_flip_identity_holds : route_flip_identity :=
       RouteFlips.infDist_le_of_ne _ _ (RouteFlips.sel_eventually_eq hk)⟩,
     route_change_split_identity_holds,
     route_flip_rms_identity_holds, route_flip_probability_identity_holds⟩
+
+theorem route_two_scale_identity_holds : route_two_scale_identity :=
+  ⟨fun k S c w γ B ρ r φ hφ hS hw hlex hc hρ hm =>
+    ⟨RouteFlips.strictTopK_multiScale k S c w γ B ρ r hS hw hlex hc hρ hm,
+      RouteFlips.routeSel_multiScale k S c w γ B ρ r φ hφ hS hw hlex hc hρ hm⟩,
+    @RouteFlips.routeSel_twoScale⟩
 
 theorem route_flip_scaling_holds : route_flip_scaling := by
   intro N j r τ β hN hβ

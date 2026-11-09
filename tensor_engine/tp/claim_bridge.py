@@ -34,7 +34,8 @@ NOT_BRIDGED = (
     "nulltest.py:threshold - self-normalized tail bound (unclaimed; unproved)",
     "nulltest.py:resolution_floor - resolution-floor formula (unclaimed; unproved)",
     "nulltest.py:Resolution.level - epoch error spending (unclaimed; unproved)",
-    "select.py:topk_mask - lexicographic top-k limit (unclaimed; unproved)",
+    "select.py:topk_mask - lexicographic top-k limit (the ordered-scales perturbation reading of the unmasked "
+    "selection is claims.ROUTE_TWO_SCALE; the masked case (`allowed`, keymask) and the series-wide limit are unproved)",
     "series.py:bilinear - joint Gaussian fluctuation law and global-variable parity (unclaimed; unproved; "
     "SUM_OF_MEAN_PLUS_NOISE proves only the second-moment identity); " + TRAINED_READER_OPEN,
     "series.py:smooth - truncated-series asymptotics (unclaimed; unproved)",
