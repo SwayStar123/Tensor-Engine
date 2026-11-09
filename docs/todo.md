@@ -116,6 +116,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
     muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
     `_constant_growth`'s premises; the rule is stated, not formalised in Lean.
+  - attained changes (fix-corpus-batched-mm): some tensors' attained change counts unattained updates (a weak
+    parameter's grown part and a built share seeded by an unattained gradient: hyper_residual's W_res output at 1; a
+    fused weight's rows reached only through an unattained gradient: mHC's getitem_4); no read sees them, as attained
+    parts pass only into ops whose output gradient is attained (`solve._carries_attained`); fix at the source.
+    `bounds._unattained`'s two-sided prediction where the attained part equals the change also reads it uncancelled,
+    ungated by `solve.unattained_below`.
   - route flips (task 86): boundary avoidance after training (stated; task 95 measured the tie surviving on a vanishing
     ray with N - k >= 2, not certified from structure); deviation flows (`copies.flows`) are still keyed by dim name:
     index spaces cannot key them, as a mix with targets maps block l's stream space to block l+1's (multi_stream), so
