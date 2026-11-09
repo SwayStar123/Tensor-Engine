@@ -2,6 +2,7 @@
 and power against Monte Carlo through the shipped functions, the power rule, and the tolerance."""
 import math
 import warnings
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -465,6 +466,143 @@ def test_optimum_drift_fails_a_drift_that_jumps_wells(seeds):
     curves = [(grid, mean + 1e-6 * rng.standard_normal((seeds, len(grid)))) for mean in means]
     found = verdicts.optimum_drift(curves, [0.0, 1.0, 2.0], TAU)
     assert found["slope"] == pytest.approx(0.946, abs=1e-3) and found["bounds"][1] > 0.9 and not found["fixed"]
+
+
+def test_sign_tails_and_the_shipped_counts():
+    """p38's Lemma 14 tails, and the counts gate 2.1 ships at 16 compared seeds over W = 4 widths of 7 points: the slope
+    test at α_s / (2W) needs 15 positive signs, each gap test at α_s / (2W · 7) all 16."""
+    assert verdicts.sign_tail(16, 15) == Fraction(17, 65536) and verdicts.sign_tail(16, 14) == Fraction(137, 65536)
+    assert verdicts.sign_count(16, verdicts.DRIFT_LEVELS[1] / 8) == 15
+    assert verdicts.sign_count(16, verdicts.DRIFT_LEVELS[1] / (8 * 7)) == 16
+    assert verdicts.sign_count(4, Fraction(1, 20)) == 5    # 2⁻⁴ > 0.05: no count of 4 seeds cuts
+
+
+def test_a_hidden_high_endpoint_moves_the_spline_optimum_and_the_sign_reach_certifies_neither():
+    """p38's Counterexample 1 through the shipped spline (`exact_pieces`, exact rationals): on x = 0, ½, …, 3 (t = 2x),
+    q = t³ and f = t³ + (9072/11) B (B the last knot's cardinal spline) agree on the first six grid points, f's last
+    above every other. q's spline is t³ itself (minimum at the end x = 0); f's is (−16t³ + 81t² − 54t)/11 on the first
+    two pieces, with f' = 0, f'' > 0 and f = −621/704 at x = 3/16, its global minimum (p38; scipy's spline agrees). With
+    the last point missing for 16 identical seeds of q the sign reaches keep the whole span (every seed incomplete, so
+    nothing is certified): the data cannot tell."""
+    grid = tuple(Fraction(j, 2) for j in range(7))
+    pieces = verdicts.exact_pieces(grid)
+    q = [Fraction(j) ** 3 for j in range(7)]
+    f = q[:6] + [q[6] + Fraction(9072, 11)]
+
+    def spline(y, j, u):    # the spline through y at grid[j] + u: value, first and second derivative
+        c = [sum(k * v for k, v in zip(row, y)) for row in pieces[j]]
+        return (sum(c[k] * u**k for k in range(4)), sum(k * c[k] * u ** (k - 1) for k in range(1, 4)),
+                sum(k * (k - 1) * c[k] * u ** (k - 2) for k in range(2, 4)))
+
+    for j in range(6):
+        for u in (Fraction(0), Fraction(1, 8), Fraction(1, 4), Fraction(3, 8)):    # four points fix a cubic
+            t = 2 * (grid[j] + u)
+            assert spline(q, j, u)[0] == t**3
+            if j < 2:
+                assert spline(f, j, u)[0] == (-16 * t**3 + 81 * t**2 - 54 * t) / 11
+    value, slope, curvature = spline(f, 0, Fraction(3, 16))
+    assert (value, slope) == (Fraction(-621, 704), 0) and curvature > 0
+    floats = [float(x) for x in grid]
+    assert verdicts.spline_optimum(floats, [float(y) for y in f]) == pytest.approx(3 / 16, abs=1e-12)
+    table = np.array([[float(y) for y in q[:6]] + [math.inf]] * 16)
+    assert [verdicts.sign_reach(floats, table, sign, Fraction(1, 20)) for sign in (1, -1)] == [3.0, 0.0]
+
+
+@pytest.mark.parametrize("n", [16, 17])
+def test_sign_reach_holds_its_level_at_its_binomial_edge(n):
+    """Quadratic means, noise a per-seed tilt only: each seed's slope at the argmin m* is its tilt, so the slope test cuts
+    m* (and every m past it) exactly when at least `sign_count`(n, level / 2) tilts are positive. The reach falls short
+    of m* at that binomial rate b_n(k) (0.0106 at 16 seeds, 0.0245 at 17), within four Monte Carlo se on both sides: a
+    count off by one (b_16(12) = 0.038) fails it."""
+    rng = np.random.default_rng(n)
+    x, optimum, draws = np.asarray(GRID), -7.83, 2000
+    edge = float(verdicts.sign_tail(n, verdicts.sign_count(n, Fraction(1, 40))))
+    band = 4 * math.sqrt(edge * (1 - edge) / draws)
+    for sign in (1, -1):
+        misses = np.mean([sign * (verdicts.sign_reach(GRID, 1 + (x - optimum) ** 2 + rng.standard_normal((n, 1))
+                                                      * (x - optimum), sign, Fraction(1, 20)) - optimum) < 0
+                          for _ in range(draws)])
+        assert abs(misses - edge) <= band
+
+
+def test_sign_reach_holds_its_edge_when_missingness_depends_on_the_signs():
+    """The binomial-edge law at 16 seeds with one run hidden in every seed whose tilt is negative (missing not at random:
+    exactly the seeds that argue against a cut). The shipped reach, n counting every seed, still falls short of m* at
+    b_16(13) = 0.0106; counting only the complete seeds (the hidden ones dropped) every complete seed's slope is positive
+    at m*, so it cuts m* whenever enough tilts are positive: well above the level."""
+    rng = np.random.default_rng(16)
+    x, optimum, draws, n = np.asarray(GRID), -7.83, 2000, 16
+    edge = float(verdicts.sign_tail(n, verdicts.sign_count(n, Fraction(1, 40))))
+    shipped = dropped = 0
+    for _ in range(draws):
+        tilt = rng.standard_normal((n, 1))
+        table = 1 + (x - optimum) ** 2 + tilt * (x - optimum)
+        table[tilt[:, 0] < 0, 0] = math.inf
+        shipped += verdicts.sign_reach(GRID, table, 1, Fraction(1, 20)) < optimum
+        dropped += verdicts.sign_reach(GRID, table[tilt[:, 0] > 0], 1, Fraction(1, 20)) < optimum
+    assert abs(shipped / draws - edge) <= 4 * math.sqrt(edge * (1 - edge) / draws)
+    assert dropped / draws > 0.5
+
+
+def test_a_missing_loss_never_helps_the_sign_reach():
+    """Completion lifting: with losses hidden (inf or nan), the sign reach is never tighter than on the full data or on
+    any completion of the hidden values (huge, tiny or random); the t reach refuses hidden losses."""
+    rng = np.random.default_rng(13)
+    x = np.asarray(GRID)
+    interior = looser = 0
+    for _ in range(60):
+        n, sign = int(rng.integers(8, 24)), int(rng.choice([-1, 1]))
+        table = 1 + 2 * (x + 8 - rng.uniform(-0.5, 0.5)) ** 2 + rng.normal(0, rng.uniform(0.01, 0.3), (n, len(GRID)))
+        hidden = rng.random(table.shape) < rng.uniform(0.01, 0.1)
+        observed = np.where(hidden, rng.choice([math.inf, math.nan]), table)
+        reach = verdicts.sign_reach(GRID, observed, sign, Fraction(1, 20))
+        full = verdicts.sign_reach(GRID, table, sign, Fraction(1, 20))
+        interior += GRID[0] < full < GRID[-1]
+        looser += sign * (reach - full) > 0
+        for fill in (table, 1e6, -1e6, table + rng.normal(0, 10, table.shape)):
+            assert sign * (reach - verdicts.sign_reach(GRID, np.where(hidden, fill, table), sign, Fraction(1, 20))) >= 0
+    assert interior >= 50 and looser >= 30    # the reaches cut, and hiding costs: the comparison is not vacuous
+    with pytest.raises(ValueError, match="finite losses"):
+        verdicts.argmin_reach(GRID, observed, sign, LEVEL)
+
+
+def test_optimum_drift_leaves_the_slope_undetermined_on_a_width_whose_finite_mean_has_no_interior_minimum():
+    """A width whose compared losses are missing at one grid point for every seed has no seed-mean curve: its point
+    slope is None and the bounds decide (here: no sign certified there, so not fixed); the same width complete but
+    monotone raises (no interior minimum, a FAIL)."""
+    curves = drifting_seeds(np.random.default_rng(15), 0.0, 32, 0.01)
+    grid, table = curves[1]
+    curves[1] = grid, np.where(np.arange(len(grid)) == 0, math.inf, table)
+    found = verdicts.optimum_drift(curves, AXIS, TAU)
+    assert found["slope"] is None and found["t_bounds"] is None and not found["fixed"]
+    curves[1] = grid, np.broadcast_to(1 - np.asarray(grid) / 100, table.shape)
+    with pytest.raises(ValueError, match="no interior minimum"):
+        verdicts.optimum_drift(curves, AXIS, TAU)
+
+
+def test_optimum_drift_takes_each_widths_tighter_reach_and_reads_a_diverged_width_by_its_sign_reach():
+    """32 seeds, noise 0.01, no drift; at width 1 one seed carries a tilt of 5 per octave, which widens the t's but moves
+    one sign of 32. Per width and side, the bounds take the tighter reach: the sign reach at width 1, the t reach at the
+    others, so the bounds are strictly inside both the t's and the sign's. One other seed's run diverging at width 1
+    drops its t reach (no t bounds); the sign reaches still show the drift fixed, the bounds no tighter than before."""
+    curves = drifting_seeds(np.random.default_rng(14), 0.0, 32, 0.01)
+    grid, table = curves[1]
+    curves[1] = grid, table + 5 * np.eye(32, 1) * (np.asarray(grid) - np.mean(grid))
+    t_level, s_level = float(verdicts.DRIFT_LEVELS[0] / len(AXIS)), verdicts.DRIFT_LEVELS[1] / len(AXIS)
+    for k, (grid, table) in enumerate(curves):
+        for direction in (-1, 1):
+            t = verdicts.argmin_reach(grid, table, direction, t_level)
+            s = verdicts.sign_reach(grid, table, direction, s_level)
+            assert direction * (s - t) < 0 if k == 1 else direction * (t - s) < 0
+    full = verdicts.optimum_drift(curves, AXIS, TAU)
+    assert full["fixed"] and full["bounds"][0] > max(full["t_bounds"][0], full["sign_bounds"][0])
+    assert full["bounds"][1] < min(full["t_bounds"][1], full["sign_bounds"][1])
+    hidden = curves[1][1].copy()
+    hidden[3, 5] = math.inf
+    curves[1] = curves[1][0], hidden
+    found = verdicts.optimum_drift(curves, AXIS, TAU)
+    assert found["t_bounds"] is None and found["fixed"]
+    assert found["bounds"][0] <= full["bounds"][0] and found["bounds"][1] >= full["bounds"][1]
 
 
 def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():

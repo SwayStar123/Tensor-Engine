@@ -1,12 +1,11 @@
-import itertools
 import json
 import math
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import scipy.spatial
 import torch
+from scipy import stats
 
 from experiments import coupled_optimum, coupled_widths, verdicts
 from experiments import coupling_stats as cs
@@ -109,53 +108,57 @@ def test_widths_calibration(widths_result):
         rates = found["value"]
         assert rates["law"][0] == pytest.approx(level, abs=bound)
         low_side = next(r for r in widths_record()["designs"][design]["criteria"] if r["low_side"])["low_side"][0]
-        power = release_seeds.decay_power(release_seeds.decayed(low_side), low_side["null"], SEEDS, level)
+        power = release_seeds.decay_power(release_seeds.decayed(low_side), SEEDS, level)
         assert rates["decay"][0] == pytest.approx(power, abs=rate_bound(power, REPS) + 1 / REPS)
         assert rates["decay"][0] > level + bound
 
 
-def boxed_fit(half_width, drops=(1.0,), seeds=40, seed=1):
-    """A low-side fit of LAW at equicorrelated noise with a null box of ``half_width`` at every width; ``drops``: the
-    law's (one: p = 3; three: p = 1)."""
+TIE = {"rate": "1", "atoms": [["0", None], ["1/2", 4.0], ["1", 4.0]]}     # `coord.mix_atoms` of a tie, beta ≤ 4
+
+
+def mixed_fit(seeds=40, seed=1, mix=TIE):
+    """A low-side fit of LAW at equicorrelated noise read as a mix (``mix``) to the order leaving p = 1 at five widths
+    (drops 1/2, 1, 3/2)."""
     rms = (LAW * (1 + np.random.default_rng(seed).multivariate_normal(np.zeros(5), equicorrelated(0.5, 5),
                                                                       size=seeds))) ** 0.5
-    null = {"lo": [-half_width] * 5, "hi": [half_width] * 5}
-    return coord.low_side(0.0, 2.0, list(drops), RATIOS, rms, null)
+    return coord.low_side(0, 2.0, [0.5, 1.0, 1.5], RATIOS, rms, mix)
 
 
-def test_null_vertices_are_the_extreme_corners_of_the_null_box():
-    """p = 1: the corners whose images are K's ends; p = 3: the hull's vertices, holding every corner's image; an exact
-    law: the corner 0 alone."""
-    fit = boxed_fit(0.01, (1.0, 2.0, 3.0))
-    corners = np.array(list(itertools.product(*[(-0.01, 0.01)] * 5)))
-    image = corners @ coord.lack_of_fit_basis(fit["exponents"], RATIOS, fit["curve"])
-    vertices = coupled_widths.null_vertices(fit)
-    found = vertices @ coord.lack_of_fit_basis(fit["exponents"], RATIOS, fit["curve"])
-    assert found[:, 0].tolist() == pytest.approx([image.min(), image.max()])
-    wide = boxed_fit(0.01)
-    q = coord.lack_of_fit_basis(wide["exponents"], RATIOS, wide["curve"])
-    hull = scipy.spatial.Delaunay(coupled_widths.null_vertices(wide) @ q)
-    assert (hull.find_simplex(corners @ q, tol=1e-12) >= 0).all() and len(coupled_widths.null_vertices(wide)) < 32
-    assert coupled_widths.null_vertices({**fit, "null": {"lo": [0.0] * 5, "hi": [0.0] * 5}}).tolist() == [[0.0] * 5]
+def test_null_means_are_the_law_and_the_edges_of_the_null_cone():
+    """A mix: the law and the two atoms whose cross-section slopes are the numerical cone's ends at the law's curve
+    (`coord.cone_generators`), each scaled to the curve at the last width; an exact law: the law alone."""
+    fit = mixed_fit()
+    curve = np.asarray(fit["curve"])
+    means = coupled_widths.null_means(fit)
+    assert list(means) == ["law", "edge low", "edge high"] and means["law"].tolist() == fit["curve"]
+    mapping = np.column_stack([np.eye(5)[-1], coord.lack_of_fit_basis(fit["exponents"], RATIOS, curve)]) / curve[:, None]
+    low, high = coord.cross_section(coord.cone_generators(fit, mapping))
+    for name, slope in (("edge low", low), ("edge high", high)):
+        z = mapping.T @ means[name]
+        assert z[1] / z[0] == pytest.approx(slope, abs=1e-12) and means[name][-1] == pytest.approx(curve[-1])
+    exact = {key: value for key, value in fit.items() if key not in ("mix", "map", "samples")}
+    assert list(coupled_widths.null_means(exact)) == ["law"]
 
 
-def test_calibrate_holds_the_level_at_the_null_sets_corners_and_is_conservative_inside():
-    """p = 1, a null box of half-width 0.002 per width: at the ends of its interval K the shipped test rejects at about
-    level / 2 (the near side; the far side is ≈ 0), at the law (inside K) far less: D² measures the distance to K, not
-    to the true mean."""
-    fit = boxed_fit(0.002, (1.0, 2.0, 3.0))
+def test_calibrate_holds_the_level_at_the_null_cones_edges():
+    """A mix at p = 1 (`mixed_fit`), 40 seeds: on the law and on either edge of its null cone the shipped test rejects
+    at most at the level (two-cone T±, certified), and the larger edge rate is at least half of it (an empirical check
+    that the level binds there)."""
+    fit = mixed_fit()
     level, reps = coupled_widths.CALIBRATION_LEVEL, 2000
     rates = coupled_widths.calibrate(fit, 40, level, reps)
-    corners = [rate for name, rate in rates.items() if name.startswith("corner")]
-    assert len(corners) == 2
-    assert all(level / 2 - rate_bound(level, reps) <= rate <= level + rate_bound(level, reps) for rate, _ in corners)
-    assert rates["law"][0] < level / 10
+    edges = [rate for name, (rate, _) in rates.items() if name.startswith("edge")]
+    assert len(edges) == 2 and all(rate <= level + rate_bound(level, reps) for rate in edges + [rates["law"][0]])
+    assert max(edges) >= level / 2 - rate_bound(level, reps)
 
 
 def test_widths_calibrate_reports_too_few_seeds():
     """p = 3 lack-of-fit df (the exact law of two terms at 5 widths) need more than 3 seeds."""
-    found = coupled_widths.valued(coupled_widths.calibrate, "", boxed_fit(0.0), 3, 0.05, 5)
-    assert found["value"] is None and "3 seeds leave the covariance of 3 lack-of-fit residuals singular" in found["reason"]
+    rms = (LAW * (1 + np.random.default_rng(1).multivariate_normal(np.zeros(5), equicorrelated(0.5, 5),
+                                                                   size=40))) ** 0.5
+    found = coupled_widths.valued(coupled_widths.calibrate, "", coord.low_side(0.0, 2.0, [1.0], RATIOS, rms), 3, 0.05, 5)
+    assert found["value"] is None and "3 seeds leave the covariance of the 3 lack-of-fit coordinates singular" in (
+        found["reason"])
 
 
 def test_widths_skipped_rows_are_listed_with_reasons(widths_result):
@@ -397,30 +400,49 @@ def test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence():
     widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
     shape = cubic_shape((0.0, 0.0, 0.0))
     past = coupled_optimum.GateLaw(widths, offsets, np.array([1 + 2 * (offsets - 1.75) ** 2] * 3), iid(widths, 1e-3),
-                                   np.zeros((3, len(offsets))))
-    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "refused": 0.0, "null": 0.0, "null pass": None}
+                                   np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
+    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "beyond t": 0.0, "diverged": 0.0,
+                                                       "diverged seeds": 0.0, "null": 0.0, "null pass": None}
     cut = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 1.5, 1.0, 0.0))
     assert coupled_optimum.gate_rates(cut, 4, 20)["pass"] == 1.0
     beside = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 0.0, 1.0, 0.0))
     assert coupled_optimum.gate_rates(beside, 4, 20)["pass"] == 0.0
 
 
-def test_gate_pipeline_refuses_a_compared_seed_diverging_inside_seed_1s_block():
-    """Seed 1 finite everywhere, a compared seed diverging at the top grid point: the arm is undetermined and fails,
-    naming the runs; with every run there diverging the block is seed 1's cut and the gate still passes (above)."""
-    widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
-    law = coupled_optimum.curve_law(widths, cubic_shape((0.0, 0.0, 0.0)), 0.0, iid(widths, 1e-3),
-                                    np.where(offsets == 1.5, 0.5, 0.0))
-    rates = coupled_optimum.gate_rates(law, 4, 20)
-    assert rates["refused"] > 0 and rates["pass"] + rates["refused"] <= 1
+def test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missing():
+    """Seed 1 finite everywhere, compared seed 2 diverging at the top grid point of every width, 16 compared seeds whose
+    curves differ by a constant: the collector passes the inf through, the t reaches stand down (no t bounds) and the
+    sign reaches, their slope test cutting with 15 certified seeds of 16 at every width, show the drift fixed."""
     grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["engine"], sweep.PROTOCOL["grid_points"]["W"])
     runs = [{"stage": "W", "arch": "llama", "arm": "engine", "width": width, "log2_lr": x, "seed": seed,
              "val_loss": None if (seed, x) == (2, grid[-1]) else 1 + 2 * (x - grid[3]) ** 2 + 1e-3 * seed,
-             "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid for seed in (1, 2, 3)]
-    status, note = collect._arm21(runs, "llama", "engine")
-    assert status == "FAIL" and "undetermined" in note and f"({grid[-1]}, 2)" in note
-    with pytest.raises(collect.Diverged):
-        collect._seed_curves(runs, "llama", "engine", [2, 3])
+             "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid
+            for seed in range(1, 18)]
+    status, _, found = collect._arm21(runs, "llama", "engine")
+    assert status == "PASS" and found["t_bounds"] is None and found["sign_bounds"] == found["bounds"]
+    assert all(math.isinf(table[0][-1]) for _, table in collect._seed_curves(runs, "llama", "engine", range(2, 18)))
+
+
+def test_gate_pipeline_holds_its_level_when_divergence_depends_on_the_loss():
+    """Missing not at random: from the top grid point on, a run diverges iff its loss exceeds its mean by z = 2.054 sd
+    (p = 2 %), noise sd 1e-3, 16 compared seeds, three widths. At either null edge ±τ the collector declares fixed at
+    most at the level. At drift 0 it provably can pass: a width with at most one diverged compared seed (probability
+    q = P(Bin(16, p) ≤ 1) or more, seed 1's own divergence cutting the point) is shown by its t reach or by the sign
+    slope test's 15 certified seeds of 16, so the pass rate is at least q³ (0.885); some passes need the sign reaches.
+    Two diverged seeds at a width leave its sign reach the whole span (the method's limit at 16 seeds)."""
+    widths, offsets, reps, sd, z = coupled_optimum.WIDTHS, coupled_optimum.law_offsets(), 300, 1e-3, 2.054
+
+    def law(slope):
+        found = coupled_optimum.curve_law(widths, cubic_shape((0.0, 0.4, -0.4)), slope, iid(widths, sd))
+        return found._replace(ceiling=np.where(offsets >= 1.5, found.mean + z * sd, np.inf))
+
+    for slope in (TAU, -TAU):
+        rates = coupled_optimum.gate_rates(law(slope), 16, reps)
+        assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
+    floor = stats.binom.cdf(1, 16, stats.norm.sf(z)) ** len(widths)
+    rates = coupled_optimum.gate_rates(law(0.0), 16, reps)
+    assert rates["pass"] >= floor - 4 * math.sqrt(floor * (1 - floor) / reps)
+    assert rates["diverged"] > 0 and rates["beyond t"] > 0
 
 
 def test_gate_pipeline_holds_its_level_at_tiny_noise():
@@ -431,7 +453,7 @@ def test_gate_pipeline_holds_its_level_at_tiny_noise():
     def law(slope):
         minima = 0.173 + slope * (np.log2(widths) - np.mean(np.log2(widths)))
         return coupled_optimum.GateLaw(widths, offsets, np.array([1 + (offsets - m) ** 2 for m in minima]),
-                                       iid(widths, 1e-9), np.zeros((3, len(offsets))))
+                                       iid(widths, 1e-9), np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
 
     rates = coupled_optimum.gate_rates(law(TAU), 8, 500)
     assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, 500)
@@ -445,8 +467,9 @@ def test_gate_pipeline_fails_the_reviews_well_jumping_drift(seeds):
     widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
     well = lambda x: 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
     law = coupled_optimum.GateLaw(widths, offsets, np.array([well(-offsets), 1 + offsets**2, well(offsets)]),
-                                  iid(widths, 1e-6), np.zeros((3, len(offsets))))
-    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "refused": 0.0, "null": 1.0, "null pass": 0.0}
+                                  iid(widths, 1e-6), np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
+    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "beyond t": 0.0, "diverged": 0.0,
+                                                          "diverged seeds": 0.0, "null": 1.0, "null pass": 0.0}
 
 
 def test_valued_records_why_there_is_no_value():
@@ -786,7 +809,7 @@ def test_widths_information_is_the_effect_squared_over_the_per_seed_variance(wid
         spread = low_side["se"] * math.sqrt(SEEDS)
         assert stats["spread_variance"] == pytest.approx(spread**2)
         assert stats["t_info"] == pytest.approx(low_side["a"] ** 2 / spread**2)
-        q, mu, cov = release_seeds.decayed(low_side)
+        _, mu, cov, _ = release_seeds.decayed(low_side)
         assert stats["decay_info"] == pytest.approx(mu @ np.linalg.solve(cov, mu))    # null set {0}: Mahalanobis
         assert widths_result["gate"][design, "none"]["info"] == pytest.approx(min(stats["t_info"], stats["decay_info"]))
     table = coupled_widths.gate_table(widths_result["gate"], ("independent", "none"))
@@ -999,7 +1022,7 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
     """An exact law (K = {0}) at registered-like correlation: the level on the law within Monte Carlo error; per
     mutant the shipped test's rate within Monte Carlo error of `seeds.decay_power`, whose crossing of POWER is its
     count; faster decays fire at fewer seeds (d = 0.5, then 0.3, then 0.15). With K = {0} every decay is visible
-    (`visible_decay` at its grid's first step); a wide box hides the slow ones."""
+    (`visible_decay` at its grid's first step); a mix's null cone hides the slow ones."""
     reps, draws = 400, 400
     rng = np.random.default_rng(21)
     record = {"arch": "llama", "widths": WIDTHS, "steps": 10, "seeds": list(range(1, 33)), "device": "cpu",
@@ -1007,7 +1030,7 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
                   np.zeros(5), equicorrelated(0.5, 5), size=32))}}}
     result = coupled_widths.operating_point(record, "registered", [10], [6, 12], 0, reps, draws)
     (found,) = result["fits"]
-    assert result["level"] == coord.test_level(1) and found["p"] == 3 and found["half_width"] == 0
+    assert result["level"] == coord.test_level(1) and found["p"] == 3
     assert found["level"][10]["law"][0] == pytest.approx(coupled_widths.CALIBRATION_LEVEL,
                                                          abs=rate_bound(coupled_widths.CALIBRATION_LEVEL, reps))
     fit = record["designs"]["registered"]["criteria"][0]["low_side"][0]
@@ -1015,7 +1038,7 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
     for d, mutant in found["mutants"].items():
 
         def power(n, d=d):
-            return release_seeds.decay_power(release_seeds.decayed(fit, d), fit["null"], n, result["level"], draws)
+            return release_seeds.decay_power(release_seeds.decayed(fit, d), n, result["level"], draws)
 
         for n, (rate, _) in mutant["rate"].items():
             exact = mutant["exact"][n]
@@ -1026,8 +1049,7 @@ def test_operating_point_holds_the_level_and_its_mutants_fire_at_different_count
         counts.append((d, n))
     assert [d for d, _ in sorted(counts, key=lambda c: c[1])] == sorted(coupled_widths.MUTANTS, reverse=True)
     assert found["visible"] == 1 / 256
-    wide = {**fit, "null": {"lo": [-0.05] * 5, "hi": [0.05] * 5}}
-    assert coupled_widths.visible_decay(wide) > coord.DECAY
+    assert coupled_widths.visible_decay(mixed_fit()) > 0.1
 
 
 @pytest.mark.parametrize("name", coupled_optimum.CALIBRATION_LAWS)
@@ -1036,4 +1058,11 @@ def test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs(name):
     assert law.widths == tuple(sweep.PROTOCOL["widths"]) and law.mean.shape == (4, len(coupled_optimum.law_offsets()))
     rows = coupled_optimum.calibration_rows([name], [2, 3], 4)
     assert len(rows) == 1 and rows[0].startswith(f"| {name} | ")
-    assert rows[0].count("/") == 3    # the size pair, the two counts' power and refusal rates
+    assert rows[0].count("/") == 4    # the size pair, the two counts' pass, beyond-t and divergence rates
+
+
+def test_calibration_counts_reach_power_at_two_seeds_on_a_nearly_noiseless_law(monkeypatch):
+    """`calibration_counts` through `law_count`: a cubic law at noise sd 1e-6 passes at drift 0 from 2 compared seeds."""
+    monkeypatch.setitem(coupled_optimum.CALIBRATION_LAWS, "quiet", dict(shape=lambda k, x: 1 + 2 * x**2, sd=1e-6, tilt=0.0))
+    assert coupled_optimum.calibration_counts(["quiet"], 100) == {"quiet": {
+        "n": 2, "band": [2, 2], "monotone": True, "se": math.sqrt(verdicts.POWER * (1 - verdicts.POWER) / 100)}}

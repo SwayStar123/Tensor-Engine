@@ -293,17 +293,13 @@ def _target_gates(runs):
     )
 
 
-class Diverged(ValueError):
-    """A compared seed diverged inside seed 1's block: gate 2.1's arm is undetermined, which fails (PROTOCOL 2.1)."""
-
-
 def _seed_curves(runs, arch, arm, compared):
     """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
-    block around its best point (`sweep.finite_block`); the compared seeds' losses there). A known failure beats missing
-    runs elsewhere: Diverged where a compared run in a block diverged, ValueError (naming the curve) when a width's
-    seed-mean spline has no interior minimum (`verdicts.spline_optimum`); else Pending (the first width's) while runs
-    are missing."""
-    curves, diverged, pending = [], [], []
+    block around its best point (`sweep.finite_block`); the compared seeds' losses there, a diverged run's inf passed
+    through as missing). ValueError (naming the curve) when a width with every compared loss finite has no interior
+    minimum of its seed-mean spline (`verdicts.point_optimum`), a known failure that beats missing runs elsewhere; else
+    Pending (the first width's) while runs are missing."""
+    curves, pending = [], []
     for width in sweep.PROTOCOL["widths"]:
         name = f"{arch} {arm} W d{width}"
         rows = [row for row in runs if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == arm
@@ -322,41 +318,39 @@ def _seed_curves(runs, arch, arm, compared):
             pending.append(analyze.Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run"))
             continue
         block = sweep.finite_block(first, [losses[x, 1] for x in first])
-        if lost := [(x, seed) for seed in compared for x in block if not math.isfinite(losses.get((x, seed), 0.0))]:
-            diverged.append(f"{name}: undetermined: compared runs (lr, seed) {lost} diverged inside seed 1's block")
-            continue
         if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
             pending.append(analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing))
             continue
         table = [[losses[x, seed] for x in block] for seed in compared]
         try:
-            verdicts.spline_optimum(block, [sum(column) / len(column) for column in zip(*table)])
+            verdicts.point_optimum(block, table)
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
         curves.append((block, table))
-    if diverged:
-        raise Diverged("; ".join(diverged) + " (cut there, the compared seeds would choose the tested grid)")
     if pending:
         raise pending[0]
     return curves
 
 
 def _arm21(runs, arch, arm):
-    """One arm's gate-2.1 decision as (status, note): the compared seeds (`sweep.w_compared_seeds`) on each W width's
-    seed-1 grid (`_seed_curves`; a compared seed diverging there or a width whose seed-mean spline has no interior
-    minimum fails); the Engine's drift slope shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni argmin reaches, exact, PROTOCOL 2.1)."""
+    """One arm's gate-2.1 decision as (status, note, `verdicts.optimum_drift`'s record or None): the compared seeds
+    (`sweep.w_compared_seeds`) on each W width's seed-1 block (`_seed_curves`; a compared seed's divergence there is a
+    missing loss, a complete width whose seed-mean spline has no interior minimum fails); the Engine's drift slope shown within
+    ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni t and sign argmin reaches, exact, PROTOCOL 2.1)."""
     tau = analyze.drift_tolerance(arch)
     try:
         found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.w_compared_seeds()),
                                        [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
     except analyze.Pending as error:
-        return "MISSING", str(error)
+        return "MISSING", str(error), None
     except ValueError as error:
-        return "FAIL", f"{arch} {arm}: {error}"
+        return "FAIL", f"{arch} {arm}: {error}", None
     low, high = found["bounds"]
-    note = f"{arch} {arm}: slope {found['slope']:+.3g} in [{low:+.3g}, {high:+.3g}]"
+    slope = "undetermined" if found["slope"] is None else f"{found['slope']:+.3g}"
+    note = f"{arch} {arm}: slope {slope} in [{low:+.3g}, {high:+.3g}]"
     note += f", τ {tau:.3g}" if arm == "engine" else ""
-    return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note
+    note += " (a compared run diverged: sign reaches alone at its width)" if found["t_bounds"] is None else ""
+    return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note, found
 
 
 def _gate21(runs):
@@ -364,7 +358,7 @@ def _gate21(runs):
     while the other's runs are missing (MISSING)."""
     decided = {(arch, arm): _arm21(runs, arch, arm) for arch in ("llama", "deepseek") for arm in ("engine", "sp")}
     statuses = [_combine([decided[arch, arm][0] for arm in ("engine", "sp")], "FAIL") for arch in ("llama", "deepseek")]
-    return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note in decided.values())
+    return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note, _ in decided.values())
 
 
 def _stage2(runs, root):
