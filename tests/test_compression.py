@@ -178,6 +178,17 @@ def test_pool_builder_checks_overlap_dims():
     assert out.dims == (d,) and g.params["ape"].shape == (block, d2) and g.params["ape"].zero_init
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="an exact zero inherits its source's shrinking scale: a false vanishing-logit diagnostic")
+def test_exact_zero_logits_after_a_shrinking_pool_raise_no_regime_issue():
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("features"), encoding="dense"), g.dim("hidden", width=1), "weight")
+    for name in ("first", "second"):
+        h = g.pool(h, g.zero(h), g.dim(name, compression=1), name, bias=False)
+    g.loss(g.linear(h, g.dim("classes"), "readout"))
+    assert derive_for(g, ADAM).issues == []
+
+
 def test_pool_derivation_states_spread_pooling_and_reads_the_compression_axis():
     from tensor_engine.primitives.pool import conformance_graph
     d = derive_for(conformance_graph(), ADAM)

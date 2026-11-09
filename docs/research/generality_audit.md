@@ -16,6 +16,8 @@ Effort: S < 1 day, M days, L a week+.
 ## 3. Missed coverage
 - Growing `score_bias` tables stay refused: a literal index table carries no row-exposure law as positions grow
   (detail Q-2). S-M.
+- `zero(x)` inherits x's scale bound: zero logits after a shrinking pool get a false vanishing-logit issue
+  (`test_exact_zero_logits_after_a_shrinking_pool_raise_no_regime_issue`, strict xfail). S.
 - **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.
 - **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
