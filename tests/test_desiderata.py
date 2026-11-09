@@ -1204,3 +1204,9 @@ def test_desiderata_that_bind_only_together_are_stated_on_each():
         "non_lazy": frozenset({x}), "nondegenerate": frozenset({x})}
     assert solve._bound_by(solution, (lazy, degenerate, split),
                            lambda kept: solution if lazy in kept else free) == {"non_lazy": frozenset({x})}
+    x2 = Var("mu", "x2")
+    mixed = {x: F(0), x2: F(0), y: F(0)}
+    # dropping `lazy` alone moves x, dropping `degenerate` alone moves nothing, dropping both moves x and x2
+    points = {(): {**mixed, x: F(1), x2: F(1)}, (degenerate, split): {**mixed, x: F(1)}, (lazy, split): mixed}
+    assert solve._bound_by(mixed, (lazy, degenerate, split), lambda kept: points[kept]) == {
+        "non_lazy": frozenset({x, x2}), "nondegenerate": frozenset({x2})}

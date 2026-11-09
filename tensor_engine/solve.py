@@ -2054,7 +2054,7 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 
 
 def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
-                 pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
+                         pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
     """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given rates (log-sizes
     proportional to them), over the points that also satisfy each of ``desiderata`` (`desiderata.enforce`).
 
@@ -3714,6 +3714,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         abandoned.clear()
         conflicts.clear()
         order_points.clear()
+        probe_bound.clear()
         try:
             return settle()
         except (Infeasible, Unbounded) as error:
@@ -3929,7 +3930,7 @@ def _still_violates(failing: tuple[str, ...]) -> str:
 def _bound_by(solution: dict[Var, Fraction], requested: tuple[Desideratum, ...], without) -> dict[str, frozenset[Var]]:
     """Where the desiderata ``requested`` bind a solve whose point is ``solution``: by desideratum, the rule variables
     (sigma, mu, alpha) the solve without its items puts elsewhere (``without(kept)``: that solve's point, None if it has
-    none); where no family alone binds, the variables the solve without any of them moves, for every family. With no
+    none); the variables only the solve without all of them moves rest on every family. With no
     desideratum kept that solve is the order's, without the case splits that make them exact."""
     def moved(point) -> frozenset[Var]:
         return _moved_rules(solution, point)
@@ -3941,9 +3942,10 @@ def _bound_by(solution: dict[Var, Fraction], requested: tuple[Desideratum, ...],
         kept = tuple(item for item in requested if item.family != family)
         if by_family := moved(without(kept if any(item.family in DESIDERATA for item in kept) else ())):
             found[family] = by_family
-    if not found and len(families) > 1 and (jointly := moved(without(()))):
-        # each alone is redundant given the other, yet together they bind: every one rests the moved rules
-        found = dict.fromkeys(families, jointly)
+    # a rule only the families together move (each alone redundant given the others) rests on every family; the
+    # engine has two families today (`DESIDERATA`), so no further attribution among three is built
+    if residue := moved(without(())) - frozenset().union(*found.values()):
+        found = {family: found.get(family, frozenset()) | residue for family in families}
     return found
 
 

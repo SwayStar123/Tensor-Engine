@@ -12,7 +12,6 @@ from tensor_engine.model_zoo.models import hourglass, readout_into_stack, two_st
 from tensor_engine.primitives.route import moe_block
 
 
-
 def crossed_fans(graph, axes) -> set[str]:
     """The parameters (nonzero init) whose fan_out grows along one of ``axes`` and fan_in along another."""
     def grows(dims) -> set[str]:
@@ -119,4 +118,3 @@ def test_a_joint_rule_left_at_its_product_is_stated():
     assert kept.statement.startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
     own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
     assert len(own) == 1 and own[0].statement.startswith("mid.down: mu[mid.down]: ") and "merge" not in own[0].statement
-
