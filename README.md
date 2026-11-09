@@ -480,7 +480,8 @@ other files run, all of them otherwise) and shared by the workers through `tests
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
 the start, hands its readers' files out last, and `--shard` keeps them in one shard. `--dist loadfile` runs each file on
 one worker, so module fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never
-overlap, and work units go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra).
+overlap, and work units go out longest first by `tests/file_times.json` (seconds per file and class fast / slow / lean: a
+scope weighs the classes its selection collects). It needs pytest-xdist (in the `dev` extra).
 Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
 avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
 (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
