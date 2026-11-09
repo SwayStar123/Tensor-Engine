@@ -213,15 +213,6 @@ def test_a_given_init_is_held_not_raised(held):
     assert kinds == (set() if held == "pretrained" else {"mu"})
 
 
-def test_every_assumption_field_is_classified_for_aliasing():
-    """`parts._aliased` and `Assumptions.held_for` read per field whether it holds names: a new field must be
-    classified."""
-    from tensor_engine import assumptions
-    assert sorted(assumptions.NAME_LISTS + assumptions.TENSOR_LISTS + assumptions.PARAM_PAIRS
-                  + assumptions.TENSOR_PAIRS + assumptions.UNNAMED + ("propagation",)) == sorted(
-        f.name for f in fields(Assumptions))
-
-
 def test_a_parameter_named_as_another_uses_output_keeps_its_copies_apart():
     """Parameter and tensor names are apart: the fused weight renamed to a broadcast gain's use output (and the gain to
     the weight's name) derives the same rules and issues under the names swapped."""
@@ -257,31 +248,6 @@ def test_fused_gate_and_up_bind_together():
     assert [s.param for s in sliced(d.graph)] == ["up.weight"]
     assert below_maximum(d, sliced(d.graph)) == {}
     assert not [issue for issue in d.issues if "up.weight" in issue]
-
-
-class Detached(Attention):
-    """`Attention` with its fused projection behind a detach (and no norm bias, which would be a frozen zero)."""
-
-    def __init__(self, width):
-        super().__init__(width)
-        self.norm1 = nn.LayerNorm(width, bias=False)
-
-    def forward(self, tokens):
-        x = self.emb(tokens)
-        b = x.shape[0]
-        q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in self.qkv(self.norm1(x)).detach().chunk(3, -1))
-        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, T, -1)
-        return self.head(self.norm2(x + self.o(a)))
-
-
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_a_gradientless_sliced_parameter_takes_no_row_block_step(optimizer):
-    """A fused projection no gradient reaches is derived frozen: no row-block step, an init-only rule."""
-    _, d = derived(Detached, optimizer)
-    assert [s.param for s in sliced(d.graph)] == ["qkv.weight"] and d.params["qkv.weight"].grad is None
-    assert "parameter qkv.weight gets no gradient from the loss: derived frozen" in d.issues
-    rule = parameterize(d, optimizer)["qkv.weight"]
-    assert (rule.init_std, rule.lr) == (d.scales["qkv.weight"].sigma, None)
 
 
 def test_a_model_without_slices_skips_the_check(monkeypatch):

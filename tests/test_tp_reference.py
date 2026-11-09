@@ -570,19 +570,20 @@ def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
     assert limit_reference(d, {**base, "d_model": 32}, lr=0.02, **CHEAP).applicable
 
 
-def test_a_parameter_that_does_not_reach_the_loss_is_kept_at_its_init():
-    """The derivation freezes it (an init-only rule); the limit reads it at its init and judges its forward."""
+def test_a_parameter_that_does_not_reach_the_loss_is_left_out_of_the_limit():
+    """The derivation leaves it out (`Derivation.unreached`: an issue, a rule with no coefficients); the limit runs on
+    the graph it derives, and every row agrees."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
     g.linear(h, n, "W_dead")
     g.loss(g.linear(h, d_out, "W_out"))
     d = derive_for(g, ADAM)
-    assert d.issues == ["parameter W_dead gets no gradient from the loss: derived frozen"]
+    assert "parameter W_dead does not reach the loss" in d.issues and d.unreached == {"W_dead"}
     assert parameterize(d, ADAM)["W_dead"].lr is None
     result = limit_reference(d, {"in": 8, "hidden": 16, "out": 8}, lr=base_lr(d.graph, d.row_steps[0]), **CHEAP)
-    assert not result.out_of_reach
-    assert {row.verdict for row in result.rows if row.name == "W_dead" and row.quantity == "forward"} == {"agree"}
+    assert result.rows and not result.out_of_reach and "W_dead" not in {r.name for r in result.rows}
+    assert {r.kind for r in result.rows} <= {"agree", "convention"}
 
 
 def _tied_norm(eps: float):

@@ -83,7 +83,7 @@ from .graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, Op, Param,
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterization import Rule
+from .parameterization import Rule, Status, unreached_stated
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -842,8 +842,8 @@ class Traced:
         ``init_law``, the others' own tensors rescaled; returns what the law's limits, the derived constants and the plan
         assume (`init_law.stated`, `init_law.plan_stated`).
 
-        Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
-        frozen parameters are still initialised.
+        Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
+        unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
         plan = self.init_plan(model, rules, scale, init_law)
@@ -865,7 +865,7 @@ class Traced:
                 uniform_(p, value)
             else:
                 p.normal_(0.0, value)
-        return stated(init_law, self.graph) + plan_stated(plan)
+        return stated(init_law, self.graph) + plan_stated(plan) + unreached_stated(rules)
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
                   init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
@@ -882,7 +882,8 @@ class Traced:
             name = original_parameter_name(stored_name)
             engine = self.engine_name(name)
             graph_param = self.graph.params.get(engine)
-            if graph_param is not None and graph_param.pretrained:
+            unreached = engine in rules and rules[engine].status is Status.UNREACHED
+            if (graph_param is not None and graph_param.pretrained) or unreached:
                 continue
             kind, value = self.base_init[engine]
             if kind == "const" and value == 0:
@@ -935,6 +936,12 @@ class Traced:
                 multipliers[name] = value
         return multipliers
 
+    @property
+    def reached(self) -> Graph:
+        """The graph without the ops no loss reaches (`Graph.reaching`): what a derivation's factors and numeric scales
+        cover."""
+        return self.graph.reaching()
+
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
@@ -961,7 +968,8 @@ class Traced:
                 raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
             registrations.append((module, attribute, value))
 
-        missing = [name for name in self.free_modules if name not in factors]
+        reached = self.reached.tensors
+        missing = [name for name in self.free_modules if name in reached and name not in factors]
         if missing:
             raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
         modules = dict(model.named_modules())
@@ -979,12 +987,14 @@ class Traced:
 
     def set_multipliers(self, factors: Mapping[str, Mono], scale: Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
-        missing = [name for name in self.multiplier_names if name not in factors]
+        reached = self.reached.tensors
+        missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
             raise ValueError(f"derived factors are missing marker multipliers: {missing}")
-        required = {axis for name in self.multiplier_names for axis in factors[name].axes}
+        names = [name for name in self.multiplier_names if name in factors]
+        required = {axis for name in names for axis in factors[name].axes}
         ratios = self.ratios(scale, required)
-        set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
+        set_multiplier_values({name: factors[name].value(ratios) for name in names})
 
 
 @contextlib.contextmanager
@@ -1013,6 +1023,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     one power law over the three (e.g. ``max(width, 128)``); `assumptions.traced_power_law` states what stays unseen.
     Depth axes get no third build: they are read from the block structure, not from sizes
     (`assumptions.structural_depth`).
+
+    The example's batch x positions are the training step's uses per step (``base_uses``) and cap gradient ranks
+    wherever a rule rests on a full rank (`calculus.declared_rank`): trace with the training step's shape.
 
     ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
     ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
@@ -1410,13 +1423,13 @@ def _load_check_buffers(traced: Traced, model: nn.Module, engine,
 
 def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, float] | None = None,
                        gm: fx.GraphModule | None = None):
-    from .parameterization import Rule
     from .torch_model import GraphModel, Shape
     from . import roles
 
     # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
-                        ONE if param.trainable else None, role=None, plain_step=True)
+                        ONE if param.trainable else None, role=None, plain_step=True,
+                        status=Status.STEPPED if param.trainable else Status.FROZEN)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}

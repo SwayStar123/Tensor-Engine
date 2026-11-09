@@ -106,7 +106,7 @@ def unaccepted_counts(root: Path, variant: str):
 def phases(variant: str, rows: list[dict]):
     """The ladder in order; xtarget is judged only once every phase before it is complete (``decide`` stops earlier)."""
     sequence = BASE + ROLES + TAIL
-    if variant == "medium":
+    if not sweep.PROTOCOL["variants"][variant]["parity"]:
         sequence = tuple(item for item in sequence if item.key != "parity")
     yield from sequence
     if sweep.qualifying_transfers(rows):

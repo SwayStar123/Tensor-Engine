@@ -11,15 +11,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 
-from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, Stated
+from .assumptions import DECAY_EQUILIBRIUM, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER, Stated
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
-from .parts import unstepped
+from .parts import row_steps_mismatch
 from .solve import Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
 
@@ -61,18 +62,27 @@ def _schedule_factor(base, factor):
 
 # ----- rendering -------------------------------------------------------------------------------
 
+class Status(Enum):
+    """Whether a rule's parameter is stepped: frozen by the user, not stepped by the derivation
+    (`Derivation.unstepped`: loss-invariant), or reached by no loss (`UNREACHED_PARAMETER`: no init either)."""
+    STEPPED = "stepped"
+    FROZEN = "frozen"
+    UNSTEPPED = "unstepped"
+    UNREACHED = "unreached"
+
+
 @dataclass
 class Rule:
     param: str
     shape: str
     multiplier: Mono | Envelope
-    init_std: Mono | Envelope | None               # None: zero init
+    init_std: Mono | Envelope | None               # None: zero init (an unreached parameter's: no init)
     lr: Mono | Envelope | Undetermined | None      # None: a frozen parameter, never optimised
     eps: Mono | Envelope | Undetermined | None
     weight_decay: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta1: Mono | Envelope | None = ONE
     one_minus_beta2: Mono | Envelope | None = ONE
-    exposure: Exposure = field(default_factory=Exposure, kw_only=True)    # a stepped one's (`parameter_exposures`)
+    exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
@@ -86,6 +96,12 @@ class Rule:
     # A plain per-parameter step (`Transform.plain_step`, no manifold): what a stock torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
+    status: Status = field(kw_only=True)
+
+
+def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
+    """`UNREACHED_PARAMETER`, if any of ``rules`` is for such a parameter."""
+    return (UNREACHED_PARAMETER,) if any(r.status is Status.UNREACHED for r in rules.values()) else ()
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
@@ -117,16 +133,18 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
-    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
-    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.unstepped`), or whose fixed
-    points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
+    A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
+    dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
+    `Rule.status` says which.
+    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
+    fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
     """
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         raise ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
                          "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
                          "them at their init")
-    if (why := unstepped(d, optimizer)) is not None:
+    if (why := row_steps_mismatch(d, optimizer)) is not None:
         raise ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
     if not d.settled:
         raise DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
@@ -136,7 +154,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if training and positions.axes & (B + D).axes:
         raise ValueError(f"graph positions {positions} grow with the training batch/tokens; they must be per token")
     per_token = (PER_TOKEN_POSITIONS,) if positions != ONE else ()
-    exposures = parameter_exposures(d.graph, [name for name, r in d.params.items() if r.mu is not None])
+    exposures = parameter_exposures(d.graph)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
@@ -147,13 +165,20 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
+    dropped = [name for name in d.unstepped if name not in d.params]
+    source_roles = parameter_roles(d.source) if dropped else {}
+    for name in dropped:
+        status = Status.UNREACHED if name in d.unreached else Status.UNSTEPPED
+        rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
+                           assumes=d.unstepped[name], role=source_roles[name], plain_step=False, status=status)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
-        shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
-        if r.mu is None:                    # frozen, or untrained (`onset.untrained`): its init only
-            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None, role=roles[name],
-                               plain_step=False)
+        if r.mu is None:                    # frozen, or not stepped (`Derivation.unstepped`): its init only
+            status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
+            rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
+                               assumes=d.unstepped.get(name, ()), exposure=exposures[name], role=roles[name],
+                               plain_step=False, status=status)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -178,7 +203,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer
         decay = (DECAY_EQUILIBRIUM,) if decayed else ()
-        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
+        rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay)),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
@@ -188,8 +213,12 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
-                           role=roles[name], plain_step=plain and not coupled_l2)
-    return rules
+                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
+    return {name: rules[name] for name in d.source.params if name in rules}
+
+
+def _shape(param) -> str:
+    return " x ".join(dim.name for dim in param.shape)
 
 
 def format_table(rules: dict[str, Rule]) -> str:

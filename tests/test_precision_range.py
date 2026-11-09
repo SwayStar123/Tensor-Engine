@@ -110,30 +110,6 @@ def test_second_moment_only_where_the_transform_keeps_one():
     assert INSTANTANEOUS_SQUARE in stored_tensors(d, ADAM)[1]
 
 
-def test_a_gradientless_weight_is_stored_without_gradient_or_update():
-    """W_a, W_b behind a stop_gradient are derived frozen (no gradient, no step): still stored weights, at their derived
-    init, with no gradient, v or update row."""
-    g = Graph()
-    d_model, ff = g.dim("d_model", width=1), g.dim("d_ff", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d_model, "W_e")
-    cut = g.stop_gradient(g.linear(g.act(g.linear(h, ff, "W_a"), "relu", name="act"), d_model, "W_b"), "sg")
-    g.loss(g.linear(g.add(h, cut, "sum"), g.dim("out"), "W_out"))
-    d = derive_for(g, ADAM)
-    assert {name: (d.params[name].mu, d.params[name].grad) for name in ("W_a", "W_b")} == dict.fromkeys(
-        ("W_a", "W_b"), (None, None))
-    for unit in (MultiplierFree(), UnitInit()):
-        stored = stored_tensors(d, ADAM, unit)[0]
-        rows = by_key(stored)
-        alpha = {name: r.multiplier for name, r in parameterize(d, ADAM, unit).items()}
-        for name in ("W_a", "W_b"):
-            assert {(t.kind, t.regime) for t in stored if t.param == name and t.kind not in (
-                Kind.ACTIVATION, Kind.BACKWARD)} == {(k, r) for k in (Kind.EFFECTIVE_WEIGHT, Kind.WEIGHT)
-                                                     for r in (INIT, TRAINED)}
-            assert rows[Kind.EFFECTIVE_WEIGHT, name, INIT].rms == d.scales[name].sigma
-            assert rows[Kind.WEIGHT, name, INIT].rms == d.scales[name].sigma - alpha[name]
-        assert (Kind.UPDATE, "W_e", TRAINED) in rows
-
-
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
     """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
     (`ParamResult.grad_init`); both regimes are reported, the init one being the larger."""

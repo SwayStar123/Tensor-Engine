@@ -156,14 +156,16 @@ def blocks(d: Derivation, optimizer, left: str, right: str,
     curved, `PATH_CURVATURE`)."""
     path = pair_path(d.graph, left, right)
     for name in (left, right):
+        if name not in d.params:
+            why = "it does not reach the loss" if name in d.unreached else "unstepped, zero at init: its op dropped"
+            raise ValueError(f"{name}: lambda is undetermined: the derivation leaves it out ({why})")
         r = d.params[name]
-        if r.grad is None:
-            raise ValueError(f"{name}: lambda is undetermined: no gradient reaches it")
         if not optimizer.gradient_linear(r.param, r.geometry):
             raise ValueError(f"{name}: lambda is undetermined: its update is not linear in the gradient, so its "
                              "linearisation depends on gradient statistics")
         if d.scales[name].mu is None:
-            raise ValueError(f"{name}: lambda is undetermined: it has no update (frozen)")
+            held = "no gradient reaches it: held at its init" if name in d.unstepped else "frozen"
+            raise ValueError(f"{name}: lambda is undetermined: it has no update ({held})")
         if optimizer.manifold_for(r.param, r.geometry) is not None:
             raise ValueError(f"{name}: lambda is undetermined: a manifold step projects the mode Hessian onto its "
                              "tangent space")
@@ -226,7 +228,7 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
-    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (name,))[name].scale
+    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph)[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
     fan_in, fan_out = _fans(op)
@@ -281,7 +283,7 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     found = []
     for first in graph.ops:
         for last in graph.ops:
-            # a parameter given no update (frozen, untrained, no gradient) never moves
+            # a parameter the derivation leaves out or gives no update (frozen, unstepped) never moves
             if first.param is None or last.param is None or first.param is last.param or not all(
                     op.param.name in stepped for op in (first, last)):
                 continue

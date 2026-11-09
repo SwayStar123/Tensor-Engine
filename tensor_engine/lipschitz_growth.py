@@ -305,7 +305,9 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
     from .rules import param_structure, update_gains, update_rank
 
     def scale(op):
-        result = derivation.params[op.param.name]
+        result = derivation.params.get(op.param.name)
+        if result is None:
+            return f"{op.param.name}: no derived rule"
         if "parameter_map" in op.attrs:
             return f"{op.param.name}: used through a parameter map, whose norm's growth is not derived"
         norm = use_norm(op)

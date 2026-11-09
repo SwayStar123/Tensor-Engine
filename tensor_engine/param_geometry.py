@@ -10,10 +10,10 @@ A parameter used several ways (a tied embedding / head, stored (d, vocab)) has t
 input norm is that of its uses in the stored orientation (transposed uses read the other side). Frozen parameters
 have the same geometry as trained ones.
 
-A lookup reads ONE column per example (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
-orientation has its gradient on the selected columns only: its fan-in as an operator is the single column read
-(`ParamGeometry.read_fan_in`, ONE), whether or not the one-hot dim grows. The optimizer calculus and the fan-in
-predicates read that; the stored shape is still `fan_in`.
+A lookup reads ONE column per use (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
+orientation has a step's gradient on the columns its uses select only: its fan-in as an operator is the rows a step
+reads, its distinct ids capped by its uses (`ParamGeometry.read_fan_in`; ONE while both are fixed), whether or not the
+one-hot dim grows. The optimizer calculus and the fan-in predicates read that; the stored shape is still `fan_in`.
 
 Each parameter's norm (`ParamNorm`, what `calculus.Dual` takes steepest-descent steps in) is read off the same uses:
 every primitive says how it applies each stored axis of its parameter (`Primitive.param_roles`). Uses that read it
@@ -24,21 +24,47 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
+from .assumptions import UNIFORM_IDS, Stated
 from .exponents import ONE, Mono
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
 
-LOOKUP_ENCODINGS = (ONE_HOT, POSITION_INDEX)     # inputs a matrix reads by column lookup (`Graph.input`)
+
+@dataclass(frozen=True)
+class LookupLaw:
+    """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
+    input's size, the uses per example); ``stated``: what it rests on."""
+    share: Callable[[Mono, Mono], Mono]
+    stated: tuple[Stated, ...] = ()
+
+
+# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
+# id holds 1 / size of the uses, a position index one
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
+                    POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
+
+
+def sequence_uses(op) -> Mono:
+    """A use's hard count per example: its ``uses`` (positions x broadcast copies) without a batch factor."""
+    return per_example(op.attrs.get("uses", ONE), op.output.name)
+
+
+def per_example(uses: Mono, where: str) -> Mono:
+    """A hard use count ``uses`` (per step) without its batch factor."""
+    if uses.get("batch") not in (0, 1):
+        raise ValueError(f"{where}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
+    return uses - Mono.of(batch=uses.get("batch"))
 
 
 def is_lookup_input(t) -> bool:
     """Whether tensor ``t`` is a one-hot / position-index graph input: a linear map of it reads one column
-    (`claims.LINEAR_LOOKUP`). Torch-free; `torch_ops.ENCODINGS` flags the same encodings for the executor."""
+    (`claims.LINEAR_LOOKUP`)."""
     return t.producer is None and t.encoding in LOOKUP_ENCODINGS
 
 
@@ -279,12 +305,25 @@ class ParamGeometry:
 
     @property
     def read_fan_in(self) -> Mono:
-        """The fan-in of the operator the gradient and the update live on: one column for a lookup-only parameter."""
-        return ONE if self.lookup_only else self.fan_in
+        """The fan-in of the operator a step's gradient and update live on: for a lookup-only parameter the rows a step
+        reads, min(ids, uses) (at a fixed batch: its scaling is the batch clocks', `sde`)."""
+        return self._lookup_rows[0] if self.lookup_only else self.fan_in
 
     @property
     def base_read_fan_in(self) -> int | None:
-        return 1 if self.lookup_only else self.base_fan_in
+        return self._lookup_rows[1] if self.lookup_only else self.base_fan_in
+
+    @property
+    def _lookup_rows(self) -> tuple[Mono, int | None]:
+        """Its ids (at most its stored one-hot side) capped by its uses per example. Where the two grow along different
+        axes the min is an envelope, which the rules branching on whether a fan grows (`fan_in_grows`, `strictly_below`)
+        cannot carry: refused, to be derived ray by ray (`Graph.along`)."""
+        uses = per_example(self.uses, f"lookup-only parameter {self}")
+        rows = self.fan_in.min(uses)
+        if not isinstance(rows, Mono):
+            raise ValueError(f"lookup-only parameter {self}: the rows a step reads, min(ids {self.fan_in}, uses "
+                             f"{uses}), differ by scaling ray; project the graph onto one with Graph.along")
+        return rows, None if None in (self.base_fan_in, self.base_uses) else min(self.base_fan_in, self.base_uses)
 
     @property
     def input_set(self) -> tuple[Mono, int | None] | None:
@@ -330,12 +369,15 @@ class Share:
 UNRECORDED = Share(None, None)      # the share of a routed member whose route recorded no exposure
 
 
-def member_share(op) -> Share | None:
-    """A use's `Share` (None: not a routed member, e.g. a router's matrix, which spans the members)."""
-    if op.attrs.get("support_over") not in op.param.group_dims:
-        return None
+def op_share(op) -> Share:
+    """The `Share` a route's selection records on ``op`` (`UNRECORDED` without exposure)."""
     share = Share(op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
     return UNRECORDED if None in (share.scale, share.constant) else share
+
+
+def member_share(op) -> Share | None:
+    """A use's `Share` (None: not a routed member, e.g. a router's matrix, which spans the members)."""
+    return op_share(op) if op.attrs.get("support_over") in op.param.group_dims else None
 
 
 def use_terms(uses: Mono, base: int | None, routed: Share | None):

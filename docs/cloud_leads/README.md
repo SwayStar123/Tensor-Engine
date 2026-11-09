@@ -101,6 +101,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 104 | exact gate nulls from P37 and a divergence-valid drift gate from P38 |
 | 105 | attention's score scale in its rule (P36, option C) |
 | 106 | moonshots 4: p29–p35, engine triage first, then formalise the core |
+| 107 | Codex-driven formalisation: the gates' level theorems (p37/p38) and #151 / #154's splits in the Lean rule model |
+| 108 | generality audit groups 1, 2, 3, 5, implemented by local Codex (one PR per group) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

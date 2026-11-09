@@ -963,7 +963,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
     if any(isinstance(x, Unavailable) for x in needed):
         return next(x for x in needed if isinstance(x, Unavailable))
     if k == "linear":
-        if op.attrs.get("transpose") or cfg.d.params[p].sigma is None:
+        if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"{op.output.name}: shared, transposed or zero-init weight")
         if init_coherent(op, cfg.d.assumptions):
             return Unavailable(f"{op.output.name}: coherent init (the input carries this weight's own row: "
@@ -1208,7 +1208,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=
         # the gradient at input position j is p_j u (the claim), u marked with the weights' op
         return _gradient_provenance(replace(g, cites=g.cites + (averaging.gradient_claim.name,), averaged=averaging), g)
     if k == "linear":
-        if op.attrs.get("transpose") or cfg.d.params[p].sigma is None:
+        if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
         gain = cfg.init(op).sq() * cfg.size(op.output.dims)
         result = _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
@@ -1764,7 +1764,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     if t.step != 1:
         t.reason = f"first live step {t.step}: the coefficient at step >= 2 needs the training limit (not available)"
         return
-    if op.attrs.get("transpose") or cfg.d.params[op.param.name].sigma is None:
+    if op.attrs.get("transpose") or op.param.name not in cfg.d.params or cfg.d.params[op.param.name].sigma is None:
         t.reason = f"readout {op.output.name}: shared, transposed or zero-init weight"
         return
     u, delta = bwd.get(op.inputs[0].name), bwd.get(op.output.name)

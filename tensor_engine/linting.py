@@ -47,7 +47,6 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.source is not graph:
         raise ValueError("lint: the derivation is of another graph")
-    graph = derivation.graph          # its gradientless parameters frozen (`derive`)
     rules = parameterize(derivation, optimizer, training=training)
     found, whole = dead(model, optimizer, rules, sizes, seq)
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
@@ -138,8 +137,8 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
 
 def _residue(name, graph, optimizer, rules, geometry) -> str:
     """What a cancellation's rounding residue in ``name``'s gradient becomes under ``optimizer``'s update."""
-    if name not in rules or rules[name].lr is None:
-        return "nothing: the parameter has no update rule (not trained)"
+    if rules[name].lr is None:
+        return "nothing: the parameter has no optimizer step (frozen, or not stepped by the derivation)"
     if optimizer.gradient_linear(graph.params[name], geometry[name]):
         return "a ~u lr step under this optimizer"
     if rules[name].eps is None:

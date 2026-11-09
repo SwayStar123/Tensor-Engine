@@ -9,11 +9,11 @@ selecting another branch.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .exponents import Envelope, Mono
 
@@ -43,6 +43,9 @@ class Coherence(Choice):
     INDEPENDENT = "independent"   # independent terms (CLT): sqrt(K)
 
 
+UNNAMED = {"names": None}      # field metadata: names nothing (`name_fields`)
+
+
 @dataclass(frozen=True)
 class Propagation:
     """How each linear use's fixed init weight W acts on a *change* of its input, derived from the graph
@@ -58,8 +61,9 @@ class Propagation:
     axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is).
     ``default`` is read for the uses not listed (0: fully built, the worst case). Only uses with fan_in > fan_out on
     some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
-    shares: tuple[tuple[str, Mono | Envelope | None], ...] = ()
-    default: Mono | None = Mono()
+    shares: tuple[tuple[str, Mono | Envelope | None], ...] = field(
+        default=(), metadata={"names": "tensor", "fallback": "default"})
+    default: Mono | None = field(default=Mono(), metadata=UNNAMED)
 
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
@@ -76,8 +80,16 @@ class Propagation:
 @dataclass(frozen=True)
 class ExactRank:
     """A flat update's rank r itself, read at the base build (`calculus.read_rank`): not a cap R the rules take the min
-    of with the fans."""
+    of with the fans. ``read``: `read_rank`'s, whose shrinking r holds until its crossing at one term per step (a
+    declared rank cannot shrink); not compared, and set only by `reading`."""
     r: Mono
+    read: bool = field(default=False, init=False, compare=False)
+
+    @classmethod
+    def reading(cls, r: Mono) -> "ExactRank":
+        rank = cls(r)
+        object.__setattr__(rank, "read", True)
+        return rank
 
     def __str__(self) -> str:
         return f"exactly {self.r}"
@@ -368,6 +380,16 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
+TRAINING_GRADIENT_LR = Stated(
+    "gradient-linear lr at the training gradient",
+    "a gradient-linear update is sized by the training-scale gradient; until training aligns the sum, lr sits below "
+    "maximal by the ratio of the init-scale to the training-scale gradient")
+
+UNIT_LOSS_GRADIENT = Stated(
+    "unit loss gradient per coordinate",
+    "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
+    "RMS classes^-1/2 (l1 at most 2)")
+
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
@@ -429,13 +451,30 @@ ZERO_PRODUCTS = Stated(
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
-    "A gradient the loss's invariance makes identically zero (`onset.cancelled`: a softmax's key shift, a normaliser's "
-    "scale, a weighted read or fixed-sum mixing of identical copies) cancels only in exact arithmetic: executed in "
-    "floats it is a rounding residue ~u times its terms, not 0, and a scale-invariant update (sign, Lion, Muon; Adam "
-    "with eps below the residue) makes it a full-size step. The parameter then moves although onset reports it never "
-    "does; the loss ignores that only where the invariance is exact for every value (not up to a norm's eps). Stated "
-    "only under an update not linear in the gradient (`Optimizer.gradient_linear`; a normalised manifold step is "
-    "not): a gradient-linear one (SGD, or SGD with raw sphere steps) moves it by ~u lr.")
+    "A gradient the loss's invariance makes zero in some block of a stream (`onset.block_null`) cancels only in "
+    "exact arithmetic: in floats it is a ~u rounding residue, which a scale-invariant update (sign, Lion, Muon; Adam "
+    "with eps below it) makes a full-size step. Stated only under an update not linear in the gradient "
+    "(`Optimizer.gradient_linear`); a linear one moves it by ~u lr. One ignored at every step is not stepped "
+    "(`LOSS_INVARIANT_PARAMETER`).")
+
+LOSS_INVARIANT_PARAMETER = Stated(
+    "loss-invariant parameter",
+    "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
+    "one-entry gain before a normaliser, a router before normalised top-1 weights: there only locally, a finite move "
+    "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta "
+    "clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a scale-invariant step would "
+    "make the rounding residue full-size (`exact cancellation`).")
+
+GRADIENT_CUT_PARAMETER = Stated(
+    "gradient-cut parameter",
+    "Every gradient path from the loss to the parameter is cut (a stop-gradient, a detached use) or passes a tensor "
+    "the loss ignores (`onset.gradient_free`): its gradient is exactly zero, so it is not stepped (no lr, eps, decay "
+    "or beta clocks) and keeps its init, as a frozen one.")
+
+UNREACHED_PARAMETER = Stated(
+    "unreached parameter",
+    "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
+    "optimizer, gets no multiplier and keeps the module's own init.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -652,6 +691,13 @@ BALANCED_EXPOSURE = Stated(
     "lr / eps requirement), not modelled.",
     consequence=("routed_effective_positions",))
 
+ROUTED_SELECTION = Stated(
+    "routed member selected every step",
+    "Each member of a top-k route is selected at every step; in truth with probability 1 - (1 - k / N)^P under "
+    "balanced exposure (between 1 - e^-c and min(1, c), c = P k / N). Where c falls along an axis the member's "
+    "expected change falls with it; no rule reads this, so its change rows are crossed where that law's slope departs "
+    "from 0 (`route.selection_crossovers`).")
+
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
@@ -857,6 +903,12 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
+SYMMETRIC_ACT_INPUT = Stated(
+    "symmetric activation input",
+    "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, gelu_tanh, relu6, "
+    "hardswish and hardsigmoid pair phi(z) with phi(-z) (relu6: E relu(z)^2 = v/2), so a skewed or shifted input (a "
+    "bias, a mean) can put the output below the bound")
+
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
@@ -912,10 +964,11 @@ TRAINED_GAIN_READING = Stated(
 
 UNIFORM_IDS = Stated(
     "uniform ids",
-    "a lookup's ids follow the one-hot encoding's law (`torch_ops.ENCODINGS`: uniform, two uses share an id with "
-    "chance 1 / size), so each row's gradient sums batch x uses / size terms. A skewed law (Zipf) gives its top id up "
-    "to a fixed fraction of the uses, more terms than read along a growing vocabulary; `breaks` bounds the safe size "
-    "from above only for a K that is attained")
+    "a lookup's ids follow the one-hot encoding's law (`param_geometry.LOOKUP_ENCODINGS`: uniform, two uses share an "
+    "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
+    "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
+    "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
+    "bounds the safe size from above only for a K that is attained")
 
 
 @dataclass(frozen=True)
@@ -1074,24 +1127,25 @@ class Assumptions:
     ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
     """
 
-    update_alignment: Structure | Beta = Structure.ALIGNED
-    structures: tuple[tuple[str, Structure | Beta], ...] = ()
-    propagation: Propagation | None = None
-    activation_alignment: Coherence = Coherence.ALIGNED
-    gradient_scale: GradientScale = GradientScale.TRAINING
-    value_independence: Beta = Beta("1")
-    capture_joint_law: JointLaw = JointLaw.UNKNOWN
-    update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = ()
-    init_coherent: tuple[Tensor, ...] | None = None
-    coherent_averages: tuple[str, ...] | None = None
-    depth_tied: tuple[str, ...] | None = None
-    copy_common: tuple[str, ...] | None = None
-    grown_starts: tuple[str, ...] | None = None
-    sinkhorn_defect_decay: Mono = Mono()
-    broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
-    desiderata: tuple[str, ...] = DESIDERATA
-    held_selection: bool = False
-    route_margin_exponent: Fraction = Fraction(1)
+    update_alignment: Structure | Beta = field(default=Structure.ALIGNED, metadata=UNNAMED)
+    structures: tuple[tuple[str, Structure | Beta], ...] = field(
+        default=(), metadata={"names": "param", "fallback": "update_alignment"})
+    propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
+    activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
+    gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
+    value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
+    capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
+    update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
+    init_coherent: tuple[Tensor, ...] | None = field(default=None, metadata={"names": "random"})
+    coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    sinkhorn_defect_decay: Mono = field(default=Mono(), metadata=UNNAMED)
+    broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = field(default=None, metadata={"names": "tensor"})
+    desiderata: tuple[str, ...] = field(default=DESIDERATA, metadata=UNNAMED)
+    held_selection: bool = field(default=False, metadata=UNNAMED)
+    route_margin_exponent: Fraction = field(default=Fraction(1), metadata=UNNAMED)
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -1110,9 +1164,9 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in NAME_LISTS:
-            if getattr(self, name) is not None:
-                put(name, tuple(getattr(self, name)))
+        for named in name_fields():
+            if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
+                put(named.path[0], tuple(getattr(self, named.path[0])))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
             raise ValueError(f"sinkhorn_defect_decay must be a Mono of positive exponents, not {self.sinkhorn_defect_decay!r}")
         if self.broadcast_means is not None:
@@ -1138,29 +1192,64 @@ class Assumptions:
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
         default is no difference): equal for two names they treat alike."""
-        def paired(field: str):
-            value = getattr(self, field)
-            found = None if value is None else dict(value).get(name)
-            return self.update_alignment if field == "structures" and found is None else found
+        def read(named: NamedField):
+            value = held(self, named.path)
+            if value is None:
+                return None
+            fallback = None if named.fallback is None else getattr(held(self, named.path[:-1]), named.fallback)
+            return {entry_name(e): e[1] if isinstance(e, tuple) else True for e in value}.get(name, fallback)
 
-        def listed(field: str):
-            value = getattr(self, field)
-            return None if value is None else name in {x if isinstance(x, str) else x.name for x in value}
-
-        return (*(paired(field) for field in PARAM_PAIRS + TENSOR_PAIRS), *(listed(field) for field in
-                                                                         NAME_LISTS + TENSOR_LISTS),
-                None if self.propagation is None else self.propagation.share(name))
+        return tuple(read(named) for named in name_fields())
 
 
-# `Assumptions` fields by how they hold names (`parts._aliased`, `Assumptions.held_for`; a test keeps them complete):
-# lists of names, lists of tensors (the init-coherent ones, matched by random source, which `parts` copies share),
-# (parameter, value) and (tensor, value) pairs, none; and ``propagation`` (its uses' shares)
-NAME_LISTS = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
-TENSOR_LISTS = ("init_coherent",)
-PARAM_PAIRS = ("structures", "update_ranks")
-TENSOR_PAIRS = ("broadcast_means",)
-UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
-           "sinkhorn_defect_decay", "desiderata", "held_selection", "route_margin_exponent")
+class NamedField(NamedTuple):
+    path: tuple[str, ...]        # attribute path from the `Assumptions`
+    kind: str                    # "tensor" or "param" names, or "random": tensors matched by random source
+    fallback: str | None         # sibling attribute read for an unlisted name
+
+
+def name_fields(cls: type | None = None, path: tuple[str, ...] = ()) -> tuple[NamedField, ...]:
+    """Every field of `Assumptions` holding names, nested dataclasses included, as each field declares it: metadata
+    ``names`` (the kind, or None for a field naming nothing) or ``nested`` (the dataclass whose fields to read).
+    Entries are names, (name, value) pairs or tensors (`entry_name`); `solve._without_pruned`, `parts._aliased` and
+    `Assumptions.held_for` all walk it; a field declaring neither or both raises (the declaration is read, never
+    the annotation)."""
+    found = []
+    owner = cls or Assumptions
+    for f in fields(owner):
+        where = f"{owner.__name__}.{f.name}"
+        if not f.metadata.keys() & {"names", "nested"}:
+            raise TypeError(f"{where} declares neither names nor nested metadata")
+        if f.metadata.keys() >= {"names", "nested"}:
+            raise TypeError(f"{where} declares both names and nested metadata")
+        if "nested" in f.metadata:
+            found += name_fields(f.metadata["nested"], path + (f.name,))
+        elif f.metadata["names"] is not None:
+            found.append(NamedField(path + (f.name,), f.metadata["names"], f.metadata.get("fallback")))
+    return tuple(found)
+
+
+def entry_name(entry) -> str:
+    return entry if isinstance(entry, str) else entry[0] if isinstance(entry, tuple) else entry.name
+
+
+def held(owner, path: tuple[str, ...]):
+    """The value at ``path`` below ``owner``; None where a nested dataclass is absent."""
+    for attr in path:
+        if owner is None:
+            return None
+        owner = getattr(owner, attr)
+    return owner
+
+
+def with_held(owner, path: tuple[str, ...], value):
+    """``owner`` with the value at ``path`` replaced (unchanged where a nested dataclass is absent)."""
+    inner = getattr(owner, path[0])
+    if len(path) > 1:
+        value = None if inner is None else with_held(inner, path[1:], value)
+        if inner is None:
+            return owner
+    return replace(owner, **{path[0]: value})
 
 
 def _unit(value, what: str):

@@ -339,7 +339,7 @@ def test_coupling_exponents_follow_the_derivation():
 
 def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(monkeypatch):
     """Each failure of `blocks`' training state is a reported undetermined lambda, as `path_change`'s is: a factor
-    no gradient reaches (derived frozen), a frozen one, a state without its gradient, and the
+    no gradient reaches (held at its init: `onset.untrained`), a frozen one, a state without its gradient, and the
     state's own `DerivationError` (also through lint)."""
     def chain(stop: bool, freeze: str | None = None):
         g = Graph()
@@ -350,7 +350,8 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
             g.freeze(freeze)
         return derive_for(g, SGD)
 
-    with pytest.raises(ValueError, match="W_1: lambda is undetermined: no gradient reaches it$"):
+    with pytest.raises(ValueError, match=r"W_1: lambda is undetermined: it has no update \(no gradient reaches it: "
+                                         r"held at its init\)"):
         blocks(chain(stop=True), SGD, "W_1", "W_2")
     with pytest.raises(ValueError, match=r"W_2: lambda is undetermined: it has no update \(frozen\)"):
         blocks(chain(stop=False, freeze="W_2"), SGD, "W_1", "W_2")
@@ -463,9 +464,9 @@ def test_reduction_seed_counts_positions_and_exposure():
     x = g.input("x", d, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     g.loss(g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2, top=1), "routed"))
-    assert parameter_exposures(g, ("expert",))["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
+    assert parameter_exposures(g)["expert"].scale == Mono.of(experts=-1)     # B a / N, a fixed
     for name in ("router", "expert"):
-        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + parameter_exposures(g, (name,))[name].scale
+        assert reductions(g, name)["examples"] == Mono.of(batch=1, positions=1) + parameter_exposures(g)[name].scale
     assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
 
 

@@ -502,9 +502,9 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
         for name in before:
             if before[name] is not None and after[name] is not None:
                 effects[f"{kind}[{name}]"] = after[name].get("t") - before[name].get("t")
-    for name, r in base.params.items():
-        if r.grad is not None and alt.params[name].grad is not None:     # None: no gradient reaches it
-            effects[f"grad[{name}]"] = alt.params[name].grad.get("t") - r.grad.get("t")
+    for name in base.params:
+        if name in alt.params:
+            effects[f"grad[{name}]"] = alt.params[name].grad.get("t") - base.params[name].grad.get("t")
     for name in base.grad:
         if base.grad[name] is not None and alt.grad.get(name) is not None:
             effects[f"back[{name}]"] = alt.grad[name].get("t") - base.grad[name].get("t")
