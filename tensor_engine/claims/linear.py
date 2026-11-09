@@ -120,10 +120,10 @@ LINEAR_LOOKUP = Claim(
                "and the grown part act on one weight entry per output. Not covered (assumptions of the rules, not of "
                "this identity): the selected column of an UPDATE is the entry of the optimizer's step at that column, "
                "whose size the optimizer calculus sets from the column-sparse gradient (it reads a lookup-only "
-               "parameter's fan-in as 1: `param_geometry.ParamGeometry.read_fan_in`); distinct examples select "
-               "distinct columns (repeated tokens add their updates into one column); a norm-ball or sphere "
-               "retraction of the WHOLE matrix (`Manifold(per=\"matrix\")`) rescales by the full Frobenius norm and so "
-               "is not the per-column step the calculus reads."),
+               "parameter's fan-in as the rows a step reads: `param_geometry.ParamGeometry.read_fan_in`); distinct "
+               "examples select distinct columns (repeated tokens add their updates into one column); a norm-ball or "
+               "sphere retraction of the WHOLE matrix (`Manifold(per=\"matrix\")`) rescales by the full Frobenius norm "
+               "and so is not the per-column step the calculus reads."),
     terms=(),
     constants=(("fan_in", F(0)),),
     lean_identity="""
@@ -141,6 +141,46 @@ LINEAR_LOOKUP = Claim(
 ∀ (N f σ κ : ℝ), 0 < N →
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ (-f / 2)) ^ 2))
     = (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ {k_fan_in} * (N ^ (0 : ℝ)) ^ 2))
+""",
+)
+
+LINEAR_LOOKUP_ROWS = Claim(
+    name="linear_lookup_rows",
+    used_by=("rulelang.vocabulary.read_share (a lookup row's mean-loss gradient over one use's: the `read_share` the "
+             "lookup's `PARAM_ACTIVATION` adds)"),
+    statement=("The executed weight VJP (`Ops.linearWeightVjp`) of a lookup read by U uses of one example, use u "
+               "with one-hot input e_{id u} and output gradient g_u, under the mean loss (gradient g_u / U at use "
+               "u): table entry (i, t) is k (sum over the c_t uses holding id t of g_u i) / U, so a row no use holds "
+               "gets an exact zero and, with every use's ms(g_u) <= B (ms = mean square over the m outputs), "
+               "ms(row t) <= (c_t / U)^2 k^2 B: the row's gradient is at most the share c_t / U of one use's (k g_u). "
+               "The counts sum to U; a read row's share is in [1/U, 1]; injective ids (a position index within an "
+               "example) give share <= 1/U. Exponent reading (`read_share`): a share bounded by C N^share (the "
+               "encoding's law, `param_geometry.LookupLaw`) or by the one-use floor C N^-uses is bounded by "
+               "C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). "
+               "Deterministic except which bound the share obeys: a token id's c_t / U <= C max(1/V, 1/U) is the "
+               "stated UNIFORM_IDS for a typical row (Zipf ids break it; at U ~ V the largest row carries a log "
+               "factor, balls into bins); a position index's share is 1/U by the injective case."),
+    terms=((("share", F(1)),), (("uses", F(-1)),)),
+    counts=("uses",),
+    terms_kind="alternatives",
+    lean_identity="""
+∀ (m V U : ℕ) (k B : ℝ) (ids : Fin U → Fin V) (g : Fin U → Fin m → ℝ) (c : Fin V → ℕ),
+  (∀ t, c t = (Finset.univ.filter (fun u => ids u = t)).card) →
+  (∀ i t, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
+      (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t =
+    k * ((∑ u ∈ Finset.univ.filter (fun u => ids u = t), g u i) / (U : ℝ))) ∧
+  ((∀ u, (∑ i, g u i ^ 2) / (m : ℝ) ≤ B) → ∀ t,
+    (∑ i, Ops.linearWeightVjp k (fun u i' => g u i' / (U : ℝ))
+      (fun u => (Pi.single (ids u) (1 : ℝ) : Fin V → ℝ)) i t ^ 2) / (m : ℝ) ≤
+    ((c t : ℝ) / (U : ℝ)) ^ 2 * (k ^ 2 * B)) ∧
+  (∑ t, c t) = U ∧
+  (∀ t, 0 < c t → 1 / (U : ℝ) ≤ (c t : ℝ) / (U : ℝ) ∧ (c t : ℝ) / (U : ℝ) ≤ 1) ∧
+  (Function.Injective ids → ∀ t, (c t : ℝ) / (U : ℝ) ≤ 1 / (U : ℝ))
+""",
+    lean_scaling="""
+∀ (N s u C ρ : ℝ), 1 ≤ N → 0 ≤ ρ →
+  (ρ ≤ C * N ^ ({c0_share} * s) ∨ ρ ≤ C * N ^ ({c1_uses} * u)) →
+  ρ ≤ C * N ^ max ({c0_share} * s) ({c1_uses} * u)
 """,
 )
 
@@ -305,8 +345,8 @@ LINEAR_ZERO_INIT_GROWN = Claim(
 """,
 )
 
-CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_BACKWARD_ADJOINT,
-          LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED)
+CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS,
+          LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED)
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)

@@ -1,3 +1,4 @@
+from enum import Enum
 import copy
 import functools
 from dataclasses import fields, is_dataclass
@@ -250,6 +251,8 @@ def _freeze(value, parameter_names=None, seen=None):
             None if value.param is None else _freeze(value.param),
             _freeze(value.attrs),
         )
+    if isinstance(value, Enum):
+        return (type(value).__qualname__, value.value)
     if hasattr(value, "__dict__") and not vars(value):
         return (type(value).__qualname__, ())
     if id(value) in seen:

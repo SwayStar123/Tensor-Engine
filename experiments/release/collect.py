@@ -16,7 +16,7 @@ from . import analyze
 from experiments import verdicts
 from . import sweep
 from .arms import TUNED_ROLES
-from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED, on_gpu
+from .coord import ARCHS, ARMS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, on_gpu
 from .data import Order
 from .train import digest, next_logged
 
@@ -293,6 +293,80 @@ def _target_gates(runs):
     )
 
 
+class Diverged(ValueError):
+    """A compared seed diverged inside seed 1's block: gate 2.1's arm is undetermined, which fails (PROTOCOL 2.1)."""
+
+
+def _seed_curves(runs, arch, arm, compared):
+    """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
+    block around its best point (`sweep.finite_block`); the compared seeds' losses there). A known failure beats missing
+    runs elsewhere: Diverged where a compared run in a block diverged, ValueError (naming the curve) when a width's
+    seed-mean spline has no interior minimum (`verdicts.spline_optimum`); else Pending (the first width's) while runs
+    are missing."""
+    curves, diverged, pending = [], [], []
+    for width in sweep.PROTOCOL["widths"]:
+        name = f"{arch} {arm} W d{width}"
+        rows = [row for row in runs if row.get("stage") == "W" and row.get("arch") == arch and row.get("arm") == arm
+                and row.get("width") == width]
+        losses = {}
+        for row in rows:
+            if (row["log2_lr"], row["seed"]) in losses:
+                raise ValueError(f"{name}: two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
+            losses[row["log2_lr"], row["seed"]] = analyze.measured_loss(row)
+        first = sorted(x for x, seed in losses if seed == 1)
+        registered = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["W"])
+        if not set(registered) <= set(first):
+            pending.append(analyze.Pending(f"{name}: seed 1's grid is incomplete"))
+            continue
+        if not set(sweep.extension_lrs("W", arch, arm, [row for row in rows if row["seed"] == 1])) <= set(first):
+            pending.append(analyze.Pending(f"{name}: seed 1's best point is a grid edge and its extension has not run"))
+            continue
+        block = sweep.finite_block(first, [losses[x, 1] for x in first])
+        if lost := [(x, seed) for seed in compared for x in block if not math.isfinite(losses.get((x, seed), 0.0))]:
+            diverged.append(f"{name}: undetermined: compared runs (lr, seed) {lost} diverged inside seed 1's block")
+            continue
+        if missing := [(x, seed) for seed in compared for x in block if (x, seed) not in losses]:
+            pending.append(analyze.Pending(f"{name} lacks runs (lr, seed) {missing}", missing))
+            continue
+        table = [[losses[x, seed] for x in block] for seed in compared]
+        try:
+            verdicts.spline_optimum(block, [sum(column) / len(column) for column in zip(*table)])
+        except ValueError as error:
+            raise ValueError(f"{name}: {error}") from error
+        curves.append((block, table))
+    if diverged:
+        raise Diverged("; ".join(diverged) + " (cut there, the compared seeds would choose the tested grid)")
+    if pending:
+        raise pending[0]
+    return curves
+
+
+def _arm21(runs, arch, arm):
+    """One arm's gate-2.1 decision as (status, note): the compared seeds (`sweep.w_compared_seeds`) on each W width's
+    seed-1 grid (`_seed_curves`; a compared seed diverging there or a width whose seed-mean spline has no interior
+    minimum fails); the Engine's drift slope shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni argmin reaches, exact, PROTOCOL 2.1)."""
+    tau = analyze.drift_tolerance(arch)
+    try:
+        found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.w_compared_seeds()),
+                                       [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
+    except analyze.Pending as error:
+        return "MISSING", str(error)
+    except ValueError as error:
+        return "FAIL", f"{arch} {arm}: {error}"
+    low, high = found["bounds"]
+    note = f"{arch} {arm}: slope {found['slope']:+.3g} in [{low:+.3g}, {high:+.3g}]"
+    note += f", τ {tau:.3g}" if arm == "engine" else ""
+    return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note
+
+
+def _gate21(runs):
+    """Gate 2.1 as (status, detail): `_arm21` per architecture and arm; an arm that fails fails the architecture even
+    while the other's runs are missing (MISSING)."""
+    decided = {(arch, arm): _arm21(runs, arch, arm) for arch in ("llama", "deepseek") for arm in ("engine", "sp")}
+    statuses = [_combine([decided[arch, arm][0] for arm in ("engine", "sp")], "FAIL") for arch in ("llama", "deepseek")]
+    return _combine(statuses, "FAIL"), "".join(f"; {note}" for _, note in decided.values())
+
+
 def _stage2(runs, root):
     duplicate = len(runs) != len(
         {
@@ -336,10 +410,8 @@ def _stage2(runs, root):
         compared = range(2, analyze.arch_seed_count(runs, "deepseek") + 2)
     except ValueError:    # no seed count yet (Pending or undetermined): DeepSeek's one-lr curves cannot be complete
         compared = ()
-    optima = {}
     stable = True
     complete = True
-    width_complete = True
     checked_curves = 0
     for key, values in curves.items():
 
@@ -380,37 +452,13 @@ def _stage2(runs, root):
         else:
             curve_complete = seeds[1] >= set(xs)
         complete &= curve_complete
-        if key[0] == "W" and key[2] in ("sp", "engine"):
-            width_complete &= curve_complete
         stable &= best not in (0, len(ys) - 1)
         stable &= all(
             math.isfinite(ys[index])
             for index in range(max(0, best - 1), min(len(ys), best + 2))
         )
-        interior = analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
-        stable &= interior
-        if key[0] == "W" and interior:    # located by the seed-averaged parabola
-            optima[(key[1], key[2], key[3])] = analyze.parabola_fit(xs, ys)
-    gate21 = "MISSING"
-    if all(
-        (arch, arm, width) in optima
-        for arch in ("llama", "deepseek")
-        for arm in ("sp", "engine")
-        for width in sweep.PROTOCOL["widths"]
-    ):
-        passed = True
-        for arch in ("llama", "deepseek"):
-            fits = {arm: [optima[(arch, arm, width)] for width in sweep.PROTOCOL["widths"]] for arm in ("engine", "sp")}
-            axis = [math.log2(width) for width in sweep.PROTOCOL["widths"]]
-            passed &= verdicts.drift_fixed(axis, *zip(*fits["engine"]), analyze.drift_tolerance(arch))
-            passed &= verdicts.drift_negative(axis, *zip(*fits["sp"]))
-        gate21 = (
-            "FAIL"
-            if duplicate
-            else (
-                "PASS" if passed and width_complete else "MISSING" if not width_complete else "FAIL"
-            )
-        )
+        stable &= analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
+    gate21, gate21_detail = _gate21(runs)
     (transfer, transfer_detail), (beta, beta_detail) = _target_gates(runs)
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
@@ -460,8 +508,9 @@ def _stage2(runs, root):
     return [
         (
             "2.1 engine optimum fixed",
-            "Engine's optimum slope within ±τ per doubling (TOST, nominal 0.05, measured ≤ 0.064: an approximation), "
-            "SP's below 0 (one-sided 0.05; weighted fit)",
+            "Engine's optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
+            f"2..{sweep.w_compared_seeds()[-1]} on seed 1's grid, bounds on the slope of their expected-loss splines' "
+            "argmins (Bonferroni argmin reaches, exact; PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),
         ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
@@ -508,8 +557,8 @@ def _coord_passed(result):
 def _coord_result(directory, arch):
     """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: a pilot
     that supports no seed count (the chain stops before the gate), a gate result not run at its count file's seeds and
-    widths (a stale gate output that coord skipped over), or one that is not the registered gate on a GPU (PROTOCOL
-    1a.1 never uses a CPU number)."""
+    widths (a stale gate output that coord skipped over) or not at ``arch``'s registered widths (`coord.WIDTHS`), or
+    one that is not the registered gate on a GPU (PROTOCOL 1a.1 never uses a CPU number)."""
     path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
     count = json.loads(count_path.read_text()) if count_path.exists() else None
     if count is not None and count["seeds"] is None:
@@ -520,6 +569,9 @@ def _coord_result(directory, arch):
     if count is None or (result.get("seeds"), result.get("widths")) != (list(range(1, count["seeds"] + 1)),
                                                                          count["widths"]):
         return {"passed": False, "reason": f"{arch}: not run at its count file's seeds and widths"}
+    if result["widths"] != list(WIDTHS[arch]):
+        return {"passed": False, "reason": f"{arch}: run at widths {result['widths']}, not its registered "
+                                           f"{list(WIDTHS[arch])}"}
     device = result.get("device")
     if result.get("kind") != "gate" or device is None or not on_gpu(device):
         return {"passed": False, "reason": f"{arch}: not the gate on a GPU (kind {result.get('kind')}, device "
@@ -532,9 +584,7 @@ def gate_rows(stage, root, runs, output):
     root = Path(root)
     failed = [row for row in runs if row.get("finished") is not True and row.get("diverged") is None]
     if stage == "1a":
-        coords = []
-        for arch in ("llama", "deepseek"):
-            coords.append(_coord_result(root / "coord", arch))
+        coords = [_coord_result(root / "coord", arch) for arch in ARCHS]
         coord_status = (
             "MISSING"
             if any(row is None for row in coords)

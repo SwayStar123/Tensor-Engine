@@ -271,10 +271,15 @@ All trigger only with a divisor (norm) downstream. One root cause (A4). This blo
 hardsigmoid SE gates, DeltaNet with β = 1 plus an output norm, shared-QK linear attention, and zero-init shortconv. The
 hardswish / relu6 lower bound is a small missing claim.
 
-Unclassified candidates found while shrinking A13 (not triaged; reproduce with the A13 case, d = 32):
-- **C1:** without the sigmoid, every `delta` fires under both gradient scales (W_out −1.36 under SGD, −0.86 at init).
-- **C2:** with the loss directly on the mix (no W_out), the grad and param rows fail under both scales: W_gate grad,
-  engine +0.5, measured 0.
+Candidates found while shrinking A13 (triaged at d = 32, batch 4 x 16, ratios 1-8, 16-24 seeds):
+- **C1** (no sigmoid): rows equal A13's within CI. SGD `delta` W_gate / mix (−0.58 / −0.65) are A13 (−0.09 / −0.15
+  under `gradient_scale="init"`). `delta W_out` is finite size: under Adam −0.265 ± 0.007 vs the engine's
+  `sign_update_coherence` crossover (3.14x base) at −0.262 (base 128: −0.110 vs −0.116); under SGD −0.31, falling to
+  −0.14 at base 128, no crossover recorded. The report's −1.36 / −0.86 came from base widths 2–16.
+- **C2** (loss on the mix): stated. Cross-entropy over m ~ width classes has gradient p − onehot: grad mix −0.526 ±
+  0.004 (engine 0), W_gate grad −0.01 (engine +1), SGD `delta` −0.99. `Graph.loss` seeds Θ(1) per coordinate (solve.py
+  `_backward_sweep`); every rule upstream of a loss over a scaled dim states `UNIT_LOSS_GRADIENT`. Not reachable with
+  one exponent per tensor (`docs/research/theory_fuzzer.md`).
 
 ### Validation and diagnostics (no shipped coefficient changes)
 
@@ -365,6 +370,31 @@ Already closed-form (follow-ups, not questions):
   - This is the stream's update-driven decay under α = 1, which `test_transformer_depth` already lists as an expected
     deviation.
   - It is unexplained in theory; it joins Q2's depth question in todo.
+
+## Rerun after task 77 (2026-11-07)
+
+At the PR head (7130d0529): `check` on seeds 0–39 under SGD / Adam / Muon / Lion, `optim cases`, and the arch sweep at
+shrink budget 0 on 19 seeds (0–4, 6, 8, 9, 11, 14, 15, 19, 23, 25, 26, 30, 31, 36, 37; chosen for A2 / A13 / seq content).
+
+| Finding | master | task 77 |
+|---|---|---|
+| A2 | position-table grad seq^0 (measured −1.02) | seq^-1 at both gradient scales; no seq row near −1 in the sweep |
+| A3, p11, K^0 | slow / hybrid lr returned (SGD ½, Adam 0) | Undetermined, `NO_ISO_HORIZON_FAMILY` |
+| A4 / B1 | seeds 2, 13, 16, 17, 31, 32, 33 refused under Adam | all 40 seeds derive under all four optimizers (160 / 160) |
+| A5 | offset quadratic −3/2 vs −2 | derived (`TrainingScale.displacement`): −2, residual +0.002 vs the exact optimum |
+| A6 | gain before a norm gets lr 1, wd 1 | unstepped (`LOSS_INVARIANT_PARAMETER`, the norm's eps dominance) |
+| A8 | `sgd_clipped` mismatch | Undetermined where the clip may bind (also under wrappers) |
+| A9 | input reading mismatch | Undetermined (off the family); the absolute reading is the only correct one |
+| A12 | KeyError | derives; dead parameters unstepped |
+| M9 | slow `Dual(sign)` derived | refused |
+| A1, A7, A13, C2 | silent | read or stated (`RANK_READING` / `FULL_RANK_GRADIENT`, `ROUTED_SELECTION`, `TRAINING_GRADIENT_LR`, `UNIT_LOSS_GRADIENT`) |
+| A10 | fixed-memory Lion / Muon Undetermined | Lion and exact-polar Muon derive (B/D)^½ (task 79); quintic Muon open |
+| A11 | open | open (depth-read seeds 4, 8, 9 fire `delta` + depth) |
+
+Sweep verdicts (every recipe derived): agree 13799, mismatch 1180, unresolved 3041, unobservable 512. The groups left
+are known: SGD `delta` − width (A13 and finite size at base widths 2–16), zero-init depth reads (A11), the uncalibrated
+seq systematic (param ≈ −½), the α = 1 stream decay along depth (seeds 0, 6, 11), and seed 11's `forward` − width
+(X −0.32, identical on master). Nothing new; no crash.
 
 ## Limits of this run
 

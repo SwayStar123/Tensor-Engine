@@ -397,7 +397,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
     from .primitives.base import ANY, POSITION
     graph = d.graph
     geometry = param_geometry(graph)
-    kinds, _, _ = invariances(graph)
+    kinds = invariances(graph).kinds
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
     out = {}

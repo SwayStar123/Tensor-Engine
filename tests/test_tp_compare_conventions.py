@@ -8,6 +8,7 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from experiments.tp_reference import zoo
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, limit_reference, parameterize
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.onset import init_forward, untrained
 from tensor_engine.tp.compare import Row, _bound_rows, init_bounds
 
@@ -141,11 +142,13 @@ def test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts():
 
 @pytest.mark.parametrize(("optimizer", "lr"), [(ADAM, 0.02), (SGD, 0.5)], ids=["adam", "sgd"])
 def test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees(optimizer, lr):
-    """The loss is invariant to b_k (`onset.invariant_params`): it is untrained, held at its zero init with no lr
-    (`onset.untrained`), so it has no update rows and the limit agrees on every row; a planted fault still fires."""
+    """The loss is invariant to b_k (`onset.invariant_params`): it is untrained (`onset.untrained`), so not stepped,
+    and zero at init it stays zero, its op dropped (`Derivation.unstepped`): no lr, no update rows, and the limit
+    agrees on every row; a planted fault still fires."""
     g = key_bias()
     d = derive_for(g, optimizer)
-    assert "b_k" in untrained(g) and d.params["b_k"].mu is None and parameterize(d, optimizer)["b_k"].lr is None
+    assert "b_k" in untrained(g) and "b_k" not in d.params and d.unstepped["b_k"][0] is LOSS_INVARIANT_PARAMETER
+    assert parameterize(d, optimizer)["b_k"].lr is None
     base = {"vocab": 8, "d": 128, "heads": 16, "head_dim": 8}
     rows = kinds(reference(d, base, lr=lr))
     assert not any(quantity == "update" and name == "b_k" for quantity, name, _ in rows)

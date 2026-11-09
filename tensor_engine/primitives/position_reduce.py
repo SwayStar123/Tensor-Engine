@@ -2,6 +2,7 @@
 (``operation="table"``: output row i sums table[i, j] times input position j, e.g. a graph's segment sum or a dense
 fixed adjacency), the reduction a one-row table is."""
 import math
+from typing import Literal, get_args
 
 from ..assumptions import Stated
 from ..capture import averaged
@@ -16,6 +17,7 @@ from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
+Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table over a fixed axis
 
 
 INDEPENDENT_POSITIONS = Stated(
@@ -75,14 +77,15 @@ class PositionReduce(Primitive):
         return tuple(layout)
 
     @staticmethod
-    def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation="mean", table=None):
+    def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation: Operation = "mean",
+                        table=None):
         recorded = x.physical_layout
         if recorded is None:
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}")
         if input_shape is not None and tuple(input_shape) != recorded:
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}")
         input_shape = reduction_shape(x, name, input_shape)
-        if operation not in ("mean", "sum", "table") or (operation == "table") != (table is not None):
+        if operation not in get_args(Operation) or (operation == "table") != (table is not None):
             raise ValueError(f"{name}: unsupported position reduction {operation}")
         if table is not None:
             table = _checked_table(name, table, axes)

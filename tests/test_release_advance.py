@@ -67,7 +67,12 @@ def test_diverged_high_edge_is_a_result_not_a_minimum(tmp_path):
     state, due, _, _ = advance.decide(tmp_path, "small")
     assert (state, due.key) == ("submit", "seeds")    # interior minima: no extension, and no failure
     seeds = advance.expected(due, "small", tmp_path)
-    assert {c["log2_lr"] - sweep.PROTOCOL["centres"][c["arch"]][c["arm"]] for c in seeds} == {-0.5, 0.0, 0.5}
+    gated = lambda c: c["stage"] == "W" and c["arm"] in ("engine", "sp")    # gate 2.1's arms
+    offsets = lambda chosen: {c["log2_lr"] - sweep.PROTOCOL["centres"][c["arch"]][c["arm"]] for c in seeds
+                              if gated(c) == chosen}
+    assert offsets(False) == {-0.5, 0.0, 0.5}    # other stages, and W's muP
+    assert offsets(True) == {-1.5, -1.0, -0.5, 0.0, 0.5, 1.0}    # seed 1's grid up to its diverged edge
+    assert any(c["stage"] == "W" and c["arm"] == "mup" for c in seeds)
 
 
 def test_diverged_high_edge_with_a_low_edge_minimum_extends_downwards(tmp_path):
@@ -377,7 +382,7 @@ def test_a_target_run_costs_the_protocols_compute_arithmetic(variant):
     (width, depth), = sweep._shape("T", "llama", variant)
     tokens = sweep.base_config(variant, "T", "llama", "sp", width, depth, 0.0, 1)["tokens"]
     flops = tokens * (6 * (nonembedding_params("llama", width, depth) + 50304 * width) + 6 * depth * 1024 * width)
-    mfu = 0.25 if width <= 512 else 0.35 if width == 1024 else 0.40
+    mfu = 0.25 if width <= 512 else 0.35 if width <= 1024 else 0.40
     assert sweep.run_gpu_hours(variant, "T", "llama") == pytest.approx(flops / (989e12 * mfu) / 3600)
 
 

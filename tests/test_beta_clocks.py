@@ -21,7 +21,8 @@ DECLARED = dict(stationary_mean_response=Mono(), integrated_covariance=-H)
 
 
 def _scale(**kwargs):
-    return TrainingScale(Mono.of(tokens=-1), axis_ranges=RANGES, mean_noise_ratio=1, **kwargs)
+    """On the iso-horizon family: A ~ sigma B^-1/2 (B/D)^1/2."""
+    return TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=RANGES, mean_noise_ratio=1, **kwargs)
 
 
 # p15's table: gap 1 - beta ~ K^-a remembers O(1) steps (a = 0), K^a (0 < a < 1), K (a = 1), longer than the run (a > 1)

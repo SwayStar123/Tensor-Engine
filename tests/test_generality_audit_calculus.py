@@ -108,12 +108,8 @@ def _fixed_vocab():
 
 
 @pytest.mark.parametrize("build, param", [
-    pytest.param(_declared_counts, "W_h1", marks=pytest.mark.xfail(
-        strict=True, raises=AssertionError,
-        reason="GA2-O-2: rank='full' is not checked against declared base counts (8 uses < width 1024)")),
-    pytest.param(_fixed_vocab, "W_h", marks=pytest.mark.xfail(
-        strict=True, raises=AssertionError,
-        reason="GA2-O-2: rank='full' states FULL_RANK_GRADIENT though the fixed vocab (8) caps the rank")),
+    (_declared_counts, "W_h1"),
+    (_fixed_vocab, "W_h"),
 ])
 def test_full_rank_premise_is_checked_against_the_base_counts(build, param):
     """Where base counts refute 'full', default Shampoo2 refuses it or derives the rule of the engine's read rank."""

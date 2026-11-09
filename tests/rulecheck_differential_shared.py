@@ -657,6 +657,8 @@ def _op_fields(op) -> dict:
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     f["stack_depth"] = _o(vocabulary.VARS["stack_depth"](SimpleNamespace(op=op)))
+    lookup = p is not None and is_lookup_input(op.inputs[0])
+    f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
     f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _o(p.group if p else None)
@@ -1331,21 +1333,21 @@ def test_copy_axis_name_is_encoded():
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
     """Arguments of the exact evaluation `derive_for` ends with: `derive_for` itself runs (so the assumptions it
     fills in, structures, update ranks, init coherence, and coupling diagnostics are the real ones); the last
-    evaluation of the graph itself is the final one. ``init_independent_of`` is passed to `derive_for`."""
+    evaluation of the graph it derived (``graph`` less the parameters it does not step, `unstepped_graph`) is the
+    final one. ``init_independent_of`` is passed to `derive_for`."""
     captured = []
     real = solve._evaluated
 
     def spy(g, scales, assumptions=Assumptions(), factors=None, unsettled=False):
-        if g is graph:
-            captured.append((g, scales, assumptions, factors))
+        captured.append((g, scales, assumptions, factors))
         return real(g, scales, assumptions, factors, unsettled)
 
     solve._evaluated = spy
     try:
-        solve.derive_for(graph, optimizer, assumptions, init_independent_of)
+        derived = solve.derive_for(graph, optimizer, assumptions, init_independent_of).graph
     finally:
         solve._evaluated = real
-    return captured[-1]
+    return [c for c in captured if c[0] is derived][-1]
 
 
 def final_values(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
@@ -3164,9 +3166,9 @@ def _encoding_witness(key, args, owner, values, fields):
         field = fields.get(attr, attr) if owner is op else UPSTREAM_FIELDS.get(attr)
         encoded = []
         for value in pair:
-            if field == "fixed_sums":
+            if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
-                encoded.append(_op_fields(op)["fixed_sums"])
+                encoded.append(_op_fields(op)[field])
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                 if isinstance(value, tuple):
                     size = total_size(value)
@@ -3207,7 +3209,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "copy_axis": "copy_axis_size"}
+              "copy_axis": "copy_axis_size", "uses": "read_share"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
