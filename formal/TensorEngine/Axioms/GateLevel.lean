@@ -8,5 +8,6 @@ namespace TensorEngine
 
 #print axioms lack_of_fit_level_identity_holds
 #print axioms lack_of_fit_distance_scalar_identity_holds
+#print axioms lack_of_fit_level_witness
 
 end TensorEngine

@@ -66,7 +66,7 @@ LACK_OF_FIT_DISTANCE_SCALAR = Claim(
 
 CLAIMS = (LACK_OF_FIT_LEVEL, LACK_OF_FIT_DISTANCE_SCALAR)
 
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = ("lack_of_fit_level_witness",)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())
