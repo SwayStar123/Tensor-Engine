@@ -33,6 +33,7 @@ In `docs/todo.md`'s "Now" order:
   partitioned and dependency-ordered, prior results as givens (memory: gpt-pro-no-overlap).
 
 ## gpt-6-pro queue
+P37 (path-mix null set, gate 1a.1's count) and P38 (drift test under loss-dependent divergence, gate 2.1) written;
 P29–P36 (task 95, in results/pro_prompts/; "Beyond" lines de-overlapped; P36 = attention's score scale, (C)) with
 the user. Answers → a moonshots-4
 lead.
