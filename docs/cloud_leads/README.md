@@ -105,6 +105,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 108 | generality audit groups 1, 2, 3, 5, implemented by local Codex (one PR per group) |
 | 109 | Lean build time: module-level cache on R2, incremental checks, lean-beam trial |
 | 110 | fewer assumptions: derive, check or prove what the engine only states |
+| 111 | test-result cache: rerun only the tests whose executed code changed |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

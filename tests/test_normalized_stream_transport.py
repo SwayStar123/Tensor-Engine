@@ -84,6 +84,7 @@ from experiments.normalized_stream_transport import (
     transported_perturbations,
 )
 from tensor_engine import torch_ops
+from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.normalized_stream_shared import shared_derivation  # noqa: F401
 
@@ -1313,3 +1314,65 @@ def test_constants_main_prints_the_full_and_truncated_rows(monkeypatch, capsys):
         fields = row.split()
         assert len(fields) == 27 and (fields[12], fields[14]) == ("40", "16")
     assert rows[0].split()[25] == "-" and float(rows[1].split()[25]) > 0
+
+
+def _stream_with_branch_end(end, act="relu", between=False, **norm_kw):
+    """An MLP branch into a normalised residual: ``end`` None leaves it raw, else a norm of that epsilon ends it
+    (``between``: a reshape, a value-preserving op, after it)."""
+    from tensor_engine import Graph, Mono
+
+    g = Graph()
+    d, d_ff = g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    h = g.stream(g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_e"), "embed_norm", gain=False),
+                 "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.act(g.linear(h, d_ff, "W_a"), act, name="act"), d, "W_b")
+    if end is not None or norm_kw:
+        b = g.norm(b, "branch_norm", gain=False, **({} if end is None else {"eps": end}), **norm_kw)
+    if between:
+        b = g.reshape(b, b.dims, "regrouped")
+    g.loss(g.linear(g.residual(h, b, "res", normalized="step"), g.dim("out"), "W_out"))
+    return g
+
+
+def _transport_issues(graph):
+    from tensor_engine import ADAM, derive_for
+
+    return [i for i in derive_for(graph, ADAM).issues if "NORMALIZED_STREAM_TRANSPORT" in i]
+
+
+@pytest.mark.parametrize("build, reported", [
+    (lambda: _stream_with_branch_end(None), True),
+    (lambda: _stream_with_branch_end(None, act="gelu"), True),
+    (lambda: _stream_with_branch_end(0.0), True),
+    (lambda: _stream_with_branch_end(0.0, between=True), True),
+    (lambda: _stream_with_branch_end(1e-12), False),
+    (lambda: _stream_with_branch_end(1e-6), False),
+    (lambda: _stream_with_branch_end(1e-6, between=True), False),
+    (lambda: _stream_with_branch_end(None, default_eps=True), False),
+    (lambda: _stream_with_branch_end(1e-6, clamp=True, kind="l2"), False),
+])
+def test_unfloored_branch_is_reported(build, reported):
+    issues = _transport_issues(build())
+    assert bool(issues) == reported
+    assert all("not ended by a norm with a positive epsilon" in i for i in issues)
+
+
+@pytest.mark.parametrize("build", [lambda: prenorm_mlp_stack(stream="normalized"),
+                                   lambda: deep_transformer(stream="normalized")])
+def test_model_zoo_normalised_streams_have_floored_branches(build):
+    assert _transport_issues(build()) == []
+
+
+def test_the_transport_assumption_links_its_alpha_one_special_case():
+    """`NORMALIZED_STREAM_TRANSPORT` names `ngpt_transport_local` as a special case (the published map reads the link),
+    and both condition on the same quantity: the realised average of K_l times the normaliser's local constant."""
+    from tensor_engine.assumptions import NORMALIZED_STREAM_TRANSPORT
+    from tensor_engine.claims import CLAIMS
+    from tools.formalization_map import stated_sites
+
+    assert NORMALIZED_STREAM_TRANSPORT.special_cases == ("ngpt_transport_local",)
+    assert stated_sites()[0][NORMALIZED_STREAM_TRANSPORT.name]["special_cases"] == ["ngpt_transport_local"]
+    claim = CLAIMS["ngpt_transport_local"]
+    assert "17 + K k * NormStreamJoint.branchLam epsB" in claim.lean_identity
+    assert "average (not the minimum) of K_l Lambda_l" in NORMALIZED_STREAM_TRANSPORT.statement
+    assert "average of K_k Λ_k is O(1)" in claim.statement
