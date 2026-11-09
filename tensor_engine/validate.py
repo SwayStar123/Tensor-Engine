@@ -22,6 +22,7 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 """
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 from copy import deepcopy
@@ -34,6 +35,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
+from . import roles
 from .assumptions import NORM_EPS_DOMINANCE, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
 from .errors import UnsupportedMeasurementError
@@ -41,7 +43,6 @@ from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .parameterization import Gauge, MultiplierFree, parameterize
-from . import roles
 from .primitives import of
 from .rules import reselects
 from .primitives.keymask import objective
@@ -982,7 +983,8 @@ def _structural_position(traced, base_positions, name):
     if node is None:
         raise UnsupportedMeasurementError(f"{name}: no traced FX node records it")
     if node not in base_positions:
-        raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
+        raise UnsupportedMeasurementError(f"{name}: traced FX node {node!r} is absent from the base build (a "
+                                          "rewrite of the trace, e.g. a refolded convolution, renamed it)")
     return base_positions[node], role
 
 
@@ -1284,7 +1286,7 @@ class Verdict:
 
     @property
     def refuted(self) -> tuple[str, ...]:
-        return tuple(name for name, found in self.margins.items() if min(found) < 1)
+        return tuple(name for name, found in self.margins.items() if found and min(found) < 1)
 
     @property
     def confirmed(self) -> bool:
@@ -1330,8 +1332,8 @@ class ShippedModel:
 @dataclass(frozen=True)
 class UserModule:
     """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
-    example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s); no used
-    parameter is read (``w`` None)."""
+    example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s), each
+    permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None)."""
     build: Callable
     example: Callable
     traced: object
@@ -1344,32 +1346,51 @@ class UserModule:
         base = {name: self.traced.bases[name] for name in self.traced.build_axes}
         return self.build(**base) if self.traced.build_with_keywords else self.build(base["width"])
 
+    @functools.cached_property
+    def _base_positions(self) -> dict:
+        model = self._build()
+        return _node_positions(_symbolic_trace(model, self.example(model)), self.traced.stack_outside)
+
+    def _located(self, op) -> list | str:
+        """Per input of ``op``: (its structural position, role, its executed layout), or why one is not located."""
+        found = []
+        for t in op.inputs:
+            try:
+                position, role = _structural_position(self.traced, self._base_positions, t.name)
+            except UnsupportedMeasurementError as error:
+                return str(error)
+            layout = self.traced.executed_layouts.get(t.name)
+            if layout is None or role is not None:
+                return f"{t.name}: no recorded layout maps its module tensor to the executed one"
+            found.append((position, layout))
+        return found
+
     def executions(self, ops, seed: int) -> dict:
         """As `ShippedModel.executions`."""
-        traced, out, positions = self.traced, {}, {}
-        base_model = self._build()
-        base_positions = _node_positions(_symbolic_trace(base_model, self.example(base_model)), traced.stack_outside)
-        for op in ops:
-            try:
-                positions[op] = [_structural_position(traced, base_positions, t.name) for t in op.inputs]
-            except (UnsupportedMeasurementError, ValueError) as error:     # no record, or a node the base build lacks
-                out[op] = str(error)
-        reference_positions = frozenset(p for found in positions.values() for p, role in found if role is not None)
+        located = {op: self._located(op) for op in ops}
+        out = {op: found for op, found in located.items() if isinstance(found, str)}
         previous_multipliers = dict(_MULTIPLIERS)
         try:
             torch.manual_seed(seed)
-            model, inputs = _initialised(self._build().to(self.device), self.example, traced, self.derivation,
-                                         self.rules, dict(traced.bases), self.device, self.init_law)
-            traced.hold_modes(model.eval())
-            recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
+            model, inputs = _initialised(self._build().to(self.device), self.example, self.traced, self.derivation,
+                                         self.rules, dict(self.traced.bases), self.device, self.init_law)
+            self.traced.hold_modes(model.eval())
+            recorder = _ModuleRecorder(model, inputs, self.traced.stack_outside)
             with torch.no_grad():
                 recorder.run(*inputs)
         finally:
             _MULTIPLIERS.clear()
             _MULTIPLIERS.update(previous_multipliers)
-        for op, found in positions.items():
-            values = [_recorded_values(recorder, t.name, *at) for t, at in zip(op.inputs, found)]
-            out[op] = [(xs, None, None) for xs in zip(*values)]
+        for op, found in located.items():
+            if op in out:
+                continue
+            values = [[x.permute(sorted(range(len(layout)), key=layout.__getitem__)) if x.dim() == len(layout) else None
+                       for x in _recorded_values(recorder, t.name, position)]
+                      for t, (position, layout) in zip(op.inputs, found)]
+            if any(x is None for xs in values for x in xs):
+                out[op] = f"{op.output.name}: a module tensor's rank differs from its recorded layout's"
+            else:
+                out[op] = [(xs, None, None) for xs in zip(*values)]
         return out
 
 
@@ -1409,7 +1430,7 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
                 unmeasured.setdefault(op.output.name, reading)
             else:
                 margins[op.output.name].append(reading)
-    return Verdict({name: tuple(found) for name, found in margins.items() if name not in unmeasured}, unmeasured)
+    return Verdict({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

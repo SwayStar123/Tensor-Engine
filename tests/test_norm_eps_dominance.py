@@ -121,6 +121,16 @@ def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
         assert found.unmeasured == {"norm": "no row with a nonzero moment executed"}
 
 
+def test_a_seed_left_unmeasured_keeps_the_other_seeds_margins_and_blocks_confirmation():
+    shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
+
+    def every_other(ops, seed):
+        return shipped.executions(ops, seed) if seed % 2 == 0 else {op: [] for op in ops}
+    found = norm_eps_dominance(Replayed(shipped.derivation, every_other), seeds=3)
+    assert len(found.margins["norm"]) == 2 and min(found.margins["norm"]) >= 1
+    assert found.unmeasured.keys() == {"norm"} and not found.refuted and not found.confirmed
+
+
 def test_a_renormalised_residual_read_without_its_step_is_unmeasured():
     """A user's module supplies no used parameter: the nGPT residual's moment reads its step, so it is unmeasured."""
     shipped = _shipped(deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}, batch=2, seq=8)
@@ -145,22 +155,40 @@ class NormMLP(nn.Module):
         return self.down(self.norm(self.up(x)))
 
 
-EXAMPLE = lambda model: (torch.randn(8, 16),)  # noqa: E731
+class NormConv(nn.Module):
+    """Channels first (B, C, H, W): the module's layout is not the executor's (channels last)."""
+    def __init__(self, width, norm):
+        super().__init__()
+        self.up = nn.Conv2d(3, width, 3, padding=1, bias=False)
+        self.norm = norm(width)
+        self.down = nn.Conv2d(width, 2, 1, bias=False)
+
+    def forward(self, x):
+        return self.down(self.norm(self.up(x)))
 
 
-def _module_read(norm):
+DENSE = (NormMLP, lambda model: (torch.randn(8, 16),), {"x": "BF"})
+CONV = (NormConv, lambda model: (torch.randn(4, 3, 6, 6),), {"x": "BCHW"})
+
+
+def _module_read(norm, net=DENSE):
+    module, example, layout = net
+
     def read(eps):
         def build(width):
-            return NormMLP(width, lambda n: norm(n, eps=eps))
-        traced = trace(build, EXAMPLE, (16, 32), {"x": "BF"})
+            return module(width, lambda n: norm(n, eps=eps))
+        traced = trace(build, example, (16, 32), layout)
         d = derive(traced.graph)
-        return norm_eps_dominance(UserModule(build, EXAMPLE, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
+        return norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
     return read
 
 
-@pytest.mark.parametrize("norm", [nn.LayerNorm, nn.RMSNorm], ids=["layer", "rms"])
-def test_the_module_check_fires_where_an_epsilon_passes_the_moment(norm):
-    read = _module_read(norm)
+@pytest.mark.parametrize("norm, net", [(nn.LayerNorm, DENSE), (nn.RMSNorm, DENSE),
+                                       (lambda n, eps: nn.GroupNorm(4, n, eps=eps), CONV), (nn.BatchNorm2d, CONV)],
+                         ids=["layer", "rms", "group_conv", "batch_conv"])
+def test_the_module_check_fires_where_an_epsilon_passes_the_moment(norm, net):
+    """Read in the executor's layout: a channels-first module tensor is permuted before its statistic."""
+    read = _module_read(norm, net)
     (name,) = read(1e-5).margins
     _assert_fires(*_bracket(read, 1e-5, [name]), [name])          # torch's default
 
@@ -168,6 +196,18 @@ def test_the_module_check_fires_where_an_epsilon_passes_the_moment(norm):
 def test_the_module_check_reads_a_default_epsilon_at_the_traced_dtype():
     found = _module_read(nn.RMSNorm)(None)       # torch.finfo(float32).eps
     assert found.confirmed and len(found.margins) == 1
+
+
+def test_a_module_op_without_a_recorded_layout_is_unmeasured():
+    def build(width):
+        return NormMLP(width, nn.LayerNorm)
+    example, layout = DENSE[1:]
+    traced = trace(build, example, (16, 32), layout)
+    traced.executed_layouts.clear()
+    d = derive(traced.graph)
+    found = norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=1)
+    assert not found.margins and not found.confirmed
+    assert all("no recorded layout" in reason for reason in found.unmeasured.values()) and found.unmeasured
 
 
 def test_a_graph_without_a_base_build_is_unmeasured():
