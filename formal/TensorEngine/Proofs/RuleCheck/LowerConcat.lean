@@ -193,8 +193,9 @@ theorem fold_lowerC (hr : ∀ a, 0 ≤ r a) (P : Nat → Bool) (slot : Nat → N
           exact this
       refine ih (env ++ [v]) U' vals V h ?_ ?_ ?_ ?_
       · intro k hk hP
-        simpa using hsplit (k + 1) (by simp; omega)
+        have := hsplit (k + 1) (by simp; omega)
           (by simpa [List.length_append, Nat.add_assoc, Nat.add_comm 1 k] using hP)
+        simpa only [List.getElem_cons_succ] using this
       · intro i hi hP
         simp only [List.length_append, List.length_singleton] at hi
         by_cases hlt : i < env.length
