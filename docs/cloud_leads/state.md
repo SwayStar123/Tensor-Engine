@@ -14,6 +14,7 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   cl-audit-specs, never merge): moved to cloud Claude leads after the PC froze from RAM at ~19:45 on 2026-11-09.
   Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
 - Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
+- Task 111 (test-result cache, on cl-fast-tier): cloud, running. Task 103's #156 is in its self-check.
 - Task 110 (fewer assumptions): cloud, running; hard proofs go to a later local Codex batch or gpt-6-pro.
 - Later: audit group 9 and F-1 (cl-audit-frontend-f1, 33 checks to recalibrate); TP reference gaps (score_bias, scan,
   unfold, feature concat, RoPE buffers) as Codex work; one plain GPU budget number for the user after task 104.
