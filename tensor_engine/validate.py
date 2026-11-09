@@ -34,7 +34,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from .assumptions import GradientScale, Stated
+from .assumptions import NORM_EPS_DOMINANCE, GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
 from .exponents import ONE, Mono
 from .init_law import InitLaw
@@ -988,6 +988,16 @@ def _structural_position(traced, base_positions, name):
     return base_positions[node], role
 
 
+def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: Mapping[str, float], device,
+                 init_law: InitLaw | str):
+    """The user's ``model`` at ``scale`` initialised by ``rules`` with its multipliers set, and its example inputs."""
+    set_multiplier_values({name: d.factors[name].value(traced.ratios(scale))
+                           for name in traced.multiplier_names if name in d.graph.tensors})
+    traced.init_(model, rules, scale, init_law=init_law)
+    traced.apply_multipliers(model, rules, scale, d.factors)
+    return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
@@ -1021,14 +1031,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
-                    model = build_at(values).to(device)
                     scale = {**fixed_scale, **values}
-                    marker_ratios = traced.ratios(scale)
-                    set_multiplier_values({name: d.factors[name].value(marker_ratios)
-                                           for name in traced.multiplier_names if name in d.graph.tensors})
-                    traced.init_(model, rules, scale, init_law=init_law)
-                    traced.apply_multipliers(model, rules, scale, d.factors)
-                    inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
+                    model, inputs = _initialised(build_at(values).to(device), example, traced, d, rules, scale,
+                                                 device, init_law)
                     traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
                     recorder.run(*inputs)
@@ -1268,6 +1273,112 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
         else:
             raise ValueError(f"layers must be 'mean' or 'last', not {layers!r}")
     return out
+
+
+# ----- norm eps dominance at init: `assumptions.NORM_EPS_DOMINANCE` checked -------------------------------------------
+
+@dataclass(frozen=True)
+class EpsMargin:
+    """`norm_eps_dominance`'s reading: per op stating `assumptions.NORM_EPS_DOMINANCE` (by output), each seed's smallest
+    ratio of a row's normalising moment to its epsilon over the op's rows and layers (exact zeros, handled structurally,
+    left out; inf for a zero epsilon); ``unmeasured``: the ops no recorded value reaches, and why."""
+    smallest: dict[str, tuple[float, ...]]
+    unmeasured: dict[str, str]
+
+    @property
+    def refuted(self) -> tuple[str, ...]:
+        """The ops with a row whose moment is below its epsilon (`claims.RMS_NORM_OUTPUT_LOWER`'s eps <= ms fails)."""
+        return tuple(name for name, found in self.smallest.items() if min(found) < 1)
+
+    @property
+    def confirmed(self) -> bool:
+        """Every op measured and none refuted: the assumption holds at init on this model."""
+        return not self.refuted and not self.unmeasured
+
+
+def _eps_ops(d: Derivation) -> list:
+    return [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
+
+
+def _smallest_ratio(op, executions) -> float:
+    """The smallest moment-to-epsilon ratio over ``executions`` of ``op``, (inputs, used parameter, ctx) each."""
+    ratios = []
+    for xs, w, ctx in executions:
+        found = of(op).eps_statistic(op, [x.double() for x in xs], w, ctx)
+        if found is None:
+            raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
+                                      "no epsilon statistic (`Primitive.eps_statistic`)")
+        moment, eps = found
+        rows = moment[moment > 0]
+        if rows.numel():
+            ratios.append(math.inf if eps == 0 else (rows.min() / eps).item())
+    return min(ratios, default=math.inf)
+
+
+def norm_eps_dominance(graph, optimizer, base: dict, base_depth: dict | None = None, *, seeds: int = 3,
+                       batch: int = BATCH, seq: int = SEQ, data=None, derivation: Derivation | None = None,
+                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> EpsMargin:
+    """`assumptions.NORM_EPS_DOMINANCE` checked on the shipped model (`GraphModel`) at the base build at init, on random
+    batches of ``data``'s laws: per op stating it, every row's moment against its epsilon (`EpsMargin`). It
+    validates; it sets no coefficient. On the user's module: `module_norm_eps_dominance`."""
+    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    ops = _eps_ops(d)
+    smallest: dict[str, list[float]] = {op.output.name: [] for op in ops}
+    for seed in range(seeds):
+        model, inputs = _model_and_inputs(d.graph, optimizer, base, {}, batch=batch, seq=seq, seed=seed,
+                                          base_depth=base_depth, data=data, derivation=d,
+                                          init_independent_of=init_independent_of, init_law=init_law)
+        model.tape = []
+        try:
+            with torch.no_grad():
+                model(None, inputs=inputs)
+        finally:
+            tape, model.tape = model.tape, None
+        for op in ops:
+            executions = [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
+                          for found, layer, xs, _ in tape if found is op]
+            smallest[op.output.name].append(_smallest_ratio(op, executions))
+    return EpsMargin({name: tuple(found) for name, found in smallest.items()}, {})
+
+
+def module_norm_eps_dominance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping, *,
+                              seeds: int = 3, first_seed: int = 0, device="cpu",
+                              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> EpsMargin:
+    """`norm_eps_dominance` on fresh instances of the user's module at the trace's base build, on its own example inputs:
+    each op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s); an op with an input no
+    node records is left unmeasured, the assumption stated for it. No used parameter is read (``w`` None)."""
+    d = derivation
+    base, scale = {name: traced.bases[name] for name in traced.build_axes}, dict(traced.bases)
+
+    def build_at():
+        return build(**base) if traced.build_with_keywords else build(base["width"])
+
+    base_model = build_at()
+    base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stack_outside)
+    positions, unmeasured = {}, {}
+    for op in _eps_ops(d):
+        try:
+            positions[op] = [_structural_position(traced, base_positions, t.name) for t in op.inputs]
+        except UnsupportedMeasurementError as error:
+            unmeasured[op.output.name] = str(error)
+    reference_positions = frozenset(p for found in positions.values() for p, role in found if role is not None)
+    smallest: dict[str, list[float]] = {op.output.name: [] for op in positions}
+    previous_multipliers = dict(_MULTIPLIERS)
+    try:
+        for seed in range(first_seed, first_seed + seeds):
+            torch.manual_seed(seed)
+            model, inputs = _initialised(build_at().to(device), example, traced, d, rules, scale, device, init_law)
+            traced.hold_modes(model.eval())
+            recorder = _ModuleRecorder(model, inputs, traced.stack_outside, reference_positions)
+            with torch.no_grad():
+                recorder.run(*inputs)
+            for op, found in positions.items():
+                values = [_recorded_values(recorder, t.name, *at) for t, at in zip(op.inputs, found)]
+                smallest[op.output.name].append(_smallest_ratio(op, [(xs, None, None) for xs in zip(*values)]))
+    finally:
+        _MULTIPLIERS.clear()
+        _MULTIPLIERS.update(previous_multipliers)
+    return EpsMargin({name: tuple(found) for name, found in smallest.items()}, unmeasured)
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

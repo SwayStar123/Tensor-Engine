@@ -419,7 +419,8 @@ ASSUMPTION_DISPOSITIONS = {
                                     "an abstract equivariant block model, a nontrivial Householder instance), not tied "
                                     "to the shipped block; its retraction, trained and attention bounds, the "
                                     "branch-RMS lower bound and depth-uniform envelopes are open"),
-    "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
+    "norm eps dominance": "checked at init (`validate.norm_eps_dominance`) — the input mean square need not dominate the executor epsilon",
+    "trained norm eps dominance": "conditional modelling assumption — training need not keep the input mean square above the executor epsilon (its change may cancel the init part)",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",

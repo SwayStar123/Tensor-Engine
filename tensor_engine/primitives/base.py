@@ -431,6 +431,12 @@ class Primitive:
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
         return None
 
+    def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
+        """`eps_moment` executed: (per entry of each statistic, the quantity the op adds its fixed epsilon to, from its
+        executed inputs ``xs`` and used parameter ``w``; that epsilon at ``ctx``, None: the traced one), None: no
+        epsilon (`validate.norm_eps_dominance`)."""
+        return None
+
     def renormalises_output(self, op: Op) -> bool:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
         by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every

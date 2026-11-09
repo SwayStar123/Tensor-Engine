@@ -891,8 +891,17 @@ LOADED_TABLE_ENTRIES = Stated(
 # claims (no `Claim.over`): it weighs epsilon against the moment, not the terms of a growing sum
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
-    "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
-    "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
+    "at init every row's normalising second moment (the quantity the op adds its recorded epsilon to) is at least "
+    "epsilon at the base build (claims.RMS_NORM_OUTPUT_LOWER's eps <= ms; along an axis the eps crossovers, "
+    "`solve._eps_crossovers`, place where it stops); otherwise epsilon attenuates the output. Exactly zero inputs are "
+    "handled structurally (`Primitive.eps_dominated`). In training: `trained norm eps dominance`.",
+    check="norm_eps_dominance")
+# beside it wherever it is stated (`Primitive.stated`; not in `assumes`, which the init certificates read)
+TRAINED_NORM_EPS_DOMINANCE = Stated(
+    "trained norm eps dominance",
+    "in training every row's normalising second moment stays at least epsilon: the input's change does not cancel its "
+    "init part below it, so the init dominance (`norm eps dominance`) carries over and the eps crossovers, read at "
+    "init, are early.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
