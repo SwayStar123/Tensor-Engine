@@ -422,6 +422,11 @@ class Derivation(DesiderataReport):
             self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
 
+    @property
+    def unresolved(self) -> list[str]:
+        """Its issues but the `NotMaximal` ones, whose rules are sound below their maximum."""
+        return [issue for issue in self.issues if not isinstance(issue, NotMaximal)]
+
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
         return mono_max([self.forward[name]] + [v for v in (self.delta[name],) if v is not None])

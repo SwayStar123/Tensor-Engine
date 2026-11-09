@@ -27,11 +27,6 @@ N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
 
 
-def unresolved(d) -> list:
-    """The derivation's issues other than coefficients reported below their maximum (`NotMaximal`)."""
-    return [issue for issue in d.issues if not isinstance(issue, NotMaximal)]
-
-
 def _gelu_on_an_interior_scale() -> Graph:
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
@@ -150,7 +145,7 @@ def test_normalised_routing_changes_by_the_smaller_ratio():
     d = evaluate(_routing(), {"b": ParamScales(None, -N - L)})
     assert d.forward["b"] == mono_max([-N, -L])
     assert d.delta["routed"] == mono_min([-N / 2, -L / 2])
-    assert unresolved(d) == []
+    assert d.unresolved == []
 
 
 def _norm(gain: bool) -> Graph:
@@ -308,7 +303,7 @@ def test_an_init_whose_fans_grow_on_different_axes_is_the_joint_rule(optimizer):
     it."""
     g = hourglass()
     d = derive_for(g, optimizer)
-    assert unresolved(d) == []
+    assert d.unresolved == []
     assert d.params["merge"].sigma == mono_min([Mono.of(outer="-1/2"), Mono.of(inner="1/2", outer=-1)])
     assert d.params["split"].sigma == mono_min([Mono.of(inner="-1/2"), Mono.of(outer="1/2", inner=-1)])
     for ray in ((1, 0), (0, 1), (1, 1), (2, 1), (1, 2), (3, 1)):
@@ -327,7 +322,7 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     has no outer factor (against the init scale: L^1/2 outer^-1/2 times the inner rule); the stream's init scale, and
     so every gradient through it, stay at init."""
     d = derive_for(readout_into_stack(final_norm), optimizer)
-    assert unresolved(d) == [] and d.assumptions.grown_starts == ("mid",)
+    assert d.unresolved == [] and d.assumptions.grown_starts == ("mid",)
     assert d.forward["mid"] == d.forward["merge"] and d.forward["merge"].get("outer") == Fraction(-1, 2)
     assert d.params["mid.down"].mu.get("outer") == 0
     assert d.params["mid.down"].mu.get("inner") == (-1 if optimizer is ADAM else Fraction(-1, 2))
@@ -340,7 +335,7 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
     no stream is read at its start's change, at either gradient scale, the writer keeps the cap, and the derivation
     says which stream it does not read so."""
     d = derive_for(readout_into_stack(final_norm=True), SGD, Assumptions(gradient_scale=gradient_scale))
-    assert unresolved(d) == [] and d.assumptions.grown_starts == ()
+    assert d.unresolved == [] and d.assumptions.grown_starts == ()
     assert d.params["mid.down"].mu.get("outer") == Fraction(-1, 2)
     names = {s.name: s.statement for s in d.stated}
     assert "streams read at their start's change" not in names
@@ -352,7 +347,7 @@ def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
     """merge's init floats on the (inner, outer) diagonal but is held in the component that joins depth
     (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry."""
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
-    assert unresolved(d) == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
+    assert d.unresolved == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
 
 
@@ -397,7 +392,7 @@ def test_random_writes_stay_within_the_streams_init_scale(optimizer):
     """Control: a writer with a random init is summed over depth at init, against the stream's init scale: its init
     keeps the outer^-1/2 that holds it under merge's vanishing output."""
     d = derive_for(readout_into_stack(final_norm=True, zero_writes=False), optimizer)
-    assert unresolved(d) == [] and d.params["mid.down"].sigma.get("outer") == Fraction(-1, 2)
+    assert d.unresolved == [] and d.params["mid.down"].sigma.get("outer") == Fraction(-1, 2)
 
 
 def test_a_stream_whose_start_does_not_change_is_read_at_its_init_scale():
@@ -413,7 +408,7 @@ def test_evaluate_derives_the_grown_starts_of_a_parameterization():
     """`evaluate` derives `Assumptions.grown_starts` when not given, as derive does: it accepts derive's own output."""
     d = derive_for(readout_into_stack(), ADAM)
     e = evaluate(d.graph, d.scales, replace(d.assumptions, grown_starts=None, propagation=None), d.evaluated_factors)
-    assert unresolved(e) == [] and e.assumptions.grown_starts == ("mid",)
+    assert e.unresolved == [] and e.assumptions.grown_starts == ("mid",)
 
 
 def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported():
@@ -429,7 +424,7 @@ def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeyp
     exhausted), the crossed fans' inits keep their per-axis product and the derivation says so."""
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 1)
     d = derive_for(hourglass(), ADAM)
-    assert unresolved(d) == []
+    assert d.unresolved == []
     assert (d.params["merge"].sigma, d.params["split"].sigma) == (Mono.of(outer=-1), Mono.of(inner=-1))
     assert {i.params for i in d.issues if isinstance(i, NotMaximal) and "crossed_fans" in i} == {("merge",), ("split",)}
     assert any(note.startswith("every sigma over (inner, outer): held") for note in d.joint_optimality_unchecked)
@@ -825,7 +820,7 @@ def test_a_stack_without_a_norm_after_a_readout_derives(optimizer, step):
     variables, are not sampled against the later ones. The writer keeps its hidden-layer step (Adam 1/fan_in, Muon
     fan_in^-1/2) under the 1/L residual factor, zero init."""
     d = derive_for(readout_into_stack(norm=False), optimizer)
-    assert unresolved(d) == [] and d.assumptions.grown_starts == ("mid",)
+    assert d.unresolved == [] and d.assumptions.grown_starts == ("mid",)
     writer = d.params["mid.down"]
     assert writer.sigma is None and writer.mu == Mono.of(inner=step) and d.factors["mid.res"] == Mono.of(depth=-1)
 
@@ -862,7 +857,7 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     d = derive_for(transformer(n_layers=1, ff_axis=True), ADAM)
     assert d.params["W_up0"].sigma == Mono.min(Mono.of(width=-1, ffn="1/2"), Mono.of(width="-1/2"))
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
-    assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and unresolved(d) == []
+    assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.unresolved == []
     graph = transformer(n_layers=1, ff_axis=True)
     crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
                                        "engine's (an open crossover, docs/todo.md)", cap=CROSSED_CAP)
@@ -881,7 +876,7 @@ def test_a_two_stage_stack_reads_its_second_stream_at_its_starts_change():
     stream conform along both widths; along ``outer`` the readers of stage b through its norm rise (slopes ~ +0.4,
     below Theta(1) while the start's init still weighs at these widths)."""
     d = derive_for(two_stage_stack(), ADAM)
-    assert d.assumptions.grown_starts == ("b",) and unresolved(d) == []
+    assert d.assumptions.grown_starts == ("b",) and d.unresolved == []
     assert d.params["b.down"].mu == Mono.of(inner=-1) and d.factors["b.res"] == Mono.of(depth_b=-1)
     _gate(two_stage_stack(), ADAM, "inner", TWO_STAGE, {"a": 2, "b": 2})
     rise = _rise(("b.norm", "b.up", "gelu(b.up)", "b.final", "head"), "the start's init still weighs at these widths")

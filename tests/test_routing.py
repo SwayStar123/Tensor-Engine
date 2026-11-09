@@ -39,7 +39,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, 
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
-from tensor_engine.assumptions import NotMaximal, attained_change_uncancelled
+from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -1667,7 +1667,7 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     sigmoid = _trace("sigmoid").graph
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
-        assert not [issue for issue in d.issues if not isinstance(issue, NotMaximal)], (opt.name, d.issues)
+        assert not d.unresolved, (opt.name, d.unresolved)
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
         differ = {(name, c) for name in rules_ for c in COEFFICIENTS

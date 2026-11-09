@@ -508,10 +508,10 @@ def load_data(model: str, source, p: Protocol) -> Data:
 # ---------------------------------------------------------------- arms
 
 def derived_rules(derivation, optimizer) -> dict:
-    """The optimizer's rules of a derivation; refuses a derivation with issues and rules the theory leaves
-    undetermined."""
-    if derivation.issues:
-        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
+    """The optimizer's rules of a derivation; refuses a derivation with issues (but rules sound below their maximum)
+    and rules the theory leaves undetermined."""
+    if derivation.unresolved:
+        raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
     rules = parameterize(derivation, optimizer)
     undetermined = [f"{name}.{field}" for name, rule in rules.items() for field in RULE_FIELDS
                     if isinstance(getattr(rule, field), Undetermined)]
