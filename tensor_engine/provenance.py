@@ -52,6 +52,7 @@ from itertools import product
 from . import lineage, rule_memo
 from .assumptions import BroadcastMean, Propagation, Stated, Structure
 from .claims.core import regimes_active
+from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
 from .graph import Graph, Param, Tensor, along_scale
@@ -896,6 +897,7 @@ class BuiltPart:
     change: Mono | None      # the input's change per step (None: it does not change)
     built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
     settled: bool = True     # the evaluations it was read off reached their fixed points
+    capped: str | None = None   # why its own evaluation outgrew the scale cap (`built` is then the change: the bound)
 
     @property
     def share(self) -> Mono | None:
@@ -1005,8 +1007,7 @@ def built_parts(d) -> list[BuiltPart]:
     inner product into a tensor that still grows (an attention score, a norm's RMS) keeps its size here (its dependence
     on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
     built part of a change built through another weight's transpose is counted for this one too."""
-    from . import rules, solve
-    from .primitives import of
+    from . import solve
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
     uses = contractions(graph)
     if not uses:
@@ -1023,37 +1024,50 @@ def built_parts(d) -> list[BuiltPart]:
         if whole is None:
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
             continue
-        seeds = {}
-        for v in graph.ops:
-            if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
-                    and grad[v.output] is not None:
-                factor = ctx.factor(v) if v.has_factor else None
-                init_part = replace(scales[v.param.name], grown=None)       # W0^T g: the grown part does not involve W0
-                (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
-                if gx is not None:
-                    seeds.setdefault(v.inputs[0], []).append(gx)
-        ctx.unsettled = []
-        through, _ = solve._backward(graph, acts, scales, ctx, seeds)
-        scaled = {}
-        for name, s in scales.items():
-            built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
-                             if o.param is graph.params[name] and through[o.output] is not None
-                             and grad[o.output] is not None)
-            scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
-        key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
-        if key in swept and not regimes_active():       # (a replay would skip the regimes read inside `regimes_read`)
-            swept[key][2].replay()
-        else:
-            (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                lambda: solve._sweep(graph, scaled, a, factors, like=ctx))
-            swept[key] = built_ctx.settled, built_change, logs
-        built_settled, built_change, _ = swept[key]
-        built = _size(built_change[x])
-        forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
-        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
-                               mono_max(v for v in (built, forward) if v is not None),
-                               settled and ctx.settled and built_settled and forward_settled))
+        try:
+            built, built_settled = _built_part(d, use, ctx, fwd, change, acts, grad, swept)
+        except ScaleTooComplex as error:        # this use alone is read at the bound; the others keep their shares
+            parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
+            continue
+        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, built,
+                               settled and ctx.settled and built_settled))
     return parts
+
+
+def _built_part(d, use, ctx, fwd, change, acts, grad, swept) -> tuple[Mono | None, bool]:
+    """`built_parts`'s size of ``use``'s built input change and whether its evaluations settled."""
+    from . import rules, solve
+    from .primitives import of
+    graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
+    seeds = {}
+    for v in graph.ops:
+        if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
+                and grad[v.output] is not None:
+            factor = ctx.factor(v) if v.has_factor else None
+            init_part = replace(scales[v.param.name], grown=None)       # W0^T g: the grown part does not involve W0
+            (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
+            if gx is not None:
+                seeds.setdefault(v.inputs[0], []).append(gx)
+    ctx.unsettled = []
+    through, _ = solve._backward(graph, acts, scales, ctx, seeds)
+    scaled = {}
+    for name, s in scales.items():
+        built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
+                         if o.param is graph.params[name] and through[o.output] is not None
+                         and grad[o.output] is not None)
+        scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
+    key = tuple((name, rule_memo.param_key(s)) for name, s in scaled.items())
+    if key in swept and not regimes_active():       # (a replay would skip the regimes read inside `regimes_read`)
+        swept[key][2].replay()
+    else:
+        (built_ctx, _, built_change, _), logs = rule_memo.recorded(
+            lambda: solve._sweep(graph, scaled, a, factors, like=ctx))
+        swept[key] = built_ctx.settled, built_change, logs
+    built_settled, built_change, _ = swept[key]
+    built = _size(built_change[use.inputs[0]])
+    forward, forward_settled = _built_through_opposite_uses(d, use, ctx, fwd, change)
+    return (mono_max(v for v in (built, forward) if v is not None),
+            ctx.settled and built_settled and forward_settled)
 
 
 def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool]:
@@ -1091,16 +1105,18 @@ def derive_propagation(d) -> Propagation:
     """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
     whole change built (0) for every use not listed. A share whose evaluation does not settle inside the cone (a fixed
     point that jumps, `solve._sweep`) is read on each axis alone (`Graph.along`), where it is exact: their product is
-    kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle either)."""
+    kept and noted in ``d.joint_optimality_unchecked`` (the whole change built if an axis does not settle either). A use
+    whose own evaluation outgrows the scale cap is read as the whole change built, recorded in ``d.capped_shares``."""
     parts = built_parts(d)
     shares = {p.use: p.share for p in parts if p.change is not None}
+    d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]
     if unsettled:
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
         for use in unsettled:
             per_axis = {axis: along[axis].get(use) for axis in axes}
-            exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
+            exact = all(q is None or q.settled and q.capped is None and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
             note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "

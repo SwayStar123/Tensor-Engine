@@ -13,6 +13,7 @@ import pytest
 
 from experiments.tp_engine_check import base_lr
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, rules, solve
+from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import ONE
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
@@ -130,6 +131,26 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
     assert d.issues == []
 
 
+def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_bound(monkeypatch):
+    """W_main's built evaluation (its seeded backward) is forced over the scale cap: W_main alone is read as the whole
+    change built, named in an issue, and W_side keeps its exact share (None: the CLT init n^-1/2), not the bound's
+    n^-1. Pinning one share at its upper bound is conservative for that use only (the coherent gain is monotone in it);
+    the other shares are read off the derivation it gives, at the fixed point."""
+    real = solve._backward
+
+    def capped(graph, fwd, scales, ctx, seeds=None, symmetry=None):
+        if seeds and any(t.name == "h1" for t in seeds):
+            raise ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
+        return real(graph, fwd, scales, ctx, seeds, symmetry)
+
+    monkeypatch.setattr(solve, "_backward", capped)
+    d = derive_for(M.two_heads(detach=True), ADAM)
+    assert d.assumptions.propagation == Propagation((("W_side", None),))
+    assert (d.params["W_side"].sigma, d.params["W_main"].sigma) == (W * F(-1, 2), W * -1)
+    assert d.issues == [f"{solve.UNSETTLED_SHARES}read by W_main are not derived (a reduced scale of 33 monomials "
+                        "(more than 32)): read as the whole change built (the operator-norm bound)"]
+
+
 def fixed_bottleneck() -> Graph:
     """h0 -> A -> z (a fixed-size code) -> B (frozen) -> h -> W: every change of h comes through z."""
     g = Graph()
@@ -191,7 +212,7 @@ def _step(maps):
 
     def step(a):
         calls.append(a.propagation)
-        return SimpleNamespace(assumptions=a, issues=[], settled=True)
+        return SimpleNamespace(assumptions=a, issues=[], settled=True, capped_shares={})
     return step, calls
 
 
@@ -209,6 +230,28 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
     assert result.issues == []
     assert calls[0] == Propagation() and len(calls) <= 5
+
+
+def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_good(monkeypatch):
+    """u's share n^-1/2 implies n^-1/4, whose evaluation of u outgrows the scale cap; read at the bound (0), u implies
+    n^-1/2 again: a cycle. u stays at the bound once capped, so v's exact None share is the fixed point, and u's pin is
+    an issue (the shape of DeepSeek-V4.1 / Adam's experts and indexers)."""
+    half, quarter = W * F(-1, 2), W * F(-1, 4)
+
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        if u == quarter:
+            d.capped_shares = {"u": "a reduced scale of 33 monomials (more than 32)"}
+            return Propagation((("v", None),))
+        return Propagation((("u", quarter if u == half else half), ("v", None)))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, calls = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("v", None),))
+    assert result.issues == [f"{solve.UNSETTLED_SHARES}read by u are not derived (a reduced scale of 33 monomials (more "
+                             "than 32)): read as the whole change built (the operator-norm bound)"]
+    assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
+                     Propagation((("v", None),))]
 
 
 def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch):

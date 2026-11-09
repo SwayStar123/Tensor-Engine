@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — A use whose built share outgrows the scale cap is pinned at the bound alone; V4.1 / Adam's indexers keep n^-1/2
+
+Task 102 item 1, refining the entry below. The cap failure is per use: at V4.1 / Adam's shares (experts min(1,
+(n/g)^1/2)) the built-part evaluations of nine uses (both routers, the experts' gate / up, `enc_collapse`, the two
+`wkv`s) exceed 32 monomials (34 to 39). Each such use is now read as the whole change built for good (an issue naming
+it) and the rest iterate to their fixed point (`solve._derived_propagation`, `Derivation.capped_shares`). Sound: every
+evaluated size is a max-plus (monotone) function of the shares, so a share at its upper bound only over-estimates.
+Pinning for good is what converges: re-evaluated at the bound, the routers and experts settle exactly, imply
+the capped shares again, and the iteration cycles. V4.1 / Adam: indexers n^-1/2 again (their exact None shares),
+expert inputs still g^-1/2 n^-1/2 (pinned). Also: every DeepSeek router case in `ROUTER_DEGENERATE` (Muon too, not
+only DUAL / HyperP) has a vanishing router share and is named by its axis group, the Kimi cases (whole change built) by
+their own coupled rules; the replica test now asserts that form per router.
+
 ## 2026-11-09 — A built gradient stops at a fixed-size tensor; DeepSeek-V4.1 / Adam's shares then hit the monomial cap
 
 Task 102 item 1, on #142's cut in `solve._backward_sweep`. A tensor with no growing dim holds finitely many sums over
