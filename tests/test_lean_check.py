@@ -1,6 +1,5 @@
 """`tools/lean_check.py` on a tiny throwaway Lake project (two modules, no Mathlib), run with the real Lean."""
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,10 +7,11 @@ from pathlib import Path
 import pytest
 
 from tests.lean_runner import FORMAL, requires_lean
-from tools import lean_check
+from tools import lean_check, lean_identity
 
 pytestmark = requires_lean
 MANIFEST = {"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "Toy", "lakeDir": ".lake"}
+RACE_MESSAGE = "lean_check: inputs changed during the check; result discarded\n"
 GOOD_B = "import A\n\ntheorem t : a = 1 := rfl\n\ntheorem u : a + 1 = 2 := rfl\n"
 
 
@@ -22,7 +22,7 @@ def project(tmp_path, monkeypatch):
     (tmp_path / "lake-manifest.json").write_text(json.dumps(MANIFEST))
     (tmp_path / "A.lean").write_text("def a : Nat := 1\n")
     (tmp_path / "B.lean").write_text(GOOD_B)
-    subprocess.run(["lake", "build", "A"], cwd=tmp_path, check=True)
+    subprocess.run([lean_identity.lake_path(), "build", "A"], cwd=tmp_path, check=True)
     monkeypatch.setattr(lean_check, "FORMAL", tmp_path)
     monkeypatch.setattr(lean_check, "INCR", tmp_path / ".lake" / "incr")
     return tmp_path
@@ -49,12 +49,12 @@ def test_edit_is_rechecked_through_the_load_path(project, capsys):
 
 def rebuild_a(project, text):
     (project / "A.lean").write_text(text)
-    subprocess.run(["lake", "build", "A"], cwd=project, check=True)
+    subprocess.run([lean_identity.lake_path(), "build", "A"], cwd=project, check=True)
 
 
 def raw_load(project):
     snap = project / ".lake" / "incr" / "B.snap"
-    return subprocess.run(["lake", "env", "lean", f"--incr-load={snap}", "B.lean"], cwd=project).returncode
+    return subprocess.run([lean_identity.lake_path(), "env", "lean", f"--incr-load={snap}", "B.lean"], cwd=project).returncode
 
 
 def test_rebuilt_dependency_makes_snapshot_stale(project, capsys):
@@ -68,17 +68,15 @@ def test_rebuilt_dependency_makes_snapshot_stale(project, capsys):
 
 
 def incr_state(project):
-    return {p.name: p.read_bytes() for p in (project / ".lake" / "incr").iterdir()}
+    """The snapshot files of B (not its lock or the shared digest memo)."""
+    return {p.name: p.read_bytes() for p in (project / ".lake" / "incr").glob("B.snap*") if p.suffix != ".lock"}
 
 
-def test_deleted_dependency_makes_snapshot_stale(project, capsys):
+def test_deleted_dependency_is_rebuilt_before_the_snapshot_is_judged(project, capsys):
     check(project, capsys)
-    before = incr_state(project)
     (project / ".lake" / "build" / "lib" / "lean" / "A.olean").unlink()
-    code, out = check(project, capsys)
-    assert code == 1
-    assert out.startswith("lean_check: stale-resaved\n")
-    assert incr_state(project) == before
+    assert check(project, capsys) == (0, "lean_check: saved (rolled forward)\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
 
 
 def edit_toolchain_file(project, monkeypatch):
@@ -103,30 +101,12 @@ def reformat_manifest(project, monkeypatch):
     (project / "lake-manifest.json").write_text(json.dumps(MANIFEST, indent=2))
 
 
-def other_lake_version(project, monkeypatch):
-    """A `lake` earlier on PATH that forwards to the real one but reports another version."""
-    bin_dir = project / "fake-bin"
-    bin_dir.mkdir()
-    script = bin_dir / "lake"
-    script.write_text(f'#!/bin/sh\n[ "$1" = --version ] && echo "fake lake"\nexec {shutil.which("lake")} "$@"\n')
-    script.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-
-
 @pytest.mark.parametrize("change", [edit_toolchain_file, set_elan_toolchain, set_lake_variable, edit_lakefile,
-                                    reformat_manifest, other_lake_version])
+                                    reformat_manifest])
 def test_changed_config_makes_snapshot_stale(project, capsys, monkeypatch, change):
     check(project, capsys)
     assert check(project, capsys) == (0, "lean_check: loaded\n")
     change(project, monkeypatch)
-    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
-    assert check(project, capsys) == (0, "lean_check: loaded\n")
-
-
-def test_another_lake_binary_identity_makes_snapshot_stale(project, capsys, monkeypatch):
-    check(project, capsys)
-    real = lean_check.config_identity()
-    monkeypatch.setattr(lean_check, "config_identity", lambda: [*real[:3], [*real[3][:2], real[3][2] + 1]])
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
     assert check(project, capsys) == (0, "lean_check: loaded\n")
 
@@ -202,14 +182,6 @@ def test_unusable_run_keeps_old_snapshot(project, monkeypatch, capsys, code, fil
     assert incr_state(project) == before
 
 
-def test_dependency_changed_during_run_is_not_fingerprinted(project, monkeypatch, capsys):
-    monkeypatch.setattr(lean_check.time, "time_ns", lambda: 0)
-    code, out = check(project, capsys)
-    assert code == 0
-    assert "snapshot not kept fresh" in out
-    assert not (project / ".lake" / "incr" / "B.snap.fingerprint").exists()
-
-
 def test_save_rolls_forward(project, capsys):
     check(project, capsys)
     (project / "B.lean").write_text(GOOD_B + "\ntheorem v : a = 1 := t\n")
@@ -218,3 +190,99 @@ def test_save_rolls_forward(project, capsys):
     assert check(project, capsys, "--save") == (0, "lean_check: saved (rolled forward)\n")
     assert snap.read_bytes() != before
     assert check(project, capsys) == (0, "lean_check: loaded\n")
+
+
+def racing_lean(project, text):
+    """The real `lean`, preceded by a rebuild of A: a dependency changes between validation and the run."""
+    real = lean_check.lean
+
+    def racing(source, *flags):
+        rebuild_a(project, text)
+        return real(source, *flags)
+
+    return racing
+
+
+def test_dependency_rebuilt_before_load_discards_the_result(project, monkeypatch, capsys):
+    check(project, capsys)
+    monkeypatch.setattr(lean_check, "lean", racing_lean(project, "def a : Nat := 2\n"))
+    assert check(project, capsys) == (3, "lean_check: loaded\n" + RACE_MESSAGE)
+    assert raw_load(project) == 0       # the stale load itself answers 0
+
+
+def test_dependency_rebuilt_during_save_publishes_nothing(project, monkeypatch, capsys):
+    check(project, capsys)
+    before = incr_state(project)
+    monkeypatch.setattr(lean_check, "lean", racing_lean(project, "def a : Nat := 2\n"))
+    assert check(project, capsys, "--save") == (3, "lean_check: saved (rolled forward)\n" + RACE_MESSAGE)
+    assert incr_state(project) == before
+
+
+def test_same_size_rewrite_of_a_dependency_olean_makes_snapshot_stale(project, capsys):
+    olean = project / ".lake" / "build" / "lib" / "lean" / "A.olean"
+    rebuild_a(project, "def a : Nat := 2\n")
+    check(project, capsys)
+    rebuild_a(project, "def a : Nat := 3\n")
+    other = olean.read_bytes()
+    rebuild_a(project, "def a : Nat := 2\n")
+    assert len(other) == olean.stat().st_size
+    assert check(project, capsys) == (1, "lean_check: loaded\n")
+    inode = olean.stat().st_ino
+    with open(olean, "r+b") as file:
+        file.write(other)
+    assert olean.stat().st_ino == inode
+    assert check(project, capsys) == (1, "lean_check: stale-resaved\n")
+
+
+def test_compiler_content_is_part_of_the_identity(project, capsys, monkeypatch):
+    compiler = project / "compiler.bin"
+    compiler.write_text("one")
+    monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [compiler])
+    check(project, capsys)
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+    compiler.write_text("two")
+    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+
+
+def test_lean_does_not_see_the_store_credentials(project, capfd, monkeypatch):
+    monkeypatch.setenv("R2_PROBE_SECRET", "hunter2-probe")
+    (project / "B.lean").write_text('#eval IO.getEnv "R2_PROBE_SECRET"\n')
+    code = lean_check.main([str(project / "B.lean")])
+    out = capfd.readouterr().out
+    assert (code, "none" in out, "hunter2-probe" in out) == (0, True, False)
+
+
+def set_lean_options(project):
+    (project / "lakefile.toml").write_text('name = "Toy"\n[leanOptions]\nautoImplicit = false\n'
+                                           '[[lean_lib]]\nname = "A"\n[[lean_lib]]\nname = "B"\n')
+
+
+IMPLICIT = "\nexample : α → α := fun x => x\n"
+
+
+def test_lakefile_options_apply_on_the_save_path(project, capsys):
+    set_lean_options(project)
+    (project / "B.lean").write_text(GOOD_B + IMPLICIT)
+    assert check(project, capsys)[0] == 1
+
+
+def test_lakefile_options_apply_on_the_load_path(project, capsys):
+    set_lean_options(project)
+    assert check(project, capsys) == (0, "lean_check: saved\n")
+    (project / "B.lean").write_text(GOOD_B + IMPLICIT)
+    assert check(project, capsys) == (1, "lean_check: loaded\n")
+
+
+@pytest.mark.parametrize("lakefile", ['name = "Toy"\nmoreLeanArgs = ["-DmaxRecDepth=9"]\n[[lean_lib]]\nname = "B"\n',
+                                      'name = "Toy"\n[[lean_lib]]\nname = "B"\nweakLeanArgs = ["-DmaxRecDepth=9"]\n'])
+def test_unreproducible_lean_args_are_refused(project, capsys, lakefile):
+    (project / "lakefile.toml").write_text(lakefile)
+    with pytest.raises(SystemExit, match="can't reproduce"):
+        check(project, capsys)
+
+
+def test_lakefile_lean_is_refused(project, capsys):
+    (project / "lakefile.lean").write_text("")
+    with pytest.raises(SystemExit, match="lakefile.lean"):
+        check(project, capsys)
