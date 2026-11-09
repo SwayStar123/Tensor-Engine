@@ -510,7 +510,7 @@ python tools/lean_cache.py gc                   # delete objects not written for
 ```
 
 Entries are scoped by toolchain and platform (native objects are only trusted on their own platform); an upload
-refreshes the entries it reuses, and runs the gc at most once a day. `enableArtifactCache` makes Lake store build
+re-puts entries older than 7 days that it reuses, and runs the gc at most once a day. `enableArtifactCache` makes Lake store build
 outputs in `LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own
 cache, whose trust is Mathlib's CI.
 

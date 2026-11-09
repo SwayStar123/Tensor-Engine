@@ -11,7 +11,7 @@ used, so a stale or missing entry costs a rebuild, never a wrong result.
 from __future__ import annotations
 
 import argparse
-import base64
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -57,7 +57,16 @@ class CacheError(Exception):
     """The remote store or `lake cache get` failed (never carries credentials)."""
 
 
-FAILURES = (CacheError, OSError, ValueError, KeyError)      # what a cache step may raise: `build` never dies of them
+FAILURES = (CacheError, OSError)      # what a cache step may raise: `build` never dies of them
+
+
+@contextlib.contextmanager
+def parsing(what: str):
+    """Turn any failure to read ``what`` (XML, JSON, headers) into a `CacheError`."""
+    try:
+        yield
+    except (ValueError, KeyError, TypeError, AttributeError, ET.ParseError) as error:
+        raise CacheError(f"unreadable {what}") from error
 
 
 def authorization(method: str, path: str, query: dict, headers: dict, payload_hash: str,
@@ -97,25 +106,26 @@ class Store:
         if not (proxy_url := os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")):
             return http.client.HTTPSConnection(host, port, timeout=60, context=context)
         proxy = urlparse(proxy_url)
+        if proxy.scheme != "http":
+            raise CacheError("HTTPS_PROXY must be an http:// URL")
         conn = http.client.HTTPSConnection(proxy.hostname, proxy.port, timeout=60, context=context)
-        login = f"{unquote(proxy.username)}:{unquote(proxy.password or '')}".encode() if proxy.username else b""
-        conn.set_tunnel(host, port, {"Proxy-Authorization": f"Basic {base64.b64encode(login).decode()}"} if login else None)
+        conn.set_tunnel(host, port)
         return conn
 
-    def request(self, method: str, key: str, query: dict | None = None, body: bytes = b"", ok=(200,)):
-        """(status, headers, data) of a request whose status is in ``ok``, or of GET/HEAD/DELETE of an absent key (404)."""
+    def request(self, method: str, key: str, query: dict | None = None, body: bytes = b"", ok=(200,), extra=None):
+        """(status, headers, data); a status outside ``ok`` raises, and 404 only counts as absent for NoSuchKey."""
         query, path = query or {}, f"/{self.bucket}/{key}"
         payload = hashlib.sha256(body).hexdigest()
         headers = {"host": self.endpoint.netloc, "x-amz-content-sha256": payload,
-                   "x-amz-date": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")}
+                   "x-amz-date": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), **(extra or {})}
         headers["authorization"] = authorization(method, path, query, headers, payload,
                                                  self.access, self.secret, "auto")
         target = quote(path, safe="/-_.~") + (f"?{urlencode(sorted(query.items()), quote_via=quote)}" if query else "")
-        for attempt in (0, 1):      # a pooled connection the server closed fails once; the retry connects afresh
+        while True:
             try:
-                conn = self.idle.get_nowait() if attempt == 0 else self.connect()
+                conn, pooled = self.idle.get_nowait(), True
             except queue.Empty:
-                conn = self.connect()
+                conn, pooled = self.connect(), False
             try:
                 conn.request(method, target, body or None, headers)
                 response = conn.getresponse()
@@ -123,116 +133,87 @@ class Store:
                 break
             except (OSError, http.client.HTTPException) as error:
                 conn.close()
-                if attempt:
+                if not pooled:      # a pooled connection may have been closed by the server: try the next
                     raise CacheError(f"{method} {key}: {type(error).__name__}") from error
         self.idle.put(conn)
-        absent = response.status == 404 and method in ("GET", "HEAD", "DELETE") and (
-            method == "HEAD" or b"<Code>NoSuchKey</Code>" in data)
-        if response.status not in ok and not absent:
+        if response.status not in ok or (response.status == 404 and b"NoSuchKey" not in data):
             raise CacheError(f"{method} {key}: HTTP {response.status}")
         return response.status, response.headers, data
 
     def get(self, key: str) -> bytes | None:
-        status, _, data = self.request("GET", key)
+        status, _, data = self.request("GET", key, ok=(200, 404))
         return None if status == 404 else data
 
     def head(self, key: str) -> datetime | None:
-        """Last-Modified of the object, None if absent."""
-        status, headers, _ = self.request("HEAD", key)
+        """Last-Modified of the object, None if absent (a one-byte ranged GET: unlike HEAD it names a missing bucket)."""
+        status, headers, _ = self.request("GET", key, ok=(200, 206, 404), extra={"range": "bytes=0-0"})
         if status == 404:
             return None
-        try:
+        with parsing(f"Last-Modified of {key}"):
             return parsedate_to_datetime(headers["Last-Modified"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise CacheError(f"HEAD {key}: no usable Last-Modified") from error
 
     def put(self, key: str, data: bytes) -> None:
         self.request("PUT", key, body=data)
 
     def delete(self, key: str) -> None:
-        self.request("DELETE", key, ok=(200, 204))
+        self.request("DELETE", key, ok=(200, 204, 404))
 
     def list(self, prefix: str):
         """Yield (key, last modified, size) of every object under ``prefix``."""
         token = None
         while True:
             query = {"list-type": "2", "prefix": prefix, **({"continuation-token": token} if token else {})}
-            status, _, data = self.request("GET", "", query)
-            try:
-                if status != 200:
-                    raise ValueError(status)
+            data = self.request("GET", "", query)[2]
+            with parsing(f"listing of {prefix}"):
                 root = ET.fromstring(data)
-                ns = {"s3": root.tag.partition("}")[0].lstrip("{")}
-                page = [(item.findtext("s3:Key", namespaces=ns), item.findtext("s3:LastModified", namespaces=ns),
-                         item.findtext("s3:Size", namespaces=ns)) for item in root.findall("s3:Contents", ns)]
-                page = [(key, datetime.fromisoformat(modified), int(size)) for key, modified, size in page]
-                token = root.findtext("s3:NextContinuationToken", namespaces=ns)
-            except (ET.ParseError, TypeError, ValueError) as error:
-                raise CacheError(f"LIST {prefix}: unreadable response") from error
+                page = [(item.findtext("{*}Key"), datetime.fromisoformat(item.findtext("{*}LastModified")),
+                         int(item.findtext("{*}Size"))) for item in root.iterfind("{*}Contents")]
+                token = root.findtext("{*}NextContinuationToken")
             yield from page
             if not token:
                 return
 
 
-class SigningProxy:
-    """A localhost endpoint for Lake's unsigned GETs: each is answered from the (private) store."""
+@contextlib.contextmanager
+def signing_proxy(store, prefix: str):
+    """A localhost endpoint (yields its port) for Lake's unsigned GETs: each `<prefix>/*.art` comes from the store."""
 
-    def __init__(self, store):
-        self.errors: list[str] = []
-        owner = self
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
 
-        class Handler(http.server.BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def do_GET(self):
-                key = unquote(urlparse(self.path).path.lstrip("/"))
-                if not (key.startswith("lake/") and key.endswith(".art")):
-                    self.send_error(404)
-                    return
+        def do_GET(self):
+            key, data = unquote(urlparse(self.path).path.lstrip("/")), None
+            if key.startswith(f"{prefix}/") and key.endswith(".art") and ".." not in key.split("/"):
                 try:
                     data = store.get(key)
-                except (CacheError, OSError) as error:
-                    owner.errors.append(str(error))
+                except CacheError as error:
+                    print(f"lean cache: {error}", file=sys.stderr)
                     self.send_error(502)
                     return
-                if data is None:
-                    self.send_error(404)
-                    return
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+            if data is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
 
-            def log_message(self, *args):
-                pass
+        def log_message(self, *args):
+            pass
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-
-    @property
-    def port(self) -> int:
-        return self.server.server_address[1]
-
-    def __enter__(self):
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        return self
-
-    def __exit__(self, *exc):
-        self.server.shutdown()
-        self.server.server_close()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def lake(*args: str, env: dict | None = None, **kwargs) -> subprocess.CompletedProcess:
     """`lake` in formal/ without the store credentials in its environment."""
     clean = {name: value for name, value in os.environ.items() if not name.startswith("R2_")}
     return subprocess.run(["lake", *args], cwd=FORMAL, env={**clean, **(env or {})}, **kwargs)
-
-
-def lakefile() -> dict:
-    """The parsed lakefile; module names equal paths under formal/ only without a `srcDir`."""
-    config = tomllib.loads((FORMAL / "lakefile.toml").read_text())
-    if any("srcDir" in table for table in (config, *config.get("lean_lib", []), *config.get("lean_exe", []))):
-        raise CacheError("lakefile.toml sets srcDir: module names no longer match their paths under formal/")
-    return config
 
 
 def scope() -> str:
@@ -242,8 +223,7 @@ def scope() -> str:
 
 
 def closure_digests() -> dict[str, str]:
-    """Per project module: sha256 over the config and the source of the module and everything it imports."""
-    lakefile()
+    """Per project module, a Merkle digest of the config, its source and its project imports' digests."""
     sources = {}
     for folder, dirs, files in os.walk(FORMAL):
         dirs[:] = [d for d in dirs if d != ".lake"]
@@ -251,20 +231,18 @@ def closure_digests() -> dict[str, str]:
             if name.endswith(".lean"):
                 path = Path(folder, name)
                 sources[".".join(path.relative_to(FORMAL).with_suffix("").parts)] = path.read_bytes()
-    hashes = {module: hashlib.sha256(text).hexdigest() for module, text in sources.items()}
-    deps = {module: [i for i in imports(text.decode()) if i in sources] for module, text in sources.items()}
     config = hashlib.sha256(b"".join((FORMAL / name).read_bytes() for name in
                                      ("lean-toolchain", "lakefile.toml", "lake-manifest.json"))).hexdigest()
     digests = {}
-    for module in sources:
-        closure, pending = set(), [module]
-        while pending:
-            if (current := pending.pop()) not in closure:
-                closure.add(current)
-                pending.extend(deps[current])
-        listing = "".join(f"{name}\t{hashes[name]}\n" for name in sorted(closure))
-        digests[module] = hashlib.sha256(f"{config}\n{listing}".encode()).hexdigest()
-    return digests
+
+    def digest(module: str) -> str:
+        if module not in digests:
+            deps = sorted(digest(i) for i in imports(sources[module].decode(errors="replace")) if i in sources)
+            text = "\n".join([config, module, hashlib.sha256(sources[module]).hexdigest(), *deps])
+            digests[module] = hashlib.sha256(text.encode()).hexdigest()
+        return digests[module]
+
+    return {module: digest(module) for module in sources}
 
 
 def warn(what: str, error: Exception, consequence: str) -> None:
@@ -277,22 +255,18 @@ def fetch_mathlib() -> None:
         raise CacheError("`lake exe cache get` (Mathlib) failed")
 
 
-def parse_entry(line: str) -> tuple[str, str]:
-    """(input hash, artifact file name) of a mappings line."""
-    pair = json.loads(line)
-    if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)):
-        raise ValueError(f"not a mapping: {line[:80]}")
-    return pair[0], pair[1]
-
-
 def read_object(blob: bytes) -> tuple[str, dict[str, str]]:
-    """(schema line, {input hash: mappings line}) of a module object."""
-    try:
+    """(schema line, {input hash: mappings line}) of a mappings file or module object."""
+    with parsing("mappings"):
         schema, *lines = blob.decode().splitlines()
         json.loads(schema)
-        return schema, {parse_entry(line)[0]: line for line in lines}
-    except ValueError as error:
-        raise CacheError("garbled module object") from error
+        entries = {}
+        for line in lines:
+            pair = json.loads(line)
+            if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)):
+                raise ValueError(line)
+            entries[pair[0]] = line
+        return schema, entries
 
 
 def artifact_key(prefix: str, name: str) -> str:
@@ -305,25 +279,19 @@ def fetch() -> None:
     digests = closure_digests()
     with ThreadPoolExecutor(WORKERS) as pool:
         blobs = list(pool.map(lambda digest: store.get(f"{prefix}/modules/{digest}.jsonl"), digests.values()))
-    found = []
-    for digest, blob in zip(digests.values(), blobs):
-        try:
-            found += [read_object(blob)] if blob is not None else []
-        except CacheError as error:
-            print(f"WARNING: skipped module object {digest[:12]}: {error}", file=sys.stderr)
+    found = [read_object(blob) for blob in blobs if blob is not None]
     if found:
         if len({schema for schema, _ in found}) > 1:
             raise CacheError("module objects disagree on the mappings schema")
         entries = dict.fromkeys(line for _, lines in found for line in lines.values())
-        with tempfile.TemporaryDirectory() as tmp, SigningProxy(store) as proxy:
+        with tempfile.TemporaryDirectory() as tmp, signing_proxy(store, prefix) as port:
             mappings, config = Path(tmp, "mappings.jsonl"), Path(tmp, "lake.toml")
             mappings.write_text("\n".join([found[0][0], *entries]) + "\n")
-            config.write_text(SERVICE.format(port=proxy.port))
+            config.write_text(SERVICE.format(port=port))
             done = lake("cache", "get", str(mappings), f"--scope={prefix}", "--service=r2",
                         env={"LAKE_CONFIG": str(config), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
         if done.returncode:
-            raise CacheError(f"`lake cache get` exited {done.returncode}"
-                             + "".join(f"; store: {error}" for error in proxy.errors[:1]))
+            raise CacheError(f"`lake cache get` exited {done.returncode}")
     print(f"lean cache: {len(found)} of {len(digests)} modules found, {len(digests) - len(found)} missed "
           f"({time.time() - started:.0f}s)")
 
@@ -337,23 +305,25 @@ def try_fetch() -> int:
     return 0
 
 
+TRACE = re.compile(r"lib/lean/(?P<lib>.+)\.trace|ir/(?P<ir>.+)\.c\.o\.(?:no)?export\.trace|bin/(?P<exe>.+?)(?:\.exe)?\.trace")
+
+
 def trace_module(relative: str, exes: dict[str, str]) -> str | None:
     """The module owning the target whose trace file is ``relative`` to the build directory."""
-    for folder, suffix in (("lib/lean/", ".trace"), ("ir/", ".c.o.export.trace"), ("ir/", ".c.o.noexport.trace")):
-        if relative.startswith(folder) and relative.endswith(suffix):
-            return relative[len(folder):-len(suffix)].replace("/", ".")
-    if relative.startswith("bin/") and relative.endswith(".trace"):
-        return exes.get(relative[4:-6].removesuffix(".exe"))
-    return None
+    if not (found := TRACE.fullmatch(relative)):
+        return None
+    return exes.get(found["exe"]) if found["exe"] else (found["lib"] or found["ir"]).replace("/", ".")
 
 
 def trace_owners() -> dict[str, str]:
     """Input hash -> owning module, from the `depHash` of every target trace."""
-    exes = {exe.get("exeName", exe["name"]): exe["root"] for exe in lakefile().get("lean_exe", [])}
+    lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text())
+    exes = {exe.get("exeName", exe["name"]): exe["root"] for exe in lakefile.get("lean_exe", [])}
     owners = {}
     for trace in BUILD.rglob("*.trace"):
         if module := trace_module(trace.relative_to(BUILD).as_posix(), exes):
-            owners[json.loads(trace.read_text())["depHash"]] = module
+            with parsing(f"trace {trace.name}"):
+                owners[json.loads(trace.read_text())["depHash"]] = module
     return owners
 
 
@@ -363,28 +333,29 @@ def is_fresh(modified: datetime | None) -> bool:
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
                   artifacts: Path) -> tuple[int, int]:
-    """Put one module's mappings, merged over those already stored, after their artifacts; (objects, bytes) sent.
-    The object is left when it already holds exactly these and is fresh."""
-    key, sent = f"{prefix}/modules/{digest}.jsonl", [0, 0]
+    """Put a module's mappings, merged over the stored ones, after their artifacts; (objects, bytes) sent.
+
+    An entry stays only if its artifact is fresh or was re-put here from the local cache, so the object never
+    outlives an artifact; an unchanged fresh object is left.
+    """
+    key, sent, old = f"{prefix}/modules/{digest}.jsonl", [0, 0], {}
     old_body = store.get(key)
-    try:
-        old_schema, old = read_object(old_body) if old_body is not None else (schema, {})
-    except CacheError:
-        old_schema, old = schema, {}
-    merged = {**(old if old_schema == schema else {}), **entries}
-    for input_hash, line in list(merged.items()):
-        name = parse_entry(line)[1]
+    if old_body is not None:
+        with contextlib.suppress(CacheError):
+            old_schema, old_entries = read_object(old_body)
+            old = old_entries if old_schema == schema else {}
+    kept = {}
+    for input_hash, line in {**old, **entries}.items():
+        name = json.loads(line)[1]
         art_key = artifact_key(prefix, name)
-        modified = store.head(art_key)
-        if is_fresh(modified):
-            continue
-        if (artifacts / name).is_file():
+        if is_fresh(store.head(art_key)):
+            kept[input_hash] = line
+        elif (artifacts / name).is_file():
             data = (artifacts / name).read_bytes()
             store.put(art_key, data)
+            kept[input_hash] = line
             sent[0], sent[1] = sent[0] + 1, sent[1] + len(data)
-        elif modified is None:      # stored by another machine and since lost: nothing to put it back from
-            del merged[input_hash]
-    body = ("\n".join([schema, *sorted(merged.values())]) + "\n").encode()
+    body = ("\n".join([schema, *sorted(kept.values())]) + "\n").encode()
     if body == old_body and is_fresh(store.head(key)):
         return sent[0], sent[1]
     store.put(key, body)
@@ -398,12 +369,11 @@ def cache_artifacts() -> Path:
     return Path(done.stdout.strip(), "artifacts")
 
 
-def upload(store, mappings: Path) -> None:
-    schema, *lines = mappings.read_text().splitlines()
-    owners, digests, prefix, started = trace_owners(), closure_digests(), scope(), time.time()
+def upload(store, mappings: Path, digests: dict[str, str]) -> None:
+    schema, entries = read_object(mappings.read_bytes())
+    owners, prefix, started = trace_owners(), scope(), time.time()
     per_module, orphans = {}, []
-    for line in lines:
-        input_hash = parse_entry(line)[0]
+    for input_hash, line in entries.items():
         if (module := owners.get(input_hash)) in digests:
             per_module.setdefault(module, {})[input_hash] = line
         else:
@@ -417,10 +387,6 @@ def upload(store, mappings: Path) -> None:
                                                           artifacts), per_module))
     print(f"lean cache: uploaded {sum(n for n, _ in sent)} objects, {sum(b for _, b in sent)} bytes "
           f"({time.time() - started:.0f}s)")
-    modified = store.head(STAMP)
-    if modified is None or datetime.now(timezone.utc) - modified > GC_EVERY:
-        store.put(STAMP, b"")
-        gc(store)
 
 
 def expire(store, key: str, cutoff: datetime) -> bool:
@@ -433,8 +399,7 @@ def expire(store, key: str, cutoff: datetime) -> bool:
 
 
 def gc(store) -> None:
-    """Delete objects under `lake/`: module objects (and the stamp) older than EXPIRY first, then artifacts older than
-    EXPIRY + ARTIFACT_MARGIN, so a module object never outlives an artifact it names."""
+    """Delete module objects (and the stamp) older than EXPIRY, then artifacts older than EXPIRY + ARTIFACT_MARGIN."""
     now, listing, deleted = datetime.now(timezone.utc), list(store.list("lake/")), []
     for artifacts, expiry in ((False, EXPIRY), (True, EXPIRY + ARTIFACT_MARGIN)):
         stale = [(key, size) for key, modified, size in listing
@@ -448,6 +413,27 @@ def gc(store) -> None:
           f"deleted {len(deleted)} objects ({sum(size for _, size in deleted)} bytes)")
 
 
+def gc_if_due(store) -> None:
+    modified = store.head(STAMP)
+    if modified is None or datetime.now(timezone.utc) - modified > GC_EVERY:
+        store.put(STAMP, b"1")      # not empty: `head` is a ranged GET, which an empty object cannot satisfy
+        gc(store)
+
+
+def share(mappings: Path, digests: dict[str, str]) -> None:
+    """Upload what a build touched, then gc if due; each failure is a loud warning."""
+    try:
+        store = Store()
+        upload(store, mappings, digests)
+    except FAILURES as error:
+        warn("upload", error, "this build is not shared: other machines will rebuild it.")
+        return
+    try:
+        gc_if_due(store)
+    except FAILURES as error:
+        warn("gc", error, "expired objects stay until a later gc succeeds.")
+
+
 def build(targets: list[str], no_cache: bool) -> int:
     """`lake build` (exit status returned) with a fetch before and an upload of what it touched after."""
     if no_cache:
@@ -455,25 +441,25 @@ def build(targets: list[str], no_cache: bool) -> int:
         with tempfile.TemporaryDirectory() as cache:
             return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
     try_fetch()
+    try:
+        digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
+    except FAILURES as error:
+        warn("upload", error, "this build is not shared: other machines will rebuild it.")
+        digests = {}
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
         status = lake("build", "-o", str(mappings), *targets).returncode
-        if mappings.exists():
-            try:
-                upload(Store(), mappings)
-            except FAILURES as error:
-                warn("upload", error, "this build is not shared: other machines will rebuild it.")
+        if digests and mappings.exists():
+            share(mappings, digests)
     return status
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("fetch")
-    commands.add_parser("gc")
-    build_parser = commands.add_parser("build")
-    build_parser.add_argument("targets", nargs="*")
-    build_parser.add_argument("--no-cache", action="store_true", help="elaborate every module locally, no fetch or upload")
+    parser.add_argument("command", choices=("build", "fetch", "gc"))
+    parser.add_argument("targets", nargs="*", help="`build` only: the Lake targets")
+    parser.add_argument("--no-cache", action="store_true",
+                        help="`build` only: delete formal/.lake/build, elaborate every module locally, no fetch or upload")
     args = parser.parse_args()
     if args.command == "build":
         return build(args.targets, args.no_cache)
