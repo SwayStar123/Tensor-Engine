@@ -29,7 +29,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import EFFECTIVE_MEMORY, DeltaRule, effective_memory
+from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
@@ -1185,9 +1185,9 @@ def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, s
     assert all(abs(slope - other) > band for other in excluded), (slope, exponent, band)
 
 
-def _weak_bulk_read(T, n, p, bulk_rate, runs, gen):
-    """Mean square of the last position's read of a unit bulk query when keys sit on p spike axes with probability 1 - b
-    and are uniform on the n - p bulk directions with probability b (unit keys, beta = 1, no decay, N(0, 1) values)."""
+def _weak_bulk_reads(T, n, p, bulk_rate, runs, gen):
+    """Squared last-position reads of a unit bulk query when keys sit on p spike axes with probability 1 - b and are
+    uniform on the n - p bulk directions with probability b (unit keys, beta = 1, no decay, N(0, 1) values)."""
     bulk = torch.rand(runs, T, 1, generator=gen, dtype=DT) < bulk_rate
     g = F.normalize(torch.randn(runs, T, n - p, generator=gen, dtype=DT), dim=-1)
     spike = F.one_hot(torch.randint(0, p, (runs, T), generator=gen), p).to(DT)
@@ -1195,15 +1195,20 @@ def _weak_bulk_read(T, n, p, bulk_rate, runs, gen):
                     torch.cat([spike, torch.zeros(runs, T, n - p, dtype=DT)], -1))
     q = torch.zeros(runs, T, n, dtype=DT)
     q[:, -1, p] = 1
-    return delta_rule(q, k, torch.randn(runs, T, 1, generator=gen, dtype=DT))[:, -1, 0].pow(2).mean().item()
+    return delta_rule(q, k, torch.randn(runs, T, 1, generator=gen, dtype=DT))[:, -1, 0].pow(2)
 
 
 def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
-    """Keys concentrated on a spike subspace and rarely in the bulk (a trained-key law with anisotropic covariance)
-    leave a bulk query's read far below the isotropic key law's saturated value at T >> dk / h, which the engine's
-    isotropic recursion (`DeltaRule.predict`) gives: the memory is longer, not shorter, than the random-key horizon
-    (`EFFECTIVE_MEMORY`)."""
-    n, p, T, runs = 16, 4, 64, 20000
+    """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square at T = 64 >> dk / h = 16
+    is Lemma 12's closed form b / N M_T(1 - h b / N) (theta = 1: h = 1), within 4 standard errors of the mean (the
+    null: the sample sd of the reads over sqrt(runs)), and far below the isotropic law's saturated value from
+    `DeltaRule.predict`: the memory is longer than the random-key horizon (`EFFECTIVE_MEMORY`)."""
+    n, p, T, runs, rate = 16, 4, 64, 5000, 0.1
+    bulk = n - p
+    ratio = 1 - rate / bulk
+    exact = rate / bulk * (1 - ratio ** T) / (1 - ratio)
+    reads = _weak_bulk_reads(T, n, p, rate, runs, torch.Generator().manual_seed(0))
+    assert reads.mean().item() == pytest.approx(exact, abs=4 * reads.std().item() / runs ** 0.5)
     op, ctx = _delta_op(True, n, T)
     law = {"q": (n ** -0.5, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
 
@@ -1211,9 +1216,33 @@ def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
         step = replace(ctx, seq_len=length)
         return length * of(op).predict(op, [law[s] for s in op.attrs["slots"]], step)[0] ** 2
 
-    saturated = power(T) - power(T - 1)
-    gen = torch.Generator().manual_seed(0)
-    reads = [_weak_bulk_read(T, n, p, 0.1, runs, gen) for _ in range(4)]
-    mean, band = _mean_band(reads, 1)
-    assert mean + band < 0.6 * saturated
-    assert "aligned keys erase faster" not in EFFECTIVE_MEMORY.statement
+    assert exact < 0.6 * (power(T) - power(T - 1))
+
+
+def test_the_state_covariance_is_capped_whatever_the_keys():
+    """Fixed anisotropic, temporally dependent unit keys, no decay, Gaussian values: the executed read's variance is
+    Theorem 8's (beta r nu)^2 / h (|q|^2 - |P^T q|^2), P the product of the key erasures, below the cap
+    (beta r nu)^2 / h |q|^2 (keys fixed, values resampled; the variance's null sd is sqrt(2 / (runs - 1)))."""
+    n, T, runs, theta, r, nu = 12, 40, 50000, 0.6, 1.3, 0.8
+    beta, h = theta / r ** 2, theta * (2 - theta)
+    gen = torch.Generator().manual_seed(1)
+    spike = torch.zeros(n, dtype=DT)
+    spike[0] = 1
+    z = torch.randn(n, generator=gen, dtype=DT)
+    keys = []
+    for _ in range(T):
+        z = 0.8 * z + 0.6 * torch.randn(n, generator=gen, dtype=DT)
+        keys.append(F.normalize(3 * spike * torch.sign(torch.randn((), generator=gen, dtype=DT)) + 0.3 * z, dim=0))
+    q = 1.7 * torch.randn(n, generator=gen, dtype=DT)
+    transport = torch.eye(n, dtype=DT)
+    for u in keys:
+        transport = (torch.eye(n, dtype=DT) - theta * torch.outer(u, u)) @ transport
+    cap = (beta * r * nu) ** 2 / h * (q @ q)
+    exact = cap - (beta * r * nu) ** 2 / h * (transport.T @ q).pow(2).sum()
+    k = (r * torch.stack(keys)).expand(runs, T, n).unsqueeze(2)
+    queries = torch.zeros(runs, T, 1, n, dtype=DT)
+    queries[:, -1, 0] = q
+    values = nu * torch.randn(runs, T, 1, 1, generator=gen, dtype=DT)
+    out = delta_rule(queries, k, values, beta=torch.full((runs, T, 1), beta, dtype=DT))[:, -1, 0, 0]
+    assert out.var().item() == pytest.approx(exact.item(), rel=4 * (2 / (runs - 1)) ** 0.5)
+    assert exact < cap

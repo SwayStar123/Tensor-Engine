@@ -56,12 +56,12 @@ EFFECTIVE_MEMORY = Stated(
     "unless declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a "
     "contraction gap (`DeltaRule.issues` reports one that does not); a decay -> 0 shortens it (an over-estimate). The "
     "erasure's, at init with random keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (`DeltaRule.predict`), read "
-    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2. Trained keys are read at Theta(dk) too, given that their "
-    "directions keep covering their reachable subspace conditionally on the scan's past (E[u u^T | past] >= "
-    "(gamma / dk) Pi, gamma beta ||k||^2 (2 - beta ||k||^2) bounded below); not derived: anisotropy can shorten or "
-    "lengthen the memory, and keys with one covariance but different laws differ. With value innovations independent "
-    "of the keys the state's covariance is at most (beta ||k||)^2 nu^2 / (beta ||k||^2 (2 - beta ||k||^2)) I whatever "
-    "the keys",
+    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2. Trained keys are read at that horizon, not derived: if E[u u^T | past] >= "
+    "(gamma / dk) Pi_E on the subspace E the keys reach (rank p), the energy horizon is at most p / (gamma h), "
+    "h = beta ||k||^2 (2 - beta ||k||^2); a lower bound needs E[u u^T | past] <= c I (horizon >= 1 / (c h)). "
+    "Anisotropy can shorten or lengthen the memory, and keys with one covariance but different laws differ. Only "
+    "without decay, with unit keys at a fixed beta ||k||^2 and values independent of the keys, is the state's "
+    "covariance at most (beta ||k|| nu)^2 / h I whatever the keys",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
