@@ -10,8 +10,7 @@ AREA = "RouteFlips"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
                                  "Mathlib.Analysis.InnerProductSpace.PiL2",
                                  "TensorEngine.OpsReal.Route",
-                                 "TensorEngine.Proofs.RouteFlips.Gate",
-                                 "TensorEngine.Proofs.RouteFlips.TwoScale")
+                                 "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness",
                                    "RouteFlips.twoScale_witness")

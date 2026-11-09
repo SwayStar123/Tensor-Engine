@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.RouteFlips.Bridge
+import TensorEngine.OpsReal.Route
+import TensorEngine.Proofs.RouteFlips.Gate
 
 /-!
 # Multi-scale order stability of the executed top-`k` router

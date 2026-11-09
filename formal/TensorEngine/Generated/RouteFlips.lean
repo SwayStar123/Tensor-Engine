@@ -4,7 +4,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Set
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import TensorEngine.OpsReal.Route
 import TensorEngine.Proofs.RouteFlips.Gate
-import TensorEngine.Proofs.RouteFlips.TwoScale
 open MeasureTheory
 
 namespace TensorEngine
