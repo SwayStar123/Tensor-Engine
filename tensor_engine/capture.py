@@ -194,13 +194,14 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
                param_scales: dict[str, Mono] | None = None, assumptions=None,
                stated: dict[str, tuple[Stated, ...]] | None = None) -> dict[str, Law]:
     """Propagate input laws through the graph and join a typical stream layer's writes."""
+    from .graph import DENSE
     from .onset import forward_sweep
     from .param_geometry import is_lookup_input
     from .primitives import of
 
     def start(name):
         t = graph.tensors[name]
-        return Law.DIFFUSE if t.encoding == "dense" else Law.FRAME if is_lookup_input(t) and not t.size.axes \
+        return Law.DIFFUSE if t.encoding == DENSE else Law.FRAME if is_lookup_input(t) and not t.size.axes \
             else Law.UNKNOWN
     class CaptureScales(dict):
         pass

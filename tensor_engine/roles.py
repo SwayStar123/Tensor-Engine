@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
-from .param_geometry import param_geometry
+from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE
 from .primitives import differs_at_init, of
 from .primitives.base import MOVES_COORDINATES, Passes
@@ -568,7 +568,7 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
     for name, param in graph.params.items():
         g = geometry[name]
         encodings = sorted({t.encoding for op in uses[name] for t in op.inputs
-                            if t.producer is None and t.encoding in ("one_hot", "position_index")})
+                            if t.producer is None and t.encoding in LOOKUP_ENCODINGS})
         if encodings:
             reached = [start for start in structure.starts
                        if any(_depends_on(start, op.output) for op in uses[name])]

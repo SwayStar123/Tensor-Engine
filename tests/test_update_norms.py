@@ -956,7 +956,7 @@ def test_score_clip_rejects_conflicting_shared_component_actions():
     shared_q = graph.linear(x, (heads, feature), "W_q")
     q_parts = [graph.rope(shared_q, f"q_part_{index}", over=feature) for index in range(2)]
     per_head_k = graph.linear(x, (heads, feature), "W_k_nope")
-    shared_k = graph.expand(graph.linear(x, feature, "W_k_rope"), (heads, feature), "shared_k")
+    shared_k = graph.expand(graph.linear(x, feature, "W_k_rope"), (heads, feature), "shared_k", new=(0,))
     q = graph.concat(q_parts, (heads, combined), "q")
     k = graph.concat([per_head_k, shared_k], (heads, combined), "k")
     score = graph.contract(q, k, over=combined, name="score", scale=ONE)

@@ -2369,7 +2369,7 @@ def _expand_graph():
     g = Graph()
     vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
-    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex"), vocab, "out"))
+    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex", new=(0,)), vocab, "out"))
     return g
 
 

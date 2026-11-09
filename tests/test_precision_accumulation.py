@@ -78,7 +78,7 @@ def copies() -> Graph:
     g = Graph()
     d = g.dim("d")
     e = g.expand(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), (g.dim("copies", width=1), d),
-                 "copied")
+                 "copied", new=(0,))
     g.loss(g.linear(e, g.dim("out"), "W_out"))
     return g
 

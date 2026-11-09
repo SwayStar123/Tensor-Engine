@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — Conformance's cross-entropy does not execute the engine's loss seed
+
+`Graph.loss` seeds every loss input with an O(1) gradient per entry (`solve._backward_sweep`). Cross-entropy at
+uniform random labels (the graph path's objective) gives a C^-1/2 entry over C growing classes (a width-channel conv
+measured grad slope −1/2 against 0), no row mean (`broadcast_parameter_means` states one in training), and a logits
+term (`depth_read.FINAL_GAIN_MEAN`'s bend); the module path's sum loss gives a rank-one head gradient (F-1). A squared
+error is no fix: its gradient carries y, O(1) at small widths (pool W_out −0.47 against 0). The linear loss −Σ t·y,
+t ~ N(μ, 1) per entry (μ = 0 at the init scale, 1 at the training scale) executes the seed exactly on both paths
+(pool W_out −0.02, ln_f −0.95 / −1.01 against −1 with no bend). Open (branch `cl-audit-frontend-f1`): 33 checks
+calibrated under cross-entropy flip: ~29 lack seed power only (slopes inside the allowance), the rest are the pool
+W_z lineage offset (+0.39 against its hand +1 offset; +0.29 under cross-entropy), three known deviations no longer
+seen, and the fuzz gate's band.
 ## 2026-11-08 — A write repeated in every block adds coherently; its mean-zero rest does not
 
 Task 101. A residual write w_l = c + v_l with c the same in every block and v_l mean zero given the earlier blocks

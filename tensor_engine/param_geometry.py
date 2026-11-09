@@ -31,7 +31,7 @@ from itertools import groupby
 
 from .assumptions import UNIFORM_IDS, Stated
 from .exponents import ONE, Mono
-from .graph import Graph, Param, total_size
+from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
 
 
@@ -45,8 +45,8 @@ class LookupLaw:
 
 # the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
 # id holds 1 / size of the uses, a position index one
-LOOKUP_ENCODINGS = {"one_hot": LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
-                    "position_index": LookupLaw(lambda size, uses: -uses)}
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, (UNIFORM_IDS,)),
+                    POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 

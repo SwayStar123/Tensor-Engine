@@ -378,7 +378,7 @@ def test_transpose_after_matrix_is_a_z_dot_site():
 READS = {    # a code-sized output of the sum over hidden of a, b (target "s")
     "contract": lambda g, a, b, x, code: g.attend(g.softmax(g.contract(a, b, a.dims, "s"), "probs"),
                                                   g.linear(x, code, "Vv"), "o"),
-    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o"),
+    "mix": lambda g, a, b, x, code: g.expand(g.mix(a, b, a.dims, "s"), (code,), "o", new=(0,)),
     "delta_rule": lambda g, a, b, x, code: g.delta_rule(a, b, g.linear(x, code, "Vv"), None, None, "s"),
 }
 
@@ -542,7 +542,7 @@ def test_axes_are_linked_by_position_not_by_name(copies):
     a, b = g.dim("a", width=1), g.dim("b", width=1)
     c = b if copies == "b" else g.dim("c", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
-    rows = g.linear(g.expand(g.linear(x, a, "W_in"), (c, a), "copied"), b, "W", over=(a,))
+    rows = g.linear(g.expand(g.linear(x, a, "W_in"), (c, a), "copied", new=(0,)), b, "W", over=(a,))
     summed = g.feature_reduce(rows, (c,), (b,), "summed", "sum", (2,), False)
     g.loss(g.linear(summed, g.dim("out"), "W_out"))
     split_graph, base = split(g, {"in": 4, "a": 8, "b": 8, "c": 8, "out": 4})

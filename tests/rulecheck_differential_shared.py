@@ -185,7 +185,7 @@ def fixed_sum_mix_graph(eps: float = 0.0) -> Graph:
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):
@@ -245,7 +245,7 @@ def structural() -> Graph:
     h1 = g.act(g.conv(x, n, kernel, "C1"), "tanh", "t1")
     h2 = g.act(g.linear(x, n, "W2"), "sigmoid", "s2")
     cat = g.concat([h1, h2], (g.dim("cat", width=1),), "cat")
-    rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep")
+    rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep", new=(1,))
     flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
     z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
     gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")

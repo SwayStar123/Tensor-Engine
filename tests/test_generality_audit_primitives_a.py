@@ -14,7 +14,7 @@ def _homogeneous_ops() -> dict:
     r = g.act(h, "relu", "relu")
     v = g.gain(r, "vector_gain", dims=(d,))
     m = g.feature_reduce(v, d, one, "mean", "mean", (2,), True)
-    e = g.expand(v, (copies, d), "expand")
+    e = g.expand(v, (copies, d), "expand", new=(0,))
     g.loss(g.linear(m, d2, "W_m"))
     g.loss(g.linear(g.reshape(e, (g.dim("flat", width=1),), "flat"), d2, "W_e"))
     return {op.output.name: op for op in g.ops}

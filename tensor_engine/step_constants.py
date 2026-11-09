@@ -61,6 +61,7 @@ from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
+from .graph import POSITION_INDEX
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
@@ -586,7 +587,7 @@ class StepContext:
         ``seq_len`` indices once per sequence)."""
         n = self.ctx.numel(tensor.dims)
         u = self.uses_of(delta)
-        if tensor.encoding == "position_index":     # the batch's signals at one position come from different sequences
+        if tensor.encoding == POSITION_INDEX:     # the batch's signals at one position come from different sequences
             positions = _input_positions(tensor, self)
             if u.seq != positions:
                 raise ValueError(f"{tensor.name}: position-index input has {positions} positions but its gradient has {u.seq}")

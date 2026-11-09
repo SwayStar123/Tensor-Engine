@@ -291,7 +291,7 @@ def _structural() -> Graph:
     h1 = g.act(g.conv(x, n, kernel, "C1"), "tanh", "t1")
     h2 = g.act(g.linear(x, n, "W2"), "sigmoid", "s2")
     cat = g.concat([h1, h2], (g.dim("cat", width=1),), "cat")
-    rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep")
+    rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep", new=(1,))
     flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
     z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
     gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")

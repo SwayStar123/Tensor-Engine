@@ -133,7 +133,7 @@ def test_depth_and_hyper_residual_streams_carry_their_writes(depth_stack):
                               "write+attn")
             g.loss(g.depth_push(stack, write, "push"))
             return g, vocab, ("stack", "push")
-        hyper = g.stream(g.expand(x, (n, d), "copies"), "hyper", depth=Mono.of(depth=1))
+        hyper = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "hyper", depth=Mono.of(depth=1))
         xh = g.norm(hyper, "xh", gain=False)
         mixing = g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_mix"), "S_mix"), n, n, "mixing")
         gate = g.act(g.bias(g.linear(xh, (n,), "W_write"), "S_write"), "sigmoid", "gate")
