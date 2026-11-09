@@ -8,11 +8,14 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from fractions import Fraction
+from functools import cache
 
 from .assumptions import Stated
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
+from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
@@ -48,11 +51,14 @@ class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above"); "below": a min's exponent ``leading`` holds only below it (the rank reading's,
-    `calculus.RankReading.bounds`). ``crossover``: the ratio to the base build where they are equal (None: unknown);
-    ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants' ratio there (the rank reading's: the lag lift L,
-    `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1
-    (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an upper bound;
-    ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
+    `calculus.RankReading.bounds`), a sum's whose leading term falls to the dropped one (a norm's eps,
+    `solve._eps_crossovers`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
+    chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`: its law is exact, so ``power`` is
+    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown);
+    ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's: the
+    lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms differ
+    in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
+    upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`)."""
     tensor: str
     quantity: str
     axis: str
@@ -75,6 +81,8 @@ class Crossover:
             raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
         if self.regime not in REGIMES:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
+        if self.holds == "below" and self.kind not in ("alternatives", "identity", "coverage"):
+            raise ValueError(f"a below crossover's terms are alternatives, an identity or a coverage, not {self.kind!r}")
 
     def applies(self, step: int) -> bool:
         """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
@@ -100,17 +108,31 @@ class Crossover:
                              "leading one has no minimum ratio")
         return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
 
-    def max_ratio(self) -> float | None:
-        """The ratio along the axis up to which the derived exponent holds: the crossover of a "below" one (None:
-        unknown), unbounded for an "above" one."""
-        return self.crossover if self.holds == "below" else math.inf
+    def max_ratio(self, tolerance: float | None = None) -> float | None:
+        """The ratio along the axis up to which the derived exponent holds: unbounded for an "above" one; for a "below"
+        one its crossover (None: unknown), or, given a slope ``tolerance``, where the local slope departs from
+        ``leading`` by it: an identity's with derived constants (a sum whose leading term falls below the dropped one,
+        `min_ratio` mirrored; with a unit constant its crossover), a coverage's exact one (`coverage_max_ratio`)."""
+        if self.holds != "below":
+            return math.inf
+        if self.kind == "alternatives" or self.crossover is None or tolerance is None:
+            return self.crossover
+        if self.kind == "coverage":
+            return coverage_max_ratio(self, tolerance)
+        if self.constant is None or self.unit:      # a sum's slope needs its constants: unit ones give no slope
+            return self.crossover
+        gap = float(self.leading - self.dropped)
+        if gap > -tolerance:        # the leading term never falls far enough below the dropped one
+            return math.inf
+        return self.crossover * (-gap / tolerance - 1) ** (1 / (self.power * gap))
 
-    def crossed_by(self, lowest: float, widest: float) -> bool:
+    def crossed_by(self, lowest: float, widest: float, tolerance: float | None = None) -> bool:
         """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
-        may): past a "below" one (`max_ratio`), or before an "above" one of alternatives (a max or min: below it the
-        other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a finite-size bias."""
+        may): past a "below" one (`max_ratio` at ``tolerance``), or before an "above" one of alternatives (a max or
+        min: below it the other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a
+        finite-size bias."""
         if self.holds == "below":
-            return (high := self.max_ratio()) is None or widest > high
+            return (high := self.max_ratio(tolerance)) is None or widest > high
         return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
@@ -280,6 +302,155 @@ class Rise:
         """Its value with ``uses`` positions per step and ``size`` a dim's size (a `Mono`'s: its factor over the
         base)."""
         return self.stated.rise(self.op, size, uses, self.degrees)
+
+
+CAP = Decimal(10_000)       # beyond it psi and phi are read at the cap (both monotone, e^z past it unused)
+
+
+def _psi(z: I) -> I:
+    """z / (e^z - 1) over z >= 0: 1 at 0, falling."""
+    def upper(x):
+        if x.is_infinite():
+            return ZERO
+        x = min(x, CAP)
+        return ONE if x == 0 else min(ONE, UP.divide(x, expm1_bounds(x).lo))
+
+    def lower(x):
+        return ONE if x == 0 else ZERO if x > CAP else DOWN.divide(x, expm1_bounds(x).hi)
+    return I(lower(z.hi), upper(z.lo))
+
+
+def _phi(y: I) -> I:
+    """(e^y - 1) / y over y >= 0: 1 at 0, rising."""
+    def lower(x):
+        x = min(x, CAP)
+        return ONE if x == 0 else max(ONE, DOWN.divide(expm1_bounds(x).lo, x))
+
+    def upper(x):
+        return ONE if x == 0 else INF if x > CAP else UP.divide(expm1_bounds(x).hi, x)
+    return I(lower(y.lo), upper(y.hi))
+
+
+def _h_upper(draws: Decimal, y: Decimal) -> Decimal:
+    """An upper bound on h = P (e^y - 1) / (e^(P y) - 1) <= 1 at (P, y) (it falls in both: an upper bound over a box
+    from its least corner)."""
+    if y == 0 or draws == 1:
+        return ONE
+    z = min(DOWN.multiply(draws, y), CAP)
+    return min(ONE, UP.divide(UP.multiply(draws, expm1_bounds(y).hi), expm1_bounds(z).lo))
+
+
+def _ratio(u: float | Decimal) -> float:
+    """A float at most e^u (inf only where e^u exceeds the largest float)."""
+    bound = exp_bounds(Decimal(u)).lo
+    ratio = float(bound)
+    return ratio if ratio == math.inf or Decimal(ratio) <= bound else math.nextafter(ratio, 0)
+
+
+COVERAGE_STEPS = 100_000        # a search that neither departs nor certifies within it is undetermined
+COVERAGE_RESOLUTION = 1e-12     # in log ratio: the search's last undecided interval
+
+
+def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
+    """The ratio along ``c``'s axis up to which its coverage p = 1 - (1 - q)^P keeps its local slope within
+    ``tolerance`` of 0 (None: a base unknown, or the search undetermined within `COVERAGE_STEPS` / its left tail
+    uncertified; inf: certified beyond every representable ratio; below 1: the base is already past the departure).
+    On the ray r (log r = u) P = P0 r^a, q = q0 r^b (a: P's exponent, b = ``c.dropped`` - a, P q shrinking: a + b < 0),
+    y = -log(1 - q), the slope d log p / du = a psi(P y) + b h = psi(P y) (a + b phi(y)) (h = phi(y) psi(P y), psi(P y)
+    <= h <= 1; d log(P y) / du = a + b phi(y)), over the ray where q <= 1 and P >= 1. It is not monotone in general,
+    so the first departure is found left to right: float points propose intervals, and an interval is certified where
+    an outward-rounded bound on |slope| over it (`intervals`: P and y monotone in u, psi falling and phi rising) stays
+    within ``tolerance``, an infinite end by its limit bound. The result is the certified prefix's end, rounded down: at
+    a point whose |slope| provably exceeds the tolerance, or after an undecided interval narrower than
+    `COVERAGE_RESOLUTION` (conservative)."""
+    covered, draws = c.base
+    if covered.base is None or draws.base is None:
+        return None
+    a, b = Fraction(draws.size.get(c.axis)), Fraction(c.dropped) - Fraction(draws.size.get(c.axis))
+    if draws.base < 1 or covered.base > draws.base or a + b >= 0:
+        raise ValueError(f"{c}: a coverage needs P >= 1 and q <= 1 at the base and P q shrinking along its axis")
+    A, B, P0, Q0 = I.of(a), I.of(b), I.of(draws.base), I.of(Fraction(covered.base) / Fraction(draws.base))
+    bound = Decimal(tolerance)
+
+    @cache
+    def at(u: float | I) -> tuple[I, I]:        # (P, y); endpoint boxes intersect the exact ray's domain
+        point = start if lows and u == low else u
+        point = point if isinstance(point, I) else I.of(point)
+        P, q = P0 * exp(A * point), Q0 * exp(B * point)
+        if isinstance(u, I) or (lows and u == low):
+            P, q = I(max(P.lo, ONE), P.hi), I(q.lo, min(q.hi, ONE))
+            if P.lo > P.hi or q.lo > q.hi:
+                raise ArithmeticError("coverage endpoint enclosure misses the ray")
+        return P, I(neg_log1m_bounds(q.lo).lo, neg_log1m_bounds(q.hi).hi)
+
+    def parts(P: I, y: I) -> tuple[I, I]:   # psi(P y) and a + b phi(y)
+        return _psi(P * y), A + B * _phi(y)
+
+    def most(u1: float, u2: float | I) -> Decimal:        # an upper bound on |slope| over [u1, u2]
+        (p1, y1), (p2, y2) = at(u1), at(u2)
+        P, y = I(min(p1.lo, p2.lo), max(p1.hi, p2.hi)), I(min(y1.lo, y2.lo), max(y1.hi, y2.hi))
+        # b < 0 and a + b < 0 imply d log(P y) / du = a + b phi(y) < 0.
+        z = I((p2 * y2).lo, (p1 * y1).hi) if b < 0 else P * y
+        psi, rate = _psi(z), A + B * _phi(y)
+        return min((psi * rate).magnitude(), (A * psi + B * I(psi.lo, _h_upper(P.lo, y.lo))).magnitude())
+
+    def departs(u: float) -> bool:
+        psi, rate = parts(*at(u))
+        return (psi * rate).distance() > bound
+
+    def left_tail_holds(u: float) -> bool:
+        # b >= 0 > a: where a + b phi(y) < 0, P y falls in u, so on (-inf, u] |slope| <= max(-a, b e^y) psi(P y) at u
+        # (h <= psi(P y) e^y)
+        P, y = at(u)
+        psi, rate = parts(P, y)
+        factor = max(A.lo.copy_negate(), (B * exp(y)).hi)
+        return rate.hi < 0 and (I(ZERO, factor) * psi).hi <= bound
+
+    def holds_beyond(u: float) -> bool:
+        # b < 0 <= a: where a + b phi(y) <= 0, P y falls for good, so beyond u psi(P y) >= psi at u and h in [psi, 1]:
+        # the slope lies in [a psi + b, a + b psi]
+        psi, rate = parts(*at(u))
+        least = I(psi.lo, psi.lo)
+        return rate.hi <= 0 and max((A * least + B).magnitude(), (A + B * least).magnitude()) <= bound
+
+    # Enclose the exact ray ends before proposing float search points inside them.
+    lp0 = I(ln_bounds(P0.lo).lo, ln_bounds(P0.hi).hi)
+    lq0 = I(ln_bounds(Q0.lo).lo, ln_bounds(Q0.hi).hi) if Q0 != I(ONE, ONE) else I(ZERO, ZERO)
+    lows, highs = [], []
+    for end, rate in ((-lq0, b), (lp0, -a)):
+        if rate:
+            (lows if rate < 0 else highs).append(end * I.of(1 / rate))
+    lower = I(max(e.lo for e in lows), max(e.hi for e in lows)) if lows else I(-INF, -INF)
+    upper = I(min(e.lo for e in highs), min(e.hi for e in highs)) if highs else I(INF, INF)
+    low, high = float(lower.hi), float(upper.lo)
+    if math.isfinite(low) and Decimal(low) < lower.hi:
+        low = math.nextafter(low, math.inf)
+    if math.isfinite(high) and Decimal(high) > upper.lo:
+        high = math.nextafter(high, -math.inf)
+    start = I(lower.lo, Decimal(low))
+    finish = I(Decimal(high), upper.hi)
+    if low == -math.inf:
+        low = min(high, 0.0) - 1
+        for _ in range(COVERAGE_STEPS):
+            if left_tail_holds(low):
+                break
+            low = 2 * low
+        else:
+            return None
+    u, width = low, 1.0
+    for _ in range(COVERAGE_STEPS):
+        if high == math.inf and holds_beyond(u):
+            return math.inf
+        end = min(u + width, high)
+        if most(u, finish if end == high else end) <= bound:
+            if end == high:
+                return _ratio(upper.lo)
+            u, width = end, 2 * width
+        elif departs(u) or end - u < COVERAGE_RESOLUTION:
+            return _ratio(lower.lo if lows and u == low else u)
+        else:
+            width = (end - u) / 2
+    return None
 
 
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:

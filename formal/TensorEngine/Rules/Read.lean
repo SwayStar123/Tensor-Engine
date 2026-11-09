@@ -53,9 +53,10 @@ def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
     | none => a.updateAlignment
 
 /-- `rules.update_rank`: the rank setting of the parameter's "flat" updates, a cap or the exact rank
-    (`dict(update_ranks).get`; none: no cap). -/
+    (`dict(update_ranks).get`; none: no cap, and for a lookup use, which reads one column whatever the rank). -/
 def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option RankSetting) := do
   let name ← need op.paramName "op.param"
+  if op.selects then return none
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
 /-- `op.output.name in (a.init_coherent or ())`. -/

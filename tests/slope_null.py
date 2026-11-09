@@ -8,7 +8,7 @@ import pytest
 from scipy import integrate, stats
 
 from tensor_engine import roles
-from tensor_engine.assumptions import NAME_LISTS, TENSOR_LISTS, TENSOR_PAIRS
+from tensor_engine.assumptions import name_fields
 from tensor_engine.bounds import LOWER, UPPER
 from tensor_engine.primitives import of
 from tensor_engine.solve import evaluate
@@ -172,7 +172,9 @@ def evaluated(derivation, scales: dict, graph=None, **assumptions):
     another graph) with ``scales`` replacing some parameters' (sigma, mu) and ``assumptions`` some of its assumptions:
     the engine's reading of a deliberately wrong rule, a competing reading or another graph at the same
     parameterization."""
-    derived = ("propagation", "grown_starts") + ((*NAME_LISTS, *TENSOR_LISTS, *TENSOR_PAIRS) if graph else ())
+    # with another graph, every top-level field naming its tensors (parameter names are shared, so kept)
+    named = {f.path[0] for f in name_fields() if len(f.path) == 1 and f.kind != "param"}
+    derived = ("propagation", "grown_starts", *(sorted(named) if graph else ()))
     a = replace(derivation.assumptions, **{**dict.fromkeys(derived), **assumptions})
     return evaluate(graph or derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
 

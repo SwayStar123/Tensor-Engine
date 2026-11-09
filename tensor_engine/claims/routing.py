@@ -416,6 +416,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("grouped", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     **{("grouped", "backward", "routed_effective_positions", term, "in0: factor+g+gain+grown"): _POSITIONS
        for term in (0, 1)},
+    **{("grouped", "forward", "routed_effective_positions", term, "factor+gain+grown+x0"): _POSITIONS
+       for term in (0, 1)},
     **{("grouped", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
        for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",
                     "emit shared: dx0+factor+gain+grown", "factor+gain+mu+x0")},
@@ -486,6 +488,8 @@ def _grouped_entries() -> dict:
                ("independent_update_action", 0), ("sign_update_coherence", 0), ("sign_update_coherence", 1))
     for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown", "factor+gain+mu+x0"):
         keys += [("delta", c, i, role) for c, i in updates]
+    # a zero-init member's forward is its grown part alone
+    keys += [("forward", c, i, "factor+gain+grown+x0") for c, i in updates + (("linear_zero_init_grown", 0),)]
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
         keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
+from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
@@ -57,6 +58,10 @@ def _eps(op, ctx=None) -> float:
         import torch
         return torch.finfo(ctx.dtype).eps
     return op.attrs["eps"]
+
+
+Kind = Literal["rms", "l2", "layer"]
+KINDS = get_args(Kind)
 
 
 class Norm(Primitive):
@@ -131,14 +136,14 @@ class Norm(Primitive):
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
-             gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", eps: float = 1e-12,
+             gain_dims: tuple[Dim, ...] | None = None, kind: Kind = "rms", eps: float = 1e-12,
              constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False,
              param_name: str | None = None) -> Tensor:
         """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
         positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped
         below at its eps (`F.normalize`) instead of eps added to its square. ``param_name``: the gain's name, reused if
         declared."""
-        if kind not in ("rms", "l2", "layer"):
+        if kind not in KINDS:
             raise ValueError(f"unknown norm kind {kind!r}")
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
@@ -166,8 +171,9 @@ class Norm(Primitive):
         return dim not in op.attrs["over"].extents
 
     def invariance(self, op, out, copies):
-        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
-        return [passes(out) | {SCALE}] + [passes(out)] * (op.param is not None)
+        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
+        # positions (BatchNorm, GroupNorm) sees a different factor per position
+        return [passes(out) | (set() if couples_slots(op) else {SCALE})] + [passes(out)] * (op.param is not None)
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
@@ -257,12 +263,15 @@ class Norm(Primitive):
         fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
         return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
 
+    def floored(self, op):
+        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`)."""
+        return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) > 0)
+
     def eps_moment(self, op, ins):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
-        eps = _eps(op)
-        if not op.attrs.get("default_eps") and eps == 0:
+        if not self.floored(op):
             return None
-        eps = eps * eps if op.attrs.get("clamp") else eps
+        eps = _eps(op) ** 2 if op.attrs.get("clamp") else _eps(op)
         moment, over = ins[0] * 2, op.attrs["over"]       # the second moment; an L2 norm sums it over its dims
         if op.attrs.get("norm_kind", "rms") != "l2":
             return moment, eps

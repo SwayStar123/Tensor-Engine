@@ -12,7 +12,14 @@ rule routing for this area.
 """
 from __future__ import annotations
 
+import inspect
+import types
+import typing
+from contextlib import contextmanager
 from fractions import Fraction
+from functools import partial
+from typing import Callable, NamedTuple
+from unittest import mock
 
 import pytest
 import torch
@@ -22,16 +29,17 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import attainment
-from tensor_engine.onset import zero_at_init
+from tensor_engine.onset import DegenerateInit, zero_at_init
+from tensor_engine.provenance import memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
                                              MUL_LOWER_GLU, NONCANCEL_CORRELATED, NORMALIZED_RESIDUAL_FORWARD_LOWER,
                                              OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
-from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.graph import total_size
+from tensor_engine.graph import Tensor, total_size
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.base import entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
@@ -183,12 +191,17 @@ SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", propagatio
                       for gs in ("training", "init")])
 
 
+def _zero_initialisable(op) -> bool:
+    """The op's builder can zero-initialise its parameter (it takes ``zero_init``)."""
+    return any("zero_init" in inspect.signature(getattr(Graph, b)).parameters for b in primitives.of(op).builders)
+
+
 def _param_variants(op):
     if op.param is None:
         return [None]
     s, m, gr = _sym("sigma"), _sym("mu"), _sym("grown")
     variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
-    if op.kind in ("linear", "bias", "score_bias") or op.param.zero_init:
+    if _zero_initialisable(op):
         variants.append(rules.ParamScales(None, m, gr))       # zero init
     if op.param.pretrained:
         variants.append(rules.ParamScales(s, None, gr))       # frozen after training: its grown part acts as an update
@@ -238,11 +251,15 @@ def _deviation_variants(symbolic, op, direction, channel, a, p, present, sign):
 
 def rule_keys(ops) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph. A term through an unattained claim's unlisted key (upper_only:
-    `attainment.Table`) needs only that factor's keys: its other factors decide nothing (`attainment.settled`)."""
-    keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
+    the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
+    (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
+    (`attainment.settled`)."""
+    keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
-        assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        if id(graph) not in resolved:
+            with memoized({}):      # one provenance sweep per graph
+                resolved[id(graph)] = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        assumptions = list(resolved[id(graph)])
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
         for a in assumptions:
@@ -283,24 +300,6 @@ def _structural() -> Graph:
     return g
 
 
-def _every_activation() -> Graph:
-    """One layer per registered activation (`activations.ACTIVATIONS`): ATTAINS classifies every activation's terms. An
-    on-range one reads a tanh's bounded output and, in a second layer, a linear map's sub-Gaussian one; a floored one
-    the decay gate's floored output."""
-    g = Graph()
-    n = g.dim("hidden", width=1)
-    h = g.input("x", g.dim("in"))
-    for fn, a in ACTIVATIONS.items():
-        h = g.linear(h, n, f"W_{fn}")
-        if a.on_range is not None or a.floored:
-            h = g.act(h, "tanh" if a.on_range is not None else "bounded_decay", f"before_{fn}")
-        h = g.act(h, fn, fn)
-        if a.on_range is not None:
-            h = g.act(g.linear(h, n, f"W_{fn}_subgaussian"), fn, f"{fn}_subgaussian")
-    g.loss(g.linear(h, g.dim("out"), "Wout"))
-    return g
-
-
 def _tied_attnres() -> Graph:
     g = attnres_graph()
     g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
@@ -321,7 +320,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
           lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
-          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _every_activation, _l2_gained,
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
@@ -334,6 +333,291 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
+
+
+def _grouped_softmax() -> Graph:
+    """Softmax over fixed groups of a fixed position axis (`FeatureSoftmax.group_softmax`, a graph's edge groups)."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    x.layout = ("batch", Mono(), x.dims[0])
+    h = g.linear(x, g.dim("hidden", width=1), "W")
+    g.loss(g.linear(g.group_softmax(h, 1, (0, 2, 0, 1, 2, 2), "p"), g.dim("out"), "W_out"))
+    return g
+
+
+GRAPHS.append(_grouped_softmax)
+# ----- the builders' configuration space -------------------------------------------------------------------------
+#
+# Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its
+# conformance graph, then GRAPHS), as built and with each optional argument its signature declares varied: a bool
+# flipped, a present `Tensor | None` slot left out, a tensor slot given an earlier slot's distinct same-shaped tensor
+# (k is q). Its output is also read through a norm and a readout (a second loss): the norm divides by the op's forward
+# scale, so derivation reads the attainment of every forward term (`solve.forward_attained`) and refuses an
+# unclassified one. Beside them, what no signature spells: every registered activation (`fn`) and the delta rule's
+# decay shapes (per head or per channel, a bounded gate or a plain linear map) with every slot and aliasing choice.
+
+class _Alias(NamedTuple):
+    slot: str          # the argument whose tensor this one takes
+
+
+class _Derived(NamedTuple):
+    make: Callable     # the argument's value from the call's bound arguments (the graph first)
+
+
+def _fixed_positions(g: Graph) -> Tensor:
+    """A linear map of an input whose position axis has a fixed extent (a table maps only such an axis)."""
+    x = g.input("fixed_x", g.dim("fixed_in"), encoding="dense")
+    x.layout = ("batch", Mono(), x.dims[0])
+    return g.linear(x, g.dim("fixed_hidden", width=1), "W_fixed")
+
+
+# what a Literal value's companion arguments must be for the builder to accept it
+COMPANIONS = {
+    # a fixed table over a fixed position axis
+    ("position_reduce", "operation", "table"): {"x": _Derived(lambda a: _fixed_positions(a["graph"])), "axes": (1,),
+                                                "input_shape": None, "table": ((1.0, 1.0), (0.0, 1.0))},
+    # reduce one dim of a two-dim map (the other is retained), so the output is not a scalar
+    ("feature_reduce", "keepdim", False): {
+        "x": _Derived(lambda a: a["graph"].linear(a["x"], (a["graph"].dim("kept"), a["over"]), "W_kept")),
+        "out": _Derived(lambda a: (a["graph"].dims["kept"],)), "axes": (3,)},
+    ("norm", "clamp", True): {"kind": "l2"},
+    ("pool", "overlap", True): {"out": _Derived(lambda a: a["values"].dims)},
+    ("concat", "along", "positions"): {"dims": _Derived(lambda a: a["xs"][0].dims)},
+    ("keymask", "mode", "window"): {"selector": None, "block": None, "count": 4},
+    ("keymask", "mode", "blocks"): {"selector": None, "count": None, "block": _Derived(lambda a: a["graph"].dim("variant_block"))},
+    ("keymask", "mode", "topk"): {"selector": _Derived(lambda a: a["scores"]), "block": None, "count": 4},
+}
+
+
+def _annotation(builder: str, name: str) -> tuple:
+    """The parts of a builder argument's annotation (the members of a union)."""
+    hint = typing.get_type_hints(getattr(Graph, builder)).get(name, object)
+    return typing.get_args(hint) if typing.get_origin(hint) in (typing.Union, types.UnionType) else (hint,)
+
+
+@contextmanager
+def _patched(builder: str, call):
+    """``Graph.<builder>`` replaced by ``call(original, bound arguments)``."""
+    original = getattr(Graph, builder)
+    signature = inspect.signature(original)
+
+    def wrapper(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        return call(original, bound)
+    with mock.patch.object(Graph, builder, wrapper):
+        yield
+
+
+def _first_call(make, builder: str) -> dict | None:
+    """The bound arguments of ``make``'s first call of ``builder`` (None: it makes none)."""
+    calls = []
+
+    def call(original, bound):
+        calls.append(dict(bound.arguments))
+        return original(*bound.args, **bound.kwargs)
+    with _patched(builder, call):
+        make()
+    return calls[0] if calls else None
+
+
+def _variants(builder: str, args: dict) -> dict[str, dict]:
+    """label -> argument overrides: as built, each bool flipped, each `Literal` argument over its declared values, each
+    present optional tensor left out, each tensor slot given an earlier slot's distinct same-shaped tensor."""
+    out, tensors = {"as built": {}}, []
+    for name, value in args.items():
+        parts = _annotation(builder, name)
+        if bool in parts:
+            out |= {f"{name}={flag}": {name: flag} | COMPANIONS.get((builder, name, flag), {})
+                    for flag in (True, False) if flag is not value}
+        for part in parts:
+            if typing.get_origin(part) is typing.Literal:
+                out |= {f"{name}={v}": {name: v} | COMPANIONS.get((builder, name, v), {})
+                        for v in typing.get_args(part) if v != value}
+        if Tensor in parts and isinstance(value, Tensor):
+            if type(None) in parts:
+                out[f"{name}=None"] = {name: None}
+            tensors.append((name, value))
+    for i, (a, x) in enumerate(tensors):
+        out |= {f"{b} is {a}": {b: _Alias(a)} for b, y in tensors[i + 1:] if y is not x and y.dims == x.dims}
+    return out
+
+
+def _with_divisor(make, builder: str, overrides: dict) -> Graph:
+    """``make()`` with ``builder``'s first call given ``overrides`` and its output also read through a norm and a
+    readout; a tensor the overrides leave unread feeds a loss of its own (no dead branch)."""
+    replaced = []
+
+    def call(original, bound):
+        if replaced:
+            return original(*bound.args, **bound.kwargs)
+        replaced.append([bound.arguments[name] for name in overrides if isinstance(bound.arguments[name], Tensor)])
+        arguments = dict(bound.arguments)
+        bound.arguments.update({name: arguments[v.slot] if isinstance(v, _Alias) else v.make(arguments)
+                                if isinstance(v, _Derived) else v for name, v in overrides.items()})
+        out = original(*bound.args, **bound.kwargs)
+        g = next(iter(bound.arguments.values()))
+        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"))
+        return out
+
+    with _patched(builder, call):
+        graph = make()
+    read = {id(t) for op in graph.ops for t in op.inputs} | {id(t) for t in graph.loss_inputs}
+    for t in replaced[0]:
+        if id(t) not in read:
+            graph.loss(t)
+    return graph
+
+
+def _divided(build) -> Graph:
+    """``build(g, h)``'s output, h a width-sized linear map of the input, read through a norm and a readout."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    y = build(g, h)
+    g.loss(g.linear(g.norm(g.reshape(y, (g.dim("flat", width=1),), "flat"), "divisor"), g.dim("out"), "W_out"))
+    return g
+
+
+def _act(fn: str, before: str | None = None) -> Graph:
+    """fn on a linear map's sub-Gaussian output, or on activation ``before``'s (an on-range one's bounded input, a
+    floored one's floored input)."""
+    return _divided(lambda g, h: g.act(h if before is None else g.act(h, before, "before"), fn, "act"))
+
+
+def _act_inputs(fn: str) -> tuple:
+    """The input laws ``fn``'s claims differ by: an on-range one reads a bounded and a sub-Gaussian input."""
+    a = ACTIVATIONS[fn]
+    return ("tanh", None) if a.on_range is not None else ("bounded_decay",) if a.floored else (None,)
+
+
+def _delta_rule(beta: bool, decay: str, shared: bool, erase: bool) -> Graph:
+    """beta present or not; the decay absent, per channel or per head, from a bounded gate or a plain linear map; q the
+    same tensor as k or not; with or without erasure."""
+    def build(g, h):
+        heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+        k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
+        q = k if shared else g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+        b = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if beta else None
+        gate = None if decay == "none" else g.linear(h, (heads, dk) if "channel" in decay else (heads,), "W_decay")
+        if decay.startswith("bounded"):
+            gate = g.act(gate, "bounded_decay", "decay")
+        return g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), gate, b, "scan", erase=erase)
+    return _divided(build)
+
+
+def _signature_configurations() -> tuple[dict, frozenset]:
+    """(name -> graph maker, the builders no graph calls)."""
+    cases = primitives.conformance_cases()
+    found, uncalled = {}, set()
+    for kind in sorted(primitives.PRIMITIVES):
+        makers = ([cases[kind].graph] if kind in cases else []) + GRAPHS
+        for builder in primitives.PRIMITIVES[kind].builders:
+            make, args = next(((m, a) for m in makers if (a := _first_call(m, builder)) is not None), (None, None))
+            if make is None:
+                uncalled.add(f"{kind}.{builder}")
+                continue
+            found |= {f"{kind}.{builder}[{label}]": partial(_with_divisor, make, builder, overrides)
+                      for label, overrides in _variants(builder, args).items()}
+    return found, frozenset(uncalled)
+
+
+SIGNATURE_CONFIGURATIONS, UNCALLED_BUILDERS = _signature_configurations()
+CONFIGURATIONS = (
+    SIGNATURE_CONFIGURATIONS
+    | {f"act-{fn}" + ("" if before is None else f"-after-{before}"): partial(_act, fn, before)
+       for fn in ACTIVATIONS for before in _act_inputs(fn)}
+    | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}": partial(_delta_rule, beta, decay, shared, erase)
+       for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
+       for shared in (False, True) for erase in (True, False)})
+# configurations refused for a reason their builder or the derivation gives (not an attainment-table gap)
+REFUSED = {
+    "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
+}
+
+
+def test_every_builder_is_called_by_some_graph():
+    """A builder no graph calls has no configuration: grouped_conv (its grouped weights are covered by grouped)."""
+    assert UNCALLED_BUILDERS == {"grouped.grouped_conv"}
+
+
+def _literal_members() -> list[tuple[str, str]]:
+    """(configuration prefix, variant label, whether it is the as-built value) for every `Literal` member each builder argument can take."""
+    cases = primitives.conformance_cases()
+    found = []
+    for kind in sorted(primitives.PRIMITIVES):
+        makers = ([cases[kind].graph] if kind in cases else []) + GRAPHS
+        for builder in primitives.PRIMITIVES[kind].builders:
+            args = next((a for m in makers if (a := _first_call(m, builder)) is not None), None)
+            for name, value in (args or {}).items():
+                for part in _annotation(builder, name):
+                    if typing.get_origin(part) is typing.Literal:
+                        found += [(f"{kind}.{builder}", f"{name}={v}", v == value) for v in typing.get_args(part)]
+    return found
+
+
+@pytest.mark.parametrize("prefix,label,as_built", _literal_members())
+def test_every_literal_member_of_a_builder_argument_builds(prefix, label, as_built):
+    """A new `Literal` value needing a companion argument (`COMPANIONS`) fails here instead of going untested."""
+    if as_built:
+        assert f"{prefix}[as built]" in CONFIGURATIONS
+        return
+    CONFIGURATIONS[f"{prefix}[{label}]"]()
+
+
+@pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
+def test_every_configuration_with_a_downstream_divisor_derives(name):
+    """No builder configuration is refused for an unclassified forward term (fuzz A4: hardswish / relu6 /
+    hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused ones give their derived
+    reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`)."""
+    if name in REFUSED:
+        with pytest.raises(DegenerateInit, match=REFUSED[name]):
+            derive_for(CONFIGURATIONS[name](), ADAM)
+        return
+    d = derive_for(CONFIGURATIONS[name](), ADAM)
+    stated = {s.name for s in d.stated}
+    if name.startswith("act-"):
+        # stated exactly where the activation's forward rows are upper bounds only
+        fn = name[len("act-"):]
+        rows = {how for key, (how, _) in attainment.attains_table().items()
+                if key[:2] == ("act", "forward") and key[4].split(":")[0] == fn}
+        assert ("attained divisors" in stated) == (rows == {"upper_only"}), (fn, rows)
+    if name.startswith("delta_rule-"):
+        assert "attained divisors" in stated           # the unrolled read is an upper bound (CONTRACTED, SCORES)
+        uncertified = "linear_channel" in name
+        assert any("(`EFFECTIVE_MEMORY`) is not certified" in i for i in d.issues) == uncertified, d.issues
+        if uncertified:      # reported, not refused: the decay's own coefficients are still derived
+            assert d.params["W_decay"].sigma is not None and d.params["W_decay"].mu is not None
+
+
+def test_an_aliased_input_keeps_its_slots_symbol():
+    """q is k: each slot has its own symbol (`attainment.input_names`), so the rule's terms carry distinct q and k's
+    roles (ATTAINS has no aliased form); `symbols` names k's variable as q's."""
+    from tensor_engine.exponents import Affine, Var
+    def forward(shared):
+        graph = _delta_rule(True, "none", shared, True)
+        op = next(op for op in graph.ops if op.kind == "delta_rule")
+        found = attainment.Symbolic().run(op, "forward", None, resolve_assumptions(graph, Assumptions()), None,
+                                          (True,) * len(op.inputs))
+        return op, {f.role for f in found}
+    (shared, roles), (_, distinct) = forward(True), forward(False)
+    assert roles == distinct and any("x_k" in role and "x_q" in role for role in roles)
+    assert attainment.input_names(shared)[:2] == ("_q", "_k") and shared.inputs[0] is shared.inputs[1]
+    term = sum((Affine.var(Var("F", t.name)) for t in shared.inputs), Affine(Mono()))      # q + k + v + beta: 2 q
+    assert dict(attainment.symbols(term, shared)) == {"x_q": 2, "x_v": 1, "x_beta": 1}
+
+
+@pytest.mark.parametrize("fn", sorted(ACTIVATIONS))
+def test_symmetric_input_lower_bounds_state_their_reading(fn):
+    """The activations whose attained forward row pairs phi(z) with phi(-z) (`positivity.READINGS`) state the symmetric
+    input reading; the others do not."""
+    from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
+    paired = {key[4].split(":")[0] for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
+    assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid"}
+    assert all((SYMMETRIC_ACT_INPUT in derive_for(_act(fn, before), ADAM).stated) == (fn in paired)
+               for before in _act_inputs(fn))
+
+
+GRAPHS += [make for name, make in CONFIGURATIONS.items() if name not in REFUSED]
 
 
 @pytest.mark.slow

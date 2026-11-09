@@ -142,7 +142,8 @@ class Quadratic:
 
         ranges = tuple((axis, min(point(c)[axis] for c in conditions), max(point(c)[axis] for c in conditions))
                        for axis in ("batch", "tokens"))
-        return TrainingScale(mean, axis_ranges=ranges, mean_noise_ratio=self.ratio / mean.value(point(base)),
+        return TrainingScale(mean, displacement=self.offset_scaling, axis_ranges=ranges,
+                             mean_noise_ratio=self.ratio / mean.value(point(base)),
                              innovations=Innovations.GAUSSIAN if self.law == "gaussian" else None)
 
 

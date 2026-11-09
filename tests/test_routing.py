@@ -31,16 +31,19 @@ from scipy.stats import binom, poisson
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE)
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
+                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
+                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
-from tensor_engine.geometry import HYPERP
+from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
-from tensor_engine.assumptions import EXACT_CANCELLATION, attained_change_uncancelled
+from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
+from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
@@ -233,8 +236,8 @@ def test_a_normalised_single_selection_gives_the_router_no_gradient(growing_expe
     d = derive_for(graph, ADAM)
     assert (d.params["gate"].mu is None) is dead and (d.params["gate"].grad is None) is dead
     assert (d.grad["scores"] is None) is dead
-    assert ("parameter gate gets an identically zero gradient: held at its init (no step)" in d.issues) is dead
-    assert EXACT_CANCELLATION not in d.param_stated["gate"]      # held, it takes no step to amplify a residue
+    assert (d.unstepped.get("gate", ())[:1] == (LOSS_INVARIANT_PARAMETER,)) is dead
+    assert EXACT_CANCELLATION not in d.param_stated.get("gate", ())     # held, it takes no step to amplify a residue
     assert all((orders(d, ADAM).at("tensor_grad", "scores", step) is None) is dead for step in (1, 2, 3))
     rule = parameterize(d, ADAM)["gate"]
     assert rule.init_std is not None and (rule.lr is None) is dead and (rule.eps is None) is dead
@@ -535,14 +538,22 @@ def test_locally_constant_selection_weights_give_the_router_a_zero_gradient(top,
                                                                             executed):
     """Normalised weights over a fixed selection vary on a (k - 1)-simplex: where k is one member at every size they
     are locally constant, the scores' gradient is identically zero and the router is invariant
-    (`onset.invariant_params`), only locally (a finite change re-selects: not ``finite``); the derivation does not step
-    it (`onset.untrained`: held at its init, no lr). Executed, its gradient is 0 up to rounding (float64: ~1e-16 of its
-    terms) exactly where the structure says so, and not elsewhere."""
+    (`onset.invariant_params`), only locally (a finite change re-selects: not ``finite``); it is not stepped
+    (`onset.untrained`, `Derivation.unstepped`); with k growing with the experts only, it is so
+    where only width grows, and derive refuses (no single rule).
+    Executed, its gradient is 0 up to rounding (float64: ~1e-16 of its terms) exactly where the structure says so, and
+    not elsewhere."""
     from tensor_engine.onset import invariant_params
     graph = _top_router(top, normalize, readout)
     assert ("router" in invariant_params(graph)) == ignored
     assert "router" not in invariant_params(graph, finite=True)
     assert ("router" in untrained(graph)) == ignored
+    if "router" in untrained(graph.along({"width": F_(1)})) and not ignored:     # k fixed at 1 where only width grows
+        with pytest.raises(DerivationError, match=r"\['router'\] get an identically zero gradient where only width"):
+            derive_for(graph, ADAM)         # no single rule (`test_a_reference_k_of_one_leaves_the_router_untrained...`)
+    else:
+        unstepped = derive_for(graph, ADAM).unstepped
+        assert unstepped.get("router", ())[:1] == ((LOSS_INVARIANT_PARAMETER,) if ignored else ())
     torch.manual_seed(0)
     x, router = torch.randn(64, 16, dtype=torch.float64), torch.randn(16, 8, dtype=torch.float64, requires_grad=True)
     values = torch.einsum("pd,edf->pef", x, torch.randn(8, 16, 16, dtype=torch.float64))
@@ -1189,6 +1200,71 @@ def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(grap
     assert not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
 
 
+def _route_case_derivation(optimizer):
+    """The route conformance case's graph at its measurement's counts, derived, with the case's (batch, seq)."""
+    from tensor_engine import validate
+    from tensor_engine.primitives import conformance_cases
+    kwargs = dict(conformance_cases()["route"].kwargs)
+    graph = validate.at_measurement(moe_block("sqrt_softplus", shared_act="softplus"), kwargs["base"], {},
+                                    batch=kwargs["batch"], seq=kwargs["seq"])
+    return derive_for(graph, optimizer), kwargs
+
+
+def test_a_routed_members_selection_ends_where_p_k_over_n_falls_below_one():
+    """A7 (results/fuzz/REPORT.md): along the experts at a fixed number of tokens per step each member is selected by
+    P k / N positions, which falls with N; below one a member goes unselected at some steps, which `balanced exposure`
+    (conditioned on a selected position) does not read. Each member use states it and its change, and what reads it,
+    leaves its exponent 0 for -1 at c = P k / N = 1 (B T k / N at the case's counts), along the experts only, and is
+    crossed where P(selected) = 1 - (1 - k / N)^P's slope (solved here numerically) departs from 0 by the tolerance
+    compared at, not where c / (1 + c)'s would. The router's columns carry the selection too (its gradient for member
+    e sums over the positions selecting e)."""
+    from scipy.optimize import brentq
+    from tensor_engine import validate
+    d, kwargs = _route_case_derivation(ADAM)
+    selected = kwargs["batch"] * kwargs["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
+    assert selected > 1
+    for name in ("W_router", "W_gate", "W_up", "W_down"):      # the router's column e is selected as member e is
+        assert ROUTED_SELECTION in d.param_stated[name]
+        (found,) = {(c.axis, c.holds, c.leading, c.dropped, c.crossover) for c in d.crossovers[("delta", name)]
+                    if c.claim == ROUTED_SELECTION.name}
+        assert found == ("experts", "below", 0, -1, pytest.approx(selected))
+    positions, share = kwargs["batch"] * kwargs["seq"], Fraction(MOE_BASE["topk"], MOE_BASE["experts"])
+
+    def slope(ratio, h=1e-6):       # d log P(selected) / d log ratio, N = ratio N_base
+        def log_p(x):
+            return math.log1p(-(1 - float(share) * math.exp(-x)) ** positions)
+        return (log_p(math.log(ratio) + h) - log_p(math.log(ratio) - h)) / (2 * h)
+    t = validate.SMALL_SIZES
+    last = brentq(lambda r: slope(r) + t, 1, selected, xtol=1e-12)
+    assert abs(last / (selected * t / (1 - t)) - 1) > 0.1       # c / (1 + c)'s reading, slope -1 / (1 + c)
+
+    def crossing(ratios):
+        return {key for key, found in d.crossed_along("experts", ratios, step=1, tolerance=t).items()
+                if any(c.claim == ROUTED_SELECTION.name for c in found)}
+    assert {("delta", "W_gate"), ("delta", "routed"), ("delta", "res")} <= crossing((1, last * (1 + 1e-6)))
+    assert not crossing((1, last * (1 - 1e-6))) and last > 4        # the case's own ratios (1, 2, 4) stay compared
+    assert not any(c.claim == ROUTED_SELECTION.name for found in d.crossovers.values() for c in found
+                   if c.axis != "experts")
+
+
+@pytest.mark.slow
+def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
+    """A7's measurement (the route case, Adam, along the experts across P k / N = 1): the members' and the router's
+    changes fall with N there (each goes unselected at some steps), so those rows are undetermined and measured below
+    the allowance; every row the derivation still determines conforms."""
+    from tensor_engine import validate
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["route"]
+    selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
+    ratios = tuple(int(selected * f) for f in (0.5, 1, 2, 4))
+    checks = validate.conformance(case.graph(), ADAM, "experts", **dict(case.kwargs, ratios=ratios, seeds=8))
+    crossed = {c.name: c for c in checks if c.undetermined is not None}
+    assert {"W_router", "W_gate", "W_up", "W_down"} <= set(crossed)
+    assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
+    assert all(crossed[name].measured < -case.allowance for name in ("W_router", "W_gate", "W_up", "W_down"))
+    assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
+
+
 def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
     """The act delta rule reads a softplus change through `act_softplus_lipschitz`'s floorless bound, which holds
     only while threshold straddles are rare (its `Claim.regime`): every act op whose delta claim has a regime states
@@ -1548,6 +1624,26 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
         d = derive_for(t.graph, opt)
         assert not d.issues, (opt.name, d.issues)
         assert "selection bias" in {s.name for s in d.stated}
+    # HyperP's sphere steps rest on a full rank, which the trace's counts read: a member's k / N of its uses per step
+    # is below its fans and shrinks along the experts, so it is the rank until one term per step, where the member's
+    # selection crossover sits too
+    geometry = param_geometry(d.graph)
+    for name in ("w_gate", "w_up", "w_down"):
+        rows = d.crossovers[("delta", name)]
+        (selected,) = {c.crossover for c in rows if c.claim == ROUTED_SELECTION.name}
+        (end,) = {c.crossover for c in rows if c.claim == RANK_READING.name and c.axis == "experts"
+                  and c.holds == "below" and c.regime == "step one"}
+        assert ROUTED_SELECTION in d.param_stated[name] and end == pytest.approx(selected)
+        share = _outer_products(geometry[name])[0]
+        assert dict(d.assumptions.update_ranks)[name] == ExactRank(share.size) and share.size.get("experts") < 0
+    # the router's rank read exactly (N, below the width) gives the lr that declaring that rank gives
+    counted = dict(d.assumptions.update_ranks)["router.weight"]
+    declared = Assignment([(is_vector, _FIXED_ADAM, None), (fixed_fan_in, ADAM, None),
+                           (both_fans_grow, Chain(Orthogonal(rank=counted)), SPHERE), (is_matrix, ADAM, SPHERE)],
+                          "hyperp, router rank declared")
+    assert counted == ExactRank(Mono.of(experts=1))
+    assert parameterize(d, HYPERP)["router.weight"].lr == parameterize(derive_for(t.graph, declared), declared)[
+        "router.weight"].lr
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
 

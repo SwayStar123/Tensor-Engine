@@ -5,11 +5,12 @@ from fractions import Fraction
 from unittest import mock
 
 import mpmath
+import numpy as np
 import pytest
 
 from tensor_engine import calculus
 from tensor_engine.calculus import Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
-from tensor_engine.symbolic_betas import Gaps, Lead, VanishingLead, as_gaps, lead
+from tensor_engine.symbolic_betas import Gaps, Lead, NotRational, VanishingLead, ZeroGap, as_gaps, lead
 from tensor_engine.linear_filter import Filter
 from tensor_engine.sde import H, _squared_weight_ratio
 
@@ -36,6 +37,25 @@ def test_a_leading_sign_is_certified_on_the_unit_box_or_read_at_the_given_consta
 def test_exact_arithmetic_cancels_exactly():
     assert (B1 * G2 / B2) * B2 == B1 * G2
     assert lead(G1 - G1, (1, 1)) is None
+
+
+def test_a_gap_function_is_kept_in_lowest_terms():
+    """A common factor cancels exactly (equal functions are equal, hash alike), so a factor whose leading part vanishes
+    at the given constants (g1 - 2 g2 at (1/2, 1/4)) leaves no spurious `VanishingLead`."""
+    common = G1 - 2 * G2 + G1 * G2 ** 2
+    reduced = (G1 + G2 ** 2) * common / (B1 * B2 + G1)
+    unreduced = (G1 + G2 ** 2) * common ** 3 / ((B1 * B2 + G1) * common ** 2)
+    assert (unreduced.num, unreduced.den) == (reduced.num, reduced.den) and hash(unreduced) == hash(reduced)
+    assert hash(B1 * G1 / G1) == hash(B1)
+    probe = G1 - 2 * G2
+    assert lead(G1 * probe / probe, (1, 1), (Fraction(1, 2), Fraction(1, 4))) == Lead(Fraction(1), 1)
+
+
+def test_numpy_arithmetic_is_exact_and_other_ufuncs_are_not_rational():
+    assert np.float64(2) * B1 - np.float64(1) == 2 * B1 - 1
+    for ufunc in (np.sqrt, np.exp, np.log):
+        with pytest.raises(NotRational):
+            ufunc(B1)
 
 
 def _constructed(momentum_filter):
@@ -65,8 +85,10 @@ def test_a_filter_too_large_to_expand_is_refused():
 
 def test_a_constant_hashes_as_its_value_and_a_negative_power_of_zero_raises():
     assert as_gaps(1.5) == 1.5 and hash(as_gaps(1.5)) == hash(1.5) and hash(B1 / B1) == hash(1)
-    with pytest.raises(ZeroDivisionError):
+    with pytest.raises(ZeroGap):
         (G1 - G1) ** -1
+    with pytest.raises(ZeroGap):
+        B1 / (G1 - G1)
     with pytest.raises(TypeError):
         Filter((1j,))
 

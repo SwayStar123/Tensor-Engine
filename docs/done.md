@@ -35,6 +35,9 @@
   rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,
   closed-form one-equation thresholds), checked by a concrete sweep; refused with the reason where the rule does not
   decide it. Route-flip streams settle; the derivation golden is unchanged.
+- **Theory-fuzzer fixes (task 77, 2026-11-07).** Fuzzer A1-A13, B1, C1 / C2 and M9 fixed, derived or stated;
+  generality audit 2's O-2, Q-3, Q-4 / P-1, L-2 and L-1 (forward) closed. Merged with task 81's untrained parameters: one mechanism, `solve.unstepped_graph`
+  freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
   (`results/tp_reference/REPORT.md`). Fixed from it: feature_reduce's limit and per-dim LLN / CLT sums, W(Wᵀc)
@@ -62,7 +65,8 @@
   over #131's executed-route claims) at the margin law's β (`Assumptions.route_margin_exponent`), an upper reading;
   measured passes read it held; a stream it makes converge geometrically is refused, and every reader of an unsettled
   evaluation is refused with its reasons (`Derivation.unsettled`, `solve.Unsettled`); a
-  normalised one-member route's router has an identically zero gradient, locally only (`LOCAL`).
+  normalised one-member route's router has an identically zero gradient, locally only (`LOCAL`), so is not
+  stepped (`Derivation.unstepped`).
 - **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
   one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
 - **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the

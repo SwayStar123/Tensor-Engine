@@ -26,7 +26,7 @@ from . import roles
 from .assumptions import Stated
 from .exponents import ONE
 from .graph import Dim
-from .parameterization import Rule
+from .parameterization import Rule, Status
 from .primitives import of
 from .primitives.base import ALL, ANY
 from .primitives.dependence import Step, varying
@@ -103,11 +103,11 @@ CHANGES = tuple(sorted(ALL - {ANY}))    # the invariance kinds a tensor's change
 
 def _covers(op) -> list[dict[str, frozenset | None]]:
     """Per operand (the inputs, then the parameter): per kind of its changes (for the parameter, any change), the output
-    kinds such a change is one of (`Primitive.invariance` at each single output kind; always ANY, a change that only the
-    output's undemanded entries see), or None if the output does not change at all."""
+    kinds such a change is one of (`Primitive.derived_invariance` at each single output kind; always ANY, a change that
+    only the output's undemanded entries see), or None if the output does not change at all."""
     blank = [frozenset()] * len(op.inputs)
-    unchanged = of(op).invariance(op, frozenset(), blank)
-    single = {kind: of(op).invariance(op, frozenset({kind}), blank) for kind in ALL}
+    unchanged = of(op).derived_invariance(op, frozenset(), blank)
+    single = {kind: of(op).derived_invariance(op, frozenset({kind}), blank) for kind in ALL}
     slots = [CHANGES] * len(op.inputs) + [(ANY,)] * (op.param is not None)
     return [{k: None if k in unchanged[slot] else frozenset({ANY} | {o for o in ALL if k in single[o][slot]})
              for k in kinds} for slot, kinds in enumerate(slots)]
@@ -291,7 +291,8 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
     where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
     fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
-                        role=None, plain_step=True) for name, p in graph.params.items()}
+                        role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
+             for name, p in graph.params.items()}
     sizes = dict(sizes or {})
     shape = Shape({d: sizes.get(d, size) for d in graph.dims}, dict.fromkeys(graph.scaling_axes, 1.0),
                   {s: depth for s in roles.blocks(graph)})

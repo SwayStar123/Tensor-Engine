@@ -40,11 +40,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then.
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
-- **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
-  refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
-  - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
-  - missing preconditions A1, A5, A7, A8, A9, A13 (+ C1 / C2), an active clip on SGD;
-  - then validator V2 (V3, V5 fixed and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
+- **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
+  and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
@@ -90,6 +87,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 ## Next: engine theory and correctness
 
+- **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
+  ran is unchanged, shown by mutation checks; trains and release always run in full.
+- **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
+  or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
@@ -139,7 +140,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     and a slice or regroup along a copy axis claims none (both under-claim: a missed refusal or null); the growing-k
     swap count (needs the Gaussian margin lemmas #131 left
     open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
-    would span keymask -> softmax -> attend).
+    would span keymask -> softmax -> attend); a top-1 router (unstepped) still reads its input's change aligned with
+    its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
   → `research/frozen_parameters.md`, `research/dropout.md`
 - **P2.12 Probe-measured structural inputs** (measured, never fitted) and P3.20–23 (init envelopes, SOAP).

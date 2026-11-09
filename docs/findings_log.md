@@ -96,6 +96,18 @@ t ~ N(μ, 1) per entry (μ = 0 at the init scale, 1 at the training scale) execu
 calibrated under cross-entropy flip: ~29 lack seed power only (slopes inside the allowance), the rest are the pool
 W_z lineage offset (+0.39 against its hand +1 offset; +0.29 under cross-entropy), three known deviations no longer
 seen, and the fuzz gate's band.
+
+## 2026-11-07 — The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it
+
+Corrects the clause of 2026-10-29 "Trained transport is open" (gpt-6-pro p27). A ReLU branch's raw output
+is exactly 0 with probability 2^−d_ff per block, so the raw block average of the inverse RMS is infinite with
+probability 1 − (1 − 2^−d_ff)^L (closed form); with
+the normaliser's floor, 1/sqrt(ms + ε_b) ≤ 1/sqrt(ε_b). The Jacobian part is read as the Lipschitz constant where it
+fails to exist: ReLU kinks are crossed along the interpolation.
+`NORMALIZED_STREAM_TRANSPORT` now says both, and `Residual.issues` reports a branch not ended by a norm with ε > 0.
+p27's discharge conditions (α = ½ at fixed n: C³ activations, ε_b > 0; α = 1 jointly: Lipschitz activations, ε_b > 0)
+stay unverified (`normalized_stream.md`).
+
 ## 2026-11-08 — A write repeated in every block adds coherently; its mean-zero rest does not
 
 Task 101. A residual write w_l = c + v_l with c the same in every block and v_l mean zero given the earlier blocks
@@ -164,6 +176,16 @@ v, and for W2 W1 x, E e^(lambda W2 W1 x) = E e^(lambda^2 sigma^2 |W1 x|^2 / 2) i
 W3 W2 W1 x (exp of a cubic in Gaussians) at every width, so no v exists. Entry tails now carry a psi2 bound at every
 size: a random linear map or gain is sub-Gaussian only of a bounded input; exp of stacked linear maps is refused, exp
 of W2 tanh(W1 x) still derives (refines the 2026-11-06 exp entry).
+
+## 2026-11-07 — Fuzzer C1 / C2: a loss over a scaled dim is not Θ(1) per coordinate; a trace's example sets the rank
+
+C1 (A13 without the sigmoid) is A13 plus finite size: at d = 32 its rows match A13's, and delta W_out follows the
+engine's sign-coherence crossover under Adam (−0.265 vs −0.262; the report's −1.36 came from base widths 2–16). C2
+(loss on the mix): cross-entropy over m ~ width classes has gradient RMS m^-1/2 (l1 ≤ 2), not the seed's Θ(1) per
+coordinate, so SGD's Δ falls as m^-1 (measured −0.99). Stated (`UNIT_LOSS_GRADIENT`); not reachable with one exponent
+per tensor (`research/theory_fuzzer.md`). Rules resting on a full rank (HyperP, Shampoo, SOAP, Balanced) now read a
+trace's example as uses per step: a traced GPT at example (2, 8) gets HyperP hidden lr n^-1/2, not 1; trace with the
+training step's shape.
 
 ## 2026-11-07 — The TP limit reads dims per index space, not per name
 
@@ -307,7 +329,7 @@ invisible). `Route.invariance` gives the scores `ALL` where its (projected) k is
 a tensor the loss ignores carries no gradient in onset and the derivation (`onset.loss_ignored`). A parameter the loss
 reads but no gradient reaches (this router, a stop-gradient or detached use, a parameter the loss is invariant to
 such as gpt's key biases, which had an lr: `onset.untrained`) is held at its init like a frozen one: init rule, no lr,
-no update variable (a zero-init one keeps it as a stand-in: its exact zero has no scale). TP then agrees on every row
+no update variable (since task 77's merge `solve.unstepped_graph` freezes it, a zero-init one's identity op dropped). TP then agrees on every row
 (SGD, Adam, Muon), the key-bias graph included. A reference
 k = 1 with k growing is an issue; where k does not grow on some axis (moe_block's old reference, experts ray) the
 router has no single rule and derive refuses, so moe_block's reference is now `MOE_BASE`'s k = 2. The zoo model now
