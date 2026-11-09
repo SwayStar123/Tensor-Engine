@@ -77,9 +77,9 @@ from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, conc
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
-                          attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          ExactRank, GradientScale, NotMaximal, Propagation, Stated, Structure,
+                          attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
@@ -4769,6 +4769,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    if (means := _write_means(graph, op, fwd, OwnExponents(scales, ctx))) is not None}
     ctx.issues.extend(own_issues.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
+    ctx.issues.extend(_buffer_issues(graph, assumptions))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -4954,6 +4955,25 @@ def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     return gains
 
 
+def _buffer_issues(graph: Graph, a: Assumptions) -> list[NotMaximal]:
+    """The writes read as one vector over depth only because their per-layer buffers are read as coinciding
+    (`roles.buffered_writes`): the coherent sum is the upper bound, maximal only if the values coincide."""
+    from . import roles
+    coherent = set(roles.buffered_writes(graph)) & set(a.depth_tied or ())
+    out = []
+    for block in roles.blocks(graph).values():
+        writes = [op.output.name for op in block.updates if op.output.name in coherent]
+        if writes:
+            params = tuple(dict.fromkeys(op.param.name for op in block.ops if op.param is not None))
+            out.append(NotMaximal(f"{', '.join(writes)}: the per-layer fixed buffers these writes read are read as "
+                                  "coinciding across blocks (the graph does not hold their values), so the writes add "
+                                  "coherently over depth (L), the upper bound; a sign-symmetric per-block draw would "
+                                  "give sqrt L", params,
+                                  "if the buffers' values are a sign-symmetric per-block draw, leave these writes "
+                                  "out of `Assumptions.depth_tied` (stated: per-layer buffers differ)"))
+    return out
+
+
 def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     """What the derivation reads for depth-tied streams and per-layer buffers without deriving it, stated (never
     silently)."""
@@ -4961,10 +4981,11 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     stated = []
     buffered = [n for n in roles.buffered_writes(graph) if n not in (a.depth_tied or ())]
     if buffered:
-        stated.append(Stated("per-layer buffers differ", f"{', '.join(buffered)}: a per-layer fixed buffer "
-                             "(`GraphModel.fixed_buffer`) is taken to differ across blocks, as the graph does not hold its "
-                             "values, so the writes it feeds are read as a CLT sum (sqrt L); if its values coincide they add "
-                             "coherently (L) and this reading under-estimates them"))
+        stated.append(Stated("per-layer buffers differ", f"{', '.join(buffered)}: `Assumptions.depth_tied` leaves out "
+                             "these writes, which differ across blocks only through a per-layer fixed buffer "
+                             "(`GraphModel.fixed_buffer`) the graph does not hold, so they are read as a CLT sum "
+                             "(sqrt L); if its values coincide they add coherently (L) and this reading under-estimates "
+                             "them"))
     unproved = [f"{name} ({why})" for name, why in roles.unproved_writes(graph).items()
                 if name not in (a.depth_tied or ())]
     if unproved:

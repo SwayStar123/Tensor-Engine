@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — Per-layer buffers were read as a CLT sum over depth, an under-estimate where their values coincide
+
+Task 110 (latent errors). A write that differs across blocks only through a per-layer fixed buffer (`GraphModel.fixed_buffer`,
+e.g. eval-mode BatchNorm's running statistics) was read as √L over depth, stated `per-layer buffers differ`. The graph
+holds no buffer values, and coinciding values (BatchNorm's running mean starts at zeros in every block) add as L: the
+√L reading under-estimated a forward sum the stability rows read as an upper bound. Now the buffers are read as
+coinciding (`roles.identical_writes`: the coherent L, an upper bound whatever the values), and the lost maximality is
+a `NotMaximal` issue ("a sign-symmetric per-block draw would give √L"); the stated reading remains only where a user's
+`Assumptions.depth_tied` leaves such writes out. No golden or corpus model has a per-layer buffer; deriving the
+values' identity needs the frontend to record them (not done).
+
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
 Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after

@@ -16,7 +16,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
-from tensor_engine.assumptions import GradientScale
+from tensor_engine.assumptions import GradientScale, NotMaximal
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
@@ -202,7 +202,9 @@ def test_a_pretrained_per_block_gain_is_read_coherently_as_a_bound():
 def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
     """The parameter-free write shifted by a fixed table (one vector in every block) or by a per-layer fixed buffer (as
     the frontend records BatchNorm's running mean, `GraphModel.fixed_buffer`), or masked by a fresh dropout draw per
-    block: the latter two are not one vector."""
+    block. The buffer's values are not in the graph, so it is read as coinciding across blocks, the coherent upper
+    bound, reported as not maximal (a user's `depth_tied` leaving the write out is the stated CLT reading); the noise
+    draw is not one vector."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
@@ -215,10 +217,19 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
             w.producer.attrs.update(buffer="shift", buffer_axis=-1)
     h = g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
     g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
-    assert roles.identical_writes(g) == (["res_c"] if source == "table" else [])
+    assert roles.identical_writes(g) == ([] if source == "noise" else ["res_c"])
     assert roles.buffered_writes(g) == (["res_c"] if source == "buffer" else [])
-    stated = [item.name for item in derive_for(g, ADAM).stated]
-    assert ("per-layer buffers differ" in stated) == (source == "buffer")
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == tuple(roles.identical_writes(g))
+    assert "per-layer buffers differ" not in [item.name for item in d.stated]
+    coherent = [issue for issue in d.issues if isinstance(issue, NotMaximal) and issue.startswith("res_c: the per-layer")]
+    block = roles.blocks(g)["stream"]
+    params = tuple(op.param.name for op in block.ops if op.param is not None)
+    assert [issue.params for issue in coherent] == ([params] if source == "buffer" else [])
+    if source == "buffer":
+        clt = derive_for(g, ADAM, Assumptions(depth_tied=()))
+        assert "per-layer buffers differ" in [item.name for item in clt.stated]
+        assert not any(isinstance(issue, NotMaximal) and issue.startswith("res_c") for issue in clt.issues)
 
 
 def _two_streams(b_first: bool) -> Graph:
@@ -403,11 +414,12 @@ def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
     ("injected", True, False, None), ("dropped", True, False, None), ("projected", False, True, None),
     ("dropped projection", False, True, None),
     ("zero", False, True, None), ("stream", False, False, "the stream evolves with depth"),
-    ("buffer", True, False, "offset e_shift reads a per-layer buffer")])
+    ("buffer", True, False, None)])
 def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_rest(kind, carries, mean_zero, unproved):
     """`roles.write_means`: a tensor computed before the stream is read whole by every block, a dropout mask passes its
-    mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; the stream itself, or a
-    buffer whose per-layer values the graph does not hold, is not shown either, and is stated."""
+    mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; a per-layer buffer, whose
+    values the graph does not hold, is read as the same in every block (the coherent upper bound); the stream itself is
+    not shown either, and is stated."""
     g = _split_write(kind)
     op = g.tensors["res"].producer
     mean = roles.write_means(g, op)[id(op.inputs[1])]

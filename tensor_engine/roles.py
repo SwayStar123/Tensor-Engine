@@ -118,8 +118,8 @@ def depth_tied_residuals(graph: Graph) -> list[str]:
 def _per_block(op: Op, graph: Graph, buffers_differ: bool) -> bool:
     """Whether ``op`` reads something that differs across blocks at init: a parameter not shared across depth
     (`Graph.tie_depth`) that differs across its copies (`primitives.differs_at_init`; a gain's ones or a zero bias are
-    the same in every block), a per-layer fixed buffer (``buffers_differ``: `GraphModel.fixed_buffer`; the graph does
-    not hold its values, which may coincide across blocks) or a fresh noise draw (`Primitive.noise_channel`)."""
+    the same in every block), a per-layer fixed buffer where ``buffers_differ`` (`GraphModel.fixed_buffer`; the graph
+    does not hold its values, which may coincide across blocks) or a fresh noise draw (`Primitive.noise_channel`)."""
     return (_per_block_param(op, graph) or ("buffer" in op.attrs and buffers_differ)
             or of(op).noise_channel(op) is not None)
 
@@ -232,7 +232,7 @@ def _update_means(graph: Graph):
     """Each stream update with summed writes, their `_block_means` and those of its other inputs besides the stream
     (e.g. a hyper-residual's write weights)."""
     for block in blocks(graph).values():
-        means = _block_means(graph, block, True)
+        means = _block_means(graph, block, False)
         for op in block.updates:
             if writes := summed_writes(op):
                 others = [i for i in range(1, len(op.inputs)) if i not in writes]
@@ -245,7 +245,7 @@ def write_means(graph: Graph, op: Op) -> dict[int, _Mean] | None:
     if not summed_writes(op):
         return None
     block = blocks(graph).get(Graph.stream_of(op.output).name)
-    return None if block is None or op not in block.updates else _block_means(graph, block, True)
+    return None if block is None or op not in block.updates else _block_means(graph, block, False)
 
 
 def unproved_writes(graph: Graph) -> dict[str, str]:
@@ -284,13 +284,14 @@ def identical_writes(graph: Graph) -> list[str]:
     chain is read conservatively as varying; nothing `_per_block`; a tensor computed before the stream starts is read once
     by every block). The L writes then add coherently, L and not sqrt(L)
     (claims.RESIDUAL_DEPTH_SUMS (2), attained by identical blocks); their changes are read coherently too, the bound.
-    A per-layer buffer counts as differing, see `buffered_writes`."""
-    return _identical(graph, blocks(graph), True)
+    A per-layer buffer, whose values the graph does not hold, is read as the same in every block: the coherent sum is
+    the upper bound whatever its values (`buffered_writes`)."""
+    return _identical(graph, blocks(graph), False)
 
 
 def buffered_writes(graph: Graph) -> list[str]:
-    """The stream updates read as differing across blocks only because a per-layer buffer feeds them: were the buffers'
-    values the same in every block they would be `identical_writes` (the optimistic reading: a CLT sum, not coherent)."""
+    """The `identical_writes` read so only because the per-layer buffers feeding them are read as coinciding across
+    blocks: were their values a sign-symmetric per-block draw the writes would add as a CLT sum (sqrt L, not L)."""
     block_map = blocks(graph)
     read = set(_identical(graph, block_map, True))
     return [name for name in _identical(graph, block_map, False) if name not in read]

@@ -208,9 +208,9 @@ ASSUMPTION_DISPOSITIONS = {
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
                          "exponent 0; its entry law is not derived",
-    "per-layer buffers differ": "optimistic reading, stated — a per-layer fixed buffer whose values the graph does "
-                                "not hold is read as differing across blocks (CLT, sqrt L); coinciding values add "
-                                "coherently (L), which this under-estimates",
+    "per-layer buffers differ": "optimistic reading, stated — only where a user's `Assumptions.depth_tied` leaves "
+                                "out writes differing only through a per-layer fixed buffer: read as a CLT sum "
+                                "(sqrt L); by default they are read coherently (L), the bound, reported NotMaximal",
     "writes mean zero over depth": "optimistic reading, stated — a stream write's part not shown identical in every "
                                    "block or mean zero is read as a CLT sum (sqrt L); a mean kept across blocks adds "
                                    "coherently (L)",
