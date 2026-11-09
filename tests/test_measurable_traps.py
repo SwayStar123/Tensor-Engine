@@ -41,7 +41,6 @@ def test_square_is_even_yet_dependent():
     a, y = g.tensors["W"], g.tensors["y"]
     assert "W" not in f.parity[y.name]
     assert f.parity[a.name]["W"] == -1
-    assert "W" not in f.odd_flips(y)
     assert not f.independent(y, "W")
     assert VANISHING_Z_DOT in _stated(g, "use")
 
@@ -95,20 +94,21 @@ def _moe(own_router: bool):
     return g
 
 
-def test_scores_read_from_the_values_keep_members_stated():
+def test_scores_read_from_the_values_are_dependent_on_them():
     g = _moe(own_router=False)
     f = measurable.analyse(g)
-    assert "W_down" in f.atoms["scores"] and not f.independent(g.tensors["scores"], "W_down")
-    assert f.sliced_along(g.tensors["W_down"], 0)
+    assert "W_down" in f.sliced_along(g.tensors["W_down"], 0)
+    assert not f.independent(g.tensors["scores"], "W_down")
     assert UNCORRELATED_MEMBERS in _stated(g, "routed")
 
 
-def test_scores_from_a_separate_router_discharge_members():
+def test_scores_from_a_separate_router_are_independent_of_the_values():
     g = _moe(own_router=True)
     f = measurable.analyse(g)
+    assert "W_down" in f.sliced_along(g.tensors["W_down"], 0)
     assert f.atoms["scores"] == {measurable.DATA, "embed", "W_router"}
-    assert f.sliced_along(g.tensors["W_down"], 0)
-    assert UNCORRELATED_MEMBERS not in _stated(g, "routed")
+    assert f.independent(g.tensors["scores"], "W_down")
+    assert UNCORRELATED_MEMBERS in _stated(g, "routed")     # also read at trained scale: no init certificate
 
 
 def _scalar_moment(carried: bool):
@@ -181,7 +181,7 @@ def test_fixed_size_draw_keeps_symmetric_input_stated(build, source):
     g, a, y = build(growing=False)
     f = measurable.analyse(g)
     assert source in f.atoms[a.name] and f.parity[a.name].get(source) is None and source not in f.flips
-    assert not f.odd_flips(a) and not measurable.symmetric_input(f, y.producer)
+    assert not f.symmetric(a) and not measurable.symmetric_input(f, y.producer)
     assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
 
 
@@ -189,7 +189,7 @@ def test_fixed_size_draw_keeps_symmetric_input_stated(build, source):
 def test_growing_draw_discharges_symmetric_input(build, source):
     g, a, y = build(growing=True)
     f = measurable.analyse(g)
-    assert source in f.flips and f.odd_flips(a) >= {source}
+    assert source in f.flips and f.parity[a.name][source] == -1 and f.symmetric(a)
     assert measurable.symmetric_input(f, y.producer)
     assert SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
 
@@ -204,10 +204,9 @@ def _readout(growing: bool):
 
 
 @pytest.mark.parametrize("growing", [False, True])
-def test_a_matrix_on_an_independent_input_discharges_whatever_its_size(growing):
-    """Z-dot is an independence reading: a random draw its input does not read discharges it, fixed-size or not (only
-    the symmetry readings need a growing flip)."""
-    g = _readout(growing=growing)
+def test_independent_input_discharges_z_dot_for_any_size_of_draw(growing):
+    """Z-dot needs a random draw its input is independent of, not a growing one."""
+    g = _readout(growing)
     f = measurable.analyse(g)
     assert f.independent(g.tensors["P0"], "P") and "P" in f.draws and ("P" in f.flips) == growing
     assert VANISHING_Z_DOT not in _stated(g, "P")
@@ -220,21 +219,56 @@ def test_weight_read_back_on_its_fixed_size_input_stays_stated():
     t = g.linear(g.input("c", k), d, "W")
     _finish(g, g.linear(t, k, "use", shared="W"), g.dim("vocab"))
     f = measurable.analyse(g)
-    assert "W" in f.flips and not f.independent(t, "W")
+    assert "W" in f.draws and not f.independent(t, "W")
     assert VANISHING_Z_DOT in _stated(g, "use")
 
 
-@pytest.mark.parametrize("phase", [measurable.Phase.CHANGE, measurable.Phase.COTANGENT])
-def test_init_evidence_never_applies_to_a_trained_value(phase):
-    g, vocab, d, e, h = _stem()
-    a = g.linear(h, e, "W")
-    b = g.linear(h, e, "V")
-    _finish(g, g.linear(g.mul(a, b, "ab"), d, "use"), vocab)
+def _scalar_gate(scalar: bool):
+    """silu(y): y = (Wg x broadcast) * relu(W1 x), odd under Wg only through one scalar per position, or y = W2 x."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.linear(g.input("tok", vocab), d, "E")
+    if scalar:
+        h = g.act(g.linear(x, d, "W1"), "relu", "h")
+        y = g.mul(g.expand(g.linear(x, (), "Wg"), (d,), "gate", new=(0,)), h, "y")
+    else:
+        y = g.linear(x, d, "W2")
+    return _finish(g, g.act(y, "silu", "a"), vocab), y
+
+
+def test_flip_through_a_scalar_is_not_entrywise_symmetric():
+    g, y = _scalar_gate(scalar=True)
     f = measurable.analyse(g)
-    assert f.atoms_of(a) is not None and f.independent(a, "V") and "W" in f.odd_flips(a)
-    assert f.sliced_along(a, 0) and "W" in f.uncorrelated(a, b) | f.odd_flips(a)
-    assert f.atoms_of(a, phase) is None
-    assert not f.independent(a, "V", phase)
-    assert f.odd_flips(a, phase) == frozenset()
-    assert f.uncorrelated(a, b, phase) == frozenset()
-    assert f.sliced_along(a, 0, phase) == frozenset()
+    assert f.parity[y.name]["Wg"] == -1
+    assert not f.sliced[y.name] and not f.symmetric(y)
+    assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+
+
+def test_entrywise_odd_input_discharges_symmetric_activation():
+    g, y = _scalar_gate(scalar=False)
+    f = measurable.analyse(g)
+    assert f.sliced_along(y, 0) == {"W2"} and f.symmetric(y)
+    assert SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
+
+
+def _pooled(kind: str):
+    """A max or average pool after a linear map to channels."""
+    g = Graph()
+    c = g.dim("c", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), c, "W")
+    h.producer.attrs.update(physical_shape=("batch", c, 2, 2), source_batch_axis=0)
+    pooled = g.spatial_pool(h, "pool", {"kind": kind, "kernel_size": 2}, input_shape=("batch", c, 2, 2))
+    return _finish(g, g.linear(g.reshape(pooled, pooled.dims, "tok"), g.dim("cls"), "V"), g.dim("vocab")), pooled
+
+
+def test_max_pool_loses_parity_and_slices():
+    g, pooled = _pooled("max")
+    f = measurable.analyse(g)
+    assert f.sliced_along(g.tensors["W"], 0) == {"W"}
+    assert not f.sliced[pooled.name] and f.parity[pooled.name]["W"] == 0
+
+
+def test_average_pool_keeps_parity_and_slices():
+    g, pooled = _pooled("avg")
+    f = measurable.analyse(g)
+    assert f.sliced_along(pooled, 0) == {"W"} and f.parity[pooled.name]["W"] == -1
