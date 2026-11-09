@@ -276,10 +276,10 @@ def test_traces_name_their_module_and_windows_executables_lose_their_suffix():
 def test_lake_runs_the_resolved_binary_in_the_credential_free_tool_environment(monkeypatch):
     seen = {}
     monkeypatch.setattr(subprocess, "run", lambda args, **kwargs: seen.update(kwargs, args=args))
-    monkeypatch.setattr(lean_identity, "tool_env", lambda: {"ONLY": "this"})
+    monkeypatch.setattr(lean_identity, "tool_env", lambda keep=False: {"ONLY": str(keep)})
     monkeypatch.setattr(lean_identity, "lake_path", lambda: "/resolved/lake")
     lean_cache.lake("build", env={"LAKE_CACHE_DIR": "/c"})
-    assert seen["env"] == {"ONLY": "this", "LAKE_CACHE_DIR": "/c"} and seen["args"] == ["/resolved/lake", "build"]
+    assert seen["env"] == {"ONLY": "False", "LAKE_CACHE_DIR": "/c"} and seen["args"] == ["/resolved/lake", "build"]
 
 
 def test_connections_tunnel_through_https_proxy_only_when_it_is_set(monkeypatch):
@@ -498,7 +498,7 @@ def test_the_uploader_restores_an_artifact_a_gc_deleted_after_it_published(proje
     assert store.read(art) == (A1 * 5).encode() and store.read(module_key("Fake.A")) is not None
 
 
-def test_a_module_object_whose_artifact_vanished_and_is_not_local_is_deleted_with_a_warning(project, store, tmp_path):
+def test_a_module_object_loses_the_entry_whose_artifact_vanished_and_is_not_local(project, store, tmp_path):
     art = f"{lean_cache.scope()}/{h('a1')}.art"
     project.mappings = '"2026-03-17"\n' + json.dumps([h("a1"), A1]) + "\n"
     lists = []
@@ -511,8 +511,8 @@ def test_a_module_object_whose_artifact_vanished_and_is_not_local_is_deleted_wit
                 (project.cache / "artifacts" / A1).unlink()
     store.on = gc_strikes
     notes = uploaded(store, tmp_path)
-    assert store.read(module_key("Fake.A")) is None
-    assert [f"{module_key('Fake.A')} was deleted: its artifact {art} vanished" in note for note in notes] == [True]
+    assert lean_cache.read_object(store.read(module_key("Fake.A")))[1] == {}
+    assert [f"{module_key('Fake.A')} dropped its entry for {art}" in note for note in notes] == [True]
 
 
 def test_gc_deletes_every_module_object_before_any_artifact(store):
@@ -619,21 +619,29 @@ def test_a_module_object_other_writers_keep_changing_is_reported_and_the_others_
     assert store.read(module_key("Fake.B")) is not None and store.read(key) is None
 
 
-def test_a_failing_module_does_not_stop_the_others_from_being_verified(project, store, tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", ["conflict", "unreadable artifact"])
+def test_a_failing_module_does_not_stop_the_others_from_being_verified(project, store, tmp_path, monkeypatch, failure):
     art, lists, real = f"{lean_cache.scope()}/{h('b1')}.art", [], store.put_if
 
     def put_if(name, data, etag):
         return False if name == module_key("Fake.A") else real(name, data, etag)
+
+    def unreadable(directory, name, real=lean_cache.local_artifact):
+        if name in (A1, A2):
+            raise PermissionError(errno.EACCES, "unreadable")
+        return real(directory, name)
 
     def gc_strikes(kind, key):
         if kind == "list":
             lists.append(key)
             if len(lists) == 2:                                 # the check after publishing
                 store.delete(art)
-    monkeypatch.setattr(store, "put_if", put_if)
+    monkeypatch.setattr(*(store, "put_if", put_if) if failure == "conflict" else (lean_cache, "local_artifact", unreadable))
     store.on = gc_strikes
-    uploaded(store, tmp_path)
+    notes = uploaded(store, tmp_path)
     assert len(lists) == 2 and store.read(art) == (B1 * 5).encode()
+    assert [note for note in notes if "could not be published: Fake.A (" in note]
+    assert store.read(module_key("Fake.B")) is not None
 
 
 def test_fetch_combines_the_found_mappings_and_gets_them_for_the_scope(project, store, tmp_path, capsys, monkeypatch):
@@ -1316,8 +1324,9 @@ def test_a_listed_planted_entry_stays_but_verify_never_restores_it_from_the_loca
                 store.delete(art)
     store.on = gc_strikes
     notes = uploaded(store, tmp_path)
-    assert store.read(art) is None and store.read(key) is None
-    assert [f"{key} was deleted: its artifact {art} vanished" in note for note in notes if key in note] == [True]
+    assert store.read(art) is None
+    assert set(lean_cache.read_object(store.read(key))[1]) == {h("a1")}      # the planted entry is dropped, ours stays
+    assert [f"{key} dropped its entry for {art}" in note for note in notes if key in note] == [True]
     assert not [k for k, *_ in store.list("") if b"OTHERPROJECT" in store.read(k)]
 
 
@@ -1380,6 +1389,8 @@ def test_a_notes_are_printed_once_by_build(project, store, capsys):
 
 
 def test_lake_cache_get_gets_no_proxy_for_the_loopback_and_no_credentials(project, store, tmp_path, monkeypatch):
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
     uploaded(store, tmp_path)
     runs = []
     monkeypatch.setattr(lean_cache, "lake", REAL_LAKE)
@@ -1454,3 +1465,43 @@ def test_gc_race_a_module_object_published_after_the_relisting_is_repaired_by_th
     store.on = gc_runs
     uploaded(store, tmp_path)
     assert store.read(art) == (A1 * 5).encode() and store.read(module_key("Fake.A")) is not None
+
+
+@pytest.mark.parametrize("name, value", [("R2_ENDPOINT", "https://h:abc"), ("R2_ENDPOINT", "https://:9"),
+                                         ("R2_ENDPOINT", "https://[x"), ("HTTPS_PROXY", "http://h:abc"),
+                                         ("HTTPS_PROXY", "http://:9"), ("https_proxy", "http://[x")])
+def test_a_malformed_endpoint_or_proxy_url_is_a_cache_error_and_build_still_builds(project, monkeypatch, capsys, name,
+                                                                                     value):
+    for proxy in ("HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(proxy, raising=False)
+    monkeypatch.setenv("R2_ENDPOINT", "https://acct.r2.example")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(lean_cache.CacheError, match="unreadable R2_ENDPOINT or HTTPS_PROXY"):
+        lean_cache.Store()
+    assert lean_cache.build([], False) == 0
+    assert "the shared cache fetch failed" in capsys.readouterr().err
+
+
+def test_mathlibs_downloader_keeps_the_proxy_login_but_nothing_else_does(project, store, tmp_path, monkeypatch):
+    uploaded(store, tmp_path)
+    runs = []
+    monkeypatch.setattr(lean_cache, "lake", REAL_LAKE)
+    monkeypatch.setattr(lean_identity, "lake_path", lambda: "lake")
+    monkeypatch.setattr(subprocess, "run", lambda args, **kwargs: runs.append((args[1:3], kwargs["env"])) or
+                        subprocess.CompletedProcess(args, 0))
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:secret@proxy.example:3128")
+    assert lean_cache.try_fetch(lean_cache.scope()) == []
+    lean_cache.lake("build")
+    logins = {args[0]: env["HTTPS_PROXY"] for args, env in runs}
+    assert logins == {"exe": "http://user:secret@proxy.example:3128", "cache": "http://proxy.example:3128",
+                      "build": "http://proxy.example:3128"}
+    assert not [name for _, env in runs for name in env if name.startswith("R2_")]
+
+
+def test_an_unreadable_trace_is_skipped_with_one_note_and_the_rest_is_uploaded(project, store, tmp_path):
+    (lean_cache.BUILD / "lib" / "lean" / "Fake" / "B.trace").write_bytes(b"\xff not json")
+    (lean_cache.BUILD / "bin" / "tool.trace").write_text('{"nothing": 1}')
+    notes = uploaded(store, tmp_path)
+    assert [note for note in notes if "2 target traces are unreadable and skipped: " in note
+            and "B.trace" in note and "tool.trace" in note]
+    assert store.read(module_key("Fake.A")) is not None and store.read(module_key("Fake.B")) is None

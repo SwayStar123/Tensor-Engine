@@ -3,6 +3,8 @@ import json
 import shutil
 import subprocess
 
+import pytest
+
 from tests.lean_runner import FORMAL, requires_lean
 from tools import lean_identity
 
@@ -65,8 +67,9 @@ def test_compiler_files_cover_the_toolchains_binaries_libraries_and_headers(tmp_
     root = tmp_path / "sysroot"
     names = {"bin/lean": 1, "bin/clang": 1, "bin/ld.lld": 1, "bin/lake": 1, "lib/lean/libleanshared.so": 1,
              "lib/lean/libleanshared.so.4": 1, "lib/lean/leanshared.dll": 1, "lib/lean/libx.dylib": 1,
-             "lib/lean/libInit.a": 1, "lib/lean/Init.lib": 1, "include/lean/lean.h": 1}
-    skipped = ["lib/lean/Init.olean", "lib/lean/libx.so.txt", "lib/other/libz.so", "share/readme"]
+             "lib/lean/libInit.a": 1, "lib/lean/Init.lib": 1, "include/lean/lean.h": 1, "lib/crt1.o": 1,
+             "lib/other/libz.so": 1, "lib/clang/20/include/stddef.h": 1}
+    skipped = ["lib/lean/Init.olean", "lib/lean/libx.so.txt", "lib/lean/Init/Core.olean", "share/readme"]
     for name in [*names, *skipped]:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(name)
@@ -76,6 +79,22 @@ def test_compiler_files_cover_the_toolchains_binaries_libraries_and_headers(tmp_
     files = lean_identity.compiler_files(tmp_path)
     assert files[0] == root / "bin" / "lean" and len(files) == len(set(files))
     assert {p.relative_to(root).as_posix() for p in files} == set(names)
+
+
+def test_a_memo_that_cannot_be_saved_is_a_note_and_never_masks_the_callers_exception(tmp_path, monkeypatch, capsys):
+    (tmp_path / "f").write_text("one")
+    monkeypatch.setattr(lean_identity.os, "replace", lambda *args: (_ for _ in ()).throw(OSError(28, "no space")))
+    with pytest.raises(KeyError, match="caller"):
+        with lean_identity.memoised(tmp_path) as memo:
+            lean_identity.file_digest(tmp_path / "f", memo)
+            raise KeyError("caller")
+    assert "digest memo not saved: [Errno 28] no space" in capsys.readouterr().err
+
+
+def test_the_proxy_login_is_kept_only_when_asked_for(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:pw@proxy.example:3128")
+    assert lean_identity.tool_env()["HTTPS_PROXY"] == "http://proxy.example:3128"
+    assert lean_identity.tool_env(proxy_credentials=True)["HTTPS_PROXY"] == "http://user:pw@proxy.example:3128"
 
 
 @requires_lean

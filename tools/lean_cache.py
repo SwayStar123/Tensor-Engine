@@ -12,7 +12,8 @@ re-put weekly); an artifact is deleted once no module object names it and it is 
 Residual exposure: whoever can write the bucket can run code at build time (Lake's input hash is 64 bits and not
 cryptographic, artifacts are not otherwise verified). The proxy token is in `lake cache get`'s argv (local users can
 read it, but it only opens this run's allowlisted artifacts); the credentials are kept from subprocesses' environments
-but stay readable through /proc by same-user code.
+but stay readable through /proc by same-user code. Object and artifact sizes are uncapped: a bucket writer can exhaust
+memory.
 """
 from __future__ import annotations
 
@@ -118,20 +119,24 @@ class Store:
         missing = [name for name in CREDENTIALS if not os.environ.get(name)]
         if missing:
             raise CacheError(f"missing environment variables: {', '.join(missing)}")
-        self.endpoint = urlparse(os.environ["R2_ENDPOINT"])
-        if self.endpoint.scheme != "https":
-            raise CacheError("R2_ENDPOINT must be an https URL")
+        with parsing("R2_ENDPOINT or HTTPS_PROXY"):
+            self.endpoint = urlparse(os.environ["R2_ENDPOINT"])
+            self.proxy = urlparse(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "")
+            if self.endpoint.scheme != "https":
+                raise CacheError("R2_ENDPOINT must be an https URL")
+            if self.proxy.netloc and self.proxy.scheme != "http":
+                raise CacheError("HTTPS_PROXY must be an http:// URL")
+            if not self.endpoint.hostname or (self.proxy.netloc and not self.proxy.hostname):
+                raise ValueError("no host")
+            self.endpoint.port, self.proxy.port     # a malformed port raises
         self.bucket = os.environ["R2_BUCKET"]
         self.access, self.secret = os.environ["R2_ACCESS_KEY_ID"], os.environ["R2_SECRET_ACCESS_KEY"]
         self.idle = queue.LifoQueue()
 
     def connect(self) -> http.client.HTTPSConnection:
         host, port, context = self.endpoint.hostname, self.endpoint.port, ssl.create_default_context()
-        if not (proxy_url := os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")):
+        if not (proxy := self.proxy).netloc:
             return http.client.HTTPSConnection(host, port, timeout=60, context=context)
-        proxy = urlparse(proxy_url)
-        if proxy.scheme != "http":
-            raise CacheError("HTTPS_PROXY must be an http:// URL")
         conn = http.client.HTTPSConnection(proxy.hostname, proxy.port, timeout=60, context=context)
         login = f"{unquote(proxy.username)}:{unquote(proxy.password or '')}" if proxy.username else None
         conn.set_tunnel(host, port, {"Proxy-Authorization": f"Basic {base64.b64encode(login.encode()).decode()}"}
@@ -257,10 +262,10 @@ def signing_proxy(store, allowed: set[str]):
         server.server_close()
 
 
-def lake(*args: str, env: dict | None = None, **kwargs) -> subprocess.CompletedProcess:
-    """`lake` in formal/ without the store credentials in its environment."""
-    return subprocess.run([lean_identity.lake_path(), *args], cwd=FORMAL, env={**lean_identity.tool_env(), **(env or {})},
-                          **kwargs)
+def lake(*args: str, env: dict | None = None, proxy_credentials: bool = False, **kwargs) -> subprocess.CompletedProcess:
+    """`lake` in formal/ without the store credentials (nor, unless ``proxy_credentials``, the proxy's) in its environment."""
+    return subprocess.run([lean_identity.lake_path(), *args], cwd=FORMAL,
+                          env={**lean_identity.tool_env(proxy_credentials), **(env or {})}, **kwargs)
 
 
 def scope() -> str:
@@ -328,7 +333,7 @@ def aggregate(message: str, items: list[str]) -> str:
 
 
 def fetch_mathlib() -> None:
-    if lake("exe", "cache", "get").returncode:
+    if lake("exe", "cache", "get", proxy_credentials=True).returncode:      # Mathlib's own downloader may need the login
         raise CacheError("`lake exe cache get` failed: Mathlib's prebuilt modules were not downloaded")
 
 
@@ -341,7 +346,7 @@ def read_object(blob: bytes) -> tuple[str, dict[str, str]]:
         entries = {}
         for line in lines:
             pair = json.loads(line)
-            if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)
+            if not (isinstance(pair, list) and len(pair) == 2
                     and INPUT_HASH.fullmatch(pair[0]) and ARTIFACT_NAME.fullmatch(pair[1])):
                 raise ValueError(line)
             entries[pair[0]] = line
@@ -384,8 +389,8 @@ def fetch(prefix: str, notes: list[str], seen: dict | None = None) -> None:
         allowed = {artifact_key(prefix, json.loads(line)[1]) for line in entries}
         with tempfile.TemporaryDirectory() as tmp, signing_proxy(store, allowed) as url:
             mappings, config = Path(tmp, "mappings.jsonl"), Path(tmp, "lake.toml")
-            mappings.write_text("\n".join([schema, *entries]) + "\n", encoding="utf-8")
-            config.write_text(SERVICE.format(url=url), encoding="utf-8")
+            mappings.write_text("\n".join([schema, *entries]) + "\n", encoding="utf-8", newline="\n")
+            config.write_text(SERVICE.format(url=url), encoding="utf-8", newline="\n")
             done = lake("cache", "get", str(mappings), f"--scope={prefix}", "--service=r2",
                         env={"LAKE_CONFIG": str(config), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
         if done.returncode:
@@ -413,16 +418,19 @@ def trace_module(relative: str, exes: dict[str, str]) -> str | None:
     return exes.get(found["exe"]) if found["exe"] else (found["lib"] or found["ir"]).replace("/", ".")
 
 
-def trace_owners() -> dict[str, str]:
-    """Input hash -> owning module, from the `depHash` of every target trace."""
+def trace_owners() -> tuple[dict[str, str], list[str]]:
+    """(input hash -> owning module from the `depHash` of every target trace, the unreadable traces' names)."""
     lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
     exes = {exe.get("exeName", exe["name"]): exe["root"] for exe in lakefile.get("lean_exe", [])}
-    owners = {}
+    owners, unreadable = {}, []
     for trace in BUILD.rglob("*.trace"):
         if module := trace_module(trace.relative_to(BUILD).as_posix(), exes):
-            with parsing(f"trace {trace.name}"):
-                owners[json.loads(trace.read_text(encoding="utf-8"))["depHash"]] = module
-    return owners
+            try:
+                with parsing(f"trace {trace.name}"):
+                    owners[json.loads(trace.read_text(encoding="utf-8"))["depHash"]] = module
+            except FAILURES:
+                unreadable.append(trace.name)
+    return owners, unreadable
 
 
 def local_artifact(artifacts: Path, name: str) -> bytes | None:
@@ -502,28 +510,43 @@ def cache_artifacts() -> Path:
     return Path(done.stdout.strip(), "artifacts")
 
 
+def drop_missing(store, key: str, present: set[str]) -> None:
+    """Rewrite the module object without the entries whose artifact is not ``present`` (conditional, re-merged)."""
+    prefix = key.split("/modules/")[0]
+    for _ in range(TRIES):
+        if (blob := store.get(key)) is None:
+            return
+        schema, entries = read_object(blob.data)
+        kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) in present]
+        if store.put_if(key, ("\n".join([schema, *sorted(kept)]) + "\n").encode(), blob.etag):
+            return
+    raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
+
+
 def verify(store, prefix: str, published: list[Published], artifacts: Path) -> tuple[list[int], list[str]]:
     """After publishing, restore artifacts a concurrent gc deleted: (sizes put, warnings).
 
-    Only this build's own artifacts can be restored (from the local cache); a module object that lost any other is
-    deleted.
+    Only this build's own artifacts can be restored (from the local cache); a module object that lost any other loses
+    that entry.
     """
     if not published:
         return [], []
-    present, sizes, notes = {key for key, *_ in store.list(f"{prefix}/")}, [], []
+    present, sizes, lost = {key for key, *_ in store.list(f"{prefix}/")}, [], []
     for module in published:
         for art_key, name in module.refs.items():
             if art_key in present:
                 continue
-            if name is None or (data := local_artifact(artifacts, name)) is None:
-                store.delete(module.key)
-                notes.append(f"WARNING: {module.key} was deleted: its artifact {art_key} vanished and is not in the "
-                             "local cache.")
-                break
-            store.put(art_key, data)
-            present.add(art_key)
-            sizes.append(len(data))
-    return sizes, notes
+            if name is not None and (data := local_artifact(artifacts, name)) is not None:
+                store.put(art_key, data)
+                present.add(art_key)
+                sizes.append(len(data))
+            else:
+                lost.append((module.key, art_key))
+    lost = [(key, art_key) for key, art_key in lost if art_key not in present]
+    for key in {key for key, _ in lost}:
+        drop_missing(store, key, present)
+    return sizes, [f"WARNING: {key} dropped its entry for {art_key}: the artifact vanished and is not in the local "
+                   "cache." for key, art_key in lost]
 
 
 def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: dict | None = None,
@@ -533,7 +556,9 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     A module whose upload fails is reported, and the others are still verified.
     """
     schema, entries = read_object(mappings.read_bytes())
-    owners, started, notes = trace_owners(), time.time(), []
+    (owners, unreadable), started, notes = trace_owners(), time.time(), []
+    if unreadable:
+        notes.append(aggregate("target traces are unreadable and skipped", unreadable))
     per_module, orphans = {}, []
     for input_hash, line in entries.items():
         if (module := owners.get(input_hash)) in digests:

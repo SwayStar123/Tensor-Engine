@@ -24,11 +24,12 @@ PROXIES = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"
 REPORT = "import os; print(os.environ['LEAN']); print(os.environ['LEAN_SYSROOT'])"
 
 
-def tool_env() -> dict[str, str]:
-    """`os.environ` without the `R2_*` credentials and the userinfo of proxy URLs: Lean code (`IO.getEnv`) and its
-    diagnostics could read them."""
+def tool_env(proxy_credentials: bool = False) -> dict[str, str]:
+    """`os.environ` without the `R2_*` credentials and (unless ``proxy_credentials``) the userinfo of proxy URLs: Lean
+    code (`IO.getEnv`) and its diagnostics could read them. Only a tool that must authenticate to the proxy itself
+    keeps them."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("R2_")}
-    for name in PROXIES:
+    for name in () if proxy_credentials else PROXIES:
         if name in env and "@" in (parts := urlsplit(env[name])).netloc:
             env[name] = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
     return env
@@ -44,8 +45,8 @@ def lake_path() -> str:
 
 def compiler_files(formal: Path) -> list[Path]:
     """The `lean` binary Lake runs from ``formal`` first, then every file native objects depend on: the toolchain's
-    `bin/` (clang, linker, ...), its libraries and its headers. Lake finds them from an empty directory, so no workspace
-    is loaded (~0.06 s)."""
+    `bin/` (clang, linker, ...), `include/lean`, the libraries in `lib/lean` and everything else under `lib/` (crt
+    objects, libc++, clang's headers). Lake finds them from an empty directory, so no workspace is loaded (~0.06 s)."""
     with tempfile.TemporaryDirectory() as empty:
         done = subprocess.run([lake_path(), "--dir", empty, "env", sys.executable, "-c", REPORT], cwd=formal,
                               env=tool_env(), capture_output=True, text=True, check=True)
@@ -54,8 +55,10 @@ def compiler_files(formal: Path) -> list[Path]:
     def files(folder: Path, keep=lambda p: True) -> list[Path]:
         return sorted(p for p in folder.iterdir() if p.is_file() and keep(p)) if folder.is_dir() else []
 
-    rest = [*files(sysroot / "bin"), *files(sysroot / "lib" / "lean", lambda p: LIBRARY.fullmatch(p.name)),
-            *files(sysroot / "include" / "lean")]
+    lib, lean_lib = sysroot / "lib", sysroot / "lib" / "lean"
+    rest = [*files(sysroot / "bin"), *files(lean_lib, lambda p: LIBRARY.fullmatch(p.name)),
+            *files(sysroot / "include" / "lean"),
+            *(p for p in sorted(lib.rglob("*")) if p.is_file() and not p.is_relative_to(lean_lib))]
     return [lean, *(p for p in rest if p != lean)]
 
 
@@ -74,7 +77,10 @@ def file_digest(path: Path, memo: dict[str, list]) -> str:
 
 def compiler_digest(formal: Path, memo: dict[str, list]) -> str:
     """One sha256 over the contents of `compiler_files`."""
-    parts = "\n".join(f"{p.parent.name}/{p.name} {file_digest(p, memo)}" for p in compiler_files(formal))
+    files = compiler_files(formal)
+    sysroot = files[0].parent.parent
+    names = [(p.relative_to(sysroot) if p.is_relative_to(sysroot) else Path(p.name)).as_posix() for p in files]
+    parts = "\n".join(f"{name} {file_digest(p, memo)}" for name, p in zip(names, files))
     return hashlib.sha256(parts.encode()).hexdigest()
 
 
@@ -92,7 +98,10 @@ def memoised(formal: Path):
         yield memo
     finally:
         if json.dumps(memo) != before:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps(memo), encoding="utf-8")
-            os.replace(tmp, path)
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+                tmp.write_text(json.dumps(memo), encoding="utf-8")
+                os.replace(tmp, path)
+            except OSError as error:      # only a cache: never mask the caller's own exception
+                print(f"lean_identity: digest memo not saved: {error}", file=sys.stderr)
