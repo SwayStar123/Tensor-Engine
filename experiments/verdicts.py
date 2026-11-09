@@ -15,6 +15,8 @@ import numpy as np
 from scipy import integrate, stats
 from scipy.interpolate import CubicSpline
 
+from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
+from tensor_engine.claims import DRIFT_LEVEL
 from tensor_engine.lp import rref
 
 LEVEL = 0.05    # each one-sided test's rate under its null
@@ -321,7 +323,8 @@ def sign_reach(grid, table, sign, level):
     """`argmin_reach` with certified sign tests for the t's (``table``'s non-finite losses: missing, any real): m is cut
     iff at least `sign_count`(n, the test's level) seeds have y_s(m) certified > 0 (slope at ``level`` / 2, each gap at
     ``level`` / (2 · points), ``level`` exact), n counting every seed. y_s reads all of seed s's losses (the spline is
-    global), so a seed with a missing loss certifies nothing. Level: PROTOCOL "Gate 2.1, size and power"."""
+    global), so a seed with a missing loss certifies nothing. Level: `claims.SIGN_TAIL_DOMINATION`, PROTOCOL "Gate 2.1,
+    size and power"."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     level = Fraction(level)
@@ -372,7 +375,7 @@ def drift_verdicts(bounds, tolerance):
     return {"fixed": -tolerance < low and high < tolerance, "falls": high < 0}
 
 
-DRIFT_LEVELS = (Fraction(9, 200), Fraction(1, 200))    # gate 2.1's (α_t, α_s): the t and sign reaches' shares of LEVEL
+DRIFT_LEVELS = tuple(DRIFT_LEVEL.value(share) for share in ("alpha_t", "alpha_s"))    # the t and sign reaches' shares
 
 
 def optimum_drift(curves, axis, tolerance):
@@ -382,7 +385,8 @@ def optimum_drift(curves, axis, tolerance):
     `argmin_reach` at α_t / W (only where every loss of the width is finite) and `sign_reach` at α_s / W ((α_t, α_s) =
     DRIFT_LEVELS, W the widths with a_k ≠ 0), "t_bounds" / "sign_bounds": the same from either reach alone (t: None
     where a loss is missing), "fixed" / "falls": `drift_verdicts` of the bounds, "t_alone": of the t bounds}. Level
-    ≤ α_t + α_s under any divergence: PROTOCOL "Gate 2.1, size and power"."""
+    ≤ α_t + α_s under any divergence (`claims.DRIFT_LEVEL`, `claims.SIGN_TAIL_DOMINATION`), given the Gaussian law of
+    "assumes" (`assumptions.GAUSSIAN_DRIFT_SEEDS`): PROTOCOL "Gate 2.1, size and power"."""
     z = np.asarray(axis, dtype=float) - np.mean(axis)
     a = z / (z @ z)
     widths = np.count_nonzero(a)
@@ -405,7 +409,7 @@ def optimum_drift(curves, axis, tolerance):
     t_bounds = bounds(lambda t, s, d: t)
     return {"slope": None if None in optima else float(a @ optima), "bounds": [low, high], "t_bounds": t_bounds,
             "sign_bounds": bounds(lambda t, s, d: s), **drift_verdicts([low, high], tolerance),
-            "t_alone": drift_verdicts(t_bounds, tolerance)}
+            "t_alone": drift_verdicts(t_bounds, tolerance), "assumes": GAUSSIAN_DRIFT_SEEDS.statement}
 
 
 def differences(losses, reference):

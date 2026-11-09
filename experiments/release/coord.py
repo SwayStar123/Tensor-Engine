@@ -19,6 +19,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import Mono, crossover
+from tensor_engine.assumptions import GAUSSIAN_GATE_SEEDS
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
@@ -445,14 +446,15 @@ def polar_support(c, fit, budget, limit):
 
 def polar(c, fit, budget, limit):
     """``c`` (Fractions per width) with its last width lowered by `polar_support`'s bound where positive: c·f ≤ 0 on
-    every atom, so c is polar to K (still in M's span: M's amplitude column is e_W / v_W)."""
+    every atom, so c is polar to K (`claims.POLAR_SHIFT`; still in M's span: M's amplitude column is e_W / v_W)."""
     return [*c[:-1], c[-1] - max(polar_support(c, fit, budget, limit), 0)]
 
 
 def certified_distance(fit, samples, direction, sign, target):
     """An exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z: c = `polar` of M w
     (exact; M ``fit["map"]`` as its floats) is M w' with w'ᵀm ≤ 0 on K, so by Mahalanobis Cauchy–Schwarz d² ≥
-    mean(c·x)² / var(c·x) over the seeds' x = sign y (``samples``, Fractions) where the mean is positive; else 0.
+    mean(c·x)² / var(c·x) over the seeds' x = sign y (``samples``, Fractions) where the mean is positive; else 0
+    (`claims.CERTIFIED_DISTANCE`, `claims.TWO_CONE_LEVEL`).
     `polar` may spend CERTIFY_SHARE of the shift h_max that would bring the bound to ``target`` (floats: a guide) and
     gives up past h_max; 0 where the unshifted bound misses ``target``."""
     w = [Fraction(float(x)) for x in direction]
@@ -595,7 +597,8 @@ def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
     `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again in exact rationals
     (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K),
-    d²(−Z̄, K)) (Theorem 9), rejected only on a certified bound: the numerical cone's T± (an upper bound) within the
+    d²(−Z̄, K)) (Theorem 9; level `claims.TWO_CONE_LEVEL` given `assumptions.GAUSSIAN_GATE_SEEDS`), rejected only on a
+    certified bound: the numerical cone's T± (an upper bound) within the
     threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from
     its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their smaller); a
     numerical rejection not certified passes."""
@@ -1049,7 +1052,8 @@ def main():
                   f"({fit['D2_reading']}) vs ≤ {fit['D2_threshold']:.3g} "
                   f"({'two-cone T±' if 'mix' in fit else 'Hotelling T²'}, p {fit['p']}, df {fit['df']}, normalised by "
                   f"{'the pilot' if fit['scale'] else 'these seeds: the t-test has no level'}); level "
-                  f"{fit['level']:.2g}, term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
+                  f"{fit['level']:.2g} (resting on {GAUSSIAN_GATE_SEEDS.name}, `assumptions.GAUSSIAN_GATE_SEEDS`), term "
+                  f"cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:

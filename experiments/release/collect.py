@@ -14,6 +14,7 @@ import tarfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 from . import analyze
 from experiments import verdicts
+from tensor_engine.assumptions import GAUSSIAN_DRIFT_SEEDS
 from . import sweep
 from .arms import TUNED_ROLES
 from .coord import ARCHS, ARMS, QUANTITIES, UNSOUND_REPORTED, WIDTHS, on_gpu
@@ -350,6 +351,7 @@ def _arm21(runs, arch, arm):
     note = f"{arch} {arm}: slope {slope} in [{low:+.3g}, {high:+.3g}]"
     note += f", τ {tau:.3g}" if arm == "engine" else ""
     note += " (a compared run diverged: sign reaches alone at its width)" if found["t_bounds"] is None else ""
+    note += f"; level resting on {GAUSSIAN_DRIFT_SEEDS.name} (`assumptions.GAUSSIAN_DRIFT_SEEDS`)"
     return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note, found
 
 

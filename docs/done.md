@@ -1,8 +1,7 @@
 # Done
-- **Gate 1a.1's level in Lean (task 107 goal 1, 2026-11-09).** `lack_of_fit_level`: the pilot-widened box test as
-  `coord.tested_null` / `lack_of_fit` ship it has level ≤ α (pilot-dependent seed count and threshold; Bonferroni
-  coverage share read from the claim); `lack_of_fit_distance_scalar`, `null_distance`'s p = 1 closed form; a witness
-  where only the widening rejects and the bound is attained.
+- **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
+  rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
+  (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

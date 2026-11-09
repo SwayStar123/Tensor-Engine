@@ -6,9 +6,13 @@ import TensorEngine.Proofs.GateLevel
 
 namespace TensorEngine
 
-#print axioms lack_of_fit_level_identity_holds
-#print axioms lack_of_fit_distance_scalar_identity_holds
-#print axioms lack_of_fit_level_scalar
-#print axioms lack_of_fit_level_witness
+#print axioms two_cone_level_identity_holds
+#print axioms polar_shift_identity_holds
+#print axioms certified_distance_formula_identity_holds
+#print axioms drift_level_identity_holds
+#print axioms sign_tail_domination_identity_holds
+#print axioms GateLevel.two_cone_level_witness
+#print axioms GateLevel.drift_level_witness
+#print axioms GateLevel.sign_tail_domination_witness
 
 end TensorEngine
