@@ -66,6 +66,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
+- **V4.1 / Adam's built shares exceed the monomial cap.** With built gradients cut at fixed-size tensors (#142, the
+  limit's; task 102) the experts' joint share settles at min(1, (n/g)^½) with crossed inits held, and the evaluation at
+  it needs 34 monomials (> 32): every share falls to the operator-norm bound, indexers' exact None shares included
+  (inits n^-1, expert inputs g^-½ n^-½). Keep exact shares on a cap failure, or a smaller form.
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage

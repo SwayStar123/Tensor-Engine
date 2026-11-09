@@ -15,6 +15,8 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
 import pytest
 
 from tensor_engine import Assumptions
+from tensor_engine.exponents import MAX_MONOMIALS
+from tensor_engine.solve import UNSETTLED_SHARES
 from tests import propagation_cases as P
 from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, OLD
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
@@ -60,6 +62,12 @@ ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over 
                    "L^-2, getitem_{} L^-1, getitem_{} L^-1): getitem_{} moves by its rule times L^-1 to 1: the rule where "
                    "fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band "
                    "(not derived)")
+SHARES_TOO_COMPLEX = ("built gradients stop at fixed-size tensors (the TP limit, `solve._backward_sweep`), so the "
+                      "routed experts' joint built share settles; the evaluation at it exceeds `exponents.MAX_MONOMIALS`, "
+                      "so every share is read as the whole change built (the operator-norm bound): the indexers keep "
+                      "the old n^-1 and the expert inputs' init gains granularity^-1/2 (LINEAR_INIT_FORWARD)")
+CAPPED_ISSUE = (f"{UNSETTLED_SHARES}are not derived (a reduced scale of 34 monomials (more than {MAX_MONOMIALS})): "
+                "read as the whole change built (the operator-norm bound)")
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
@@ -123,9 +131,11 @@ def _deepseek_changes(version, optimizer):
         hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
         experts = [f"{stage}.0.moe.body" for stage in ("enc", "dec")]       # graph order: the issues' order
         collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
-    _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
-    for name in indexers:
-        changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
+    capped = (version, optimizer) == ("deepseek_v41", "adam")      # SHARES_TOO_COMPLEX
+    if not capped:
+        _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
+        for name in indexers:
+            changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
     for hc in hcs:
         old_depth = "L^-1" if version == "deepseek_v41" and hc.startswith("dec.") else "L^(-1/2)"
         changes[("params", f"{hc}.alpha_res")] = ([old_depth, old_depth], ["1", "1"], COPY_MIXING)
@@ -140,6 +150,9 @@ def _deepseek_changes(version, optimizer):
             for name in params[:2]:
                 changes[("params", name)] = (narrow_old, ["granularity^(-1/4) n^(-1/2)", "granularity^(-1/2) n^(-1/2)"],
                                              NARROW_INPUT)
+        if capped:
+            _record(changes, ("params",), params[:2], narrow_old, ["granularity^(-1/2) n^(-1/2)", "n^-1"],
+                    SHARES_TOO_COMPLEX)
         down_old = [prefix + "n^(-1/2)", prefix + ("n^-1" if optimizer == "adam" else "n^(-1/2)")]
         down_new = [prefix + "granularity^(1/2) n^(-1/2)",
                     ("min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)" if optimizer == "adam"
@@ -148,14 +161,17 @@ def _deepseek_changes(version, optimizer):
         names = [f"{body}.w_gate", f"{body}.w_up"]
         _expert_use_leaves(changes, names, optimizer)
         for name in names:
-            changes[("uses", name, "sigma")] = (None, "n^(-1/2)" if optimizer == "adam" else "granularity^(-1/4) n^(-1/2)",
-                                                NARROW_INPUT)
+            changes[("uses", name, "sigma")] = ((None, "granularity^(-1/2) n^(-1/2)", SHARES_TOO_COMPLEX) if capped else
+                                                (None, "n^(-1/2)" if optimizer == "adam" else
+                                                 "granularity^(-1/4) n^(-1/2)", NARROW_INPUT))
             changes[("uses", name, "input")] = (None, f"{body.rsplit('.', 1)[0]}.norm.weight",
                                                    EXPERT_USE_REASONS["input"])
     _router_changes(changes, ("sqrt_softplus", "sqrt_softplus_1"), [f"{body}.router.weight" for body in experts],
                     optimizer)
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
+    if capped:
+        changes[("issues",)] = ([], [CAPPED_ISSUE], SHARES_TOO_COMPLEX)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
                   else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))

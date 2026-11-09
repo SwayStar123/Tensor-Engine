@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — A built gradient stops at a fixed-size tensor; DeepSeek-V4.1 / Adam's shares then hit the monomial cap
+
+Task 102 item 1, on #142's cut in `solve._backward_sweep`. A tensor with no growing dim holds finitely many sums over
+the width: in the limit deterministic scalars, so nothing downstream of it carries a coordinate of W^T g (the Z-dot's
+E[dZ/dZ-hat]) and W acts on what it changes as a CLT sum. Checked against the limit on a fixed-size bottleneck
+(`test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight`, SGD and Adam): with the cut the readout
+init is n^-1/2 and its output change agrees; without it n^-1 and the change disagrees (0 vs −1/2). The cut touches only
+the built-part sweep (`provenance.built_parts`), never the gradient. On the replicas: V4.1's router at reference k = 1
+is refused by #142's `_check_gradient_free_rays` (top-1 renormalised gate, gradient zero where k stays 1), not by the
+cut; V4 / DUAL and HyperP: the router's built share now settles (g^-1/2), so its per-axis product is named by the axis
+group failing on the degenerate ray, rules unchanged; V4.1 / Adam: the experts' joint share settles at
+min(1, (n/g)^1/2) with crossed inits held and the next evaluation needs 34 monomials (> 32), so every share falls to the
+operator-norm bound (indexers n^-1, expert inputs g^-1/2 n^-1/2; frozen row updated, todo).
+
 ## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
 
 Task 97. The coherent reading of a tied head now takes its own component's derived scale (through the sqrt(d) factor,

@@ -11,7 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation, derive_for, rules, solve
+from experiments.tp_engine_check import base_lr
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, limit_reference, rules, solve
 from tensor_engine.exponents import ONE
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
@@ -127,6 +128,32 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
     # the init the CLT reading allows: sigma + fi/2 <= 0 (n^-1/2) instead of the coherent sigma + fi <= 0 (n^-1)
     assert (r.sigma, r0.sigma) == (W * F(-1, 2), W * -1)
     assert d.issues == []
+
+
+def fixed_bottleneck() -> Graph:
+    """h0 -> A -> z (a fixed-size code) -> B (frozen) -> h -> W: every change of h comes through z."""
+    g = Graph()
+    d_in, n, code, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("code"), g.dim("out")
+    h0 = g.act(g.linear(g.input("x", d_in), n, "V"), "relu", name="h0")
+    h = g.act(g.linear(g.linear(h0, code, "A"), n, "B"), "relu", name="h")
+    g.freeze("B")
+    g.loss(g.linear(h, d_out, "W"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight(opt):
+    """W^T g reaches A only as z's gradient, finitely many sums over the width: in the limit a deterministic scalar, so
+    h's change (B's frozen columns times dz) carries no coordinate of W^T g and W acts on it as a CLT sum
+    (`solve._backward_sweep`'s cut). The engine's change of W's output at the CLT init n^-1/2 is the TP limit's; read
+    as built (no cut), the init is n^-1 and that change disagrees with the limit."""
+    d = derive_for(fixed_bottleneck(), opt)
+    assert parts(d)["W"].share is None and parts(d)["W"].change is not None
+    assert d.params["W"].sigma == W * F(-1, 2)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "out": 8, "ctx": 4}, lr=base_lr(d.graph, opt),
+                             steps=1, robust=0, virtual=32, sample=128)
+    rows = [(r.kind, r.engine, r.tp) for r in result.rows if r.name == "W" and r.quantity in ("forward", "delta")]
+    assert rows == [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
 
 
 def test_a_given_propagation_is_used_as_is():

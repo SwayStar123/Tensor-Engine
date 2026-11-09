@@ -1151,7 +1151,9 @@
   },
   "deepseek_v41/adam": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "the built shares of the changes are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)"
+    ],
     "params": {
      "collapse.alpha": [
       "1",
@@ -1166,7 +1168,7 @@
       "n^-1"
      ],
      "dec.0.attn.body.indexer.weights.weight": [
-      "n^(-1/2)",
+      "n^-1",
       "n^-1"
      ],
      "dec.0.attn.body.indexer.wk.weight": [
@@ -1174,7 +1176,7 @@
       "1"
      ],
      "dec.0.attn.body.indexer.wq.weight": [
-      "n^(-1/2)",
+      "n^-1",
       "n^-1"
      ],
      "dec.0.attn.body.kv_norm.weight": [
@@ -1262,11 +1264,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "dec.0.moe.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "dec.0.moe.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "dec.0.moe.hc.alpha_post": [
@@ -1310,7 +1312,7 @@
       "1"
      ],
      "enc.0.attn.body.indexer.weights.weight": [
-      "n^(-1/2)",
+      "n^-1",
       "n^-1"
      ],
      "enc.0.attn.body.indexer.wk.weight": [
@@ -1318,7 +1320,7 @@
       "1"
      ],
      "enc.0.attn.body.indexer.wq.weight": [
-      "n^(-1/2)",
+      "n^-1",
       "n^-1"
      ],
      "enc.0.attn.body.kv_norm.weight": [
@@ -1414,11 +1416,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "enc.0.moe.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "enc.0.moe.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "enc.0.moe.hc.alpha_post": [
@@ -1507,7 +1509,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.attn.body.indexer.weights.weight",
-      "sigma": "n^(-1/2)"
+      "sigma": "n^-1"
      },
      "dec.0.attn.body.indexer.wq.weight": {
       "fan_in": "n",
@@ -1518,7 +1520,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.attn.body.indexer.wq.weight",
-      "sigma": "n^(-1/2)"
+      "sigma": "n^-1"
      },
      "dec.0.attn.body.wkv.weight": {
       "fan_in": "n",
@@ -1562,7 +1564,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "dec.0.moe.body.w_up": {
       "fan_in": "n",
@@ -1573,7 +1575,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
@@ -1595,7 +1597,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.attn.body.indexer.weights.weight",
-      "sigma": "n^(-1/2)"
+      "sigma": "n^-1"
      },
      "enc.0.attn.body.indexer.wq.weight": {
       "fan_in": "n",
@@ -1606,7 +1608,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.attn.body.indexer.wq.weight",
-      "sigma": "n^(-1/2)"
+      "sigma": "n^-1"
      },
      "enc.0.attn.body.wgate_c.weight": {
       "fan_in": "n",
@@ -1672,7 +1674,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "enc.0.moe.body.w_up": {
       "fan_in": "n",
@@ -1683,7 +1685,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",

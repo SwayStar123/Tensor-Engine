@@ -45,11 +45,11 @@ import torch
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import NotDerived
-from tensor_engine.exponents import Mono, ray_label
+from tensor_engine.exponents import MAX_MONOMIALS, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
-from tensor_engine.solve import upstream_params
+from tensor_engine.solve import PRODUCT_KEPT, UNSETTLED_SHARES, upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
@@ -141,8 +141,9 @@ def shard(model, optimizer=None):
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
-# not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
-# which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
+# not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked` (by
+# its own coupled rule, or by its axis group's evaluation on the ray below), at which its input vanishes in training
+# where width and the experts grow together (a degenerate read, reported).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
                      ("kimi_k3_residual", "muon"),
                      ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
@@ -219,6 +220,10 @@ MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param 
 # own-row step sizes eps at the smallest slice and keeps every slice at the rule.
 ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
                "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
+# V4.1 under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
+# experts' joint built share settles at min(1, (n / granularity)^1/2) with the crossed-fan inits held, and the next
+# evaluation at it exceeds `exponents.MAX_MONOMIALS`: every share is read as the whole change built (reported; todo)
+TOO_COMPLEX_SHARES = {("deepseek_v41", "adam")}
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -292,14 +297,20 @@ def define_tests(namespace):
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
         assert d.issues[:len(known)] == [_issue(*row) for row in known]
         row_coupled = d.issues[len(known):]
+        if (model, optimizer) in TOO_COMPLEX_SHARES:
+            capped, *row_coupled = row_coupled
+            assert capped.startswith(f"{UNSETTLED_SHARES}are not derived (a reduced scale of ")
+            assert f"(more than {MAX_MONOMIALS})): read as the whole change built" in capped
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
-            routers = {name for name in d.params if ".router." in name}
-            kept = {note.split(":")[0] for note in d.joint_optimality_unchecked
-                    if "coupled-rule evaluation failed" in note
-                    and note.endswith("per-axis product kept, joint optimality is not checked")}
-            assert kept == {f"mu[{name}]" for name in routers}
+            routers = {f"mu[{name}]" for name in d.params if ".router." in name}
+            own = {note.split(":")[0] for note in d.joint_optimality_unchecked
+                   if "coupled-rule evaluation failed" in note and note.endswith(PRODUCT_KEPT)}
+            # where the routers' built shares settle, their axis group fails first, on the degenerate read's ray
+            group = [note for note in d.joint_optimality_unchecked if note.startswith("every sigma / mu / alpha over (")
+                     and f"no stable point along {_ROUTER_RAY} (" in note and note.endswith(PRODUCT_KEPT)]
+            assert own == routers or (group and own <= routers)
         rep = registry(replica_tier)[model]
         names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
         assert set(r) == names
