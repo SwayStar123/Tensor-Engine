@@ -835,9 +835,10 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's consumer has an update proportional to its input, so each part's trained gradient "
-    "slice scales as its RMS over the concatenation's; under a column-normalised update a diluted part's gradient and "
-    "upstream eps are over-estimated by that ratio (lazy, not unstable)")
+    "a feature concatenation's training backward reads each part's gradient slice as its consumers' updates build it "
+    "when their columns are proportional to the input's (`Optimizer.column_response` 1), an upper bound where they are "
+    "alike (0); stated where a consumer downstream declares neither (a spectral step's whitening of its input depends "
+    "on its rank), whose slices the reading is not shown to bound")
 
 
 # stated by `parameterize` for training scales on a graph with a positions axis

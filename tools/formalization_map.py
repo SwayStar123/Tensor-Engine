@@ -327,7 +327,7 @@ ASSUMPTION_DISPOSITIONS = {
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
-    "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers; a column-normalised (Adam, sign, Lion) consumer violates it (tests/test_rule_findings.py section 7)",
+    "input-proportional consumer update": "conditional modelling assumption — decided where every consumer declares its column response (`calculus.Optimizer.column_response`: SGD 1, attained; Adam / Lion 0, an upper bound reported `assumptions.NotMaximal`); stated for the others (Muon, Shampoo), whose whitening depends on the update's rank (tests/test_rule_findings.py section 7)",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",

@@ -14,12 +14,14 @@ from scipy import stats
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, torch_ops, validate)
-from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
+from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale,
+                                       NotMaximal)
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.contract import Contract
@@ -1128,11 +1130,15 @@ def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimi
     Muon: dW's row space is the span of the y's), so the slices are in the ratio of y's entries. Adam normalises
     each input coordinate (dW is invariant to rescaling a column of y), so its slices are alike (slope 0). Exact for
     one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, Adam measures 0, an over-estimate
-    by n^(1/2); null (W_c frozen, x_h = x_c): engine gap 0, every optimizer measures 0."""
+    by n^(1/2), which Adam's derivation reports as a `NotMaximal` gap on W_c (its consumer's column response 0); null
+    (W_c frozen, x_h = x_c): engine gap 0, every optimizer measures 0, nothing reported."""
     graph = _concat_graph({}, frozen)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
     assert gap == (0.5 if frozen == "W_h" else 0.0)
+    reported = [issue for issue in d.issues if isinstance(issue, NotMaximal) and "feature concat" in issue]
+    assert [issue.params for issue in reported] == ([("W_c",)] if gap and not proportional else [])
+    assert all(f"slice at {d.grad['W_c']}" in issue for issue in reported)
     energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
     ratios = [math.sqrt(c / h) for h, c in energies]           # rms of c's slice over h's, pooled over seeds
     measured = log_slope(CONCAT_RATIOS, ratios)
@@ -1141,19 +1147,22 @@ def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimi
         assert measured < gap - 0.3                          # the engine over-estimates the diluted part's slice
 
 
-def test_concat_training_backward_states_the_input_proportional_update():
-    """The training backward's term rests on `INPUT_PROPORTIONAL_UPDATE` (violated under Adam, above): a training
-    derivation of a feature concat states it; the init reading and a positions concat (no column normalisation over
-    the parts) do not."""
+def test_concat_training_backward_states_the_input_proportional_update_only_where_undecided():
+    """The training backward's term reads an input-proportional consumer update: SGD's (column response 1) attains
+    it and Adam's (0) is below it (above), both decided from the descriptor (`Optimizer.column_response`), so neither
+    states `INPUT_PROPORTIONAL_UPDATE`; Muon's response is not declared (its whitening depends on its rank): stated.
+    The init reading and a positions concat (no column normalisation over the parts) state nothing."""
     graph = _concat_graph({}, None)
     g = Graph(positions=Mono.of(positions=1))
     x = g.input("x", g.dim("in"), encoding="dense")
     n = g.dim("h", width=1)
     parts = [g.act(g.linear(x, n, f"W_{i}"), "relu", name=f"h{i}") for i in range(2)]
     g.loss(g.linear(g.concat(parts, (n,), "y", along="positions"), g.dim("out"), "W_out"))
-    for optimizer in (SGD, ADAM):
+    geometry = param_geometry(graph)
+    for optimizer in (SGD, ADAM, MUON):
         d = derive_for(graph, optimizer)
-        assert INPUT_PROPORTIONAL_UPDATE in d.stated
+        undecided = optimizer.column_response(graph.params["W_out"], geometry["W_out"]) is None     # y's consumer
+        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == undecided == (optimizer is MUON)
         init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
         assert INPUT_PROPORTIONAL_UPDATE not in init.stated
         assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated

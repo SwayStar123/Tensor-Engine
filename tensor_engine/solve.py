@@ -75,8 +75,8 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
-                          SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
+                          GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
+                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
                           attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
@@ -2487,6 +2487,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
+    _concat_consumers(d, optimizer, geometry)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -2557,6 +2558,48 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
+
+
+def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
+    """A feature concatenation's training backward reads each part's gradient slice at G + max(0, x_i - x_cat)
+    (`concat.SLICE`): attained where every trained consumer downstream steps with column response 1 (its column j
+    proportional to the input's, `Optimizer.column_response`); where some respond 0 (columns alike: each slice ~ G) it
+    is an upper bound over the parts it lifts, a `NotMaximal` issue on the parameters upstream of them. Each such
+    reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat has a consumer of another response."""
+    graph = d.graph
+    concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
+    undecided = False
+    for op in concats:
+        reached, consumers = {op.output}, set()
+        for later in graph.ops:
+            if any(t in reached for t in later.inputs):
+                reached.add(later.output)
+                if later.param is not None and later.param.name in d.params and d.params[later.param.name].mu is not None:
+                    consumers.add(later.param.name)
+        responses = {name: optimizer.column_response(graph.params[name], geometry[name]) for name in sorted(consumers)}
+        if None in responses.values():
+            undecided = True
+            continue
+        alike = [name for name, c in responses.items() if c == 0]
+        g = d.grad[op.output.name]
+        if not alike or g is None:
+            continue
+        xs = [d.trained(t.name) for t in op.inputs]
+        at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+        for t, read, alike_slice in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions),
+                                        rules.backward(op, xs, g, None, None, at_init)):
+            if read is None or not above_somewhere(read, alike_slice):
+                continue
+            params = tuple(sorted(name for name in upstream_params([t]) if name in d.params))
+            d.issues.append(NotMaximal(
+                f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
+                f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its consumers "
+                f"{', '.join(alike)} build (their update's columns are alike, not proportional to the input's): the "
+                "gradients upstream of that part are over-read by up to that, their eps above and gradient-linear lrs "
+                "below what they could be", params,
+                f"consumers of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
+    if concats and not undecided:
+        d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
