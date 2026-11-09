@@ -4684,18 +4684,21 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
             {t.name: v for t, v in grad.items()}, param_grads)
 
 
-def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> dict[str, Mono]:
+def forward_scales(d: Derivation, scales: dict[str, ParamScales],
+                   a: Assumptions) -> tuple[dict[str, Mono], list[Violation]]:
     """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
     `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules alone (`_propagate`'s forward: an update op's
-    stream read imposes requirements only)."""
+    stream read imposes requirements only), and the requirements failing there (the caller reads them at its state);
+    any other issue raises."""
     ctx = _EvalContext(d.graph, a, d.evaluated_factors)
     fwd = {t: ONE for t in d.graph.tensors.values() if t.producer is None}
     for op in d.graph.ops:
         with ctx.rule(op, "forward"):
             fwd[op.output] = mono_max(_evaluated_forward(d.graph, op, fwd, scales, ctx))
-    if ctx.issues:
-        raise InvalidState("invalid forward state: " + "; ".join(ctx.issues))
-    return {t.name: v for t, v in fwd.items()}
+    failed = {v.issue for v in ctx.violations}
+    if other := [issue for issue in ctx.issues if issue not in failed]:
+        raise InvalidState("invalid forward state: " + "; ".join(other))
+    return {t.name: v for t, v in fwd.items()}, ctx.violations
 
 
 def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[str, Mono]:

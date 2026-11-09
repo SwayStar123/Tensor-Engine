@@ -292,15 +292,22 @@ def _keys_joined_from_a_zero_part() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("build, refusal, match", [(readout_into_stack, InvalidState, "invalid training state"),
-                                                   (_keys_joined_from_a_zero_part, NoLimit, "forward vanishes")])
-def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(build, refusal, match):
+# SGD's steps sized by the init-scale peak (`ParamResult.grad_init`) with the stream forced to its start's change: the
+# blocks' writers grown so far that the peak reading's stream gradient does not settle
+_FORCED_START = (lambda: derive_for(readout_into_stack(), SGD, Assumptions(grown_starts=("mid",))), SGD)
+
+
+@pytest.mark.parametrize("case, refusal, match", [(_FORCED_START, InvalidState, "invalid training state"),
+                                                  ((lambda: derive_for(_keys_joined_from_a_zero_part(), ADAM), ADAM),
+                                                   NoLimit, "forward vanishes")])
+def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(case, refusal, match):
     """Where onset's recurrence refuses a state (a stream gradient that does not settle; a forward with no limit as a
     zero-init part vanishes), no order is shown attained at a fixed step: every trained parameter states that refusal,
     not the training-built alignment."""
-    d = derive_for(build(), ADAM)
+    derived, optimizer = case
+    d = derived()
     with pytest.raises(refusal, match=match):
-        orders(d, ADAM)
+        orders(d, optimizer)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)
     assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())

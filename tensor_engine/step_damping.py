@@ -150,7 +150,11 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
     geometry = param_geometry(graph)
     training = evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
     at_init = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
-                                 d.evaluated_factors)
+                                 d.evaluated_factors, unsettled=True)
+    if not at_init.settled:     # e.g. a norm reading a vanishing stream start, blocks acting through grown writers
+        raise DerivationError("step damping reads its steps at the init gradient scale with every parameter at its "
+                              "steady grown part (activations at init: a state at no one time); that reading did not "
+                              "settle: " + "; ".join(at_init.unsettled))
     on = onset_of(d, strict=False)
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
