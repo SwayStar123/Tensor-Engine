@@ -145,7 +145,8 @@ paper's rule from memory.
   `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`; behaviour goldens: `python tools/behaviour_dump.py <section> --update`.
 - Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README).
-  Lean builds on a fresh VM: `python tools/lean_cache.py fetch`, then `lake build` rebuilds only what changed.
+  Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
+  needs the `R2_*` variables), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
 - Docs: `docs/todo.md` (prioritised, keep current), `docs/done.md`, `docs/findings.md` (current beliefs and open
   questions, with an index into `docs/findings_log.md`, newest first: add an entry when validation contradicts or

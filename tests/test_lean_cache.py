@@ -1,395 +1,472 @@
-"""`tools/lean_cache.py` against throwaway repositories and a local bare remote; `lake` itself is replaced."""
-import shutil
+"""`tools/lean_cache.py` against a directory-backed fake store (never the real bucket); `lake` is replaced except in
+the `lean` tests, which run the real one on a tiny throwaway Lake project."""
+import http.client
+import http.server
+import json
+import os
+import re
+import hashlib
 import subprocess
-import tomllib
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from tests.lean_runner import requires_lean
 from tools import lean_cache
 
-
-def run(cwd: Path, *args: str, input: str | None = None) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
-                          input=input).stdout.strip()
+DAY = 86400
 
 
-def commit_file(repo: Path, path: str, text: str) -> str:
-    (repo / path).parent.mkdir(parents=True, exist_ok=True)
-    (repo / path).write_text(text)
-    run(repo, "add", path)
-    run(repo, "commit", "-m", f"{path} {text}")
-    return run(repo, "rev-parse", "HEAD")
+class FakeStore:
+    """The store's interface over a directory, recording every put."""
+
+    def __init__(self, root: Path):
+        self.root, self.scratch, self.puts = root, root.parent / f"{root.name}-scratch", []
+        self.scratch.mkdir(parents=True)
+
+    def path(self, key: str) -> Path:
+        return self.root / key
+
+    def get(self, key):
+        return self.path(key).read_bytes() if self.path(key).is_file() else None
+
+    def head(self, key):
+        path = self.path(key)
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) if path.is_file() else None
+
+    def put(self, key, data):
+        self.puts.append(key)
+        fd, tmp = tempfile.mkstemp(dir=self.scratch)
+        os.write(fd, data)
+        os.close(fd)
+        self.path(key).parent.mkdir(parents=True, exist_ok=True)
+        os.replace(tmp, self.path(key))
+
+    def list(self, prefix):
+        for path in sorted(self.root.rglob("*")):
+            key = path.relative_to(self.root).as_posix()
+            if path.is_file() and key.startswith(prefix):
+                yield key, self.head(key), path.stat().st_size
+
+    def delete(self, key):
+        self.path(key).unlink()
+
+    def age(self, key, days):
+        stamp = datetime.now().timestamp() - days * DAY
+        os.utime(self.path(key), (stamp, stamp))
+
+    def age_all(self, days):
+        for key, _, _ in list(self.list("")):
+            self.age(key, days)
 
 
-def configured_repo(path: Path) -> Path:
-    path.mkdir()
-    run(path, "init", "-b", "master")
-    run(path, "config", "user.name", "tester")
-    run(path, "config", "user.email", "tester@example.com")
-    (path / ".git" / "info" / "exclude").write_text(".lake/\n")
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    fake = FakeStore(tmp_path / "bucket")
+    monkeypatch.setattr(lean_cache, "make_store", lambda: fake)
+    return fake
+
+
+def h(text: str) -> str:
+    return text.ljust(16, "0")
+
+
+class FakeLake:
+    """Records calls; `build -o` writes ``mappings``; `cache get` records the mapping file, flags and Lake config."""
+
+    def __init__(self, cache: Path):
+        self.cache, self.calls, self.mappings, self.status, self.cache_gets = cache, [], None, {}, []
+
+    def __call__(self, *args, env=None, **kwargs):
+        self.calls.append((args, env))
+        if args[:3] == ("env", "printenv", "LAKE_CACHE_DIR"):
+            return subprocess.CompletedProcess(args, 0, stdout=f"{self.cache}\n")
+        if args[0] == "build" and "-o" in args and self.mappings is not None:
+            Path(args[args.index("-o") + 1]).write_text(self.mappings)
+        if args[:2] == ("cache", "get"):
+            self.cache_gets.append((Path(args[2]).read_text(), args[3:], Path(env["LAKE_CONFIG"]).read_text()))
+        return subprocess.CompletedProcess(args, self.status.get(args[0], 0))
+
+
+# (input hash, artifact name, trace path relative to the build directory) per owning module
+TARGETS = {
+    "Fake.A": [("a1", "a1.ltar", "lib/lean/Fake/A.trace"), ("a2", "a2.o", "ir/Fake/A.c.o.export.trace")],
+    "Fake.B": [("b1", "b1.ltar", "lib/lean/Fake/B.trace")],
+    "Main": [("e1", "e1", "bin/tool.trace")],
+}
+ORPHAN = json.dumps([h("9"), "zz.ltar"])
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """A fake `formal/` (A <- B <- Main, unrelated C), its build traces and local Lake cache; returns the FakeLake."""
+    formal = tmp_path / "formal"
+    files = {"lean-toolchain": "leanprover/lean4:v4.34.1\n", "lake-manifest.json": "{}",
+             "lakefile.toml": 'name = "Fake"\n[[lean_lib]]\nname = "Fake"\n[[lean_exe]]\nname = "tool"\nroot = "Main"\n',
+             "Fake/A.lean": "def a := 1\n", "Fake/B.lean": "import Fake.A\n", "Fake/C.lean": "def c := 3\n",
+             "Main.lean": "import Fake.B\ndef main := 1\n"}
+    for name, text in files.items():
+        (formal / name).parent.mkdir(parents=True, exist_ok=True)
+        (formal / name).write_text(text)
+    build, cache = formal / ".lake" / "build", tmp_path / "lake-cache"
+    for entries in TARGETS.values():
+        for digest, artifact, trace in entries:
+            (build / trace).parent.mkdir(parents=True, exist_ok=True)
+            (build / trace).write_text(json.dumps({"depHash": h(digest)}))
+            (cache / "artifacts").mkdir(parents=True, exist_ok=True)
+            (cache / "artifacts" / artifact).write_text(artifact * 5)
+    monkeypatch.setattr(lean_cache, "FORMAL", formal)
+    monkeypatch.setattr(lean_cache, "BUILD", build)
+    for name in lean_cache.CREDENTIALS:
+        monkeypatch.setenv(name, "x")
+    fake = FakeLake(cache)
+    fake.mappings = "\n".join(['"2026-03-17"', *(json.dumps([h(d), a]) for e in TARGETS.values() for d, a, _ in e),
+                               ORPHAN]) + "\n"
+    monkeypatch.setattr(lean_cache, "lake", fake)
+    return fake
+
+
+def mapping_path(tmp_path: Path) -> Path:
+    path = tmp_path / "mappings.jsonl"
+    path.write_text(lean_cache.lake.mappings)
     return path
 
 
-class LakeCalls(list):
-    no_build_status = 0         # exit code of `lake build --no-build`: LAKE_NEEDS_BUILD makes a local build stale
+def module_key(module: str) -> str:
+    return f"{lean_cache.scope()}/modules/{lean_cache.closure_digests()[module]}.jsonl"
+
+
+def uploaded(store, tmp_path):
+    lean_cache.upload(store, mapping_path(tmp_path))
+
+
+def test_signature_matches_the_aws_get_object_example():
+    """The documented SigV4 example (GET /test.txt with a Range header on examplebucket)."""
+    empty = hashlib.sha256(b"").hexdigest()
+    headers = {"host": "examplebucket.s3.amazonaws.com", "range": "bytes=0-9", "x-amz-content-sha256": empty,
+               "x-amz-date": "20130524T000000Z"}
+    value = lean_cache.authorization("GET", "/test.txt", {}, headers, empty, "AKIAIOSFODNN7EXAMPLE",
+                                     "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1")
+    assert value == ("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, "
+                     "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
+                     "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41")
+
+
+def test_scope_is_the_key_safe_toolchain_and_platform(project):
+    assert lean_cache.scope().startswith("lake/leanprover-lean4-v4.34.1/")
+    assert lean_cache.scope().endswith(f"{os.uname().sysname}-{os.uname().machine}".lower())
+
+
+def test_closure_digest_follows_the_module_its_imports_and_the_config_only(project):
+    formal = lean_cache.FORMAL
+    before = lean_cache.closure_digests()
+    assert set(before) == {"Fake.A", "Fake.B", "Fake.C", "Main"}
+    (formal / "Fake" / "A.lean").write_text("def a := 2\n")
+    after = lean_cache.closure_digests()
+    changed = {m for m in before if before[m] != after[m]}
+    assert changed == {"Fake.A", "Fake.B", "Main"}                # the module and its importers; not unrelated C
+    (formal / "Fake" / "C.lean").write_text("def c := 4\n")
+    assert {m for m in after if after[m] != lean_cache.closure_digests()[m]} == {"Fake.C"}
+    digests = lean_cache.closure_digests()
+    (formal / "lake-manifest.json").write_text('{"packages": []}')
+    assert all(digests[m] != lean_cache.closure_digests()[m] for m in digests)
+
+
+def test_upload_groups_mappings_per_module_and_puts_artifacts_before_its_module_object(project, store, tmp_path, capsys):
+    uploaded(store, tmp_path)
+    prefix = lean_cache.scope()
+    for module, entries in TARGETS.items():
+        key = module_key(module)
+        lines = store.get(key).decode().splitlines()
+        assert lines[0] == '"2026-03-17"'
+        assert sorted(lines[1:]) == sorted(json.dumps([h(d), a]) for d, a, _ in entries)
+        for _, artifact, _ in entries:
+            art_key = f"{prefix}/{Path(artifact).stem}.art"
+            assert store.get(art_key) == (artifact * 5).encode()
+            assert store.puts.index(art_key) < store.puts.index(key)
+    assert store.get(f"{prefix}/zz.art") is None
+    err = capsys.readouterr().err
+    assert "1 mappings match no module trace" in err and ORPHAN in err
+
+
+def test_an_identical_fresh_module_is_left_a_changed_or_stale_one_is_put_again(project, store, tmp_path):
+    uploaded(store, tmp_path)
+    store.puts.clear()
+    uploaded(store, tmp_path)
+    assert store.puts == []
+    key, art = module_key("Fake.B"), f"{lean_cache.scope()}/b1.art"
+    store.age(key, 8)
+    store.age(art, 8)
+    uploaded(store, tmp_path)
+    assert store.puts == [art, key]
+    assert store.head(key) > datetime.now(timezone.utc) - timedelta(days=1)
+    store.put(key, b"other")
+    store.puts.clear()
+    uploaded(store, tmp_path)
+    assert store.puts == [key] and store.get(key).startswith(b'"2026-03-17"')     # fresh artifact is not re-put
+
+
+def test_gc_deletes_only_objects_older_than_thirty_days(store, capsys):
+    for key, days in (("lake/old", 31), ("lake/new", 29), ("lake/x/older", 90), ("other/ancient", 99)):
+        store.put(key, b"12345")
+        store.age(key, days)
+    lean_cache.gc(store)
+    assert sorted(k for k, _, _ in store.list("")) == ["lake/new", "other/ancient"]
+    assert "kept 1 objects (5 bytes), deleted 2 objects (10 bytes)" in capsys.readouterr().out
+
+
+def test_a_refreshed_entry_survives_the_gc_that_deletes_its_unused_neighbour(project, store, tmp_path):
+    uploaded(store, tmp_path)
+    store.put("lake/unused", b"x")
+    store.age_all(40)
+    uploaded(store, tmp_path)                                    # the used entries are re-put, the stamp is stale
+    names = {k for k, _, _ in store.list("")}
+    assert "lake/unused" not in names and module_key("Main") in names and f"{lean_cache.scope()}/e1.art" in names
+
+
+def test_upload_runs_the_gc_once_a_day_stamp_first(project, store, tmp_path, monkeypatch):
+    collected = []
+    monkeypatch.setattr(lean_cache, "gc", lambda s: collected.append(list(store.puts)[-1:]))
+    uploaded(store, tmp_path)
+    assert collected == [[lean_cache.STAMP]]                      # absent: the stamp is put, then gc runs
+    uploaded(store, tmp_path)
+    assert len(collected) == 1                                    # fresh stamp
+    store.age(lean_cache.STAMP, 2)
+    uploaded(store, tmp_path)
+    assert len(collected) == 2 and store.head(lean_cache.STAMP) > datetime.now(timezone.utc) - timedelta(hours=1)
+
+
+def test_concurrent_uploads_leave_every_module_object_pointing_at_existing_artifacts(project, store, tmp_path):
+    path = mapping_path(tmp_path)
+    threads = [threading.Thread(target=lean_cache.upload, args=(store, path)) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    for module in TARGETS:
+        for line in store.get(module_key(module)).decode().splitlines()[1:]:
+            assert store.get(f"{lean_cache.scope()}/{Path(json.loads(line)[1]).stem}.art") is not None
+
+
+def test_fetch_combines_the_found_mappings_and_gets_them_for_the_scope(project, store, tmp_path, capsys, monkeypatch):
+    uploaded(store, tmp_path)
+    store.delete(module_key("Main"))
+    monkeypatch.setattr(project, "calls", [])
+    assert lean_cache.try_fetch() == 0
+    assert (("exe", "cache", "get"), None) in project.calls
+    [(mappings, flags, config)] = project.cache_gets
+    expected = {json.dumps([h(d), a]) for m in ("Fake.A", "Fake.B") for d, a, _ in TARGETS[m]}
+    assert mappings.splitlines()[0] == '"2026-03-17"' and set(mappings.splitlines()[1:]) == expected
+    assert flags == (f"--scope={lean_cache.scope()}", "--service=r2")
+    assert 'name = "r2"' in config and 'kind = "s3"' in config and 'artifactEndpoint = "http://127.0.0.1:' in config
+    assert "2 of 4 modules found, 2 missed" in capsys.readouterr().out
+
+
+def test_the_signing_proxy_serves_store_objects_and_reports_missing_and_failing_ones(store):
+    store.put("lake/x/obj.art", b"payload")
+
+    class Failing:
+        def get(self, key):
+            raise lean_cache.CacheError("boom")
+
+    with lean_cache.SigningProxy(store) as proxy:
+        url = f"http://127.0.0.1:{proxy.port}"
+        assert urllib.request.urlopen(f"{url}/lake/x/obj.art").read() == b"payload"
+        with pytest.raises(urllib.error.HTTPError) as missing:
+            urllib.request.urlopen(f"{url}/lake/x/none.art")
+        assert missing.value.code == 404
+    with lean_cache.SigningProxy(Failing()) as proxy:
+        with pytest.raises(urllib.error.HTTPError) as failing:
+            urllib.request.urlopen(f"http://127.0.0.1:{proxy.port}/lake/x/obj.art")
+        assert failing.value.code == 502 and proxy.errors == ["boom"]
+
+
+def test_fetch_without_credentials_warns_loudly_makes_no_request_and_fails(project, monkeypatch, capsys):
+    monkeypatch.delenv("R2_SECRET_ACCESS_KEY")
+    monkeypatch.setattr(lean_cache, "make_store", lean_cache.Store)
+
+    def no_request(*args, **kwargs):
+        raise AssertionError("a request was made")
+
+    monkeypatch.setattr(http.client.HTTPSConnection, "__init__", no_request)
+    monkeypatch.setattr(http.client.HTTPConnection, "__init__", no_request)
+    assert lean_cache.try_fetch() == 1
+    err = capsys.readouterr().err
+    assert "WARNING" in err and "R2_SECRET_ACCESS_KEY" in err and "will rebuild what is missing" in err
+    assert project.cache_gets == []
+
+
+def test_a_store_error_or_a_failing_lake_cache_get_warns_and_fails(project, store, tmp_path, capsys, monkeypatch):
+    uploaded(store, tmp_path)
+    project.status["cache"] = 1
+    assert lean_cache.try_fetch() == 1
+    assert "WARNING" in capsys.readouterr().err
+    monkeypatch.setattr(store, "get", lambda key: (_ for _ in ()).throw(lean_cache.CacheError("GET k: HTTP 500")))
+    assert lean_cache.try_fetch() == 1
+    assert "HTTP 500" in capsys.readouterr().err
+
+
+def test_build_fetches_builds_with_a_mappings_file_and_uploads_even_after_a_failed_build(project, store, capsys):
+    project.status["build"] = 2
+    assert lean_cache.build(["Fake"], False) == 2
+    args = next(a for a, _ in project.calls if a[0] == "build")
+    assert args[1] == "-o" and args[3:] == ("Fake",)
+    assert store.get(module_key("Fake.A")) is not None
+
+
+def test_build_continues_when_the_fetch_fails_and_warns_when_the_upload_fails(project, store, capsys, monkeypatch):
+    monkeypatch.setattr(store, "put", lambda key, data: (_ for _ in ()).throw(lean_cache.CacheError("PUT k: HTTP 403")))
+    project.status["exe"] = 1
+    assert lean_cache.build([], False) == 0
+    err = capsys.readouterr().err
+    assert err.count("WARNING: the Lean cache") == 2 and "HTTP 403" in err and "not shared" in err
+
+
+def test_build_without_cache_uses_a_fresh_lake_cache_and_no_build_dir_and_no_store(project, monkeypatch):
+    monkeypatch.setattr(lean_cache, "make_store", lambda: pytest.fail("the store was used"))
+    lean_cache.BUILD.mkdir(parents=True, exist_ok=True)
+    assert lean_cache.build(["Fake"], True) == 0
+    [(args, env)] = project.calls
+    assert args == ("build", "Fake") and env["LAKE_CACHE_DIR"] and not lean_cache.BUILD.exists()
+
+
+class FakeS3(http.server.BaseHTTPRequestHandler):
+    """Path-style S3 over HTTP: checks the payload hash and the signature header, lists in pages of two."""
+    objects: dict = {}
+    fail = False
+
+    def respond(self, status, body=b"", headers=()):
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def handle_request(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        assert self.headers["x-amz-content-sha256"] == hashlib.sha256(body).hexdigest()
+        assert self.headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=ACCESS/")
+        path, _, query = self.path.partition("?")
+        assert path.startswith("/bucket/")
+        key = urllib.request.unquote(path[len("/bucket/"):])
+        if self.fail:
+            return self.respond(500)
+        if self.command == "PUT":
+            self.objects[key] = body
+            return self.respond(200)
+        if self.command == "DELETE":
+            self.objects.pop(key, None)
+            return self.respond(204)
+        if query:
+            params = dict(p.split("=") for p in query.split("&"))
+            keys = sorted(k for k in self.objects if k.startswith(urllib.request.unquote(params["prefix"])))
+            token = params.get("continuation-token")
+            start = keys.index(urllib.request.unquote(token)) if token else 0
+            page = keys[start:start + 2]
+            more = f"<NextContinuationToken>{keys[start + 2]}</NextContinuationToken>" if start + 2 < len(keys) else ""
+            items = "".join(f"<Contents><Key>{k}</Key><LastModified>2026-01-02T03:04:05.000Z</LastModified>"
+                            f"<Size>{len(self.objects[k])}</Size></Contents>" for k in page)
+            xml = f'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">{items}{more}</ListBucketResult>'
+            return self.respond(200, xml.encode())
+        if key not in self.objects:
+            return self.respond(404)
+        modified = [("Last-Modified", "Fri, 02 Jan 2026 03:04:05 GMT")]
+        self.respond(200, b"" if self.command == "HEAD" else self.objects[key], modified)
+
+    do_GET = do_HEAD = do_PUT = do_DELETE = handle_request
+
+    def log_message(self, *args):
+        pass
+
+
+def test_the_store_client_round_trips_against_an_s3_server_and_never_leaks_credentials(monkeypatch):
+    FakeS3.objects, FakeS3.fail = {}, False
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeS3)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    for name, value in (("R2_ENDPOINT", f"http://127.0.0.1:{server.server_address[1]}"), ("R2_BUCKET", "bucket"),
+                        ("R2_ACCESS_KEY_ID", "ACCESS"), ("R2_SECRET_ACCESS_KEY", "SECRETVALUE")):
+        monkeypatch.setenv(name, value)
+    client = lean_cache.Store()
+    try:
+        assert client.get("a/b c.art") is None and client.head("a/b c.art") is None
+        for key in ("p/1", "p/2", "p/3", "q/1", "p/4"):
+            client.put(key, key.encode())
+        assert client.get("p/1") == b"p/1"
+        assert client.head("p/1") == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+        assert [(k, size) for k, _, size in client.list("p/")] == [(f"p/{i}", 3) for i in (1, 2, 3, 4)]
+        client.delete("p/1")
+        assert client.get("p/1") is None
+        FakeS3.fail = True
+        with pytest.raises(lean_cache.CacheError, match="GET p/2: HTTP 500") as error:
+            client.get("p/2")
+        assert "SECRETVALUE" not in str(error.value)
+    finally:
+        server.shutdown()
+
+
+# the real Lake on a toy project: no Mathlib, three modules and an executable
+TOY = {"lean-toolchain": "leanprover/lean4:v4.34.1\n",
+       "lake-manifest.json": '{"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "Toy", '
+                             '"lakeDir": ".lake"}\n',
+       "lakefile.toml": 'name = "Toy"\ndefaultTargets = ["Toy", "toy"]\nenableArtifactCache = true\n\n'
+                        '[[lean_lib]]\nname = "Toy"\n\n[[lean_exe]]\nname = "toy"\nroot = "Main"\n',
+       "Toy.lean": "import Toy.A\nimport Toy.B\n", "Toy/A.lean": "def a : Nat := 1\n",
+       "Toy/B.lean": "import Toy.A\ndef b : Nat := a + 1\n",
+       "Main.lean": "import Toy.A\ndef main : IO Unit := IO.println a\n"}
 
 
 @pytest.fixture
-def lake_calls(monkeypatch):
-    calls = LakeCalls()
-
-    def fake(*args, **kwargs):
-        calls.append(args)
-        return subprocess.CompletedProcess(args, calls.no_build_status if args[:2] == ("build", "--no-build") else 0)
-
-    monkeypatch.setattr(lean_cache, "lake", fake)
-    return calls
-
-
-def use(monkeypatch, repo: Path) -> None:
-    monkeypatch.setattr(lean_cache, "ROOT", repo)
-    monkeypatch.setattr(lean_cache, "FORMAL", repo / "formal")
-    monkeypatch.setattr(lean_cache, "BUILD", repo / "formal" / ".lake" / "build")
-
-
-@pytest.fixture
-def project(tmp_path, monkeypatch, lake_calls):
-    """A working repository with three master commits, pushed to a bare remote named `origin`."""
-    remote = tmp_path / "remote.git"
-    remote.mkdir()
-    run(remote, "init", "--bare", "-b", "master")
-    repo = configured_repo(tmp_path / "work")
-    commits = [commit_file(repo, "formal/A.lean", str(i)) for i in range(3)]
-    run(repo, "remote", "add", "origin", str(remote))
-    run(repo, "push", "origin", "master")
-    use(monkeypatch, repo)
-    return repo, remote, commits
-
-
-def write_build(repo: Path, files: dict[str, str]) -> None:
-    build = repo / "formal" / ".lake" / "build"
-    for path, text in files.items():
-        (build / path).parent.mkdir(parents=True, exist_ok=True)
-        (build / path).write_text(text)
-
-
-def published(remote: Path, prefix: str | None = None) -> list[str]:
-    prefix = prefix or lean_cache.PREFIX
-    return [line.removeprefix(prefix) for line in run(remote, "for-each-ref", "--format=%(refname:short)",
-                                                      f"refs/heads/{prefix}").splitlines()]
-
-
-def test_targets_are_the_lakefiles_default_targets():
-    lakefile = tomllib.loads((Path(__file__).resolve().parents[1] / "formal" / "lakefile.toml").read_text())
-    assert lean_cache.TARGETS == lakefile["defaultTargets"] and "TensorEngine" in lean_cache.TARGETS
-
-
-def test_nearest_is_the_closest_cached_ancestor_and_never_a_descendant_or_unrelated_commit(project):
-    repo, _, (root, older, head) = project
-    unrelated = run(repo, "commit-tree", f"{root}^{{tree}}", "-m", "unrelated")
-    assert lean_cache.nearest([root, older, unrelated], head) == older
-    assert lean_cache.nearest([older, head], head) == head
-    assert lean_cache.nearest([head], older) is None              # a descendant's build is not restored
-    assert lean_cache.nearest([unrelated], head) is None
-    assert lean_cache.nearest(["0" * 40, older], head) == older   # a commit missing from the clone is skipped
-
-
-def test_nearest_prefers_the_ancestor_whose_formal_tree_matches_over_a_closer_one(tmp_path, monkeypatch):
-    """Lake rebuilds what differs under formal/, so the build to restore is the one with the fewest differing files."""
-    repo = configured_repo(tmp_path / "repo")
-    use(monkeypatch, repo)
-    matching = commit_file(repo, "formal/A.lean", "1")
-    commit_file(repo, "docs.md", "a")
-    differing = commit_file(repo, "formal/B.lean", "2")
-    head = commit_file(repo, "docs.md", "b")
-    assert lean_cache.nearest([matching, differing], head) == differing
-    run(repo, "rm", "formal/B.lean")
-    run(repo, "commit", "-m", "drop B")
-    head = commit_file(repo, "docs.md", "c")
-    assert lean_cache.nearest([matching, differing], head) == matching
-
-
-def test_publish_pushes_the_build_without_setup_files_chained_to_the_previous_build(project, lake_calls, capsys):
-    repo, remote, (_, older, head) = project
-    write_build(repo, {"x/a.olean": "1", "x/a.setup.json": "{}", "b.ilean": "2"})
-    lean_cache.publish("origin")
-    assert "WARNING" in capsys.readouterr().err                 # no base: a full upload
-    assert published(remote) == [head]
-    branch = f"refs/heads/{lean_cache.PREFIX}{head}"
-    assert run(remote, "ls-tree", "-r", "--name-only", branch).splitlines() == ["b.ilean", "x/a.olean"]
-    assert run(remote, "rev-list", "--parents", "-n", "1", branch).split()[1:] == []
-    assert lake_calls[0][:2] == ("build", "--no-build") and lake_calls[0][2:] == tuple(lean_cache.TARGETS)
-
-    newer = commit_file(repo, "formal/A.lean", "3")
-    run(repo, "push", "origin", "master")
-    write_build(repo, {"b.ilean": "3"})
-    lean_cache.publish("origin")
-    assert "WARNING" not in capsys.readouterr().err
-    assert sorted(published(remote)) == sorted([head, newer])
-    chained = f"refs/heads/{lean_cache.PREFIX}{newer}"
-    assert run(remote, "rev-parse", f"{chained}^") == run(remote, "rev-parse", branch)
-    assert run(remote, "show", f"{chained}:b.ilean") == "3"
-    assert run(remote, "show", f"{chained}:x/a.olean") == "1"
-
-
-def test_publish_refuses_a_commit_that_is_not_on_master_or_has_uncommitted_formal_changes(project):
-    repo, _, _ = project
-    (repo / "formal" / "A.lean").write_text("dirty")
-    with pytest.raises(SystemExit, match="uncommitted"):
-        lean_cache.publish("origin")
-    run(repo, "checkout", "--", "formal/A.lean")
-    commit_file(repo, "formal/A.lean", "local only")
-    with pytest.raises(SystemExit, match="only master builds"):
-        lean_cache.publish("origin")
-
-
-def test_fetch_restores_the_nearest_builds_tree_replacing_the_old_build(project, lake_calls, capsys):
-    repo, remote, (_, older, head) = project
-    write_build(repo, {"x/a.olean": "1", "gone": "old"})
-    run(repo, "checkout", "-q", older)
-    lean_cache.publish("origin")                                # the cached build of the middle commit
-    run(repo, "checkout", "-q", "master")
-    write_build(repo, {"stale": "x"})
-    (repo / "formal" / ".lake" / "build" / "gone").unlink()
-    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
-    lean_cache.fetch("origin")
-    build = repo / "formal" / ".lake" / "build"
-    assert ("exe", "cache", "get") in lake_calls
-    assert sorted(p.relative_to(build).as_posix() for p in build.rglob("*") if p.is_file()) == ["gone", "x/a.olean"]
-    assert (build / "x" / "a.olean").read_text() == "1"
-    assert not build.with_name("build.restoring").exists()
-    assert f"restored the build of {older[:12]} (1 commits behind HEAD), replacing the local build" in (
-        capsys.readouterr().out)
-
-
-def test_fetch_without_a_cached_ancestor_leaves_the_build_and_says_so(project, capsys):
-    repo, _, _ = project
-    write_build(repo, {"keep": "1"})
-    lean_cache.fetch("origin")
-    assert (repo / "formal" / ".lake" / "build" / "keep").exists()
-    assert "from scratch" in capsys.readouterr().out
-
-
-def test_fetch_in_a_shallow_clone_deepens_to_reach_the_cached_commit(project, tmp_path, monkeypatch, capsys):
-    repo, remote, (root, _, head) = project
-    write_build(repo, {"x/a.olean": "1"})
-    run(repo, "checkout", "-q", root)
-    lean_cache.publish("origin")
-    run(repo, "checkout", "-q", "master")
-    shallow = tmp_path / "shallow"
-    run(tmp_path, "clone", "-q", "--depth", "1", f"file://{remote}", str(shallow))
-    assert run(shallow, "rev-parse", "--is-shallow-repository") == "true"
-    assert subprocess.run(["git", "cat-file", "-e", root], cwd=shallow).returncode        # beyond the boundary
-    use(monkeypatch, shallow)
-    lean_cache.fetch("origin")
-    assert (shallow / "formal" / ".lake" / "build" / "x" / "a.olean").read_text() == "1"
-    assert f"restored the build of {root[:12]} (2 commits behind HEAD)" in capsys.readouterr().out
-
-
-def test_fetch_stops_when_the_clone_cannot_be_deepened(project, tmp_path, monkeypatch):
-    repo, remote, (root, _, _) = project
-    write_build(repo, {"x/a.olean": "1"})
-    run(repo, "checkout", "-q", root)
-    lean_cache.publish("origin")
-    shallow = tmp_path / "shallow"
-    run(tmp_path, "clone", "-q", "--depth", "1", f"file://{remote}", str(shallow))
-    use(monkeypatch, shallow)
-    real = lean_cache.git
-
-    def no_deepening(*args, **kwargs):
-        return real(*(("fetch", "--depth=1", "origin") if args[:1] == ("fetch",) and "--deepen" in args[1] else args),
-                    **kwargs)
-
-    monkeypatch.setattr(lean_cache, "git", no_deepening)
-    with pytest.raises(SystemExit, match="cannot deepen"):
-        lean_cache.fetch("origin")
-
-
-def test_publish_refuses_a_stale_build_and_pushes_nothing(project, monkeypatch):
-    repo, remote, _ = project
-    monkeypatch.setattr(lean_cache, "lake", lambda *a, **k: subprocess.CompletedProcess(a, lean_cache.LAKE_NEEDS_BUILD))
-    with pytest.raises(SystemExit, match="not up to date"):
-        lean_cache.publish("origin")
-    assert published(remote) == []
-
-
-def test_publish_reports_other_lake_failures_with_their_output(project, monkeypatch):
-    repo, remote, _ = project
-    monkeypatch.setattr(lean_cache, "lake", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "no toolchain"))
-    with pytest.raises(SystemExit, match="failed \\(1\\)[\\s\\S]*no toolchain"):
-        lean_cache.publish("origin")
-    assert published(remote) == []
-
-
-def test_git_failures_report_the_command_and_its_stderr(project):
-    with pytest.raises(SystemExit, match=r"git rev-parse --verify nonexistent` failed[\s\S]*Needed a single revision"):
-        lean_cache.git("rev-parse", "--verify", "nonexistent")
-
-
-def test_fetching_the_cache_does_not_make_a_full_clone_shallow(project, lake_calls):
-    repo, remote, (_, older, _) = project
-    write_build(repo, {"x/a.olean": "1"})
-    run(repo, "checkout", "-q", older)
-    lean_cache.publish("origin")
-    run(repo, "checkout", "-q", "master")
-    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
-    lean_cache.fetch("origin")
-    assert run(repo, "rev-parse", "--is-shallow-repository") == "false"
-    lean_cache.fetch("origin")                                  # a second lookup still takes the complete-history path
-    assert run(repo, "rev-parse", "--is-shallow-repository") == "false"
-
-
-def test_a_failing_extraction_keeps_the_old_build_and_leaves_no_staging_dir(project, lake_calls, monkeypatch):
-    repo, _, (_, older, _) = project
-    write_build(repo, {"x/a.olean": "1" * (1 << 20)})          # larger than a pipe: git archive must not block
-    run(repo, "checkout", "-q", older)
-    lean_cache.publish("origin")
-    run(repo, "checkout", "-q", "master")
-    shutil.rmtree(repo / "formal" / ".lake" / "build")
-    write_build(repo, {"old": "keep"})
-    real = subprocess.run
-
-    def failing_tar(args, *a, **k):
-        return subprocess.CompletedProcess(args, 2) if args[0] == "tar" else real(args, *a, **k)
-
-    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
-    monkeypatch.setattr(subprocess, "run", failing_tar)
-    with pytest.raises(SystemExit, match="old build is unchanged"):
-        lean_cache.fetch("origin")
-    build = repo / "formal" / ".lake" / "build"
-    assert (build / "old").read_text() == "keep" and not (build / "x").exists()
-    assert not build.with_name("build.restoring").exists() and not build.with_name("build.old").exists()
-
-
-def test_a_failing_swap_puts_the_old_build_back(project, lake_calls, monkeypatch):
-    repo, _, (_, older, _) = project
-    write_build(repo, {"x/a.olean": "1"})
-    run(repo, "checkout", "-q", older)
-    lean_cache.publish("origin")
-    run(repo, "checkout", "-q", "master")
-    shutil.rmtree(repo / "formal" / ".lake" / "build")
-    write_build(repo, {"old": "keep"})
-    build = repo / "formal" / ".lake" / "build"
-    real = Path.rename
-
-    def locked(self, target):
-        if self.name == "build.restoring":
-            raise PermissionError("in use")
-        return real(self, target)
-
-    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
-    monkeypatch.setattr(Path, "rename", locked)
-    with pytest.raises(PermissionError):
-        lean_cache.fetch("origin")
-    assert (build / "old").read_text() == "keep" and not (build / "x").exists()
-    assert not build.with_name("build.restoring").exists() and not build.with_name("build.old").exists()
-
-
-def test_fetching_a_chained_build_downloads_that_build_only(project, tmp_path, monkeypatch):
-    repo, remote, (_, older, head) = project
-    write_build(repo, {"x/a.olean": "1"})
-    run(repo, "checkout", "-q", older)
-    lean_cache.publish("origin")
-    run(repo, "checkout", "-q", "master")
-    write_build(repo, {"x/a.olean": "2"})
-    lean_cache.publish("origin")
-    branch = f"refs/heads/{lean_cache.PREFIX}{head}"
-    assert run(remote, "rev-list", "--count", branch) == "2"    # chained on the remote
-    clone = tmp_path / "clone"
-    run(tmp_path, "clone", "-q", str(remote), str(clone))
-    use(monkeypatch, clone)
-    lean_cache.fetch("origin")
-    assert (clone / "formal" / ".lake" / "build" / "x" / "a.olean").read_text() == "2"
-    assert lean_cache.store("rev-list", "--count", f"refs/builds/{head}") == "1"
-    assert run(clone, "rev-parse", "--is-shallow-repository") == "false"
-
-
-def test_a_build_published_for_another_platform_is_not_restored(project, monkeypatch, capsys):
-    repo, remote, (_, older, _) = project
-    write_build(repo, {"x/a.olean": "1"})
-    run(repo, "checkout", "-q", older)
-    monkeypatch.setattr(lean_cache, "PREFIX", "lean-cache/other-arch/")
-    lean_cache.publish("origin")
-    run(repo, "checkout", "-q", "master")
-    shutil.rmtree(repo / "formal" / ".lake" / "build")
-    monkeypatch.setattr(lean_cache, "PREFIX", "lean-cache/this-arch/")
-    lean_cache.fetch("origin")
-    assert published(remote, "lean-cache/other-arch/") == [older]
-    assert not (repo / "formal" / ".lake" / "build" / "x").exists()
-    assert "from scratch" in capsys.readouterr().out
-
-
-def published_older_with_local_build(repo, local: dict[str, str]):
-    """Publish the build of the middle commit, then leave only a local build of ``local`` at master."""
-    older = run(repo, "rev-parse", "HEAD~1")
-    write_build(repo, {"x/a.olean": "1"})
-    run(repo, "checkout", "-q", older)
-    lean_cache.publish("origin")
-    run(repo, "checkout", "-q", "master")
-    shutil.rmtree(repo / "formal" / ".lake" / "build")
-    write_build(repo, local)
-    return repo / "formal" / ".lake" / "build"
-
-
-def test_an_up_to_date_local_build_is_kept_and_nothing_is_restored(project, capsys):
-    build = published_older_with_local_build(project[0], {"mine": "1"})
-    lean_cache.fetch("origin")
-    assert (build / "mine").read_text() == "1" and not (build / "x").exists()
-    assert "the local build is up to date for HEAD: kept" in capsys.readouterr().out
-
-
-def test_a_stale_local_build_is_replaced_and_the_message_says_so(project, lake_calls, capsys):
-    build = published_older_with_local_build(project[0], {"mine": "1"})
-    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
-    lean_cache.fetch("origin")
-    assert (build / "x" / "a.olean").exists() and not (build / "mine").exists()
-    assert "replacing the local build, which was not up to date for HEAD" in capsys.readouterr().out
-
-
-def test_fetch_reports_a_failing_currency_check_instead_of_replacing(project, lake_calls):
-    build = published_older_with_local_build(project[0], {"mine": "1"})
-    lake_calls.no_build_status = 1
-    with pytest.raises(SystemExit, match="failed \\(1\\)"):
-        lean_cache.fetch("origin")
-    assert (build / "mine").exists()
-
-
-@pytest.mark.parametrize("interrupted", ["build", "build.restoring"])
-def test_an_interrupt_in_either_rename_leaves_the_old_build_in_place(project, lake_calls, monkeypatch, interrupted):
-    """Interrupted right after the first rename (only `build.old` left) or before the second."""
-    build = published_older_with_local_build(project[0], {"mine": "1"})
-    lake_calls.no_build_status = lean_cache.LAKE_NEEDS_BUILD
-    real = Path.rename
-
-    def interrupt(self, target):
-        if self.name == interrupted == "build.restoring":
-            raise KeyboardInterrupt
-        done = real(self, target)
-        if self.name == interrupted == "build":
-            raise KeyboardInterrupt
-        return done
-
-    monkeypatch.setattr(Path, "rename", interrupt)
-    with pytest.raises(KeyboardInterrupt):
-        lean_cache.fetch("origin")
-    assert (build / "mine").read_text() == "1" and not build.with_name("build.old").exists()
-
-
-def test_a_leftover_old_build_without_a_build_is_restored_and_next_to_a_build_deleted(project, lake_calls):
-    build = published_older_with_local_build(project[0], {"mine": "1"})
-    old = build.with_name("build.old")
-    build.rename(old)                                           # an interrupted swap of an earlier run
-    lean_cache.recover_swap()
-    assert (build / "mine").exists() and not old.exists()
-    old.mkdir()
-    (old / "stale").write_text("x")
-    lean_cache.recover_swap()
-    assert (build / "mine").exists() and not old.exists()
-
-
-def test_fetch_restores_a_leftover_old_build_before_anything_else(project):
-    build = published_older_with_local_build(project[0], {"mine": "1"})
-    build.rename(build.with_name("build.old"))
-    lean_cache.fetch("origin")                                  # up to date once restored: kept
-    assert (build / "mine").read_text() == "1" and not build.with_name("build.old").exists()
+def toy(tmp_path, monkeypatch, store):
+    """Copies A and B of the toy project with separate Lake caches: ``switch('A')`` points the tool at a copy."""
+    for copy in "AB":
+        for name, text in TOY.items():
+            (tmp_path / copy / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / copy / name).write_text(text)
+    monkeypatch.setattr(lean_cache, "fetch_mathlib", lambda: None)
+
+    def switch(copy: str) -> None:
+        monkeypatch.setattr(lean_cache, "FORMAL", tmp_path / copy)
+        monkeypatch.setattr(lean_cache, "BUILD", tmp_path / copy / ".lake" / "build")
+        monkeypatch.setenv("LAKE_CACHE_DIR", str(tmp_path / f"cache-{copy}"))
+
+    return switch
+
+
+def build_log() -> str:
+    done = lean_cache.lake("build", "-v", capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout + done.stderr
+
+
+def built(log: str) -> list[str]:
+    return re.findall(r"Built (\S+)", log)
+
+
+@requires_lean
+def test_a_second_checkout_fetches_every_module_and_rebuilds_nothing(toy, store):
+    toy("A")
+    assert lean_cache.build([], False) == 0
+    assert store.get(module_key("Toy.A")) is not None and store.get(module_key("Main")) is not None
+    toy("B")
+    assert lean_cache.try_fetch() == 0
+    log = build_log()
+    assert built(log) == [] and "Unpacked Toy.A" in log
+
+
+@requires_lean
+def test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_module(toy, store, capsys):
+    toy("A")
+    assert lean_cache.build([], False) == 0
+    [ltar] = [json.loads(line)[1] for line in store.get(module_key("Toy.B")).decode().splitlines()[1:]
+              if json.loads(line)[1].endswith(".ltar")]
+    artifact = f"{lean_cache.scope()}/{Path(ltar).stem}.art"
+    store.put(artifact, store.get(artifact)[:-5])
+    toy("B")
+    capsys.readouterr()
+    assert lean_cache.try_fetch() == 1
+    assert "WARNING" in capsys.readouterr().err
+    assert built(build_log()) == ["Toy.B"]
