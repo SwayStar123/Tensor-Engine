@@ -101,7 +101,7 @@ theorem muQ_zero (c : Fin 4) (N : ℝ) : muQ (fun _ => (0 : ℝ)) c N = 0 := by
 theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hno : normOutput op none = pure one)
     (hxe : ctx.exact = some xe) (hx : Lower A r (q i).1 xe) (hc : NormNoGainClaims (q i) qy) :
-    NodeHyp A r ⟨op, [i], none, ctx, none⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], none, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨qrel, K, K1, K2, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   refine ⟨FwdHyp.prim (FwdHypPrim.normRmsNoGain hk hl K hF) rfl, ?_, nyS, nyL, nyP, nyG⟩
   refine DeltaHyp.norm (qg := fun _ => 1) (qmu := fun _ => 0) hk hno hxe hx (upper_one 1)
@@ -114,7 +114,7 @@ theorem nodeHyp_residualNormalized {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : St
     (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
     (hc : ResidualNormalizedClaims A r (q i) (q j) qz k σs μ ods) :
-    NodeHyp A r ⟨op, [i, j], some ⟨some σs, some μ, some gr⟩, ctx, some s⟩ [q i, q j] qz := by
+    NodeHyp A r ⟨op, [i, j], some ⟨some σs, some μ, some gr⟩, ctx, some s, {}⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, qa, qmu, D, Kf, Kv, K, hkk, hqa, hmu, hD, h0, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.residualNormalized hk hn Kf hF) rfl, qv, K,
     DeltaHyp.residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 Kv hv, nv 0, nv 1, nv 2, nv 3, nzP, nzG, hzero, hP,
@@ -122,7 +122,7 @@ theorem nodeHyp_residualNormalized {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : St
 
 theorem nodeHyp_gain {op : OpInfo} {i : Nat} {ctx : Ctx} {σ μ gr : Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "gain") (hc : GainClaims A r (q i) qy σ μ gr) :
-    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨qw, qmu, qG, K, hw, hmu, hG, ⟨nw, nmu, nG, nx, nch⟩, ⟨nyS, nyL, nyP, nyG⟩, hF, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.gain hk hw ⟨nx, nw⟩ K hF) rfl, DeltaHyp.gain hk hw hmu hG ⟨nw, nmu, nG, nx, nch⟩ K hid, nyS, nyL, nyP, nyG⟩
 

@@ -130,7 +130,7 @@ theorem changeNode_rule {sp : Split} (hsp : sp = {}) (op : OpInfo) (inputs : Lis
 /-- Without stream ops, the engine's sweep (`solve._propagate`) is the propagation of the ops' change nodes, the
     streams unchanged. -/
 theorem sweep_eq_propagateV (S : Streams) : ∀ (ops : List FOp) (env : List ChangeVal),
-    sweep true (ops.map fun o => ⟨o.op, o.inputs, o.p, o.ctx, none⟩) env S =
+    sweep true (ops.map fun o => ⟨o.op, o.inputs, o.p, o.ctx, none, {}⟩) env S =
       (propagateV env (ops.map fun o => changeNode o.op o.inputs o.p o.ctx)).map (·, S) := by
   intro ops
   induction ops with
@@ -153,7 +153,7 @@ theorem sweep_eq_propagateV (S : Streams) : ∀ (ops : List FOp) (env : List Cha
 theorem absint_step_sweep (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert)
     (final : List (Except String StepCert)) (h : stepRun d env nodes = some final)
     (hknown : ∀ v ∈ final, ∃ c, v = .ok c) (S : Streams) :
-    ∃ vals, sweep true (nodes.map fun n => ⟨n.op.op, n.op.inputs, n.op.p, n.op.ctx, none⟩) (env.map StepCert.val) S =
+    ∃ vals, sweep true (nodes.map fun n => ⟨n.op.op, n.op.inputs, n.op.p, n.op.ctx, none, {}⟩) (env.map StepCert.val) S =
       some (vals, S) ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.val = e) final vals := by
   have := sweep_eq_propagateV S (nodes.map (·.op)) (env.map StepCert.val)
   simp only [List.map_map, Function.comp_def] at this

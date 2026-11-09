@@ -47,7 +47,7 @@ theorem nodeHyp_linear_real {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx :
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hL : L.Claims A r X DX σ μ gr k (fans op).1 pg gs)
     (hplain : Plain op) :
-    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
+    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none, {}⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
   have hP : Upper A r (fun N => (nn N : ℝ)) pg :=
@@ -72,7 +72,7 @@ theorem nodeHyp_biasZero_real {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} 
     (X B ΔB : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X)
     (hB : MsInt Ω n B) (hΔB : MsInt Ω n ΔB) (hDX : ∀ c, MsInt Ω n (DX c)) (hb : Upper A r (EQ Ω n B) gr)
     (hmu : Upper A r (EQ Ω n ΔB) μ) :
-    NodeHyp A r ⟨op, [i], some ⟨none, some μ, some gr⟩, ctx, none⟩ [CQ Ω n X DX]
+    NodeHyp A r ⟨op, [i], some ⟨none, some μ, some gr⟩, ctx, none, {}⟩ [CQ Ω n X DX]
       (CQ Ω n (fun N ω i => Ops.biasAdd (X N ω i) (B N ω i)) fun c N ω i =>
         Ops.biasAdd (X N ω i + DX c N ω i) (B N ω i + stepIn ΔB c N ω i) - Ops.biasAdd (X N ω i) (B N ω i)) :=
   ⟨FwdHyp.prim (fwdHyp_biasZero_of_claim hk n X B hX hB hb) rfl,
@@ -83,7 +83,7 @@ theorem nodeHyp_relu_real {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx 
     (hk : op.kind = "act") (hf : op.fn = "relu") (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hDX : ∀ c, MsInt Ω n (DX c))
     (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i], p, ctx, none⟩ [CQ Ω n X DX]
+    NodeHyp A r ⟨op, [i], p, ctx, none, {}⟩ [CQ Ω n X DX]
       (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
         actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) := by
   have e : actFn op.fn = Ops.relu := by rw [hf]; unfold actFn; simp

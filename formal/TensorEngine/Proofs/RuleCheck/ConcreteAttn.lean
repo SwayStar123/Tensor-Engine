@@ -26,7 +26,7 @@ variable {A : Finset String} {r : String → ℝ}
 theorem nodeHyp_norm {op : OpInfo} {i : Nat} {σ μ gr : Exp} {ctx : Ctx} {xe : Exp} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe)
     (hx : Lower A r (q i).1 xe) (hc : NormClaims A r (q i) qy σ μ) :
-    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨qg, qmu, qrel, K, K1, K2, hg, hmu, h0, ⟨nyS, nyL, nyP, nyG⟩, hF, hrel1, hrel2, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.normRms hk hl hg h0.1 K hF) rfl,
     DeltaHyp.normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid, nyS, nyL, nyP, nyG⟩
@@ -35,14 +35,14 @@ theorem nodeHyp_contract {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
     (ho : op.over = some o) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hag : alignedGain o ctx.assumptions.activationAlignment = pure ag) (hc : ContractClaims A r (q i) (q j) qz o k ag) (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
+    NodeHyp A r ⟨op, [i, j], p, ctx, none, {}⟩ [q i, q j] qz := by
   obtain ⟨kk, n, G, K, hkk, hn, hG, ⟨nG, nkk, na, nb, nch⟩, ⟨nzS, nzL, nzP⟩, hF, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.contractInit hk hsame ho hf hcoh hkk hn ⟨na, nb, nkk⟩ hF) hng,
     DeltaHyp.contract hk ho hf hag hG hkk ⟨nG, nkk, na, nb, nch⟩ K hid, nzS, nzL, nzP⟩
 
 theorem nodeHyp_softmax {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {keys : Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "softmax") (hkeys : op.keys = some keys)
-    (hc : SoftmaxClaims A r (q i) qz keys) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qz := by
+    (hc : SoftmaxClaims A r (q i) qz keys) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none, {}⟩ [q i] qz := by
   obtain ⟨n, K, hn, nch, ⟨nzS, nzL, nzP⟩, hF, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.softmax hk hkeys hn K hF) hng, DeltaHyp.softmax hk hkeys hn nch K hid, nzS, nzL, nzP⟩
 
@@ -54,7 +54,7 @@ theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j : Nat} {p : Op
     (hag : alignedGain keys ctx.assumptions.activationAlignment = pure ag)
     (hvg : valueChangeGains keys ctx.assumptions = pure gs)
     (hc : AttendClaims A r (q i) (q j) qz keys eff ag) (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
+    NodeHyp A r ⟨op, [i, j], p, ctx, none, {}⟩ [q i, q j] qz := by
   obtain ⟨n, qm, G, Km, K, hn, hG, ⟨nw, nm, nv, nG, nch⟩, ⟨nzS, nzL, nzP⟩, hcommon, hF, hid⟩ := hc
   obtain ⟨u, hu, hGu⟩ := upper_valueChangeGain hr hag hvg hG
   exact ⟨FwdHyp.prim (FwdHypPrim.attend hk hkeys heff hn ⟨nw, nm, nv⟩ Km hcommon K hF) hng,
@@ -63,13 +63,13 @@ theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j : Nat} {p : Op
 
 theorem nodeHyp_reshape {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "reshape") (hc : ReshapeClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], p, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨K, nx, nch, ⟨nyS, nyL, nyP, nyG⟩, hF, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.reshape hk nx K hF) hng, DeltaHyp.passthrough (Or.inl hk) nch K hid, nyS, nyL, nyP, nyG⟩
 
 theorem nodeHyp_add {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qz : ChangeQ} (hk : op.kind = "add") (hc : AddClaims A r (q i) (q j) qz) (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
+    NodeHyp A r ⟨op, [i, j], p, ctx, none, {}⟩ [q i, q j] qz := by
   obtain ⟨K, h0, nch, ⟨nzS, nzL, nzP⟩, hF, hid⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.add hk h0 K hF) hng, DeltaHyp.add hk nch K hid, nzS, nzL, nzP⟩
 
