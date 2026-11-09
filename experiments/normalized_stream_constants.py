@@ -30,7 +30,10 @@ def _chi2_cells(k: int, low: float, points: int, quantiles: int) -> tuple[np.nda
         above = -np.diff(np.concatenate([[1.0], stats.chi2.sf(inner, dof), [0.0]]))
         return np.maximum(np.where(left < stats.chi2.median(dof), below, above), 0.0)
 
-    return left, right, masses(k), k * masses(k + 2)
+    cells = left, right, masses(k), k * masses(k + 2)
+    for cell in cells:
+        cell.setflags(write=False)
+    return cells
 
 
 def _gordon(rows: int, columns: int, width: int) -> float:
@@ -175,8 +178,8 @@ def drift_terms(cp: float, rho):
 
 def drift_bounds(width: int, cp: float, moments: dict[str, float], eta: float) -> dict[str, float]:
     """For c' <= cp: |d lambda/d c'| <= c' slope, and |lambda(c', eps') - lambda(c', eps)| <= eta c'^2 scale for a
-    branch eps' in [eps, eps (1-eta)^-2] (item (P)): ``drift_terms`` averaged over |rho| <= |u| (``sphere_mean``,
-    independent of |g|, so E[gradient |g|] <= E[gradient] G1)."""
+    branch eps' in [eps, eps (1-eta)^-2] (item (P)): ``drift_terms`` averaged over |rho| <= |u| (the masses of
+    `_sphere_cells`, independent of |g|, so E[gradient |g|] <= E[gradient] G1)."""
     right, mass = _sphere_cells(width)
     kink, gradient, coefficient = (float(mass @ term) for term in drift_terms(cp, right))
     # a, <d,g>, <h,g>/sqrt(n) of g'/kappa - g are <= ((1-eta)^-2 - 1)|g| when the branch eps grows by (1 - eta)^-2.
