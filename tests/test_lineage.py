@@ -1462,9 +1462,9 @@ def _conformance(graph, axis: str, base: dict, out: str, **kwargs):
 
 def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_coherently():
     """Scores and values of one fixed-size input meet across positions (a fourth moment ~ n C_sr^2 that does not vanish
-    with T): the
-    read over a memory of T positions is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2;
-    executed in `test_recurrence`), every pair but the contraction q . k recorded, its init moment refused."""
+    with T): the read over a memory of T positions is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the
+    CLT T^1/2; executed in `test_recurrence`), every pair but the contraction q . k recorded, its init moment
+    refused."""
     from itertools import combinations
     from tensor_engine.provenance import COHERENT_AVERAGE
     found = correlated_operands(_recurrence())[0]

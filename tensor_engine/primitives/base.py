@@ -63,9 +63,9 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 from .. import lineage, provenance, rules
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
-                           USE_SUM_NONCANCELLATION, Coherence, GradientScale, Stated)
+                           Coherence, GradientScale, Stated)
 from ..capture import Law
-from ..claims.core import PROBABILITY_WEIGHTS, Claim, growing
+from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
 from ..param_geometry import is_lookup_input
@@ -1055,18 +1055,6 @@ def sequence_uses(op: Op) -> Mono:
     if uses.get("batch") not in (0, 1):
         raise ValueError(f"{op.output.name}: uses {uses} scales with batch^{uses.get('batch')}, not as the batch")
     return uses - Mono.of(batch=uses.get("batch"))
-
-
-def use_sum_stated(op: Op, d: Derivation) -> tuple[Stated, ...]:
-    """`USE_SUM_NONCANCELLATION` where ``op``'s gradient is a mean over a growing count of uses per example: its hard
-    uses without a vector parameter's broadcast copies, whose mean `provenance.broadcast_parameter_means` reads."""
-    from ..graph import total_size           # graph imports the primitives
-    from . import of
-    if d.grad.get(op.output.name) is None:
-        return ()
-    vector = op.has_copies and not of(op).applies_matrix
-    copies = op.output.size - total_size(op.attrs.get("bias_dims", op.param.out_dims)) if vector else ONE
-    return (USE_SUM_NONCANCELLATION,) if growing(sequence_uses(op) - copies) else ()
 
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:

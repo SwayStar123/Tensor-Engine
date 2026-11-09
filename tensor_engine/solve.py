@@ -67,16 +67,16 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.base import use_sum_stated
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
-                          GradientScale, Propagation, Stated, Structure, attained_change_uncancelled, attained_divisors,
-                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence)
+                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
+                          Coherence, ExactRank, GradientScale, Propagation, Stated, Structure,
+                          attained_change_uncancelled, attained_divisors, one_sided_gradient_coefficients,
+                          previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
@@ -2482,7 +2482,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
-                              *_copy_param_stated(d).items()):
+                              *_copy_param_stated(d).items(), *_use_sum_stated(graph, d).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -2492,8 +2492,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
-                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)
-                + use_sum_stated(op, d)))
+                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
@@ -2588,6 +2587,39 @@ BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
 # a training-built mean read at its largest order, not derived: below it, the coefficients read off the gradient are off
 UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an upper bound: where the mean is "
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
+
+
+def _use_positions(graph: Graph, t: Tensor) -> Mono | None:
+    """``t``'s positions per example: its layout's scaled lead axes, else the graph's ``seq`` (the default layout,
+    `validate._lead_entries`); None after a position change no layout records."""
+    from .lipschitz import layout_of
+    layout = layout_of(t)
+    if layout is None:
+        changed = any(primitives.of(op).position_map(op).changes for op in Graph.upstream_ops((t,)))
+        return None if changed else graph.seq
+    count = ONE
+    for axis in layout[:len(layout) - len(t.dims)]:
+        if isinstance(axis, Mono):
+            count += axis
+        elif isinstance(axis, tuple):
+            count += graph.position_extents.get(axis[1:], (None, None))[1] or ONE
+    return count
+
+
+def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`USE_SUM_NONCANCELLATION` on each parameter a use of which gets a gradient at a growing count of positions per
+    example (its inputs' or output's, `_use_positions`); a count not known is read growing where any position scale of
+    the graph grows."""
+    scales = (graph.seq, *(scale for _, scale in graph.position_extents.values() if scale is not None))
+    unknown = any(scale != ONE for scale in scales)
+    result: dict[str, tuple[Stated, ...]] = {}
+    for op in graph.ops:
+        if op.param is None or d.grad.get(op.output.name) is None:
+            continue
+        counts = [_use_positions(graph, t) for t in (*op.inputs, op.output)]
+        if any(unknown if c is None else c != ONE for c in counts):
+            result[op.param.name] = (USE_SUM_NONCANCELLATION,)
+    return result
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
