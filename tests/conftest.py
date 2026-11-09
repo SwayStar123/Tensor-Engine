@@ -36,7 +36,7 @@ import platform
 import statistics
 import subprocess
 import sys
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
 
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
@@ -689,12 +689,14 @@ def one_thread():
 
 @pytest.fixture(autouse=True)
 def _marked_torch_threads(request):
-    """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads."""
+    """`@pytest.mark.torch_threads(n)` on a test, or `pytestmark` on a module: that test runs with n threads. Any test's
+    own setting is undone after it (an experiment's ``main`` sets its own count; kept, it oversubscribes the worker's
+    cores for every later test)."""
     marker = request.node.get_closest_marker("torch_threads")
     if marker:
         assert len(marker.args) == 1 and isinstance(marker.args[0], int) and not marker.kwargs, (
             f"torch_threads takes exactly one int (the thread count), got {marker.args} {marker.kwargs}")
-    with torch_threads(marker.args[0]) if marker else nullcontext():
+    with torch_threads(marker.args[0] if marker else torch.get_num_threads()):
         yield
 
 
