@@ -3684,7 +3684,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
     envelopes, sampled, unchecked = {}, {}, []
     candidates = [v for v in order if v.kind in RULE_KINDS]
 
-    failed: dict[frozenset, str] = {}     # the axes of a ray whose solve has no point -> the ray and why
+    failed: dict[frozenset, str] = {}     # the axes of a ray whose solve failed -> why, naming the ray
 
     def solve(w, hold=held):
         since = _Since()
@@ -3693,8 +3693,10 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
             d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         except (Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
             key = frozenset(a for a, x in w.items() if x)
-            if key not in failed:
-                failed[key] = f"{ray_label(w)} ({_reason(error)})"
+            if key not in failed:       # the cap is the engine's limit: no claim that the ray has no stable point
+                failed[key] = (f"not evaluated along {ray_label(w)} (outgrew the scale cap: {error})"
+                               if isinstance(error, ScaleTooComplex) else
+                               f"no stable point along {ray_label(w)} ({_reason(error)})")
             return None
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
             fallback = None
@@ -3845,16 +3847,14 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                         pieces[v].add(tuple(slope))
         if component_failed:
             unsolved = [why for along, why in failed.items() if along <= set(comp)]
-            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): no stable point along "
-                             f"{unsolved[0]}; {PRODUCT_KEPT}")
+            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): {unsolved[0]}; {PRODUCT_KEPT}")
             continue
         for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
             if ray not in samples and None not in samples.values():
                 samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)}, hold)
         unsolved = [why for along, why in failed.items() if along <= set(comp)]
         if unsolved:
-            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): no stable point along "
-                             f"{unsolved[0]}; {PRODUCT_KEPT}")
+            unchecked.append(f"every sigma / mu / alpha over ({', '.join(comp)}): {unsolved[0]}; {PRODUCT_KEPT}")
             continue
         envs = {v: _envelope(pieces[v], {ray: s[v] for ray, s in samples.items()}) for v in candidates
                 if any(samples[ray][v] != product(v, dict(zip(comp, ray))) for ray in samples)}   # else exact

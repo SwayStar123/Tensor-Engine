@@ -538,8 +538,8 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
 
 
 def test_a_joint_ray_whose_evaluation_outgrows_the_scale_cap_is_recorded_failed(monkeypatch):
-    """A joint ray's evaluation whose stream outgrows the scale cap has no solution there: the ray is failed with the
-    cap as its reason and the per-axis product kept, as for a ray whose evaluation does not settle."""
+    """A joint ray whose evaluation's stream outgrows the scale cap is not evaluated: the ray is failed with the cap as
+    its reason (not as a ray with no stable point) and the per-axis product kept, as for one that does not settle."""
     variable = Var("mu", "weight")
     capped_ray = solve._rays(2, (1, 2, 4))[0]
 
@@ -555,8 +555,8 @@ def test_a_joint_ray_whose_evaluation_outgrows_the_scale_cap_is_recorded_failed(
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at)
     assert envelopes == {} and sampled == {}
     (note,) = unchecked
-    assert note.startswith(f"every sigma / mu / alpha over (a, b): no stable point along a={capped_ray[0]}, "
-                           f"b={capped_ray[1]} ({CAPPED}")
+    assert note.startswith(f"every sigma / mu / alpha over (a, b): not evaluated along a={capped_ray[0]}, "
+                           f"b={capped_ray[1]} (outgrew the scale cap: {CAPPED}")
     assert note.endswith(solve.PRODUCT_KEPT)
 
 
