@@ -1,5 +1,7 @@
 """The assumption-reach tool (`tools/assumption_reach.py`) counts what a derivation rests on, by rung and family."""
+import json
 from dataclasses import replace
+from functools import cache
 
 import pytest
 
@@ -14,6 +16,7 @@ MODELS = [(graph, optimizer) for graph in ("mlp2_relu", "attn_plain") for optimi
 LABELS = [f"{graph} / {optimizer} / default" for graph, optimizer in MODELS]
 
 
+@cache
 def derived(graph, optimizer):
     d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer], ASSUMPTIONS["default"])
     return d, [parameterize(d, OPTIMIZERS[optimizer], gauge, ts) for gauge, ts in RULE_SETTINGS]
@@ -56,6 +59,35 @@ def test_rests_on_raises_on_a_conflicting_duplicate_name():
     clash = replace(d, stated=(*d.stated, replace(first, irreducible="a fact about the data", proved=(), check="")))
     with pytest.raises(ValueError, match="named"):
         reach.rests_on(clash, rules_list)
+
+
+def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(reach, "models", lambda golden_only: [f"grid:{label}" for label in LABELS[:2]])
+    path = tmp_path / "reach.json"
+    reach.main(["--golden-only", "--jobs", "1", "--json", str(path)])
+    dump = json.loads(path.read_text(encoding="utf-8"))
+    assert dump.keys() == {f"grid:{label}" for label in LABELS[:2]}
+    for model, data in dump.items():
+        assert data == reach.analyse(model)[1]
+    out = capsys.readouterr().out
+    assert "corpus: skipped (--golden-only)" in out
+    assert all(f"| {model} |" in out for model in dump)
+    reach.main(["--golden-only", "--jobs", "1", "--compare", str(path)])
+    assert f"| unchecked | {reach.headline(dump)['unchecked']} | {reach.headline(dump)['unchecked']} |" in \
+        capsys.readouterr().out
+
+
+def test_heaviest_first_puts_the_larger_graph_first_and_keeps_every_model():
+    graphs = {label: len(GRAPHS[label.split(" / ")[0]]().ops) for label in LABELS}
+    ordered = reach.heaviest_first([f"grid:{label}" for label in LABELS])
+    assert sorted(ordered) == sorted(f"grid:{label}" for label in LABELS)
+    sizes = [graphs[model.removeprefix("grid:")] for model in ordered]
+    assert sizes == sorted(sizes, reverse=True)
+
+
+def test_analyse_of_an_unknown_corpus_case_raises():
+    with pytest.raises(KeyError):
+        reach.analyse("corpus:no such case")
 
 
 def test_analyse_of_an_unknown_model_raises():
