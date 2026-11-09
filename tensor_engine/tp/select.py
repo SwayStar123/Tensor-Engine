@@ -4,8 +4,12 @@ A top-k is a discontinuous function of its scores, so a limit has to say what it
 ``sum_e n^e Z_e`` and the selection ranks the sums; as n -> infinity the ranking is the *lexicographic* order of the
 coefficient arrays, highest exponent first: the leading order decides, and entries that tie exactly there (a router's
 scores at init are all act(0) to leading order, the logits' r^-1/2 fluctuation being what separates them) are ordered by
-the next order kept in the series. This is exactly the limit of the executed selection for any series that carries
-every order that matters. Two approximations remain, stated where they bite:
+the next order kept in the series. This is the limit of the executed selection for any series that carries every order
+that matters, each exactly. Three approximations remain, stated where they bite:
+* an order whose coefficient samples a law-of-large-numbers sum parity cannot prove zero carries its Monte Carlo noise
+  (falling like V^-1/2), which outranks the next order. Each row of a random init's fixed side is its own parity source
+  (`LimitModel._slices`, up to `program.SLICES` rows), so a router row never selected has an exactly zero order where
+  the selected rows moved; a mixed-parity sum (a selected row's score after training) is sampled;
 * orders more than `series.WINDOW` below the leading one are not kept, so an entry pair tied through every kept order is
   broken by position (the executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where
   the k-th and (k+1)-th entries tie in every kept order, and the model reports them (`LimitModel.issue`);

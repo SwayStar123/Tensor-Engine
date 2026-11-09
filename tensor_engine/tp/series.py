@@ -19,10 +19,11 @@ readout's scales included. Under the fresh-readout theorem's assumptions the est
 vanishes as particle count V grows; the unit-variance linear witness has excess kurtosis 6/V.
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
-matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init
-distribution. Each term records, per source, whether it is odd (-1) or of mixed parity (0) under that
-flip; absent means even. A moment E[a b] whose integrand is odd under some source is exactly zero
-(the Monte Carlo estimate would only be noise), so it is dropped structurally.
+matrix, a set of initial vectors, each row of a weight's fixed side: `LimitModel._slices`) is a *source*; flipping its
+sign is a symmetry of the init distribution. Each term records, per source, whether it is odd (-1) or of mixed parity (0)
+under that flip; absent means even. A moment E[a b] whose integrand is odd under some source varying along the summed
+dims, or summed out before (`tape.Layout.sum_of`), is exactly zero (the Monte Carlo estimate would only be noise), so it
+is dropped structurally.
 """
 from __future__ import annotations
 
@@ -151,15 +152,17 @@ class Term:
         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
 
     @staticmethod
-    def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC) -> "Term":
-        """Build a term from coefficient, parity, and dependency parts."""
+    def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC, bound: int = MAX_PARTS) -> "Term":
+        """Build a term from coefficient, parity, and dependency parts, at most ``bound`` of them."""
         merged: dict = {}
         for c, p, dependencies in parts:
             key = Parity.of(p), Families.of(dependencies)
             merged[key] = (merged[key][0] + c, *key) if key in merged else (c, *key)
         comps = list(merged.values())
+        if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
+            comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
         # Bound provenance storage by conservatively merging the weakest components.
-        while len(comps) > MAX_PARTS:
+        while len(comps) > bound:
             comps.sort(key=lambda cp: float(cp[0].detach().abs().max()))
             (c1, p1, d1), (c2, p2, d2) = comps[0], comps[1]
             comps = [(c1 + c2, par_merge(p1, p2), d1 | d2)] + comps[2:]
@@ -315,12 +318,13 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
-             collapse=None, nonzero=None, dropped=None) -> Series:
+             collapse=None, nonzero=None, dropped=None, unrepresented=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over width-growing dims (an inner product), and ``moment(parity)`` is (coefficient, power of r,
     CLT) turning a pair's particle sum into the true sum (`tape.Layout.sum_of`). A pair whose integrand is odd under a
-    source varying along the summed dims (CLT) vanishes exactly in the LLN limit.
+    source varying along the summed dims (CLT) vanishes exactly in the LLN limit; so does one whose coefficient is 0 (odd
+    only under sources summed out before), whose CLT is not represented: ``unrepresented()`` is called if it is nonzero.
 
     ``fluctuations``, only with ``moment``: such a pair is then not dropped but kept as its CLT-order particle
     contraction, without the entries ``nonzero(sum, sum of squares)`` reads as roundoff of an exact zero; ``dropped()``
@@ -358,6 +362,10 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                 for cb, pb, db in tb.parts():
                     parity = par_mul(pa, pb)
                     coef, power, clt = moment(parity)
+                    if coef == 0:
+                        if unrepresented is not None and bool(fn(ca, cb).any()):
+                            unrepresented()
+                        continue
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
                                      derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)

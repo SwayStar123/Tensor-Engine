@@ -111,7 +111,7 @@ def test_a_growing_output_keeps_its_zero_mean_moment_fluctuation_per_coordinate(
         assert tape.layout.derived == ({"S@i": ("S", frozenset("i"))} if law == "fresh" else {}), law
         (a, _), (b, _) = operands
         torch.testing.assert_close(y.value.coef(Fraction(1, 2)), (a * b).sum(-1) / 8)
-    assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,)) == source("B")
+    assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,), ()) == source("B")
     tape.fluctuations = False
     assert _reduced(tape, i, j, *operands)[0].value.is_zero
 
@@ -168,7 +168,7 @@ def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refus
     y, _ = _reduced(tape, i, j, *_laws(16, torch.Generator().manual_seed(4))["fresh"][0])
     assert {key.removesuffix(OWN) for key in y.value.terms[Fraction(1, 2)].parity} == {"S@i"}
     assert other.layout.derived == {} and other.layout.dims("S@i") is None
-    assert other.layout.along(source("S@i"), (j,)) == source("S@i")         # unregistered: kept, as any such key
+    assert other.layout.along(source("S@i"), (j,), ()) == source("S@i")         # unregistered: kept, as any such key
     with pytest.raises(ValueError, match="S@i"):
         other.layout.collapsed(source("S@i"), (i,))
     with pytest.raises(ValueError, match="T"):
@@ -484,3 +484,102 @@ def test_bit_masks_pickle_by_entries_across_processes():
     import sys
     dumped = subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "dump"], capture_output=True, check=True).stdout
     subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "load"], input=dumped, capture_output=True, check=True)
+
+
+def _shared_pair(shared: bool):
+    """x = W u, y = W2 v with u = E1 c, v = E2 c independent init vectors, W2 = W or independent; s = x . y / sqrt(d)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.exponents import ONE
+    g = Graph()
+    s, d, c = g.dim("scalar"), g.dim("d", width=1), g.dim("classes")
+    x = g.input("x", s, encoding="dense")
+    a = g.linear(g.linear(x, d, "E1"), d, "W")
+    b = g.linear(g.linear(x, d, "E2"), d, "W2", **({"shared": "W"} if shared else {}))
+    g.contract(a, b, over=d, name="score", scale=ONE)
+    g.loss(g.linear(g.add(a, b, "ab"), c, "head"))
+    der = derive_for(g, SGD)
+    return g, der, parameterize(der, SGD), SGD
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported(shared):
+    """W_ij iid N(0, 1/d), u, v independent N(0, I_d). Given u, v, row i contributes (W u)_i (W v)_i, a product of jointly
+    Gaussian entries of covariance u.v / d, so x . y has mean u.v and variance ((u.u)(v.v) + (u.v)^2) / d; unconditionally
+    d^-1/2 x . y has mean 0 and variance (d^2 + d) / d^2 + Var(u.v) / d = 2 + 1/d (with independent W2: 1). The limit has
+    no r^0 term (its LLN is zero: x . y is odd under E1's flip, which W sums out) and an r^-1/2 term of variance 2, whose
+    between-row part the particle contraction (variance 1) lacks: the tape refuses it (`tape.UNREPRESENTED`) and keeps no
+    sampled mean. With an independent W2 the particle contraction is the r^-1/2 term."""
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.tape import UNREPRESENTED
+    g, der, rules, sgd = _shared_pair(shared)
+    for seed in range(3):
+        model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16, seed=seed)
+        score = model.forward(torch.zeros(1, 1, dtype=torch.long),
+                              inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[("score", 0)].value
+        refused = [i for i in model.issues if i == f"score@0: {UNREPRESENTED}"]
+        assert (score.is_zero, bool(refused)) == (shared, shared)
+        if not shared:
+            assert set(score.terms) == {Fraction(-1, 2)}
+
+
+def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean():
+    """Train one SGD step on token 0, read the logits of token 1. Each embedding row is its own source
+    (`LimitModel._slices`), so token 1's features are odd under row 1's flip and every update's features (token 0's) are
+    even under it: each moment between them, through W or summed out before the head, is exactly zero, and the logits
+    keep only their r^-1/2 fresh-readout term (with one source per embedding the head update's moment sampled a mean of
+    order V^-1/2 at r^0)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    vocab, d, c = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
+    h = g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h0")
+    h = g.act(g.linear(h, d, "W"), "tanh", name="h1")
+    g.loss(g.linear(h, c, "head"))
+    der = derive_for(g, SGD)
+    rules = parameterize(der, SGD)
+    for seed in range(3):
+        model = LimitModel(g, der, rules, SGD, {"vocab": 4, "d": 1, "classes": 2}, base_lr=0.5, virtual=64, seed=seed)
+        model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
+        logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)].value
+        assert set(logits.terms) == {Fraction(-1, 2)}
+
+
+def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():
+    """moe_block, 8 experts, two SGD steps in the limit. A router row the limit never selected has zero score gradient,
+    so it stays at its init, and every feature the stream holds is even under its flip (`LimitModel._slices`): its logit
+    has no order-0 term, and within the order-0 tie the lexicographic top-k (`select.topk_mask`) ranks such rows by their
+    r^-1/2 fresh-readout coefficients (with one source per router, its order 0 was a sampled mean of order V^-1/2 that
+    ranked them)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import topk_mask
+    experts, k = 8, 2
+    g = moe_block("sigmoid", shared_act="softplus")
+    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": experts, "topk": k, "shared_ff": 16}
+    gen = torch.Generator().manual_seed(0)
+    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
+    der = derive_for(g, SGD, init_independent_of=("depth",))
+    trace = LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=32, sample=256).train(
+        tokens, targets, 2)
+    logits = [trace.values[t][("W_router", 0)] for t in range(3)]
+    shape = tuple(logits[2].terms[logits[2].lead].coef.shape)
+    used = torch.zeros(experts, dtype=torch.bool)
+    for value in logits[:2]:
+        used |= topk_mask(value, k, -1, shape)[0].reshape(-1, experts).any(0)
+    unused = (~used).nonzero().flatten()
+    assert len(unused) > 1
+
+    def order(e):
+        t = logits[2].terms.get(Fraction(e))
+        return torch.zeros(shape, dtype=torch.float64) if t is None else t.coef.expand(shape).reshape(-1, experts)
+    assert not bool(order(0)[:, unused].any()) and bool(order(Fraction(-1, 2))[:, unused].all())
+    chosen = topk_mask(logits[2], k, -1, shape)[0].reshape(-1, experts)
+    fresh = order(Fraction(-1, 2))
+    compared = 0
+    for row in range(chosen.shape[0]):
+        picked, passed = unused[chosen[row, unused]], unused[~chosen[row, unused]]
+        if len(picked) and len(passed):
+            assert fresh[row, picked].min() > fresh[row, passed].max()
+            compared += 1
+    assert compared        # some position selects a never-selected row over another

@@ -37,6 +37,9 @@ from ..provenance import OWN, Parity, source_mask
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
 VIEW = "#"            # a source carried onto other dims by a regroup (`Layout.regrouped`)
 FOLDS = 1 << 16       # parities `Layout._folded` keeps folded (a fold is a function of the parity)
+UNREPRESENTED = ("a sum odd only under random inits summed out before (as x . y for x = W u, y = W v with one W) has an "
+                 "exactly zero LLN limit, and its CLT fluctuation, correlated across coordinates by the shared draws, is not "
+                 "represented")
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
 
 
@@ -135,36 +138,48 @@ class Layout:
         keyed = self.derived.get(name) or self.views.get(name)
         return name if keyed is None else keyed[0]
 
-    def along(self, parity: dict, dims) -> Parity:
-        """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
-        along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
-        weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
-        odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
-        draws. A regroup maps the dims of the keys it carries (`regrouped`); dims are per index space (`spaces.split`).
+    def along(self, parity: dict, dims, kept) -> Parity:
+        """The part of ``parity`` that can zero a sum over the particles of ``dims`` whose summands also vary along the
+        growing axes ``kept``: the sources whose entries vary along a summed dim, and those summed out before (`_masks`).
+        A source varying only along ``kept``, or of fixed size, is one draw shared by every particle of the sum (a weight
+        of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part odd
+        under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over draws. A
+        regroup maps the dims of the keys it carries (`regrouped`); dims are per index space (`spaces.split`).
         (Unregistered keys are kept.)"""
-        names = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+        names = self._names(dims)
         folded = self._folded(parity)      # first: folding can register a view `_masks` must see
-        drop, derived = self._masks(names)
-        kept = folded.without(drop)
-        if (kept.odd | kept.mixed) & derived:
-            self._reject_shared_draws(kept, names)
-        return kept
+        drop, derived, summed_out = self._masks(names, self._names(kept))
+        out = folded.without(drop)
+        if (out.odd | out.mixed) & derived:
+            self._reject_shared_draws(out.without(summed_out), names)
+        return out
 
-    def _masks(self, names: frozenset[str]) -> tuple[int, int]:
-        """(the bits of the sources `along` drops for a sum over ``names``, the bits of every derived key)."""
-        masks = self._along_masks.get(names)
+    def _names(self, dims) -> frozenset[str]:
+        return frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+
+    def _masks(self, names: frozenset[str], kept: frozenset[str]) -> tuple[int, int, int]:
+        """(the bits of the sources `along` drops for a sum over ``names`` with the summands varying along ``kept``, the
+        bits of every derived key, the bits of the sources summed out before). Summed out: varying along growing dims
+        that are neither summed nor kept, so the summands depend on it only through earlier sums over its entries (as
+        W u depends on u). The limit's moments are deterministic functions of such a source's moments, and a flip of it
+        is a symmetry of their law, so a part odd under it has an exactly zero LLN limit (`sum_of`)."""
+        masks = self._along_masks.get((names, kept))
         if masks is None:
             varying = (*self.sources.items(), *((key, dims) for key, (_, dims) in (*self.derived.items(),
                                                                                   *self.views.items())))
-            drop = source_mask(k for source, varies in varying if not varies & names for k in (source, source + OWN))
-            masks = self._along_masks[names] = (drop, source_mask(k for d in self.derived for k in (d, d + OWN)))
+            summed_out = source_mask(k for source, varies in varying if varies and not varies & (names | kept)
+                                     for k in (source, source + OWN))
+            drop = source_mask(k for source, varies in varying if not varies & names
+                               for k in (source, source + OWN)) & ~summed_out
+            derived = source_mask(k for d in self.derived for k in (d, d + OWN))
+            masks = self._along_masks[names, kept] = (drop, derived, summed_out)
         return masks
 
     def keeps_derived_axes(self, parity: dict, axes, name: str) -> None:
         """Raise if a map onto ``axes`` drops or renames the axes of a derived source (``along`` matches dims by name; a
         regroup maps them first, `regrouped`). Base sources are not checked."""
         parity = Parity.of(parity)
-        if not (parity.odd | parity.mixed) & self._masks(frozenset())[1]:
+        if not (parity.odd | parity.mixed) & self._masks(frozenset(), frozenset())[1]:
             return
         names = {d.name for d in axes if isinstance(d, Dim)}
         lost = sorted(k for k in parity if k.removesuffix(OWN) in self.derived and not self.dims(k) <= names)
@@ -286,28 +301,38 @@ class Layout:
                 power += 1
         return coef, power
 
-    def sum_of(self, parity: dict, dims) -> tuple[float, Fraction, bool]:
-        """(coefficient, power of r, CLT) turning a sum over the particles of ``dims`` of a part of this parity into the
-        true sum: along the growing dims one of its odd sources (`along`) varies along, independent sign-symmetric draws,
-        a CLT sum (sqrt(base / V), r^1/2: its LLN limit is exactly zero); along the others a law of large numbers
-        (base / V, r^1). An odd source of unknown dims splits only a sum over one growing dim."""
+    def sum_of(self, parity: dict, dims, kept) -> tuple[float, Fraction, bool]:
+        """(coefficient, power of r, CLT) turning a sum over the particles of ``dims`` of a part of this parity, whose
+        summands also vary along the growing axes ``kept``, into the true sum: along the growing dims one of its odd
+        sources (`along`) varies along, independent sign-symmetric draws, a CLT sum (sqrt(base / V), r^1/2: its LLN limit
+        is exactly zero); along the others a law of large numbers (base / V, r^1). A part odd only under sources summed out
+        before (`_masks`) has coefficient 0: its LLN limit is exactly zero, and its CLT is not the particle sum, as its
+        summands share those draws (for x = W u, y = W v with one W, d^-1/2 x . y has variance 2, its particle sum 1).
+        An odd source of unknown dims splits only a sum over one growing dim."""
         growing = [d for d in dims if isinstance(d, Dim) and self.grows(d)]
-        kept = Parity.of(self.along(parity, growing))
+        names = self._names(growing)
+        odd = Parity.of(self.along(parity, growing, kept))
         varying: set = set()
-        for key in kept:
-            if kept[key] != -1:
+        summed_out = False
+        for key in odd:
+            if odd[key] != -1:
                 continue
             source_dims = self.dims(key)
             if source_dims is None and len(growing) > 1:
                 raise NotImplementedError(f"odd source {key} of unknown dims in a sum over "
                                           f"{sorted(d.name for d in growing)}: its CLT and LLN dims are not determined")
-            varying |= {d.name for d in growing} if source_dims is None else source_dims
+            if source_dims is None or source_dims & names:
+                varying |= names if source_dims is None else source_dims
+            else:
+                summed_out = True
         coef, power = 1.0, Fraction(0)
         for d in growing:
             ratio = self.base[d.name] / self.vsize(d)
             clt = d.name in varying
             coef *= math.sqrt(ratio) if clt else ratio
             power += sum_power(1, zero_mean=clt)
+        if growing and summed_out and not varying:
+            coef = 0.0
         return coef, power, bool(varying)
 
     def particles(self, dims) -> int:
@@ -410,12 +435,23 @@ def _broadcast_dims(out_axes, in_axes) -> list:
 
 
 class Tape:
-    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True, resolution: Resolution | None = None):
+    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True, resolution: Resolution | None = None,
+                 issue=None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
+        self.issues: list[str] = []         # what the tape could not represent, unless ``issue`` records it
+        self.issue = issue or self._issue
+
+    def _issue(self, message: str) -> None:
+        if message not in self.issues:
+            self.issues.append(message)
+
+    def unrepresented(self, name: str) -> None:
+        """Record that a nonzero part of the sum ``name`` was odd only under sources summed out before (`Layout.sum_of`)."""
+        self.issue(f"{name}: {UNREPRESENTED}")
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False) -> Node:
         if self.recording:
@@ -452,14 +488,14 @@ class Tape:
         return g
 
     def _rescale_broadcast(self, gs: Series, out: Node, inp: Node) -> Series:
-        return self._summed(gs, _broadcast_dims(out.axes, inp.axes))
+        return self._summed(gs, _broadcast_dims(out.axes, inp.axes), inp.axes)
 
-    def _summed(self, gs: Series, dims) -> Series:
+    def _summed(self, gs: Series, dims, kept) -> Series:
         """``gs``, a sum over the particles of ``dims``, as the true sum over their n = base r coordinates
         (`_add_sum`, without a null test)."""
-        return self._summed_map(gs, None, dims)
+        return self._summed_map(gs, None, dims, kept)
 
-    def _summed_map(self, g: Series, mapfn, dims, name: str = "", collapse=None, fluctuations: bool = True,
+    def _summed_map(self, g: Series, mapfn, dims, kept, name: str = "", collapse=None, fluctuations: bool = True,
                     kind: str = "tensor") -> Series:
         """``g`` summed by the linear map ``mapfn`` over the particles of ``dims`` (None: already summed), as the
         true sum (`_add_sum`): ``mapfn`` of the squared entries (which a map with 0/1 entries sums) gives each part its
@@ -470,7 +506,7 @@ class Tape:
         for e, t in g.terms.items():
             for c, p, d in t.parts():
                 total, second = (c, None) if mapfn is None else (mapfn(c), mapfn(c * c))
-                self._add_sum(out, e, total, p, dims, second, name, d, t.origin, collapse, fluctuations, kind)
+                self._add_sum(out, e, total, p, dims, kept, second, name, d, t.origin, collapse, fluctuations, kind)
         return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
@@ -484,8 +520,8 @@ class Tape:
         node = Node(out.prune(), axes, shape, name)
 
         def vjp(g: Series):
-            return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes), a.name),
-                    self._summed_map(g, lambda c: self._unbroadcast(c, b.shape), _broadcast_dims(node.axes, b.axes), b.name)]
+            return [self._summed_map(g, lambda c: self._unbroadcast(c, x.shape), _broadcast_dims(node.axes, x.axes), x.axes,
+                                     x.name) for x in (a, b)]
         return self.record(node, [a, b], vjp)
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
@@ -512,7 +548,7 @@ class Tape:
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
-            return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.name)]
+            return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.axes, x.name)]
         return self.record(node, [x], vjp)
 
     def _regrouped(self, series: Series, segments: tuple) -> Series:
@@ -526,7 +562,7 @@ class Tape:
     def reduce(self, x: Node, fn, axes: tuple, over: tuple, name: str = "") -> Node:
         """``fn``, a sum of x's particles over ``over`` (and fixed dims), as the true sum over the coordinates
         (`_summed_map`, its CLT parts collapsed onto ``axes``). Its gradient copies g along the summed dims."""
-        value = self._summed_map(x.value, fn, over, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
+        value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
 
@@ -564,10 +600,10 @@ class Tape:
         weight per output entry), broadcast along the rest (`_weighted`)."""
         terms = self.layout.particles(moment)
         value = series_bilinear(fn, a.value, b.value, shift=shift,
-                                moment=(lambda p: self.layout.sum_of(p, moment)) if moment else None,
+                                moment=(lambda p: self.layout.sum_of(p, moment, axes)) if moment else None,
                                 fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes),
                                 nonzero=lambda total, second: self.resolution.nonzero(name, total, second, terms),
-                                dropped=lambda: self.dropped.add(name))
+                                dropped=lambda: self.dropped.add(name), unrepresented=lambda: self.unrepresented(name))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         operands = (a, b)
@@ -645,7 +681,7 @@ class Tape:
             moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1],
                                    roles=["linear", None])
             dropped = [d for d in out.axes if d not in w.axes and d not in covered]
-            radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.name)
+            radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.axes, w.name)
             rest = sum((series for series, _ in terms), Series())
             terms.append((_diagnose_radial(radial, rest), None))
         return Pull(terms)
@@ -655,20 +691,24 @@ class Tape:
                       origin: Origin = Origin.ALGEBRAIC) -> None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
         ``second``: the same sum of the squared terms, for `_split_null`), a sum over those dims (`_add_sum`)."""
-        self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes), second,
+        self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes), inp.axes, second,
                       inp.name, dependencies, origin)
 
-    def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, second: torch.Tensor | None,
+    def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, kept, second: torch.Tensor | None,
                  name: str, dependencies=Families(), origin: Origin = Origin.ALGEBRAIC, collapse=None,
                  fluctuations: bool = True, kind: str = "tensor") -> None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum
         (`Layout.sum_of`). A part odd along a summed growing dim (exactly zero mean in the limit: independent mean-zero
         programs) is its particle sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against
-        zero (`_split_null`). Fresh Gaussian readouts use the empirical Gram as a Monte Carlo covariance estimate
-        (`series.bilinear`)."""
-        coef, shift, clt = self.layout.sum_of(parity, summed)
+        zero (`_split_null`); one odd only under sources summed out before is exactly zero, its CLT not represented
+        (`unrepresented`). ``kept``: the axes of the sum. Fresh Gaussian readouts use the empirical Gram as a Monte Carlo
+        covariance estimate (`series.bilinear`)."""
+        coef, shift, clt = self.layout.sum_of(parity, summed, kept)
         if shift == 0:
             out.add_term(exponent, array, parity, origin, dependencies=dependencies)
+        elif coef == 0:
+            if bool(array.any()):
+                self.unrepresented(name)
         elif clt:
             self._add_clt(out, exponent + shift, array, second, coef, parity, name, self.layout.particles(summed),
                           dependencies, collapse, fluctuations)
@@ -790,13 +830,14 @@ class Tape:
             if rho.is_zero:
                 return rho
             moment, dims = Series(), [out.axes[i] for i in over]
+            kept = [a for i, a in enumerate(out.axes) if i not in over]
             for ef, tf in out.value.terms.items():
                 for cf, pf, df in tf.parts():
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             origin = derivation_origin((ef, out.value, tf), (eg, g, tg))
                             self._add_sum(moment, ef + eg, (cf * cg).sum(over, keepdim=True), par_mul(pf, pg), dims,
-                                          (cf * cf * cg * cg).sum(over, keepdim=True), x.name, df | dg, origin)
+                                          kept, (cf * cf * cg * cg).sum(over, keepdim=True), x.name, df | dg, origin)
             return series_bilinear(lambda r, m: r * m, rho, moment.prune())
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
 
