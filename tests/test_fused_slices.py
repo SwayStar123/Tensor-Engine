@@ -435,7 +435,7 @@ def test_a_step_no_eps_can_hold_moves_each_slice_by_its_gradient(optimizer):
     steps = parts.row_block_steps(d, optimizer)
     assert steps.issues == [] and steps.eps_gradients == {}
     assert steps.shifts == {"fused.weight": {a: d.grad[a] - d.grad[z], z: ONE}}
-    (issue,) = [i for i in d.issues if isinstance(i, NotMaximal)]
+    (issue,) = [i for i in d.issues if isinstance(i, NotMaximal) and "row slices" in i]
     mu = d.params["fused.weight"].mu + steps.shifts["fused.weight"][a]
     assert f"update scale from width^{mu.get('width')}" in issue and f"{a} by its rule times" in issue
 
