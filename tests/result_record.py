@@ -25,11 +25,13 @@ from pathlib import Path
 
 from tests import source_index
 
-REPO = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parent
+REPO = Path(os.environ.get("RESULT_CACHE_ROOT") or HERE.parent).resolve()     # another root: the plugin's own tests
 PREFIX = str(REPO) + os.sep
 SKIP_PARTS = ("__pycache__", ".pytest_cache", ".git")
-OWN = frozenset({"tests/result_cache.py", "tests/result_record.py", "tests/source_index.py"})  # keyed as the environment
-OWN_FILES = frozenset(str(REPO / rel) for rel in OWN)
+OWN_FILES = frozenset(str(HERE / name) for name in ("result_cache.py", "result_record.py", "source_index.py"))
+OWN = frozenset(Path(path).relative_to(REPO).as_posix() for path in OWN_FILES
+                if Path(path).is_relative_to(REPO))     # keyed as the environment, never as a piece
 EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begin (it imports pytest only)
 TOOL = 3
 EVENTS = sys.monitoring.events

@@ -32,12 +32,12 @@ import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
 REPO = result_record.REPO
-OWN = ("tests/result_cache.py", "tests/result_record.py", "tests/source_index.py")
 PREFIX = "test-results"
 FETCHED = 3         # newest blobs of the environment read
 EXPIRY = timedelta(days=7)
 DECISIONS = "result-cache-decisions.json"
 HIT = "hit"
+NESTED = "RESULT_CACHE_PARENT"     # set by a run for the pytest runs its tests start
 OPTIONS = ("replicas", "shard")     # the options a test's outcome may depend on (the environment key holds them)
 
 
@@ -49,7 +49,9 @@ def environment(config) -> dict:
     return {"python": sys.version, "platform": platform.platform(), "machine": platform.machine(),
             "cores": os.cpu_count(), "workers": str(workers),
             "distributions": hashlib.sha256("\n".join(distributions).encode()).hexdigest()[:20],
-            "sources": {rel: result_record.file_digest(rel) for rel in (*OWN, "pyproject.toml")},
+            "sources": {Path(path).name: hashlib.sha256(Path(path).read_bytes()).hexdigest()[:20]
+                        for path in sorted(result_record.OWN_FILES)} | {"pyproject": result_record.file_digest(
+                            "pyproject.toml")},
             "options": {name: str(config.getoption(name, None)) for name in OPTIONS}}
 
 
@@ -228,8 +230,13 @@ class Cache:
         self.env = environment(self.config)
         self.shared = Path(self.config._tmp_path_factory.getbasetemp()) / "result-cache"
         self.shared.mkdir(parents=True, exist_ok=True)
-        self.store, missing = open_store()
         self.segments = []
+        if os.environ.get(NESTED):      # a run inside a test: that test is untrackable and always runs
+            self.enabled, self.store = False, None
+            (self.shared / DECISIONS).write_text("{}")
+            return
+        os.environ[NESTED] = "1"
+        self.store, missing = open_store()
         if self.store is None:
             loud(self.config, f"no store ({missing}): every test runs and nothing is stored")
         elif self.enabled or self.verify:
