@@ -8,11 +8,19 @@ Needs R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY. Lake's 
 input hash; the closure digest below only selects which mappings to download, Lake's own input hash decides what is
 used, so a stale or missing entry costs a rebuild, never a wrong result. Module objects expire by age (live ones are
 re-put weekly); an artifact is deleted once no module object names it and it is older than the in-flight grace.
+
+Residual exposure: whoever can write the bucket can run code at build time (Lake's input hash is 64 bits and not
+cryptographic, artifacts are not otherwise verified). The proxy token is in `lake cache get`'s argv (local users can
+read it, but it only opens this run's allowlisted artifacts); the credentials are kept from subprocesses' environments
+but stay readable through /proc by same-user code.
 """
 from __future__ import annotations
 
 import argparse
+import base64
+import collections
 import contextlib
+import errno
 import hashlib
 import hmac
 import http.client
@@ -22,12 +30,12 @@ import os
 import platform
 import queue
 import re
+import secrets
 import shutil
 import ssl
+import stat
 import subprocess
 import sys
-import secrets
-import stat
 import tempfile
 import threading
 import time
@@ -60,7 +68,8 @@ STAMP = "lake/gc-stamp"
 CREDENTIALS = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 SERVICE = ('[[cache.service]]\nname = "r2"\nkind = "s3"\n'
            'artifactEndpoint = "{url}"\nrevisionEndpoint = "{url}"\n')
-ARTIFACT_NAME = re.compile(r"[0-9a-f]{16}(\.[A-Za-z0-9]+)*")      # Lake's content hash plus extensions: never a path
+INPUT_HASH = re.compile(r"[0-9a-f]{16}")                          # Lake's content hashes: never a path
+ARTIFACT_NAME = re.compile(rf"{INPUT_HASH.pattern}(\.[A-Za-z0-9]+)*")
 
 
 class CacheError(Exception):
@@ -124,7 +133,9 @@ class Store:
         if proxy.scheme != "http":
             raise CacheError("HTTPS_PROXY must be an http:// URL")
         conn = http.client.HTTPSConnection(proxy.hostname, proxy.port, timeout=60, context=context)
-        conn.set_tunnel(host, port)
+        login = f"{unquote(proxy.username)}:{unquote(proxy.password or '')}" if proxy.username else None
+        conn.set_tunnel(host, port, {"Proxy-Authorization": f"Basic {base64.b64encode(login.encode()).decode()}"}
+                        if login else {})
         return conn
 
     def request(self, method: str, key: str, query: dict | None = None, body: bytes = b"", ok=(200,), extra=None):
@@ -149,6 +160,8 @@ class Store:
             except (OSError, http.client.HTTPException) as error:
                 conn.close()
                 if pooled:          # the server may have closed a pooled connection: try another, no backoff
+                    # (a PUT whose response was lost then fails its condition against our own write: `upload_module`
+                    # re-merges over it)
                     continue
                 if attempt == RETRIES:
                     raise CacheError(f"{method} {key}: {type(error).__name__}") from error
@@ -191,7 +204,7 @@ class Store:
         self.request("DELETE", key, ok=(200, 204, 404))
 
     def list(self, prefix: str):
-        """Yield (key, last modified, size) of every object under ``prefix``."""
+        """Yield (key, last modified, size, etag) of every object under ``prefix``."""
         token = None
         while True:
             query = {"list-type": "2", "prefix": prefix, **({"continuation-token": token} if token else {})}
@@ -199,7 +212,7 @@ class Store:
             with parsing(f"listing of {prefix}"):
                 root = ET.fromstring(data)
                 page = [(item.findtext("{*}Key"), datetime.fromisoformat(item.findtext("{*}LastModified")),
-                         int(item.findtext("{*}Size"))) for item in root.iterfind("{*}Contents")]
+                         int(item.findtext("{*}Size")), item.findtext("{*}ETag")) for item in root.iterfind("{*}Contents")]
                 token = root.findtext("{*}NextContinuationToken")
             yield from page
             if not token:
@@ -252,9 +265,10 @@ def lake(*args: str, env: dict | None = None, **kwargs) -> subprocess.CompletedP
 
 def scope() -> str:
     """`lake/<toolchain>/<platform>/<compiler digest>`: native objects are only trusted with the compiler that made them."""
-    toolchain = re.sub(r"[^A-Za-z0-9._-]", "-", (FORMAL / "lean-toolchain").read_text().strip())
+    toolchain = re.sub(r"[^A-Za-z0-9._-]", "-", (FORMAL / "lean-toolchain").read_text(encoding="utf-8").strip())
     try:
-        compiler = lean_identity.compiler_digest(FORMAL, {})[:16]
+        with lean_identity.memoised(FORMAL) as memo:
+            compiler = lean_identity.compiler_digest(FORMAL, memo)[:16]
     except (subprocess.CalledProcessError, ValueError) as error:
         raise CacheError(f"cannot identify the Lean compiler ({type(error).__name__})") from error
     return f"lake/{toolchain}/{platform.system()}-{platform.machine()}/{compiler}".lower()
@@ -278,13 +292,18 @@ def closure_digests() -> dict[str, str]:
             if module in active:
                 raise CacheError(f"import cycle through {module}")
             active.add(module)
-            deps = sorted(digest(i) for i in imports(sources[module].decode(errors="replace")) if i in sources)
+            try:
+                deps = sorted(digest(i) for i in imports(sources[module].decode(errors="replace")) if i in sources)
+            finally:
+                active.discard(module)
             text = "\n".join([config, module, hashlib.sha256(sources[module]).hexdigest(), *deps])
             digests[module] = hashlib.sha256(text.encode()).hexdigest()
-            active.discard(module)
         return digests[module]
 
-    return {module: digest(module) for module in sources}
+    try:
+        return {module: digest(module) for module in sources}
+    except RecursionError as error:
+        raise CacheError("import chain too deep to digest") from error
 
 
 def warn(message: str) -> str:
@@ -293,6 +312,19 @@ def warn(message: str) -> str:
     banner = f"{bar}\nWARNING: {message}\n{bar}"
     print(banner, file=sys.stderr, flush=True)
     return banner
+
+
+@contextlib.contextmanager
+def guarded(what: str, consequence: str, banners: list[str]):
+    """Run a cache step; a failure becomes a banner appended to ``banners`` (the build never dies of it)."""
+    try:
+        yield
+    except FAILURES as error:
+        banners.append(warn(f"the {what} failed: {error}; {consequence}"))
+
+
+def aggregate(message: str, items: list[str]) -> str:
+    return f"WARNING: {len(items)} {message}: {', '.join(items[:3])}{', ...' if len(items) > 3 else ''}"
 
 
 def fetch_mathlib() -> None:
@@ -304,12 +336,13 @@ def read_object(blob: bytes) -> tuple[str, dict[str, str]]:
     """(schema line, {input hash: mappings line}) of a mappings file or module object."""
     with parsing("mappings"):
         schema, *lines = blob.decode().splitlines()
-        json.loads(schema)
+        if not isinstance(json.loads(schema), str):
+            raise ValueError(schema)
         entries = {}
         for line in lines:
             pair = json.loads(line)
             if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)
-                    and ARTIFACT_NAME.fullmatch(pair[1])):
+                    and INPUT_HASH.fullmatch(pair[0]) and ARTIFACT_NAME.fullmatch(pair[1])):
                 raise ValueError(line)
             entries[pair[0]] = line
         return schema, entries
@@ -319,8 +352,12 @@ def artifact_key(prefix: str, name: str) -> str:
     return f"{prefix}/{name.split('.')[0]}.art"
 
 
-def fetch(prefix: str, seen: dict | None = None) -> None:
-    """Download the cached modules; ``seen`` collects each module object (None: absent) for the upload."""
+def fetch(prefix: str, notes: list[str], seen: dict | None = None) -> None:
+    """Download the cached modules; ``seen`` collects each module object (None: absent) for the upload.
+
+    Unreadable module objects count as misses, and so do those with a schema other than the majority's; ``notes``
+    gets one warning for them.
+    """
     fetch_mathlib()
     store, started = Store(), time.time()
     digests = closure_digests()
@@ -329,16 +366,26 @@ def fetch(prefix: str, seen: dict | None = None) -> None:
         blobs = list(pool.map(store.get, keys))
     if seen is not None:
         seen.update(zip(keys, blobs))
-    found = [read_object(blob.data) for blob in blobs if blob is not None]
+    readable, unusable = {}, []
+    for key, blob in zip(keys, blobs):
+        if blob is not None:
+            try:
+                readable[key] = read_object(blob.data)
+            except CacheError:
+                unusable.append(key)
+    votes = collections.Counter(schema for schema, _ in readable.values())
+    schema = min(votes, key=lambda candidate: (-votes[candidate], candidate), default=None)
+    unusable += [key for key, (other, _) in readable.items() if other != schema]
+    if unusable:
+        notes.append(aggregate("stored module objects are unreadable or of another schema and are ignored", unusable))
+    found = [entries for other, entries in readable.values() if other == schema]
     if found:
-        if len({schema for schema, _ in found}) > 1:
-            raise CacheError("module objects disagree on the mappings schema")
-        entries = dict.fromkeys(line for _, lines in found for line in lines.values())
+        entries = dict.fromkeys(line for lines in found for line in lines.values())
         allowed = {artifact_key(prefix, json.loads(line)[1]) for line in entries}
         with tempfile.TemporaryDirectory() as tmp, signing_proxy(store, allowed) as url:
             mappings, config = Path(tmp, "mappings.jsonl"), Path(tmp, "lake.toml")
-            mappings.write_text("\n".join([found[0][0], *entries]) + "\n")
-            config.write_text(SERVICE.format(url=url))
+            mappings.write_text("\n".join([schema, *entries]) + "\n", encoding="utf-8")
+            config.write_text(SERVICE.format(url=url), encoding="utf-8")
             done = lake("cache", "get", str(mappings), f"--scope={prefix}", "--service=r2",
                         env={"LAKE_CONFIG": str(config), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
         if done.returncode:
@@ -347,15 +394,15 @@ def fetch(prefix: str, seen: dict | None = None) -> None:
           f"({time.time() - started:.0f}s)", flush=True)
 
 
-def try_fetch(prefix: str, seen: dict | None = None) -> str | None:
-    """The warning banner if the fetch failed."""
-    try:
-        fetch(prefix, seen)
-    except FAILURES as error:
-        return warn(f"the shared cache fetch failed: {error}; the modules it did not deliver are not cached locally.")
-    return None
+def try_fetch(prefix: str, seen: dict | None = None, notes: list[str] | None = None) -> list[str]:
+    """The warning banners if the fetch failed (none: it worked); ``notes`` collects its other warnings."""
+    banners = []
+    with guarded("shared cache fetch", "the modules it did not deliver are not cached locally.", banners):
+        fetch(prefix, [] if notes is None else notes, seen)
+    return banners
 
 
+# the owning target of a trace file: a library module (`lib/lean/<path>`), its IR (`ir/<path>.c.o...`) or an exe (`bin/`)
 TRACE = re.compile(r"lib/lean/(?P<lib>.+)\.trace|ir/(?P<ir>.+)\.c\.o\.(?:no)?export\.trace|bin/(?P<exe>.+?)(?:\.exe)?\.trace")
 
 
@@ -368,36 +415,34 @@ def trace_module(relative: str, exes: dict[str, str]) -> str | None:
 
 def trace_owners() -> dict[str, str]:
     """Input hash -> owning module, from the `depHash` of every target trace."""
-    lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text())
+    lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
     exes = {exe.get("exeName", exe["name"]): exe["root"] for exe in lakefile.get("lean_exe", [])}
     owners = {}
     for trace in BUILD.rglob("*.trace"):
         if module := trace_module(trace.relative_to(BUILD).as_posix(), exes):
             with parsing(f"trace {trace.name}"):
-                owners[json.loads(trace.read_text())["depHash"]] = module
+                owners[json.loads(trace.read_text(encoding="utf-8"))["depHash"]] = module
     return owners
-
-
-def is_fresh(modified: datetime | None) -> bool:
-    return modified is not None and datetime.now(timezone.utc) - modified < REFRESH
 
 
 def local_artifact(artifacts: Path, name: str) -> bytes | None:
     """The bytes of a regular file (not a link) named ``name`` in the artifact directory, else None."""
-    path = artifacts / name
+    flags = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     try:
-        regular = stat.S_ISREG(os.lstat(path).st_mode)
-    except FileNotFoundError:
-        return None
-    return path.read_bytes() if regular else None
+        fd = os.open(artifacts / name, flags)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ELOOP):      # absent, or a link refused by O_NOFOLLOW
+            return None
+        raise
+    with os.fdopen(fd, "rb") as handle:
+        return handle.read() if stat.S_ISREG(os.fstat(fd).st_mode) else None
 
 
 class Published(NamedTuple):
-    objects: int
-    size: int
-    replaced: str | None    # the key and why, when the stored object was unreadable or had another schema
     key: str
-    refs: dict[str, str]    # artifact key -> name, of a module object put here (empty: left as it was)
+    refs: dict[str, str | None]     # artifact key -> local file name (this build's own entries only), if put here
+    replaced: str | None            # the key and why, when the stored object was unreadable or had another schema
+    puts: list[int]                 # the size of every object put
 
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
@@ -405,13 +450,15 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
     """Put a module's mappings, merged over the stored ones, after their artifacts.
 
     ``listing`` maps the scope's stored keys to their last-modified times, ``known`` holds the module objects already
-    fetched and unchanged since. An entry stays only if its artifact is listed or was put here from the local cache; an
-    unchanged fresh object is left. The put is conditional on the merged-over object: if another writer changed it
-    meanwhile, merge over theirs and try again.
+    fetched and unchanged since. Local artifacts are read only for this build's own ``entries``: a stored entry stays
+    only if its artifact is already listed. An unchanged fresh object is left. The put is conditional on the
+    merged-over object: if another writer changed it meanwhile (or our own PUT's lost response made the retry fail its
+    condition), merge over the stored one and try again.
     """
-    key, sent, here = f"{prefix}/modules/{digest}.jsonl", [0, 0], set()
+    key, puts, have = f"{prefix}/modules/{digest}.jsonl", [], set()
+    own = {artifact_key(prefix, json.loads(line)[1]): json.loads(line)[1] for line in entries.values()}
     blob = known[key] if key in known else store.get(key) if key in listing else None
-    for _ in range(TRIES):
+    for attempt in range(TRIES):
         old, replaced = {}, None
         if blob is not None:
             try:
@@ -425,19 +472,24 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
                     replaced = f"{key} (another schema)"
         kept, refs = {}, {}
         for input_hash, line in {**old, **entries}.items():
-            name = json.loads(line)[1]
-            art_key = artifact_key(prefix, name)
-            if art_key not in listing and art_key not in here and (data := local_artifact(artifacts, name)) is not None:
+            art_key = artifact_key(prefix, json.loads(line)[1])
+            if art_key in listing:
+                have.add(art_key)
+            elif art_key in own and art_key not in have and (data := local_artifact(artifacts, own[art_key])) is not None:
                 store.put(art_key, data)
-                here.add(art_key)
-                sent[0], sent[1] = sent[0] + 1, sent[1] + len(data)
-            if art_key in listing or art_key in here:
-                kept[input_hash], refs[art_key] = line, name
+                have.add(art_key)
+                puts.append(len(data))
+            elif attempt and store.head(art_key) is not None:      # put by the writer that beat us
+                have.add(art_key)
+            if art_key in have:
+                kept[input_hash], refs[art_key] = line, own.get(art_key)
         body = ("\n".join([schema, *sorted(kept.values())]) + "\n").encode()
-        if blob is not None and body == blob.data and is_fresh(listing.get(key)):
-            return Published(sent[0], sent[1], replaced, key, {})
+        modified = listing.get(key)
+        if (blob is not None and body == blob.data and modified is not None
+                and datetime.now(timezone.utc) - modified < REFRESH):
+            return Published(key, {}, replaced, puts)
         if store.put_if(key, body, None if blob is None else blob.etag):
-            return Published(sent[0] + 1, sent[1] + len(body), replaced, key, refs)
+            return Published(key, refs, replaced, [*puts, len(body)])
         blob = store.get(key)
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
 
@@ -450,34 +502,38 @@ def cache_artifacts() -> Path:
     return Path(done.stdout.strip(), "artifacts")
 
 
-def verify(store, prefix: str, published: list[Published], artifacts: Path) -> tuple[int, int, list[str]]:
-    """After publishing, restore artifacts a concurrent gc deleted: (objects, bytes put, warnings).
+def verify(store, prefix: str, published: list[Published], artifacts: Path) -> tuple[list[int], list[str]]:
+    """After publishing, restore artifacts a concurrent gc deleted: (sizes put, warnings).
 
-    A module object whose artifact cannot be restored from the local cache is deleted.
+    Only this build's own artifacts can be restored (from the local cache); a module object that lost any other is
+    deleted.
     """
     if not published:
-        return 0, 0, []
-    present, objects, size, notes = {key for key, _, _ in store.list(f"{prefix}/")}, 0, 0, []
+        return [], []
+    present, sizes, notes = {key for key, *_ in store.list(f"{prefix}/")}, [], []
     for module in published:
         for art_key, name in module.refs.items():
             if art_key in present:
                 continue
-            if (data := local_artifact(artifacts, name)) is None:
+            if name is None or (data := local_artifact(artifacts, name)) is None:
                 store.delete(module.key)
                 notes.append(f"WARNING: {module.key} was deleted: its artifact {art_key} vanished and is not in the "
                              "local cache.")
                 break
             store.put(art_key, data)
             present.add(art_key)
-            objects, size = objects + 1, size + len(data)
-    return objects, size, notes
+            sizes.append(len(data))
+    return sizes, notes
 
 
 def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: dict | None = None,
            since: datetime | None = None) -> tuple[int, list[str]]:
-    """Upload the build's mappings: (objects sent, warnings); ``seen`` are the module objects fetched at ``since``."""
+    """Upload the build's mappings: (objects put, warnings); ``seen`` are the module objects fetched at ``since``.
+
+    A module whose upload fails is reported, and the others are still verified.
+    """
     schema, entries = read_object(mappings.read_bytes())
-    owners, started = trace_owners(), time.time()
+    owners, started, notes = trace_owners(), time.time(), []
     per_module, orphans = {}, []
     for input_hash, line in entries.items():
         if (module := owners.get(input_hash)) in digests:
@@ -485,22 +541,27 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
         else:
             orphans.append(line)
     if orphans:
-        print(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}",
-              file=sys.stderr, flush=True)
-    artifacts, listing = cache_artifacts(), {key: modified for key, modified, _ in store.list(f"{prefix}/")}
+        notes.append(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}")
+    artifacts, listing = cache_artifacts(), {key: modified for key, modified, *_ in store.list(f"{prefix}/")}
     known = {key: blob for key, blob in (seen or {}).items() if blob is not None and listing.get(key, since) < since}
+
+    def publish(module: str) -> Published | str:
+        try:
+            return upload_module(store, prefix, digests[module], schema, per_module[module], artifacts, listing, known)
+        except FAILURES as error:
+            return f"{module} ({error})"
+
     with ThreadPoolExecutor(WORKERS) as pool:
-        sent = list(pool.map(lambda module: upload_module(store, prefix, digests[module], schema, per_module[module],
-                                                          artifacts, listing, known), per_module))
-    extra, extra_size, notes = verify(store, prefix, [module for module in sent if module.refs], artifacts)
-    objects, size = extra + sum(m.objects for m in sent), extra_size + sum(m.size for m in sent)
-    print(f"lean cache: uploaded {objects} objects, {size} bytes ({time.time() - started:.0f}s)", flush=True)
+        results = list(pool.map(publish, per_module))
+    sent, failed = [r for r in results if isinstance(r, Published)], [r for r in results if isinstance(r, str)]
+    if failed:
+        notes.append(aggregate("module objects could not be published", failed))
+    restored, found = verify(store, prefix, [module for module in sent if module.refs], artifacts)
+    sizes = [size for module in sent for size in module.puts] + restored
+    print(f"lean cache: uploaded {len(sizes)} objects, {sum(sizes)} bytes ({time.time() - started:.0f}s)", flush=True)
     if replaced := [module.replaced for module in sent if module.replaced]:
-        notes.append(f"WARNING: {len(replaced)} stored module objects were unusable and are replaced: "
-                     f"{', '.join(replaced[:3])}{', ...' if len(replaced) > 3 else ''}")
-    for note in notes:
-        print(note, file=sys.stderr, flush=True)
-    return objects, notes
+        notes.append(aggregate("stored module objects were unusable and are replaced", replaced))
+    return len(sizes), notes + found
 
 
 def expire(store, key: str, cutoff: datetime) -> bool:
@@ -510,10 +571,6 @@ def expire(store, key: str, cutoff: datetime) -> bool:
         store.delete(key)
         return True
     return False
-
-
-def is_module_object(key: str) -> bool:
-    return "/modules/" in key and key.endswith(".jsonl")
 
 
 def references(store, keys: list[str]) -> dict[str, set[str]]:
@@ -536,37 +593,40 @@ def gc(store) -> None:
     """Expire module objects (and the stamp) by age, then artifacts no remaining module object names.
 
     R2 ignores conditional deletes, so an uploader may refresh an artifact between the age check and the delete: a
-    module object published since the first listing that names a deleted artifact is deleted too, unless the
-    artifact was restored.
+    module object published since the first listing (its time, size or etag differ) that names a deleted artifact is
+    deleted too, unless the artifact was restored.
     """
     started = datetime.now(timezone.utc)
-    listing = {key: (modified, size) for key, modified, size in store.list("lake/")}
+    listing = {key: (modified, size, etag) for key, modified, size, etag in store.list("lake/")}
 
     def delete_older(keys: list[str], cutoff: datetime) -> set[str]:
         with ThreadPoolExecutor(WORKERS) as pool:
             results = list(pool.map(lambda key: expire(store, key, cutoff), keys))
         return {key for key, was in zip(keys, results) if was}
 
-    gone = delete_older([key for key, (modified, _) in listing.items()
+    def module_object(key: str) -> bool:
+        return "/modules/" in key and key.endswith(".jsonl")
+
+    gone = delete_older([key for key, (modified, *_) in listing.items()
                          if not key.endswith(".art") and modified < started - EXPIRY], started - EXPIRY)
-    named = references(store, [key for key in listing if key not in gone and is_module_object(key)])
+    named = references(store, [key for key in listing if key not in gone and module_object(key)])
     referenced = set().union(*named.values())
-    lost = delete_older([key for key, (modified, _) in listing.items() if key.endswith(".art")
+    lost = delete_older([key for key, (modified, *_) in listing.items() if key.endswith(".art")
                          and key not in referenced and modified < started - IN_FLIGHT], started - IN_FLIGHT)
-    relisted = {key: modified for key, modified, _ in store.list("lake/")}
-    published = [key for key, modified in relisted.items()
-                 if is_module_object(key) and (key not in listing or modified != listing[key][0])]
+    relisted = {key: (modified, size, etag) for key, modified, size, etag in store.list("lake/")}
+    published = [key for key, fingerprint in relisted.items() if module_object(key) and fingerprint != listing.get(key)]
     for key, refs in references(store, published).items():
         if refs & (lost - relisted.keys()):
             store.delete(key)
             gone.add(key)
     gone |= lost
-    kept = [size for key, (_, size) in listing.items() if key not in gone]
+    kept = [size for key, (_, size, _) in listing.items() if key not in gone]
     print(f"lean cache gc: kept {len(kept)} objects ({sum(kept)} bytes), deleted {len(gone & listing.keys())} objects "
           f"({sum(listing[key][1] for key in gone & listing.keys())} bytes)", flush=True)
 
 
 def gc_if_due(store) -> None:
+    """Run `gc` if the stamp is old (not atomic: two machines may both run it, and each gc is safe on its own)."""
     modified = store.head(STAMP)
     if modified is None or datetime.now(timezone.utc) - modified > GC_EVERY:
         store.put(STAMP, b"1")      # not empty: `head` is a ranged GET, which an empty object cannot satisfy
@@ -576,16 +636,13 @@ def gc_if_due(store) -> None:
 def share(prefix: str, mappings: Path, digests: dict[str, str], seen: dict,
           since: datetime) -> tuple[int, list[str]]:
     """Upload what a build touched, then gc if due: (objects uploaded, warnings and banners to repeat)."""
-    try:
+    objects, notes = 0, []
+    with guarded("Lean cache upload", "this build is not shared: other machines will rebuild it.", notes):
         store = Store()
-        objects, notes = upload(store, prefix, mappings, digests, seen, since)
-    except FAILURES as error:
-        return 0, [warn(f"the Lean cache upload failed: {error}; this build is not shared: other machines will "
-                        "rebuild it.")]
-    try:
-        gc_if_due(store)
-    except FAILURES as error:
-        notes.append(warn(f"the Lean cache gc failed: {error}; expired objects stay until a later gc succeeds."))
+        objects, found = upload(store, prefix, mappings, digests, seen, since)
+        notes += found
+        with guarded("Lean cache gc", "expired objects stay until a later gc succeeds.", notes):
+            gc_if_due(store)
     return objects, notes
 
 
@@ -599,31 +656,29 @@ def build(targets: list[str], no_cache: bool) -> int:
             shutil.rmtree(BUILD)
         with tempfile.TemporaryDirectory() as cache:
             return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
-    seen, since, notes, uploaded, digests, unshared = {}, datetime.now(timezone.utc), [], 0, {}, None
-    try:
+    seen, since, banners, notes, uploaded, digests, prefix = {}, datetime.now(timezone.utc), [], [], 0, {}, None
+    fetch_banners = []
+    with guarded("Lean cache identification", "this build neither uses nor shares it.", banners):
         prefix = scope()
-    except FAILURES as error:
-        prefix = None
-        unshared = warn(f"the Lean cache cannot be used: {error}; this build neither uses nor shares it.")
-    else:
-        unshared = try_fetch(prefix, seen)
-    if unshared:
-        notes.append(unshared)
     if prefix is not None:
-        try:
+        fetch_banners = try_fetch(prefix, seen, notes)
+        banners += fetch_banners
+        with guarded("Lean cache upload", "this build is not shared: other machines will rebuild it.", banners):
             digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
-        except FAILURES as error:
-            notes.append(warn(f"the Lean cache upload failed: {error}; this build is not shared: other machines will "
-                              "rebuild it."))
+    notes[:0] = banners
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
         status = lake("build", "-o", str(mappings), *targets).returncode
         if digests and mappings.exists():
             uploaded, failed = share(prefix, mappings, digests, seen, since)
             notes += failed
+        elif digests and not status:
+            notes.append("WARNING: Lake wrote no mappings file after a successful build: nothing from it is shared.")
     result = f"failed (exit {status})" if status else "succeeded"
-    if unshared:
+    if prefix is None:
         print(f"lean cache: lake build {result} without the shared cache", flush=True)
+    elif fetch_banners:
+        print(f"lean cache: lake build {result}; the fetch failed, {uploaded} objects uploaded", flush=True)
     elif status or not notes:
         fetched = sum(body is not None for body in seen.values())
         outcome = f"lake build {result}; " if status else ""
@@ -644,7 +699,11 @@ def main() -> int:
         return build(args.targets, args.no_cache)
     try:
         if args.command == "fetch":
-            return 1 if try_fetch(scope()) else 0
+            notes = []
+            banners = try_fetch(scope(), notes=notes)
+            for note in notes:
+                print(note, file=sys.stderr, flush=True)
+            return 1 if banners else 0
         gc(Store())
     except FAILURES as error:
         raise SystemExit(f"the Lean cache {args.command} failed: {error}")

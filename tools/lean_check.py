@@ -4,9 +4,9 @@
 
 Edit loop only: a module counts as checked after `lake build`, never after this. Lean maps whatever dependency files are
 on disk without checking them against the snapshot, so a fingerprint is stored at save time and a mismatch forces a fresh
-save. A snapshot goes stale when the content (sha256, memoised in `.lake/incr/digests.json`) of a dependency or of the
-compiler (`lean` and its shared libraries) changes, or lean-toolchain, lakefile.toml, lake-manifest.json, the
-LEAN_/LAKE_/ELAN_ environment or the snapshot file itself changes; a missing or malformed fingerprint means no snapshot.
+save. A snapshot goes stale when the content (sha256, memoised in `.lake/digests.json`) of a dependency or of the
+compiler (`lean`, the toolchain's `bin/`, libraries and headers) changes, or lean-toolchain, lakefile.toml,
+lake-manifest.json, the LEAN_/LAKE_/ELAN_ environment or the snapshot file itself changes; a missing or malformed fingerprint means no snapshot.
 `lake env lean` skips Lake's module setup, so the save path takes the lakefile's `leanOptions`, plugins and dynlibs from
 `lake setup-file` and the load path replays them; `moreLeanArgs` / `weakLeanArgs` cannot be reproduced and are refused.
 Lean runs without the R2_* credentials, one check per file at a time (lock file). The result is discarded (exit 3,
@@ -64,14 +64,14 @@ def locked(path: Path):
 
 def write_atomic(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 
 def read_json(path: Path):
     """The JSON in ``path``, None when it is missing or unreadable."""
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -79,7 +79,7 @@ def read_json(path: Path):
 def refuse_unreproducible() -> None:
     if (FORMAL / "lakefile.lean").exists():
         raise SystemExit("lean_check: lakefile.lean cannot be read, use lakefile.toml")
-    lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text())
+    lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
     for table in (lakefile, *lakefile.get("lean_lib", [])):
         if (bad := [key for key in UNREPRODUCIBLE if key in table]):
             raise SystemExit(f"lean_check: lean_check can't reproduce {bad[0]} from the lakefile; use `lake build`")
@@ -95,7 +95,7 @@ def digests(paths, memo: dict) -> dict | None:
 
 def dep_digests(deps: Path, memo: dict) -> dict | None:
     try:
-        return digests((p for entry in json.loads(deps.read_text()) for p in entry.values()), memo)
+        return digests((p for entry in json.loads(deps.read_text(encoding="utf-8")) for p in entry.values()), memo)
     except FileNotFoundError:
         return None
 
@@ -209,16 +209,8 @@ def main(argv: list[str]) -> int:
     source = args.file.resolve().relative_to(FORMAL)
     snap = INCR / (".".join(source.with_suffix("").parts) + ".snap")
     snap.parent.mkdir(parents=True, exist_ok=True)
-    memo_path = INCR / "digests.json"
-    with locked(snap.with_name(snap.name + ".lock")):
-        loaded = read_json(memo_path)
-        memo = {k: v for k, v in loaded.items() if isinstance(v, list) and len(v) == 2} if isinstance(loaded, dict) else {}
-        before = json.dumps(memo)
-        try:
-            return run(source, snap, args.save, memo)
-        finally:
-            if json.dumps(memo) != before:
-                write_atomic(memo_path, json.dumps(memo))
+    with locked(snap.with_name(snap.name + ".lock")), lean_identity.memoised(FORMAL) as memo:
+        return run(source, snap, args.save, memo)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """`tools/lean_identity.py`: content digests with a memo, the credential-free environment, the compiler files."""
 import json
 import shutil
+import subprocess
 
 from tests.lean_runner import FORMAL, requires_lean
 from tools import lean_identity
@@ -33,6 +34,48 @@ def test_tool_env_strips_store_credentials(monkeypatch):
     env = lean_identity.tool_env()
     assert not any(name.startswith("R2_") for name in env)
     assert env["LEAN_KEEP"] == "z"
+
+
+def test_tool_env_strips_the_userinfo_of_proxy_urls_and_nothing_else(monkeypatch):
+    for name, url in (("HTTPS_PROXY", "http://user:pw@proxy.example:3128"), ("https_proxy", "http://u@proxy.example"),
+                      ("HTTP_PROXY", "http://proxy.example:80"), ("all_proxy", "socks5://a:b@p.example:1080")):
+        monkeypatch.setenv(name, url)
+    env = lean_identity.tool_env()
+    assert [env[n] for n in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "all_proxy")] == [
+        "http://proxy.example:3128", "http://proxy.example", "http://proxy.example:80", "socks5://p.example:1080"]
+
+
+def test_the_memo_is_one_file_in_the_lake_directory_saved_only_when_it_changed(tmp_path):
+    target = tmp_path / "f"
+    target.write_text("one")
+    with lean_identity.memoised(tmp_path) as memo:
+        digest = lean_identity.file_digest(target, memo)
+    saved = tmp_path / ".lake" / "digests.json"
+    assert json.loads(saved.read_text(encoding="utf-8"))[str(target)][1] == digest
+    stamp = saved.stat().st_mtime_ns
+    with lean_identity.memoised(tmp_path) as memo:
+        assert lean_identity.file_digest(target, memo) == digest
+    assert saved.stat().st_mtime_ns == stamp and list(saved.parent.iterdir()) == [saved]
+    saved.write_text("garbage")
+    with lean_identity.memoised(tmp_path) as memo:
+        assert memo == {}
+
+
+def test_compiler_files_cover_the_toolchains_binaries_libraries_and_headers(tmp_path, monkeypatch):
+    root = tmp_path / "sysroot"
+    names = {"bin/lean": 1, "bin/clang": 1, "bin/ld.lld": 1, "bin/lake": 1, "lib/lean/libleanshared.so": 1,
+             "lib/lean/libleanshared.so.4": 1, "lib/lean/leanshared.dll": 1, "lib/lean/libx.dylib": 1,
+             "lib/lean/libInit.a": 1, "lib/lean/Init.lib": 1, "include/lean/lean.h": 1}
+    skipped = ["lib/lean/Init.olean", "lib/lean/libx.so.txt", "lib/other/libz.so", "share/readme"]
+    for name in [*names, *skipped]:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(name)
+    out = f"{root / 'bin' / 'lean'}\n{root}\n"
+    monkeypatch.setattr(lean_identity.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, out))
+    monkeypatch.setattr(lean_identity, "lake_path", lambda: "lake")
+    files = lean_identity.compiler_files(tmp_path)
+    assert files[0] == root / "bin" / "lean" and len(files) == len(set(files))
+    assert {p.relative_to(root).as_posix() for p in files} == set(names)
 
 
 @requires_lean
