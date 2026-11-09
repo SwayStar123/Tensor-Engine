@@ -5080,16 +5080,37 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
               *correlated_operands(graph)[1],
               *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
-    growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
+    growing = [op for op in graph.ops if primitives.of(op).stream_role == "update"
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
-    if any(channels[Channel.PROP] is not None for channels in growing):
+    if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
-    if any(channels[Channel.PROP_GROWN] is not None for channels in growing):
+    grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
+    if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)
+    if unchecked := [op.output.name for op in grown if not _bounds_grown_response(op)]:
+        stated.append(_grown_response_unchecked(unchecked))
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
-    if "nondegenerate" in assumptions.desiderata and any(channels[Channel.PROP_GROWN] is not None for channels in growing):
+    if "nondegenerate" in assumptions.desiderata and grown:
         stated.append(GROWN_MAP_ATTAINMENT)
     return tuple(dict.fromkeys(stated))
+
+
+def _bounds_grown_response(op: Op) -> bool:
+    """Whether the stream update's change rule bounds what it adds by its incoming stream change (a `Require` against
+    ``Change(0)``: the per-block grown action at most L^-1 relative to it, `GROWN_MAP_NEAR_IDENTITY`)."""
+    from .rulelang import Change, Require, walk
+    rule_set = primitives.of(op).rule_set
+    return rule_set is not None and any(isinstance(node, Require) and isinstance(node.bound, Change)
+                                        and node.bound.index == 0 for node in walk(rule_set.delta))
+
+
+def _grown_response_unchecked(updates: list[str]) -> Stated:
+    """The stream updates whose change rule sums the blocks' grown-map changes with no near-identity check."""
+    return Stated("grown response unchecked",
+                  f"{', '.join(updates)}: the update sums its blocks' grown-map changes linearly over depth with no "
+                  "check that each block's action is at most L^-1 of the incoming stream change, so their compounded "
+                  "response is assumed within that linear reading (a depth stack's uniform mixture compounds a "
+                  "per-entry action a relative to the incoming change as L^(a - 1): bounded only for a <= 1)")
 
 
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:

@@ -378,6 +378,10 @@ ASSUMPTION_DISPOSITIONS = {
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
+    "grown response unchecked": ("conditional modelling assumption — a stream update with no near-identity check "
+                                 "(a depth stack's push) sums its blocks' grown-map changes linearly; a uniform "
+                                 "mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, an "
+                                 "O(1) constant the exponents do not see"),
     "gradient-linear lr at the training gradient": "conditional modelling assumption — the update sits below maximal by the init-scale / training-scale gradient ratio until training aligns the sum",
     "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
                                            "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "

@@ -2474,8 +2474,9 @@ growth", not as a long-training result.
   (`grown-map near identity`) from the residual transform; a two-amplitude recurrence (init maps' part feeding the grown
   maps' part) so `streamClaims_of_blocks` / `ngpt_sphere_bounds_blocks` cover a nonzero head / input prop part (they
   assume it zero; the engine's nGPT prop is depth^-1/2); derive `ngpt_sphere_bounds_blocks`' `hcheck_c` from the strict
-  run's `GROWN_RESPONSE` require (it is re-decided there); check it in hyper_residual and depth_push, which sum
-  grown-map changes coherently without it; the propagated-channel policy for gradient histories beyond one step;
+  run's `GROWN_RESPONSE` require (it is re-decided there); hyper_residual now checks it (its nonexpansive-transport
+  Gronwall bound is not formalised); depth_push has no check (`grown response unchecked`: a uniform mixture compounds
+  as L^(a - 1)); the propagated-channel policy for gradient histories beyond one step;
   attainment of the coherent grown-map sum (momentum, decay, stale state) stays stated. The residual's near-identity
   row bounds the action by the incoming stream change, which the LP holds only as an upper bound: the row binds exactly
   in the evaluation pass, not in the LP. Validation only: the cross-layer coherence of grown-map propagation on a small

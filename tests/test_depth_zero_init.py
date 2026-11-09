@@ -10,7 +10,7 @@ from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.primitives import depth_read, residual
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.rulelang import Require, semantics
+from tensor_engine.rulelang import Change, Require, semantics
 from tests.patching import patch_claim
 
 
@@ -119,6 +119,31 @@ def test_grown_near_identity_is_attached_exactly_with_a_grown_term_on_a_growing_
     derivation, updates = _stream_updates(monkeypatch, init={"W_b": "zero"})
     assert any(by[rules.Channel.PROP_GROWN] is not None for by in updates)
     assert derivation.stated.count(GROWN_MAP_NEAR_IDENTITY) == 1
+
+
+@pytest.mark.parametrize("graph, checks", [(conformance_graph, True), (depth_read.attnres_graph, False)])
+def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypatch, graph, checks):
+    """A multi-stream residual bounds its blocks' grown actions summed over depth by its incoming stream change (the
+    residual's L^-1 row; its transport is nonexpansive); a depth stack's push has no such row, so its grown response
+    is stated, for that update only."""
+    checked = []
+    require = semantics._EVALUATORS[Require]
+
+    def record(node, env):
+        if isinstance(node.bound, Change) and node.bound.index == 0:
+            (stream,) = semantics.evaluate(node.bound, env)
+            checked.extend((t, stream) for t in semantics.evaluate(node.e, env)
+                           if isinstance(t, Mono) and isinstance(stream, Mono))
+        return require(node, env)
+
+    monkeypatch.setitem(semantics._EVALUATORS, Require, record)
+    g = graph()
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    unchecked = [s for s in derivation.stated if s.name == "grown response unchecked"]
+    pushes = [op.output.name for op in g.ops if primitives.of(op).stream_role == "update"]
+    assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
+    assert bool(checked) == checks and all(t.le(stream) for t, stream in checked)
+    assert [s.statement.split(":")[0] for s in unchecked] == ([] if checks else [", ".join(pushes)])
 
 
 def test_grown_map_attainment_is_stated_only_for_nondegeneracy():

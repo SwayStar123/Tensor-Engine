@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — The multi-stream residual now checks its grown response near identity; a depth stack's push states it
+
+Task 110 (latent errors). A residual requires each block's grown action at most L^-1 of the incoming stream change
+(claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push summed their grown-map changes linearly without
+it, under one global `grown-map near identity`. hyper_residual now carries the same row: its maps are M_l + G_l with M_l
+nonexpansive (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), so ||G_l|| <= K/L keeps the response within e^K of the linear
+reading (discrete Gronwall, not formalised). It binds nowhere in the zoo's mHC graphs (rules unchanged). depth_push has
+no such row: the stack's uniform mixture compounds a per-entry action a as L^(a - 1), bounded only for a <= 1, a
+constant the exponents do not see, and an L^-1 row would refuse Block AttnRes (its entry change equals the stack's), so
+it is stated for those updates only (`grown response unchecked`).
+
 ## 2026-11-09 — Per-layer buffers were read as a CLT sum over depth, an under-estimate where their values coincide
 
 Task 110 (latent errors). A write that differs across blocks only through a per-layer fixed buffer (`GraphModel.fixed_buffer`,
