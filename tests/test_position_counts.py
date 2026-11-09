@@ -279,7 +279,7 @@ def test_cross_attention_over_an_independent_memory_axis_matches_its_substitutio
     assumptions = Assumptions(gradient_scale=gradient_scale)
     actual = derive_for(_cross_attention(Mono.of(keys=1)), ADAM, assumptions)
     expected = derive_for(_cross_attention(Mono.of(queries=2)), ADAM, assumptions)
-    assert actual.issues == expected.issues == []
+    assert actual.issues == expected.issues     # attend's data-law Gram upper bound (master), the same on both
 
     def on_ray(m):
         return Mono.of(width=m.at({"width": 1}), queries=m.at({"queries": 1, "keys": 2}))

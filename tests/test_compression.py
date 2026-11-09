@@ -658,9 +658,10 @@ def test_only_a_top_k_mask_states_its_selection_assumptions():
         assert set(stated) == ({SELECTION_FIXED, BALANCED_EXPOSURE} if mode == "topk" else set()), mode
 
 
-def _window_graph(seq=T):
-    """A window key mask (4 keys) over ``seq`` positions (growing), an unrestricted score tensor and values."""
-    g = Graph(seq=seq, positions=seq)
+def _window_graph(seq=T, positions=None):
+    """A window key mask (4 keys) over ``seq`` positions (growing; P_eff ``positions``, default ``seq``), an unrestricted
+    score tensor and values."""
+    g = Graph(seq=seq, positions=seq if positions is None else positions)
     d, hd, heads, feats = g.dim("d", width=1), g.dim("hd"), g.dim("heads"), g.dim("feats")
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
     project = lambda name: g.linear(h, (heads, hd), name)         # noqa: E731
@@ -883,7 +884,7 @@ def test_zero_weights_shifted_by_a_bias_or_a_summand_state_the_assumption():
     from tensor_engine.assumptions import SHIFTED_ZEROS
     stated = {}
     for shift in ("bias", "plain"):
-        g, masked, other, v, heads = _window_graph()
+        g, masked, other, v, heads = _window_graph(positions=Mono())     # a growing P_eff refuses at the pairs' bias
         window = g.softmax(masked, "window", mask="none")
         weights = g.bias(window, "b") if shift == "bias" else window
         g.loss(g.linear(g.attend(weights, v, "att"), g.dim("c"), "out"))
