@@ -79,8 +79,11 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     }
     assert sum(target.values()) == sum(sweep.target_runs(count) for count in counts.values())    # the GPU-hours formula counts them
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
-    # seeds 2 and 3 at three points. Edge minima extend by two points: μP (planted at -8, grid centre -10) on W, L and
-    # P, and SP at d2048 on W (planted at -11.5, the grid's low end).
+    # seeds 2 and 3 at three points, except W's Engine and SP: gate 2.1's compared seeds on seed 1's finite block, per
+    # architecture 6 lrs at each Engine width (-9.5..-7; -6.5 diverges) and 6 / 5 / 4 / 5 for SP (the divergence 1.5
+    # octaves above its falling optimum cuts the block; d2048's extension adds two). Edge minima extend by two points: μP (planted at -8, grid
+    # centre -10) on W, L and P, and SP at d2048 on W (planted at -11.5, the grid's low end).
+    compared = sweep.PROTOCOL["w_compared_seeds"] * 2 * (4 * 6 + 6 + 5 + 4 + 5)
     # P's sequential κ looks: each look reached by an architecture runs its new seeds at the anchor's three lrs, Engine arm
     p_rows = sweep._results(tmp_path / "runs")
     reached = {arch: analyze.kappa_walk(p_rows, arch).last for arch in ("llama", "deepseek")}
@@ -89,7 +92,7 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     kappa = {key: runs for key, runs in kappa.items() if runs}
     assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL if not due.key.startswith("kappa-") or due.key in kappa] + ["xtarget"]
     assert small == {
-        "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (24 + 24 + 12 + 6),
+        "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (8 + 24 + 12 + 6) + compared,
         **kappa, **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
         **{f"xroles-{role}": 20 for role in TUNED_ROLES},
         "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * ds, "xtarget": 1,
@@ -97,7 +100,7 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted
     # transfer qualifies), and shares P, D and X with the pilot
     assert medium == {
-        "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (24 + 24), **target, "xtarget": 1,
+        "grid": 168 + 168, "extend": 2 * (2 * 5 + 2 * 4), "seeds": 6 * (8 + 24) + compared, **target, "xtarget": 1,
     }
     tokens = {variant: spec["D_W"] for variant, spec in sweep.PROTOCOL["variants"].items()}
     for variant in ("small", "medium"):

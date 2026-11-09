@@ -56,6 +56,10 @@ class Relative(Wrapper):
                              "twice")
 
     @property
+    def clip_premise(self):
+        return None if self.normalised else self.inner.clip_premise     # normalised: the RMS is divided out
+
+    @property
     def name(self):
         return f"{self.inner.name}_{'trust' if self.normalised else 'relative'}"
 

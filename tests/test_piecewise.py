@@ -223,7 +223,7 @@ def test_a_divisor_with_an_exact_scale_is_read_exactly():
 def _routed_block(score_scale: Mono) -> Graph:
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts, topk = g.dim("experts", base_size=2), g.dim("topk", base_size=2)     # k >= 2: see `_routing`
+    experts, topk = g.dim("experts", base_size=4), g.dim("topk", base_size=2)     # k >= 2: see `_routing`
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     s = g.scale(g.act(g.linear(x, experts, "W_router"), "sigmoid", "gate"), score_scale, "scores")
