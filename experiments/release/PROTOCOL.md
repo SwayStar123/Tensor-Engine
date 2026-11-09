@@ -209,7 +209,7 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     decision; τ from Llama's shapes, 0.125; laws below, 1000 draws per cell, Monte Carlo se 0.0069 at 0.05; the table:
     `python -m experiments.coupled_optimum --families toy cubic quartic edge diverge mnar --reps 1000 --seeds-list
     2,3,4,8,16,32,64 --record <CPU record JSON>`, `--record` read by toy only; the counts: `--counts`, 200 draws per
-    probe). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed: \|θ\| ≥ τ;
+    probe; se 0.0069 at 0.05 in every cell, printed as a column). Size: the pass rate among draws whose truth on the collector's grids is in the null (fixed: \|θ\| ≥ τ;
     falls: θ ≥ 0; ≥ 97 % of draws, the rest moved by seed 1's extension); power: the pass rate at drift 0; beyond t:
     the drift-0 passes the t bounds alone would not give. Laws: toy, CPU Llama widths 32–128 standing in for W's, its
     measured seed-mean curves moved to the drift and its measured covariance (past the grid: the end chords and the
@@ -223,11 +223,12 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
 
   | law | fixed at +τ / −τ, max over n | falls at 0, max | drift-0 pass | beyond t | a compared divergence in the block | 0.95 at |
   |---|---|---|---|---|---|---|
-  | cubic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.84 / 1.00 | 0 at every n | 0 | 39 [36, 48] |
-  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.36 / 0.98 / 1.00 | 0 at every n | 0 | 28 [27, 32] |
-  | edge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.94 / 1.00 | 0 at every n | 0 | 34 [30, 38] |
-  | diverge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06 | = pass | 0.65 / 0.79 / 0.88 / 0.98 / 0.99 / 1.00 / 1.00 | > 256 |
-  | mnar | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.04 / 0.22 | = pass | 0.29 / 0.38 / 0.49 / 0.77 / 0.93 / 1.00 / 1.00 | 123 [116, 142] |
+  | toy | 0.000 / 0.000 | 0.001 | 0.00 / 0.00 / 0.02 / 0.79 / 1.00 / 1.00 / 1.00 | 0.00 at every n | 0.00 at every n | 11 [10, 11] |
+  | cubic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.84 / 1.00 | 0.00 at every n | 0.00 at every n | 39 [36, 48] |
+  | quartic | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.36 / 0.98 / 1.00 | 0.00 at every n | 0.00 at every n | 28 [27, 32] |
+  | edge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.94 / 1.00 | 0.00 at every n | 0.00 at every n | 34 [30, 38] |
+  | diverge | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06 | 0.65 / 0.79 / 0.88 / 0.98 / 0.99 / 1.00 / 1.00 | > 256 |
+  | mnar | 0.000 / 0.000 | 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.04 / 0.22 | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.04 / 0.22 | 0.29 / 0.38 / 0.49 / 0.77 / 0.93 / 1.00 / 1.00 | 123 [116, 142] |
 
     The size stays far below 0.05 (the union bound over widths and tests is loose; the sign reach alone meets its
     binomial edge: a slope test at n = 16, k = 13, b = 0.0106 missed 0.0095 / 0.0100 of 2000 draws per side). Without
@@ -240,10 +241,10 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     ≈ 0.001; mnar's pass comes from draws with no divergence in any block. The trade at 16 seeds: (α_t, α_s) =
     (0.045, 0.005) costs ≈ 0.02 of no-divergence power (against α_t = 0.05) for ≈ 0.001 of divergence power; the sign
     reach pays only with more seeds or rarer divergence (mnar at (0.025, 0.025): 0.53 at 64; a larger α_s only lowers
-    the no-divergence power: cubic 0.055 / 0.096 / 0.118 at α_s = 0.025 / 0.01 / 0.005). Toy row: not re-run (its CPU record is not on the box that ran this; #148's toy pass 1.00 at 16
-    is the t reach at 0.05).
+    the no-divergence power: cubic 0.055 / 0.096 / 0.118 at α_s = 0.025 / 0.01 / 0.005). The toy's record was regenerated on
+    #148's code (`coupled_optimum --designs registered --seeds 32`).
   - **Registered count: 16 compared seeds** (seeds 2..17, `sweep.PROTOCOL["w_compared_seeds"]`; user, change log
-    2026-11-09), unchanged: a drift-0 Engine passed 1.00 on the toy at 16 under #148's t reach, and 0.12 (cubic), 0.36
+    2026-11-09), unchanged: a drift-0 Engine passes 1.00 on the toy at 16 (0.95 at 11), and 0.12 (cubic), 0.36
     (quartic double well) and 0.12 (grid edge) on the synthetic laws under this gate. The review's well-jumping
     counterexample (change log) never passes, at 2, 16 and 256 seeds.
 - **Seed counts and budget** (`python -m experiments.paired_power`, ≈ 10 min). At the true Δ the power rule (Δ/σ_d =
