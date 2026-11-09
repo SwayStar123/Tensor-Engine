@@ -353,34 +353,14 @@ def test_editing_a_file_a_test_reads_reruns_it(work):
     assert result.status["test_data.py::test_data"] == "FAILED"
 
 
-MIXED = {
+MIXED = {     # one file each: within a file, every test after one that runs runs too
     "pytest.ini": "[pytest]\n",
-    "sample_tests/test_mixed.py": '''\
-import random
-import subprocess
-import sys
-
-
-def test_ok():
-    assert 1 + 1 == 2
-
-
-def test_fail():
-    assert 1 + 1 == 3
-
-
-def test_subprocess():
-    subprocess.run([sys.executable, "-c", "pass"], check=True)
-
-
-def test_unseeded():
-    random.random()
-
-
-def test_seeded():
-    random.seed(0)
-    random.random()
-''',
+    "sample_tests/test_ok.py": "import random\n\n\ndef test_ok():\n    assert 1 + 1 == 2\n\n\n"
+                               "def test_seeded():\n    random.seed(0)\n    random.random()\n",
+    "sample_tests/test_fail.py": "def test_fail():\n    assert 1 + 1 == 3\n",
+    "sample_tests/test_subprocess.py": "import subprocess\nimport sys\n\n\ndef test_subprocess():\n"
+                                       "    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n",
+    "sample_tests/test_unseeded.py": "import random\n\n\ndef test_unseeded():\n    random.random()\n",
 }
 
 
@@ -389,21 +369,20 @@ def test_failures_and_untrackable_tests_always_run(tmp_path):
     first = run(project)
     assert (first.ran, first.cached, first.why) == (5, 0, "5 no record")
     second = run(project)
-    assert ran_tests(second) == {f"test_mixed.py::test_{n}" for n in ("fail", "subprocess", "unseeded")}
+    always = {f"test_{n}.py::test_{n}" for n in ("fail", "subprocess", "unseeded")}
+    assert ran_tests(second) == always
     assert (second.ran, second.cached, second.why) == (3, 2, "2 untrackable, 1 failed")
-    assert second.status["test_mixed.py::test_fail"] == "FAILED"
+    assert second.status["test_fail.py::test_fail"] == "FAILED"
     untrackable = next(line for line in second.out.splitlines() if line.startswith("result cache: untrackable:"))
     assert sorted(untrackable.removeprefix("result cache: untrackable: ").split(", ")) == [
         "1 draws from an unseeded global generator", "1 runs a subprocess"]
-    edit(project, "sample_tests/test_mixed.py", "1 + 1 == 3", "1 + 1 == 2")
+    edit(project, "sample_tests/test_fail.py", "1 + 1 == 3", "1 + 1 == 2")
     third = run(project)
-    assert (third.ran, third.cached, third.why) == (4, 1, "2 changed, 2 untrackable")
-    assert ran_tests(third) == ran_tests(second) | {"test_mixed.py::test_seeded"}      # it ran after the edited test
-    assert third.status["test_mixed.py::test_fail"] == "PASSED"
+    assert (third.ran, third.cached, third.why) == (3, 2, "2 untrackable, 1 changed")
+    assert third.status["test_fail.py::test_fail"] == "PASSED"
     fourth = run(project)
     assert (fourth.ran, fourth.cached, fourth.why) == (2, 3, "2 untrackable")
-    assert fourth.status["test_mixed.py::test_fail"] == "CACHED"
-    assert fourth.status["test_mixed.py::test_seeded"] == "CACHED"
+    assert fourth.status["test_fail.py::test_fail"] == "CACHED"
 
 
 def test_no_result_cache_is_a_plain_run_that_stores_nothing(work):
@@ -583,7 +562,9 @@ def test_an_edit_reruns_the_test_that_depends_on_it(tmp_path, files, name, old, 
     assert first.why == f"{len(first.status)} no record"
     edit(project, name, old, new)
     second = run(project)
-    assert (ran_tests(second), second.why) == (expected, f"{len(expected)} changed")
+    assert (ran_tests(second), second.ran) == (expected, len(expected))
+    # each reran because a dependency changed, or (within its file) a test before it reran
+    assert {reason.split(" ", 1)[1] for reason in second.why.split(", ")} <= {"changed", "an earlier test of its file ran"}
     assert second.cached == len(first.status) - len(expected)
 
 
@@ -681,17 +662,17 @@ def test_an_unseeded_random_generator_is_untrackable(tmp_path):
 import random
 
 
-def test_unseeded():
-    random.Random().random()
-
-
 def test_seeded():
     random.Random(0).random()
+
+
+def test_unseeded():
+    random.Random().random()
 '''})
     assert run(project).why == "2 no record"
     second = run(project)
     assert (second.ran, second.cached, second.why) == (1, 1, "1 untrackable")
-    assert second.status == {"test_n.py::test_unseeded": "PASSED", "test_n.py::test_seeded": "CACHED"}
+    assert second.status == {"test_n.py::test_seeded": "CACHED", "test_n.py::test_unseeded": "PASSED"}
     assert "result cache: untrackable: 1 draws unseeded randomness" in second.out
 
 

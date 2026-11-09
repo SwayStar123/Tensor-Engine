@@ -1,7 +1,8 @@
 """Test-result cache: a test whose recorded dependencies (`tests.result_record`) all hash as they did when it passed,
-starting from the same process-wide settings, is reported ``cached`` instead of run. Only passes are reused; a
-failure, a flaky outcome (a pass and a failure on the same dependencies) or an untrackable test always runs. A test
-depends on everything the earlier tests of its file ran (they may leave state in its fixtures and module). Every run
+starting from the same process-wide settings, markers and earlier tests of its file, is reported ``cached`` instead of
+run. Only passes are reused; a failure, a flaky outcome (a pass and a failure on the same dependencies) or an
+untrackable test always runs. Within a file only a prefix is reused: once a test of the file runs, every later one runs
+too, so a test that runs sees exactly the state its file's earlier tests leave in a plain run. Every run
 records the tests it ran and stores one blob: the new records plus the reused ones carried over, so the newest blob of
 an environment holds every reusable pass.
 
@@ -11,7 +12,9 @@ an environment holds every reusable pass.
 
 The store is ``RESULT_CACHE_STORE`` (a directory) or the R2 bucket (`tools.r2`). A missing store or a failed transfer
 prints a loud line and runs everything. Blobs live under ``test-results/<environment>/``; one older than ``EXPIRY`` is
-deleted by the run that stores a blob after it. A pytest run started inside a test is a plain run.
+deleted by the run that stores a blob after it. A pytest run started inside a test is a plain run. Out of reach (the
+plain suite is order-dependent there too): state a test of another file leaves outside what `tests.result_record`
+tracks.
 """
 import hashlib
 import importlib.metadata
@@ -35,9 +38,10 @@ EXPIRY = timedelta(days=7)
 DECISIONS = "result-cache-decisions.json"
 OFF = "RESULT_CACHE_OFF"            # --no-result-cache, for the workers
 PARENT = "RESULT_CACHE_PARENT"      # the pid of the run whose workers (its children) record with it
+NATIVE = ("OMP_", "MKL_", "OPENBLAS_", "PYTHONHASHSEED")      # read by native code, not seen by the recorder
 UNKEYED = {     # options that select, schedule or report; every other option is part of the environment key
-    "basetemp", "cacheclear", "cacheshow", "code_highlight", "color", "collectonly", "confcutdir", "deselect", "dist",
-    "distload", "durations", "durations_min", "failedfirst", "file_or_dir", "fold_skipped", "force_short_summary",
+    "basetemp", "cacheclear", "cacheshow", "code_highlight", "color", "collectonly", "confcutdir", "deselect",
+    "durations", "durations_min", "failedfirst", "file_or_dir", "fold_skipped", "force_short_summary",
     "fulltrace", "help", "ignore", "ignore_glob", "inifilename", "junitprefix", "keyword", "last_failed_no_failures",
     "lf", "loadscopereorder", "looponfail", "markers", "markexpr", "maxfail", "maxprocesses", "maxschedchunk",
     "maxworkerrestart", "newfirst", "no_header", "no_summary", "numprocesses", "pastebin", "px", "quiet",
@@ -46,16 +50,23 @@ UNKEYED = {     # options that select, schedule or report; every other option is
     "verbose", "version", "xfail_tb", "xmlpath", "no_result_cache", "result_cache_verify", "changed_since",
     "write_file_times", "expect_failure"}
 RECORDER: result_record.Recorder | None = None
+OWNER = None        # the config of the run that installed the recorder (not a run inside one of its tests)
 CACHE = pytest.StashKey["Cache"]()
 REASON = pytest.StashKey[str]()
+EARLIER = pytest.StashKey[str]()     # digest of the node ids before the test in its file, in this run
 
 
 def environment(config) -> dict:
     """What every record depends on: interpreter, platform, installed distributions, the recorder itself, pytest's
     configuration file, every option that is not selection, scheduling or reporting, and the worker count."""
+    import torch
     distributions = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions())
-    return {"python": sys.version, "platform": platform.platform(), "machine": platform.machine(),
-            "cores": os.cpu_count(), "workers": str(getattr(config.option, "numprocesses", None) or 1),
+    cpu = next((line for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")),
+               platform.processor()) if Path("/proc/cpuinfo").is_file() else platform.processor()
+    return {"python": sys.version, "platform": platform.platform(), "machine": platform.machine(), "cpu": cpu,
+            "kernels": torch.backends.cpu.get_cpu_capability(), "cores": os.cpu_count(),
+            "workers": str(getattr(config.option, "numprocesses", None) or 1),
+            "native": {k: v for k, v in sorted(os.environ.items()) if k.startswith(NATIVE)},
             "distributions": hashlib.sha256("\n".join(distributions).encode()).hexdigest()[:20],
             "sources": {Path(path).name: hashlib.sha256(Path(path).read_bytes()).hexdigest()[:20]
                         for path in sorted(result_record.OWN_FILES)} | {"pyproject": result_record.file_digest(
@@ -132,13 +143,13 @@ class Cache:
         self.worker = getattr(config, "workerinput", None)
         self.verify = config.getoption("result_cache_verify")
         self.decisions: dict[str, str] = {}
-        self.starts: dict[str, str] = {}        # node id of a hit -> the settings digest its record started from
+        self.starts: dict[str, str] = {}        # node id of a hit -> its record's `start_digest`
         self.reasons: Counter = Counter()
         self.details: dict[str, Counter] = {}
         self.entries = []           # (node id, outcome, flags, start, bits) of the tests this process ran
         self.phases: dict[str, dict] = {}
         self.collected: dict[str, result_record.Record] = {}
-        self.chains: dict[str, result_record.Fills] = {}     # test file -> the records of its tests run so far
+        self.ran_files: set[str] = set()       # the test files of which a test ran (their later tests run too)
         self.hidden = []
         self.store = None
         self.segments: list[Segment] = []
@@ -173,8 +184,9 @@ class Cache:
         """Store this run's records and the reused ones (not after an interrupted run, nor if a source changed)."""
         records = sorted(self.shared.glob("records-*.npz"))  # test-select: the workers' records, not sources
         segments = [s for path in records for s in load(path.read_bytes())]
-        moved = [key for s in segments for key, value in zip(s.keys, s.hashes) if key[0] in "fusbe"
-                 and RECORDER.pieces.current(key) != value]
+        now = result_record.Pieces()    # parsed afresh: a source edited during the run is seen
+        moved = [key for s in segments for key, value in zip(s.keys, s.hashes) if key[0] != "v"
+                 and now.current(key) != value]
         if moved:
             return f"sources changed during the run ({moved[0][1]}): nothing stored"
         for segment in segments:    # a pass and a failure on the same dependencies
@@ -211,6 +223,8 @@ class Cache:
             self.details.setdefault(kind, Counter())[part] += 1
 
     def write_records(self):
+        if not self.entries:
+            return
         pieces = RECORDER.pieces
         width = (len(pieces.keys) + 7) // 8
         rows = [np.frombuffer(entry[-1].to_bytes(width, "little"), dtype=np.uint8) for entry in self.entries]
@@ -230,26 +244,30 @@ def pytest_addoption(parser):
 @pytest.hookimpl(tryfirst=True)
 def pytest_load_initial_conftests(early_config, parser, args):
     """Install the recorder before any conftest or test module is imported, unless this is a plain run."""
-    global RECORDER
+    global RECORDER, OWNER
+    if RECORDER is not None:        # a pytest run inside a test of this process: a plain run
+        return
     if early_config.known_args_namespace.no_result_cache:
         os.environ[OFF] = "1"
     parent = os.environ.get(PARENT)
-    if os.environ.get(OFF) or (parent is not None and parent != str(os.getppid())):
+    worker = os.environ.get("PYTEST_XDIST_WORKER") and parent == str(os.getppid())
+    if os.environ.get(OFF) or (parent is not None and not worker):
         return
     if parent is None:
         os.environ[PARENT] = str(os.getpid())
     RECORDER = result_record.RECORDER = result_record.Recorder()
+    OWNER = early_config
     RECORDER.install()
     RECORDER.push(result_record.Record())       # configure- and collection-time code outside imports and modules
 
 
 @pytest.hookimpl(trylast=True)       # after the temporary-directory plugin
 def pytest_configure(config):
-    if RECORDER is None:
+    if config is not OWNER:
         return
     result_record.patch_seeds()
-    RECORDER.temp = str(Path(config._tmp_path_factory.getbasetemp()).resolve())
     cache = config.stash[CACHE] = Cache(config)
+    RECORDER.temp = str(cache.shared.parent)       # the run's temporary root, the workers' directories included
     config.pluginmanager.register(Recording(cache), "result cache recording")
     with RECORDER.quiet():
         if cache.worker is None:
@@ -259,14 +277,14 @@ def pytest_configure(config):
 
 
 def pytest_unconfigure(config):
-    if RECORDER is not None:
+    if config is OWNER:
         RECORDER.stop()
 
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_configure_node(node):
     if CACHE in node.config.stash:
-        node.workerinput["result_cache_shared"] = str(node.config.stash[CACHE].shared)
+        node.workerinput["result_cache_shared"] = str(node.config.stash[CACHE].shared)     # under the run's root
 
 
 def pytest_report_header(config):
@@ -280,7 +298,15 @@ def pytest_report_header(config):
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
-    if CACHE not in config.stash or config.stash[CACHE].verify != "hits":
+    """Note each test's earlier tests of its file (in this run's final order); a verify-hits run keeps only hits."""
+    if CACHE not in config.stash:
+        return
+    earlier: dict[str, list] = {}
+    for item in items:
+        before = earlier.setdefault(str(item.path), [])
+        item.stash[EARLIER] = result_record.source_index.digest("\n".join(before))
+        before.append(item.nodeid)
+    if config.stash[CACHE].verify != "hits":
         return
     decisions = config.stash[CACHE].decisions
     dropped = [item for item in items if decisions.get(item.nodeid) != HIT]
@@ -340,7 +366,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         write(f"result cache verify: {reasons[HIT]} would-be hits ran for real, {ran} other tests ran ({why or 'none'})")
     else:
         write(f"result cache: {ran} ran, {reasons[HIT]} cached ({why or 'no misses'})")
-    for kind in ("changed", "untrackable", "settings differ", "leaks global state"):
+    for kind in ("changed", "untrackable", "start differs", "leaks global state"):
         detail = sum((Counter(found.get(kind, {})) for found in gathered("details")), Counter())
         if detail:
             write(f"result cache: {kind}: " + ", ".join(f"{n} {d}" for d, n in detail.most_common(12)))
@@ -389,7 +415,7 @@ class Recording:
         """Report a frame that left process-wide settings or the environment changed. A later test reads such state
         safely: its reuse needs its recorded starting settings, and a variable a frame wrote links the writer."""
         after = result_record.State()
-        if (before.settings, before.environment) != (after.settings, after.environment):
+        if before.leaked(after):
             self.cache.details.setdefault("leaks global state", Counter())[what] += 1
         return after
 
@@ -398,33 +424,36 @@ class Recording:
         cache = self.cache
         reason = cache.decisions.get(item.nodeid, "no record")
         before = result_record.State()
-        if reason == HIT and cache.starts[item.nodeid] != before.digest():
-            reason = "settings differ: from the recorded run's"
+        start = start_digest(item, before)
+        if reason == HIT and not cache.verify and str(item.path) in cache.ran_files:
+            reason = "an earlier test of its file ran"
+        elif reason == HIT and cache.starts[item.nodeid] != start:
+            reason = "start differs: the settings, markers or earlier tests of its file"
         reused = reason == HIT and not cache.verify
         cache.count(reason)
         item.stash[REASON] = HIT if reused else "runs"     # a verify run runs its would-be hits
         if reused:
             return (yield)
+        cache.ran_files.add(str(item.path))
         record = RECORDER.push(result_record.Record())
         try:
             return (yield)
         finally:
             RECORDER.pop(record)
-            record.links.update(linked for fixturedef in fixturedefs(item)
-                                if (linked := getattr(fixturedef, "result_record", None)) is not None)
+            for fixturedef in fixturedefs(item):
+                if (linked := getattr(fixturedef, "result_record", None)) is not None:
+                    record.links.add(linked)
+                    record.watching.add(f"fixture {fixturedef.argname} {id(fixturedef)}")
             if (collected := cache.collected.get(str(item.path))) is not None:
                 record.links.add(collected)
-            chain = cache.chains.setdefault(str(item.path), result_record.Fills())
-            record.fills.add(chain)     # the pieces of what the file's earlier tests ran, not their flags
             bits, flags = RECORDER.close(record)
             after = self.leaked(before, item.nodeid)
             flags = set(flags) | result_record.random_flags(before, after)
-            chain.records.append(record)
             outcome = outcome_of(cache.phases.pop(item.nodeid, {}))
             if flags:
                 cache.entries.append((item.nodeid, "untrackable", "; ".join(sorted(flags)), "", 0))
             elif outcome is not None:
-                cache.entries.append((item.nodeid, outcome, "", before.digest(), bits))
+                cache.entries.append((item.nodeid, outcome, "", start, bits))
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item):
@@ -451,6 +480,16 @@ class Recording:
         finally:
             RECORDER.pop(record)
             fixturedef.result_record = record
+            if fixturedef.cached_result is not None:    # its value: what a test changes in it, a later one reads
+                RECORDER.watched[f"fixture {fixturedef.argname} {id(fixturedef)}"] = fixturedef.cached_result[0]
+
+
+def start_digest(item, state) -> str:
+    """What a test starts from besides its recorded pieces: the process-wide settings, its markers (hooks may add
+    them), and the earlier tests of its file in this run."""
+    marks = [(mark.name, [a if isinstance(a, (str, int, float, bool, type(None))) else type(a).__name__
+                          for a in (*mark.args, *sorted(mark.kwargs.items()))]) for mark in item.iter_markers()]
+    return result_record.source_index.digest(repr((state.settings_digest(), marks, item.stash[EARLIER])))
 
 
 def outcome_of(phases: dict) -> str | None:

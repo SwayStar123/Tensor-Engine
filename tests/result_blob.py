@@ -85,7 +85,7 @@ class Current:
 
 def decide(segments) -> tuple[dict, dict]:
     """(node id -> ``hit`` or the reason it runs, node id of a hit -> (segment, row) of the record it reuses). A failed
-    or flaky record on unchanged dependencies outweighs a reusable pass."""
+    or flaky record on unchanged dependencies, or any untrackable one, outweighs a reusable pass."""
     current, found = Current(), {}
     for number, segment in enumerate(segments):
         changed = segment.changed(current)
@@ -102,8 +102,8 @@ def decide(segments) -> tuple[dict, dict]:
     decisions, reused = {}, {}
     for nodeid, entries in found.items():
         verdicts = [verdict for verdict, *_ in entries]
-        decisions[nodeid] = next((v for v in verdicts if v in ("failed", "flaky")), HIT if HIT in verdicts
-                                 else verdicts[0])
+        vetoes = [v for v in verdicts if v in ("failed", "flaky") or v.startswith("untrackable")]
+        decisions[nodeid] = vetoes[0] if vetoes else HIT if HIT in verdicts else verdicts[0]
         if decisions[nodeid] == HIT:
             reused[nodeid] = next((number, row) for verdict, number, row in entries if verdict == HIT)
     return decisions, reused
