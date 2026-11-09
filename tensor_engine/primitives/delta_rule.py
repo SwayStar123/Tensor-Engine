@@ -394,7 +394,8 @@ class DeltaRule(Primitive):
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
         # exactly a unit-L2 root's normalised axes (its trailing extents): theta = ||k||^2 = 1, so o_t = v_t
-        # (claims.DELTA_RULE_SELF_READ). The root's gradient is the maps' transpose applied to do/dq + do/dk = 0 only
+        # (claims.DELTA_RULE_SELF_READ). The unit root's gradient is the maps' transpose of do/dq + do/dk, which is radial
+        # (nonzero), so the normalisation's pullback annihilates it and the gradient into the norm's input is zero; only
         # if the gradient passes back along both paths: a cut one (a detached q or k) leaves the other's nonzero term
         from . import of
         k = op.inputs[1]
