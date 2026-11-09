@@ -479,6 +479,27 @@ def test_build_continues_when_the_fetch_fails_and_warns_when_the_upload_fails(pr
     assert err.count("WARNING: the Lean cache") == 2 and "HTTP 403" in err and "not shared" in err
 
 
+def test_a_build_that_changes_nothing_reuses_the_fetched_module_objects(project, store):
+    assert lean_cache.build([], False) == 0
+    store.calls.clear()
+    puts = len(store.puts)
+    assert lean_cache.build([], False) == 0
+    gets = [key for kind, key in store.calls if kind == "get"]
+    assert sorted(gets) == sorted(module_key(m) for m in (*TARGETS, "Fake.C"))      # the fetch's GETs only
+    assert [kind for kind, _ in store.calls].count("list") == 1 and len(store.puts) == puts
+    assert [key for kind, key in store.calls if kind in ("put", "head")] == [lean_cache.STAMP]
+
+
+def test_a_module_object_written_since_the_fetch_is_read_again(project, store, tmp_path):
+    key, seen = module_key("Fake.A"), {}
+    lean_cache.build([], False)
+    since = datetime.now(timezone.utc) - timedelta(days=1)            # the fetch happened before the object was written
+    seen[key] = b'"2026-03-17"\n'
+    store.calls.clear()
+    lean_cache.upload(store, mapping_path(tmp_path), lean_cache.closure_digests(), seen, since)
+    assert ("get", key) in store.calls
+
+
 def test_a_gc_failure_has_its_own_warning(project, store, capsys, monkeypatch):
     real = store.list
 

@@ -273,12 +273,16 @@ def artifact_key(prefix: str, name: str) -> str:
     return f"{prefix}/{name.split('.')[0]}.art"
 
 
-def fetch() -> None:
+def fetch(seen: dict | None = None) -> None:
+    """Download the cached modules; ``seen`` collects each module object's body (None: absent) for the upload."""
     fetch_mathlib()
     store, prefix, started = Store(), scope(), time.time()
     digests = closure_digests()
+    keys = [f"{prefix}/modules/{digest}.jsonl" for digest in digests.values()]
     with ThreadPoolExecutor(WORKERS) as pool:
-        blobs = list(pool.map(lambda digest: store.get(f"{prefix}/modules/{digest}.jsonl"), digests.values()))
+        blobs = list(pool.map(store.get, keys))
+    if seen is not None:
+        seen.update(zip(keys, blobs))
     found = [read_object(blob) for blob in blobs if blob is not None]
     if found:
         if len({schema for schema, _ in found}) > 1:
@@ -296,9 +300,9 @@ def fetch() -> None:
           f"({time.time() - started:.0f}s)")
 
 
-def try_fetch() -> int:
+def try_fetch(seen: dict | None = None) -> int:
     try:
-        fetch()
+        fetch(seen)
     except FAILURES as error:
         warn("fetch", error, "`lake build` will rebuild what is missing (hours for a cold project).")
         return 1
@@ -332,15 +336,16 @@ def is_fresh(modified: datetime | None) -> bool:
 
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
-                  artifacts: Path, listing: dict[str, datetime]) -> tuple[int, int]:
+                  artifacts: Path, listing: dict[str, datetime], known: dict[str, bytes]) -> tuple[int, int]:
     """Put a module's mappings, merged over the stored ones, after their artifacts; (objects, bytes) sent.
 
-    ``listing`` maps the scope's stored keys to their last-modified times. An entry stays only if its artifact is
+    ``listing`` maps the scope's stored keys to their last-modified times, ``known`` holds the bodies already fetched
+    and unchanged since. An entry stays only if its artifact is
     fresh or was re-put here from the local cache, so the object never outlives an artifact; an unchanged fresh
     object is left.
     """
     key, sent, old = f"{prefix}/modules/{digest}.jsonl", [0, 0], {}
-    old_body = store.get(key) if key in listing else None
+    old_body = known[key] if key in known else store.get(key) if key in listing else None
     if old_body is not None:
         with contextlib.suppress(CacheError):
             old_schema, old_entries = read_object(old_body)
@@ -370,7 +375,9 @@ def cache_artifacts() -> Path:
     return Path(done.stdout.strip(), "artifacts")
 
 
-def upload(store, mappings: Path, digests: dict[str, str]) -> None:
+def upload(store, mappings: Path, digests: dict[str, str], seen: dict | None = None,
+           since: datetime | None = None) -> None:
+    """Upload the build's mappings; ``seen`` are the module objects fetched at ``since``, reused unless rewritten."""
     schema, entries = read_object(mappings.read_bytes())
     owners, prefix, started = trace_owners(), scope(), time.time()
     per_module, orphans = {}, []
@@ -383,9 +390,10 @@ def upload(store, mappings: Path, digests: dict[str, str]) -> None:
         print(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}",
               file=sys.stderr)
     artifacts, listing = cache_artifacts(), {key: modified for key, modified, _ in store.list(f"{prefix}/")}
+    known = {key: body for key, body in (seen or {}).items() if body is not None and listing.get(key, since) < since}
     with ThreadPoolExecutor(WORKERS) as pool:
         sent = list(pool.map(lambda module: upload_module(store, prefix, digests[module], schema, per_module[module],
-                                                          artifacts, listing), per_module))
+                                                          artifacts, listing, known), per_module))
     print(f"lean cache: uploaded {sum(n for n, _ in sent)} objects, {sum(b for _, b in sent)} bytes "
           f"({time.time() - started:.0f}s)")
 
@@ -421,11 +429,11 @@ def gc_if_due(store) -> None:
         gc(store)
 
 
-def share(mappings: Path, digests: dict[str, str]) -> None:
+def share(mappings: Path, digests: dict[str, str], seen: dict, since: datetime) -> None:
     """Upload what a build touched, then gc if due; each failure is a loud warning."""
     try:
         store = Store()
-        upload(store, mappings, digests)
+        upload(store, mappings, digests, seen, since)
     except FAILURES as error:
         warn("upload", error, "this build is not shared: other machines will rebuild it.")
         return
@@ -441,7 +449,8 @@ def build(targets: list[str], no_cache: bool) -> int:
         shutil.rmtree(BUILD, ignore_errors=True)
         with tempfile.TemporaryDirectory() as cache:
             return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
-    try_fetch()
+    seen, since = {}, datetime.now(timezone.utc)
+    try_fetch(seen)
     try:
         digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
     except FAILURES as error:
@@ -451,7 +460,7 @@ def build(targets: list[str], no_cache: bool) -> int:
         mappings = Path(tmp, "mappings.jsonl")
         status = lake("build", "-o", str(mappings), *targets).returncode
         if digests and mappings.exists():
-            share(mappings, digests)
+            share(mappings, digests, seen, since)
     return status
 
 
