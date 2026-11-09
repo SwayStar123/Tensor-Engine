@@ -7,8 +7,8 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
-                   bounded, derived_scale_tail, init_value, mapped_parameter, param_along, passes, rescaled,
-                   weight_gradient, same_axes)
+                   bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
+                   refuse_unknown_gain, rescaled, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -103,7 +103,7 @@ class Gain(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence()     # its input times a parameter deterministic at init
+        return Dependence()     # its input times a parameter independent of it at init
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.param(op),))
@@ -122,7 +122,7 @@ class Gain(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w is deterministic at init
+        return xs[0]                        # w multiplies, independent of x: x's oddness holds
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
@@ -154,12 +154,12 @@ class Gain(Primitive):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.ones(shape) * scale        # gains start at their scale
+        return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
+        refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
         w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
 

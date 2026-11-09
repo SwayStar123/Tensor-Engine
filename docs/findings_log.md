@@ -21,6 +21,21 @@ fails to exist: ReLU kinks are crossed along the interpolation.
 `NORMALIZED_STREAM_TRANSPORT` now says both, and `Residual.issues` reports a branch not ended by a norm with ε > 0.
 p27's discharge conditions (α = ½ at fixed n: C³ activations, ε_b > 0; α = 1 jointly: Lipschitz activations, ε_b > 0)
 stay unverified (`normalized_stream.md`).
+## 2026-11-08 — A write repeated in every block adds coherently; its mean-zero rest does not
+
+Task 101. A residual write w_l = c + v_l with c the same in every block and v_l mean zero given the earlier blocks
+sums to L c + O(sqrt L |v|) (claims.SUM_OF_MEAN_PLUS_NOISE). Master read every non-identical write as a CLT sum: for
+w = E[token] + W norm(stream) it derived σ(E) = L^-1/2 and a unit stream, while the stream grows as L^1/2. Measured at
+init on width = depth = r (r = 4..64, held-out seeds 1000-1005, `tests/test_coherent_writes_finite.py`): at the
+engine's σ(E) = L^-1 RMS(stream) slope 0.006 ± 0.005 (derived 0), its component along the rows −0.004 ± 0.003; at
+master's σ(E) the stream grows 0.512 ± 0.004 (rows 0.499 ± 0.002), rejecting the unit stream master derived. Through a
+per-block sign-symmetric gate the writes are mean zero: a random gain 0.068 ± 0.053, a random scalar gate
+0.009 ± 0.015 against 0, both rejecting the coherent +1/2. A plain log-log fit rejected the derived slope at these
+sizes on seeds 0-5 (−0.017 ± 0.003, the varying writes' √L sum still decaying beneath); the fit carries the next part
+as an independent correction. Not derived (stated): writes reading the stream directly, nonlinear ops of varying
+inputs (relu(W x) keeps a mean), identical parts through tied matrices or hyper-residual write weights, per-layer
+buffers, pretrained per-block values (read coherently, the bound).
+
 ## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
 
 Task 97. The coherent reading of a tied head now takes its own component's derived scale (through the sqrt(d) factor,
