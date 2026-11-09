@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — Exact gate nulls: the two-cone lack of fit halves DeepSeek's gate-1a.1 seeds; Llama's count is set by its pilot; the divergence-valid drift gate is valid but powerless under divergence at 16 seeds
+
+Task 104 (gpt-6-pro's P37, P38; PROTOCOL change log 2026-11-09, exact gate null and divergence-valid drift gate).
+P37 and P38 checked in exact rationals / outward intervals (`python -m experiments.p37_checks`, `p38_checks`): none
+refuted. #148's widened box was valid, only loose. Gate 1a.1, same CPU pilots, #148 → now: Llama 95 % count 274 → 260
+(plug-in 28 → 24); DeepSeek's registered pilot 2800 → 1800 and expected count 17419 → 8599 (plug-in 9304 → 4596). The
+two-cone statistic does not depend on the normaliser, so the pilot serves a's t-test and the count only. At Llama's
+7-seed pilot the 95 % bound is ~10× the plug-in: χ² and delta-method bounds on the pilot's covariance and curve set the
+count (14 / 28 / 56-seed pilots: 84 / 52 / 40). Gate 2.1: P38's own Bonferroni contrast-box gate passes 0 / 500
+drift-0 draws at 16 seeds where the t reach passes 0.12–0.33, and its joint sign-flip refinement's critical count at
+the true means equals Bonferroni's 15 / 16 in every draw (no gain). Shipped instead: P38's certified signs on #148's
+reach tests, OR-ed per width with the t reach at (0.045, 0.005); level ≤ 0.05 under any divergence (measured 0.000 at
+±τ on five laws including loss-dependent divergence). Power under divergence is ≈ 0 at 16 seeds (mnar 0.01, diverge
+0.00): the not-a-knot spline is global, so one missing loss uncertifies its seed at every m of its width and leaves
+only a slope sign test needing 15 / 15. Power there needs a local estimand or certified bounds on diverged losses.
+
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
 Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after
