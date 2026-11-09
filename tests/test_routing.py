@@ -1203,7 +1203,8 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     assert vanishing == (ray is not None)
     assert vanishing != pinned
     names = {s.name for s in d.stated}
-    assert ("two-scale selection" in names) == vanishing and ("boundary avoidance" in names) != vanishing
+    assert ("two-scale selection" in names) == vanishing
+    assert ("boundary avoidance" in names) != vanishing
 
 
 def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
