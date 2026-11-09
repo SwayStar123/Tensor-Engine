@@ -161,7 +161,7 @@ class Rung(Choice):
     """How far a stated assumption is discharged (`Stated.rung`)."""
     STATED = "stated"               # taken on trust
     PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
-    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
+    CHECKED = "checked"             # a `validate` check confirms or refutes it per model (`Stated.check`)
     IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
 
 
@@ -180,7 +180,9 @@ class Stated:
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
-    confirms or refutes it on the user's module; ``irreducible``: why it is a fact of the user's data or intent."""
+    reads it on a model (a `validate.ShippedModel` or `validate.UserModule`) and returns its `validate.Verdict`;
+    ``irreducible``: why it is a fact of the user's data or intent. The rung is the kind of evidence that exists;
+    whether a check confirmed it on a given model is that check's verdict."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -654,7 +656,8 @@ def bounded_data(name: str) -> Stated:
         f"bounded data entries at {name}",
         f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. normalised pixels; not "
         "Gaussian noise or heavy-tailed raw data). An on-range activation's input premise downstream rests on it; a "
-        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).")
+        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).",
+        irreducible="the entries' range is the data's: the graph sees only the input's shape")
 
 
 MOVING_BETA_STEP_BOUND = Stated(
@@ -847,7 +850,8 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
 PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
-    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
+    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)",
+    irreducible="how the tokens per step grow (more sequences or longer ones) is the user's batch schedule")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(
@@ -880,12 +884,20 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
-# claims (no `Claim.over`): it weighs epsilon against the moment, not the terms of a growing sum
+# Stated by every op that divides by sqrt(moment + eps) (norms, the normalised residual, a depth read's keys), on every
+# read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms; no `Claim.over`: it weighs epsilon against the moment, not the terms
+# of a growing sum). Along an axis the eps crossovers (`solve._eps_crossovers`) place where it stops.
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
-    "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
-    "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
+    "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
+    "epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled "
+    "structurally.",
+    check="norm_eps_dominance")
+# Its remainder, stated beside it by the same ops (`Primitive.stated`; not in `assumes`, read by the init certificates)
+NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
+    "norm eps dominance beyond the sample",
+    "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
+    "least epsilon: an input's change does not cancel its init part below it.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
@@ -984,7 +996,14 @@ UNIFORM_IDS = Stated(
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained")
+    "bounds the safe size from above only for a K that is attained",
+    irreducible="the ids' law is the data's: the graph sees only the vocabulary's size")
+
+
+INDEPENDENT_TOKENS = Stated(
+    "independent tokens and targets",
+    "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the "
+    "data, approximate for text, whose next token depends on its context (`DataLaw`)")
 
 
 @dataclass(frozen=True)
@@ -1015,8 +1034,10 @@ class DataLaw:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
-        return (Stated("data law", f"token inputs i.i.d. {describe(self.tokens)}; targets independent of the inputs, "
-                                   f"{describe(self.targets)}"),)
+        declared = self.tokens is not None and self.targets is not None
+        return (Stated("data law", f"token inputs {describe(self.tokens)}; targets {describe(self.targets)}",
+                       irreducible="the token and target laws are the user's, declared" if declared else ""),
+                INDEPENDENT_TOKENS)
 
 
 @dataclass(frozen=True)
