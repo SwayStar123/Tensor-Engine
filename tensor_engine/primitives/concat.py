@@ -76,10 +76,11 @@ class Concat(Gather, Primitive):
     def position_count(self, op, inputs):
         if op.attrs["along"] == "features":
             return super().position_count(op, inputs)
-        leading = [size for size in inputs if all(other.le(size) for other in inputs)]
-        if not leading:
+        from ..positions import leading
+        top = leading(inputs)
+        if top is None:
             raise ValueError(f"{op.output.name}: concatenated position counts {inputs} have no leading monomial")
-        return leading[0]
+        return top
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum

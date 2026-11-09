@@ -1,7 +1,8 @@
 # Done
 
-- 2026-11-09 (task 108, group 1): Q-1/Q-2 position-count lineage fixes pool parameter gradients and enables growing
-  position means/sums; controls replace pool's coherent offsets, with the absolute init-gradient baseline gap recorded.
+- **Position counts (task 108 group 1, 2026-11-09).** Per-tensor position counts from physical layouts and primitive
+  count rules (`positions.py`); a parameter use reads its count over the loss's and transports the declared P_eff.
+  Closes Q-1 (pool upstream gradients, pool conformance without offsets) and Q-2 (growing means and sums derive).
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

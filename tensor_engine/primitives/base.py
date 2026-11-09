@@ -71,6 +71,7 @@ from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
+from ..positions import effective_positions
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -1067,12 +1068,15 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
+def weight_gradient(op: Op, d: Derivation, effective: Mono | None = None, share: Mono = ONE,
+                    within: Mono = ONE) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
     zeros), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in training). P_eff
-    (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over all the terms
-    when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    (``effective`` <= uses; default the use's transported declaration, `positions.effective_positions`) sets only its
+    coherence: independent over batch x P_eff in training (over all the terms when there are fewer), over every term
+    at init (claims.EQUICORRELATED_SUM)."""
+    effective = effective_positions(op, d.graph.positions) if effective is None else effective
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "

@@ -230,7 +230,7 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
     bind_positions(graph)
-    examples = BATCH + effective_positions(op) + parameter_exposures(graph)[name].scale
+    examples = BATCH + effective_positions(op, Mono()) + parameter_exposures(graph)[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
     fan_in, fan_out = _fans(op)

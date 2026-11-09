@@ -21,7 +21,7 @@ the weights' change are the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE)
 values' gradient is the weight times g (g - size, exact per entry: every value entry feeds one output entry); the
 weights' change acts on the values coherently over the block in training (activation alignment, as attention's). The
 bias B is a vector parameter (no fan-in): a logit, O(1) at init and O(1) per step at most; its gradient per position
-is the logits'. Use/loss position ratios transport the declared loss-level P_eff to each parameter use.
+is the logits'; each slot's bias is used once per output block, at the T / r pooled positions (`positions.bind`).
 """
 from __future__ import annotations
 
@@ -33,7 +33,6 @@ from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, T
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from ..positions import effective_positions
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
@@ -150,7 +149,7 @@ class Pool(Primitive):
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
-            sums += (weight_gradient(op, d, effective_positions(op)),)
+            sums += (weight_gradient(op, d),)
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
@@ -270,18 +269,13 @@ class Pool(Primitive):
                                  [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        graph = conformance_graph()
-        baseline = -float(graph.positions.get("compression")) / 2
-        why = ("the per-use gradient baseline omits the absolute init averaging over independent loss entries; "
-               "the use/loss ratio is derived, but the missing loss-level P_eff^-1/2 shifts every parameter gradient")
+        # gradients are measured at init: compare them with the init-scale reading (a use at T / r positions averages
+        # r times fewer independent terms than the declared positions', `solve._param_uses`)
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),
-                                       ("gradient_scale", "init")),
-                               deviations=lambda: tuple(Deviation("param", name, "lower", why,
-                                                                   axis="compression", offset=baseline)
-                                                        for name in graph.params))
+                                       ("gradient_scale", "init")))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
@@ -317,7 +311,8 @@ class Pool(Primitive):
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
         if name:     # one use of each slot's bias per output block
             feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
-            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes) - block.size
+            uses = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
+            out.producer.attrs["uses"] = uses - block.size
         return Value(out, axes)
 
 
@@ -329,7 +324,6 @@ def conformance_graph() -> Graph:
     g = Graph()
     feats, d, d2 = g.dim("feats"), g.dim("d", width=1), g.dim("d2", width=1)
     block = g.dim("block", compression=1)
-    g.positions = g.seq - block.size        # the numerical case's independent loss entries are its T / r outputs
     h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     plain = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled")
     overlapped = g.pool(g.linear(h, d2, "W_v2"), g.linear(h, d2, "W_z2", zero_init=True), block, "pooled_overlap",

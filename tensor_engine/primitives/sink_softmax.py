@@ -24,7 +24,6 @@ from ..assumptions import SPREAD_ATTENTION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
-from ..positions import effective_positions
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from ..rulelang import semantics
@@ -129,11 +128,11 @@ class SinkSoftmax(Primitive):
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
-        uses (`weight_gradient`, P_eff transported to this use's positions): per use -p_sink times the weighted gradient sum."""
+        uses (`weight_gradient`): per use -p_sink times the weighted gradient sum."""
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, effective_positions(op)),)
+            sums += (weight_gradient(op, d),)
         return sums
 
     def visible_keys(self, op):

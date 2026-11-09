@@ -28,10 +28,8 @@ def extent_scale(graph, extent) -> Mono:
         return sum(scales, ONE)
     if kind == "floordiv":
         return scales[0] - scales[1]
-    if kind == "add":
-        leading = [s for s in scales if all(t.le(s) for t in scales)]
-        if leading:
-            return leading[0]
+    if kind == "add" and (top := leading(scales)) is not None:
+        return top
     if kind in ("conv", "pool") and all(s == ONE for s in scales[1:]):
         return scales[0]
     if kind == "slice":
@@ -56,31 +54,35 @@ def selected_count(source: Mono, index) -> Mono:
 
 
 def count(graph, tensor, known=None) -> Mono:
-    """Positions of one sample, excluding feature coordinates and the batch."""
+    """Positions of one sample, excluding feature coordinates and the batch; ``known`` memoises (the graph's ops are
+    in build order, so each op's inputs are counted before it)."""
+    known = {} if known is None else known
+    for op in graph.ops:
+        if tensor in known:
+            break
+        if op.output not in known:
+            known[op.output] = _count(graph, op.output, [_input(graph, x, known) for x in op.inputs])
+    return known[tensor] if tensor in known else _input(graph, tensor, known)
+
+
+def _input(graph, tensor, known) -> Mono:
+    if tensor not in known:
+        known[tensor] = _count(graph, tensor, [])
+    return known[tensor]
+
+
+def _count(graph, tensor, inputs: list[Mono]) -> Mono:
     from .primitives import of
 
-    known = {} if known is None else known
-    if tensor in known:
-        return known[tensor]
+    op = tensor.producer
+    if tensor.physical_layout is None and op is not None:     # the frontend records selectors after building
+        tensor.layout = of(op).output_layout(op)
     layout = tensor.physical_layout
-    if layout is None and tensor.producer is not None:
-        layout = of(tensor.producer).output_layout(tensor.producer)
-        tensor.layout = layout
     if layout is not None and "infer" not in layout:
-        result = sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
-    elif tensor.producer is None:
-        result = graph.seq
-    else:
-        op = tensor.producer
-        inputs = [count(graph, x, known) for x in op.inputs]
-        layout = tensor.physical_layout
-        if layout is None:
-            layout = of(op).output_layout(op)
-            tensor.layout = layout
-        result = (sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
-                  if layout is not None and "infer" not in layout else of(op).position_count(op, inputs))
-    known[tensor] = result
-    return result
+        return sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
+    if op is None:
+        return graph.seq
+    return of(op).position_count(op, inputs)
 
 
 def parameter_count(graph, op, known=None) -> Mono:
@@ -91,18 +93,33 @@ def parameter_count(graph, op, known=None) -> Mono:
                                  parameter=count(graph, op.output, known))
 
 
+def leading(counts) -> Mono | None:
+    """The count every other one is at most, if any."""
+    return next((c for c in counts if all(other.le(c) for other in counts)), None)
+
+
 def bind(graph) -> None:
-    """Bind loss-relative counts after the graph's losses and layouts are known; declarations stay intact."""
+    """Record each parameter use's count relative to the loss's (``loss_ratio``: the executed mean loss's per-use
+    factor) and to the inputs' (``position_ratio``: transports the declared P_eff, a statement about the data's
+    positions); declarations stay intact."""
     known = {}
     losses = {count(graph, tensor, known) for tensor in graph.loss_inputs}
     if len(losses) > 1:
         raise ValueError(f"parameter gradients need one loss position count; loss inputs have counts {losses}")
     loss = next(iter(losses), graph.seq)
-    for op in graph.ops:
-        if op.param is not None:
-            op.attrs["position_ratio"] = parameter_count(graph, op, known) - loss
+    uses = {op: parameter_count(graph, op, known) for op in graph.ops if op.param is not None}
+    inputs = {count(graph, t, known) for t in graph.tensors.values() if t.producer is None}
+    data = leading(inputs)
+    if data is None:            # the declaration can then only name the one count every use and the loss share
+        if set(uses.values()) - {loss}:
+            raise ValueError(f"transporting the declared P_eff needs a leading graph-input position count; inputs "
+                             f"have {sorted(map(str, inputs))}")
+        data = loss
+    for op, use in uses.items():
+        op.attrs["loss_ratio"] = use - loss
+        op.attrs["position_ratio"] = use - data
 
 
-def effective_positions(op) -> Mono:
-    """Transport the declared loss-level independence to this parameter use."""
-    return op.attrs.get("positions", ONE) + op.attrs.get("position_ratio", ONE)
+def effective_positions(op, declared: Mono) -> Mono:
+    """The use's declared P_eff (``declared`` where it has none) transported to its positions (`bind`)."""
+    return op.attrs.get("positions", declared) + op.attrs.get("position_ratio", ONE)

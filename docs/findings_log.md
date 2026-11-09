@@ -1,21 +1,17 @@
 # Findings log
 
-## 2026-11-09 — Parameter gradients follow their use and loss position counts
-
-Tensor gradients are the position-summed loss's. For a parameter used at P_use positions and a loss averaged over
-P_loss positions, dL/dW = (P_use/P_loss) mean_uses(g ⊗ act). Before a block-r pool the factor r cancels its 1/r
-backward, correcting upstream gradients from compression^-1 to compression^0 (and the corresponding eps / SGD lr).
-A growing T-position mean similarly cancels 1/T; its readout has one position even with keepdim. Noise reads the
-declared loss-level P_eff times P_use/P_loss, rather than replacing correlation with slot counts. Pool conformance
-declares independent loss entries (T/r), so a pooling-bias row has T/r independent uses. Physical layouts and primitive
-count rules carry these ratios; the former coherent +1 corrections are gone. The legacy per-use init-gradient
-baseline still omits absolute P_eff,loss^-1/2 averaging. Conformance retains that common declared-baseline gap;
-adding full averaging globally would change uniform graphs with growing declarations, beyond a count-ratio fix.
-Fixed-sequence controls retain the transported P_eff when checking gradient and update exponents. A finite score-bias table still
-needs its growing row-exposure law; total pair counts do not determine which relative-offset or bucket rows grow.
-
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
+
+## 2026-11-09 — Parameter gradients follow their use's position count
+
+Tensor gradients are the position-summed loss's; the executed step averages the loss over its P_loss positions, so a
+parameter used at P_use positions per sample reads (P_use / P_loss) times its use mean. Before a block-r pool this
+factor r cancels the 1/r backward: upstream gradients are compression^0, not ^-1 (eps and SGD lr follow); the pool
+conformance case passes without its hand offsets. A mean over T positions cancels its 1/T the same way, so growing
+mean-pooled classifiers derive. The declared P_eff describes the data's positions (the graph inputs'); a use at
+r times fewer positions averages r times fewer independent terms, so a pool bias's P_eff is P_eff / r and a mean's
+readout reads one. Uniform counts derive as before (derivation golden unchanged).
 
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 

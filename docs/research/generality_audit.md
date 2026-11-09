@@ -14,14 +14,8 @@ Effort: S < 1 day, M days, L a week+.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
 
 ## 3. Missed coverage
-- Absolute init-gradient averaging over the declared loss-level P_eff is absent from the legacy per-use baseline.
-  Pool conformance records its common P_eff^-1/2 gap; adding it globally changes uniform-count graphs, so it needs a
-  separate baseline-convention change rather than an exception for pools or a silent uniform-count exemption.
-- Growing score-bias tables remain refused: a finite index table supplies no row-exposure law as queries/keys grow
-  (an exact offset and a saturated bucket have different powers). Growing spatial windows need their Jacobian rules.
-- Exact-zero logits inherit their source's finite scale bound: a second uniform pool after a shrinking average gets
-  a false vanishing-logit diagnostic. `test_nested_pool_counts_compose_with_an_equivalent_single_pool` records it;
-  missing: regime applicability at an exact zero, distinct from its nonzero terms' asymptotic scale.
+- Growing `score_bias` tables stay refused: a literal index table carries no row-exposure law as positions grow
+  (detail Q-2). S-M.
 - **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.
 - **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
@@ -79,8 +73,8 @@ Effort: S < 1 day, M days, L a week+.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
 ## Closed
-- Q-1 / Q-2 (task 108, group 1): use/loss position ratios normalize gradients and transport declared P_eff; growing
-  means/sums derive. Open remainder: growing score-bias tables need an executed row-exposure law, not total counts.
+- Q-1 / Q-2 (task 108, group 1): per-tensor position counts; each parameter use reads P_use / P_loss and its
+  transported P_eff. Growing score-bias tables stay open (above).
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
 - Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1

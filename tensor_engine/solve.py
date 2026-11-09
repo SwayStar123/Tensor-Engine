@@ -92,7 +92,7 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, param_geometry, sequence_uses, use_norm
+from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .positions import bind as bind_positions, effective_positions
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
@@ -4863,18 +4863,12 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            ratio = op.attrs["position_ratio"]
-            average = ONE
-            if ctx.assumptions.gradient_scale == GradientScale.INIT:
-                baseline = op.attrs["positions"]
-                terms = effective_positions(op)
-                if "in" in primitives.of(op).param_roles(op) and is_lookup_input(op.inputs[0]):
-                    x = op.inputs[0]
-                    share = LOOKUP_ENCODINGS[x.encoding].share(x.size, sequence_uses(op))
-                    baseline = mono_max([ONE, baseline + share])
-                    terms = mono_max([ONE, terms + share])
-                average = rules.gradient_common(terms, ctx.assumptions) - rules.gradient_common(baseline, ctx.assumptions)
-            uses.setdefault(op.param.name, []).append(g + activation + ratio + average
+            # the executed mean loss is P_use / P_loss times the use mean; at init a use at a transported P_eff
+            # averages its independent terms over that many positions, relative to the declared one's
+            declared = op.attrs.get("positions", graph.positions)
+            transported = (rules.gradient_common(effective_positions(op, graph.positions), ctx.assumptions)
+                           - rules.gradient_common(declared, ctx.assumptions))
+            uses.setdefault(op.param.name, []).append(g + activation + op.attrs["loss_ratio"] + transported
                                                      + tied.get(op.param.name, ONE))
     return uses
 

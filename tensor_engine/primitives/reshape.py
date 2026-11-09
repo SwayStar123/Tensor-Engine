@@ -201,7 +201,7 @@ class Reshape(Gather, Primitive):
             else:
                 raise ValueError(f"{op.output.name}: position selector needs its verified axis layout")
             return inputs[0] - source + selected_count(source, index)
-        if {"physical_index", "position_index"} & op.attrs.keys():
+        if "physical_index" in op.attrs:
             raise ValueError(f"{op.output.name}: position selection needs its verified output layout")
         if "physical_shape" in op.attrs or not op.attrs.get("slice"):
             return inputs[0] + op.inputs[0].size - op.output.size

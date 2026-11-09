@@ -513,8 +513,6 @@ class Graph:
 
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        if param is not None:
-            attrs.setdefault("positions", self.positions)
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
@@ -545,8 +543,10 @@ class Graph:
 
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
                         name: str | None = None, base: int | None = None, *, positions: Mono | None = None) -> Mono:
-        """Hard uses: external axes times feature axes on which the parameter is broadcast. ``base``: the external
-        part's traced value at the base build, recorded with the broadcast axes' as use ``name``'s (`base_uses`)."""
+        """Hard uses: external axes times feature axes on which the parameter is broadcast. The external part defaults
+        to the graph's ``uses``, declared at ``seq`` positions, moved to the use's ``positions`` (default ``x``'s; at
+        least one). ``base``: the external part's traced value at the base build, recorded with the broadcast axes' as
+        use ``name``'s (`base_uses`)."""
         count = uses
         if count is None:
             positions = self.position_count(x) if positions is None else positions

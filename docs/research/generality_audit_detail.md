@@ -4,25 +4,14 @@ Per-finding detail behind `generality_audit.md` (ranks, efforts and closed items
 in `tests/test_generality_audit_<area>.py`.
 
 ## Q-1
-- **fixed:** per-tensor position counts come from physical extents or a primitive's inheriting count rule; each
-  parameter use reads its use/loss ratio for loss normalization and transports the declared loss-level independence.
-
-Tensor gradients are the position-summed loss's, O(1) at each loss entry. The executed loss averages over
-P_loss positions, while a parameter reads P_use positions per sample: dL/dW = (1/P_loss) sum_uses(g ⊗ act)
-= (P_use/P_loss) mean_uses(g ⊗ act). A block-r pool has P_use=T upstream and P_loss=T/r, so its backward 1/r
-is cancelled by r and upstream gradients are compression^0. Overlap still emits T/r outputs (it combines channel
-halves, not twice as many output positions). Noise reads P_eff,use = P_eff,loss (P_use/P_loss), where Graph.positions
-(or the op's override) declares P_eff,loss; slot counts never replace that correlation declaration. Thus uniform
-counts leave the declared independence unchanged, even when seq grows. Init-gradient corrections read the difference
-between the use's and the declared baseline's independent averaging, preserving master's per-use convention; lookup
-rows retain their declared row share. The pool case declares independent loss entries, P_eff,loss=T/r: upstream P_eff
-is T and a pooling-bias row's is T/r. Its former coherent +1 offsets are removed. Absolute init averaging over the
-loss-level P_eff is still missing from the legacy per-use gradient baseline: adding it globally would change uniform
-graphs with growing declarations. Pool conformance records the common P_eff,loss^-1/2 gap for every parameter,
-with its bounded offset computed from the declaration and still checked by positive and negative controls.
-Hard use counts keep their fixed default and are bounded below by one after transporting a count-changing map.
-The sink's key sum is internal to its gradient rule, so its external parameter uses count queries, not query/key pairs.
-- **evidence:** `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance; fuzzer A2 remains closed.
+- **fixed**: per-tensor position counts (`positions.py`: physical layouts, else each primitive's `position_count`,
+  inheriting by default). Tensor gradients are the position-summed loss's and the step averages the loss over P_loss
+  positions, so a use at P_use positions reads dL/dW = (1/P_loss) sum_uses g x = (P_use / P_loss) mean_uses g x
+  (`solve._param_uses`). Before a block-r pool P_use / P_loss = r cancels the backward 1/r: compression^0. The noise
+  P_eff is declared for the graph inputs' positions; a use at P_use of them averages P_use / P_in as many independent
+  terms (the pool bias: P_eff / r, master's hand `positions - size`), at init relative to the declared reading. Pool's
+  conformance case passes with no offsets at the init gradient scale it measures; uniform counts derive as before.
+- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance, `test_position_counts`.
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
   linear attention) S_t sums every s <= t, so the memory is the sequence. W_v loses seq^-1 (gets n^-1/2 not seq^-1
@@ -112,21 +101,13 @@ The sink's key sum is internal to its gradient rule, so its external parameter u
 - **evidence**: `test_routed_bias_weight_gradient_counts_its_members_share`.
 - **files**: `primitives/bias.py`, `route.py`, `base.py`.
 ## Q-2
-- **fixed:** growing position means and sums carry their remaining position count through keepdim and axis removal;
-  upstream and downstream parameters derive without the former count-lineage refusals.
-
-For a mean over T positions, each upstream summed-loss gradient is g/T and P_loss=1, P_use=T, so the per-use
-factor T cancels that backward shrinkage. A downstream parameter has one use per sample, including with keepdim=True;
-its use/loss ratio is one and its P_eff remains the loss-level declaration. Upstream P_eff is that declaration times T.
-Sums carry the same count lineage with their declared forward factor instead of the mean's 1/T. Fixed-sequence
-controls retain each use's transported independence when checking W_in/W_out gradient and update exponents;
-projecting away both the slot count and the correlation declaration would compare different assumptions.
-A finite score-bias index table supplies no law for its extension as queries/keys grow: an exact relative-offset row
-can have Θ(P_query) exposures, while a saturated bucket can have Θ(P_query P_key). Total counts alone cannot choose
-between them. Its growing-table refusal stays open until a row-exposure declaration accompanies the executed map.
-Spatial pooling still requires fixed windows/axes: its identity scale rule does not derive growing-window mean/max
-Jacobians; count lineage alone would not justify removing that guard.
-- **evidence:** `test_a_mean_pooled_readout_over_a_growing_sequence_derives`, position-reduction API tests.
+- **fixed**: a mean over T positions sends g / T upstream and leaves P_loss = 1 (keepdim or not); the factor P_use /
+  P_loss = T cancels it, so the growing-reduction refusals are gone. The readout's P_eff is the declared one moved to
+  its single position. Checked against a fixed-position control carrying the same per-use declarations.
+- **open**: `score_bias` still refuses a table over growing pair counts (now read from the scores' own counts, not the
+  graph's `seq` / `positions`). Counts do not give the row-exposure law: the literal index matrix has no law for its
+  extension (an exact relative offset is read by Θ(P_q) pairs, a saturated bucket by Θ(P_q P_k)).
+- **evidence**: `test_a_mean_pooled_readout_over_a_growing_sequence_derives`, `test_position_reduce.py`.
 ## O-4
 - **narrow**: normalise-after-filter is forced fixed by three mechanisms (`calculus.py:2863`, `relative.py:67`,
   `update_norms.py:99`), refusing slow LAMB ("incompatible memory classes slow, fixed"). Its expected B/D is unverified

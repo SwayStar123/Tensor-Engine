@@ -687,9 +687,8 @@ def test_a_score_bias_over_growing_positions_is_refused():
         g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
 
 
-def test_fixed_score_bias_positions_do_not_grow_with_the_independence_declaration():
-    from tensor_engine.positions import effective_positions
-
+def test_a_fixed_score_bias_is_not_refused_for_a_growing_independence_declaration():
+    """The refusal reads the scores' own query / key counts, not the declared P_eff."""
     g, masked, _, _, heads = _window_graph(Mono())
     g.positions = Mono.of(independent=1)
     biased = g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
@@ -698,7 +697,6 @@ def test_fixed_score_bias_positions_do_not_grow_with_the_independence_declaratio
                                   [[0, 1], [1, 0]], (control_heads,))
     assert of(biased.producer).visible_keys(biased.producer) == of(expected.producer).visible_keys(expected.producer)
     assert g.position_count(biased) == control.position_count(expected)
-    assert effective_positions(biased.producer) == g.positions
 
 
 @pytest.mark.parametrize("dims", ["shared", "suffix"])

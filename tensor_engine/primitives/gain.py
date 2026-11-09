@@ -5,7 +5,6 @@ from .. import rulelang
 from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
-from ..positions import effective_positions
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
@@ -54,8 +53,8 @@ class Gain(Primitive):
                          uses=graph._parameter_uses(x, dims, name=name))
 
     def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff transported to this use's positions."""
-        return (weight_gradient(op, d, effective_positions(op)),) if op.param.trainable else ()
+        """The weight gradient over its uses (`weight_gradient`)."""
+        return (weight_gradient(op, d),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return laws[0]
