@@ -3202,6 +3202,10 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
+            if name in d.unstepped:
+                why = "; ".join(s.name for s in d.unstepped[name])
+                raise DerivationError(f"pretrained {name}: trainable, it gets no step ({why}), so pretraining never "
+                                      "trained it: it has no trained scales; freeze it without pretrained=")
             r = d.params[name]
             if not isinstance(r.mu, Mono) or not (r.sigma is None or isinstance(r.sigma, Mono)):
                 raise DerivationError(f"pretrained {name}: its trained scales ({r.sigma}, {r.mu}) are not single power "

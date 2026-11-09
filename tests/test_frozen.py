@@ -4,6 +4,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
@@ -175,6 +176,18 @@ def test_pretrained_parameters_take_their_trained_init_and_grown_part():
         assert d.pretraining[name] == (trained.params[name].sigma, trained.params[name].mu)
         assert (d.params[name].sigma, d.params[name].mu) == (trained.params[name].sigma, None)
     assert parameterize(d, ADAM)["W"].lr is None
+
+
+def test_a_gradient_free_pretrained_parameter_was_never_trained():
+    """Behind a stop-gradient a parameter gets no step even when trainable: pretraining never trained it."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stop_gradient(g.linear(g.input("x", d, encoding="dense"), d, "W_cut"), "h_cut")
+    g.loss(g.linear(g.linear(h, d, "W"), d, "W_out"))
+    g.freeze("W_cut", pretrained=True)
+    message = rf"pretrained W_cut: trainable, it gets no step \({GRADIENT_CUT_PARAMETER.name}\), so pretraining never"
+    with pytest.raises(DerivationError, match=message):
+        derive_for(g, ADAM)
 
 
 def test_a_pretrained_zero_init_readout_acts_through_its_grown_part():
