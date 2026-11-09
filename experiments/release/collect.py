@@ -342,12 +342,12 @@ def _seed_curves(runs, arch, arm, compared):
 
 
 def _arm21(runs, arch, arm):
-    """One arm's gate-2.1 decision as (status, note): the compared seeds (2.. of the registered seeds) on each W width's
+    """One arm's gate-2.1 decision as (status, note): the compared seeds (`sweep.w_compared_seeds`) on each W width's
     seed-1 grid (`_seed_curves`; a compared seed diverging there or a width whose seed-mean spline has no interior
     minimum fails); the Engine's drift slope shown within ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni argmin reaches, exact, PROTOCOL 2.1)."""
     tau = analyze.drift_tolerance(arch)
     try:
-        found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.PROTOCOL["seeds"][1:]),
+        found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.w_compared_seeds()),
                                        [math.log2(width) for width in sweep.PROTOCOL["widths"]], tau)
     except analyze.Pending as error:
         return "MISSING", str(error)
@@ -509,7 +509,7 @@ def _stage2(runs, root):
         (
             "2.1 engine optimum fixed",
             "Engine's optimum slope within ±τ per doubling (TOST 0.05), SP's below 0 (one-sided 0.05); seeds "
-            f"2..{sweep.PROTOCOL['seeds'][-1]} on seed 1's grid, bounds on the slope of their expected-loss splines' "
+            f"2..{sweep.w_compared_seeds()[-1]} on seed 1's grid, bounds on the slope of their expected-loss splines' "
             "argmins (Bonferroni argmin reaches, exact; PROTOCOL 2.1)" + gate21_detail,
             gate21,
         ),

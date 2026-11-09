@@ -13,9 +13,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     100 / 18. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
     free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): at the registered 2 compared seeds a drift-0 Engine
-    passes 0.00 under every calibrated law, so as registered the release stops at 2.1; the compared-seed count (9–16 on
-    the toy, 32–64 on the synthetic laws for 0.95) is the user's decision before any stage runs. A test using the widths' joint law instead of Bonferroni
+  - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09; drift-0
+    power 1.00 on the toy, 0.14–0.39 on the synthetic laws); the divergence fail rule is interim pending P38's
+    divergence-valid exact test. A test using the widths' joint law instead of Bonferroni
     would need fewer seeds. It tests the spline argmin's drift, the true argmin's only up to unbounded interpolation errors;
     the toy optimum drift's open items (findings 2026-11-07).
     `hf_transfer` / `hdit_transfer` / HDiT JUPITER: no drift decision (never PASS; fail only when undetermined) until a

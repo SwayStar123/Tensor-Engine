@@ -56,17 +56,11 @@ PROTOCOL = {
     },
     "grid_points": {"W": 7, "L": 7, "D": 7, "P": 9},
     "seeds": [1, 2, 3],
+    "w_compared_seeds": 16,    # gate 2.1: the Engine's and SP's W seeds 2..n + 1 on seed 1's finite grid
     "peak_flops": 989e12,
     # Stage 1b.3: a 2-node job of `minutes` limit with SIGUSR1 `lead_minutes` before the end; the run is sized to `slices`
     # of the remaining time at the assumed MFU, so it must requeue at least once and must finish within three slices.
     "requeue": {"nodes": 2, "minutes": 20, "lead_minutes": 5, "slices": 2, "batch_seqs": 256},
-    "budget_runs": {
-        "W": 4 * 3 * 7,
-        "L": 4 * 3 * 7,
-        "D": 3 * 2 * 7,
-        "P": 2 * 2 * 9 * 3,
-        "T": 3 + 7 + 1 + 1 + 1,
-    },
 }
 
 DEEPSEEK_DIMS = {
@@ -125,6 +119,11 @@ TARGET_TRANSFER_ARMS = ("sp", "mup")    # the arms that train once at the proxy'
 def kappa_seeds(look):
     """The seeds the kappa-seeds phase runs for a look: its new seeds, bar those the seeds phase already ran."""
     return [seed for seed in verdicts.new_seeds(look) if seed not in PROTOCOL["seeds"]]
+
+
+def w_compared_seeds():
+    """Gate 2.1's compared seeds: 2..n + 1 at the registered n."""
+    return list(range(2, PROTOCOL["w_compared_seeds"] + 2))
 
 
 def target_runs(count):
@@ -605,14 +604,17 @@ def generate(variant, stage, phase, results):
             ]
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
                 chosen = extension_lrs(stage, key[0], key[1], curve)
+                run_seeds = [1]
             elif stage == "W" and key[1] in ("engine", "sp"):    # gate 2.1's compared seeds: seed 1's finite grid
                 curve.sort(key=analyze.log2_lr)
                 chosen = finite_block([r["log2_lr"] for r in curve], [analyze.measured_loss(r) for r in curve])
+                run_seeds = w_compared_seeds()
             else:
                 optimum = analyze.best_lr(curve)
                 chosen = [optimum - 0.5, optimum, optimum + 0.5]
+                run_seeds = [2, 3]
             for lr in chosen:
-                for seed in [1] if phase == "extend" else [2, 3]:
+                for seed in run_seeds:
                     config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
                     config.update(tokens=key[4], duration_factor=key[5], reference=json.loads(key[6]))
                     configs.append(config)

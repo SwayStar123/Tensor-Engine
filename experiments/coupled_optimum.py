@@ -352,8 +352,7 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
     a = np.asarray([math.log2(w) for w in law.widths]) - np.mean([math.log2(w) for w in law.widths])
     a /= a @ a
     hits = dict.fromkeys(("pass", "refused", "null", "null pass"), 0)
-    seeds = list(range(1, n + 2))
-    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), seeds=seeds):
+    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), w_compared_seeds=n):
         for rep in range(reps):
             losses = (np.ravel(law.mean) + np.random.default_rng([seed, rep]).standard_normal((n + 1, len(s))) @ root.T)
             losses = losses.reshape(n + 1, *shape)
@@ -375,7 +374,7 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
                 blocks.append(block)
             passed = collect._arm21(runs, arch, arm)[0] == "PASS"
             try:
-                collect._seed_curves(runs, arch, arm, seeds[1:])
+                collect._seed_curves(runs, arch, arm, sweep.w_compared_seeds())
             except collect.Diverged:
                 hits["refused"] += 1
             except ValueError:    # no interior minimum: a FAIL, not a refusal

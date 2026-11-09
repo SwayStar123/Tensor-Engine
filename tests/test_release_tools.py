@@ -230,8 +230,11 @@ def test_extend_edge_and_w_seeds_on_seed_ones_finite_grid(tmp_path):
         (d / "config.json").write_text(json.dumps(config))
     extended = sweep.generate("small", "W", "extend", tmp_path)
     assert [x["log2_lr"] for x in extended] == [grid[0] - 1, grid[0] - 0.5]
-    seeds = sweep.generate("small", "W", "seeds", tmp_path)    # gate 2.1: seeds 2 and 3 on seed 1's finite block
-    assert {(x["seed"], x["log2_lr"]) for x in seeds} == {(seed, lr) for seed in (2, 3) for lr in grid[:4]}
+    seeds = sweep.generate("small", "W", "seeds", tmp_path)    # gate 2.1: the compared seeds on seed 1's finite block
+    compared = range(2, sweep.PROTOCOL["w_compared_seeds"] + 2)
+    assert len(seeds) == len(compared) * 4 and {(x["seed"], x["log2_lr"]) for x in seeds} == {
+        (seed, lr) for seed in compared for lr in grid[:4]
+    }
     assert sweep.finite_block([-2.0, -1.5, -1.0, -0.5], [3.0, 1.0, 2.0, 0.5]) == [-2.0, -1.5, -1.0, -0.5]
     assert sweep.finite_block([-2.0, -1.5, -1.0, 0.0], [3.0, 1.0, 2.0, 0.5]) == [0.0]    # a gap ends it too
 
@@ -1507,7 +1510,8 @@ def _anchored_statuses(root):
     return statuses[1:]
 
 
-def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path):
+def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path, monkeypatch):
+    monkeypatch.setitem(sweep.PROTOCOL, "w_compared_seeds", 2)    # few enough seeds for the fixture's noise to move a mean
     _synthetic_small_run(tmp_path)
     _passing_parity(tmp_path)
     assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
@@ -1588,7 +1592,8 @@ def _engine_seed_drift(root, drift):
             row["log2_lr"] + 8 - drift(row["seed"]) * math.log2(row["width"] / 256)) ** 2)
 
 
-def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp_path):
+def test_gate_21_decides_on_the_compared_seeds_spread_and_their_own_vertices(tmp_path, monkeypatch):
+    monkeypatch.setitem(sweep.PROTOCOL, "w_compared_seeds", 2)    # the last case is two disagreeing seeds
     _stage2_fixture(tmp_path)
     tau = min(analyze.drift_tolerance(arch) for arch in ("llama", "deepseek"))
     _engine_seed_drift(tmp_path, lambda seed: 0.5 * tau)    # seed 1 fixed: only seeds 2 and 3 enter, and they agree

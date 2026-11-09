@@ -56,9 +56,9 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 ## Stages of evidence
 
 Batch B is counted in sequences of 1024 tokens. A "grid" is 7 half-octave lr points, extended by 2 points when the
-minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the best point and its two neighbours (W:
-seed 1's whole finite grid, gate 2.1). P's Engine arm adds seeds at its anchor (seed 1's best ± 1) in looks until κ's
-lower bound is precise ("Paired verdicts").
+minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the best point and its two neighbours (W's
+Engine and SP: seeds 2..17 on seed 1's whole finite grid, gate 2.1). P's Engine arm adds seeds at its anchor (seed 1's
+best ± 1) in looks until κ's lower bound is precise ("Paired verdicts").
 
 | stage | Llama | DeepSeek | arms | shows |
 |---|---|---|---|---|
@@ -217,8 +217,12 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     The size stays far below 0.05 (the union bound over widths and the two t's is loose); the price is power:
     a drift-0 engine reaches 0.95 at 9–16 compared seeds on the toy and 32–64 on the synthetic laws without divergence.
     Under the diverge law the refusal takes all power: refused in 0.65 of draws at 2 compared seeds, 1.00 at 32, so a
-    lr where runs diverge at random inside seed 1's block fails the gate. The registered 2
-    compared seeds (t on 1 df at α/8) give a fixed engine no power. At the registered 2 compared seeds a drift-0 Engine passes 0.00 under every calibrated law, so as registered the release stops at 2.1; the compared-seed count (9–16 on the toy, 32–64 on the synthetic laws for 0.95) is the user's decision before any stage runs. The review's well-jumping counterexample (change log) never passes, at 2, 16 and 256 seeds.
+    lr where runs diverge at random inside seed 1's block fails the gate. That refusal is **interim**: a
+    divergence-valid exact test is being derived (P38) and may replace it.
+  - **Registered count: 16 compared seeds** (seeds 2..17, `sweep.PROTOCOL["w_compared_seeds"]`; user, change log
+    2026-11-09): a drift-0 Engine passes 1.00 on the toy at 16, but only 0.14 (cubic), 0.39 (quartic double well) and
+    0.14 (grid edge) on the synthetic laws. The review's well-jumping counterexample (change log) never passes, at 2, 16
+    and 256 seeds.
 - **Seed counts and budget** (`python -m experiments.paired_power`, ≈ 10 min). At the true Δ the power rule (Δ/σ_d =
   1/(16r)) gives n = 10 / 35 / 210 / 834 / 1873 / 3328 at r = 0.05 / 0.1 / 0.25 / 0.5 / 0.75 / 1. The realised counts
   come through the chain `analyze` runs on synthetic P curves (the Engine's seeds 2..65 at its anchor; Δ_lcb and n from
@@ -434,7 +438,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
-| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the not-a-knot splines through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve and covariance for Gaussian seeds). W's compared seeds (2 and 3) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on that block (`collect._seed_curves`). A compared seed diverging inside it leaves the arm undetermined, which fails (`collect.Diverged`; why: "Gate 2.1, size and power", level), as does a width whose seed-mean spline has no interior minimum. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.1 engine optimum fixed | Per architecture (Llama and DeepSeek), over W widths 256 to 2048: the OLS slope over log₂ width of the argmins of the not-a-knot splines through each width's expected losses is shown within ±τ octaves per doubling for the Engine (TOST) and below 0 for SP, each one-sided at 0.05 (`verdicts.optimum_drift`; level ≤ 0.05 at any curve and covariance for Gaussian seeds). W's 16 compared seeds (2..17, `sweep.PROTOCOL["w_compared_seeds"]`) of the Engine and SP run seed 1's whole grid (its extension included, cut where a seed-1 run diverged: `sweep.finite_block`); the gate reads each width on that block (`collect._seed_curves`). A compared seed diverging inside it leaves the arm undetermined, which fails (`collect.Diverged`; interim, pending P38; why: "Gate 2.1, size and power", level), as does a width whose seed-mean spline has no interior minimum. It tests the slope only: an optimum that wanders and returns passes. τ = h/(2D) with D = log₂(MEDIUM's target width / the proxy width) read from the sweep's shapes (Llama 2048/512: τ = 0.125; DeepSeek 1536/512: τ ≈ 0.158): the transferred optimum misses MEDIUM's by \|β\|D, costing κ(βD)²/2 ≤ the grid's Δ = κh²/8 iff \|β\|D ≤ h/2. Method, level, size and power: "Gate 2.1, size and power"; why: change log 2026-11-07 (drift test). An arm that fails fails the architecture even while the other arm's runs are missing. | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
 | 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
 | 2.3 transfer | per architecture, Engine's test loss at the pilot target non-inferior to tuned SP's within Δ, seeds 2..n + 1 ("Paired verdicts"; unconditional level ≤ 0.10); FAIL without Δ or n, or if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the paired Engine − control gap. FLAG to the user before MEDIUM unless the Engine is non-inferior to the control within Δ, seeds 2..n + 1. The headline arm stays as pre-registered. | Engine headline runs | decision for the user |
@@ -461,12 +465,15 @@ Starts only after every Stage 2 gate passes and the user gives go.
   (its n-dependent DeepSeek P-shape runs add 6n at the chosen n, "Noise floor and power"), plus at most one DeepSeek
   T run in Stage 3. It is not in the totals below.
 - **Seeds:** the totals assume 3 target seeds; the paired verdicts' counts and their cost are in "Noise floor and power".
+  W's Engine and SP run 16 compared seeds on seed 1's grid (gate 2.1): the 14 beyond seeds 2 and 3 add 14 × 144 /
+  288 / 576 GPU-h (small / medium / large; `sweep.run_gpu_hours`, 7 lrs × 4 widths × 2 arms × 2 architectures per
+  seed) to the W column.
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| small = pilot (+ μP in W, + parity run) | 1.05B | 512 / 512 | d1024 L16, 280M, 5.6B tok (7 h/run) | d1024 L4, 234M, 4.7B (6 h) | 296 | 140 | 74 | 68 | 160 | **850** | 1.1 |
-| medium | 2.1B | 1024 / 512 | d2048 L24, 1.27B, 25B (130 h) | d1536 L6, 594M, 12B (33 h) | 590 | 627 | 74 | 68 | 2118 | **4000** | 5.2 |
-| large | 4.2B | 1024 / 1024 | d2560 L32, 2.47B, 49B (503 h) | d2048 L8, 1.24B, 25B (137 h) | 1179 | 1625 | 74 | 68 | 8310 | **12900** | 17 |
+| small = pilot (+ μP in W, + parity run) | 1.05B | 512 / 512 | d1024 L16, 280M, 5.6B tok (7 h/run) | d1024 L4, 234M, 4.7B (6 h) | 2313 | 140 | 74 | 68 | 160 | **3170** | 4.1 |
+| medium | 2.1B | 1024 / 512 | d2048 L24, 1.27B, 25B (130 h) | d1536 L6, 594M, 12B (33 h) | 4624 | 627 | 74 | 68 | 2118 | **8640** | 11.2 |
+| large | 4.2B | 1024 / 1024 | d2560 L32, 2.47B, 49B (503 h) | d2048 L8, 1.24B, 25B (137 h) | 9246 | 1625 | 74 | 68 | 8310 | **22200** | 29 |
 
 - Each run uses whole nodes (4 GPUs).
 - Jobs stop at 12 h. A job checkpoints on SIGUSR1 (sent 10 min before the limit) and every 30 min, then requeues
@@ -565,7 +572,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
    ```
 
-8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h; ≥ 1.1 days on 32 GPUs:
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 3170 GPU-h; ≥ 4.1 days on 32 GPUs:
    phases run in sequence, each as long as its longest run, ≈ 7 h for the targets). `advance.sh` submits one phase at a
    time (one array per node count, together ≤ 8 nodes) and a follow-up job (≤ 30 min) that submits the next; a failure
    in it is written to `STOPPED` too. A diverged run is a result (loss ∞). The ladder stops, writing the reason to
@@ -594,7 +601,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
    ```
 
-9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h; ≥ 5.2 days on 32
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 8640 GPU-h; ≥ 11.2 days on 32
    GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG unless the Engine is non-inferior to the β
    control within Δ; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
 
@@ -1001,3 +1008,11 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   columns its text listed, never run, are dropped. A second review: unscaled deviations squared underflowed (losses
   ×1e-170 cut a kept point; ×1e170 overflowed), so each comparison is scaled by exact powers of two first. Thresholds,
   levels and seed counts unchanged.
+- 2026-11-09, before any release stage ran (gate 2.1 seed count; user's decision): gate 2.1 registers 16 compared
+  seeds (2..17, `sweep.PROTOCOL["w_compared_seeds"]`) for W's Engine and SP runs, on seed 1's whole finite grid
+  (`sweep.finite_block`); μP's W seeds stay at best ± 1. Reason: power ≥ 0.95 on the toy's measured curves and
+  covariance (drift-0 pass 1.00 at 16, "Gate 2.1, size and power"); the synthetic laws pass less at 16: cubic 0.14,
+  quartic double well 0.39, grid edge 0.14. Cost: 14 × 144 GPU-h at small (+2017; 296 → 2313 in W, total 850 → 3170
+  with contingency), + 4034 at medium (total 4000 → 8640), + 8067 at large (12900 → 22200). The fail rule for a
+  compared seed diverging inside seed 1's block stays, **interim**: a divergence-valid exact test is being derived
+  (P38) and may replace it. The unused `budget_runs` is dropped; the Compute table states the W cost.
