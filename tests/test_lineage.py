@@ -1092,7 +1092,7 @@ def test_a_score_bias_keeps_its_input_law_unless_a_random_table_skips_pairs(zero
     if not skips:
         op.attrs["index_table"] = tuple(tuple(max(row, 0) for row in keys) for keys in op.attrs["index_table"])
     sweep = SimpleNamespace(out=SimpleNamespace(zero=frozenset({op.param.name} if zero else ()),
-                                                pretrained=frozenset()))
+                                                pretrained=frozenset(), reread=frozenset()))
     assert of(op).law(op, ["gaussian"], sweep) == law
 
 

@@ -209,6 +209,9 @@ ASSUMPTION_DISPOSITIONS = {
     "per-layer buffers differ": "optimistic reading, stated — a per-layer fixed buffer whose values the graph does "
                                 "not hold is read as differing across blocks (CLT, sqrt L); coinciding values add "
                                 "coherently (L), which this under-estimates",
+    "writes mean zero over depth": "optimistic reading, stated — a stream write's part not shown identical in every "
+                                   "block or mean zero is read as a CLT sum (sqrt L); a mean kept across blocks adds "
+                                   "coherently (L)",
     "shifted zero weights": "conservative reading — a shift added to attention weights that are zero at hidden keys "
                             "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
                             "at its zero init",
@@ -519,6 +522,10 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
+                                      "change reads it as a lower bound of the whole, whose unattained part is not "
+                                      "shown strictly below it, assuming it does not cancel it "
+                                      "(`solve._uncancelled_reads`)"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),

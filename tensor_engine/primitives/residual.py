@@ -17,9 +17,9 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
-                   backward_sum, derived_factor, equal, mix, passes, rescaled, stream_depth_sums, undeclared,
-                   weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
+                   Sums, backward_sum, constant_start, derived_factor, equal, identical_share, mix, passes, rescaled,
+                   stream_depth_sums, undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 UNCORRELATED_WRITES = Stated(
@@ -75,7 +75,8 @@ class Residual(Primitive):
         # stream at a typical layer must not be dominated by them (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 +
         # branch - stream <= 0). The branch outputs of blocks sharing their weights (near-identical inputs), or built
         # from nothing that differs across blocks, are the same vector (`roles.depth_tied_residuals`): a coherent sum
-        # (L), not the random one. A normalised residual is renormalised to unit RMS.
+        # (L), not the random one; a write's part identical in every block beside a mean-zero rest is read so at that
+        # part's scale too (`solve._write_means`). A normalised residual is renormalised to unit RMS.
         forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"),
                    Let("kept", Term(claim("RESIDUAL_FORWARD", **SUMMED), 0, 2),
                        Do(Require(If(Flag("depth_tied"), Sub(Sum(K, SumGains(DEPTH, "aligned"), BRANCH), STREAM),
@@ -205,6 +206,9 @@ class Residual(Primitive):
         reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
                    "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
                    else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+        if (identical := identical_share(op, derivation)) is not None:
+            init = mono_max([init, identical])
+            reading = IDENTICAL_PART
         return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)
 
     def base_counts(self, op, graph):
@@ -353,9 +357,7 @@ class Residual(Primitive):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
-        import torch
-        base = ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op))
-        return torch.ones(shape) * base * scale
+        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -350,9 +350,11 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                        "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4)},
                   _moves(tuple(f"model.model.encoder.layers.0.self_attn.{p}" for p in (
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
-# two unstacked layers: the final norm against the head, the stream's writers, per layer the router and gate_up_proj
-# against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each projection's scale and trade their gains
-MIXTRAL_LINT, QWEN3_MOE_LINT = ("gauge",) * 4, ("gauge",) * 10     # no fixed multiplier: no placement
+# per layer, the output-like router (experts fixed in width) reads its selection margin, its logits' init, below their
+# trained scale (a diagnostic); gauges in two unstacked layers: the final norm against the head, the stream's writers,
+# per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
+# projection's scale and trade their gains; no fixed multiplier: no placement
+MIXTRAL_LINT, QWEN3_MOE_LINT = ("vanishing",) * 2 + ("gauge",) * 4, ("vanishing",) * 2 + ("gauge",) * 10
 
 # expected: None when the model traces, else the exact rejection
 CASES = (

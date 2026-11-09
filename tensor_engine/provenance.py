@@ -234,6 +234,7 @@ class InitProvenance:
     contractions: list[Contraction] = field(default_factory=list)
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
+    reread: frozenset = frozenset()     # parameters whose entries more than one read sees (`reread_params`)
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
@@ -326,7 +327,7 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     from .roles import blocks
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
     streams = blocks(graph)
-    local = {name: _local(graph, block) for name, block in streams.items()}
+    local = {name: local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict]] = {}
     for sweeps in range(SWEEP_BUDGET + 1):  # monotone over pieces the graph's own fractions form: finite, but a roll
         out = _sweep(graph, written, zero, zeros)   # of the stream moves one feature per sweep
@@ -381,7 +382,7 @@ def _refuse_undetermined(out: InitProvenance) -> None:
                               f"which {c.op}'s coherence may read")
 
 
-def _local(graph: Graph, block) -> set[str]:
+def local_sources(graph: Graph, block) -> set[str]:
     """The block's own parameters: a copy per layer, each a source of its own (not depth-tied, not read outside)."""
     inside = {id(op) for op in block.ops}
     outside = {op.param.name for op in graph.ops if op.param is not None and id(op) not in inside}
@@ -403,6 +404,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
+                         reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)))
     deterministic = set(zeros)
@@ -430,6 +432,18 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
             deterministic.add(op.output.name)
     out.deterministic = frozenset(deterministic)
     return out
+
+
+def reread_params(graph: Graph) -> frozenset:
+    """The parameters whose entries more than one read sees: shared by every layer (`Graph.tie_depth`), or read by ops
+    whose slices (``param_slice``, None: all of it) overlap; disjoint slices of one parameter are different entries."""
+    slices: dict[str, list] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            slices.setdefault(op.param.name, []).append(op.attrs.get("param_slice") or (0, 1))
+    overlapping = {name for name, parts in slices.items()
+                   if any(a[0] < b[1] and b[0] < a[1] for i, a in enumerate(parts) for b in parts[i + 1:])}
+    return frozenset(overlapping | graph.depth_tied)
 
 
 def source(name: str) -> Parity:
