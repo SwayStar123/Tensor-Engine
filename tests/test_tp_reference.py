@@ -13,6 +13,7 @@ from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, deri
                            limit_reference, parameterize)
 from tensor_engine import onset
 from tensor_engine.assumptions import EXACT_CANCELLATION
+from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, parallel_block, readout_into_stack,
                                            transformer)
@@ -316,6 +317,37 @@ def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(case
     trained = [name for name, r in d.params.items() if r.mu is not None]
     assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)
     assert not any(TRAINED_ALIGNMENT in stated for stated in d.param_stated.values())
+
+
+_CAP = ScaleTooComplex("a reduced scale of 4 monomials (more than 3)")
+
+
+def test_a_recurrence_state_outgrowing_the_scale_cap_leaves_every_attainment_undetermined(monkeypatch):
+    """A recurrence state outgrowing the scale cap is refused as an unsettled one is (`InvalidState`): every trained
+    parameter states `REFUSED_RECURRENCE`; the derivation is not refused."""
+    def capped(*args, **kwargs):
+        raise _CAP
+    monkeypatch.setattr(onset, "state", capped)
+    d = derive_for(mlp(2), ADAM)
+    trained = [name for name, r in d.params.items() if r.mu is not None]
+    assert trained and all(REFUSED_RECURRENCE in d.param_stated[name] for name in trained)
+
+
+@pytest.mark.parametrize("refusal", [InvalidState("invalid training state"), _CAP])
+def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compare_with(monkeypatch, refusal):
+    """The init-coherence recurrence outgrowing the scale cap leaves every order resting on the alignment, as its
+    refusing a state does: the trained alignment is every order the aligned recurrence derives."""
+    d = derive_for(mlp(2), ADAM)
+    real = onset._recurrence
+
+    def recurrence(derivation, optimizer, damping, reading, aligned):
+        if not aligned:
+            raise refusal
+        return real(derivation, optimizer, damping, reading, aligned)
+    monkeypatch.setattr(onset, "_recurrence", recurrence)
+    out = onset._orders(d, ADAM, True, None)
+    assert out.trained_alignment and TRAINED_ALIGNMENT in out.stated
+    assert out.trained_alignment["update"] == {n for n, v in out.update[-1].items() if v is not None}
 
 
 _ZETA, _WIDTH = Mono.from_dict({"zero[W_out]": 1}), Mono.of(hidden=1)

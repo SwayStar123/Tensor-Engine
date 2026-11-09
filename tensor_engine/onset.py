@@ -24,6 +24,7 @@ from typing import Callable, Iterable
 
 from . import copies as copy_sets, provenance, rule_memo, rules
 from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
+from .errors import ScaleTooComplex
 from .exponents import ONE, Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -65,9 +66,9 @@ TRAINED_ALIGNMENT = Stated(
 
 REFUSED_RECURRENCE = Stated(
     "attainment unknown: recurrence refused",
-    "onset's recurrence refuses a state (its rules raise issues there, `solve.InvalidState`, or its forward has no "
-    "limit as a parameter still zero vanishes, `NoLimit`), so no order of the parameter is derived attained at any "
-    "step, the steady order included.",
+    "onset's recurrence refuses a state (its rules raise issues there, `solve.InvalidState`, its forward has no "
+    "limit as a parameter still zero vanishes, `NoLimit`, or it outgrows the scale cap, `ScaleTooComplex`), so no "
+    "order of the parameter is derived attained at any step, the steady order included.",
 )
 
 @dataclass(frozen=True)
@@ -527,7 +528,7 @@ def alignment_params(derivation, optimizer) -> tuple[frozenset[str], Stated]:
     where the recurrence refuses a state."""
     try:
         rests = orders(derivation, optimizer).trained_alignment
-    except (InvalidState, NoLimit):
+    except (InvalidState, NoLimit, ScaleTooComplex):
         return frozenset(p for p, r in derivation.params.items() if r.mu is not None), REFUSED_RECURRENCE
     changed = {op.param.name for op in derivation.graph.ops
                if op.param is not None and op.output.name in rests.get("delta", ())}
@@ -673,7 +674,7 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
     out = _recurrence(derivation, optimizer, damping, reading, aligned=True)
     try:
         unaligned = _recurrence(derivation, optimizer, damping, reading, aligned=False)
-    except (InvalidState, NoLimit):     # no order to compare with: every order rests on the alignment
+    except (InvalidState, NoLimit, ScaleTooComplex):     # no order to compare with: every order rests on the alignment
         unaligned = None
     inputs = {t for t, tensor in derivation.graph.tensors.items() if tensor.producer is None}   # gradients unused
     rests = {q: frozenset(n for n, v in getattr(out, q)[-1].items()
