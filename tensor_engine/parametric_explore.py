@@ -448,7 +448,8 @@ def _at(form: Affine, point: Sequence[Fraction]) -> Fraction:
 
 
 def explore(family: ParametricFamily, max_regions: int | None = None) -> ParametricAtlas:
-    """Discover exact regional bases until their guards cover the parameter orthant."""
+    """Discover exact regional bases until their guards cover the parameter orthant: an atlas `verify_atlas` passes on
+    ``family`` (else AtlasUncertified)."""
     if max_regions is not None and _work_budget.get() is None:
         token = _work_budget.set([0, max_regions])
         try:

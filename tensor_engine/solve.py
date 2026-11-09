@@ -96,7 +96,7 @@ from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
-from .parametric_verify import atlas_envelope, verify_atlas
+from .parametric_verify import atlas_envelope
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
                          stated_for, along_axis)
@@ -3896,9 +3896,6 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 if not floated:
                     raise
                 return None, str(error)
-            problems = verify_atlas(family, atlas)
-            if problems:
-                raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
                 with _memoised_feasibility():       # the variables' envelopes ask the same region questions
                     rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
