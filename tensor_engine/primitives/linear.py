@@ -234,14 +234,12 @@ class Linear(Primitive):
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
                              factor=scale, free_axes=free_axes, positions=positions, uses=uses)
         p = graph.params[shared]
-        if parameter_transpose is not None:
-            transpose = parameter_transpose
-        elif (p.out_dims, p.in_dims) == (out, over):
-            transpose = False
-        elif (p.in_dims, p.out_dims) == (out, over):
-            transpose = True
-        else:
-            raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {over} -> {out}")
+        if parameter_transpose is None:
+            transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
+            read = (over, out) if transpose else (out, over)
+        else:   # the frontend's tied read, possibly through a parameter view (`ParameterMap`): out / over may be its
+            transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
+        p = graph._param(shared, *read, shared=True)     # a single matrix, never a stack (group dims ())
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
                          factor=scale, free_axes=free_axes, positions=positions, uses=uses)
 
