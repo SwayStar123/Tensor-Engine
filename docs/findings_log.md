@@ -13,10 +13,9 @@ evaluated size is a max-plus (monotone) function of the shares, so a share at it
 Pinning for good is what converges: re-evaluated at the bound, the routers and experts settle exactly, imply
 the capped shares again, and the iteration cycles. V4.1 / Adam: indexers n^-1/2 again (their exact None shares),
 expert inputs still g^-1/2 n^-1/2 (pinned). V4 / Adam reaches the same cap once a capped sweep refuses (item 3): its
-routers and experts (six uses) pinned, indexers kept at n^-1/2, expert inputs g^-1/2 n^-1/2 (were n^-1/2). Also: every
-DeepSeek router case in `ROUTER_DEGENERATE` (Muon too, not only DUAL / HyperP) has a vanishing router share and is named
-by its axis group, the Kimi cases (whole change built) by their own coupled rules; the replica test now asserts that
-form per router.
+routers and experts (six uses) pinned, indexers kept at n^-1/2, expert inputs g^-1/2 n^-1/2 (were n^-1/2, read per
+axis: g^-1/2 where the joint share is 1 at n = g, unsafe). A pin taken at a transient iterate is kept, so with pins the
+fixed point can depend on the path.
 
 ## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
 

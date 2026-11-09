@@ -45,17 +45,18 @@ import torch
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import NotDerived
-from tensor_engine.exponents import MAX_MONOMIALS, ONE, Mono, ray_label
+from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
-from tensor_engine.solve import PRODUCT_KEPT, UNSETTLED_SHARES, upstream_params
+from tensor_engine.provenance import contractions
+from tensor_engine.solve import PRODUCT_KEPT, upstream_ops, upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
+from tests.propagation_prereg_shared import CAPPED_ISSUE, DERIVED, FRONTIER_KEYS
 from tests.test_mhc_depth import behind_sinkhorns, mixing_logits, upper_gradients
 
 
@@ -225,8 +226,6 @@ ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "d
 # evaluations of the routers, the experts' inputs (and on V4.1 others) exceed `exponents.MAX_MONOMIALS`: those uses are
 # read as the whole change built, each an issue, and the others keep their derived shares (the indexers' None)
 TOO_COMPLEX_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
-_CAPPED = re.compile(rf"{re.escape(UNSETTLED_SHARES)}read by (\S+) are not derived \(a reduced scale of \d+ monomials "
-                     rf"\(more than {MAX_MONOMIALS}\)\): read as the whole change built \(the operator-norm bound\)")
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -301,14 +300,18 @@ def define_tests(namespace):
         assert d.issues[:len(known)] == [_issue(*row) for row in known]
         row_coupled = d.issues[len(known):]
         if (model, optimizer) in TOO_COMPLEX_SHARES:
-            capped = [match[1] for match in map(_CAPPED.fullmatch, map(str, row_coupled)) if match]
+            capped = [match[1] for match in map(CAPPED_ISSUE.fullmatch, map(str, row_coupled)) if match]
             row_coupled = row_coupled[len(capped):]
             shares = d.assumptions.propagation
             assert capped and all(shares.share(use) == ONE for use in capped)
-            assert any(share is None for _, share in shares.shares)        # an exact share kept beside the pinned ones
+            # beside the pinned ones, exact shares kept: None for the uses reading a stop-gradient's output (the indexers)
+            detached = {use.output.name for use in contractions(d.graph)
+                        if any(op.kind == "stop_gradient" for op in upstream_ops(use.inputs))}
+            assert detached and {use for use, share in shares.shares if share is None} == detached
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
+            # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}
             # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
             # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails

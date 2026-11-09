@@ -2390,15 +2390,19 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-        at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors, unsettled=True)
-        if not at_init.settled:     # its gradients size the steps: the rules rest on no fixed point
-            why = "the init-scale evaluation the steps are sized by did not settle: " + "; ".join(at_init.unsettled)
+        try:
+            at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors, unsettled=True)
+            unsettled = at_init.unsettled
+        except ScaleTooComplex as error:    # no gradient is read: ``d`` is unsettled below, so no rule is rendered
+            at_init, unsettled = None, (f"outgrew the scale cap ({error})",)
+        if unsettled:     # its gradients size the steps: the rules rest on no fixed point
+            why = "the init-scale evaluation the steps are sized by did not settle: " + "; ".join(unsettled)
             d.unsettled += (why,)
             d.issues.append(why)
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
         init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
-            if name in at_init.params:
+            if at_init is not None and name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
@@ -2940,9 +2944,8 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
         failed = list(returned.unsettled) + [
             i for i in returned.issues if i not in d.issues and i not in returned.unsettled]
-    except ScaleTooComplex as error:
-        labels = ", ".join(d.coupled)
-        raise ScaleTooComplex(f"coupled rules {labels}: {error}") from error
+    except ScaleTooComplex as error:    # the engine's limit: a failed evaluation, as an unsettled one is
+        failed = [f"outgrew the scale cap ({error})"]
     if failed and refuse:
         raise _UnverifiedInits(f"fails its evaluation at the returned rules ({failed[0]})")
     if failed:
@@ -3602,7 +3605,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
         try:
             solution = _solve_axis(rows, variables, order, w, pins(w, hold), stability + mandatory(w))
             d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
-        except (Infeasible, Unbounded, Unsettled) as error:
+        except (Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
             key = frozenset(a for a, x in w.items() if x)
             if key not in failed:
                 failed[key] = f"{ray_label(w)} ({_reason(error)})"
@@ -3621,7 +3624,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                     fallback = _still_violates(failing)
             except CertificateValidationError:
                 raise
-            except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled) as error:
+            except (CaseSplitLimitError, Infeasible, Unbounded, Unsettled, ScaleTooComplex) as error:
                 if isinstance(error, Infeasible):
                     if conflicts is not None:
                         conflicts[ray] = describe(error, w)
@@ -4151,14 +4154,15 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     larger coherent gain and so the stricter stability constraint, and reported. A use whose own evaluation outgrows the
     scale cap (`Derivation.capped_shares`) is read as the whole change built from then on, reported, and the others are
     iterated to their fixed point: every size is monotone in a share, so the pin only over-estimates (pinned for good:
-    a capped use read at the bound can imply the capped share again, a cycle). ``start``: the shares to begin from
-    (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
-    depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
-    the fixed point of the cheaper ``step``, whose shares it re-checks. ``floated``: a derivation's floated crossed
-    inits (`_couplings`); where there are some and the shares oscillate as envelopes, the derivation is refused
-    (`_UnverifiedInits`, `_derive` holds them): damping envelopes exact is the iteration's cost, and an init's coupling
-    is returned from a settled derivation only. ``implied``: the shares a result implies (default
-    `provenance.derive_propagation`)."""
+    a capped use read at the bound can imply the capped share again, a cycle). A pin taken at a transient iterate is
+    kept although the use may not cap at the fixed point's shares, so with pins the result can depend on the path.
+    ``start``: the shares to begin from (default: the whole change built; `tests/test_propagation.py` starts from others
+    to check the fixed point does not depend on it where nothing is pinned). ``final``: the step whose result is
+    returned (`derive`'s with its coupled rules), iterated on from the fixed point of the cheaper ``step``, whose shares
+    it re-checks. ``floated``: a derivation's floated crossed inits (`_couplings`); where there are some and the shares
+    oscillate as envelopes, the derivation is refused (`_UnverifiedInits`, `_derive` holds them): damping envelopes
+    exact is the iteration's cost, and an init's coupling is returned from a settled derivation only. ``implied``: the
+    shares a result implies (default `provenance.derive_propagation`)."""
     final = final or step
     implied = implied or derive_propagation
     if assumptions.propagation is not None:
@@ -4173,13 +4177,17 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         pinned = {}     # use -> why: read as the whole change built for good once its evaluation outgrew the scale cap
 
         def evaluate(current):
+            nonlocal weight, seen, trail
             if current not in evaluations:
                 if id(current) not in assumed:
                     assumed[id(current)] = (current, replace(assumptions, propagation=current))
                 result = step(assumed[id(current)][1])
                 evaluations[current] = (result, implied(result) if result.settled else None)
             result, derived = evaluations[current]
-            pinned.update({use: why for use, why in result.capped_shares.items() if use not in pinned})
+            new = {use: why for use, why in result.capped_shares.items() if use not in pinned}
+            if new:         # a new pin changes the map: its earlier iterates are not revisits, nor a damped trail
+                pinned.update(new)
+                weight, seen, trail = Fraction(1), [], []
             if derived is None:
                 return result, None
             return result, Propagation(tuple((use, s) for use, s in derived.shares if use not in pinned),
@@ -4196,7 +4204,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
-                pins = len(pinned)
                 derivation, derived = evaluate(shares)
             except ScaleTooComplex as error:
                 if shares == Propagation():
@@ -4207,8 +4214,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     return derivation, "are not derived: the residual streams did not settle"
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
-            if len(pinned) > pins:                   # a new pin changes the map: its earlier iterates are not revisits
-                weight, seen, trail = Fraction(1), [], []
             try:
                 if derived == shares:
                     return fixed(derivation)
@@ -4815,17 +4820,21 @@ def _copies_stated(a: Assumptions) -> tuple:
 def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """`_copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
     its gradient's order changes when that sum alone is read as independent (CLT). One evaluation per such sum; none
-    off an unsettled derivation, and every trained parameter where that reading does not settle (`Unsettled`)."""
+    off an unsettled derivation, and every trained parameter where that reading does not settle (`Unsettled`) or
+    outgrows the scale cap."""
     a = d.assumptions
     result: dict[str, tuple[Stated, ...]] = {}
     if a.gradient_scale == GradientScale.INIT or not d.settled:
         return result
     for site in a.copy_common or ():
         alone = replace(a, copy_common=tuple(s for s in a.copy_common if s != site))
-        evaluated = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors, unsettled=True)
-        without = evaluated.params
+        try:
+            evaluated = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors, unsettled=True)
+            unread, without = not evaluated.settled, evaluated.params
+        except ScaleTooComplex:
+            unread, without = True, d.params
         for name in sorted(n for n, r in d.params.items()
-                           if n in without and (not evaluated.settled or without[n].grad != r.grad)):
+                           if n in without and (unread or without[n].grad != r.grad)):
             result[name] = result.get(name, ()) + (_copy_stated(site),)
     return result
 

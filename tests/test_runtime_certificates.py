@@ -108,7 +108,9 @@ def test_corrupted_returned_gradient_is_rejected(monkeypatch):
         derive_for(mlp_with_positions(), ADAM)
 
 
-def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
+def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(monkeypatch):
+    """The cap is the engine's limit, not the rules': the coupled rules' evaluation fails as an unsettled one does, and
+    the per-axis product is kept with the cap as its reason."""
     original = solver._evaluated
 
     def too_complex(graph, scales, assumptions, factors, unsettled=False):
@@ -117,8 +119,10 @@ def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
         return original(graph, scales, assumptions, factors, unsettled)
 
     monkeypatch.setattr(solver, "_evaluated", too_complex)
-    with pytest.raises(ScaleTooComplex, match=r"coupled rules mu\[W_h\].*probe limit"):
-        derive_for(mlp_with_positions(), ADAM)
+    d = derive_for(mlp_with_positions(), ADAM)
+    assert not d.coupled
+    assert [note.split(";")[0] for note in d.joint_optimality_unchecked] == [
+        f"mu[{name}]: coupled-rule evaluation failed (outgrew the scale cap (probe limit))" for name in ("W_h", "W_out")]
 
 
 def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):

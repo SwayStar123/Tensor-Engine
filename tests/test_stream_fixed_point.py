@@ -8,9 +8,12 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, exponents, fixpoint, primitives, solve
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, exponents, fixpoint, primitives,
+                           solve)
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.exponents import NotUniform, mono_max, swept
+from tensor_engine.model_zoo import models as M
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
@@ -86,16 +89,71 @@ def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
 
 
+CAPPED = "a reduced scale of 4 monomials (more than 3)"
+
+
+def capped_stream(monkeypatch):
+    """Evaluates the route-flip stream under a 3-monomial cap (restored on return): its sweeps and the exact solve
+    outgrow it, so this raises `ScaleTooComplex` (`CAPPED`)."""
+    g, scales = routed_stream()
+    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    with monkeypatch.context() as m:
+        m.setattr(exponents, "MAX_MONOMIALS", 3)
+        exponents._reduced.__wrapped__.cache_clear()       # forms reduced under the default cap would pass unchecked
+        solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
+
+
 def test_a_stream_outgrowing_the_scale_cap_unsolved_is_too_complex_not_unsettled(monkeypatch):
     """Under a 3-monomial cap the route-flip stream's sweeps outgrow it at their fourth piece and the solver's swept
     pass does too: the cap is the engine's limit, refused as such (`ScaleTooComplex`), not recorded as a stream that
     does not settle (which `provenance.derive_propagation` would read per axis)."""
-    g, scales = routed_stream()
-    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
-    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 3)
-    exponents._reduced.__wrapped__.cache_clear()       # forms reduced under the default cap would pass unchecked
-    with pytest.raises(ScaleTooComplex, match="a reduced scale of 4 monomials"):
-        solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
+    with pytest.raises(ScaleTooComplex, match=re.escape(CAPPED)):
+        capped_stream(monkeypatch)
+
+
+def _capped_inside(monkeypatch, caller, refused):
+    """Every `solve.evaluate_resolved` call made inside `solve.<caller>` with assumptions ``refused`` accepts outgrows
+    the scale cap (`capped_stream`'s refusal)."""
+    with pytest.raises(ScaleTooComplex) as cap:
+        capped_stream(monkeypatch)
+    real, inside = solve.evaluate_resolved, []
+    outer = getattr(solve, caller)
+
+    def evaluate(graph, scales, assumptions, factors, unsettled=False):
+        if inside and refused(assumptions):
+            raise cap.value
+        return real(graph, scales, assumptions, factors, unsettled)
+
+    def wrapped(*args, **kwargs):
+        inside.append(caller)
+        try:
+            return outer(*args, **kwargs)
+        finally:
+            inside.pop()
+    monkeypatch.setattr(solve, "evaluate_resolved", evaluate)
+    monkeypatch.setattr(solve, caller, wrapped)
+
+
+def test_an_init_scale_evaluation_outgrowing_the_scale_cap_leaves_the_derivation_unsettled(monkeypatch):
+    """SGD's steps are sized by the init-scale gradients: where that evaluation outgrows the scale cap the derivation
+    rests on no fixed point, unsettled with the cap as the reason (as where it does not settle), and no rule is
+    rendered."""
+    _capped_inside(monkeypatch, "_derive_for", lambda a: a.gradient_scale == GradientScale.INIT)
+    d = derive_for(M.mlp(2), SGD)
+    why = f"the init-scale evaluation the steps are sized by did not settle: outgrew the scale cap ({CAPPED})"
+    assert d.unsettled == (why,) and why in d.issues
+    with pytest.raises(DerivationError, match="did not settle"):
+        parameterize(d, SGD)
+
+
+def test_a_copy_sum_read_alone_outgrowing_the_scale_cap_states_its_reading_for_every_parameter(monkeypatch):
+    """The coherent reading of the copy sum is stated for each parameter whose gradient changes when the sum alone is
+    read as independent; where that evaluation outgrows the scale cap, for every parameter (as where it does not
+    settle)."""
+    _capped_inside(monkeypatch, "_copy_param_stated", lambda a: True)
+    d = derive_for(M.copy_sum(), ADAM)
+    site = solve._copy_stated("v_rep")
+    assert d.params and all(site in d.param_stated.get(name, ()) for name in d.params)
 
 
 def test_an_unsettled_derivation_s_coefficients_are_refused():

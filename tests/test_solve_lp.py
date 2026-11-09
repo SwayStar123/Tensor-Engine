@@ -25,6 +25,7 @@ from tensor_engine.model_zoo.models import (deep_transformer, hdit_graph, hourgl
                                            readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
+from tests.test_stream_fixed_point import CAPPED, capped_stream
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
@@ -534,6 +535,55 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
     assert sampled == {}
     assert unchecked == [f"every sigma / mu / alpha over (a, b): no stable point along "
                          f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure); {solve.PRODUCT_KEPT}"]
+
+
+def test_a_joint_ray_whose_evaluation_outgrows_the_scale_cap_is_recorded_failed(monkeypatch):
+    """A joint ray's evaluation whose stream outgrows the scale cap has no solution there: the ray is failed with the
+    cap as its reason and the per-axis product kept, as for a ray whose evaluation does not settle."""
+    variable = Var("mu", "weight")
+    capped_ray = solve._rays(2, (1, 2, 4))[0]
+
+    def evaluate_at(values, weights):
+        if tuple(int(weights.get(axis, 0)) for axis in ("a", "b")) == capped_ray:
+            capped_stream(monkeypatch)
+        return SimpleNamespace(params={})
+
+    monkeypatch.setattr(solve, "_solve_axis", lambda rows, variables, order, weights, pinned, desiderata=(): {
+        variable: min(weights.get("a", F(0)), weights.get("b", F(0)))})
+    envelopes, sampled, unchecked, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at)
+    assert envelopes == {} and sampled == {}
+    (note,) = unchecked
+    assert note.startswith(f"every sigma / mu / alpha over (a, b): no stable point along a={capped_ray[0]}, "
+                           f"b={capped_ray[1]} ({CAPPED}")
+    assert note.endswith(solve.PRODUCT_KEPT)
+
+
+def test_an_enforced_joint_ray_whose_evaluation_outgrows_the_scale_cap_keeps_the_order_solution(monkeypatch):
+    """A joint ray solved again with the desiderata, whose evaluation outgrows the scale cap: the order solution is kept
+    with the cap as its reason (not shown unattainable), as for an evaluation that does not settle."""
+    variable = Var("mu", "weight")
+    enforced = []
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        if desiderata:
+            enforced.append(weights)
+        return {variable: min(weights.get("a", F(0)), weights.get("b", F(0)))}
+
+    def evaluate_at(values, weights):
+        if enforced and enforced[-1] is weights:
+            capped_stream(monkeypatch)
+        return SimpleNamespace(params={})
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    unmet = {}
+    solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+                     {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at,
+                     desiderata=lambda: ("probe",), violated=lambda d, weights: ("probe",), unmet=unmet)
+    assert enforced and unmet
+    assert all(why.startswith(f"order solution kept: {CAPPED}") and why.endswith(solve.NOT_SHOWN)
+               for why in unmet.values())
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
