@@ -19,6 +19,8 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 
+from experiments.frontier_rules import OPTIMIZERS
+
 
 def _logits(n, scale):
     z = torch.randn(64, n, n, dtype=torch.float64, generator=torch.Generator().manual_seed(0)) * scale
@@ -128,6 +130,17 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
         transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
         assert (moved[name].lr == rules[name].lr) == transform.gradient_free_step
         assert moved[name].eps == (None if rules[name].eps is None else rules[name].eps + shift)
+
+
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+@pytest.mark.parametrize("name", sorted(OPTIMIZERS))
+def test_mixing_only_gradients_are_upper_bounds_under_every_frontier_optimizer(name, eps):
+    """The test above's reading under each frontier replica optimizer (dual's and hyperp's geometries included): with
+    the Muon replica's case, the fast tier's cover of the replica files' `test_mhc_mixing_only_gradients_are_upper_bounds`."""
+    d = derive_for(conformance_graph(random_biases=True, eps=eps), OPTIMIZERS[name])
+    behind = behind_sinkhorns(d.graph)
+    assert behind and upper_gradients(d) == behind
+    assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
 
 
 GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}
