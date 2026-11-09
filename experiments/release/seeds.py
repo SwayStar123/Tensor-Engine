@@ -83,25 +83,29 @@ def in_null(found):
 
 
 def directions(fit):
-    """(facets, interior, outer): functionals c of y on ``fit``'s decayed row (`decayed`) whose `gap` bounds its
-    test's distance. ``outer``: the exact law's Σ_z⁻¹μ (its gap the distance to K = {0}); a mix's `coord.polar` of the
-    nearest-point directions of μ and of −μ to K (for a point in the numerical cone, its facet of the larger gap),
-    each a lower bound on that side's distance for every μ. ``facets``: the numerical wedge's two edges (inside K): μ
-    is in K where both gaps are ≤ 0 and the wedge has an ``interior``; an exact law has none."""
+    """(facets, interior, outer, k): functionals c of y on ``fit``'s decayed row (`decayed`) whose `gap` bounds its
+    test's distance, and the dimension k in its scale's χ²_{m − k + 1} (`bounded`). ``outer``: the exact law's
+    Σ_z⁻¹μ (its gap the distance to K = {0}; it depends on the pilot's S, k = Z's dimension, the inverse-Wishart law of
+    that statistic); a mix's `coord.polar` of the nearest-point directions of μ and of −μ to K in the identity metric
+    (for a point in the numerical cone, its facet farthest in that metric), functions of the pilot's seed means alone,
+    so independent of its S for Gaussian seeds (k = 1: cᵀSc / cᵀΣc ~ χ²_m / m), each a lower bound on that side's
+    distance for every μ. ``facets``: the numerical wedge's two edges (inside K): μ is in K where both gaps are ≤ 0
+    and the wedge has an ``interior``; an exact law has none."""
     generators, mu, cov, mapping = decayed(fit)
     if generators is None:
-        return [], False, [mapping @ np.linalg.solve(cov, mu)]
+        return [], False, [mapping @ np.linalg.solve(cov, mu)], len(mu)
     low, high = cross_section(generators)
-    facets = [mapping @ np.array([-high, 1.0]), mapping @ np.array([low, -1.0])]
+    edges = [np.array([-high, 1.0]), np.array([low, -1.0])]
     mu_y = _curve(fit)
     outer = []
     for sign in (1, -1):
-        inside = _rounding(cone_distance(sign * mu, np.eye(len(mu)), generators)[0], mu, len(mapping))
-        c = (max(facets, key=lambda c: sign * gap(c, fit)) if inside
-             else mapping @ cone_distance(sign * mu, cov, generators)[1])
+        d2, w = cone_distance(sign * mu, np.eye(len(mu)), generators)
+        if _rounding(d2, mu, len(mapping)):
+            w = max(edges, key=lambda edge: sign * edge @ mu / np.linalg.norm(edge))
+        c = mapping @ w
         budget = 1e-3 * abs(c @ mu_y) / mu_y[-1]       # the shift moves the gap by at most 0.1 %
         outer.append(sign * np.array([float(x) for x in polar([Fraction(x) for x in c], fit, budget, math.inf)]))
-    return facets, bool(low < high), outer
+    return [mapping @ edge for edge in edges], bool(low < high), outer, 1
 
 
 def gap(c, fit, relative=1.0):
@@ -148,7 +152,8 @@ def bounded(e, gamma):
     `curve_spread`, the delta method; the directions fixed at the pilot's), all of them with probability about 1 − γ/2.
     If the wedge has an interior and both facets' upper ends are ≤ 0, the region lies in K: the decay is unpowered
     (``e["decay_unpowered"]``). If every outer gap's lower end is > 0, d is at least the smallest, and at the true Σ_z
-    at least √(χ²_{m − k + 1}(γ/2) / m) of that with probability 1 − γ/2 (k Z's dimension): the row is powered at μ
+    at least √(χ²_{m − k + 1}(γ/2) / m) of that with probability 1 − γ/2 (k per `directions`: Z's dimension for the
+    exact law's S-dependent direction, 1 for a mix's, fixed by the seed means): the row is powered at μ
     shrunk toward 0 to that bound (d(sμ) = s d(μ)) with Σ_z scaled by the second. Otherwise the region straddles K's
     boundary: no bound, and the pilot size whose estimates would resolve it. Approximations: the delta method; power
     as a function of the distance to K ∪ −K alone, which is exact for K = {0} only (for a cone the shrunk μ is one
@@ -165,7 +170,7 @@ def bounded(e, gamma):
                       f"{e['spread']:.3g}): a pilot of {pilot_needed(e['a'], e['spread'], gamma / 2, other)} seeds "
                       "bounds it")
     found = {"a": a, "spread": upper_spread(e["spread"], m, gamma / 2), "decay": None}
-    facets, interior, outer = directions(fit)
+    facets, interior, outer, k = directions(fit)
     gap_gamma = gamma / (4 * (len(facets) + len(outer)))       # each gap's two tails: γ/2 over them all
     estimates = {}
     for kind, functionals in (("facet", facets), ("outer", outer)):
@@ -191,7 +196,7 @@ def bounded(e, gamma):
                           "no pilot size resolves it" if needed is None else f"a pilot of {needed} seeds resolves it"))
     generators, mu, cov, mapping = decayed(fit)
     shrink = low / math.sqrt(two_cone_distance(mu, cov, generators))
-    found["decay"] = (generators, shrink * mu, cov * m / stats.chi2.ppf(gamma / 2, m - len(mu) + 1), mapping)
+    found["decay"] = (generators, shrink * mu, cov * m / stats.chi2.ppf(gamma / 2, m - k + 1), mapping)
     return found, None
 
 

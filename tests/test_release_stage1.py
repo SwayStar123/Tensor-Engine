@@ -3,11 +3,12 @@ import copy
 from dataclasses import replace
 from datetime import timedelta
 from fractions import Fraction
+from heapq import heappop, heappush
 import json
 import math
 from pathlib import Path
 
-from mpmath import iv, mp
+from mpmath import iv, libmp, mp
 import numpy as np
 import pytest
 from scipy import optimize, stats
@@ -22,7 +23,6 @@ from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
-from tests.slope_null import expected_miss
 
 LLAMA_WIDTHS = coord.WIDTHS["llama"]      # PROTOCOL 1a.1's registered widths of the llama derivations below
 PAIR = {"llama": (128, 256)}    # coord's registered widths patched to a CPU-sized pair
@@ -746,7 +746,6 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     assert fit["level"] == coord.test_level(6) and fit["df"] == 2 and fit["p"] == 1    # 4 slopes, 2 fits
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
     reached = derivation.crossover_reach("width")[key]
-    drops = coord.law_drops((Fraction(1, 2),), True, len(LLAMA_WIDTHS))[0]
     assert {k: v for k, v in fit["mix"].items() if k != "lead"} == coord.mix_atoms(reached)
     assert float(Fraction(fit["mix"]["lead"])) == fit["exponents"][0]
     assert len(fit["centre"]) == 2 and fit["D2_reading"] == "numerical"
@@ -1028,7 +1027,7 @@ def _null_point(arch, rng, paths):
 
 
 # about the gate's per-test level (`coord.test_level` over a model's tests); at 4000 draws its check catches only a rate
-# of about 7 times it (two rejections are allowed): a gross failure, such as an uncertified rejection rule
+# of about 7 times it (three of 4000 rejections pass): a gross failure, such as an uncertified rejection rule
 REGISTERED_LEVEL = 1.15e-4
 
 
@@ -1070,27 +1069,90 @@ def _interval(value):
     return iv.mpf(value.numerator) / value.denominator
 
 
-def _slope_range(fit, cells=1000):
-    """(low, high), mpf: an outer enclosure of the cross-section h = (Mᵀf)₁ / (Mᵀf)₀ over a mixed ``fit``'s stated
-    family (exact rate, exponents, lead and ratios), each atom's beta range cut into ``cells`` cells: on each, h at
-    the midpoint plus the derivative's natural interval enclosure (mpmath.iv) times half a cell."""
-    rate, lead = _interval(Fraction(fit["mix"]["rate"])), _interval(Fraction(fit["mix"]["lead"]))
-    logs = [iv.log(_interval(r)) for r in fit["ratios"]]
-    u = [iv.exp(-rate * x) for x in logs]
-    k = [_interval(Fraction(row[1]) / Fraction(fit["map"][-1][0])) * iv.exp(lead * (x - logs[-1]))
-         for row, x in zip(fit["map"], logs)]       # M's amplitude column is e_W / v_W
-    ends = []
-    for exponent, ratio in fit["mix"]["atoms"]:
-        a = _interval(Fraction(exponent))
-        top = iv.mpf(0) if ratio is None else iv.exp(rate * iv.log(_interval(ratio)))
-        for j in range(1 if ratio is None else cells):
-            cell = iv.mpf([(top * j / cells).a, (top * (j + 1) / cells).b])
-            mid = iv.mpf((cell.a + cell.b) / 2)
-            value = sum(kw * iv.exp(a * (iv.log(1 + mid * uw) - iv.log(1 + mid * u[-1]))) for kw, uw in zip(k, u))
-            slope = sum(kw * a * iv.exp((a - 1) * (iv.log(1 + cell * uw) - iv.log(1 + cell * u[-1]))) * (uw - u[-1])
-                        / (1 + cell * u[-1]) ** 2 for kw, uw in zip(k, u))
-            ends.append(value + slope * (cell - mid))
-    return mp.make_mpf(min(ends, key=lambda x: x.a).a._mpi_[0]), mp.make_mpf(max(ends, key=lambda x: x.b).b._mpi_[1])
+TAYLOR_ORDER = 10     # `_section_bound`'s Taylor form
+
+
+def _section_bound(fit, sign, tolerance=Fraction(1, 10 ** 24), splits=5000):
+    """A Fraction at least max sign·h over a mixed ``fit``'s stated family (exact rate, exponents, lead and ratios),
+    h = (Mᵀf)₁ / (Mᵀf)₀, by branch and bound on each atom's beta in 300-bit outward intervals: a cell's bound is the
+    smallest of the per-term monotone endpoint hull, the Taylor form of order TAYLOR_ORDER (coefficients at the
+    midpoint, the last enclosed on the cell; tight where the terms cancel to a flat extreme, as an atom does at beta =
+    0 to the law's order), and, for an integer exponent a, the polynomial form Σ c_j beta^j / (1 + beta u_W)^a, whose coefficients cancel to the
+    working precision (an atom in the law's span, h ≡ 0, is a face no hull resolves); cells split until the largest
+    bound is within ``tolerance`` Σ|k| of the best point value (a failure past ``splits``)."""
+    prec, iv.prec = iv.prec, 300
+    try:
+        rate, lead = _interval(Fraction(fit["mix"]["rate"])), _interval(Fraction(fit["mix"]["lead"]))
+        logs = [iv.log(_interval(r)) for r in fit["ratios"]]
+        u = [iv.exp(-rate * x) for x in logs]
+        k = [sign * _interval(Fraction(row[1]) / Fraction(fit["map"][-1][0])) * iv.exp(lead * (x - logs[-1]))
+             for row, x in zip(fit["map"], logs)]       # M's amplitude column is e_W / v_W
+        scale = sum(abs(_fraction(kw.b)) for kw in k)
+
+        def terms(a, beta):
+            return [kw * iv.exp(a * (iv.log(1 + beta * uw) - iv.log(1 + beta * u[-1]))) for kw, uw in zip(k, u)]
+
+        def series(a, centre, order=TAYLOR_ORDER):
+            """h(centre + t)'s Taylor coefficients in t to ``order`` (an interval ``centre``: each coefficient's
+            enclosure over it), per term the series of e^(a L), L = log((1 + beta u_w) / (1 + beta u_W))."""
+            total = [iv.mpf(0)] * (order + 1)
+            for kw, uw in zip(k, u):
+                x, y = uw / (1 + centre * uw), u[-1] / (1 + centre * u[-1])
+                logs = [iv.log(1 + centre * uw) - iv.log(1 + centre * u[-1])]
+                logs += [(-1) ** (j + 1) * (x ** j - y ** j) / j for j in range(1, order + 1)]
+                powers = [iv.exp(a * logs[0])]
+                for n in range(1, order + 1):
+                    powers.append(sum(j * a * logs[j] * powers[n - j] for j in range(1, n + 1)) / n)
+                total = [t + kw * p for t, p in zip(total, powers)]
+            return total
+
+        def upper(a, power, b1, b2):
+            span, mid = iv.mpf([_interval(b1).a, _interval(b2).b]), _interval((b1 + b2) / 2)
+            hull = sum(max(_fraction(x.b), _fraction(y.b)) for x, y in zip(terms(a, _interval(b1)), terms(a, _interval(b2))))
+            step = span - mid
+            taylor = sum(c * step ** j for j, c in enumerate(series(a, mid)[:-1])) + series(a, span)[-1] * step ** TAYLOR_ORDER
+            found = [hull, _fraction(taylor.b)]
+            if power is not None:
+                coefficients = [sum(kw * math.comb(power, j) * uw ** j for kw, uw in zip(k, u)) for j in range(power + 1)]
+                found.append(_fraction((sum(c * span ** j for j, c in enumerate(coefficients))
+                                        / (1 + span * u[-1]) ** power).b))
+            return min(found)
+
+        best_overall = []
+        for exponent, ratio in fit["mix"]["atoms"]:
+            exponent = Fraction(exponent)
+            a, power = _interval(exponent), int(exponent) if exponent.denominator == 1 and exponent >= 0 else None
+            top = Fraction(0) if ratio is None else _fraction(iv.exp(rate * iv.log(_interval(ratio))).b)
+            best = _fraction(sum(terms(a, _interval(0))).a)
+            if not top:
+                best_overall.append(_fraction(sum(terms(a, _interval(0))).b))
+                continue
+            heap = [(-upper(a, power, Fraction(0), top), Fraction(0), top)]
+            for _ in range(splits):
+                bound, b1, b2 = heap[0]
+                if -bound <= best + tolerance * scale:
+                    break
+                heappop(heap)
+                mid = (b1 + b2) / 2
+                best = max(best, _fraction(sum(terms(a, _interval(mid))).a))
+                heappush(heap, (-upper(a, power, b1, mid), b1, mid))
+                heappush(heap, (-upper(a, power, mid, b2), mid, b2))
+            else:
+                raise AssertionError(f"the reference section bound did not converge on atom {exponent}")
+            best_overall.append(-heap[0][0])
+        return max(best_overall)
+    finally:
+        iv.prec = prec
+
+
+def _fraction(x):
+    """The exact value of an mpmath interval's degenerate endpoint (or a raw mpf)."""
+    return Fraction(*libmp.to_rational(x._mpi_[0] if hasattr(x, "_mpi_") else x._mpf_))
+
+
+def _slope_range(fit):
+    """(low, high), Fractions: an outer enclosure of a mixed ``fit``'s cross-section (`_section_bound`)."""
+    return -_section_bound(fit, -1), _section_bound(fit, 1)
 
 
 def _exact_two_cone(fit, digits=50):
@@ -1098,6 +1160,7 @@ def _exact_two_cone(fit, digits=50):
     wedge of `_slope_range`: each at most that side's exact distance to K."""
     low, high = _slope_range(fit)
     with mp.workdps(digits):
+        low, high = (mp.mpf(x.numerator) / x.denominator for x in (low, high))      # within 10^-50 of the bounds
         mapping = mp.matrix([[mp.mpf(x) for x in row] for row in fit["map"]])
         zs = [mapping.T * mp.matrix([mp.mpf(y) for y in seed]) for seed in fit["samples"]]
         mean = sum(zs, mp.matrix(2, 1)) / len(zs)
@@ -1155,7 +1218,8 @@ def test_coord_mixed_lack_of_fit_rejects_only_on_a_certified_bound_below_the_exa
             assert found["D2_rejects"] or outer < 1.01 * found["D2_threshold"]
             if found["D2_rejects"]:
                 rejections += 1
-                assert found["D2_threshold"] < found["D2"] <= outer <= numerical * (1 + 1e-9)    # its float rounding
+                # D2 is the certified Fraction rounded to a float (one ulp); the numerical cone's value, its float rounding
+                assert found["D2_threshold"] < found["D2"] <= outer * (1 + 2 ** -52) and outer <= numerical * (1 + 1e-9)
     assert rejections >= 3
 
 
@@ -1315,6 +1379,22 @@ def test_certified_threshold_is_at_least_the_exact_quantile(level, seeds):
         d2 = mp.mpf(seeds - 1)
         assert mp.betainc(d2 / 2, mp.mpf(1) / 2, 0, d2 / (d2 + t), regularized=True) <= level
     assert float(found) == pytest.approx(coord.lack_of_fit_threshold(level, 1, seeds), rel=1e-9)
+
+
+def test_coord_exact_law_rejects_on_its_exact_hotelling_statistic():
+    """An exact law's float T² past the threshold is decided again in exact rationals (`coord.exact_hotelling`, against
+    `coord.certified_threshold`): RMS ~ n^-0.3 against RMS^2 = a + b / n at Llama's widths, 10 seeds, rejects with the
+    exact statistic, which matches the float one; a law that holds stays on the float accept path."""
+    ratios = np.asarray(_ratios("llama"))
+    rng = np.random.default_rng(9)
+    noise = 1 + NOISE * rng.standard_normal((10, len(ratios)))
+    fit = coord.low_side(0.0, 2, [0.5], ratios.tolist(), ratios ** -0.3 * noise)
+    found = coord.lack_of_fit(fit, 0.05)
+    statistic = 10 * np.asarray(fit["centre"]) @ np.linalg.solve(fit["cov"], fit["centre"])
+    assert found["D2_rejects"] and found["D2_reading"] == "Hotelling's T², exact"
+    assert found["D2"] == pytest.approx(statistic, rel=1e-9) == float(coord.exact_hotelling(fit))
+    held = coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), np.sqrt(0.1 + 0.1 / ratios) * noise), 0.05)
+    assert not held["D2_rejects"] and held["D2_reading"] == "Hotelling's T²"
 
 
 @EACH_MODEL

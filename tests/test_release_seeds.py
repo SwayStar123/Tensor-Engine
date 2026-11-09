@@ -724,6 +724,25 @@ def test_the_bound_powers_each_test_at_its_least_favourable_plug_ins():
     assert all(p["bound"]["decay_distance"] == p["decay_distance"] for p in plain)
 
 
+def test_the_bound_scales_sigma_by_the_chi_square_of_its_directions_dependence_on_s():
+    """`seeds.bounded`'s Σ_z scale m / χ²_{m − k + 1}(γ/2): a mix's outer directions come from the seed means alone
+    (`seeds.directions`, k = 1: χ²_m), the exact law's Σ_z⁻¹μ from the pilot's S (k = Z's dimension, here p = 2)."""
+    rng = np.random.default_rng(17)
+    gamma = 1 - seeds.CONFIDENCE
+    for row, k in ((_mixed_row("x", _decay_runs(rng, 200, 0.0, 0.002), 0.5), 1),
+                   (_row("y", _decay_runs(rng, 200, 0.0, 0.002)) | {"low_side": [coord.low_side(
+                       0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, 200, 0.0, 0.002))]}, 2)):
+        fit = row["low_side"][0]
+        assert seeds.directions(fit)[3] == k
+        effect = {"arm": "engine", "quantity": "forward", "tensor": row["tensor"], "a": fit["a"],
+                  "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit}
+        found, why = seeds.bounded(effect, gamma)
+        assert why is None and found["decay"] is not None
+        m = fit["sigma_df"]
+        expected = np.asarray(seeds.decayed(fit)[2]) * m / stats.chi2.ppf(gamma / 2, m - k + 1)
+        assert np.asarray(found["decay"][2]) == pytest.approx(expected, rel=1e-12)
+
+
 def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_that_would():
     """At the close ratios' full noise the decayed row's distance to K is within t sd / √n of 0 (t at γ/4): no count
     bounds it, each such row named with the pilot size at which its estimates would (`seeds.pilot_needed`); the
@@ -786,16 +805,26 @@ def test_an_effect_whose_lower_bound_is_not_positive_gives_no_bound():
     assert reason.endswith(f"a pilot of {needed} seeds bounds it") and needed > 30
 
 
-def test_coverage_simulates_a_mixed_row_from_where_its_covariance_is_invertible():
-    """`seed_options.coverage` on a mixed row (`_mixed_row`, Z of dimension p + 1 = 2): the truth's count search starts
-    at three seeds, where S_z is invertible (at two the fit is unidentifiable), and every simulated pilot of four seeds
-    gives a plug-in count or a stated reason."""
-    rms = _decay_runs(np.random.default_rng(15), 64, 0.0, 0.005)
+def test_coverage_simulates_a_mixed_row_from_where_its_covariance_is_invertible(monkeypatch):
+    """`seed_options.coverage` on a mixed row (`_mixed_row`, Z of dimension p + 1 = 2, 0.2 % noise): the truth's count
+    exists, and its search starts at three seeds, where S_z is invertible (at two the fit is unidentifiable), with
+    three the first count simulated; each of five simulated four-seed pilots gives a bound or a reason naming the
+    row."""
+    rms = _decay_runs(np.random.default_rng(15), 64, 0.0, 0.002)
     row = _mixed_row("x", rms, 4.0)
     row["rms"] = {str(round(100 * r)): rms[:, i].tolist() for i, r in enumerate(DECAY_RATIOS)}
+    simulated = []
+    rates = seed_options.gate_rates
+
+    def recording(gated, draw, pilot, level, n, reps, decay_tested):
+        simulated.append(n)
+        return rates(gated, draw, pilot, level, n, reps, decay_tested)
+
+    monkeypatch.setattr(seed_options, "gate_rates", recording)
     found = seed_options.coverage(coord.judge([row], 0), 0, 4, 5, np.random.default_rng(16), 100, draws=200, cap=64)
-    assert found["truth"] is None or found["truth"]["n"] >= 3
-    assert len(found["plug_in"]) == 5 and len(found["bound"]) == 5
+    assert found["truth"] is not None and found["truth"]["n"] >= 3 and min(simulated) == simulated[0] == 3
+    assert len(found["bound"]) == 5 and len(found["reasons"]) == found["bound"].count(None)
+    assert all(reason.startswith("engine forward x") for reason in found["reasons"])
     assert coord.low_side(0, 2, [0.5, 1.0], DECAY_RATIOS, rms[:2], _mix(4.0))["unidentifiable"].endswith(
         "2 seeds leave the covariance of the 2 lack-of-fit coordinates singular")
 

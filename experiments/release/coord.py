@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
+from functools import cache
 from heapq import heappop, heappush
 import json
 import math
@@ -489,6 +490,7 @@ def _shift_room(c, ys, sign, target):
     return low
 
 
+@cache
 def certified_threshold(level, p, seeds):
     """A Fraction at least Hotelling's T²(p, seeds − 1) quantile at ``level`` (`lack_of_fit_threshold`): the F(p, seeds
     − p) quantile solved at 50 digits (mpmath's regularised incomplete beta, P(F > t) = I_{d₂/(d₂ + d₁t)}(d₂/2, d₁/2))
@@ -514,14 +516,12 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
     RMS^power) or None, these seeds' own mean (a pilot or a diagnostic). Records a's mean, standard error and df; the
     largest cosine between the leading term and another; ``curve``, the law at the seed means; ``sigma``, the seeds'
     covariance of y / v (y = RMS^power; ``sigma_df`` its df); ``mean``, these seeds' mean of y (a later gate's
-    normaliser); and the lack-of-fit coordinates Z = Mᵀy, their mean ``centre`` and covariance ``cov`` (ddof 1), tested
-    by `lack_of_fit`: M = diag(1/v) Q (Q `lack_of_fit_basis` at v, p columns) for an exact law; for a mix (``mix``,
-    `mix_atoms`, with lead = power e added) M = diag(1/v) [e_W, Q] (``map``), with the seeds' y (``samples``) for the
-    certificate (p37 Theorem 8). M's span does not depend on v, so the lack-of-fit statistic does not either up to
-    rounding (p37 Lemma 7); a's t has its level only with v fixed by a pilot. A mix needs p = 1 (`law_drops` reads a
-    one-gap mix to one lack-of-fit df; other orders are refused). Unidentifiable (a reason, not a fit) without more
-    widths than terms, with no more seeds than Z's dimension, or seeds that do not vary. A term the law omits biases a
-    with its own sign (not derived)."""
+    normaliser); the seeds' y (``samples``); and the lack-of-fit coordinates Z = Mᵀy (``map``; their mean ``centre``,
+    covariance ``cov``, ddof 1) for `lack_of_fit`: M = diag(1/v) Q (Q `lack_of_fit_basis` at v, p columns) for an
+    exact law, diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with lead = power e added; p = 1 only, as
+    `law_drops` reads a one-gap mix: other orders are refused). M's span does not depend on v; a's t has its level only
+    with v fixed by a pilot. Unidentifiable (a reason, not a fit) without more widths than terms, with no more seeds
+    than Z's dimension, or seeds that do not vary. A term the law omits biases a with its own sign (not derived)."""
     exponents = [float(power * e), *(float(power * (e - drop)) for drop in drops)]
     names = ["b"] if len(drops) == 1 else [f"b{i}" for i in range(1, len(drops) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
@@ -564,8 +564,25 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
             "sigma": np.cov(relative, rowvar=False, ddof=1).tolist(), "sigma_df": len(a) - 1,
             "centre": z.mean(axis=0).tolist(), "cov": cov.tolist(),
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents)))),
-            **({} if mix is None else {"mix": {**mix, "lead": str(Fraction(power) * Fraction(e))},
-                                       "map": mapping.tolist(), "samples": ys.tolist()})}
+            "map": mapping.tolist(), "samples": ys.tolist(),
+            **({} if mix is None else {"mix": {**mix, "lead": str(Fraction(power) * Fraction(e))}})}
+
+
+def exact_hotelling(fit):
+    """Hotelling's n Z̄ᵀS⁻¹Z̄ of an exact-law ``fit`` in exact rationals, Z_s = Mᵀy_s from the recorded floats."""
+    mapping = [[Fraction(x) for x in row] for row in fit["map"]]
+    zs = [[sum(row[j] * Fraction(y) for row, y in zip(mapping, seed)) for j in range(len(mapping[0]))]
+          for seed in fit["samples"]]
+    n, dims = len(zs), len(zs[0])
+    mean = [sum(z[j] for z in zs) / n for j in range(dims)]
+    system = [[sum((z[i] - mean[i]) * (z[j] - mean[j]) for z in zs) / (n - 1) for j in range(dims)] + [mean[i]]
+              for i in range(dims)]
+    for i in range(dims):       # Gauss–Jordan on [S | z̄] (S positive definite: no pivoting needed)
+        system[i] = [x / system[i][i] for x in system[i]]
+        for other in range(dims):
+            if other != i:
+                system[other] = [x - system[other][i] * y for x, y in zip(system[other], system[i])]
+    return n * sum(m * row[-1] for m, row in zip(mean, system))
 
 
 def law_arguments(fit):
@@ -576,7 +593,8 @@ def law_arguments(fit):
 
 def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
-    `lack_of_fit_threshold` at p). An exact law: Hotelling's T². A mix: p37's two-cone T± = n min(d²(Z̄, K),
+    `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again in exact rationals
+    (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K),
     d²(−Z̄, K)) (Theorem 9), rejected only on a certified bound: the numerical cone's T± (an upper bound) within the
     threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from
     its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their smaller); a
@@ -585,7 +603,11 @@ def lack_of_fit(fit, level):
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
         d2 = float(n * cone_distance(fit["centre"], fit["cov"], None)[0])
-        return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": d2 > threshold}
+        if d2 <= threshold:
+            return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": False}
+        exact = exact_hotelling(fit)
+        return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
+                "D2_rejects": exact > certified_threshold(level, fit["p"], n)}
     generators = cone_generators(fit, fit["map"])
     sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
     numerical = n * min(float(d2) for d2, _ in sides)
