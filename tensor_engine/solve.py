@@ -4296,11 +4296,13 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     reach it, or, where they approach it without reaching it (e.g. geometrically), `_least_fixed_point` solves it
     exactly. A growth per sweep proved constant (`_jump`) is extrapolated to the cap. A sweep outgrowing the scale cap
     raises `ScaleTooComplex` unless that solve settles the streams. Otherwise the context is unsettled and the last
-    iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it."""
+    iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it; an approach seen
+    geometric (`_ratio`) the solve refuses is so at once, not at the cap."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     growing = 0                 # consecutive sweeps that grew the streams' envelopes (`_pieces`)
+    geometric = 0               # consecutive sweeps moving the streams' monomials in one ratio (`_ratio`)
     before: dict = {}
     weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
 
@@ -4360,6 +4362,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
             return ctx, fwd, change, streams
         growing = growing + 1 if _pieces(updated) > _pieces(streams) else 0
         interior = interior + 1 if _same_on_axes(updated, streams) else 0
+        ratio = None if sweeping() else _ratio(before, streams, updated)      # its reads are not uniform ones
+        geometric = geometric + 1 if ratio is not None else 0
         before, streams = streams, updated
         if interior == INTERIOR_SWEEPS:
             # e.g. a block gain (n / L)^(1/2) stepping a stream towards its cap where n > L: its fixed point jumps at
@@ -4381,6 +4385,12 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if growing == INTERIOR_SWEEPS:     # after `_jump`: a growth proved constant is named first
             return unsettled(ctx, lambda: f"gained an envelope piece in each of {INTERIOR_SWEEPS} sweeps (a geometric "
                                           f"approach to a fixed point, e.g. through a route's flip term): {updated}")
+        if geometric == INTERIOR_SWEEPS:
+            # observed, not proved: a piece the state does not show can still meet the iterates (`_creeping` in
+            # tests/test_stream_fixed_point.py); the cap's unsettled result, without its sweeps
+            return unsettled(ctx, lambda: f"moved each monomial by {ratio} times its last move in each of "
+                                          f"{INTERIOR_SWEEPS} sweeps (a geometric approach, which reaches its limit in "
+                                          f"no finite number of sweeps): {updated}")
     # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
     return unsettled(ctx, lambda: f"did not reach a fixed point within {sweeps} sweeps; last state: {streams}")
 
@@ -4545,6 +4555,32 @@ def _pieces(streams: dict) -> int:
     """The monomials in every stream's changes."""
     return sum(sum(map(len, v.groups)) if isinstance(v, Envelope) else 1
                for by_channel in streams.values() for v in by_channel.values() if v is not None)
+
+
+def _ratio(*states: dict) -> Fraction | None:
+    """The r in (0, 1) by which each monomial of the streams moved, between successive ``states``, r times its previous
+    move (exponents, monomials matched in order, at least one moving), or None."""
+    shapes = [{path: v if v is None else tuple(map(len, v.groups)) if isinstance(v, Envelope) else 0
+               for path, v in _leaves(state).items()} for state in states]
+    if any(shape != shapes[0] for shape in shapes):
+        return None
+    ratios = set()
+    for path, v in _leaves(states[0]).items():
+        if v is None:
+            continue
+        a, b, c = ([m for g in w.groups for m in g] if isinstance(w, Envelope) else [w]
+                   for w in (v, *(_leaves(state)[path] for state in states[1:])))
+        for first, moved in ((y - x, z - y) for x, y, z in zip(a, b, c)):
+            if first == ONE:
+                if moved != ONE:
+                    return None
+                continue
+            axis = min(first.axes)
+            ratio = moved.get(axis) / first.get(axis)
+            if moved != first * ratio:
+                return None
+            ratios.add(ratio)
+    return ratios.pop() if len(ratios) == 1 and 0 < next(iter(ratios)) < 1 else None
 
 
 def _same_on_axes(updated: dict, streams: dict) -> bool:

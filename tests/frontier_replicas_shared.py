@@ -229,6 +229,16 @@ _CAPPED = re.compile(rf"{re.escape(UNSETTLED_SHARES)}read by (\S+) are not deriv
                      rf"\(more than {MAX_MONOMIALS}\)\): read as the whole change built \(the operator-norm bound\)")
 
 
+def pinned_uses(issues):
+    """The uses the leading issues name as pinned at the operator-norm bound for outgrowing the scale cap."""
+    uses = []
+    for match in map(_CAPPED.fullmatch, map(str, issues)):
+        if match is None:
+            break
+        uses.append(match[1])
+    return uses
+
+
 def _issue(kind, op, tensor, ray, scale):
     return (f"degenerate: {kind} {op} reads its input {tensor} below its own O(1) scale on the ray {ray}: the read "
             f"(trained: init scale or change) {scale} vanishes there")
@@ -301,7 +311,7 @@ def define_tests(namespace):
         assert d.issues[:len(known)] == [_issue(*row) for row in known]
         row_coupled = d.issues[len(known):]
         if (model, optimizer) in TOO_COMPLEX_SHARES:
-            capped = [match[1] for match in map(_CAPPED.fullmatch, map(str, row_coupled)) if match]
+            capped = pinned_uses(row_coupled)
             row_coupled = row_coupled[len(capped):]
             shares = d.assumptions.propagation
             assert capped and all(shares.share(use) == ONE for use in capped)

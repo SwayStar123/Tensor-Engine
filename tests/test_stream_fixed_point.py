@@ -63,6 +63,7 @@ def _settles_at_the_kleene_limit(g, scales, monkeypatch) -> bool:
     d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
     assert d.settled and not d.unsettled
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
+    monkeypatch.setattr(solve, "_ratio", lambda *states: None)      # the plain sweeps run to the cap, not stopped
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 60)
     kleene = solve._sweep_changes(g, scales, assumptions, {"res": n(depth=-1)}, None, {})[3]
     rays = [{"width": Fraction(1)}, {"depth": Fraction(1)}, {"experts": Fraction(1)},
@@ -179,6 +180,20 @@ def test_the_solver_finds_the_least_fixed_point_the_sweeps_do_not_reach_in_their
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     settled, last = _swept(_creeping, monkeypatch)
     assert not settled and last.le(n(width=50)) and last != n(width=50)
+
+
+def test_a_geometric_approach_the_solver_refuses_is_unsettled_without_the_cap_s_sweeps(monkeypatch):
+    """x' = max(x, 1 + x/2), y fixed, solver refused: each move is half the last from the third sweep on, so after
+    `INTERIOR_SWEEPS` such sweeps (not at the 30-sweep cap) the streams are unsettled, below their limit 2."""
+    sweeps = []
+
+    def writes(x, y):
+        sweeps.extend([x] if not exponents.sweeping() else [])     # `_jump`'s swept steps are not sweeps
+        return x.max(n(width=1) + x / 2), y
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
+    ctx, state = _swept_channels(writes, monkeypatch)
+    assert len(sweeps) == solve.INTERIOR_SWEEPS + 2 and state["x"].le(n(width=2)) and state["x"] != n(width=2)
+    assert not ctx.settled and "by 1/2 times its last move" in ctx.unsettled[0]
 
 
 def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
