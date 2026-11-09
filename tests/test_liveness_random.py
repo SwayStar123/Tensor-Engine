@@ -123,7 +123,7 @@ def mixture(net: Net):
     x, g = net.pick(), net.g
     copies = net.fresh_dim("copies", 3)
     weights = net.act(net.linear(x.t, copies), "sigmoid")
-    values = (g.expand(x.t, (copies, net.d), net.fresh("expand")) if net.rng.random() < 0.5
+    values = (g.expand(x.t, (copies, net.d), net.fresh("expand"), new=(0,)) if net.rng.random() < 0.5
               else net.linear(x.t, (copies, net.d)))
     return Pos(g.mix(weights, values, copies, net.fresh("mix")), x.n)
 
@@ -248,7 +248,7 @@ def projections(net: Net, queries: Tensor, keys: Tensor, grouped: bool = False, 
     q = net.linear(queries, (heads, hd))
     if grouped:
         kv = net.fresh_dim("kv", 1, width=1)
-        k, v = (net.g.expand(net.linear(keys, (kv, hd)), (heads, hd), net.fresh("shared")) for _ in "kv")
+        k, v = (net.g.expand(net.linear(keys, (kv, hd)), (heads, hd), net.fresh("shared"), new=()) for _ in "kv")
     else:
         k, v = net.linear(keys, (heads, hd)), net.linear(keys, (heads, hd))
     if unit:
