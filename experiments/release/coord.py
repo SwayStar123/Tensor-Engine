@@ -16,8 +16,8 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import Mono, crossover
-from tensor_engine.claims import LACK_OF_FIT_LEVEL
 from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.claims import LACK_OF_FIT_LEVEL
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
@@ -280,7 +280,7 @@ def null_distance(centre, cov, basis, null, seeds):
     """D² = min over m in K = {Qᵀρ : lo ≤ ρ ≤ hi} of ``seeds`` (centre − m)ᵀ cov⁻¹ (centre − m), Q = ``basis`` (W × p),
     ``null`` {"lo", "hi"} per width, over the leading axes of ``centre`` (..., p) and ``cov`` (..., p, p): K is an
     interval at p = 1 (closed form, `claims.LACK_OF_FIT_DISTANCE_SCALAR`), else a bounded least squares in ρ (BVLS on
-    C⁻¹Qᵀ, C cov's Cholesky factor; its minimum is the infimum `claims.LACK_OF_FIT_LEVEL` reads up to the solver)."""
+    C⁻¹Qᵀ, C cov's Cholesky factor; BVLS returns the infimum `claims.LACK_OF_FIT_LEVEL` reads, to solver tolerance)."""
     q = np.asarray(basis, dtype=float)
     lo, hi = np.asarray(null["lo"], dtype=float), np.asarray(null["hi"], dtype=float)
     centre, cov = np.asarray(centre, dtype=float), np.asarray(cov, dtype=float)

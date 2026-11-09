@@ -139,12 +139,40 @@ theorem lack_of_fit_distance_scalar_identity_holds : lack_of_fit_distance_scalar
     · exact Finset.sum_le_sum fun w _ => (mul_mem_minmax _ _ _ _ (x.2 w).1 (x.2 w).2).2
   rw [hinf, mul_div_assoc]
 
-/-- At p = 1, Sinv = 1/S, the level theorem's quadratic form is the closed form's `(c - sum q r)^2 / S`. -/
-lemma lack_of_fit_level_scalar (W : ℕ) (S : ℝ) (Q : Fin W → Fin 1 → ℝ) (c : Fin 1 → ℝ)
-    (r : Fin W → ℝ) :
-    (c - fun j => ∑ w, Q w j * r w) ⬝ᵥ
-        ((!![1 / S] : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (c - fun j => ∑ w, Q w j * r w))
-      = (c 0 - ∑ w, Q w 0 * r w) ^ 2 / S := by
+/-- `null_distance`'s p = 1 branch's level: the level theorem with its infimum in the closed form. -/
+theorem lack_of_fit_level_scalar {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (W : ℕ) (tq np α : ℝ) (n thr S : Ω → ℝ) (lo hi ρ m : Fin W → ℝ) (Q : Ω → Fin W → Fin 1 → ℝ)
+    (c : Ω → Fin 1 → ℝ) (mp sd : Ω → Fin W → ℝ)
+    (hW : 0 < W) (hn : ∀ ω, 0 ≤ n ω) (hα : 0 ≤ α) (hS : ∀ ω, 0 < S ω)
+    (hρ : ∀ w, lo w ≤ ρ w ∧ ρ w ≤ hi w) (hm : ∀ w, 0 < m w) (hmp : ∀ ω w, 0 < mp ω w)
+    (hT : volume {ω | thr ω < n ω * ((c ω - fun j => ∑ w, Q ω w j * (ρ w * m w / mp ω w)) ⬝ᵥ
+      ((!![1 / S ω] : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (c ω - fun j => ∑ w, Q ω w j * (ρ w * m w / mp ω w))))}
+      ≤ ENNReal.ofReal ((1 - 1 / 2) * α))
+    (hwid : ∀ w, volume {ω | mp ω w + tq * sd ω w / Real.sqrt np < m w} ≤ ENNReal.ofReal (1 / 2 * α / W)) :
+    volume {ω | thr ω < n ω *
+      (max ((∑ w, min (Q ω w 0 * min (lo w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0)
+          (Q ω w 0 * max (hi w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0)) - c ω 0) 0 +
+        max (c ω 0 - ∑ w, max (Q ω w 0 * min (lo w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0)
+          (Q ω w 0 * max (hi w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0)) 0) ^ 2 / S ω}
+      ≤ ENNReal.ofReal α := by
+  have key := lack_of_fit_level_identity_holds (Ω := Ω) W 1 tq np α n thr lo hi ρ m Q
+    (fun ω => !![1 / S ω]) c mp sd hW hn hα
+    (fun ω v => by
+      simp [dotProduct, Matrix.mulVec]
+      nlinarith [mul_nonneg (inv_nonneg.2 (hS ω).le) (mul_self_nonneg (v 0))])
+    hρ hm hmp hT hwid
+  refine le_of_eq_of_le (congrArg volume ?_) key
+  ext ω
+  simp only [Set.mem_ofPred_eq]
+  have hlh : ∀ w, min (lo w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0 ≤
+      max (hi w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0 := by
+    intro w
+    exact (min_le_right _ _).trans (le_max_right _ _)
+  have h := lack_of_fit_distance_scalar_identity_holds W (n ω) (S ω) (c ω 0) (fun w => Q ω w 0)
+    (fun w => min (lo w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0)
+    (fun w => max (hi w * (1 + tq * sd ω w / (Real.sqrt np * mp ω w))) 0) (hS ω) (hn ω) hlh
+  rw [h]
+  refine iff_of_eq (congrArg _ (congrArg _ (iInf_congr fun r => ?_)))
   simp [dotProduct, Matrix.mulVec]
   ring
 
@@ -178,10 +206,13 @@ private def witnessT : Set (Fin 4) := {ω | 0 < 1 * ((wc ω - fun j => ∑ w, wQ
 /-- The width-bound failure event of the witness. -/
 private def witnessF : Set (Fin 4) := {ω | wmp ω 0 + 1 * 1 / Real.sqrt 1 < 2}
 
-/-- The statistic D² of the witness. -/
-private def witnessD (ω : Fin 4) : ℝ := ⨅ (r : {r : Fin 1 → ℝ //
+/-- The widened box of the witness. -/
+private abbrev wBox (ω : Fin 4) : Type := {r : Fin 1 → ℝ //
       ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 ≤ r w ∧
-        r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0}),
+        r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0}
+
+/-- The statistic D² of the witness. -/
+private def witnessD (ω : Fin 4) : ℝ := ⨅ r : wBox ω,
     (wc ω - fun j => ∑ w, wQ ω w j * r.1 w) ⬝ᵥ
       ((1 : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (wc ω - fun j => ∑ w, wQ ω w j * r.1 w))
 
@@ -195,9 +226,7 @@ private lemma witnessF_eq : witnessF = {1} := by
   ext ω; fin_cases ω <;> norm_num [witnessF, wmp]
 
 private lemma one_le_witnessD (ω : Fin 4) (hω : ω = 0 ∨ ω = 1) : 1 ≤ witnessD ω := by
-  have : Nonempty {r : Fin 1 → ℝ //
-      ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 ≤ r w ∧
-        r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0} :=
+  have : Nonempty (wBox ω) :=
     ⟨⟨fun _ => 0, fun w => by rcases hω with rfl | rfl <;> simp [wmp]⟩⟩
   refine le_ciInf fun r => ?_
   have h := (r.2 0).2
@@ -205,9 +234,7 @@ private lemma one_le_witnessD (ω : Fin 4) (hω : ω = 0 ∨ ω = 1) : 1 ≤ wit
     rcases h with h | h <;> nlinarith
 
 private lemma witnessD_le_zero (ω : Fin 4) (hω : ω ≠ 0 ∧ ω ≠ 1) : witnessD ω ≤ 0 := by
-  have hb : BddBelow (Set.range fun (r : {r : Fin 1 → ℝ //
-      ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 ≤ r w ∧
-        r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0}) =>
+  have hb : BddBelow (Set.range fun (r : wBox ω) =>
       (wc ω - fun j => ∑ w, wQ ω w j * r.1 w) ⬝ᵥ
         ((1 : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (wc ω - fun j => ∑ w, wQ ω w j * r.1 w))) :=
     ⟨0, by rintro _ ⟨r, rfl⟩; simp [dotProduct]; exact mul_self_nonneg _⟩
@@ -231,6 +258,7 @@ private lemma witnessE_eq : witnessE = {0, 1} := by
   · intro h
     linarith [one_le_witnessD ω h]
 
+-- Toy values: W = p = 1, lo = -1, hi = 1, ρ = 1, m = 2, sd = tq = np = 1, n = 1, thr = 0, α = 1/2, mp ∈ {2, 1/2}.
 /-- A toy instance (W = p = 1) where the pilot's coverage failure on atom 1 causes a rejection that
 the T² event alone would miss, so the level bound 1/2 is attained. -/
 theorem lack_of_fit_level_witness :

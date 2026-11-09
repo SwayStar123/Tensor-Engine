@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 330853 lines); **claim-count share: 21%** (213 of 1036 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46339 of 330853 lines).
+- **single-source (claims the engine reads): 9%** (29541 of 330879 lines); **claim-count share: 21%** (213 of 1036 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46339 of 330879 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37562 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -70,8 +70,8 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 45981 | 13.9% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 98843 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 106791 | 32.3% | none (research) |
+| extra | 98947 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 106713 | 32.3% | none (research) |
 | unreached | 3036 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -169,9 +169,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Steps | 265 | 0% | research | 0 / 7 | - | 128 (0) |
 | shared: BlockDepthTwo, DepthRay, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
 | shared: Calculus, TrainedRules, UpdateActions | 259 | 100% | rule | - | - | 0 (0) |
+| GateLevel | 259 | 0% | extra | 0 / 2 | - | 25 (0) |
 | Updates | 243 | 100% | rule | 5 / 6 | newton_schulz, rules | 104 (0) |
 | Attention | 234 | 78% | rule | 10 / 10 | primitives | 244 (0) |
-| GateLevel | 233 | 0% | extra | 0 / 2 | - | 25 (0) |
 | shared: Blocks, Steps, TrainedRules, Vardim | 229 | 0% | extra | - | - | 0 (0) |
 | shared: Elementwise, Positivity, RuleCheck, TrainedRules | 193 | 83% | rule | - | - | 0 (0) |
 | shared: DepthRay, Steps, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, Vardim, VardimPL, VardimUniform | 192 | 90% | rule | - | - | 0 (0) |
