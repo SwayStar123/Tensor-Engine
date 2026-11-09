@@ -14,7 +14,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN
                                        GradientScale, NORM_EPS_DOMINANCE)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import _ablations
+from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -353,7 +353,8 @@ def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     for name, rule in rules.items():
         assert data["parameters"][name]["rests_on"] == [
             {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-             "special_cases": list(item.special_cases)} for item in rule.assumes]
+             "special_cases": list(item.special_cases), "proved": list(item.proved),
+             "check": item.check, "irreducible": item.irreducible} for item in rule.assumes]
 
 
 @pytest.mark.parametrize(
@@ -366,7 +367,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 18
+    assert data["schema_version"] == 19
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -391,6 +392,12 @@ def test_statuses_required_sizes_and_version():
     data["schema_version"] = 1
     with pytest.raises(ValueError, match="schema version"):
         load_rules(data)
+
+
+def test_stated_evidence_round_trips():
+    for item in (replace(DECAY_EQUILIBRIUM, proved=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
+                 replace(DECAY_EQUILIBRIUM, irreducible="a fact about the data")):
+        assert _load_stated(_stated(item), "test") == item
 
 
 def test_malformed_rational_names_coefficient():

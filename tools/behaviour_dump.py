@@ -44,13 +44,13 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # ======================================================================================================
 
 def derivation() -> str:
-    from tensor_engine import Mono, MultiplierFree, TrainingScale, UnitInit, derive_for, format_table, parameterize
+    from tensor_engine import Mono, TrainingScale, UnitInit, derive_for, format_table, parameterize
     from tensor_engine import rules, sde
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
     from tensor_engine.update_norms import Clipped
-    from tests.derivation_grid import ASSUMPTIONS, FULL_ASSUMPTIONS, GRAPHS, OPTIMIZERS
+    from tests.derivation_grid import RULE_SETTINGS, derivation_cases
 
     def show(d):
         out = []
@@ -73,31 +73,20 @@ def derivation() -> str:
         return "\n".join(out)
 
     buf = []
-    for gname, make in GRAPHS.items():
-        for aname, a in ASSUMPTIONS.items():
-            if aname != "default" and gname not in FULL_ASSUMPTIONS:
-                continue
-            for oname, opt in OPTIMIZERS.items():
-                head = f"=== {gname} / {oname} / {aname}"
-                try:
-                    d = derive_for(make(), opt, a)
-                except Exception as e:
-                    buf.append(head + f"\n  ERROR {type(e).__name__}: {e}")
-                    continue
-                buf.append(head + "\n" + show(d))
-                for gauge in (MultiplierFree(), UnitInit()):
-                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator (on
-                    # the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range)
-                    for ts in (None, TrainingScale.weak_force(),
-                               replace(TrainingScale.weak_force(), stationary_response="centred"),
-                               TrainingScale(Mono.of(tokens="-1/2"),
-                                             axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                                             mean_noise_ratio=100)):
-                        try:
-                            t = format_table(parameterize(d, opt, gauge, ts))
-                        except Exception as e:
-                            t = f"ERROR {type(e).__name__}: {e}"
-                        buf.append(f"--- rules {gauge.name} {ts}\n{t}")
+    for label, make, opt, a in derivation_cases():
+        head = f"=== {label}"
+        try:
+            d = derive_for(make(), opt, a)
+        except Exception as e:
+            buf.append(head + f"\n  ERROR {type(e).__name__}: {e}")
+            continue
+        buf.append(head + "\n" + show(d))
+        for gauge, ts in RULE_SETTINGS:
+            try:
+                t = format_table(parameterize(d, opt, gauge, ts))
+            except Exception as e:
+                t = f"ERROR {type(e).__name__}: {e}"
+            buf.append(f"--- rules {gauge.name} {ts}\n{t}")
     # the optimizer calculus on its own
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),

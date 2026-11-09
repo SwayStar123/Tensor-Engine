@@ -1,5 +1,7 @@
 """Shared derivation cases used by the behaviour dump and rule differential."""
-from tensor_engine import Assumptions, Mono, Propagation
+from dataclasses import replace
+
+from tensor_engine import Assumptions, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
 from tensor_engine.calculus import ADAM, MUON, SGD, Sphere
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
@@ -53,3 +55,20 @@ ASSUMPTIONS = {
 }
 
 FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu", "moe"}
+
+TRAINING_SCALES = (       # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
+    None, TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"),
+    # on the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range
+    TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                  mean_noise_ratio=100))
+RULE_SETTINGS = tuple((gauge, ts) for gauge in (MultiplierFree(), UnitInit()) for ts in TRAINING_SCALES)
+
+
+def derivation_cases():
+    """(label "graph / optimizer / assumptions", graph factory, optimizer, assumptions) of the derivation grid."""
+    for gname, make in GRAPHS.items():
+        for aname, a in ASSUMPTIONS.items():
+            if aname != "default" and gname not in FULL_ASSUMPTIONS:
+                continue
+            for oname, opt in OPTIMIZERS.items():
+                yield f"{gname} / {oname} / {aname}", make, opt, a

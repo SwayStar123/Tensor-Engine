@@ -381,7 +381,9 @@ def test_mlp_down_law(act, glu, law):
         assert alternative["outcome"] == "undetermined"
         assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement,
                                             "consequence": list(DIFFUSE_LAW.consequence),
-                                            "special_cases": list(DIFFUSE_LAW.special_cases)}]
+                                            "special_cases": list(DIFFUSE_LAW.special_cases),
+                                            "proved": list(DIFFUSE_LAW.proved), "check": DIFFUSE_LAW.check,
+                                            "irreducible": DIFFUSE_LAW.irreducible}]
     elif law is Law.MEAN:
         assert population.outcome is Outcome.CONDITIONAL
         assert population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
@@ -854,7 +856,9 @@ def test_sinkhorn_mean_law_states_its_bounded_logits_premise():
                             base_sizes={"width": 8})
     assert exported["parameters"]["read"]["capture"]["law_rests_on"] == [
         {"name": BOUNDED_LOGITS.name, "statement": BOUNDED_LOGITS.statement,
-         "consequence": list(BOUNDED_LOGITS.consequence), "special_cases": list(BOUNDED_LOGITS.special_cases)}]
+         "consequence": list(BOUNDED_LOGITS.consequence), "special_cases": list(BOUNDED_LOGITS.special_cases),
+         "proved": list(BOUNDED_LOGITS.proved), "check": BOUNDED_LOGITS.check,
+         "irreducible": BOUNDED_LOGITS.irreducible}]
 
 
 def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():
