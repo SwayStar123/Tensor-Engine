@@ -843,7 +843,8 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "operator norm of every stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent "
     "space at h_m, is at most K for all l < m; the block average (not the minimum) of the inverse branch RMS is at "
     "most K, where the branch RMS is what the normaliser ending the branch divides by (the branch output's own RMS if "
-    "none ends it); and every "pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, with high probability over a "
+    "none ends it); and every pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, "
+    "with high probability over a "
     "random initialization and uniformly over a bounded range of the base learning rate, and grows at most "
     "subpolynomially in width")
 
