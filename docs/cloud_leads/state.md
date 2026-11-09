@@ -12,7 +12,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   resets 19:09. Bulbasaur is removed when it closes.
 - Task 107 (Codex formalisation) and task 108 (audit groups 1, 2, 3, 5): local, resumed after the crash below at one
   Codex run each.
-- Task 109 (Lean cache on R2, incremental checks, lean-beam trial): to dispatch.
+- Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
+- Task 110 (fewer assumptions): cloud, running; hard proofs go to a later local Codex batch or gpt-6-pro.
 - Later: audit group 9 and F-1 (cl-audit-frontend-f1, 33 checks to recalibrate); TP reference gaps (score_bias, scan,
   unfold, feature concat, RoPE buffers) as Codex work; one plain GPU budget number for the user after task 104.
 - 2026-11-09 18:01: the PC crashed (bugcheck 0x101, CPU watchdog) under two local leads with Codex, tests and Lean. Keep
