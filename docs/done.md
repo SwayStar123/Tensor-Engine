@@ -7,7 +7,8 @@
   overhead; tools: test_select / claim_readers parse once per file; verdicts' scipy.special power; per-class file
   times for the scheduler; within-file repeated derivations shared. DeepSeek V4 replica mhc cases (Adam, dual, hyperp)
   to slow: `test_mhc_depth` traces V4's own mHC block (fused gate and mixing projection, MLP body) under every
-  frontier optimizer; the replica's attention and MoE bodies stay covered fast by the Muon case only. Derivation golden byte-identical.
+  frontier optimizer; the replica's attention and MoE bodies stay covered fast by the Muon case only. Derivation
+  golden byte-identical.
 - **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
   (`Primitive.own_gains`, on the LP's affine forms, over a stream's depth) and the coherent reading takes it beside
   the remainder's CLT sum (`Derivation.own_fractions` names the active term and
