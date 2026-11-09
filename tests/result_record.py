@@ -22,6 +22,7 @@ import sys
 import time
 import weakref
 from pathlib import Path
+from types import ModuleType
 
 from tests import source_index
 
@@ -91,13 +92,14 @@ def module_file(name: str) -> str | None:
 
 class Record:
     """What one frame (a test, a fixture's setup, a module's import, a collection) ran, read and linked to."""
-    __slots__ = ("codes", "reads", "flags", "links", "closure", "__weakref__")
+    __slots__ = ("codes", "files", "reads", "flags", "links", "closure", "__weakref__")
 
     def __init__(self):
         self.codes = set()
         self.reads = set()      # ("f" | "s" | "d", relative path)
         self.flags = set()
-        self.links = []
+        self.files = set()      # the files whose code ran (whose module state it may have changed)
+        self.links = set()
         self.closure = None     # (bits, flags) once closed
 
 
@@ -266,10 +268,10 @@ class Recorder:
         self.lru = weakref.WeakValueDictionary()        # id -> a repository function's lru_cache wrapper
         self.lru_counts: dict[int, tuple[int, int]] = {}
         self.lru_fills: dict[int, list[Record]] = {}
-        self.property_fills: dict[tuple[int, str], list[Record]] = {}
+        self.property_fills: dict[tuple[int, str], Record] = {}
         self.state: dict[tuple[str, str], tuple[int, int]] = {}    # (module file, global) -> (id, size)
         self.module_fills: dict[str, list[Record]] = {}
-        self.repo_modules: list[tuple[str, dict]] = []
+        self.namespaces: dict[str, dict] = {}
         self.module_count = 0
         self.declared = 0
         self.busy = False
@@ -296,7 +298,6 @@ class Recorder:
         functools.cached_property = _tracked_property(self)
         for name in CLOCKS:
             setattr(time, name, self._clock(getattr(time, name)))
-        patch_seeds()
 
     def stop(self):
         """Record nothing more (the interpreter's shutdown clears the globals the hooks read)."""
@@ -337,7 +338,7 @@ class Recorder:
                 self.lru_fills[key] = []
             elif top is not None:
                 if info.hits > hits:
-                    top.links.extend(self.lru_fills.get(key, ()))
+                    top.links.update(self.lru_fills.get(key, ()))
                 if info.misses > misses:
                     self.lru_fills.setdefault(key, []).append(top)
             self.lru_counts[key] = info.hits, info.misses
@@ -345,12 +346,20 @@ class Recorder:
         sys.monitoring.restart_events()
 
     def _check_state(self, top, modules):
+        """Charge to ``top`` the module globals rebound or resized since the last check, in the modules whose code
+        ran in an open frame and the repository modules those hold (a frame changes state only through its code)."""
         if modules is None:
             if len(sys.modules) != self.module_count:
                 self.module_count = len(sys.modules)
-                self.repo_modules = [(rel, vars(m)) for m in list(sys.modules.values())
-                                     if (rel := relative(getattr(m, "__file__", None) or ""))]
-            modules = self.repo_modules
+                self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
+                                   if (rel := relative(getattr(m, "__file__", None) or ""))}
+            ran = set().union(*(frame.files for frame in self.stack))
+            names = {relative(name) for name in ran}
+            for rel in list(names):
+                namespace = self.namespaces.get(rel, {})
+                names |= {r for value in list(namespace.values()) if type(value) is ModuleType
+                          and (r := relative(getattr(value, "__file__", None) or ""))}
+            modules = [(rel, self.namespaces[rel]) for rel in names if rel in self.namespaces]
         for rel, namespace in modules:
             for name, value in list(namespace.items()):
                 size = _size(value, namespace)
@@ -375,7 +384,7 @@ class Recorder:
                 raise RuntimeError("result cache: an import closed out of order")
             self.close(record)
             if self.stack:
-                self.stack[-1].links.append(record)
+                self.stack[-1].links.add(record)
             sys.monitoring.restart_events()
 
     # ---- events
@@ -397,6 +406,7 @@ class Recorder:
                 self.imports[rel] = record
             elif self.stack:
                 self.stack[-1].codes.add(code)
+                self.stack[-1].files.add(code.co_filename)
         return DISABLE
 
     def _audit(self, event, args):
@@ -544,6 +554,9 @@ def _size(value, namespace):
     return None
 
 
+_MISSING = object()
+
+
 def _tracked_property(recorder):
     class cached_property(functools.cached_property):
         """`functools.cached_property` whose reads of a cached value link the frame that computed it."""
@@ -551,14 +564,16 @@ def _tracked_property(recorder):
         def __get__(self, instance, owner=None):
             if instance is None:
                 return self
-            key = id(instance), self.attrname
-            top = recorder.stack[-1] if recorder.stack else None
-            if self.attrname in instance.__dict__:
-                if top is not None:
-                    top.links.extend(recorder.property_fills.get(key, ()))
-                return instance.__dict__[self.attrname]
+            value = instance.__dict__.get(self.attrname, _MISSING)
+            stack = recorder.stack
+            if value is not _MISSING:
+                fills = recorder.property_fills.get((id(instance), self.attrname))
+                if fills is not None and stack and stack[-1] is not fills:
+                    stack[-1].links.add(fills)
+                return value
             value = super().__get__(instance, owner)
-            recorder.property_fills[key] = [top] if top is not None else []
+            if stack:
+                recorder.property_fills[id(instance), self.attrname] = stack[-1]
             return value
 
         def __set__(self, instance, value):
@@ -619,7 +634,8 @@ def _counting(seed):
 
 
 def patch_seeds():
-    """Count every seeding of the global generators (before any repository module binds a seed function)."""
+    """Count every seeding of the global generators (once torch is imported with its thread count: importing it here
+    first would give every xdist worker all the cores' threads). The repository calls them as module attributes."""
     import numpy
     import torch
     random.seed = _counting(random.seed)

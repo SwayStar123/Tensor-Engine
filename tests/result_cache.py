@@ -262,7 +262,7 @@ class Cache:
         return segments
 
     def finish(self, session):
-        if self.store is None or self.verify:
+        if self.store is None or self.verify == "hits":     # a partial run: its blob would drop the other records
             return
         segments = [s for path in sorted(self.shared.glob("records-*.npz")) for s in load(path.read_bytes())]
         for segment in segments:    # a pass and a failure on the same dependencies
@@ -324,6 +324,7 @@ class Cache:
 
 
 CACHE = pytest.StashKey[Cache]()
+CONFIG = [None]     # the run's config, for the hooks that are not given it
 
 
 def pytest_addoption(parser):
@@ -336,6 +337,8 @@ def pytest_addoption(parser):
 @pytest.hookimpl(trylast=True)       # after the temporary-directory plugin
 def pytest_configure(config):
     cache = config.stash[CACHE] = Cache(config)
+    CONFIG[0] = config
+    result_record.patch_seeds()
     config.pluginmanager.register(Recording(cache), "result cache recording")
     with RECORDER.quiet():
         if cache.worker is None:
@@ -406,6 +409,15 @@ def pytest_runtest_protocol(item, nextitem):
     return True
 
 
+def pytest_collectreport(report):
+    """In a verify run, a module that fails to collect while it holds would-be hits hides their failure."""
+    config = CONFIG[0]
+    cache = config.stash[CACHE] if config is not None else None
+    if cache is not None and cache.verify and report.failed and any(
+            nodeid.startswith(report.nodeid + "::") for nodeid, verdict in cache.decisions.items() if verdict == HIT):
+        cache.hidden.append(f"collection of {report.nodeid}")
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_report_teststatus(report, config):
     if getattr(report, "result_cache", None) == HIT:
@@ -466,7 +478,7 @@ class Recording:
         reason = cache.reason(item.nodeid)
         cache.count(reason)
         reused = reason == HIT and cache.enabled and not cache.verify
-        item.stash[REASON] = HIT if reused else reason
+        item.stash[REASON] = HIT if reused else "runs"     # a verify run runs its would-be hits
         if reused:
             return (yield)
         before = result_record.global_state()
@@ -478,9 +490,9 @@ class Recording:
             RECORDER.pop(record)
             for fixturedef in fixturedefs(item):
                 if (linked := getattr(fixturedef, "result_record", None)) is not None:
-                    record.links.append(linked)
+                    record.links.add(linked)
             if (collected := cache.collected.get(str(item.path))) is not None:
-                record.links.append(collected)
+                record.links.add(collected)
             bits, flags = RECORDER.close(record)
             flags = set(flags) | result_record.random_flags(before)
             if cache.leaked:

@@ -1,0 +1,196 @@
+"""Checks of the test-result cache (`tests/result_cache.py`): can a reused pass hide a real failure?
+
+    python tools/result_cache_check.py mutants --count N --seed S        # list generated mutants (JSON lines)
+    python tools/result_cache_check.py mutate --store DIR --count N --seed S --batch B [pytest args...]
+    python tools/result_cache_check.py estimate --store DIR --tree DIR   # what a tree's change would rerun
+
+``mutate`` applies batches of generated mutants (one per file, sampled uniformly over every mutation site of the
+engine, its rules and tables, and the test helpers) to a copy of the working tree, runs the would-be cached tests
+for real (``--result-cache-verify hits``) against the records in ``--store``, and reports every hidden failure: a
+test the cache would have reused that fails. One is a bug in the record. The records must come from a full run of
+the same tree with the same pytest arguments.
+"""
+import argparse
+import ast
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+TARGETS = ("tensor_engine/**/*.py", "tests/*.py")
+SWAPS = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult, ast.FloorDiv: ast.Mod,
+         ast.Mod: ast.FloorDiv, ast.Pow: ast.Mult, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE,
+         ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.In: ast.NotIn, ast.NotIn: ast.In,
+         ast.Is: ast.IsNot, ast.IsNot: ast.Is, ast.And: ast.Or, ast.Or: ast.And}
+VERIFY = re.compile(r"result cache verify: (\d+) hidden failures")
+
+
+def target_files() -> list[str]:
+    files = {p.relative_to(ROOT).as_posix() for pattern in TARGETS for p in ROOT.glob(pattern)}
+    return sorted(f for f in files if not Path(f).name.startswith("test_") and Path(f).name != "conftest.py"
+                  and "__pycache__" not in f and not f.startswith(("tests/result_", "tests/source_index")))
+
+
+def unmutable(tree) -> set[int]:
+    """Constants a mutation must not touch: docstrings and the parts of f-strings."""
+    found = {id(part) for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for part in ast.walk(node)}
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body and isinstance(body[0], ast.Expr) and isinstance(body[0].value,
+                                                                                          ast.Constant):
+            found.add(id(body[0].value))
+    return found
+
+
+def sites(rel: str):
+    """Every mutation of ``rel``: (line, column, end line, end column, replacement source, operator)."""
+    source = (ROOT / rel).read_text()
+    tree = ast.parse(source)
+    skip = unmutable(tree)
+    for node in ast.walk(tree):
+        if not hasattr(node, "end_lineno"):
+            continue
+        found = mutated(node, skip)
+        if found is not None:
+            yield node.lineno, node.col_offset, node.end_lineno, node.end_col_offset, *found
+
+
+def mutated(node, skip):
+    """(``node``'s mutated source, the operator's kind), or None when no operator applies."""
+    if isinstance(node, (ast.BinOp, ast.BoolOp, ast.Compare)):
+        copy = ast.parse(ast.unparse(node), mode="eval").body
+        if isinstance(copy, ast.Compare):
+            if type(copy.ops[0]) not in SWAPS:
+                return None
+            copy.ops[0] = SWAPS[type(copy.ops[0])]()
+        elif type(copy.op) in SWAPS:
+            copy.op = SWAPS[type(copy.op)]()
+        else:
+            return None
+        return f"({ast.unparse(copy)})", type(node).__name__
+    if isinstance(node, ast.Constant) and id(node) not in skip:
+        value = node.value
+        if isinstance(value, bool):
+            return repr(not value), "bool"
+        if isinstance(value, int):
+            return repr(value + 1), "int"
+        if isinstance(value, float):
+            return repr(value * 1.5 if value else 1.0), "float"
+        if isinstance(value, str) and value:
+            return repr(value + "_"), "str"
+        return None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return f"({ast.unparse(node.operand)})", "not"
+    if isinstance(node, ast.Return) and node.value is not None:
+        return "return None", "return"
+    return None
+
+
+def generate(count: int, seed: int) -> list[dict]:
+    """``count`` mutants: an operator kind drawn uniformly, then a site of that kind uniformly over every target file
+    (string constants alone outnumber the rest, so a plain uniform draw would be mostly renamed labels)."""
+    by_kind: dict[str, list] = {}
+    for rel in target_files():
+        for site in sites(rel):
+            by_kind.setdefault(site[-1], []).append((rel, *site))
+    rng, kinds, chosen = random.Random(seed), sorted(by_kind), []
+    while len(chosen) < count:
+        site = rng.choice(by_kind[rng.choice(kinds)])
+        if site not in chosen:
+            chosen.append(site)
+    keys = ("file", "line", "col", "end_line", "end_col", "replacement", "kind")
+    return [dict(zip(keys, m)) for m in chosen]
+
+
+def apply(tree: Path, mutants) -> None:
+    """Write ``mutants`` (at most one per file) into the copy ``tree``."""
+    for mutant in mutants:
+        path = tree / mutant["file"]
+        lines = path.read_text().splitlines(keepends=True)
+        start = sum(len(l) for l in lines[:mutant["line"] - 1]) + len(
+            lines[mutant["line"] - 1].encode()[:mutant["col"]].decode())
+        end = sum(len(l) for l in lines[:mutant["end_line"] - 1]) + len(
+            lines[mutant["end_line"] - 1].encode()[:mutant["end_col"]].decode())
+        text = "".join(lines)
+        path.write_text(text[:start] + mutant["replacement"] + text[end:])
+
+
+def batches(mutants, size):
+    """Groups of at most ``size`` mutants, each in a distinct file."""
+    pending = list(mutants)
+    while pending:
+        batch, files = [], set()
+        for mutant in list(pending):
+            if mutant["file"] not in files and len(batch) < size:
+                batch.append(mutant)
+                files.add(mutant["file"])
+                pending.remove(mutant)
+        yield batch
+
+
+def copy_tree(destination: Path) -> Path:
+    """A copy of the working tree's tracked and untracked files (no .git, no caches)."""
+    if destination.exists():
+        shutil.rmtree(destination)
+    listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, check=True,
+                            capture_output=True, text=True).stdout.split()
+    for rel in listed:
+        source = ROOT / rel
+        if source.is_file():
+            target = destination / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+    return destination
+
+
+def mutate(args, pytest_args) -> int:
+    mutants = generate(args.count, args.seed)
+    total_hidden = 0
+    for number, batch in enumerate(batches(mutants, args.batch)):
+        tree = copy_tree(Path(args.work) / "tree")
+        apply(tree, batch)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("R2_", "RESULT_CACHE_"))}
+        env["RESULT_CACHE_STORE"] = str(Path(args.store).resolve())
+        done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", "hits", "-p", "no:cacheprovider",
+                               "--basetemp", str(Path(args.work) / "basetemp"), *pytest_args], cwd=tree, env=env,
+                              capture_output=True, text=True)
+        found = VERIFY.search(done.stdout)
+        hidden = [line.strip() for line in done.stdout.splitlines() if line.strip().startswith("HIDDEN ")]
+        summary = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-500:]
+        print(json.dumps({"batch": number, "mutants": batch, "hidden": hidden, "summary": summary,
+                          "verified": found is not None}), flush=True)
+        if found is None:
+            print(done.stdout[-3000:], done.stderr[-3000:], file=sys.stderr)
+            return 2
+        total_hidden += int(found.group(1))
+    print(json.dumps({"mutants": len(mutants), "hidden failures": total_hidden}))
+    return 1 if total_hidden else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    listing = sub.add_parser("mutants")
+    run = sub.add_parser("mutate")
+    for command in (listing, run):
+        command.add_argument("--count", type=int, required=True)
+        command.add_argument("--seed", type=int, default=0)
+    run.add_argument("--store", required=True)
+    run.add_argument("--batch", type=int, default=10)
+    run.add_argument("--work", required=True, help="a scratch directory for the mutated copy")
+    args, rest = parser.parse_known_args()
+    if args.command == "mutants":
+        for mutant in generate(args.count, args.seed):
+            print(json.dumps(mutant))
+        return 0
+    return mutate(args, rest)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
