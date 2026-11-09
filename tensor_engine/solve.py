@@ -4330,7 +4330,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         except ScaleTooComplex as error:
             if not streams:
                 raise
-            cause = str(error)      # bound now: `error` is cleared when the block ends, `why` formats lazily
+            cause = str(error)      # bound: `error` is cleared when the block ends
             # a geometric approach adds an envelope piece per sweep until the cap
             return unsettled(ctx, lambda: f"outgrew the scale cap ({cause}) before reaching a fixed point; last state: "
                                           f"{streams}")

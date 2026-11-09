@@ -97,6 +97,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   where they add as √L; uses reading copies of the rows from different blocks are underived (issue, full
   reading); own rows written over depth through hyper-residual streams untested.
   → `research/tp_calculator.md`
+- **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
+  steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
+  from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings
+  2026-11-09 'Step damping and SGD's lr sizing read a state at no one time'
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
   packaged for JUPITER (`experiments/p06_jupiter.py`), not run. Runs: P2.17a-b.

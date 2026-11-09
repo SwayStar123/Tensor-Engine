@@ -326,11 +326,14 @@ def test_a_sweep_outgrowing_the_scale_cap_is_unsettled_and_refused(monkeypatch):
 
     def capped(*args, **kwargs):
         calls.append(1)
-        if len(calls) == 2:
+        if len(calls) == 2:     # the first sweep starts from no stream changes, where the cap error is re-raised
             raise ScaleTooComplex("a stream outgrew the envelope cap")
         return real(*args, **kwargs)
+
+    def unsolved(*args):
+        raise Unsolved("no solve")
     monkeypatch.setattr(solve, "_pass", capped)
-    monkeypatch.setattr(solve, "_least_fixed_point", lambda *args: (_ for _ in ()).throw(Unsolved("no solve")))
+    monkeypatch.setattr(solve, "_least_fixed_point", unsolved)
     g, scales = slow_stream(-5)
     d = solve.evaluate(g, scales, unsettled=True)
     assert not d.settled
