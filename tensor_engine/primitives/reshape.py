@@ -7,7 +7,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import lineage, rulelang
+from .. import coordinates, lineage, rulelang
 from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
@@ -301,6 +301,30 @@ class Reshape(Gather, Primitive):
 
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
+
+    def held_coordinates(self, op, held):
+        # the executed index map, positions kept: an axis order moves whole axes (`axis_links`); a regroup is row-major
+        # over the features, keeping its end axes of identical dims (`_row_major_kept`); a slice is not mapped
+        x, y = op.inputs[0], op.output
+        if op.attrs.get("slice") or not _keeps_positions(op):
+            return None
+        try:
+            if "order" in op.attrs:
+                moved = {}
+                for group in self.axis_links(op):
+                    outs, ins = ([s[k] for s in group if s[0] == side] for side, k in (("out", 1), ("in", 2)))
+                    if len(outs) == 1 and len(ins) == 1:
+                        moved[outs[0]] = ins[0]
+                return tuple(held[moved[q]] for q in range(len(y.dims))) if len(moved) == len(y.dims) else None
+            if "physical_shape" in op.attrs:
+                _features(x, x.physical_layout)
+                _features(y, op.attrs["physical_shape"])
+        except NotImplementedError:
+            return None                     # an executed layout the links cannot read: no exact map
+        pairs = _row_major_kept(x.dims, y.dims)
+        lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
+        tail = len(pairs) - lead
+        return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # moves, selects or windows entries (a pool: an average or a max)

@@ -1,4 +1,4 @@
-"""Graph API guards for position reductions."""
+"""Graph API guards and init reads for position reductions."""
 import pytest
 
 from tensor_engine import Graph, Mono
@@ -225,3 +225,46 @@ def test_position_reduce_supplied_shape_cannot_override_recorded_physical_axes()
     mapped.producer.attrs["physical_shape"] = ("batch", feature, Mono())
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout"):
         graph.position_reduce(mapped, "mean", input_shape=("batch", Mono(), feature))
+
+
+POSITION_MEAN_SIZES, POSITION_MEAN_SEEDS = 0.1, 10
+
+
+def _position_mean(fn: str):
+    """The executed slope along seq (T = 64..1024, Gaussian dense inputs) of the mean over the positions of
+    ``fn`` of the input, against the derivation's."""
+    import numpy as np
+    import torch
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import engine_slope
+    from .slope_checks import slope_check
+
+    graph = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    graph.loss(graph.position_reduce(graph.act(graph.input("x", graph.dim("feats"), encoding="dense"), fn, "y"),
+                                     "mean", keepdim=True))
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    ratios = (1, 4, 16)
+    models = {r: GraphModel(graph, d, rules, Shape({"feats": 8}, {"seq": r}, {})) for r in ratios}
+    rms = [[float(models[r](None, inputs={"x": torch.randn(4, 64 * r, 8, generator=torch.Generator().manual_seed(seed),
+                                                            dtype=torch.float64)})[0][0].pow(2).mean().sqrt())
+            for seed in range(POSITION_MEAN_SEEDS)] for r in ratios]
+    return slope_check("forward", f"mean of {fn}", engine_slope(d.forward["mean"], "seq", ratios), ratios,
+                       np.array(rms).tolist())
+
+
+def test_a_position_mean_of_an_odd_function_of_the_data_averages_down():
+    """The control: tanh of a sign-symmetric input has mean zero, so its mean over T positions is T^-1/2, as read."""
+    from tensor_engine.validate import off
+    assert off([_position_mean("tanh")], POSITION_MEAN_SIZES) == []
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "open (findings 2026-11-07 'Attention's read of one input keeps a score-scale floor'): INDEPENDENT_POSITIONS reads "
+    "the positions as orthogonal, but relu(x) >= 0 has a structural nonzero mean, so its mean over T positions is "
+    "Theta(1) (executed slope -0.01), not the engine's T^-1/2; a data-only lineage is a stated property of the data law "
+    "(INDEPENDENT_DATA) and the engine has no rule for an op's output mean"))
+def test_a_position_mean_of_a_nonnegative_function_of_the_data_keeps_its_mean():
+    from tensor_engine.validate import off
+    assert off([_position_mean("relu")], POSITION_MEAN_SIZES) == []

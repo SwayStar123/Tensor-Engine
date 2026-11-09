@@ -74,6 +74,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
+- **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads
+  Θ(1) (`Dependence.across`), exact along seq at a fixed width, an over-estimate below the crossover and on joint rays
+  seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
+  scores' scale and the Gram's width part (a rule-language input), then the attention constants; position_reduce a
+  nonnegative op's mean. → findings 2026-11-08, P36 (#143)
 - **Per-position lineage.** Engine counts landed (task 108: `positions.py`). Open: the Lean composition theorem
   (`formalization.md` "Open work by todo item" P0.2); growing `score_bias` row-exposure laws and position-broadcast
   elementwise operands (their backward sum; `research/generality_audit.md` "3."); per-input P_eff carried along the
@@ -89,8 +94,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 ## Next: engine theory and correctness
 
+- **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
+  ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
+  Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
+  symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

@@ -143,6 +143,9 @@ class SinkSoftmax(Primitive):
     def dependence(self, op):
         return Dependence()     # as softmax
 
+    def logits(self, op):
+        return op.inputs[0]
+
     # ----- structural zeros: weights are never zero; db = -p_sink <p, g> -----------------------------------------------
     def forward_zero(self, op, z, pz):
         return False
