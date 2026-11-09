@@ -190,16 +190,26 @@ def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions:
     are feasible (depth-first): where x*'s bound variables can sit."""
     poly = Polyhedron(rows, n)
     chosen: list[Row] = []
+    stuck = False       # a dead end seen: from then on, look ahead
+
+    def feasible(alts: list[Row]) -> bool:
+        return poly.maximize({}, fixed, chosen + alts).optimal
+
+    def fits_ahead(k: int) -> bool:
+        """Forward checking: every later disjunction has an alternative that fits the choice so far (it prunes only
+        branches without a solution, so the first solution found is the plain search's)."""
+        return all(any(feasible([alt]) for alt in d) for d in disjunctions[k + 1:])
 
     def go(k: int) -> bool:
+        nonlocal stuck
         if k == len(disjunctions):
             return True
         for alt in disjunctions[k]:
-            if poly.maximize({}, fixed, chosen + [alt]).optimal:
-                chosen.append(alt)
-                if go(k + 1):
-                    return True
-                chosen.pop()
+            chosen.append(alt)
+            if feasible([]) and (not stuck or fits_ahead(k)) and go(k + 1):
+                return True
+            chosen.pop()
+        stuck = True
         return False
 
     if not go(0):
@@ -213,8 +223,12 @@ def _feasible(rows, x) -> bool:
 
 def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     """x* with the fixed values, the other (auxiliary) variables from a feasibility solve; exact."""
-    # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals)
-    result = Polyhedron(rows, n).maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)
+    # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals); where some
+    # has no row bounding it below there is no smallest point, and any feasible one serves
+    poly = Polyhedron(rows, n)
+    result = poly.maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)
+    if result.status == "unbounded":
+        result = poly.maximize({}, fixed)
     if not result.optimal:
         raise ValueError(f"the engine's solution is infeasible for its own LP ({result.status})")
     x = [fixed[i] if i in fixed else rational(result.x[i]) for i in range(n)]

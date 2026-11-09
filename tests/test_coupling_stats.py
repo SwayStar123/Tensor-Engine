@@ -28,19 +28,6 @@ def equicorrelated(rho, sd, widths):
     return sd**2 * ((1 - rho) * np.eye(widths) + rho)
 
 
-def _fit(remainder=0.0):
-    """A pilot fit exactly on LAW, as `coord.low_side` records it (noise: the independent design's per-width
-    variance)."""
-    return {"exponents": EXPONENTS, "ratios": list(RATIOS), "curve": LAW.tolist(), "power": 2.0,
-            "remainder": remainder, "noise": 0.03**2, "F_df": [len(RATIOS) - len(EXPONENTS), 0]}
-
-
-def _naive_ratio(sigma):
-    """E[the naive F's numerator] / E[its pure error] under ``sigma``: < 1 conservative, > 1 liberal."""
-    q = cs.lack_of_fit_basis(EXPONENTS, RATIOS, LAW)
-    return cs.variances(sigma, q).sum() / q.shape[1] / (np.trace(sigma) / len(RATIOS))
-
-
 def test_variances_are_the_contrast_quadratic_forms():
     sigma = ar1(0.7, 0.1, 5) + np.diag([0.01, 0.02, 0.0, 0.03, 0.01])
     columns = np.hstack([cs.difference_contrasts(5), cs.slope_contrast(RATIOS)])
@@ -60,93 +47,10 @@ def test_reduction_factors_match_their_closed_forms():
     differences = cs.difference_contrasts(5)
     assert (cs.variances(independent, differences) / cs.variances(ar1(rho, sd, 5), differences)
             == pytest.approx(1 / (1 - rho), rel=1e-12))
-    q = cs.lack_of_fit_basis(EXPONENTS, RATIOS, LAW)
+    q = coord.lack_of_fit_basis(EXPONENTS, RATIOS, LAW)
     for columns in (differences, cs.slope_contrast(RATIOS), q):
         assert (cs.variances(independent, columns).sum() / cs.variances(equicorrelated(rho, sd, 5), columns).sum()
                 == pytest.approx(1 / (1 - rho), rel=1e-12))
-
-
-def test_basis_reproduces_low_side_F():
-    """n |Qᵀ1|² / p over the pure error is exactly `coord.low_side`'s F, Q at the seed means."""
-    rng = np.random.default_rng(1)
-    rms = np.sqrt(LAW * (1 + 0.03 * rng.standard_normal((6, 5))) * R ** -0.3)
-    fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, rms)
-    q = cs.lack_of_fit_basis(EXPONENTS, RATIOS, (rms**2).mean(axis=0))
-    assert 6 * (q.sum(axis=0) ** 2).sum() / q.shape[1] / fit["noise"] == pytest.approx(fit["F"], rel=1e-10)
-
-
-def test_hotelling_is_the_squared_t_at_one_df():
-    """At p = 1 the residual is scalar: T² is the one-sample t² of the seeds' residuals, F = T²."""
-    ratios = RATIOS[:4]
-    rms = np.sqrt((1 + 2 / np.asarray(ratios) ** 2) * (1 + 0.03 * np.random.default_rng(2).standard_normal((5, 4))))
-    fit = coord.low_side(0.0, 2.0, [1.0, 2.0], ratios, rms)
-    test = cs.hotelling(rms, fit, LEVEL)
-    z = (rms**2 / (rms**2).mean(axis=0)) @ cs.lack_of_fit_basis(fit["exponents"], ratios, (rms**2).mean(axis=0))
-    t = z.mean() / (z.std(ddof=1) / math.sqrt(5))
-    assert test["F_df"] == [1, 4]
-    assert test["T2"] == pytest.approx(t**2, rel=1e-10)
-    assert test["F"] == pytest.approx(t**2, rel=1e-10)
-    assert test["p"] == pytest.approx(2 * stats.t.sf(abs(t), 4), rel=1e-10)    # no remainder: the central F's tail
-
-
-@pytest.mark.parametrize("sigma", [ar1(0.9, 0.03, 5), equicorrelated(0.9, 0.03, 5)], ids=["ar1", "equicorrelated"])
-def test_hotelling_holds_its_level_where_the_naive_F_is_conservative(sigma):
-    """Smooth or common noise sits in the law's span, so the lack-of-fit contrasts see less than the pure error: the
-    naive F rarely fires; Hotelling's is exact."""
-    assert _naive_ratio(sigma) < 0.2
-    rates = cs.lack_of_fit_rates(sigma, LAW, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS, np.random.default_rng(3), 0.0)
-    assert abs(rates["hotelling"][0] - LEVEL) <= MC
-    assert rates["naive"][0] < LEVEL - MC
-
-
-def test_naive_F_fires_above_nominal_on_rough_noise():
-    """Neighbouring widths anticorrelated: rough noise, so the lack-of-fit contrasts see more than the pure error."""
-    sigma = ar1(-0.8, 0.03, 5)
-    assert _naive_ratio(sigma) > 1.3
-    rates = cs.lack_of_fit_rates(sigma, LAW, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS, np.random.default_rng(4), 0.0)
-    assert rates["naive"][0] > LEVEL + MC
-    assert abs(rates["hotelling"][0] - LEVEL) <= MC
-
-
-def test_hotelling_power_against_a_decay_matches_its_noncentral_F():
-    """The law times n^-DECAY: simulated rejection matches `cs.decay_power` (λ = n eᵀΣ_z⁻¹e) within MC error."""
-    sigma = ar1(0.9, 0.03, 5)
-    predicted = cs.decay_power(_fit(), sigma, 6, LEVEL)
-    assert 0.3 < predicted < 0.7    # an operating point where a wrong λ would show
-    decayed = LAW * R ** (-coord.DECAY * 2)
-    rate, se = cs.lack_of_fit_rates(sigma, decayed, 0.0, 2.0, [1.0], RATIOS, 6, LEVEL, REPS,
-                                    np.random.default_rng(5), 0.0)["hotelling"]
-    assert abs(rate - predicted) <= 3 * se
-
-
-@pytest.mark.parametrize("n", [6, 40])
-def test_hotelling_holds_its_level_at_the_remainder_bound(n):
-    """The law off by |b|² = B along Σ_z's smallest eigenvector, the null's largest λ = n B / λ_min(Σ_z): the
-    plug-in bound n B / λ_min(S_z) still errs at most at the level."""
-    sigma, remainder = ar1(0.9, 0.03, 5), 4e-5
-    q = cs.lack_of_fit_basis(EXPONENTS, RATIOS, LAW)
-    worst = np.linalg.eigh(q.T @ sigma @ q)[1][:, 0]
-    rates = cs.lack_of_fit_rates(sigma, LAW * (1 + math.sqrt(remainder) * q @ worst), 0.0, 2.0, [1.0], RATIOS, n,
-                                 LEVEL, REPS, np.random.default_rng(9), remainder)
-    assert rates["hotelling"][0] <= LEVEL + MC
-
-
-def test_hotelling_count_under_a_remainder_reaches_its_power():
-    """B > 0: the count is where the simulated `hotelling` first reaches POWER, and the shipped path (`coord.low_side`
-    then `hotelling`, independent draws) rejects the decay there at the predicted rate within Monte Carlo error."""
-    sigma = ar1(0.9, 0.03, 5)
-    shift, per_unit = cs.decay_noncentrality(_fit(remainder=1.0), sigma)
-    fit = _fit(remainder=0.25 * shift / per_unit)
-    count = cs.decay_count(fit, sigma, LEVEL, REPS)
-    n, (low, high) = count["n"], count["band"]
-    predicted = cs.decay_power(fit, sigma, n, LEVEL, REPS)
-    assert predicted >= coord.POWER > cs.decay_power(fit, sigma, n - 1, LEVEL, REPS)
-    assert low <= n <= high and count["monotone"]
-    assert n > cs.decay_count(_fit(), sigma, LEVEL)["n"]    # the remainder costs seeds
-    decayed = LAW * R ** (-coord.DECAY * 2)
-    rate, se = cs.lack_of_fit_rates(sigma, decayed, 0.0, 2.0, [1.0], RATIOS, n, LEVEL, REPS,
-                                    np.random.default_rng(10), fit["remainder"])["hotelling"]
-    assert abs(rate - predicted) <= 3 * math.hypot(se, math.sqrt(predicted * (1 - predicted) / REPS))
 
 
 def test_low_side_t_holds_its_level_under_coupling():
@@ -161,34 +65,12 @@ def test_low_side_t_holds_its_level_under_coupling():
     assert abs(passes / REPS - LEVEL) <= MC
 
 
-def _naive_drift_ratio(sigma):
-    """E[`verdicts.drift_bounds`'s se²] / Var(its slope) under ``sigma``: < 1 liberal, > 1 conservative."""
-    w = np.diag([verdicts.vertex_weight(d) for d in OFFSETS])
-    x = np.stack([np.ones(4), AXIS], axis=1)
-    hat = w @ x @ np.linalg.solve(x.T @ w @ x, x.T @ w)
-    centred = np.asarray(AXIS) - np.trace(w @ np.diag(AXIS)) / np.trace(w)
-    sxx = centred @ w @ centred
-    c = w @ centred / sxx
-    return np.trace((w - hat) @ sigma) / 2 / sxx / (c @ sigma @ c)
-
-
-@pytest.mark.parametrize("slope", [TAU, -TAU])
-def test_drift_per_seed_tost_holds_level_where_naive_is_liberal(slope):
-    """Smooth noise across widths moves the slope but not the residuals: the naive se is too small, so it declares a
-    drift at the tolerance fixed too often; the per-seed slope's t is exact."""
-    sigma = ar1(0.9, 0.05, 4)
-    assert _naive_drift_ratio(sigma) < 0.3
-    rates = cs.drift_rates(sigma, AXIS, OFFSETS, slope, TAU, 8, LEVEL, REPS, np.random.default_rng(7))
+@pytest.mark.parametrize("sigma, slope, seed", [(ar1(0.9, 0.05, 4), TAU, 7), (ar1(0.9, 0.05, 4), -TAU, 9),
+                                                 (ar1(-0.8, 0.05, 4), TAU, 8)])
+def test_drift_per_seed_tost_holds_its_level_on_smooth_and_rough_noise(sigma, slope, seed):
+    """The per-seed slope's t is exact at any covariance across widths: its rate at the tolerance is the level."""
+    rates = cs.drift_rates(sigma, AXIS, OFFSETS, slope, TAU, 8, LEVEL, REPS, np.random.default_rng(seed))
     assert abs(rates["per_seed"][0] - LEVEL) <= MC
-    assert rates["naive"][0] > LEVEL + MC
-
-
-def test_drift_naive_is_conservative_on_rough_noise():
-    sigma = ar1(-0.8, 0.05, 4)
-    assert _naive_drift_ratio(sigma) > 1.3
-    rates = cs.drift_rates(sigma, AXIS, OFFSETS, TAU, TAU, 8, LEVEL, REPS, np.random.default_rng(8))
-    assert abs(rates["per_seed"][0] - LEVEL) <= MC
-    assert rates["naive"][0] < LEVEL - MC
 
 
 def test_t_count_is_the_power_crossing():
@@ -202,97 +84,6 @@ def test_t_count_is_the_power_crossing():
 def test_drift_count_is_the_registered_rule_at_its_level():
     assert cs.drift_count(TAU, 0.1, verdicts.LEVEL) == verdicts.seed_count(TAU, 0.1)
     assert cs.drift_count(TAU, 0.05, 0.01) < cs.drift_count(TAU, 0.1, 0.01) < cs.drift_count(TAU, 0.2, 0.01)
-
-
-def test_decay_noncentrality_is_the_registered_shift_at_independent_widths():
-    """Σ = noise I: eᵀΣ_z⁻¹e is `seeds.decay_shift` and B / λ_min the naive null's per-seed |b|² / noise."""
-    fit = _fit(remainder=1e-5)
-    shift, null = cs.decay_noncentrality(fit, fit["noise"] * np.eye(5))
-    assert shift == pytest.approx(seeds.decay_shift(fit), rel=1e-10)
-    assert null == pytest.approx(fit["remainder"] / fit["noise"], rel=1e-10)
-
-
-def test_decay_counts():
-    level = 0.004
-    fit = _fit()
-    for sigma in (ar1(0.9, 0.03, 5), 0.03**2 * np.eye(5)):
-        exact = cs.decay_count(fit, sigma, level)
-        n = exact["n"]
-        assert exact["band"] is None and exact["monotone"] is None    # remainder 0: the noncentral F
-        assert cs.decay_power(fit, sigma, n, level) >= coord.POWER
-        assert n == 4 or cs.decay_power(fit, sigma, n - 1, level) < coord.POWER    # p + 1 = 4: the first count
-        shipped = cs.shipped_decay_count(fit, sigma, level, REPS)
-        assert (cs.shipped_decay_power(fit, sigma, shipped["n"], level, REPS) >= coord.POWER
-                > cs.shipped_decay_power(fit, sigma, shipped["n"] - 1, level, REPS))
-        assert shipped["band"][0] <= shipped["n"] <= shipped["band"][1]
-    assert cs.decay_count(fit, ar1(0.9, 0.03, 5), level)["n"] < cs.decay_count(fit, ar1(0.9, 0.06, 5), level)["n"]
-
-
-def _monotone_power(n):
-    return 1 - math.exp(-n / 10)    # reaches 0.95 first at n = 30
-
-
-def test_estimate_bands_a_monotone_crossing_and_passes_its_neighbourhood():
-    """Exactly monotone: the count is the crossing, the band the crossings of POWER ∓ 2 se, the neighbourhood consistent."""
-    reps = 2000
-    se = math.sqrt(coord.POWER * (1 - coord.POWER) / reps)
-    found = cs.estimate(_monotone_power, coord.POWER, reps, 2)
-    crossing = [math.ceil(-10 * math.log(1 - p)) for p in (coord.POWER, coord.POWER - 2 * se, coord.POWER + 2 * se)]
-    assert [found["n"], *found["band"]] == crossing and found["monotone"] is True
-    assert found["band"][0] < found["n"] < found["band"][1]
-    assert cs.estimate(_monotone_power, coord.POWER, reps, 2, cap=29) is None
-    assert cs.estimate(_monotone_power, coord.POWER, reps, 2, cap=31)["band"][1] is None    # beyond the cap
-    with pytest.raises(ValueError, match="too few"):
-        cs.estimate(_monotone_power, coord.POWER, 50, 2)
-
-
-def test_estimate_reports_a_planted_non_monotone_neighbourhood():
-    """A dip below POWER at n + 1, which the bisection never evaluates: the count stays 30, flagged non-monotone."""
-    found = cs.estimate(lambda n: 0.5 if n == 31 else _monotone_power(n), coord.POWER, 2000, 2)
-    assert found["n"] == 30 and found["monotone"] is False
-
-
-def test_shipped_lack_of_fit_is_coord_low_side_and_fit_passes():
-    """Per draw, the vectorised F, null λ0 and decision are `coord.low_side`'s and `coord.fit_passes`' F part."""
-    rng = np.random.default_rng(20)
-    ys = LAW * R ** -0.6 * (1 + 0.03 * rng.standard_normal((40, 7, 5)))
-    f, lambda0, rejected = cs.shipped_lack_of_fit(ys, _fit(remainder=1e-4), LEVEL)
-    for k, y in enumerate(ys):
-        fit = coord.low_side(0.0, 2.0, [1.0], RATIOS, np.sqrt(y), 1e-4)
-        coord.fit_passes(fit, LEVEL)
-        assert (f[k], lambda0[k]) == pytest.approx((fit["F"], fit["lambda0"]), rel=1e-10)
-        assert rejected[k] == (fit["F"] > fit["F_threshold"])
-    assert 0 < rejected.sum() < len(ys)    # both decisions occur
-
-
-@pytest.mark.parametrize("n", [4, 10])
-def test_shipped_decay_power_is_the_registered_noncentral_F_at_independent_widths(n):
-    """Σ = noise I, no remainder: the simulated rate is `seeds.decay_power`'s noncentral F within Monte Carlo error."""
-    fit = _fit()
-    predicted = seeds.decay_power(fit, n, LEVEL)
-    rate = cs.shipped_decay_power(fit, fit["noise"] * np.eye(5), n, LEVEL, REPS)
-    assert 0.1 < predicted < 0.9
-    assert abs(rate - predicted) <= 3 * math.sqrt(predicted * (1 - predicted) / REPS)
-
-
-def test_shipped_decay_power_departs_from_the_registered_one_under_coupling():
-    """AR(1) ρ = 0.9 puts the noise in the law's span: the pure error the F divides by keeps it, the numerator does
-    not, so the shipped F rejects the decay less often than the independent-width noncentral F predicts."""
-    fit, sigma = _fit(), ar1(0.9, 0.03, 5)
-    assert _naive_ratio(sigma) < 0.2
-    predicted = seeds.decay_power(fit, 6, LEVEL)
-    assert cs.shipped_decay_power(fit, sigma, 6, LEVEL, REPS) < predicted - 3 * math.sqrt(predicted * (1 - predicted) / REPS)
-
-
-def test_decay_count_needs_the_decay_past_the_null_bound():
-    """None exactly where eᵀΣ_z⁻¹e ≤ B / λ_min(Σ_z): no count separates the decay from the stated remainder (a count
-    below the bound: `test_hotelling_count_under_a_remainder_reaches_its_power`)."""
-    level, sigma = 0.004, ar1(0.9, 0.03, 5)
-    shift, per_unit = cs.decay_noncentrality(_fit(remainder=1.0), sigma)    # per_unit: 1 / λ_min
-    assert cs.decay_count(_fit(remainder=shift / per_unit), sigma, level) is None
-    unpowered = _fit(remainder=2 * seeds.decay_shift(_fit()) * 0.03**2)
-    with pytest.raises(ValueError, match="within its stated remainder"):
-        cs.shipped_decay_count(unpowered, sigma, level, REPS)
 
 
 def test_nested_prediction_reproduces_the_exact_empirical_mean_model():

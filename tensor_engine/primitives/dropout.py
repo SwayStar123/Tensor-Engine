@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import functools
 import math
+from typing import Literal, get_args
 
 from .. import rulelang, rules
 from ..assumptions import Stated
@@ -31,7 +32,8 @@ from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, 
 from .dependence import pointwise
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
-PER = tuple(NOISE_CHANNEL)
+Per = Literal["coordinate", "example"]
+PER = get_args(Per)
 NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
 # the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
 OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
@@ -70,7 +72,7 @@ class Dropout(Primitive):
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,
-                per: str = "coordinate", free_axes: tuple[str, ...] | None = None) -> Tensor:
+                per: Per = "coordinate", free_axes: tuple[str, ...] | None = None) -> Tensor:
         """Inverted dropout with base rate ``p`` (at the base shape). ``ratio``: how the noise ratio
         r = sqrt(p / (1 - p)) scales (ONE: a constant rate; None: derived by the engine, varying only along
         ``free_axes``). ``per``: "coordinate" (dropout) or "example" (one mask per example: drop-path)."""

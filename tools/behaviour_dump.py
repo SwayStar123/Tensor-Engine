@@ -86,11 +86,13 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
+                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator (on
+                    # the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range)
                     for ts in (None, TrainingScale.weak_force(),
                                replace(TrainingScale.weak_force(), stationary_response="centred"),
-                               TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)),
-                                             mean_noise_ratio=4)):
+                               TrainingScale(Mono.of(tokens="-1/2"),
+                                             axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                                             mean_noise_ratio=100)):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
@@ -110,11 +112,14 @@ def derivation() -> str:
                   "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
-    schedule_scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64),
+    schedule_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64),
                                                                     ("tokens", 4096, 16384)),
                                    mean_noise_ratio=1)
     for label, transform in transforms.items():
         buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
+    fixed_force = TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)), mean_noise_ratio=4)  # no family
+    for label in ("id", "adam", "lion"):
+        buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
     # the weak force, where the readout's filter sets alpha: fixed and intermediate certificates, hybrid readouts
     from tensor_engine import ADAMUON, NORMUON
     from tensor_engine.calculus import MemoryClocks, transform_rule_data
@@ -129,6 +134,11 @@ def derivation() -> str:
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
     for label, transform in weak_transforms.items():
         buf.append(f"sde weak {label}: {sde.schedule(transform, TrainingScale.weak_force())}")
+    displaced = replace(TrainingScale.weak_force(), displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
+    for label in ("id", "adam", "lion"):
+        for zero_init in (False, True):
+            buf.append(f"sde displaced {label} zero_init={zero_init}: "
+                       f"{sde.schedule(transforms[label], displaced, zero_init=zero_init)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
     for how in ("aligned", "independent", "1/2", "1/3"):
@@ -297,7 +307,7 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
-    from tensor_engine.parameterization import Rule
+    from tensor_engine.parameterization import Rule, Status
     from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
@@ -306,7 +316,8 @@ def _load_frozen():
             out[key] = entry["error"]
             continue
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
-                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS})
+                         plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
+                         status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},

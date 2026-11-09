@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
@@ -259,22 +260,18 @@ def _gated(eps: float) -> Graph:
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
-def test_a_gate_before_a_norm_moves_only_by_the_eps_term(optimizer):
-    """d L / d gate = sum_D x . J^T g / gate = R / gate: exactly zero at eps = 0 (no update at any step), the eps term
-    otherwise (SGD: an update of order eps)."""
+def test_a_gate_before_a_norm_is_unstepped(optimizer):
+    """d L / d gate = sum_D x . J^T g / gate = R / gate: exactly zero at eps = 0, the eps term otherwise, which the
+    norm's eps dominance neglects: the derivation does not step the gate at either eps, and the limit holds it at its
+    init while the normaliser's input keeps its gradient."""
     tokens, targets = _tokens()
-    sizes = {}
     for eps in (0.0, 1e-12):
-        graph = _gated(eps)
-        d = derive_for(graph, optimizer)
-        trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
+        d = derive_for(_gated(eps), optimizer)
+        assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)}
+        trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
                            base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)
-        sizes[eps] = [u["gate__0"] for u in trace.updates]
-        assert ("gate", 0) in trace.grads[0]        # the normaliser's input has a gradient; the gate's weight not
-    assert sizes[0.0] == [None] * 3
-    assert all(u is not None for u in sizes[1e-12])
-    if optimizer is SGD:
-        assert all(c < 1e-10 for _, c in sizes[1e-12])
+        assert [u["gate__0"] for u in trace.updates] == [None] * 3
+        assert ("gate", 0) in trace.grads[0]
 
 
 def _weighted_case(weights):

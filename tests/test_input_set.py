@@ -8,7 +8,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.input_set import distinct_inputs, use_bound
 from tensor_engine.param_geometry import is_lookup_input, param_geometry
-from tensor_engine.parameterization import Rule
+from tensor_engine.parameterization import Rule, Status
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_model import GraphModel, Shape
@@ -215,7 +215,8 @@ def test_a_cycle_leaves_its_tensors_unread_and_a_matrix_use_of_them_refused():
 
 def _distinct_rows(g, tokens, inputs=None):
     """Per tensor, the distinct values it takes over the executed (batch, position) slots of one step."""
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=role, plain_step=True)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=role, plain_step=True,
+                        status=Status.STEPPED)
              for name, role in parameter_roles(g).items()}
     base = {d.name: d.base_size for d in g.dims.values()}
     torch.manual_seed(0)

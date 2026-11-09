@@ -6,6 +6,7 @@ import math
 import string
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
+from typing import Literal, get_args
 
 import numpy as np
 
@@ -23,7 +24,8 @@ from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestri
                    visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
-MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
+Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
+MASKS = get_args(Mask)
 _SHIFT_FACTS = {"causal": "causal_softmax_shift_invariant", "none": "softmax_shift_invariant"}  # KEY_POSITION_NULL's
 VISIBLE = Need(Attr("keys"), "attrs[keys]")              # the keys each query sees
 ATTENDING = Need(Attr("queries"), "attrs[queries]")      # the queries that see each key
@@ -71,7 +73,7 @@ class Softmax(Primitive):
     builders = ("softmax",)
 
     @staticmethod
-    def softmax(graph: Graph, x: Tensor, name: str, mask: str = "causal", keys: Mono | None = None,
+    def softmax(graph: Graph, x: Tensor, name: str, mask: Mask = "causal", keys: Mono | None = None,
                 queries: Mono | None = None, key_count=None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them per query, ``queries`` per key; default: a
         key-restricted input's (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees
@@ -665,7 +667,7 @@ def readable(mask: str, constants):
     """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
     ``constants``, under the causal mask (key <= query) or none."""
     import torch
-    if mask not in ("causal", "none"):
+    if mask not in MASKS:
         raise ValueError(f"unknown softmax mask {mask!r}")
     finite = constants != float("-inf")
     if mask == "none":

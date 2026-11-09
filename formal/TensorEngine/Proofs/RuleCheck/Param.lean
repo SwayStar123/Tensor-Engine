@@ -5,6 +5,7 @@ import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
+import TensorEngine.Proofs.LinearRows
 import TensorEngine.Rules.Model
 
 set_option linter.unusedSimpArgs false
@@ -17,17 +18,89 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. -/
+/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. For a lookup (`selects`) the
+    rule adds the row's share of the uses (`readShare`, `linear.read_share`), assumed here in `hid`;
+    `param_activation_lookup_sound` derives that case of `hid` from the executed weight VJP up to the id law. -/
 theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (a : Assumptions) (x k g : Exp)
     (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects) (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
-    (q qg qx kk : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
-    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qx N * kk N)) :
+    (q qg qx kk qs : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
+    (hs : ∀ sh, op.readShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qx N * kk N * if op.selects then qs N else 1)) :
     Upper A r q (g.add m) := by
-  rcases hk with hk | hk <;> simp [paramActivation, hk, nth] at h
-  all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  all_goals exact upper_of_val_eq (upper_of_single (upper_mul (upper_mul hg hx h0.1 h0.2.1) hkk (nonneg_mul h0.1 h0.2.1) h0.2.2) K
-    hid (nonneg_mul (nonneg_mul h0.1 h0.2.1) h0.2.2)) (by simp; ring)
+  have hu := upper_mul (upper_mul hg hx h0.1 h0.2.1) hkk (nonneg_mul h0.1 h0.2.1) h0.2.2.1
+  have hn := nonneg_mul (nonneg_mul h0.1 h0.2.1) h0.2.2.1
+  cases hsel : op.selects
+  · simp only [hsel, Bool.false_eq_true, if_false, mul_one] at hid
+    rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, need, holds, Env.flag, Env.var] at h
+    all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    all_goals exact upper_of_val_eq (upper_of_single hu K hid hn) (by simp; ring)
+  · simp only [hsel, if_true] at hid
+    cases hrs : op.readShare with
+    | none =>      -- no row share: the rule errors
+      rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, hrs, need, holds, Env.flag, Env.var, oneTerm] at h
+      all_goals cases h
+    | some sh =>
+      rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, hrs, need, holds, Env.flag, Env.var] at h
+      all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+      all_goals exact upper_of_val_eq (upper_of_single (upper_mul hu (hs sh hrs) hn h0.2.2.2) K hid
+        (nonneg_mul hn h0.2.2.2)) (by simp; ring)
+
+/-- A lookup's `param_activation` with `hid` derived (claims.LINEAR_LOOKUP_ROWS): at each size N, `q` is the mean
+    square of table row `t N`'s gradient under the executed weight VJP of the mean loss over the `nU N` uses of one
+    example (use u: one-hot input at `ids N u`, output gradient `dy N u`, fused factor `fk N`). Still assumed: each
+    use's output gradient within `qg` (`hdy`), the factor within `kk` (`hfk`), the one-hot input's nonzero entry 1
+    within `qx` (`hx1`: the engine reads graph inputs at O(1) entries; a one-hot read at its RMS V^(-1/2) would
+    violate it), and the id law (`hshare`: the row's share c_t / U within `qs`, UNIFORM_IDS for a token id;
+    `param_activation_lookup_injective_sound` derives it for a position index). -/
+theorem param_activation_lookup_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
+    (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
+    (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
+    (q qg qx kk qs : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
+    (hs : ∀ sh, op.readShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs)
+    (nm nV nU : ℝ → ℕ) (fk : ℝ → ℝ) (ids : ∀ N, Fin (nU N) → Fin (nV N)) (dy : ∀ N, Fin (nU N) → Fin (nm N) → ℝ)
+    (t : ∀ N, Fin (nV N))
+    (hq : ∀ N : ℝ, 1 ≤ N → q N = (∑ i, Ops.linearWeightVjp (fk N) (fun u i' => dy N u i' / (nU N : ℝ))
+      (fun u => (Pi.single (ids N u) (1 : ℝ) : Fin (nV N) → ℝ)) i (t N) ^ 2) / (nm N : ℝ))
+    (hdy : ∀ N : ℝ, 1 ≤ N → ∀ u, (∑ i, dy N u i ^ 2) / (nm N : ℝ) ≤ qg N)
+    (hfk : ∀ N : ℝ, 1 ≤ N → fk N ^ 2 ≤ kk N) (hx1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ qx N) (K : ℝ)
+    (hshare : ∀ N : ℝ, 1 ≤ N →
+      (((Finset.univ.filter (fun u => ids N u = t N)).card : ℝ) / (nU N : ℝ)) ^ 2 ≤ K * qs N) :
+    Upper A r q (g.add m) := by
+  refine param_activation_linear_sound op hk a x k g xr s m s' h q qg qx kk qs hg hx hkk hs h0 K fun N hN => ?_
+  rw [hsel, if_pos rfl, hq N hN]
+  obtain ⟨-, hms, -⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) (qg N) (ids N) (dy N)
+    (fun t' => (Finset.univ.filter (fun u => ids N u = t')).card) fun _ => rfl
+  have hρ := hshare N hN
+  have hKs : 0 ≤ K * qs N := le_trans (sq_nonneg _) hρ
+  have hfg : fk N ^ 2 * qg N ≤ kk N * qg N := mul_le_mul_of_nonneg_right (hfk N hN) (h0.1 N hN)
+  calc _ ≤ _ := hms (hdy N hN) (t N)
+    _ ≤ K * qs N * (kk N * qg N) := mul_le_mul hρ hfg (mul_nonneg (sq_nonneg _) (h0.1 N hN)) hKs
+    _ ≤ K * qs N * (kk N * qg N) * qx N :=
+        le_mul_of_one_le_right (mul_nonneg hKs (mul_nonneg (h0.2.2.1 N hN) (h0.1 N hN))) (hx1 N hN)
+    _ = K * (qg N * qx N * kk N * qs N) := by ring
+
+/-- `param_activation_lookup_sound` for injective ids (a position index within an example): `hshare` is derived
+    from claims.LINEAR_LOOKUP_ROWS (c_t / U ≤ 1 / U) with qs = 1 / U², K = 1. -/
+theorem param_activation_lookup_injective_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
+    (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
+    (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s')) (nm nV nU : ℝ → ℕ)
+    (q qg qx kk : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
+    (hs : ∀ sh, op.readShare = some sh → Upper A r (fun N => (1 / (nU N : ℝ)) ^ 2) sh)
+    (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk)
+    (fk : ℝ → ℝ) (ids : ∀ N, Fin (nU N) → Fin (nV N)) (hinj : ∀ N, Function.Injective (ids N))
+    (dy : ∀ N, Fin (nU N) → Fin (nm N) → ℝ) (t : ∀ N, Fin (nV N))
+    (hq : ∀ N : ℝ, 1 ≤ N → q N = (∑ i, Ops.linearWeightVjp (fk N) (fun u i' => dy N u i' / (nU N : ℝ))
+      (fun u => (Pi.single (ids N u) (1 : ℝ) : Fin (nV N) → ℝ)) i (t N) ^ 2) / (nm N : ℝ))
+    (hdy : ∀ N : ℝ, 1 ≤ N → ∀ u, (∑ i, dy N u i ^ 2) / (nm N : ℝ) ≤ qg N)
+    (hfk : ∀ N : ℝ, 1 ≤ N → fk N ^ 2 ≤ kk N) (hx1 : ∀ N : ℝ, 1 ≤ N → 1 ≤ qx N) :
+    Upper A r q (g.add m) := by
+  refine param_activation_lookup_sound op hk hsel a x k g xr s m s' h q qg qx kk _ hg hx hkk hs
+    ⟨h0.1, h0.2.1, h0.2.2, fun N _ => sq_nonneg _⟩ nm nV nU fk ids dy t hq hdy hfk hx1 1 fun N _ => ?_
+  obtain ⟨-, -, -, -, hi⟩ := linear_lookup_rows_identity_holds (nm N) (nV N) (nU N) (fk N) 0 (ids N) (dy N)
+    (fun t' => (Finset.univ.filter (fun u => ids N u = t')).card) fun _ => rfl
+  rw [one_mul]
+  exact pow_le_pow_left₀ (by positivity) (hi (hinj N) (t N)) 2
 
 /-- A short convolution tap's gradient is the output gradient times the corresponding input-window entry. -/
 theorem param_activation_shortconv_sound (op : OpInfo) (hk : op.kind = "shortconv") (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)
