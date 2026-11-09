@@ -174,6 +174,44 @@ def test_depth_stack_found_by_structure_not_by_numbered_names():
     assert traced.graph.tensors["blocks.stream"].producer.kind == "stream"
 
 
+class _Named(nn.Module):
+    """A residual block whose linear map is the attribute ``name``."""
+
+    def __init__(self, width, name, activation=F.gelu):
+        super().__init__()
+        self.name, self.activation = name, activation
+        self.add_module(name, nn.Linear(width, width, bias=False))
+
+    def forward(self, x):
+        return x + getattr(self, self.name)(self.activation(x))
+
+
+@pytest.mark.parametrize("second, match", [
+    ({"name": "g"}, r"block '1' executes the same operations as base block '0' on differently named attributes "
+                    r"\(\('g', \('g.weight',\)\) for \('f', \('f.weight',\)\)\)"),
+    ({"name": "g", "activation": F.relu}, "added blocks do not execute the same operations"),
+    ({"name": "f", "activation": F.relu}, "added blocks do not execute the same operations"),
+], ids=["renamed", "renamed-and-different", "different"])
+def test_blocks_pair_by_structure_and_are_refused_by_attribute_name(second, match):
+    """Blocks pair by the operations they execute, not by attribute names; a stack whose structurally equal blocks
+    name their parameters differently is refused by name (engine names are block-relative paths)."""
+
+    class Net(nn.Module):
+        def __init__(self, width, depth):
+            super().__init__()
+            self.a = nn.Linear(width, width, bias=False)
+            self.blocks = nn.ModuleList([_Named(width, "f"), _Named(width, **second)][:depth])
+
+        def forward(self, x):
+            h = self.a(x)
+            for block in self.blocks:
+                h = block(h)
+            return h
+
+    with pytest.raises(FrontendError, match=match):
+        trace(Net, TOKENS, None, {"x": "BTF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
 class _Residual(nn.Module):
     def __init__(self, width):
         super().__init__()

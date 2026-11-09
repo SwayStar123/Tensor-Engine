@@ -17,9 +17,10 @@ angles built from position indices). Anything else raises an error naming the op
 Depth: a residual stack is a module (its container, "" for the model root) whose block children repeat, with the
 depth axis it grows along, e.g. {"h": "depth"}; the container's other children (an embedding, a final norm) are not
 blocks. Found by building at depths 1 and 2 (the parameters the deeper build adds are copies of a block,
-`repeated_blocks`) or declared with ``stacks`` (a container holding only blocks). The model is traced with one block
-per stack; residual adds inside a stack become residual ops on its stream and every block's parameters map to the
-representative block's rules.
+`repeated_blocks`, paired by executed structure, not attribute names) or declared with ``stacks`` (a container holding
+only blocks). The model is traced with one block per stack; residual adds inside a stack become residual ops on its
+stream and every block's parameters map to the representative block's rules by block-relative path, so blocks that
+name their attributes differently are refused.
 
 Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a norm over
 batch x positions per channel (in eval mode a fixed per-channel affine map from the buffers); pools and position
@@ -2476,9 +2477,9 @@ def _check_stacks(outside: Mapping[str, frozenset[str]], models: list[nn.Module]
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[str]]:
     """The stacks a deeper build repeats, as `Traced.stack_outside`: each parameter it adds over ``base`` lies in a new
     child of a module both builds have (the stack's container, "" for the root), paired by structure with the one
-    parameter-owning child of the base container that executes the same operations (`_block_graph`; a child that does
-    not trace alone pairs with none); the container's other children and own tensors are not blocks. Empty when the
-    builds have the same parameters (a width axis)."""
+    parameter-owning child of the base container that executes the same operations, whatever its attribute names
+    (`_block_graph`; a child that does not trace alone pairs with none); the container's other children and own
+    tensors are not blocks. Empty when the builds have the same parameters (a width axis)."""
     old = {name for name, _ in base.named_parameters(remove_duplicate=False)}
     new = {name for name, _ in deeper.named_parameters(remove_duplicate=False)}
     if old - new:
@@ -2503,8 +2504,8 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
                     untraced.append(child)
         paired = {}
         for child in sorted(children):
-            signature = _block_graph(deeper.get_submodule(child_path(prefix, child)))
-            pairs = [block for block, graph in blocks.items() if graph == signature]
+            signature, _ = _block_graph(deeper.get_submodule(child_path(prefix, child)))
+            pairs = [block for block, (graph, _) in blocks.items() if graph == signature]
             if len(pairs) > 1:
                 raise FrontendError(f"stack {prefix!r}: trace one block per stack (added block {child!r} pairs "
                                     f"ambiguously with base blocks {pairs})")
@@ -2518,9 +2519,17 @@ def repeated_blocks(base: nn.Module, deeper: nn.Module) -> dict[str, frozenset[s
                                 f"{paired}): put each stack in its own container module")
         (block,) = paired
         found[prefix] = (frozenset(name for name, _ in container.named_children()) - {block}) | _own_tensors(container)
-        if any(_block_graph(module) != blocks[block] for name, module in deeper.get_submodule(prefix).named_children()
-               if name not in found[prefix]):
-            raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base block")
+        for name, module in deeper.get_submodule(prefix).named_children():
+            if name in found[prefix]:
+                continue
+            graph, names = _block_graph(module)
+            if graph != blocks[block][0]:
+                raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
+                                    "block")
+            if names != blocks[block][1]:
+                raise FrontendError(f"stack {prefix!r}: block {name!r} executes the same operations as base block "
+                                    f"{block!r} on differently named attributes ({names} for {blocks[block][1]}); "
+                                    "engine names are block-relative paths, so a stack's blocks name them alike")
         for model in (base, deeper):
             named = [(name, parameter_identity(parameter), stack_block(prefix, found[prefix], name))
                      for name, parameter in model.named_parameters(remove_duplicate=False)]
@@ -2573,8 +2582,10 @@ def _validate_stack_connections(base, deeper, outside):
     return order
 
 
-def _block_graph(module: nn.Module) -> tuple:
-    """Normalize executed operations, retaining constants but excluding parameter values."""
+def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
+    """(signature, names): the executed operations, retaining constants but excluding parameter values, with each
+    parameter, buffer and submodule bound by its first-use position (shared parameters share one); and the attribute
+    paths at those positions. Equal signatures mean the same computation whatever the attribute names."""
     try:
         gm = _symbolic_trace(module)
     except Exception as exc:
@@ -2594,27 +2605,40 @@ def _block_graph(module: nn.Module) -> tuple:
             return tuple((key, encode(item)) for key, item in sorted(value.items()))
         return value
 
-    result = []
     parameters = dict(gm.named_parameters(remove_duplicate=False))
-    owners = {}
-    bindings = {name: owners.setdefault(parameter_identity(parameter), name) for name, parameter in parameters.items()}
+    paths = {}
+    for name, parameter in parameters.items():
+        paths.setdefault(parameter_identity(parameter), []).append(name)
+    slots, names = {}, []
+
+    def slot(key, bound) -> int:
+        if key not in slots:
+            slots[key] = len(names)
+            names.append(bound)
+        return slots[key]
+
+    def bind(name: str) -> tuple:
+        parameter = parameters[name]
+        identity = parameter_identity(parameter)
+        return (slot(("parameter", identity), tuple(paths[identity])), tuple(parameter.shape), parameter.stride(),
+                str(parameter.dtype), parameter.requires_grad)
+
+    result = []
     for node in gm.graph.nodes:
         target = node.target
         if node.op == "get_attr":
-            target = ("parameter", target, bindings[target], tuple(parameters[target].shape), parameters[target].stride(),
-                      str(parameters[target].dtype),
-                      parameters[target].requires_grad) if target in parameters else encode(
-                gm.get_buffer(target))
+            target = ("parameter", *bind(target)) if target in parameters else (
+                "tensor", slot(("tensor", target), target), encode(gm.get_buffer(target)))
         elif node.op == "call_module":
             child = gm.get_submodule(target)
             buffers = tuple((name, tuple(value.shape), str(value.dtype))
                             for name, value in child.named_buffers())
-            target = (target, type(child), encode({key: value for key, value in vars(child).items()
-                                          if not key.startswith("_")}), buffers,
-                      tuple((name, bindings[f"{node.target}.{name}"], tuple(parameter.shape), parameter.stride(), str(parameter.dtype),
-                             parameter.requires_grad) for name, parameter in child.named_parameters(remove_duplicate=False)))
+            target = (slot(("module", target), target), type(child),
+                      encode({key: value for key, value in vars(child).items() if not key.startswith("_")}), buffers,
+                      tuple((name, *bind(f"{node.target}.{name}"))
+                            for name, _ in child.named_parameters(remove_duplicate=False)))
         result.append((node.op, target, encode(node.args), encode(node.kwargs)))
-    return tuple(result)
+    return tuple(result), tuple(names)
 
 
 def _permutation_order(node: fx.Node, rank: int) -> list[int]:

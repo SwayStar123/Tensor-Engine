@@ -6759,7 +6759,9 @@ def test_repeated_blocks_reject_swapped_parameter_uses():
         def forward(self, x):
             return self.blocks(x)
 
-    with pytest.raises(FrontendError, match="do not execute the same operations"):
+    first, second = (re.escape(f"'{name}', ('{name}.weight',), ('{name}.bias',)") for name in ("first", "second"))
+    with pytest.raises(FrontendError, match=f"block '1' executes the same operations as base block '0' on differently "
+                       f"named attributes \\(\\({second}, {first}\\) for \\({first}, {second}\\)\\)"):
         trace(Model, lambda _: (torch.randn(2, 2, 3),), None, {"x": "BTF"},
               axes={"depth": (1, 2)})
 
