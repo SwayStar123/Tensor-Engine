@@ -26,9 +26,11 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import measurable, parameterize, roles
+from tensor_engine import Graph, Mono, measurable, parameterize, roles
 from tensor_engine.calculus import SGD
-from tensor_engine.primitives import conformance_cases, of
+from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
+from tensor_engine.primitives.base import PARAM
+from tensor_engine.provenance import Parity
 from tensor_engine.provenance import local_sources
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -235,37 +237,71 @@ def test_primitives_are_deterministic_unless_noisy():
     print(f"determinism: {checked} noise-free ops over {len(seen)} kinds")
 
 
-def test_joint(case):
-    """A tensor with a joint set S (`Facts.joint`) is exactly negated when every parameter of S is: for S with a local
-    parameter, its copy at the tensor's layer (in-block tensors of that layer only), else every copy, every tensor."""
+
+def test_slices_imply_odd(case):
+    """Every slice fact is a parity fact: a tensor sliced by a flip is odd under it."""
     name, exp, facts, layers, local = case
-    by_set: dict = {}
-    for tname, joint in facts.joint.items():
-        if joint and tname in layers:
-            by_set.setdefault(joint, []).append(tname)
-    checked = widest = 0
-    for joint, tensors in sorted(by_set.items(), key=lambda kv: sorted(kv[0])):
-        mine = sorted(p for p in joint if p in local)
-        for layer in range(min(local[p] for p in mine)) if mine else [None]:
-            def edit(params, joint=joint, layer=layer):
-                for p in joint:
-                    for key in exp.keys(p, layer if p in local else None):
-                        params[key].neg_()
-            rec = exp.run(edit)
-            wanted = set(flip_records(layers, layer))
-            for tname in tensors:
-                for i in range(1 if layers[tname] is None else layers[tname]):
-                    if (tname, i) in wanted:
-                        assert negated(exp.base[tname][i], rec[tname][i]), (name, sorted(joint), layer, tname, i)
-                        checked += 1
-                        widest = max(widest, len(joint))
-    print(f"joint {name}: joint claims checked {checked}, largest set {widest}")
-    if any(facts.joint.values()):
-        assert checked, name
+    claims = [(t, flip) for t, per in facts.sliced.items() for flip in per]
+    assert all(facts.parity[t].get(flip) == -1 for t, flip in claims), name
+    assert claims, name
 
 
-def test_some_joint_set_has_several_parameters(case):
-    """The multi-parameter rule is exercised: a graph with a randomly drawn bias has a joint set of size >= 2."""
-    name, exp, facts, layers, local = case
-    if name == "mlp2_unitbias":
-        assert max((len(s) for s in facts.joint.values() if s), default=0) >= 2
+def fixed_ops_graph():
+    """A graph of the kinds no case or grid graph executes: scale, offset and lerp."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
+    scaled = g.scale(h, Mono.of(width=-1), name="scaled", base_factor=0.5)
+    shifted = g.offset(g.act(scaled, "tanh", name="a"), "shifted", value=1.0)
+    g.loss(g.linear(g.lerp(h, shifted, "mix", "w_mix"), g.dim("out"), "W_out"))
+    return g
+
+
+def case_tapes():
+    """(label, model, tape) of every conformance case's forward and of every executed grid graph's (which reach the
+    kinds no case has: gain, residual, rope; and a small graph for lerp, offset, scale), each tape entry (op, layer, inputs, output)."""
+    cases = [(f"case {kind}", c.graph, dict(c.kwargs)) for kind, c in sorted(conformance_cases().items())]
+    graphs = [(f"graph {name}", GRAPHS[name], {}) for name in EXECUTED] + [("graph fixed_ops", fixed_ops_graph, {})]
+    for label, graph, kwargs in cases + graphs:
+        model, inputs = build(graph(), kwargs.get("base"), kwargs.get("base_depth"),
+                              kwargs.get("batch", BATCH), kwargs.get("seq", SEQ))
+        model.tape = []
+        with torch.no_grad():
+            model(None, inputs=inputs)
+        yield label, model, model.tape
+
+
+def test_odd_slots_and_flip_sums_hold_numerically():
+    """`Primitive.odd_slots`: negating one such slot (an input, or the parameter: `PARAM`) alone negates the output; a
+    `flip_sum` op whose `flip_parity` certifies a common odd parity is negated when all its slots are."""
+    odd_kinds, sum_kinds, declared, seen = set(), set(), set(), set()
+    for kind, model, tape in case_tapes():
+        for op, layer, xs, out in tape:
+            prim = of(op)
+            seen.add(op.kind)
+            if prim.noise_channel(op) is not None:
+                continue
+            w = None if op.param is None else model.used_parameter(op, layer)
+            ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+
+            def run(xs, w):
+                with torch.no_grad():
+                    return prim.run(op, xs, w, ctx)
+
+            def flipped(slots):
+                return run([-x if i in slots else x for i, x in enumerate(xs)], -w if PARAM in slots else w)
+            odd = tuple(slot for slot in prim.odd_slots(op) if slot != PARAM or w is not None)   # a gain-less norm
+            if odd or prim.flip_sum:
+                declared.add(op.kind)
+            for slot in odd:
+                assert negated(out, flipped({slot})), (op.kind, op.output.name, slot)
+                odd_kinds.add(op.kind)
+            odd_parity = Parity.of({"k": -1})
+            if prim.flip_sum and prim.flip_parity(op, [odd_parity] * len(xs), None if w is None else odd_parity
+                                                  ).get("k") == -1:
+                assert negated(out, flipped(set(range(len(xs))) | ({PARAM} if w is not None else set()))), \
+                    (op.kind, op.output.name)
+                sum_kinds.add(op.kind)
+    print(f"odd-slot kinds exercised: {sorted(odd_kinds)}\nflip-sum kinds exercised: {sorted(sum_kinds)}")
+    assert seen == set(PRIMITIVES), set(PRIMITIVES) - seen
+    assert declared == odd_kinds | sum_kinds, declared - (odd_kinds | sum_kinds)
+    assert odd_kinds and sum_kinds
