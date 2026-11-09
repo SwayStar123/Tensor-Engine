@@ -12,13 +12,16 @@ save. `moreLeanArgs` / `weakLeanArgs` cannot be reproduced and are refused. Lean
 check per file at a time (lock file). If the compiler or an import changed while Lean ran, the result is discarded
 (exit 3, nothing published): after a load by dependency content, after a save also by checking that every dependency is
 content-identical to an import artifact named before the run or lies in the toolchain (Init, Std and Lean files are not
-hashed; they move only with the compiler). A file changed and restored within one run is not seen.
+hashed; they move only with the compiler). Not covered: environment outside LEAN_/LAKE_/ELAN_ (PATH,
+LD_LIBRARY_PATH, ...), files read while elaborating (`include_str`, `#eval` with IO), and a file changed and restored
+within one run.
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
 import errno
+import glob
 import hashlib
 import json
 import os
@@ -42,7 +45,6 @@ INCR = FORMAL / ".lake" / "incr"
 DISCARDED = "lean_check: inputs changed during the check; result discarded"
 UNREPRODUCIBLE = ("moreLeanArgs", "weakLeanArgs")
 CONTENDED = (errno.EACCES, errno.EDEADLOCK) if os.name == "nt" else (errno.EAGAIN,)
-IDENTITY = {"deps", "own", "config", "args", "arts", "libs"}
 
 
 def try_lock(handle) -> None:
@@ -72,13 +74,12 @@ def locked(path: Path):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def read_json(path: Path, shape=lambda doc: True):
-    """The JSON in ``path``; None when it is missing, unreadable or fails ``shape``."""
+def read_json(path: Path):
+    """The JSON in ``path``; None when it is missing or unreadable."""
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return doc if shape(doc) else None
 
 
 def refuse_unreproducible() -> None:
@@ -92,8 +93,9 @@ def refuse_unreproducible() -> None:
     for table in tables:
         if (bad := [key for key in UNREPRODUCIBLE if key in table]):
             raise SystemExit(f"lean_check: lean_check can't reproduce {bad[0]} from the lakefile; use `lake build`")
-        if any(isinstance(v, (dict, list)) for v in table.get("leanOptions", {}).values()):
-            raise SystemExit("lean_check: leanOptions with a non-scalar value cannot be passed as `-D` flags")
+        options = table.get("leanOptions", {})
+        if not isinstance(options, dict) or any(isinstance(v, (dict, list)) for v in options.values()):
+            raise SystemExit("lean_check: leanOptions must be a table of scalars to be passed as `-D` flags")
 
 
 def key(path) -> str:
@@ -108,8 +110,12 @@ def digests(paths, memo: dict) -> dict | None:
         return None
 
 
-def deps_paths(deps: Path) -> list[str]:
-    return [p for entry in json.loads(deps.read_text(encoding="utf-8")) for p in entry.values()]
+def deps_paths(deps: Path) -> list[str] | None:
+    """The files a `.deps` names; None when it is missing, truncated or not a list of path tables."""
+    doc = read_json(deps)
+    if not isinstance(doc, list) or not all(isinstance(e, dict) and all(isinstance(p, str) for p in e.values()) for e in doc):
+        return None
+    return [p for entry in doc for p in entry.values()]
 
 
 def own_rows(snap: Path) -> list:
@@ -147,42 +153,42 @@ def lean(source: Path, *flags: str) -> int:
                           env=lean_identity.tool_env()).returncode
 
 
-def changed(config: list, memo: dict, before: dict) -> bool:
-    """Whether the config or compiler, or a file of ``before`` (path -> digest), is different now."""
-    return config_identity(memo) != config or digests(before, memo) != before
-
-
 def snapshot_path(source: Path) -> Path:
     """Dotted module path plus a hash of the relative path, so `Foo/Bar.lean` and `Foo.Bar.lean` differ."""
     tag = hashlib.sha256(source.as_posix().encode()).hexdigest()[:8]
     return INCR / f"{'.'.join(source.with_suffix('').parts)}.{tag}.snap"
 
 
-def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: dict, named: dict) -> int:
+def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: dict, named: dict, sysroot: Path) -> int:
     new = snap.with_name(f"{snap.name}.{os.getpid()}.new")
     new_deps, fp, deps = Path(f"{new}.deps"), Path(f"{snap}.fingerprint"), Path(f"{snap}.deps")
     try:
         code = lean(source, *setup["args"], f"--incr-save={new}", *([f"--incr-load={snap}"] if load else []))
         made = new.exists() and new_deps.exists()
-        after = digests(deps_paths(new_deps), memo) if made else {}
-        sysroot = Path(os.path.normcase(os.path.realpath(lean_identity.compiler_files(FORMAL)[0].parent.parent)))
-        if changed(config, memo, named) or after is None or any(      # checked before the exit code: a stale load can crash
-                d not in setup["arts"] and not Path(os.path.normcase(os.path.realpath(p))).is_relative_to(sysroot)
+        paths = deps_paths(new_deps) if made else []
+        after = digests(paths or [], memo)
+        arts = set(setup["arts"])
+        # checked before the exit code: a stale load can crash
+        if config_identity(memo) != config or digests(named, memo) != named or after is None or any(
+                d not in arts and not Path(os.path.normcase(os.path.realpath(p))).is_relative_to(sysroot)
                 for p, d in after.items()):
             print(DISCARDED, flush=True)
             return 3
-        if code not in (0, 1) or not made:
+        if code not in (0, 1) or not made or paths is None:
             print("lean_check: lean left no snapshot, old one kept", flush=True)
             return code or 1
         fp.unlink(missing_ok=True)      # written last: an interrupted save leaves no valid snapshot
         os.replace(new_deps, deps)
         os.replace(new, snap)
     finally:
-        for leftover in snap.parent.glob(f"{new.name}*"):       # also Lean's own temporary after a crash
+        for leftover in snap.parent.glob(f"{glob.escape(new.name)}*"):       # also Lean's own temporary after a crash
             leftover.unlink()
     tmp = fp.with_name(f"{fp.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"deps": after, "own": own_rows(snap), "config": config, **setup}), encoding="utf-8")
-    os.replace(tmp, fp)
+    try:
+        tmp.write_text(json.dumps({"deps": after, "own": own_rows(snap), "config": config, **setup}), encoding="utf-8")
+        os.replace(tmp, fp)
+    finally:
+        tmp.unlink(missing_ok=True)
     return code
 
 
@@ -191,21 +197,24 @@ def run(source: Path, snap: Path, roll: bool, memo: dict) -> int:
     if info is None:
         return 1        # Lake has printed why the imports do not build, as `lake build` would
     setup, named = setup_identity(info, memo)
-    old = read_json(Path(f"{snap}.fingerprint"), lambda doc: isinstance(doc, dict) and doc.keys() == IDENTITY)
+    sysroot = Path(os.path.normcase(os.path.realpath(lean_identity.compiler_files(FORMAL)[0].parent.parent)))
     deps = Path(f"{snap}.deps")
-    present = old is not None and snap.exists() and deps.exists()
-    now = digests(deps_paths(deps), memo) if present else None
-    fresh = now is not None and old == {"deps": now, "own": own_rows(snap), "config": config, **setup}
+    paths = deps_paths(deps) if snap.exists() else None
+    now = None if paths is None else digests(paths, memo)
+    current = None if now is None else {"deps": now, "own": own_rows(snap), "config": config, **setup}
+    old = read_json(Path(f"{snap}.fingerprint"))
+    present = current is not None and isinstance(old, dict) and old.keys() == current.keys()
+    fresh = present and old == current
     if fresh and not roll:
         print("lean_check: loaded", flush=True)
         code = lean(source, *setup["args"], f"--incr-load={snap}")
-        if changed(config, memo, now):
+        if config_identity(memo) != config or digests(now, memo) != now:
             print(DISCARDED, flush=True)
             return 3
         return code
     print("lean_check: saved (rolled forward)" if fresh else "lean_check: stale-resaved" if present else "lean_check: saved",
           flush=True)
-    return save(source, snap, fresh, config, memo, setup, named)
+    return save(source, snap, fresh, config, memo, setup, named, sysroot)
 
 
 def main(argv: list[str]) -> int:

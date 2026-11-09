@@ -151,7 +151,7 @@ def test_outside_formal_is_rejected(project, tmp_path_factory):
     assert exit_.value.code == 2
 
 
-def fake_lean(monkeypatch, code, files):
+def fake_lean(monkeypatch, code, files, deps_text="[]"):
     """Replace `lean` by a recorder that exits `code` after writing the `files` suffixes of the --incr-save target."""
     seen = []
 
@@ -159,7 +159,7 @@ def fake_lean(monkeypatch, code, files):
         seen.append([flag.split("=")[0] for flag in flags])
         target = next(flag.split("=")[1] for flag in flags if flag.startswith("--incr-save"))
         for suffix in files:
-            Path(target + suffix).write_text("[]" if suffix else "new")
+            Path(target + suffix).write_text(deps_text if suffix else "new")
         return code
 
     monkeypatch.setattr(lean_check, "lean", fake)
@@ -455,28 +455,66 @@ def test_compiler_changed_during_a_run_discards_the_result(project, monkeypatch,
 
 
 def test_lock_waits_only_for_a_lock_held_elsewhere(project, monkeypatch):
-    calls = []
+    calls, sleeps = [], []
 
     def contended_twice(handle):
         calls.append(handle)
         if len(calls) < 3:
             raise OSError(lean_check.CONTENDED[0], "held")
 
+    def bounded_sleep(seconds):
+        sleeps.append(seconds)
+        assert len(sleeps) <= 2, "retried more than the lock was held"
+
     monkeypatch.setattr(lean_check, "try_lock", contended_twice)
-    monkeypatch.setattr(lean_check.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(lean_check.time, "sleep", bounded_sleep)
     with lean_check.locked(project / "x.lock"):
-        assert len(calls) == 3
+        assert (len(calls), len(sleeps)) == (3, 2)
     monkeypatch.setattr(lean_check, "try_lock", lambda handle: (_ for _ in ()).throw(OSError(errno.EIO, "disk")))
     with pytest.raises(OSError, match="disk"), lean_check.locked(project / "x.lock"):
         pass
+    assert len(sleeps) == 2
 
 
 @pytest.mark.parametrize("lakefile", ['name = "Toy"\n[[lean_exe]]\nname = "x"\nmoreLeanArgs = ["-Dfoo=1"]\n',
                                       'name = "Toy"\n[leanOptions]\nbad = [1]\n',
                                       'name = "Toy"\n[[lean_lib]]\nname = "B"\nleanOptions = { bad = { x = 1 } }\n',
-                                      'name = '])
+                                      'name = ', 'name = "Toy"\nleanOptions = 3\n'])
 def test_unreproducible_or_invalid_lakefile_is_refused_with_a_message(project, capsys, lakefile):
     (project / "lakefile.toml").write_text(lakefile)
     with pytest.raises(SystemExit) as refused:
         check(project, capsys)
     assert str(refused.value).startswith("lean_check: ")
+
+
+@pytest.mark.parametrize("garbage", ["", "[{", '{"a": 1}', '[{"olean": 1}]', "[1]"])
+def test_unreadable_deps_file_with_a_valid_fingerprint_saves(project, capsys, garbage):
+    check(project, capsys)
+    Path(f"{incr_file(project)}.deps").write_text(garbage)
+    assert check(project, capsys) == (0, "lean_check: saved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+
+
+@pytest.mark.parametrize("garbage", ["[{", '{"a": 1}'])
+def test_partial_deps_after_a_killed_save_keeps_the_old_snapshot(project, monkeypatch, capsys, garbage):
+    check(project, capsys)
+    before = incr_state(project)
+    fake_lean(monkeypatch, 0, ("", ".deps"), garbage)
+    assert check(project, capsys, "--save") == (1, "lean_check: saved (rolled forward)\nlean_check: lean left no snapshot, old one kept\n")
+    assert incr_state(project) == before
+
+
+def test_plugin_rewritten_during_a_run_discards_the_result(project, monkeypatch, capsys):
+    library = project / "plugin.so"
+    library.write_text("one")
+    real = lean_check.lake_setup
+    monkeypatch.setattr(lean_check, "lake_setup", lambda source: {**real(source), "plugins": [str(library)]})
+    real_lean = lean_check.lean
+
+    def rewriting(source, *flags):
+        library.write_text("two")
+        return real_lean(source, *(f for f in flags if not f.startswith("--plugin")))
+
+    monkeypatch.setattr(lean_check, "lean", rewriting)
+    assert check(project, capsys) == (3, "lean_check: saved\n" + RACE_MESSAGE)
+    assert incr_state(project) == {}
