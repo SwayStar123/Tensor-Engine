@@ -24,6 +24,60 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
+/-- An own component plus an independent mean-zero remainder: E (c W + z)² = c² E W² + E z². -/
+theorem integral_own_add_sq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (c : ℝ) {W z : Ω → ℝ} (hW : MemLp W 2) (hz : MemLp z 2) (hind : IndepFun W z) (hz0 : ∫ ω, z ω = 0) :
+    ∫ ω, (c * W ω + z ω) ^ 2 = c ^ 2 * (∫ ω, W ω ^ 2) + ∫ ω, z ω ^ 2 := by
+  have hWz : ∫ ω, W ω * z ω = 0 := by
+    rw [hind.integral_fun_mul_eq_mul_integral hW.aestronglyMeasurable hz.aestronglyMeasurable, hz0, mul_zero]
+  have i1 : Integrable (fun ω => c ^ 2 * W ω ^ 2) := hW.integrable_sq.const_mul _
+  have i2 : Integrable (fun ω => 2 * c * (W ω * z ω)) := (hW.integrable_mul hz).const_mul _
+  calc ∫ ω, (c * W ω + z ω) ^ 2
+      = ∫ ω, ((c ^ 2 * W ω ^ 2 + 2 * c * (W ω * z ω)) + z ω ^ 2) := by congr 1; ext ω; ring
+    _ = _ := by
+      have h1 := integral_add (i1.add i2) hz.integrable_sq
+      have h2 := integral_add i1 i2
+      simp only [Pi.add_apply] at h1 h2
+      rw [h1, h2, integral_const_mul (c ^ 2), integral_const_mul (2 * c), hWz]
+      ring
+
+/-- The real inequality of the linear split: the output's second moment is at most a constant times the sum of the own
+    reading's and the remainder reading's quantities. -/
+theorem linear_split_bound {n P Z c2 M kf sd c m4 : ℝ} (hn1 : 1 ≤ n) (hnP : n ≤ c2 * P) (hc2 : 0 < c2) (hZ : 0 ≤ Z)
+    (hm4 : m4 ≤ M * sd ^ 4) :
+    kf ^ 2 * (c ^ 2 * (n * m4 + n * (n - 1) * sd ^ 4) + sd ^ 2 * Z) ≤
+      ((max M 0 + 1) * c2 ^ 2 + c2) * (kf ^ 2 * sd ^ 2 * (P ^ 2 * (c ^ 2 * sd ^ 2)) +
+        kf ^ 2 * sd ^ 2 * (P * (c ^ 2 * sd ^ 2 + Z / n))) := by
+  have hn0 : 0 < n := by linarith
+  have hP : 0 ≤ P := by nlinarith
+  have hM : 0 ≤ max M 0 := le_max_right _ _
+  have h4 : 0 ≤ sd ^ 4 := by positivity
+  have hq : 0 ≤ kf ^ 2 * c ^ 2 * sd ^ 4 := by positivity
+  have hZn : 0 ≤ Z / n := div_nonneg hZ hn0.le
+  have t1 : n * m4 + n * (n - 1) * sd ^ 4 ≤ (max M 0 + 1) * c2 ^ 2 * P ^ 2 * sd ^ 4 := by
+    have a : n * m4 ≤ max M 0 * n ^ 2 * sd ^ 4 := by
+      have := mul_le_mul_of_nonneg_left (hm4.trans (mul_le_mul_of_nonneg_right (le_max_left M 0) h4)) hn0.le
+      nlinarith [mul_nonneg (mul_nonneg hM h4) (by nlinarith : 0 ≤ n ^ 2 - n)]
+    have b : n ^ 2 ≤ c2 ^ 2 * P ^ 2 := by rw [← mul_pow]; exact pow_le_pow_left₀ hn0.le hnP 2
+    nlinarith [mul_nonneg (mul_nonneg hM h4) (sub_nonneg.2 hnP), mul_le_mul_of_nonneg_right b h4,
+      mul_le_mul_of_nonneg_left b (mul_nonneg (add_nonneg hM zero_le_one) h4)]
+  have t2 : Z ≤ c2 * P * (c ^ 2 * sd ^ 2 + Z / n) := by
+    calc Z = n * (Z / n) := by field_simp
+      _ ≤ n * (c ^ 2 * sd ^ 2 + Z / n) := by nlinarith [sq_nonneg c, sq_nonneg sd, mul_nonneg (sq_nonneg c) (sq_nonneg sd)]
+      _ ≤ _ := mul_le_mul_of_nonneg_right hnP (by positivity)
+  have q1 : 0 ≤ kf ^ 2 * sd ^ 2 * (P ^ 2 * (c ^ 2 * sd ^ 2)) := by positivity
+  have q2 : 0 ≤ kf ^ 2 * sd ^ 2 * (P * (c ^ 2 * sd ^ 2 + Z / n)) := by positivity
+  have e1 : kf ^ 2 * (c ^ 2 * (n * m4 + n * (n - 1) * sd ^ 4)) ≤
+      (max M 0 + 1) * c2 ^ 2 * (kf ^ 2 * sd ^ 2 * (P ^ 2 * (c ^ 2 * sd ^ 2))) := by
+    have := mul_le_mul_of_nonneg_left t1 (by positivity : 0 ≤ kf ^ 2 * c ^ 2)
+    nlinarith
+  have e2 : kf ^ 2 * (sd ^ 2 * Z) ≤ c2 * (kf ^ 2 * sd ^ 2 * (P * (c ^ 2 * sd ^ 2 + Z / n))) := by
+    have := mul_le_mul_of_nonneg_left t2 (by positivity : 0 ≤ kf ^ 2 * sd ^ 2)
+    nlinarith
+  have k1 : (max M 0 + 1) * c2 ^ 2 ≤ (max M 0 + 1) * c2 ^ 2 + c2 := by linarith
+  have k2 : c2 ≤ (max M 0 + 1) * c2 ^ 2 + c2 := by nlinarith [mul_nonneg (add_nonneg hM zero_le_one) (sq_nonneg c2)]
+  nlinarith [mul_le_mul_of_nonneg_right k1 q1, mul_le_mul_of_nonneg_right k2 q2]
+
 /-- An init-coherent linear use split at one own scale `o` (`Split.own`), from claims.LINEAR_INIT_COHERENT: for every
     N ≥ 1 the input is x_j = c W_ij + z_j with the claim's hypotheses (row i's entries orthogonal, second moment sd²,
     fourth moment m4 ≤ M sd⁴, squares uncorrelated; z mean zero, in L², independent of the row), n of order
@@ -46,7 +100,78 @@ theorem splitHyp_linear_own_of_claim (op : OpInfo) (hk : op.kind = "linear") (o 
       ((fun N => (∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N) :: qrest)
       (fun N => ∫ ω, (Ops.linear (kf N) (fun i' j => W N i' j ω)
         (fun j => c N * W N (i N) j ω + z N j ω) (i N)) ^ 2) := by
-  sorry
+  obtain ⟨c2, hc2, hnle⟩ := hn.le_rpow
+  have hpos := count_pos_c hn
+  have hW2 : ∀ N j, MemLp (W N (i N) j) 2 := fun N j => (hW4 N j).mono_exponent (by norm_num)
+  have hind1 : ∀ N j, IndepFun (W N (i N) j) (z N j) := fun N j =>
+    (hind N).comp (φ := fun y : Fin (nn N) → ℝ => y j) (ψ := fun y : Fin (nn N) → ℝ => y j) (by fun_prop)
+      (by fun_prop)
+  have hsum : ∀ N, ∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2 =
+      nn N * (c N ^ 2 * sd N ^ 2) + ∑ j, ∫ ω, (z N j ω) ^ 2 := fun N => by
+    simp only [integral_own_add_sq (c N) (hW2 N _) (hz2 N _) (hind1 N _) (hz0 N _), hsd N,
+      Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  have hZ : ∀ N, 0 ≤ ∑ j, ∫ ω, (z N j ω) ^ 2 := fun N =>
+    Finset.sum_nonneg fun j _ => integral_nonneg fun ω => sq_nonneg _
+  have hX : ∀ N : ℝ, 1 ≤ N → (∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N =
+      c N ^ 2 * sd N ^ 2 + (∑ j, ∫ ω, (z N j ω) ^ 2) / nn N := fun N hN => by
+    have := (hpos N hN).ne'
+    rw [hsum N]
+    field_simp
+  have hinc : initCoherent op (incoherentCtx op ctx).assumptions = false := by
+    simp only [initCoherent, incoherentCtx]
+    cases ctx.assumptions.initCoherent <;> simp
+  have hng : pretrainedShape (some ⟨some σ, μ, none⟩) = false := by cases μ <;> rfl
+  have hrd : readings ⟨some [o], none⟩ op ctx = [⟨[(0, o)], ctx⟩, ⟨[], incoherentCtx op ctx⟩] := by
+    simp [readings]
+  have hnn : ∀ N : ℝ, 0 ≤ (∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N := fun N =>
+    div_nonneg (Finset.sum_nonneg fun j _ => integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _)
+  simp only [SplitHyp, hrd]
+  refine ⟨[([fun N => c N ^ 2 * sd N ^ 2], fun N => kf N ^ 2 * sd N ^ 2 *
+      ((N ^ val A r (fans op).1) ^ 2 * (c N ^ 2 * sd N ^ 2))),
+    ([], fun N => kf N ^ 2 * sd N ^ 2 * (N ^ val A r (fans op).1 *
+      ((∑ j, ∫ ω, (c N * W N (i N) j ω + z N j ω) ^ 2) / nn N)))],
+    (max M 0 + 1) * c2 ^ 2 + c2, ?_, fun N hN => ?_⟩
+  · refine .cons ⟨.cons ho .nil, FwdHyp.prim (FwdHypPrim.linearCoherent (n := fun N => N ^ val A r (fans op).1) hk hf
+      hcoh hs hk2 (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => mul_nonneg (sq_nonneg _) (sq_nonneg _),
+        fun N _ => sq_nonneg _⟩ 1 fun N _ => by simp) hng, fun N _ => by positivity⟩ (.cons ⟨.nil,
+      FwdHyp.prim (FwdHypPrim.linearInit (n := fun N => N ^ val A r (fans op).1) hk hf hinc hs hk2 (fun N _ => rfl)
+        ⟨fun N _ => sq_nonneg _, fun N _ => hnn N, fun N _ => sq_nonneg _⟩ fun N _ => rfl) hng,
+      fun N hN => by
+        have := Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) (val A r (fans op).1)
+        exact mul_nonneg (by positivity) (mul_nonneg this (hnn N))⟩ .nil)
+  · rw [(linear_init_coherent_identity_holds (m N) (nn N) (kf N) (c N) (sd N) (m4 N) (W N) (z N) (i N) (hW4 N)
+      (hz2 N) (horth N) (hsd N) (hsq N) (h4 N) (hz0 N) (hind N)).2]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, hX N hN]
+    exact linear_split_bound (by exact_mod_cast hpos N hN) (hnle N hN) hc2 (hZ N) (hm4 N hN)
+
+/-- Every depth sum's aligned gain exists (the rule reads constants it has and adds exponents). -/
+theorem sumGains_aligned_exists (d : Exp) : ∃ gs, sumGains d "aligned" one = pure gs := by
+  unfold sumGains effectiveCount
+  simp [Claims.EQUICORRELATED_SUM, Claim.value, Claim.exponent, Claim.termValue, List.foldlM]
+
+/-- The executed stack's second moment: E (x0 + k S)² ≤ 2 E x0² + 2 k² (L² m² + L s²) with S the sum of the writes. -/
+theorem residual_stack_bound {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {L : ℕ}
+    (kf mean s : ℝ) (x0 : Ω → ℝ) (ξ : Fin L → Ω → ℝ) (hx0 : MemLp x0 2) (hξ2 : ∀ l, MemLp (ξ l) 2)
+    (horth : ∀ l l', l ≠ l' → ∫ ω, ξ l ω * ξ l' ω = 0) (hξ0 : ∀ l, ∫ ω, ξ l ω = 0)
+    (hs : ∀ l, ∫ ω, (ξ l ω) ^ 2 = s ^ 2) :
+    ∫ ω, (Ops.residualStack kf (x0 ω) (fun l => mean + ξ l ω)) ^ 2 ≤
+      2 * (∫ ω, (x0 ω) ^ 2) + 2 * kf ^ 2 * ((L : ℝ) ^ 2 * mean ^ 2 + (L : ℝ) * s ^ 2) := by
+  have hS : MemLp (fun ω => ∑ l, (mean + ξ l ω)) 2 :=
+    memLp_finset_sum (s := Finset.univ) (f := fun l ω => mean + ξ l ω) fun l _ => (memLp_const mean).add (hξ2 l)
+  have hid := sum_of_mean_plus_noise_identity_holds L mean s ξ hξ2 horth hξ0 hs
+  simp only [Ops.sumFin_eq_sum] at hid
+  have hpt : ∀ ω, (Ops.residualStack kf (x0 ω) (fun l => mean + ξ l ω)) ^ 2 ≤
+      2 * x0 ω ^ 2 + 2 * kf ^ 2 * (∑ l, (mean + ξ l ω)) ^ 2 := fun ω => by
+    rw [Ops.residualStack_eq, ← Finset.sum_mul]
+    nlinarith [sq_nonneg (x0 ω - (∑ l, (mean + ξ l ω)) * kf)]
+  have hint : Integrable (fun ω => 2 * x0 ω ^ 2 + 2 * kf ^ 2 * (∑ l, (mean + ξ l ω)) ^ 2) :=
+    (hx0.integrable_sq.const_mul 2).add (hS.integrable_sq.const_mul _)
+  calc _ ≤ ∫ ω, (2 * x0 ω ^ 2 + 2 * kf ^ 2 * (∑ l, (mean + ξ l ω)) ^ 2) :=
+        integral_mono_of_nonneg (Filter.Eventually.of_forall fun ω => sq_nonneg _) hint
+          (Filter.Eventually.of_forall hpt)
+    _ = _ := by
+      rw [integral_add (hx0.integrable_sq.const_mul 2) (hS.integrable_sq.const_mul _), integral_const_mul,
+        integral_const_mul, hid]
 
 /-- A residual update whose branch input (index 1) is split at one identical-part scale `c` (`Split.means`), from
     claims.SUM_OF_MEAN_PLUS_NOISE: for every N ≥ 1, L blocks (L of order N^depth) write m + ξ_l per coordinate, m the
@@ -66,6 +191,40 @@ theorem splitHyp_residual_means_of_claim (op : OpInfo) (hk : op.kind = "residual
     SplitHyp A r ⟨none, some [(1, [c])]⟩ op p ctx
       ((fun N => ∫ ω, (x0 N ω) ^ 2) :: (fun N => mean N ^ 2 + s N ^ 2) :: qrest)
       (fun N => ∫ ω, (Ops.residualStack (kf N) (x0 N ω) (fun l => mean N + ξ N l ω)) ^ 2) := by
-  sorry
+  obtain ⟨gs, hgs⟩ := sumGains_aligned_exists d
+  obtain ⟨c2, hc2, hLle⟩ := hL.le_rpow
+  have hrd : readings ⟨none, some [(1, [c])]⟩ op ctx = [⟨[], ctx⟩, ⟨[(1, c)], oneVectorCtx op ctx⟩] := by
+    simp [readings, meanChoices]
+  have hX : ∀ N, 0 ≤ ∫ ω, (x0 N ω) ^ 2 := fun N => integral_nonneg fun ω => sq_nonneg _
+  simp only [SplitHyp, hrd]
+  refine ⟨[([], fun N => (∫ ω, (x0 N ω) ^ 2) + N ^ val A r d * kf N ^ 2 * (mean N ^ 2 + s N ^ 2)),
+    ([fun N => mean N ^ 2], fun N => (∫ ω, (x0 N ω) ^ 2) + kf N ^ 2 * (N ^ val A r d) ^ 2 * mean N ^ 2)],
+    2 * (c2 ^ 2 + c2 + 1), ?_, fun N hN => ?_⟩
+  · have hN0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ N ^ val A r d := fun N hN =>
+      Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) _
+    refine .cons ⟨.nil, FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hk2 (fun N _ => rfl)
+      ⟨fun N _ => hX N, fun N _ => by positivity, fun N _ => sq_nonneg _⟩ fun N _ => rfl) hp,
+      fun N hN => add_nonneg (hX N) (by have := hN0 N hN; positivity)⟩ (.cons ⟨.cons hc .nil,
+      FwdHyp.prim (FwdHypPrim.residualTied (gs := gs) hk hn (by simp [oneVectorCtx]) hf hd hgs hk2
+        (fun N _ => rfl) ⟨fun N _ => hX N, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ 1 fun N _ => by
+          simp) hp, fun N _ => add_nonneg (hX N) (by positivity)⟩ .nil)
+  · have hb := residual_stack_bound (kf N) (mean N) (s N) (x0 N) (ξ N) (hx0 N) (hξ2 N) (horth N) (hξ0 N) (hs N)
+    have hl := hLle N hN
+    have hLn : (0 : ℝ) ≤ L N := Nat.cast_nonneg _
+    have hP : 0 ≤ N ^ val A r d := Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) _
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+    have e1 : kf N ^ 2 * ((L N : ℝ) ^ 2 * mean N ^ 2) ≤ c2 ^ 2 * (kf N ^ 2 * (N ^ val A r d) ^ 2 * mean N ^ 2) := by
+      have := pow_le_pow_left₀ hLn hl 2
+      nlinarith [mul_le_mul_of_nonneg_left this (by positivity : 0 ≤ kf N ^ 2 * mean N ^ 2)]
+    have e2 : kf N ^ 2 * ((L N : ℝ) * s N ^ 2) ≤ c2 * (N ^ val A r d * kf N ^ 2 * s N ^ 2) := by
+      nlinarith [mul_le_mul_of_nonneg_left hl (by positivity : 0 ≤ kf N ^ 2 * s N ^ 2)]
+    have hV : 0 ≤ N ^ val A r d * kf N ^ 2 * mean N ^ 2 := by positivity
+    have hU : 0 ≤ N ^ val A r d * kf N ^ 2 * s N ^ 2 := by positivity
+    have hT : 0 ≤ kf N ^ 2 * (N ^ val A r d) ^ 2 * mean N ^ 2 := by positivity
+    have hX0 := hX N
+    have hc0 := hc2.le
+    refine hb.trans ?_
+    nlinarith [mul_nonneg (sq_nonneg c2) hX0, mul_nonneg hc0 hX0, mul_nonneg (sq_nonneg c2) hV,
+      mul_nonneg hc0 hV, mul_nonneg (sq_nonneg c2) hU, mul_nonneg hc0 hT, mul_nonneg hc0 hU]
 
 end TensorEngine.Rules
