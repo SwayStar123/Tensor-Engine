@@ -10,7 +10,7 @@ import pytest
 
 from tensor_engine import calculus
 from tensor_engine.calculus import Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
-from tensor_engine.symbolic_betas import Gaps, Lead, NotRational, VanishingLead, as_gaps, lead
+from tensor_engine.symbolic_betas import Gaps, Lead, NotRational, VanishingLead, ZeroGap, as_gaps, lead
 from tensor_engine.linear_filter import Filter
 from tensor_engine.sde import H, _squared_weight_ratio
 
@@ -85,8 +85,10 @@ def test_a_filter_too_large_to_expand_is_refused():
 
 def test_a_constant_hashes_as_its_value_and_a_negative_power_of_zero_raises():
     assert as_gaps(1.5) == 1.5 and hash(as_gaps(1.5)) == hash(1.5) and hash(B1 / B1) == hash(1)
-    with pytest.raises(ZeroDivisionError):
+    with pytest.raises(ZeroGap):
         (G1 - G1) ** -1
+    with pytest.raises(ZeroGap):
+        B1 / (G1 - G1)
     with pytest.raises(TypeError):
         Filter((1j,))
 

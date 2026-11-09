@@ -32,7 +32,11 @@ class NotEvaluated(ValueError):
 
 
 class NotRational(NotEvaluated):
-    """A filter coefficient that is not a rational function of the betas (a root, a float power, ...)."""
+    """A filter coefficient that is not a rational function of the betas (a root, a float power, a branch on one, ...)."""
+
+
+class ZeroGap(NotEvaluated):
+    """A division by an identically zero gap function."""
 
 
 def _add(p: dict, q: dict) -> dict:
@@ -182,7 +186,7 @@ class Gaps:
         if other is NotImplemented:
             return other
         if not other.num:
-            raise ZeroDivisionError("division by an identically zero gap function")
+            raise ZeroGap("division by an identically zero gap function")
         return Gaps(_mul(self.num, other.den), _mul(self.den, other.num), self.size)
 
     def __rtruediv__(self, other):
@@ -193,7 +197,7 @@ class Gaps:
             raise NotRational(f"a gap function to the power {n!r} is not rational in the betas")
         if n < 0:
             if not self.num:
-                raise ZeroDivisionError("a negative power of an identically zero gap function")
+                raise ZeroGap("a negative power of an identically zero gap function")
             return Gaps(self.den, self.num, self.size) ** -n
         return Gaps(_pow(self.num, n), _pow(self.den, n), self.size)
 
@@ -209,6 +213,9 @@ class Gaps:
         if set(self.num) <= {zero} and set(self.den) == {zero}:
             return hash(self.num.get(zero, Fraction(0)))
         return hash((frozenset(self.num.items()), frozenset(self.den.items())))
+
+    def __bool__(self):
+        raise NotRational(f"{self} has no truth value: a filter branching on symbolic betas is not rational in them")
 
     def __float__(self):
         raise NotRational(f"{self} has no float value: a filter at symbolic betas is not evaluated numerically")

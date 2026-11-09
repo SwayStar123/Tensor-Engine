@@ -8,11 +8,13 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from fractions import Fraction
 
 from .assumptions import Stated
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
+from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, neg_log1m_bounds
 
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
@@ -304,56 +306,47 @@ class Rise:
         return self.stated.rise(self.op, size, uses, self.degrees)
 
 
-def _log_expm1(z: float) -> float:
-    """log(e^z - 1), finite for every z > 0."""
-    return z + math.log(-math.expm1(-z))
+CAP = Decimal(10_000)       # beyond it psi and phi are read at the cap (both monotone, e^z past it unused)
 
 
-def _exp(u: float) -> float:
-    """e^u, inf only where it overflows (u beyond log of the largest float)."""
-    try:
-        return math.exp(u)
-    except OverflowError:
-        return math.inf
+def _psi(z: I) -> I:
+    """z / (e^z - 1) over z >= 0: 1 at 0, falling."""
+    def upper(x):
+        if x.is_infinite():
+            return ZERO
+        x = min(x, CAP)
+        return ONE if x == 0 else min(ONE, UP.divide(x, expm1_bounds(x).lo))
+
+    def lower(x):
+        return ONE if x == 0 else ZERO if x > CAP else DOWN.divide(x, expm1_bounds(x).hi)
+    return I(lower(z.hi), upper(z.lo))
 
 
-def _log_expm1_log(lz: float) -> float:
-    """log(e^z - 1) from log z, with no intermediate overflow or underflow of z."""
-    z = _exp(lz)
-    if z == math.inf:       # log(e^z - 1) ~ z, itself beyond the largest float
-        return z
-    if z < 1:       # log z + log(expm1(z) / z): z = 0 (underflowed) reads its limit
-        return lz + (math.log(math.expm1(z) / z) if z else 0.0)
-    return _log_expm1(z)
+def _phi(y: I) -> I:
+    """(e^y - 1) / y over y >= 0: 1 at 0, rising."""
+    def lower(x):
+        x = min(x, CAP)
+        return ONE if x == 0 else max(ONE, DOWN.divide(expm1_bounds(x).lo, x))
+
+    def upper(x):
+        return ONE if x == 0 else INF if x > CAP else UP.divide(expm1_bounds(x).hi, x)
+    return I(lower(y.lo), upper(y.hi))
 
 
-def _psi(lz: float) -> float:
-    """z / (e^z - 1) from log z: 1 at z = 0, falling to 0."""
-    return 1.0 if lz == -math.inf else 0.0 if lz == math.inf else math.exp(lz - _log_expm1_log(lz))
+def _h_upper(draws: Decimal, y: Decimal) -> Decimal:
+    """An upper bound on h = P (e^y - 1) / (e^(P y) - 1) <= 1 at (P, y) (it falls in both: an upper bound over a box
+    from its least corner)."""
+    if y == 0 or draws == 1:
+        return ONE
+    z = min(DOWN.multiply(draws, y), CAP)
+    return min(ONE, UP.divide(UP.multiply(draws, expm1_bounds(y).hi), expm1_bounds(z).lo))
 
 
-def _phi(ly: float) -> float:
-    """(e^y - 1) / y from log y: 1 at y = 0, rising."""
-    y = _exp(ly)
-    return 1.0 if y == 0 else math.exp(_log_expm1_log(ly) - ly)
-
-
-def _h(lp: float, ly: float) -> float:
-    """P (e^y - 1) / (e^(P y) - 1) from log P >= 0 and log y: 1 at y = 0 or P = 1, falling in y and in P (d log h /
-    d log P = 1 - phi(P y), phi(z) = z / (1 - e^-z) >= 1)."""
-    if ly == -math.inf or lp == 0:
-        return 1.0
-    if ly == math.inf:
-        return 0.0
-    return math.exp(lp + _log_expm1_log(ly) - _log_expm1_log(lp + ly))
-
-
-def _log_y(lq: float) -> float:
-    """log y, y = -log(1 - q), from log q (inf at q >= 1)."""
-    if lq >= 0:
-        return math.inf
-    q = math.exp(lq)
-    return lq + (math.log(-math.log1p(-q) / q) if q else 0.0)
+def _ratio(u: float) -> float:
+    """A float at most e^u (inf only where e^u exceeds the largest float)."""
+    bound = exp_bounds(Decimal(u)).lo
+    ratio = float(bound)
+    return ratio if ratio == math.inf or Decimal(ratio) <= bound else math.nextafter(ratio, 0)
 
 
 COVERAGE_STEPS = 100_000        # a search that neither departs nor certifies within it is undetermined
@@ -363,66 +356,65 @@ COVERAGE_RESOLUTION = 1e-12     # in log ratio: the search's last undecided inte
 def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     """The ratio along ``c``'s axis up to which its coverage p = 1 - (1 - q)^P keeps its local slope within
     ``tolerance`` of 0 (None: a base unknown, or the search undetermined within `COVERAGE_STEPS` / its left tail
-    uncertified; inf: it holds beyond every representable ratio, i.e. the departure's log ratio exceeds log of the largest float; below 1: the base is already past the departure). On the ray r (log r = u) P = P0 r^a, q = q0 r^b (a: P's exponent, b =
-    ``c.dropped`` - a, P q shrinking: a + b < 0), y = -log(1 - q), the slope d log p / du = a psi(P y) + b h(P, y)
-    (`_psi`, `_h`), over the ray where q <= 1 and P >= 1. It is not monotone in general (P growing: it can rise past
-    |a + b| and fall back), so the first departure is found by a sound left-to-right search: an interval is certified
-    where an enclosure of the slope (psi(P y) (a + b phi(y)), y monotone and log P y convex in u; every quantity read in
-    log space, so no intermediate product overflows) stays within ``tolerance``, an infinite end by its limit bound; the result is the certified prefix's end (up to float
-    rounding, no outward rounding), a departure resolved to `COVERAGE_RESOLUTION` (an undecided interval that narrow
-    counts as the departure, conservative: only a slope touching the tolerance tangentially stops it earlier)."""
+    uncertified; inf: certified beyond every representable ratio; below 1: the base is already past the departure).
+    On the ray r (log r = u) P = P0 r^a, q = q0 r^b (a: P's exponent, b = ``c.dropped`` - a, P q shrinking: a + b < 0),
+    y = -log(1 - q), the slope d log p / du = a psi(P y) + b h = psi(P y) (a + b phi(y)) (h = phi(y) psi(P y), psi(P y)
+    <= h <= 1; d log(P y) / du = a + b phi(y)), over the ray where q <= 1 and P >= 1. It is not monotone in general,
+    so the first departure is found left to right: float points propose intervals, and an interval is certified where
+    an outward-rounded bound on |slope| over it (`intervals`: P and y monotone in u, psi falling and phi rising) stays
+    within ``tolerance``, an infinite end by its limit bound. The result is the certified prefix's end, rounded down: at
+    a point whose |slope| provably exceeds the tolerance, or after an undecided interval narrower than
+    `COVERAGE_RESOLUTION` (conservative)."""
     covered, draws = c.base
     if covered.base is None or draws.base is None:
         return None
-    a = float(draws.size.get(c.axis))
-    b = float(c.dropped) - a
+    a, b = Fraction(draws.size.get(c.axis)), Fraction(c.dropped) - Fraction(draws.size.get(c.axis))
+    if draws.base < 1 or covered.base > draws.base or a + b >= 0:
+        raise ValueError(f"{c}: a coverage needs P >= 1 and q <= 1 at the base and P q shrinking along its axis")
+    A, B, P0, Q0 = I.of(a), I.of(b), I.of(draws.base), I.of(Fraction(covered.base) / Fraction(draws.base))
+    bound = Decimal(tolerance)
+
+    def at(u: float) -> tuple[I, I]:        # (P, y) at log ratio u (P floored at 1: rounding at the ray's end)
+        P, q = P0 * exp(A * I.of(u)), Q0 * exp(B * I.of(u))
+        return I(max(P.lo, ONE), max(P.hi, ONE)), I(neg_log1m_bounds(q.lo).lo, neg_log1m_bounds(q.hi).hi)
+
+    def parts(P: I, y: I) -> tuple[I, I]:   # psi(P y) and a + b phi(y)
+        return _psi(P * y), A + B * _phi(y)
+
+    def most(u1: float, u2: float) -> Decimal:        # an upper bound on |slope| over [u1, u2]
+        (p1, y1), (p2, y2) = at(u1), at(u2)
+        P, y = I(min(p1.lo, p2.lo), max(p1.hi, p2.hi)), I(min(y1.lo, y2.lo), max(y1.hi, y2.hi))
+        psi, rate = parts(P, y)
+        return min((psi * rate).magnitude(), (A * psi + B * I(psi.lo, _h_upper(P.lo, y.lo))).magnitude())
+
+    def departs(u: float) -> bool:
+        psi, rate = parts(*at(u))
+        return (psi * rate).distance() > bound
+
+    def left_tail_holds(u: float) -> bool:
+        # b >= 0 > a: where a + b phi(y) < 0, P y falls in u, so on (-inf, u] |slope| <= max(-a, b e^y) psi(P y) at u
+        # (h <= psi(P y) e^y)
+        P, y = at(u)
+        psi, rate = parts(P, y)
+        factor = max(A.lo.copy_negate(), (B * exp(y)).hi)
+        return rate.hi < 0 and (I(ZERO, factor) * psi).hi <= bound
+
+    def holds_beyond(u: float) -> bool:
+        # b < 0 <= a: where a + b phi(y) <= 0, P y falls for good, so beyond u psi(P y) >= psi at u and h in [psi, 1]:
+        # the slope lies in [a psi + b, a + b psi]
+        psi, rate = parts(*at(u))
+        least = I(psi.lo, psi.lo)
+        return rate.hi <= 0 and max((A * least + B).magnitude(), (A + B * least).magnitude()) <= bound
+
+    # the ray's ends (proposals): q <= 1 and P >= 1 as rate u <= end, an upper end for a positive rate, a lower one
+    # for a negative
     lp0 = math.log(draws.base)
     lq0 = math.log(covered.base) - lp0
-    if lp0 < 0 or lq0 > 0 or a + b >= 0:
-        raise ValueError(f"{c}: a coverage needs P >= 1 and q <= 1 at the base and P q shrinking along its axis")
-
-    def ray(u):     # (log P, log y) at log ratio u: no product is formed outside log space
-        return max(lp0 + a * u, 0.0), _log_y(lq0 + b * u)         # (the floor: rounding at the ray's end)
-
-    def slope(u):
-        lp, ly = ray(u)
-        return a * _psi(lp + ly) + b * _h(lp, ly)
-
-    def log_z_slope(u, lp, ly):     # a subgradient of log P y in u (d log y / d log q = q / ((1 - q) y))
-        lq = lq0 + b * u
-        return (a if lp0 + a * u > 0 else 0.0) + b * math.exp(lq - ly) / -math.expm1(lq)
-
-    def enclosure(u1, u2):      # the slope's largest magnitude on [u1, u2]
-        (p1, y1), (p2, y2) = ray(u1), ray(u2)
-        if y2 == math.inf or y1 == math.inf:        # the end where q = 1: h and psi by their corners
-            low_p, high_p, low_y, high_y = min(p1, p2), max(p1, p2), min(y1, y2), max(y1, y2)
-            psi = (_psi(high_p + high_y), _psi(low_p + low_y))
-            h = (max(psi[0], _h(high_p, high_y)), _h(low_p, low_y))
-            ends = [a * x + b * g for x in psi for g in h]
-            return max(abs(min(ends)), abs(max(ends)))
-        # slope = psi(z) (a + b phi(y)) (h = phi(y) psi(z), phi(y) = (e^y - 1) / y): y is monotone in u, so a + b phi
-        # is largest at an end; log z = log P + log y is convex in u (log y convex in log q), so it is least at an end
-        # or no lower than where the ends' tangents meet, and psi falls in z
-        z1, z2 = p1 + y1, p2 + y2
-        d1, d2 = log_z_slope(u1, p1, y1), log_z_slope(u2, p2, y2)
-        least = min(z1, z2) if d1 >= 0 or d2 <= 0 else z1 + d1 * (z2 - z1 - d2 * (u2 - u1)) / (d1 - d2)
-        return _psi(least) * max(abs(a + b * _phi(ly)) for ly in (y1, y2))
-
-    # the ray's ends: q <= 1 and P >= 1 as rate u <= bound, an upper end for a positive rate, a lower for a negative
     lows, highs = [-math.inf], [math.inf]
-    for bound, rate in ((-lq0, b), (lp0, -a)):
+    for end, rate in ((-lq0, float(b)), (lp0, -float(a))):
         if rate:
-            (lows if rate < 0 else highs).append(bound / rate)
+            (lows if rate < 0 else highs).append(end / rate)
     low, high = max(lows), min(highs)
-
-    def left_tail_holds(u):
-        # b >= 0 > a: below the zero of a + b phi(y) (phi(y) = (e^y - 1) / y, rising in u) P y falls in u, so on
-        # (-inf, u] |slope| <= max(-a, b e^y) psi(P y) at u (h <= psi(P y) e^y)
-        lp, ly = ray(u)
-        if ly == math.inf:      # q = 1: every draw covers, the slope is 0
-            return True
-        return a + b * _phi(ly) < 0 and max(-a, b * _exp(_exp(ly))) * _psi(lp + ly) <= tolerance
-
     if low == -math.inf:
         low = min(high, 0.0) - 1
         for _ in range(COVERAGE_STEPS):
@@ -434,16 +426,14 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     u, width = low, 1.0
     for _ in range(COVERAGE_STEPS):
         if u >= high:
-            return _exp(high)
-        psi = _psi(sum(ray(u)))
-        # u >= U on an infinite end (b < 0 <= a): P y falls to 0, so the slope lies in [a psi + b, a + b psi]
-        if high == math.inf and max(abs(a * psi + b), abs(a + b * psi)) <= tolerance:
+            return _ratio(high)
+        if high == math.inf and holds_beyond(u):
             return math.inf
         end = min(u + width, high)
-        if enclosure(u, end) <= tolerance:
+        if most(u, end) <= bound:
             u, width = end, 2 * width
-        elif abs(slope(u)) > tolerance or end - u < COVERAGE_RESOLUTION:
-            return _exp(u)
+        elif departs(u) or end - u < COVERAGE_RESOLUTION:
+            return _ratio(u)
         else:
             width = (end - u) / 2
     return None

@@ -1411,10 +1411,14 @@ def test_a_tail_gap_whose_move_depends_on_off_path_powers_is_refused():
 
 @pytest.mark.parametrize("root", [math.sqrt, lambda beta: beta ** 0.5, np.sqrt, lambda beta: np.exp(beta - 1),
                                   lambda beta: np.where(True, beta, 1 - beta),
-                                  lambda beta: np.sqrt(np.array([beta], dtype=object))[0]],
-                         ids=["sqrt", "power", "numpy-sqrt", "numpy-exp", "numpy-where", "object-array-sqrt"])
+                                  lambda beta: np.sqrt(np.array([beta], dtype=object))[0],
+                                  lambda beta: np.where([beta - beta], [beta], 0.5)[0],
+                                  lambda beta: beta if beta - beta else 0.5],
+                         ids=["sqrt", "power", "numpy-sqrt", "numpy-exp", "numpy-where", "object-array-sqrt",
+                              "where-over-containers", "branch"])
 def test_a_filter_not_rational_in_the_betas_is_refused(root):
-    """A coefficient sqrt(beta) or exp(beta - 1) has no exact order on the clocks: a stated refusal, not a TypeError."""
+    """A coefficient sqrt(beta) or exp(beta - 1) has no exact order on the clocks, nor one branching on the betas' truth
+    (numerically 0.5, symbolically beta): a stated refusal, not a TypeError or a silent symbolic branch."""
     assert "not evaluated at symbolic betas" in _memory_refusal(lambda beta1, beta2: root(beta1),
                                                                 MemoryClocks(DRIFT, DRIFT))
     gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (1.0, root(beta)))), (DRIFT, DRIFT),
@@ -1422,6 +1426,12 @@ def test_a_filter_not_rational_in_the_betas_is_refused(root):
     assert gain is None and "not evaluated at symbolic betas" in error
     lr = schedule(_tailed(lambda beta1, beta2: root(beta1)), WEAK).lr
     assert isinstance(lr, Undetermined) and "not evaluated at symbolic betas" in lr.reason
+
+
+def test_a_filter_bug_is_raised_not_stated():
+    """A plain division by zero in a filter is the filter's bug, not a symbolic gap vanishing: it propagates."""
+    with pytest.raises(ZeroDivisionError):
+        _memory_refusal(lambda beta1, beta2: beta1 + 1 / 0, MemoryClocks(DRIFT, DRIFT))
 
 
 @pytest.mark.parametrize("memory", ["fixed", "hybrid"])

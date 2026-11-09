@@ -518,6 +518,23 @@ def test_a_coverage_departure_past_an_overflowing_draw_count_is_exact():
     assert _coverage(2000, 1000, 2, Fraction(-1, 100)).max_ratio(tolerance) == pytest.approx(expected, rel=1e-6)
 
 
+def test_a_coverage_starting_where_q_rounds_to_one_is_certified():
+    """At the ray's start log q = -5.55e-17, which a float exp rounds to q = 1 (log1p(-1) raises): the certificate reads
+    q in outward-rounded intervals."""
+    c = _coverage(287, 193, Fraction(1, 4), Fraction(-1, 10))
+    expected = _first_departure(287, 193, Fraction(1, 4), Fraction(-1, 10), 0.1)
+    assert c.max_ratio(0.1) == pytest.approx(expected, rel=1e-6)
+
+
+def test_a_coverage_departure_a_hair_below_the_largest_float_is_finite():
+    """A departure at 1.7976931348083871e308 (100-digit mpmath), 3e-11 below the largest float in log ratio, is
+    reported finite: the certified prefix's end is rounded down, never up to inf."""
+    tolerance = 0.006428914463400074
+    expected = _first_departure(2000, 1000, 2, Fraction(-1, 100), tolerance, decades=309, digits=100)
+    found = _coverage(2000, 1000, 2, Fraction(-1, 100)).max_ratio(tolerance)
+    assert expected < math.inf and found < math.inf and found == pytest.approx(expected, rel=1e-6)
+
+
 def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():
     c = _coverage(8, 4, 0, Fraction(1, 2))
     with pytest.raises(ValueError, match="P q shrinking"):
