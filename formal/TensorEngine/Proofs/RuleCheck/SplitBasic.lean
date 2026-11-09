@@ -1,7 +1,9 @@
-/- Soundness of `splitForward` (`Rules/Split.lean`, `solve._forward`): the op's forward hypotheses per reading of the
+/- Soundness of `splitForward` (`Rules/SplitForward.lean`, `solve._forward`): the op's forward hypotheses per reading of the
    split (`SplitHyp`) give the split's terms' max as an upper bound of the output. -/
-import TensorEngine.Proofs.RuleCheck.BridgeGraph
-import TensorEngine.Rules.Split
+import TensorEngine.Proofs.RuleCheck.Bridge
+import TensorEngine.Proofs.RuleCheck.BridgeHyp
+import TensorEngine.Proofs.RuleCheck.Graph
+import TensorEngine.Rules.SplitForward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

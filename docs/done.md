@@ -1,6 +1,6 @@
 # Done
 - **The forward split in the Lean rule model (task 107 goal 2, 2026-11-09).** `solve._forward`'s own / remainder
-  (#151) and write-mean (#154) readings in the sweep (`Rules/Split.lean`, `GOp.split`); the differential sends solve's
+  (#151) and write-mean (#154) readings in the sweep (`Rules/SplitForward.lean`, `GOp.split`); the differential sends solve's
   split per op and compares exactly. `splitForward_sound`, and the split hypothesis from `linear_init_coherent` /
   `sum_of_mean_plus_noise` on the executed ops for any scale list, with fair-sign witnesses.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the

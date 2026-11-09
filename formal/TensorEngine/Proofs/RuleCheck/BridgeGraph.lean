@@ -3,7 +3,6 @@ import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Bridge
 import TensorEngine.Proofs.RuleCheck.BridgeHyp
 import TensorEngine.Proofs.RuleCheck.Graph
-import TensorEngine.Proofs.RuleCheck.RequiresMono
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

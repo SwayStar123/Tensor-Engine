@@ -1,5 +1,4 @@
 /- The per-op hypotheses of the sweep (`NodeHyp`). -/
-import TensorEngine.Proofs.RuleCheck.BridgeHyp
 import TensorEngine.Proofs.RuleCheck.SplitBasic
 import TensorEngine.Proofs.RuleCheck.SweepBasic
 

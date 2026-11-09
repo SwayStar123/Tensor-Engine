@@ -6,8 +6,7 @@
    solve's too, passed per op.
 
    Tensors are numbered: the graph's inputs first (scale `1`, no change), then the ops' outputs in order. -/
-import TensorEngine.Rules.Graph
-import TensorEngine.Rules.Split
+import TensorEngine.Rules.SplitForward
 import TensorEngine.Rules.Values
 
 namespace TensorEngine.Rules
