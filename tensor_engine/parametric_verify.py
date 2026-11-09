@@ -12,7 +12,7 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
                          ParameterRegion, ParametricAtlas, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
-from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _has_symbolic_bounds,
+from ._parametric_affine import (_affine_combination, _affine_scale, _affine_slack, _has_symbolic_bounds,
                                 _linear_cell, _memoised_feasibility, _parameter_point, _region_failures,
                                 _region_inequalities, _strict_feasible)
 
@@ -47,7 +47,7 @@ def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: i
     groups = []
     for region, chosen in selected:
         group = tuple(form for form in forms if region_implies_nonnegative(
-            region, _affine_add(form, _affine_scale(-1, chosen))))
+            region, _affine_combination(((1, form), (-1, chosen)), len(form[1]))))
         if chosen not in group:
             raise ValueError(f"{family.names[variable]} has an unrepresentable regional map")
         groups.append(tuple(Mono.from_dict(dict(zip(family.parameters, form[1]))) for form in group))
@@ -193,14 +193,12 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
                 continue
             branch = family.disjunctions[group][choice]
             for row, item in enumerate(branch.rows):
-                used = _affine_zero(len(family.parameters))
-                for variable, coefficient in item.form.items():
-                    used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
-                slack = _affine_add(item.bound, _affine_scale(-1, used))
+                slack = _affine_slack(item, primal, len(family.parameters))
                 if _strict_feasible(assumptions + [(slack[1], -slack[0], True)]):
                     problems.append(f"disjunction {group} branch row {row} is not a region guard")
             for pin, item in enumerate(branch.pins):
-                difference = _affine_add(primal[item.variable], _affine_scale(-1, item.value))
+                difference = _affine_combination(((1, primal[item.variable]), (-1, item.value)),
+                                                 len(primal[item.variable][1]))
                 for sign in (Fraction(1), Fraction(-1)):
                     failure = _affine_scale(sign, difference)
                     if _strict_feasible(assumptions + [(failure[1], -failure[0], True)]):
@@ -230,13 +228,10 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
                 if variable not in pinned and value}
         if free:
             problems.append("Farkas certificate leaves free coefficients")
-        contradiction = _affine_zero(len(family.parameters))
-        for row, value in certificate.multipliers.items():
-            contradiction = _affine_add(contradiction, _affine_scale(value, family.rows[row].bound))
-        for variable, value in combined.items():
-            if value and variable in pinned:
-                contradiction = _affine_add(
-                    contradiction, _affine_scale(-value, pinned[variable].value))
+        contradiction = _affine_combination(
+            [(value, family.rows[row].bound) for row, value in certificate.multipliers.items()]
+            + [(-value, pinned[variable].value) for variable, value in combined.items() if variable in pinned],
+            len(family.parameters))
         if _strict_feasible(_region_inequalities(certificate.region)
                             + [(tuple(-x for x in contradiction[1]), contradiction[0], False)]):
             problems.append("Farkas certificate is not contradictory throughout its region")
@@ -297,7 +292,7 @@ def _verify_enumerated_disjunction(
         equalities = []
         assumptions = _region_inequalities(certificate.region)
         for ours_value, theirs_value in zip(ours_values, theirs_values):
-            difference = _affine_add(ours_value, _affine_scale(-1, theirs_value))
+            difference = _affine_combination(((1, ours_value), (-1, theirs_value)), len(ours_value[1]))
             if _strict_feasible(assumptions + equalities
                                 + [(difference[1], -difference[0], True)]):
                 return True
@@ -362,12 +357,7 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
     for pin in family.pins:
         if pin.variable >= len(forms) or forms[pin.variable] != pin.value:
             problems.append(f"pin {family.names[pin.variable]} is not reproduced by the primal map")
-    slacks: list[Affine] = []
-    for row in family.rows:
-        used = _affine_zero(k)
-        for variable, coefficient in row.form.items():
-            used = _affine_add(used, _affine_scale(coefficient, forms[variable]))
-        slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
+    slacks = [_affine_slack(row, forms, k) for row in family.rows]
     assumptions = _region_inequalities(certificate.region)
     for row, slack in enumerate(slacks):
         if _strict_feasible(assumptions + [(slack[1], -slack[0], True)]):
@@ -386,11 +376,9 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
         residual = {i: value for i, value in combined.items() if i not in fixed and value}
         if residual:
             problems.append(f"stage {name}: dual leaves free coefficients {residual}")
-        bound = _affine_zero(k)
-        for row, multiplier in dual.items():
-            bound = _affine_add(bound, _affine_scale(multiplier, family.rows[row].bound))
-        for variable, coefficient in combined.items():
-            bound = _affine_add(bound, _affine_scale(-coefficient, forms[variable]))
+        bound = _affine_combination(
+            [(multiplier, family.rows[row].bound) for row, multiplier in dual.items()]
+            + [(-coefficient, forms[variable]) for variable, coefficient in combined.items()], k)
         if stage >= len(certificate.stage_values) or certificate.stage_values[stage] != forms[target]:
             problems.append(f"stage {name}: value is not the primal objective map")
         if stage < len(certificate.stage_values) and bound != certificate.stage_values[stage]:

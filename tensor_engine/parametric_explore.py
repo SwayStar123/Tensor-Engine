@@ -12,7 +12,7 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
                          ParameterRegion, ParametricAtlas, ParametricBranch, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
-from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _charge_work,
+from ._parametric_affine import (_affine_combination, _affine_scale, _affine_slack, _affine_zero, _charge_work,
                                  _has_symbolic_bounds, _linear_cell, _memoised_feasibility,
                                  _parameter_point, _primitive, _region_failures, _strict_feasible, _work_budget)
 from .parametric_verify import (_branch_family, _certificate_outcome, _certificate_stage_values,
@@ -39,7 +39,7 @@ class _SparseFactorization:
 
     def add(self, form: dict[int, Fraction], right: Affine, *, required: bool = False) -> bool:
         row = {column: value for column, value in form.items() if value}
-        rhs = right
+        terms = [(1, right)]
         # the rows whose pivot the row holds, in row order: a row holds no earlier row's pivot, so eliminating one
         # brings in only later rows' pivots
         pending = [self.pivots[column] for column in row if column in self.pivots]
@@ -59,7 +59,8 @@ class _SparseFactorization:
                     row[column] = updated
                 else:
                     row.pop(column, None)
-            rhs = _affine_add(rhs, _affine_scale(-factor, existing_rhs))
+            terms.append((-factor, existing_rhs))
+        rhs = _affine_combination(terms, len(right[1]))
         if not row:
             if required and rhs != _affine_zero(self.k):
                 raise ValueError("dependent required equations have inconsistent affine values")
@@ -77,11 +78,9 @@ class _SparseFactorization:
             raise ValueError("factorisation is not square")
         solution = [_affine_zero(self.k) for _ in range(self.n)]
         for pivot, row, rhs in reversed(self.rows):
-            value = rhs
-            for column, coefficient in row.items():
-                if column != pivot:
-                    value = _affine_add(value, _affine_scale(-coefficient, solution[column]))
-            solution[pivot] = value
+            solution[pivot] = _affine_combination(
+                [(1, rhs)] + [(-coefficient, solution[column]) for column, coefficient in row.items()
+                              if column != pivot], len(rhs[1]))
         return tuple(solution)
 
 
@@ -103,12 +102,10 @@ def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
     for target, dual in zip(family.order, duals):
         combined = combination(row_forms, dual)
         combined[target] = combined.get(target, Fraction(0)) - 1
-        value = _affine_zero(len(parameter))
-        for row, multiplier in dual.items():
-            value = _affine_add(value, _affine_scale(multiplier, family.rows[row].bound))
-        for variable, coefficient in combined.items():
-            if variable in fixed_forms:
-                value = _affine_add(value, _affine_scale(-coefficient, fixed_forms[variable]))
+        value = _affine_combination(
+            [(multiplier, family.rows[row].bound) for row, multiplier in dual.items()]
+            + [(-coefficient, fixed_forms[variable]) for variable, coefficient in combined.items()
+               if variable in fixed_forms], len(parameter))
         stage_values.append(value)
         fixed_forms[target] = value
         equations.append(({target: Fraction(1)}, value))
@@ -163,10 +160,7 @@ def _unbounded_certificate(family: ParametricFamily, stage: int, parameter: tupl
     witness, stage_values = _regional_map(family, parameter, point, duals)
     guards = []
     for row in family.rows:
-        used = _affine_zero(len(parameter))
-        for variable, coefficient in row.form.items():
-            used = _affine_add(used, _affine_scale(coefficient, witness[variable]))
-        slack = _affine_add(row.bound, _affine_scale(-1, used))
+        slack = _affine_slack(row, witness, len(parameter))
         if any(slack[1]):
             guards.append(_primitive(slack))
         elif slack[0] < 0:
@@ -195,16 +189,13 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
         if not result.optimal or result.x is None or result.dual is None:
             if result.status == "infeasible":
                 witness = infeasibility_witness(rows, n, fixed)
-                contradiction = _affine_zero(len(parameter))
-                for row, value in witness.items():
-                    contradiction = _affine_add(
-                        contradiction, _affine_scale(value, family.rows[row].bound))
+                terms = [(value, family.rows[row].bound) for row, value in witness.items()]
                 for variable, value in fixed.items():
                     pin = next((pin for pin in family.pins if pin.variable == variable), None)
                     form = pin.value if pin is not None else _affine_zero(len(parameter))
-                    contradiction = _affine_add(contradiction, _affine_scale(-sum(
-                        witness.get(r, 0) * family.rows[r].form.get(variable, 0)
-                        for r in witness), form))
+                    terms.append((-sum(witness.get(r, 0) * family.rows[r].form.get(variable, 0)
+                                       for r in witness), form))
+                contradiction = _affine_combination(terms, len(parameter))
                 return InfeasibleCertificate(ParameterRegion(positive=(_affine_scale(-1, contradiction),)), witness)
             return _unbounded_certificate(family, stage, parameter, fixed, duals)
         point = rational_point(rows, fixed, result.x)
@@ -217,14 +208,8 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
         point = rational_point(rows, fixed, result.x)
 
     primal, stage_values = _regional_map(family, parameter, point, duals)
-    slacks = []
-    for row in family.rows:
-        used = _affine_zero(len(parameter))
-        for variable, coefficient in row.form.items():
-            used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
-        slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
     guards = []
-    for slack in slacks:
+    for slack in (_affine_slack(row, primal, len(parameter)) for row in family.rows):
         if any(slack[1]):
             guards.append(_primitive(slack))
         elif slack[0] < 0:
@@ -303,7 +288,7 @@ def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
         for right in range(left + 1, len(regional)):
             for a in regional[left]:
                 for b in regional[right]:
-                    forms.extend(_affine_add(x, _affine_scale(-1, y))
+                    forms.extend(_affine_combination(((1, x), (-1, y)), len(x[1]))
                                  for x, y in zip(_certificate_stage_values(a),
                                                  _certificate_stage_values(b)))
     forms = tuple(dict.fromkeys(form for form in forms if any(form[1])))
@@ -355,16 +340,13 @@ def _branch_guards(branch: ParametricBranch, primal: tuple[Affine, ...], k: int)
     nonnegative = []
     equal = []
     for row in branch.rows:
-        used = _affine_zero(k)
-        for variable, coefficient in row.form.items():
-            used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
-        slack = _affine_add(row.bound, _affine_scale(-1, used))
+        slack = _affine_slack(row, primal, k)
         if any(slack[1]):
             nonnegative.append(_primitive(slack))
         elif slack[0] < 0:
             return None
     for pin in branch.pins:
-        difference = _affine_add(primal[pin.variable], _affine_scale(-1, pin.value))
+        difference = _affine_combination(((1, primal[pin.variable]), (-1, pin.value)), len(pin.value[1]))
         if any(difference[1]):
             equal.append(_primitive(difference))
         elif difference[0]:
