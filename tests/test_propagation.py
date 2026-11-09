@@ -177,6 +177,20 @@ def test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weigh
     assert rows == [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
 
 
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init(opt):
+    """R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
+    coordinate of R^T g (the cut) and R takes the CLT init 1 (a is n^-1/2). Every row of the limit agrees over two steps;
+    without the cut (init n^-1/2) V1's step-1 gradient is n^-1/2 against the limit's 1."""
+    d = derive_for(M.tied_roundtrip(), opt)
+    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, opt), steps=2,
+                             robust=0, virtual=32, sample=128)
+    assert [r for r in result.rows if r.kind == "real"] == []
+    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "R", 0)]
+    assert (row.kind, row.engine, row.tp) == ("agree", F(0), F(0))
+    assert d.params["R"].sigma == ONE
+
+
 def test_a_given_propagation_is_used_as_is():
     g = M.mlp(2)
     d = derive_for(g, ADAM, Assumptions(propagation=Propagation(default=None)))     # nothing built anywhere

@@ -42,6 +42,9 @@ cut; V4 / DUAL and HyperP: the router's built share now settles (g^-1/2), so its
 group failing on the degenerate ray, rules unchanged; V4.1 / Adam: the experts' joint share settles at
 min(1, (n/g)^1/2) with crossed inits held and the next evaluation needs 34 monomials (> 32), so every share falls to the
 operator-norm bound (indexers n^-1, expert inputs g^-1/2 n^-1/2; frozen row updated, todo).
+Also `tied_roundtrip`'s R (reads W^T c, c fixed-size): init n^-1/2 -> 1, every limit row agreeing under SGD and Adam
+(without the cut V1's step-1 gradient disagrees;
+`test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init`).
 
 ## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
 
