@@ -151,7 +151,8 @@ in `tests/test_generality_audit_<area>.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.
-- **replacement**: one declared objective for both paths (CE at independent labels; scalar heads a stated MSE law).
+- **replacement**: one declared objective for both paths that executes the loss seed: the linear loss −Σ t·y,
+  t ~ N(μ, 1) (findings 2026-11-08 'Conformance's cross-entropy...'; CE and MSE do not); on `cl-audit-frontend-f1`.
 - **evidence**: `test_module_conformance_loss_is_not_rank_one_across_rows`.
 - **files**: `validate.py`, `frontend.py` (`loss_roles`), `assumptions.py`.
 ## F-3
