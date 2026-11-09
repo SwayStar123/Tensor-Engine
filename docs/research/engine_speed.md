@@ -18,6 +18,10 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
   rules, so `_derive` retries with them held, and those shares oscillate (4 propagations, ~20-30 s each) to the
   operator-norm fallback; Muon settles in two steps. Inherent; the restarted iterations' repeats are now reused
   (210 -> ~182 CPU-s). The rest is flat: HiGHS solves ~20 %, the parametric atlas ~25 %, rule evaluation ~25 %.
+- Small graphs (task 103): `_couplings` 30-60 % of each derivation (sampled-fallback ray solves 26 % of `_solve`, the
+  atlas 19 %), HiGHS ~12 % (~0.2 ms a solve; warm starts may change the vertex); conformance cases ~83 % derivation.
+- Test-process costs found (task 103): fx's patch table grown by recompiles, leaked torch thread counts, GC walking
+  earlier modules' survivors (~9 %), AST trees retained while parsing the repository (GC 70 % of `test_select.Graph`).
 - Diverging sweeps stop at a proved constant growth (`solve._constant_growth`, `_jump`). Not covered: `copies.deviations`'
   own sweeps and the gradient / noise stream loops.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars).
