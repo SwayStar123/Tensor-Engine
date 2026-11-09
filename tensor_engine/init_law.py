@@ -13,6 +13,7 @@ from the init law, others (deterministic tables, detected means or dependence) a
 """
 from __future__ import annotations
 
+import functools
 from typing import Callable
 
 from .assumptions import Choice, Stated
@@ -119,12 +120,18 @@ def rms(p) -> float:
     return float(p.detach().double().pow(2).mean().sqrt())
 
 
+@functools.cache
+def _zero_mean_ratio_bound(count: int) -> float:
+    from scipy.stats import f
+
+    return float(f.isf(ZERO_MEAN_ALPHA, count, count))
+
+
 def base_law(p, r) -> tuple[str, float]:
     """``(kind, value)`` of a base init ``p`` given its draw ``r`` from an independently seeded build: "const" (all
     entries equal), "rescaled" (its RMS: not read as an i.i.d. zero-mean draw) or "normal" (its sample std). Two
     independent draws of a zero-mean law have E|p+r|^2 = E|p-r|^2; for i.i.d. Gaussian entries the ratio is F(N, N)."""
     import torch
-    from scipy.stats import f
 
     flat = p.detach().flatten()
     if flat.numel() == 0 or torch.all(flat == flat[0]):
@@ -133,7 +140,7 @@ def base_law(p, r) -> tuple[str, float]:
         return "rescaled", rms(p)
     a, b = p.detach().double(), r.detach().double()
     ratio = float((a + b).pow(2).sum() / (a - b).pow(2).sum())
-    if ratio > f.isf(ZERO_MEAN_ALPHA, flat.numel(), flat.numel()):
+    if ratio > _zero_mean_ratio_bound(flat.numel()):
         return "rescaled", rms(p)
     return "normal", float(flat.std())
 
