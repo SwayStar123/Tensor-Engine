@@ -79,6 +79,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   laws, and growing spatial windows need their own Jacobian rules. → `formalization.md` "Open work by todo item"
   Exact-zero operands need regime applicability independent of their source's scale bound (a nested uniform pool
   gets a false vanishing-logit issue; strict regression in `test_position_counts.py`).
+  Absolute loss-level init-gradient averaging remains outside the legacy per-use baseline; pool conformance records
+  its common declared-P_eff offset. A global convention change must separately account for uniform-count graphs.
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;

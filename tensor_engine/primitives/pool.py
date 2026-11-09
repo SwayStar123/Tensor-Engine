@@ -270,11 +270,18 @@ class Pool(Primitive):
                                  [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
+        graph = conformance_graph()
+        baseline = -float(graph.positions.get("compression")) / 2
+        why = ("the per-use gradient baseline omits the absolute init averaging over independent loss entries; "
+               "the use/loss ratio is derived, but the missing loss-level P_eff^-1/2 shifts every parameter gradient")
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),
-                                       ("gradient_scale", "init")))
+                                       ("gradient_scale", "init")),
+                               deviations=lambda: tuple(Deviation("param", name, "lower", why,
+                                                                   axis="compression", offset=baseline)
+                                                        for name in graph.params))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

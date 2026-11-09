@@ -7,8 +7,10 @@ P_loss positions, dL/dW = (P_use/P_loss) mean_uses(g ⊗ act). Before a block-r 
 backward, correcting upstream gradients from compression^-1 to compression^0 (and the corresponding eps / SGD lr).
 A growing T-position mean similarly cancels 1/T; its readout has one position even with keepdim. Noise reads the
 declared loss-level P_eff times P_use/P_loss, rather than replacing correlation with slot counts. Pool conformance
-declares independent loss entries (T/r), so a pooling-bias row has T/r independent uses and derives its former +1/2
-compression offset. Physical layouts and primitive count rules carry these ratios without hand offsets.
+declares independent loss entries (T/r), so a pooling-bias row has T/r independent uses. Physical layouts and primitive
+count rules carry these ratios; the former coherent +1 corrections are gone. The legacy per-use init-gradient
+baseline still omits absolute P_eff,loss^-1/2 averaging. Conformance retains that common declared-baseline gap;
+adding full averaging globally would change uniform graphs with growing declarations, beyond a count-ratio fix.
 Fixed-sequence controls retain the transported P_eff when checking gradient and update exponents. A finite score-bias table still
 needs its growing row-exposure law; total pair counts do not determine which relative-offset or bucket rows grow.
 

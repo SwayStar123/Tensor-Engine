@@ -580,7 +580,8 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 
     Tensor gradients are the position-summed loss's (O(1) per output entry). The executed position-mean loss reads
     (P_use / P_loss) times the mean over this parameter's uses (`solve._param_uses`). Its coherent part is one use's;
-    its independent part reads the declared loss-level P_eff times P_use/P_loss, with the batch factor read by `sde`.
+    its independent part transports the declared loss-level P_eff by P_use/P_loss relative to the existing per-use
+    baseline, with the batch factor read by `sde`.
     """
     return primitives.of(op).param_activation(op, xs, a, factor)
 

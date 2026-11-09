@@ -14,6 +14,9 @@ Effort: S < 1 day, M days, L a week+.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
 
 ## 3. Missed coverage
+- Absolute init-gradient averaging over the declared loss-level P_eff is absent from the legacy per-use baseline.
+  Pool conformance records its common P_eff^-1/2 gap; adding it globally changes uniform-count graphs, so it needs a
+  separate baseline-convention change rather than an exception for pools or a silent uniform-count exemption.
 - Growing score-bias tables remain refused: a finite index table supplies no row-exposure law as queries/keys grow
   (an exact offset and a saturated bucket have different powers). Growing spatial windows need their Jacobian rules.
 - Exact-zero logits inherit their source's finite scale bound: a second uniform pool after a shrinking average gets

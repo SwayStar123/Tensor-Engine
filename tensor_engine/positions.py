@@ -65,6 +65,7 @@ def count(graph, tensor, known=None) -> Mono:
     layout = tensor.physical_layout
     if layout is None and tensor.producer is not None:
         layout = of(tensor.producer).output_layout(tensor.producer)
+        tensor.layout = layout
     if layout is not None and "infer" not in layout:
         result = sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
     elif tensor.producer is None:
@@ -72,7 +73,12 @@ def count(graph, tensor, known=None) -> Mono:
     else:
         op = tensor.producer
         inputs = [count(graph, x, known) for x in op.inputs]
-        result = of(op).position_count(op, inputs)
+        layout = tensor.physical_layout
+        if layout is None:
+            layout = of(op).output_layout(op)
+            tensor.layout = layout
+        result = (sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
+                  if layout is not None and "infer" not in layout else of(op).position_count(op, inputs))
     known[tensor] = result
     return result
 

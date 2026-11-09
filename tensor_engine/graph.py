@@ -568,6 +568,19 @@ class Graph:
         def mapped(m: Mono) -> Mono:
             return along_scale(m, rates, axis)
 
+        def mapped_value(value):
+            if isinstance(value, Mono):
+                return mapped(value)
+            if isinstance(value, Reduction):
+                return value.mapped(mapped)
+            if isinstance(value, tuple):
+                return tuple(mapped_value(item) for item in value)
+            if isinstance(value, list):
+                return [mapped_value(item) for item in value]
+            if isinstance(value, dict):
+                return {key: mapped_value(item) for key, item in value.items()}
+            return value
+
         g = copy.deepcopy(self)
         g.seq, g.positions, g.uses = mapped(g.seq), mapped(g.positions), mapped(g.uses)
         g.position_extents = {key: (base, None if scale is None else mapped(scale))
@@ -576,13 +589,10 @@ class Graph:
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
             if tensor.layout is not None:
-                tensor.layout = tuple(mapped(dim) if isinstance(dim, Mono) else dim for dim in tensor.layout)
+                tensor.layout = mapped_value(tensor.layout)
         for op in g.ops:
             for key, value in op.attrs.items():
-                if isinstance(value, Mono):
-                    op.attrs[key] = mapped(value)
-                elif isinstance(value, Reduction):
-                    op.attrs[key] = value.mapped(mapped)
+                op.attrs[key] = mapped_value(value)
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
             if op.own_pairs is not None:

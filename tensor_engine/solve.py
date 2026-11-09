@@ -4866,12 +4866,14 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
             ratio = op.attrs["position_ratio"]
             average = ONE
             if ctx.assumptions.gradient_scale == GradientScale.INIT:
+                baseline = op.attrs["positions"]
                 terms = effective_positions(op)
                 if "in" in primitives.of(op).param_roles(op) and is_lookup_input(op.inputs[0]):
                     x = op.inputs[0]
                     share = LOOKUP_ENCODINGS[x.encoding].share(x.size, sequence_uses(op))
+                    baseline = mono_max([ONE, baseline + share])
                     terms = mono_max([ONE, terms + share])
-                average = rules.gradient_common(terms, ctx.assumptions)
+                average = rules.gradient_common(terms, ctx.assumptions) - rules.gradient_common(baseline, ctx.assumptions)
             uses.setdefault(op.param.name, []).append(g + activation + ratio + average
                                                      + tied.get(op.param.name, ONE))
     return uses

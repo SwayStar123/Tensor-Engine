@@ -13,9 +13,13 @@ P_loss positions, while a parameter reads P_use positions per sample: dL/dW = (1
 is cancelled by r and upstream gradients are compression^0. Overlap still emits T/r outputs (it combines channel
 halves, not twice as many output positions). Noise reads P_eff,use = P_eff,loss (P_use/P_loss), where Graph.positions
 (or the op's override) declares P_eff,loss; slot counts never replace that correlation declaration. Thus uniform
-counts leave the declared independence unchanged, even when seq grows. The pool conformance case declares independent
-loss entries, P_eff,loss=T/r: upstream P_eff is T, and a pooling-bias row's T/r uses give the former +1/2 compression
-offset without hand corrections. Independent averaging is read at init; lookup rows retain their declared row share.
+counts leave the declared independence unchanged, even when seq grows. Init-gradient corrections read the difference
+between the use's and the declared baseline's independent averaging, preserving master's per-use convention; lookup
+rows retain their declared row share. The pool case declares independent loss entries, P_eff,loss=T/r: upstream P_eff
+is T and a pooling-bias row's is T/r. Its former coherent +1 offsets are removed. Absolute init averaging over the
+loss-level P_eff is still missing from the legacy per-use gradient baseline: adding it globally would change uniform
+graphs with growing declarations. Pool conformance records the common P_eff,loss^-1/2 gap for every parameter,
+with its bounded offset computed from the declaration and still checked by positive and negative controls.
 Hard use counts keep their fixed default and are bounded below by one after transporting a count-changing map.
 The sink's key sum is internal to its gradient rule, so its external parameter uses count queries, not query/key pairs.
 - **evidence:** `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance; fuzzer A2 remains closed.

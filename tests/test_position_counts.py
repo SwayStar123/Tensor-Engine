@@ -176,19 +176,81 @@ def test_default_pool_declaration_is_transported_without_becoming_a_slot_count()
     pooled = graph.pool(h, graph.zero(h), graph.dim("block", compression=1), "pool", bias=False)
     graph.loss(pooled)
     ratio = graph.position_count(h) - graph.position_count(pooled)
-    control = Graph(positions=graph.positions + ratio)
+    control = Graph(seq=graph.dims["block"].size)
     y = control.input("x", control.dim("features", width=1), encoding="dense")
     out = control.linear(y, y.dims, "weight")
-    control.loss(out)
+    control.loss(control.pool(out, control.zero(out), control.dim("block", compression=1), "pool", bias=False))
     assumptions = Assumptions(gradient_scale="init")
     readings, changes = [], []
-    for current, use, gradient in ((graph, h.producer, Mono()), (control, out.producer, ratio)):
+    for current, use in ((graph, h.producer), (control, out.producer)):
         resolved = resolve_assumptions(current, assumptions)
         ctx = _EvalContext(current, resolved, {})
         acts = dict.fromkeys(current.tensors.values(), Mono())
-        grads = dict.fromkeys(current.tensors.values(), gradient)
+        grads = dict.fromkeys(current.tensors.values(), Mono())
         readings.append(_param_uses(current, grads, acts, ctx))
         changes.append(rules.delta(use, [Mono()], [None], rules.ParamScales(Mono(), Mono()), ctx))
     assert readings[0] == readings[1]
     assert changes[0] == changes[1]
     assert h.producer.attrs["positions"] == graph.positions
+
+
+def test_chained_feature_selectors_refresh_their_verified_layouts():
+    graph = Graph(seq=Mono.of(length=1))
+    a, b, c = (graph.dim(name) for name in ("a", "b", "c"))
+    x = graph.input("x", (a, b, c), encoding="dense")
+    y = graph.slice(x, (b, c), "y")
+    y.producer.attrs["physical_index"] = (2, 0)
+    z = graph.slice(y, (c,), "z")
+    z.producer.attrs["physical_index"] = (2, 0)
+    out = graph.linear(z, graph.dim("classes"), "weight")
+    graph.loss(out)
+    control = Graph(seq=graph.seq)
+    source = control.input("x", control.dim("c"), encoding="dense")
+    control.loss(control.linear(source, control.dim("classes"), "weight"))
+    actual, expected = derive_for(graph, ADAM), derive_for(control, ADAM)
+    assert graph.position_count(z) == control.position_count(source)
+    assert actual.params["weight"].grad == expected.params["weight"].grad
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+def test_along_transports_counts_inside_nested_physical_extent_expressions():
+    from tensor_engine.graph import along_scale
+
+    graph = Graph(seq=Mono.of(length=1))
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    pooled = graph.pool(x, graph.zero(x), graph.dim("block", compression=1), "pool", bias=False)
+    graph.loss(graph.linear(pooled, graph.dim("classes"), "weight"))
+    rates = {"length": 2, "compression": 1}
+    expected = along_scale(graph.position_count(pooled), rates, "ray")
+    along = graph.along(rates, "ray")
+    assert along.position_count(along.tensors[pooled.name]) == expected
+    actual = derive_for(along, ADAM)
+    control = Graph(seq=expected)
+    source = control.input("x", control.dim("features"), encoding="dense")
+    source = control.scale(source, actual.forward[pooled.name], "scaled")
+    control.loss(control.linear(source, control.dim("classes"), "weight"))
+    reference = derive_for(control, ADAM)
+    assert actual.params["weight"].grad_out == reference.params["weight"].grad_out
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_uniform_declared_noise_preserves_the_existing_per_use_gradient_baseline(gradient_scale):
+    declared = Mono.of(independent=1)
+
+    def make(positions):
+        graph = Graph(seq=Mono.of(length=1), positions=positions)
+        x = graph.input("x", graph.dim("features"), encoding="dense")
+        h = graph.act(graph.linear(x, graph.dim("hidden", width=1), "weight"), "relu", "h")
+        graph.loss(graph.linear(h, graph.dim("classes"), "readout"))
+        return graph
+
+    graph, control = make(declared), make(Mono())
+    for op in control.ops:
+        if op.param is not None:
+            op.attrs["action_positions"] = declared
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    actual, expected = derive_for(graph, ADAM, assumptions), derive_for(control, ADAM, assumptions)
+    for name in graph.params:
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
