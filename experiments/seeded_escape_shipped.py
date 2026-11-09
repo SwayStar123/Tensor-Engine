@@ -52,7 +52,7 @@ def bottleneck(operation: str = "sum") -> Graph:
     d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
     x = g.linear(g.input("x", d_in, encoding="dense"), d, "W_0")
     g.freeze("W_0")
-    h = g.gain(g.expand(x, (copies, d), "h"), "W_1", (copies, d))
+    h = g.gain(g.expand(x, (copies, d), "h", new=(0,)), "W_1", (copies, d))
     g.loss(g.linear(g.feature_reduce(h, d, copies, "z", operation, (-1,), False), d_out, "W_2", zero_init=True))
     return g
 

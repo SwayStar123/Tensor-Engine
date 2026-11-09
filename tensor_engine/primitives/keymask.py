@@ -33,7 +33,7 @@ from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, mono_max, mono_min
-from ..graph import Dim, Graph, Tensor
+from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
@@ -302,7 +302,7 @@ def conformance_graph() -> Graph:
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
     di, block = g.dim("index_dim"), g.dim("block")
-    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
     kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
     near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)

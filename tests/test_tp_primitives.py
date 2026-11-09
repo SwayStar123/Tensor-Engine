@@ -181,7 +181,7 @@ def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
     elif kind == "position_reduce":
         output = graph.position_reduce(source, "mapped", keepdim=True)
     elif kind == "expand":
-        output = graph.expand(source, (graph.dim("copies"), source_dim), "mapped")
+        output = graph.expand(source, (graph.dim("copies"), source_dim), "mapped", new=(0,))
     elif kind == "feature_reduce":
         output = graph.feature_reduce(
             source, source_dim, graph.dim("one", base_size=1), "mapped", "mean", (2,), True
@@ -220,7 +220,7 @@ def test_fixed_linear_map_preserves_noncanonical_layout_and_vjp(kind):
     if kind == "position_reduce":
         output = graph.position_reduce(source, "mapped", axes=(2,), keepdim=False)
     elif kind == "expand":
-        output = graph.expand(source, (graph.dim("copies"), feature), "mapped")
+        output = graph.expand(source, (graph.dim("copies"), feature), "mapped", new=(0,))
     elif kind == "feature_reduce":
         output = graph.feature_reduce(
             source, feature, graph.dim("one", base_size=1), "mapped", "mean", (3,), True
@@ -272,7 +272,7 @@ def test_zero_feature_layout_transform_value_and_vjp(kind):
     source = graph.input("x", (), encoding="dense")
     source.layout = ("batch", ONE)
     if kind == "expand":
-        output = graph.expand(source, (graph.dim("copies"),), "mapped")
+        output = graph.expand(source, (graph.dim("copies"),), "mapped", new=(0,))
     else:
         output = graph.reshape(source, (), "mapped")
     graph.loss(output)
@@ -892,7 +892,7 @@ def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its
     g = Graph()
     width, copies, one = g.dim("width", width=1), g.dim("copies", width=1), g.dim("one", base_size=1)
     hidden = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
-    copied = g.expand(hidden, (width, copies), "copied")
+    copied = g.expand(hidden, (width, copies), "copied", new=(1,))
     reduced = g.feature_reduce(copied, (width, copies), (one, one), "reduced", operation, (2, 3), True)
     g.loss(g.linear(reduced, g.dim("out"), "W_out"))
     tokens, targets, inputs = data(batch=8, positions=4, dense=8)
@@ -914,7 +914,7 @@ def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(bra
     g = Graph()
     a, b, one, out = g.dim("a", width=1), g.dim("b", width=1), g.dim("one", base_size=1), g.dim("out")
     x = g.input("x", g.dim("in"), encoding="dense")
-    copied = g.expand(g.linear(x, a, "W_in"), (a, b), "copied")
+    copied = g.expand(g.linear(x, a, "W_in"), (a, b), "copied", new=(1,))
     logits = g.linear(g.feature_reduce(copied, (b,), (a, one), "reduced", "sum", (3,), True), out, "W_out")
     if branch:
         r = g.reshape(g.linear(x, a, "W_r"), (b,), "r")

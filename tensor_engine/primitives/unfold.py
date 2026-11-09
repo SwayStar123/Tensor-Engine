@@ -126,12 +126,12 @@ class Unfold(Reshape):
 
 def conformance_graph():
     from ..exponents import ONE
-    from ..graph import Graph
+    from ..graph import DENSE, Graph
 
     g = Graph()
     width = g.dim("width", width=1)
     taps = g.dim("taps")
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     spatial = g.reshape(h, h.dims, "spatial")
     spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
     windows = g.unfold(spatial, (width, taps), "unfold", {

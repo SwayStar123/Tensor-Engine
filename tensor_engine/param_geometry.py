@@ -29,10 +29,10 @@ from fractions import Fraction
 from itertools import groupby
 
 from .exponents import ONE, Mono
-from .graph import Graph, Param, total_size
+from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, total_size
 from .unit_ball import UnitBall
 
-LOOKUP_ENCODINGS = ("one_hot", "position_index")     # inputs a matrix reads by column lookup (`Graph.input`)
+LOOKUP_ENCODINGS = (ONE_HOT, POSITION_INDEX)     # inputs a matrix reads by column lookup (`Graph.input`)
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 

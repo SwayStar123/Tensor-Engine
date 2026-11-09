@@ -12,8 +12,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (ALL, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum,
-                   gradient_formed, mix, passes, rescaled, stream_depth_sums, same_axes)
+from .base import (ALL, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums,
+                   backward_sum, gradient_formed, identical_share, mix, passes, rescaled, stream_depth_sums, same_axes)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -261,8 +261,10 @@ class HyperResidual(Primitive):
         reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`), "
                    "claims.HYPER_DEPTH_SUM_COHERENT" if rules.stream_depth_tied(op, derivation.assumptions)
                    else "a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND")
-        return DepthShare(stream, (write, branch), each, each_change, gap + forward[stream.name], change, reading,
-                          bound)
+        init = gap + forward[stream.name]
+        if (identical := identical_share(op, derivation)) is not None:
+            init, reading = mono_max([init, identical]), IDENTICAL_PART
+        return DepthShare(stream, (write, branch), each, each_change, init, change, reading, bound)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
@@ -426,7 +428,7 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):
