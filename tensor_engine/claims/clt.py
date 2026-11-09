@@ -26,7 +26,6 @@ LEAN_IMPORTS = (
     'TensorEngine.Proofs.CLT.NetworkJointWitness',
     'TensorEngine.Proofs.CLT.NetworkLayer',
     'TensorEngine.Proofs.NetLaw.Transport',
-    'TensorEngine.Proofs.ReadoutL2.FirstChaos',
     'TensorEngine.Proofs.ReadoutL2.Reveal',
     'TensorEngine.Proofs.ReadoutL2.SharedMatrix',
 )

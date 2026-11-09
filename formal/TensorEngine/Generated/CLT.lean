@@ -9,7 +9,6 @@ import TensorEngine.Proofs.CLT.NetworkFinite
 import TensorEngine.Proofs.CLT.NetworkJointWitness
 import TensorEngine.Proofs.CLT.NetworkLayer
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.ReadoutL2.FirstChaos
 import TensorEngine.Proofs.ReadoutL2.Reveal
 import TensorEngine.Proofs.ReadoutL2.SharedMatrix
 open MeasureTheory
