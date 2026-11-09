@@ -29,7 +29,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
+from tensor_engine.primitives.delta_rule import EFFECTIVE_MEMORY, DeltaRule, effective_memory
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.assumptions import Coherence
@@ -1183,3 +1183,37 @@ def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, s
     # first-order one (ratio 4) and a constant gap (ratio 1)
     assert all(abs(b) <= abs(a) / 2 for a, b in zip(gaps, gaps[1:])), gaps
     assert all(abs(slope - other) > band for other in excluded), (slope, exponent, band)
+
+
+def _weak_bulk_read(T, n, p, bulk_rate, runs, gen):
+    """Mean square of the last position's read of a unit bulk query when keys sit on p spike axes with probability 1 - b
+    and are uniform on the n - p bulk directions with probability b (unit keys, beta = 1, no decay, N(0, 1) values)."""
+    bulk = torch.rand(runs, T, 1, generator=gen, dtype=DT) < bulk_rate
+    g = F.normalize(torch.randn(runs, T, n - p, generator=gen, dtype=DT), dim=-1)
+    spike = F.one_hot(torch.randint(0, p, (runs, T), generator=gen), p).to(DT)
+    k = torch.where(bulk, torch.cat([torch.zeros(runs, T, p, dtype=DT), g], -1),
+                    torch.cat([spike, torch.zeros(runs, T, n - p, dtype=DT)], -1))
+    q = torch.zeros(runs, T, n, dtype=DT)
+    q[:, -1, p] = 1
+    return delta_rule(q, k, torch.randn(runs, T, 1, generator=gen, dtype=DT))[:, -1, 0].pow(2).mean().item()
+
+
+def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
+    """Keys concentrated on a spike subspace and rarely in the bulk (a trained-key law with anisotropic covariance)
+    leave a bulk query's read far below the isotropic key law's saturated value at T >> dk / h, which the engine's
+    isotropic recursion (`DeltaRule.predict`) gives: the memory is longer, not shorter, than the random-key horizon
+    (`EFFECTIVE_MEMORY`)."""
+    n, p, T, runs = 16, 4, 64, 20000
+    op, ctx = _delta_op(True, n, T)
+    law = {"q": (n ** -0.5, 0.0), "k": (n ** -0.5, 0.0), "v": (1.0, 0.0), "beta": (1.0, 1.0), "decay": (1.0, 1.0)}
+
+    def power(length):
+        step = replace(ctx, seq_len=length)
+        return length * of(op).predict(op, [law[s] for s in op.attrs["slots"]], step)[0] ** 2
+
+    saturated = power(T) - power(T - 1)
+    gen = torch.Generator().manual_seed(0)
+    reads = [_weak_bulk_read(T, n, p, 0.1, runs, gen) for _ in range(4)]
+    mean, band = _mean_band(reads, 1)
+    assert mean + band < 0.6 * saturated
+    assert "aligned keys erase faster" not in EFFECTIVE_MEMORY.statement

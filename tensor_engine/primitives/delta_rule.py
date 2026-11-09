@@ -56,8 +56,12 @@ EFFECTIVE_MEMORY = Stated(
     "unless declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a "
     "contraction gap (`DeltaRule.issues` reports one that does not); a decay -> 0 shortens it (an over-estimate). The "
     "erasure's, at init with random keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (`DeltaRule.predict`), read "
-    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2; trained keys are read at that horizon, not derived (aligned "
-    "keys erase faster)",
+    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2. Trained keys are read at Theta(dk) too, given that their "
+    "directions keep covering their reachable subspace conditionally on the scan's past (E[u u^T | past] >= "
+    "(gamma / dk) Pi, gamma beta ||k||^2 (2 - beta ||k||^2) bounded below); not derived: anisotropy can shorten or "
+    "lengthen the memory, and keys with one covariance but different laws differ. With value innovations independent "
+    "of the keys the state's covariance is at most (beta ||k||)^2 nu^2 / (beta ||k||^2 (2 - beta ||k||^2)) I whatever "
+    "the keys",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
