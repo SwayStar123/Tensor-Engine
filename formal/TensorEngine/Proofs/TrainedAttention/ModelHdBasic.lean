@@ -19,8 +19,7 @@ def AttnHd.vals : List ChangeVal :=
    (one, some one, some one, none, none), (one, some one, some one, none, none), (one, some one, some one, none, none),
    (Attn.width (-1/2), some one, some one, none, none),
    (Attn.seq (-1), some (Attn.seq (-1)), some (Attn.seq (-1)), none, none),
-   (Attn.seq (-1/2), some one, some one, none, none), (Attn.seq (-1/2), some one, some one, none, none),
-   (Attn.seq (-1/2), some one, some one, none, none),
+   (one, some one, some one, none, none), (one, some one, some one, none, none), (one, some one, some one, none, none),
    (one, some one, some one, none, none), (one, some one, some one, none, none),
    (Attn.width (-1/2), some one, some one, none, none)]
 

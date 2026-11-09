@@ -161,6 +161,12 @@ class RegimeRead:
     vanishing: tuple[Stated, Stated] | None = None
 
 
+def weights_logits(t: Tensor) -> Tensor | None:
+    """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
+    from . import of
+    return None if t.producer is None else of(t.producer).logits(t.producer)
+
+
 def _stored_transposed(op: Op) -> bool:
     """Whether ``op`` reads its parameter from raw storage holding the matrix as (in, out) (a parameter map transposing
     it: `nn.Embedding`'s table); any other raw layout of a matrix has no orthogonal draw."""
@@ -189,7 +195,14 @@ class Dependence:
     is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: over a
     growing one their cross moment at each position does not average down); ``uncorrelated``:
     the entries of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy
-    read alike): stated where they repeat a source."""
+    read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
+    positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
+    both reading one graph input, they meet across positions through its Gram even where lineage has them apart
+    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
+    ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
+    ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
+    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
+    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, "Dim"], ...] = ()
     layers: tuple[int, ...] = ()
@@ -198,6 +211,9 @@ class Dependence:
     sum: bool = False
     given_input: bool = False
     uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
+    across: tuple[tuple[int, int], ...] = ()
+    logits: Tensor | None = None
+    across_moment: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -479,9 +495,25 @@ class Primitive:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
         return ()
 
+    def unit_l2_over(self, op: Op) -> tuple | None:
+        """The extents over which the output has unit L2 norm on every input (up to an epsilon), or None."""
+        return None
+
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
+
+    def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
+        """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at
+        the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
+        cuts the input's gradient."""
+        return None
+
+    def logits(self, op: Op) -> Tensor | None:
+        """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
+        softmax's logits); None: not derived. Default: a value-preserving input's."""
+        kept = self.value_preserving_inputs(op)
+        return weights_logits(op.inputs[kept[0]]) if kept else None
 
     def order_preserving(self, op: Op, dim: Dim) -> bool:
         """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
