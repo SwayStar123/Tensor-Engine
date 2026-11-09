@@ -2434,7 +2434,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         transform selected from parameter geometry; no role or name selects a rule.
     """
     from .provenance import memoized     # cycle: provenance imports solve
-    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+    # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
+    # readings of it after (`onset.orders`' recurrence repeats its rule calls)
+    with memoized(dict(init or {})), rule_memo.scope():
         return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
 
 

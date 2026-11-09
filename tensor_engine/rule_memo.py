@@ -1,8 +1,8 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
-`solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also
-serves `provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their
-key (and the graph and claims, which nothing changes inside a scope). Assumptions are keyed by representation
-(`token`)."""
+`solve.derive_for`, `solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes
+inside). `recorded` also serves `provenance.built_parts`; `forward_terms` the forward rules; `once` other rule
+evaluations that read only their key (and the graph and claims, which nothing changes inside a scope). Assumptions are
+keyed by representation (`token`)."""
 from __future__ import annotations
 
 import contextlib
