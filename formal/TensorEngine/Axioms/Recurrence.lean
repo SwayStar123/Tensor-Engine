@@ -14,6 +14,8 @@ namespace TensorEngine
 #print axioms delta_rule_state_bound_scaling_holds
 #print axioms delta_rule_readout_moment_identity_holds
 #print axioms delta_rule_readout_moment_scaling_holds
+#print axioms delta_rule_shared_projection_identity_holds
+#print axioms delta_rule_self_read_identity_holds
 #print axioms delta_rule_backward_query_identity_holds
 #print axioms delta_rule_backward_query_scaling_holds
 #print axioms delta_rule_backward_value_identity_holds
@@ -28,5 +30,22 @@ namespace TensorEngine
 #print axioms shortconv_window_scaling_holds
 #print axioms bounded_decay_forward_identity_holds
 #print axioms bounded_decay_forward_scaling_holds
+#print axioms DeltaMemory.deltaRuleScan_self_read
+#print axioms DeltaMemory.deltaRuleScan_self_read_eq_value
+#print axioms DeltaMemory.deltaRuleScan_self_read_witness
+#print axioms DeltaMemory.gramQuad_ge_sq_sum_div
+#print axioms DeltaMemory.gramQuad_bounds
+#print axioms DeltaMemory.gramQuad_witness
+#print axioms DeltaMemory.shared_projection_state_moment
+#print axioms DeltaMemory.shared_projection_state_floor
+#print axioms DeltaMemory.shared_projection_read_moment
+#print axioms DeltaMemory.shared_projection_witness
+#print axioms DeltaMemory.shared_projection_read_witness
+#print axioms DeltaMemory.erasure_state_energy
+#print axioms DeltaMemory.erasure_state_energy_witness
+#print axioms DeltaMemory.erasure_predict_sigma
+#print axioms DeltaMemory.erasure_predict_sigma_witness
+#print axioms DeltaMemory.erase_step_mean
+#print axioms DeltaMemory.erase_step_mean_witness
 
 end TensorEngine
