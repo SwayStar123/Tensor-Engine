@@ -20,7 +20,7 @@ from . import primitives
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated
 from .exponents import Mono
 from .rules import Channel
-from .solve import unattained_gradients
+from .solve import unattained_below, unattained_gradients
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -30,7 +30,7 @@ class Bound:
     side: str                       # UPPER or LOWER
     why: str
     stated: Stated | None = None    # the assumption whose failure the open side allows
-    floor: Mono | None = None       # an UPPER bound's attained part, a sound lower bound (None: none known)
+    floor: Mono | None = None       # an UPPER bound's attained part, its rest shown smaller: a lower bound (or None)
 
 
 def bounds(d, grads, axis: str, first_one_use_step: bool) -> dict[tuple[str, str], Bound]:
@@ -73,8 +73,10 @@ def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:
             continue
         floor = d.attained_delta.get(name)
         if floor is None or floor.get(axis) < delta.get(axis):
+            # the attained part is a floor only where its unattained rest is shown smaller (no cancellation)
             out["delta", name] = Bound(UPPER, "its change rests on an unattained claim or update above its attained "
-                                              "part (`Derivation.attained_delta`)", floor=floor)
+                                              "part (`Derivation.attained_delta`)",
+                                       floor=floor if unattained_below(d, name, axis) else None)
     return out
 
 
