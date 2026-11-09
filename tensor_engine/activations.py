@@ -18,7 +18,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   compute it elementwise (e.g. a hand-written GELU); the frontend reads a subgraph equal to one as the activation.
 * ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
 * ``monotone`` / ``one_signed``: phi is monotone / never changes sign, which keeps a readout's coherence coefficient
-  (`assumptions.readout_coherence`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
+  (`assumptions.readout_maximality`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
   ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
 * ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is

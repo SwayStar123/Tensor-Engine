@@ -358,8 +358,11 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
         if part == "built":
             raise ValueError("no part of the change is built through W^T (share None)")
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
-    terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
-    return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
+    if part == "whole":
+        return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
+    # one term read alone (its own claim read: an unread term's upper-only mark, `Claim.upper_terms`, is not lost)
+    return _present_terms(PROPAGATION_SPLIT, (0,) if part == "built" else (1,), sigma=ONE, fan_in=fi, fan_out=fo,
+                          dx=ONE, factor=ONE, share=share)[0]
 
 
 def param_structure(op: Op, a: Assumptions) -> Structure | str:

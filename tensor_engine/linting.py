@@ -404,8 +404,7 @@ def _undetermined(rules) -> list[Finding]:
 
 def _not_maximal(derivation) -> list[Finding]:
     return [Finding("not_maximal", issue.params, str(issue),
-                    "the slices held below their maximum change less, at init or per step, than the theory allows",
-                    f"split {', '.join(issue.params)} into one parameter per slice (separate modules)")
+                    "they change less, at init or per step, than the theory allows", issue.remedy)
             for issue in derivation.issues if isinstance(issue, NotMaximal)]
 
 

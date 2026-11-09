@@ -259,6 +259,8 @@ class Claim:
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
     reads an unattained claim supports none (`solve._build`) and its attained change leaves the claim's terms out
     (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`).
+    ``unattained_terms``: the terms ``unattained`` is about (None: all); a read where each is dominated by another of
+    its terms is attained (`upper_terms`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
@@ -284,6 +286,7 @@ class Claim:
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
+    unattained_terms: tuple[int, ...] | None = None
     regime: Stated | None = None
     over: str | None = None
     activation: str | None = None                    # executed activation instantiated by an activation-specific claim
@@ -320,9 +323,6 @@ class Claim:
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
-        log = _USED.get()
-        if log is not None:
-            log.append(self)
         self._read_regime(inputs)
         read_log = _READS.get()
         if read_log is not None:
@@ -332,11 +332,25 @@ class Claim:
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
+        if (log := _USED.get()) is not None:
+            log.append(self if not self.unattained or self.upper_terms(out) else _attained(_ById(self)))
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
         if (recorder := _ATTRIBUTION.get()) is not None:
             out = recorder.exponent(self, inputs, tuple(zip(self.term_indices or tuple(range(len(out))), out)))
         return out
+
+    def upper_terms(self, out: list) -> tuple[int, ...]:
+        """The positions in a read's terms ``out`` that are upper bounds only (`unattained`): the `unattained_terms`
+        that no attained term of the read is at least as large as on every axis (a term that is not dominated)."""
+        if not self.unattained:
+            return ()
+        indices = self.term_indices or tuple(range(len(out)))
+        if self.unattained_terms is None:
+            return tuple(range(len(out)))
+        upper = [k for k, i in enumerate(indices) if i in self.unattained_terms]
+        attained = [t for k, t in enumerate(out) if k not in upper and type(t) is Mono]
+        return tuple(k for k in upper if type(out[k]) is not Mono or not any(out[k].le(t) for t in attained))
 
     def restricted(self, indices: tuple[int, ...]) -> "Claim":
         """The claim with only the terms at ``indices`` (kept in ``term_indices``)."""
@@ -436,6 +450,12 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
     counts = None if claim.counts is None else tuple(name for name in claim.counts if name in kept)
     constants = None if claim.term_constants is None else tuple(claim.term_constants[i] for i in indices)
     return replace(claim, terms=terms, term_indices=indices, counts=counts, term_constants=constants)
+
+
+@lru_cache(maxsize=1 << 8)
+def _attained(by_id: _ById) -> Claim:
+    """The claim as a read logs it where none of its terms is upper-only (`Claim.upper_terms`)."""
+    return replace(by_id.claim, unattained="")
 
 
 # A claim and its inputs by representation (`exact_key`: an `Envelope` compares by value, not by form) determine the

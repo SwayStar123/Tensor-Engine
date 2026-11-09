@@ -45,7 +45,6 @@ def test_readers_outside_any_listed_module_are_found():
     assert "lipschitz.certify" in found[claims.LIPSCHITZ_COMPOSITION.name]
     assert "own_rows.OwnRow.moments" in found[claims.LINEAR_INIT_COHERENT.name]
     assert "newton_schulz.spectrum_status" in found[claims.NEWTON_SCHULZ_BAND.name]
-    assert "assumptions.readout_coherence" in found[claims.READOUT_COHERENCE.name]
 
 
 def test_a_claim_a_dataclass_field_receives_is_read_by_the_readers_of_that_field():

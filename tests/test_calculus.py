@@ -8,7 +8,7 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
-                                       READOUT_COHERENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
+                                       STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
@@ -425,7 +425,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         crossover = {s for found in d.crossovers.values() for c in found for s in c.stated}
         assert crossover <= set(d.stated)       # a recorded crossover's premises reach `stated` (tests/test_crossovers.py)
         return tuple(s for s in d.stated if s not in primitive | capture | crossover
-                     and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
+                     and not s.name.startswith(BROADCAST_MEAN_PREFIX))
 
     assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                                 ATTAINED_STEP_MAGNITUDE)

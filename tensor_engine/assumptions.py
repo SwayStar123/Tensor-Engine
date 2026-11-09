@@ -229,7 +229,16 @@ class NotDerived(ParamIssue):
 
 
 class NotMaximal(ParamIssue):
-    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
+    """Coefficients the theory determines that the derived rules may not attain (`parts`: a slice of a shared rule;
+    `readout_maximality`). ``remedy``: what in the module would lift them, for `lint`."""
+
+    def __new__(cls, text: str, params: tuple[str, ...], remedy: str):
+        self = super().__new__(cls, text, params)
+        self.remedy = remedy
+        return self
+
+    def __getnewargs__(self):
+        return str(self), self.params, self.remedy
 
 
 @dataclass(frozen=True)
@@ -285,38 +294,23 @@ def previous_solve_fixed_point(saturations, trained) -> Stated:
                   "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
 
 
-READOUT_COHERENCE = "readout coherence"
-READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
-
-
-def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...]:
-    """The coherence condition of the readouts read with the coherent gain (`provenance.coherent_readouts`: parameter ->
-    why a term's sign can flip): at every base constant for those with no reason, generically for the others."""
-    def condition(names):
-        return (f"The derivation reads the init weight W of {', '.join(names)} acting on its input's change dx with "
-                "the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, "
-                "only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
-                "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1).")
-    covered = [name for name, reasons in sorted(readouts.items()) if not reasons]
-    generic = {name: reasons for name, reasons in sorted(readouts.items()) if reasons}
+def readout_maximality(readouts: dict[str, tuple[str, ...]]) -> list[NotMaximal]:
+    """The readouts read with the coherent gain (`provenance.coherent_readouts`: parameter -> why a term's sign can
+    flip): that reading is claims.PROPAGATION_SPLIT's upper bound, read upper-only (`Claim.unattained_terms`), so their
+    derived init is stable but maximal only under the coherence condition."""
     out = []
-    if covered:
-        out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample at one position "
-                          "(which the exponents do not record), one use per matrix, every op and update on dx's path "
-                          "keeps each term's sign (`Primitive.coherence_sign`, `Transform.keeps_sign`), so it is "
-                          "assumed at every base constant. Proved at every depth for the bias-free MLP with a scalar "
-                          "readout under `Soundness.Hyp` (claims.SOUNDNESS_STAGE1). Checked numerically at the derived "
-                          "exponents over a small grid of init and step constants, k = 2 and 3, SGD and Adam, two "
-                          "seeds, for relu, bounded_decay, hardsigmoid, relu6, sqrt_softplus, softplus, sigmoid and "
-                          "tanh with biases (tests/test_readout_coherence.py); every other case rests on the sign "
-                          "argument alone, unchecked. A batch, a reused matrix or later steps are not covered.",
-                          special_cases=("soundness_stage1",)))
-    if generic:
-        out.append(Stated(READOUT_COHERENCE_GENERIC, condition(generic) + " No sign argument covers every base "
-                          "constant, so it is assumed for generic base constants only; where it vanishes a larger init "
-                          "of W is stable (docs/findings_log.md 2026-10-31). Per readout:\n"
-                          + "\n".join(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
-    return tuple(out)
+    for name, reasons in sorted(readouts.items()):
+        why = ("no sign argument covers every base constant: " + "; ".join(reasons) if reasons else
+               "every op and update on dx's path keeps each term's sign (`Primitive.coherence_sign`, "
+               "`Transform.keeps_sign`) for the first step on one sample, one use per matrix (proved at every depth "
+               "for the bias-free MLP with a scalar readout, claims.SOUNDNESS_STAGE1)")
+        out.append(NotMaximal(
+            f"{name}'s init acts on its input's change with the coherent gain, the operator norm's bound "
+            "(claims.PROPAGATION_SPLIT): the derived init is maximal only while the coherence coefficient (1/n) sum_j "
+            f"Z_W,j dx_j stays bounded away from zero (Lean `Soundness.Coherence k`); where it vanishes a larger init is "
+            f"stable ({why})", (name,), "none the theory derives: how the coherence coefficient depends on the base "
+            "constants is not derived"))
+    return out
 
 
 def traced_power_law(axis: str, values: tuple) -> Stated:

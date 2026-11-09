@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation, derive_for, rules, solve
+from tensor_engine.assumptions import NotMaximal
 from tensor_engine.exponents import ONE
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
@@ -41,7 +42,8 @@ def test_a_readout_is_the_losss_only_consumer_so_its_input_change_is_fully_built
     (p,) = built_parts(d)
     assert (p.use, p.change, p.share) == ("W_out", ONE, ONE)
     assert d.assumptions.propagation == Propagation()          # nothing to list: the default is the whole change built
-    assert d.issues == []
+    # its coherent reading is the operator norm's bound: its init is reported not proved maximal, nothing else
+    assert [(type(i), i.params) for i in d.issues] == [(NotMaximal, ("W_out",))]
 
 
 @pytest.mark.parametrize("build", [lambda: M.mlp(2), lambda: M.deep_transformer(), lambda: M.deep_transformer(tied=True),
@@ -126,7 +128,7 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
     r, r0 = d.params["W_side"], derive_for(M.two_heads(detach=True), ADAM, full_built()).params["W_side"]
     # the init the CLT reading allows: sigma + fi/2 <= 0 (n^-1/2) instead of the coherent sigma + fi <= 0 (n^-1)
     assert (r.sigma, r0.sigma) == (W * F(-1, 2), W * -1)
-    assert d.issues == []
+    assert [(type(i), i.params) for i in d.issues] == [(NotMaximal, ("W_main",))]     # only the built readout
 
 
 def test_a_given_propagation_is_used_as_is():

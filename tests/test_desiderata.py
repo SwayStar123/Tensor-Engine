@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
-from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
+from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence, NotMaximal
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
@@ -32,6 +32,11 @@ NORMALIZED_DECISIVE = {
     "probs's own change is not below its init scale",
     "saturated change of res_attn_norm",
 }
+
+
+def _violations(d) -> list:
+    """Its issues but the readouts' `NotMaximal` (tests/test_readout_coherence.py)."""
+    return [issue for issue in d.issues if not isinstance(issue, NotMaximal)]
 
 
 def _same_rules(a, b) -> bool:
@@ -156,7 +161,7 @@ def test_a_forced_laziness_is_derived_and_reported():
     `unmet` says which desideratum fails; the derivation is the order's."""
     d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",))
     off = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, OFF, init_independent_of=("depth",))
-    assert d.issues == [] and _same_rules(d, off)
+    assert _violations(d) == [] and _same_rules(d, off)
     unmet = d.unmet()
     assert set(unmet) == {"non_lazy", "conflict"}
     assert set(unmet["conflict"]) == {"depth=1", "depth=1, width=1"}      # an axis ray and a sampled ray
@@ -200,7 +205,7 @@ def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desidera
     sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
     on, off = derive_for(dropout_mlp(p=0.2), ADAM, init=sp), derive_for(dropout_mlp(p=0.2), ADAM, OFF, init=sp)
     assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {} and on.enforced == ("width",)
-    assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
+    assert _violations(on) == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
 
 
 def test_pruning_drops_only_what_changes_no_feasible_point():
@@ -293,7 +298,7 @@ def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch
     derived = derive_for(graph, ADAM, init=init)
 
     assert "conflict" not in derived.unmet()
-    assert derived.issues == []
+    assert _violations(derived) == []
     assert set(derived.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
     assert derived.unmet()["coupled"]["width=1"] == (
         "order solution kept: test objective has a feasible unbounded ray "
@@ -371,7 +376,7 @@ def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(strea
     graph = deep_transformer(stream=stream, branch_scale=Mono.of(depth=F(-1, 2)))
     nondegenerate = Assumptions(desiderata=("nondegenerate",))
     derived = derive_for(graph, ADAM, nondegenerate)
-    assert derived.issues == []
+    assert _violations(derived) == []
     assert derived.unmet() == {}
     assert derived.enforced == ("depth",)
     assert all(regime is None for regime in derived.regimes().values())
@@ -577,7 +582,9 @@ def test_half_depth_attention_result_does_not_depend_on_names():
     assert {tensors[n]: m for n, m in expected.delta.items()} == actual.delta
     assert {tensors[n]: m for n, m in expected.lazy().items()} == actual.lazy()
     assert _renamed(expected.factors, tensors) == actual.factors
-    assert _renamed(expected.issues, tensors) == actual.issues
+    # (an issue's name lists are sorted: compared as sets of their items)
+    items = lambda issues: sorted(sorted(re.split(r"[;,] ", issue)) for issue in issues)
+    assert items(_renamed(expected.issues, {**tensors, **params})) == items(actual.issues)
     assert expected.unmet().keys() == actual.unmet().keys()
     original_names = {new: old for old, new in [*params.items(), *tensors.items()]}   # conflicts name parameters too
     for family, found in expected.unmet().items():      # renamed back: "stream stream" reads a kind and a name
@@ -834,12 +841,15 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     attained the read is enforced."""
     from dataclasses import replace
     from tensor_engine import claims
+    from tensor_engine import provenance
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
-    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
+    # B, and the contractions whose built-change reading is upper-only (`Claim.upper_terms`)
+    contractions = {op.output.name for op in provenance.contractions(d.graph)}
+    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and set(d.exempt) - contractions == {"B"}
     with (mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")),
           mock.patch.object(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, unattained=""))):
         forced = derive_for(conformance_graph(), ADAM)
@@ -849,12 +859,12 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here three) say their bound is not attained, and the solver reads that off
+    """No primitive carries it: only claims (here four) say their bound is not attained, and the solver reads that off
     the claims a rule evaluates."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
     unattained = {name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained}
-    assert unattained == {"COEFFICIENT_GRADIENT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE"}
+    assert unattained == {"COEFFICIENT_GRADIENT", "PROPAGATION_SPLIT", "ROUTE_FLIP", "SINKHORN_STEP_DERIVATIVE"}
     assert not hasattr(base.Primitive, "bounds_attained")
 
 

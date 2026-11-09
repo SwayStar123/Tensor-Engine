@@ -174,6 +174,12 @@ PROPAGATION_SPLIT = Claim(
     counts=("fan_in", "fan_out"),
     terms_kind="identity",
     identity_under=CANONICAL_BUILT_PART,
+    unattained=("the built term is the operator norm's bound for any built part; even the canonical one, b = k W^T v "
+                "built by the training step, attains it only while the readout's coherence coefficient (1/n) sum_j "
+                "Z_W,j dx_j stays bounded away from zero (Lean `Soundness.Coherence k`, claims.SOUNDNESS_STAGE1), which "
+                "no argument gives at every base constant: it can vanish at particular ones (docs/findings_log.md "
+                "2026-10-31). Read upper-only where it is not below the CLT term"),
+    unattained_terms=(0,),
     # `transpose_reuse_mixed`: k^2 s^2 ((m^2 / p) ms(b) + m ms(e)), the built part b of relative size share (read at 1)
     term_constants=(1.0, 1.0),
     lean_identity=PROBABILITY.replace("Type*", "Type") + """

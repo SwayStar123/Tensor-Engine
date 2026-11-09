@@ -455,11 +455,6 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
-    "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
-                          "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
-                          "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
-                          "`calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; "
-                          "batches, reused matrices and later steps are not covered"),
     "module init kept": "conditional modelling assumption — a traced fixed fan-in parameter whose base init is not read as an i.i.d. zero-mean draw keeps the module's own tensor; the engine's init claims assume zero-mean i.i.d. entries",
     "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under an i.i.d. zero-mean Gaussian null; dependence between the module's entries is not kept",
     "rank_one_gradient": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
@@ -472,9 +467,6 @@ ASSUMPTION_DISPOSITIONS = {
     "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
                  "below the fan it meets); shared directions lift less; checked against execution "
                  "(tests/test_lag_count.py)"),
-    "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
-                                             "constant: the coherence coefficient is assumed nonzero for generic base "
-                                             "constants only; where it vanishes a larger init is stable"),
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",

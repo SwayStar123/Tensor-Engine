@@ -1,5 +1,6 @@
-"""The readouts' coherence condition (`provenance.coherent_readouts`, `assumptions.readout_coherence`; Lean
-`Soundness.Coherence k`): which contractions state it, and at which base constants the derivation assumes it."""
+"""The readouts' coherence condition (`provenance.coherent_readouts`, `assumptions.readout_maximality`; Lean
+`Soundness.Coherence k`): the coherent reading is claims.PROPAGATION_SPLIT's upper bound, read upper-only, so a readout's
+init is reported not proved maximal (`NotMaximal`), with why its coefficient can or cannot vanish."""
 import functools
 import itertools
 from dataclasses import replace
@@ -10,7 +11,10 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, SHAMPOO, Graph, Mono, derive_for
 from tensor_engine.calculus import Chain, Rotated
 from tensor_engine.activations import ACTIVATIONS, resolve
-from tensor_engine.assumptions import READOUT_COHERENCE, READOUT_COHERENCE_GENERIC
+from tensor_engine.assumptions import NotMaximal
+from tensor_engine.claims import PROPAGATION_SPLIT
+from tensor_engine.claims.core import claims_used
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import Balanced
 from .tp_models import mlp_zero_readout
@@ -27,35 +31,51 @@ def witness(monkeypatch):
     return WITNESS
 
 
+COVERED = "every op and update on dx's path keeps each term's sign"
+GENERIC = "no sign argument covers every base constant: "
+
+
 def _coherence(graph, optimizer):
-    """{stated name: statement} of the readout coherence a derivation states."""
-    return {s.name: s.statement for s in derive_for(graph, optimizer).stated
-            if s.name in (READOUT_COHERENCE, READOUT_COHERENCE_GENERIC)}
+    """{readout: its coherence NotMaximal issue} of a derivation."""
+    return {issue.params[0]: str(issue) for issue in derive_for(graph, optimizer).issues
+            if isinstance(issue, NotMaximal) and "coherent gain" in issue}
+
+
+@pytest.mark.parametrize("fan_in, fan_out, upper", [(Mono.of(width=1), ONE, (0,)),
+                                                     (Mono.of(width=1), Mono.of(width=1), ())])
+def test_the_built_term_is_upper_only_where_it_is_not_below_the_clt_term(fan_in, fan_out, upper):
+    """A whole built change (share 0): the coherent gain fan_in - fan_out/2 is above the CLT gain fan_in/2 only where
+    fan_in > fan_out; there the read is logged unattained and the term marked upper-only (`Claim.upper_terms`)."""
+    with claims_used() as used:
+        out = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fan_in, fan_out=fan_out, dx=ONE, factor=ONE, share=ONE)
+    assert PROPAGATION_SPLIT.upper_terms(out) == upper
+    assert [bool(claim.unattained) for claim in used] == [bool(upper)]
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 @pytest.mark.parametrize("fn", ["tanh", "identity", "softplus", "sigmoid", "relu"])
-def test_monotone_odd_or_one_signed_activations_state_it_at_every_constant(fn, optimizer):
+def test_monotone_odd_or_one_signed_activations_keep_the_sign_at_every_constant(fn, optimizer):
+    d = derive_for(mlp(2, fn, biases=False), optimizer)
     found = _coherence(mlp(2, fn, biases=False), optimizer)
-    assert set(found) == {READOUT_COHERENCE}
-    assert found[READOUT_COHERENCE].startswith("The derivation reads the init weight W of W_out ")
-    assert "`Soundness.Coherence k`" in found[READOUT_COHERENCE]
+    assert set(found) == {"W_out"}
+    assert COVERED in found["W_out"] and "`Soundness.Coherence k`" in found["W_out"]
+    assert not any(s.name.startswith("readout coherence") for s in d.stated)
 
 
 @pytest.mark.parametrize("fn, reason", [
     ("gelu", "gelu is not monotone"), ("silu", "silu is not monotone"),
     (WITNESS, f"{WITNESS} feeds a trained matrix and is neither odd nor of one sign")])
-def test_other_activations_state_it_for_generic_constants_with_the_reason(witness, fn, reason):
+def test_other_activations_give_the_reason_no_sign_argument_covers(witness, fn, reason):
     found = _coherence(mlp(2, fn, biases=False), SGD)
-    assert set(found) == {READOUT_COHERENCE_GENERIC}
-    assert found[READOUT_COHERENCE_GENERIC].endswith(f"Per readout:\nW_out: {reason}")
+    assert set(found) == {"W_out"}
+    assert found["W_out"].endswith(f"{GENERIC}{reason})")
 
 
 def test_only_an_activation_a_trained_matrix_reads_needs_odd_or_one_sign(witness):
     """At depth 1 the witness feeds only the readout, whose coherence needs it monotone alone; at depth 2 it also feeds
     W_h1, whose own update reads E[phi(h) phi(h')]."""
-    assert set(_coherence(mlp(1, witness, biases=False), SGD)) == {READOUT_COHERENCE}
-    assert set(_coherence(mlp(2, witness, biases=False), SGD)) == {READOUT_COHERENCE_GENERIC}
+    assert COVERED in _coherence(mlp(1, witness, biases=False), SGD)["W_out"]
+    assert GENERIC in _coherence(mlp(2, witness, biases=False), SGD)["W_out"]
 
 
 def test_a_first_step_that_does_not_keep_the_gradients_signs_makes_it_generic():
@@ -63,10 +83,10 @@ def test_a_first_step_that_does_not_keep_the_gradients_signs_makes_it_generic():
     default tau zeroes small rows of G, and one-sided SOAP declares no sign rule (it has no execution to check one)."""
     graph = mlp(2, "tanh", biases=False)
     for optimizer in (MUON, SHAMPOO, Chain(Balanced(tau=0.0), "sinkhorn_untrimmed")):
-        assert set(_coherence(graph, optimizer)) == {READOUT_COHERENCE}, optimizer.name
+        assert COVERED in _coherence(graph, optimizer)["W_out"], optimizer.name
     for optimizer in (Chain(Balanced(), "sinkhorn"), Chain(Rotated(True, False, rank="one"), "soap_left")):
         (statement,) = _coherence(graph, optimizer).values()
-        assert statement.endswith("Per readout:\nW_out: no sign rule for the first step of W_h1, W_in"), optimizer.name
+        assert statement.endswith(f"{GENERIC}no sign rule for the first step of W_h1, W_in)"), optimizer.name
 
 
 def _mlp_with(hidden_use):
@@ -87,7 +107,7 @@ def _mlp_with(hidden_use):
 def test_a_matrix_used_more_than_once_per_step_makes_it_generic(hidden_use, reason):
     """A shared matrix or one applied at a growing number of positions has a gradient of rank above one."""
     (statement,) = _coherence(_mlp_with(hidden_use), SGD).values()
-    assert statement.endswith(f"Per readout:\nW_out: {reason}")
+    assert statement.endswith(f"{GENERIC}{reason})")
 
 
 def test_each_readout_states_its_own_reasons():
@@ -97,12 +117,12 @@ def test_each_readout_states_its_own_reasons():
     heads = [g.linear(g.act(h, fn, name=f"h_{fn}"), d_out, f"W_{fn}") for fn in ("tanh", "gelu", "silu")]
     g.loss(g.add(g.add(heads[0], heads[1], "s"), heads[2], "y"))
     found = _coherence(g, SGD)
-    assert found[READOUT_COHERENCE].startswith("The derivation reads the init weight W of W_tanh acting ")
-    assert found[READOUT_COHERENCE_GENERIC].endswith(
-        "Per readout:\nW_gelu: gelu is not monotone\nW_silu: silu is not monotone")
+    assert COVERED in found["W_tanh"]
+    assert found["W_gelu"].endswith(f"{GENERIC}gelu is not monotone)")
+    assert found["W_silu"].endswith(f"{GENERIC}silu is not monotone)")
 
 
-def test_a_zero_initialised_readout_states_nothing():
+def test_a_zero_initialised_readout_reports_nothing():
     """W_out = 0 at init: no init weight acts on the readout's input change, so no coherence is read."""
     assert _coherence(mlp_zero_readout(), SGD) == {}
 

@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — The readouts' coherence condition is attainment only: the coherent reading is read upper-only
+
+Task 110. The coherent gain a fixed init weight applies to a built input change is claims.PROPAGATION_SPLIT's operator-norm
+bound for any built part; the coherence condition (`Soundness.Coherence k`) only makes it attained. Its attained side was
+consumed by the attained-change machinery (`solve._attained_change`) and the readout's own desiderata. Now the claim marks
+that term upper-only where no attained term of the read dominates it (`Claim.unattained_terms`, `Claim.upper_terms`): the
+read's op is exempt from desiderata, its built term leaves `attained_delta`, and the two `readout coherence` statements
+(146 golden derivations, 176 models with the corpus) become a `NotMaximal` per readout. Golden: no stated assumption
+appears in their place; one coefficient change (readout_stack / sgd: without the readout's non-lazy desideratum the
+coupling search identifies mid.down's update, min(L^1/2 inner^-1 outer^-1/2, inner^-1), certified on its samples against
+the same stability rows, where it kept the per-axis product inner^-1 outer^-1/2). Not moved, and why: an aligned grown
+part's backward (Cauchy-Schwarz bounds it) feeds gradients, whose attainment `solve.unattained_gradients` decides by the
+existence of one attained path, not by which path dominates, so an upper-only path larger than an attained one would be
+read as attained; the stream's grown-map depth sum (`grown-map attainment`) and the aligned activation sums are bound
+variables or generic `EQUICORRELATED_SUM` reads, not a claim term the mechanism can mark.
+
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
 Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after

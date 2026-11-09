@@ -281,7 +281,7 @@ class Act(Primitive):
     def coherence_sign(self, op, own):
         """A monotone phi keeps each term's sign. A trained matrix reading its output has an own-update term that
         reads E[phi(h) phi(h')], >= 0 at every constant for a one-signed phi and for an odd one by pairing (proved at
-        every depth for a strictly increasing C^1 phi, `claims.SOUNDNESS_STAGE1`; `assumptions.readout_coherence`)."""
+        every depth for a strictly increasing C^1 phi, `claims.SOUNDNESS_STAGE1`; `assumptions.readout_maximality`)."""
         fn = op.attrs["fn"]
         a = ACTIVATIONS[fn]
         if not a.monotone:

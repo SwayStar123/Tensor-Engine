@@ -79,7 +79,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
                           ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
                           attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          previous_solve_fixed_point, readout_maximality, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
@@ -992,11 +992,12 @@ def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, d
     issued = []
 
     def tag(claim, inputs, out):
-        if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph)):
+        upper = claim.upper_terms(out)
+        if not (upper and primitives.of(op).unattained_inputs(op, claim, graph)):
             return out
-        axes = [f"{UNATTAINED_MARK}{len(issued) + i}" for i in range(len(out))]      # one fresh axis per term
-        issued.extend(axes)
-        return [t + Mono.of(**{axis: 1}) for t, axis in zip(out, axes)]
+        axes = {k: f"{UNATTAINED_MARK}{len(issued) + i}" for i, k in enumerate(upper)}   # one fresh axis per term
+        issued.extend(axes.values())
+        return [t + Mono.of(**{axes[k]: 1}) if k in axes else t for k, t in enumerate(out)]
     with shifted(tag):
         tagged = run()
     if {c: [_unmarked(t) for t in tagged[c]] for c in CHANNELS} != plain:
@@ -2538,8 +2539,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
-    readouts = readout_coherence(coherent_readouts(d, optimizer))
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
+    d.issues.extend(readout_maximality(coherent_readouts(d, optimizer)))
+    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
