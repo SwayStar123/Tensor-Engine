@@ -99,9 +99,29 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
-    assert {VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION} <= set(linear)
+    assert TESTED_USE_NONCANCELLATION in linear
     assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
+
+@pytest.mark.parametrize("graph", [M.tied_roundtrip(True), M.tied_roundtrip(False), M.deep_transformer(tied=True),
+                                   M.deep_transformer(tied_depth=True), M.deep_transformer()],
+                         ids=["tied_roundtrip", "untied_roundtrip", "tied_head", "tied_depth", "untied"])
+def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(graph):
+    """Stated for a random-init use exactly where its input is computed from another use of its weight, or the weight
+    is shared by the layers of the stream its input comes from; elsewhere W is drawn independently of x."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.graph import Graph
+    from tensor_engine.param_geometry import is_lookup_input
+
+    def depends(op):
+        upstream = list(Graph.upstream_ops(op.inputs))
+        return (any(u.param is op.param for u in upstream)
+                or op.param.name in graph.depth_tied and any(u.kind in primitives.stream_kinds() for u in upstream))
+    uses = [op for op in graph.ops if op.kind == "linear" and not op.param.zero_init and not is_lookup_input(op.inputs[0])]
+    expected = {op.output.name for op in uses if depends(op)}
+    assert expected == {op.output.name for op in uses if VANISHING_Z_DOT in primitives.of(op).stated(op)}
+    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(expected)
+
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     from tensor_engine import ADAM, Graph, derive_for
@@ -120,10 +140,9 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
         g.loss(y)
         return set(derive_for(g, ADAM).stated)
 
-    assert VANISHING_Z_DOT in stated("dense") and VANISHING_Z_DOT in stated("conv")
-    assert VANISHING_Z_DOT not in stated("lookup") and VANISHING_Z_DOT not in stated("zero")
+    # each layer is its weight's only use, so W is independent of its input
+    assert all(VANISHING_Z_DOT not in stated(kind) for kind in ("dense", "conv", "lookup", "zero", "activation"))
     assert TESTED_USE_NONCANCELLATION in stated("zero")
-    assert VANISHING_Z_DOT not in stated("activation")
     # each layer reads a graph input: no trained parameter's gradient passes through its backward
     assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
 

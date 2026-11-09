@@ -365,7 +365,8 @@ VALUE_CHANGE_COHERENCE = Stated(
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Stated only where x may depend on W "
+    "(`linear.input_may_depend_on_weight`): otherwise W is independent of x and the reading is exact.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
