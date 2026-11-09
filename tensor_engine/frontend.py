@@ -1395,8 +1395,8 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     for device, state in zip(sorted({value.device.index for value in inputs
                                      if isinstance(value, torch.Tensor) and value.is_cuda}), cuda_rng):
         torch.cuda.set_rng_state(state, device)
-    # the gradient check differentiates this output twice; the fused SDPA kernels have no double backward on some
-    # torch versions, and the math kernel computes the same function
+    # the gradient check's cancellation bound can differentiate this output twice (only past the relative bound); the
+    # fused SDPA kernels have no double backward on some torch versions, and the math kernel computes the same function
     try:
         with sdpa_kernel(SDPBackend.MATH), _FloatDtype():
             output = model(*inputs)
@@ -1508,7 +1508,12 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
         budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
         if not missing and math.isfinite(difference) and torch.any(differences > budget):
             if not graphed:
-                graphed.update(dense(differentiable_gradients()))
+                try:
+                    graphed.update(dense(differentiable_gradients()))
+                except FrontendError as exc:
+                    raise FrontendError(f"graph check parameter gradient differs for {name!r} (max abs difference "
+                                        f"{difference:.3g}) and the cancellation bound needs a double backward: "
+                                        f"{exc}") from exc
             expected = graphed[id(parameter)]
             differences = (expected - actual).abs()
             budget = 1e-8 * expected.abs() + 1e-12 * global_scale
