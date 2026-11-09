@@ -219,7 +219,7 @@ class Check:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
-        if allowance <= 0:
+        if not allowance > 0:
             raise ValueError(f"{self.quantity} {self.name}: allowance {allowance}: no seed count brings k se within it")
         if self.margin(level) <= allowance:
             return None

@@ -9,6 +9,9 @@ import math
 from pathlib import Path
 import numpy as np
 from scipy import optimize, stats
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine.validate import t_isf, t_ppf
 

@@ -15,12 +15,12 @@ _BITS = np.random.Philox(key=0)    # re-keyed per tile: each `Philox(key=...)` g
 _FRESH = _BITS.state    # a new Philox's counter, buffer and flags
 
 
-def _tile_rng(seed: int, key: str, tile: tuple[int, ...]):
-    """A counter-based generator keyed by the full 128-bit digest of (seed, key, tile), as `Philox(key=digest)` (little
-    endian). Every call re-keys one shared Philox: a generator is valid until the next call."""
+def _tile_draw(seed: int, key: str, tile: tuple[int, ...], draw):
+    """``draw((TILE,), rng)`` on a counter-based generator keyed by the full 128-bit digest of (seed, key, tile), as
+    `Philox(key=digest)` (little endian). Every call re-keys one shared Philox, so the generator never leaves the call."""
     digest = hashlib.blake2b(repr((int(seed), key, tile)).encode(), digest_size=16).digest()
     _BITS.state = {**_FRESH, "state": {"counter": _FRESH["state"]["counter"], "key": np.frombuffer(digest, "<u8")}}
-    return np.random.Generator(_BITS)
+    return draw((TILE,), np.random.Generator(_BITS))
 
 
 def _nested(p, draw, seed: int, key: str):
@@ -33,7 +33,7 @@ def _nested(p, draw, seed: int, key: str):
     out = np.empty((rows, tiles * TILE))
     for r, index in enumerate(lead):
         for t in range(tiles):
-            out[r, t * TILE:(t + 1) * TILE] = draw((TILE,), _tile_rng(seed, key, (*index, t)))
+            out[r, t * TILE:(t + 1) * TILE] = _tile_draw(seed, key, (*index, t), draw)
     with torch.no_grad():
         p.copy_(torch.from_numpy(out[:, :last].reshape(p.shape)))
     return p

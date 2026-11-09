@@ -300,9 +300,11 @@ def null_distance(centre, cov, basis, null, seeds):
 
 def beyond_null(centre, cov, basis, null, seeds, threshold):
     """Whether D² (`null_distance`, over the same leading axes) exceeds ``threshold``. Bounds decide it where they clear
-    ``threshold`` by a relative 10⁻⁶ (their rounding): D² is at most its value at the point m₀ = Qᵀclip(Q centre) of K
-    and at least seeds (uᵀcentre − h(u))² / uᵀ cov u, the gap to K's supporting hyperplane of normal u = cov⁻¹(centre −
-    m₀) (h K's support function, a valid bound at any u); `null_distance` decides the rest."""
+    ``threshold`` by a relative 10⁻⁶ plus their rounding (absolute, ∝ seeds |C⁻¹centre|²: the residual and the gap carry
+    rounding of the centre's size, whatever the threshold): D² is at most its value at the point m₀ = Qᵀclip(Q centre)
+    of K and at least seeds (uᵀcentre − h(u))² / uᵀ cov u, the gap to K's supporting hyperplane of normal u = cov⁻¹(centre
+    − m₀) (h K's support function, a valid bound at any u; u is scaled to unit max, which the bound does not see);
+    `null_distance` decides the rest."""
     q = np.asarray(basis, dtype=float)
     lo, hi = np.asarray(null["lo"], dtype=float), np.asarray(null["hi"], dtype=float)
     centre, cov = np.asarray(centre, dtype=float), np.asarray(cov, dtype=float)
@@ -310,11 +312,14 @@ def beyond_null(centre, cov, basis, null, seeds, threshold):
     chol = np.linalg.cholesky(cov)
     white = np.linalg.solve(chol, residual[..., None])
     u = np.linalg.solve(np.swapaxes(chol, -1, -2), white)[..., 0]
+    u = u / np.maximum(np.abs(u).max(axis=-1, keepdims=True), np.finfo(float).tiny)
     gap = np.maximum((u * centre).sum(axis=-1) - np.maximum(u @ q.T * lo, u @ q.T * hi).sum(axis=-1), 0)
     with np.errstate(invalid="ignore"):    # u = 0 (centre in K): 0 / 0, no lower bound
         low = seeds * gap ** 2 / np.einsum("...i,...ij,...j->...", u, cov, u)
-    beyond = np.asarray(low > threshold * (1 + 1e-6))
-    open_ = ~beyond & (seeds * (white[..., 0] ** 2).sum(axis=-1) >= threshold * (1 - 1e-6))
+    scale = seeds * (np.linalg.solve(chol, centre[..., None])[..., 0] ** 2).sum(axis=-1)
+    tol = 1e-6 * threshold + 64 * np.finfo(float).eps * scale
+    beyond = np.asarray(low > threshold + tol)
+    open_ = ~beyond & (seeds * (white[..., 0] ** 2).sum(axis=-1) >= threshold - tol)
     beyond[open_] = null_distance(centre[open_], cov[open_], q, null, seeds) > threshold
     return beyond
 

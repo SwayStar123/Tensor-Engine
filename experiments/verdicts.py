@@ -229,7 +229,7 @@ def argmin_reach(grid, table, sign, level):
         raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
     if not np.isfinite(table).all():
         raise ValueError("an argmin bound needs finite losses")
-    critical = -special.stdtrit(n - 1, np.array([level / 2] + [level / (2 * points)] * points))    # `stats.t.isf`'s own
+    critical = np.array([t_isf(level / 2, n - 1)] + [t_isf(level / (2 * points), n - 1)] * points)
     kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
     gamma = (2 * n + points + 32) * np.finfo(float).eps
     pieces = _pieces(tuple(grid))

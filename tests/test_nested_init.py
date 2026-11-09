@@ -6,7 +6,7 @@ import torch
 from scipy.stats import ks_2samp, kstest
 
 from experiments import nested_init
-from experiments.nested_init import TILE, _tile_rng, engine_draws, redraw_, nested_normal_, nested_uniform_
+from experiments.nested_init import TILE, _tile_draw, engine_draws, redraw_, nested_normal_, nested_uniform_
 from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
@@ -69,8 +69,9 @@ def test_a_4d_conv_weight_is_a_leading_block_and_a_draw_costs_its_numel_per_last
             drawn.append(int(np.prod(shape)))
             return self.rng.standard_normal(shape)
 
-    real = nested_init._tile_rng
-    monkeypatch.setattr(nested_init, "_tile_rng", lambda *args: Spy(real(*args)))
+    real = nested_init._tile_draw
+    monkeypatch.setattr(nested_init, "_tile_draw",
+                        lambda seed, key, tile, draw: real(seed, key, tile, lambda shape, rng: draw(shape, Spy(rng))))
     nested_normal_(torch.empty(4, 4, 3, 3), 1.0, SEED, "w")
     assert sum(drawn) <= 4 * 4 * 3 * TILE
 
@@ -88,8 +89,8 @@ def test_a_float64_draw_is_not_float32_rounded_and_has_the_normal_law():
 
 
 def test_tile_generators_use_the_full_key_and_tiles_are_independent():
-    probe = lambda rng: rng.standard_normal(4)
-    assert not (probe(_tile_rng(SEED, "w", (0,))) == probe(_tile_rng(SEED + 2 ** 32, "w", (0,)))).all()
+    probe = lambda shape, rng: rng.standard_normal(4)
+    assert not (_tile_draw(SEED, "w", (0,), probe) == _tile_draw(SEED + 2 ** 32, "w", (0,), probe)).all()
     big = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED, "w")
     other = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED + 1, "w")
     tiles = [big[i * TILE:(i + 1) * TILE, j * TILE:(j + 1) * TILE].flatten() for i in range(4) for j in range(4)]

@@ -1103,8 +1103,8 @@ def test_null_distance_is_the_bounded_least_squares_minimum():
 
 def test_beyond_null_is_the_null_distance_past_the_threshold():
     """`coord.beyond_null` equals `coord.null_distance` > threshold on every draw, at p = 1..3 with one width fixed
-    (lo = hi), at thresholds among the draws' distances (one a distance itself: the bounds leave it to BVLS), and on
-    one draw without leading axes."""
+    (lo = hi), at thresholds among the draws' distances (one a distance itself: the bounds leave it to BVLS), on one
+    draw without leading axes, and on centres within rounding of K at thresholds down to D²'s rounding floor."""
     rng = np.random.default_rng(8)
     for p in (1, 2, 3):
         q = np.linalg.qr(rng.standard_normal((5, 5)))[0][:, :p]
@@ -1118,6 +1118,19 @@ def test_beyond_null_is_the_null_distance_past_the_threshold():
         for threshold in (*np.quantile(distance, [0.2, 0.8]), np.median(distance[:1001])):
             assert np.array_equal(coord.beyond_null(centre, cov, q, null, 3, threshold), distance > threshold)
             assert coord.beyond_null(centre[0], cov[0], q, null, 3, threshold) == (distance[0] > threshold)
+    rng = np.random.default_rng(8)
+    for p in (2, 3):    # centres within rounding of K: D² at its rounding floor, thresholds there (and across 20 orders)
+        q = np.linalg.qr(rng.standard_normal((5, 5)))[0][:, :p]
+        hi = rng.uniform(0.0, 0.3, 5)
+        null = {"lo": (-hi).tolist(), "hi": hi.tolist()}
+        near = np.clip(0.5 * rng.standard_normal((3000, 5)), null["lo"], null["hi"]) @ q
+        near += 1e-14 * rng.standard_normal((3000, p))
+        root = rng.standard_normal((3000, p, p))
+        cov = 0.1 * root @ root.transpose(0, 2, 1) + 0.01 * np.eye(p)
+        for scale in (1, 1e-10, 1e10):
+            distance = coord.null_distance(near, scale * cov, q, null, 3)
+            for threshold in (1e-30, 7e-30, 1e-28, 1e-26, 1e-24, 1e-22):
+                assert np.array_equal(coord.beyond_null(near, scale * cov, q, null, 3, threshold), distance > threshold)
 
 
 @EACH_MODEL
