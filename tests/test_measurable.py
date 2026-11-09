@@ -233,3 +233,39 @@ def test_primitives_are_deterministic_unless_noisy():
             checked += 1
     assert set(conformance_cases()) <= seen
     print(f"determinism: {checked} noise-free ops over {len(seen)} kinds")
+
+
+def test_joint(case):
+    """A tensor with a joint set S (`Facts.joint`) is exactly negated when every parameter of S is: for S with a local
+    parameter, its copy at the tensor's layer (in-block tensors of that layer only), else every copy, every tensor."""
+    name, exp, facts, layers, local = case
+    by_set: dict = {}
+    for tname, joint in facts.joint.items():
+        if joint and tname in layers:
+            by_set.setdefault(joint, []).append(tname)
+    checked = widest = 0
+    for joint, tensors in sorted(by_set.items(), key=lambda kv: sorted(kv[0])):
+        mine = sorted(p for p in joint if p in local)
+        for layer in range(min(local[p] for p in mine)) if mine else [None]:
+            def edit(params, joint=joint, layer=layer):
+                for p in joint:
+                    for key in exp.keys(p, layer if p in local else None):
+                        params[key].neg_()
+            rec = exp.run(edit)
+            wanted = set(flip_records(layers, layer))
+            for tname in tensors:
+                for i in range(1 if layers[tname] is None else layers[tname]):
+                    if (tname, i) in wanted:
+                        assert negated(exp.base[tname][i], rec[tname][i]), (name, sorted(joint), layer, tname, i)
+                        checked += 1
+                        widest = max(widest, len(joint))
+    print(f"joint {name}: joint claims checked {checked}, largest set {widest}")
+    if any(facts.joint.values()):
+        assert checked, name
+
+
+def test_some_joint_set_has_several_parameters(case):
+    """The multi-parameter rule is exercised: a graph with a randomly drawn bias has a joint set of size >= 2."""
+    name, exp, facts, layers, local = case
+    if name == "mlp2_unitbias":
+        assert max((len(s) for s in facts.joint.values() if s), default=0) >= 2
