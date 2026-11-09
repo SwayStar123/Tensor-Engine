@@ -69,9 +69,11 @@ Effort: S < 1 day, M days, L a week+.
 - `Transform` hooks per family; hand coverage lists (`VARIANTS`, `WITHOUT_OWN_CASE`); executor defaults restated.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
+- **Routed lookup** refuses (task 108 g2): its row gradient needs the routing's dependence on the looked-up id (id share times k / N when independent; all or none of the id's positions when the router reads the id's embedding), which structure does not give.
+
 ## Closed
 - P-3a / P-3b (task 108 g2): the score statement and the per-head bias invariance read the contractions behind the scores
-  by `base.pairwise_contractions` (through any pair-keeping op); with several, each must meet the head-axis condition.
+  by `base.pairwise_contractions` (through any pair-keeping op); with several, the statement is stated if any meets the head-axis condition.
 - P-4 (task 108 g2): `base.weight_gradient` reads the member share k / N (`support_over`), so every parameterised
   primitive behind a route counts it; no derivation-golden line changes.
 - Confirmed on master by their tests (task 108 g2): Q-3, Q-4 / P-1, A2-3 (`test_gram_roundtrip_on_a_trained_input_keeps_ws_rule`),

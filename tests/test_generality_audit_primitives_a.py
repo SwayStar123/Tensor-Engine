@@ -54,12 +54,18 @@ def test_undecayed_unerased_scan_refuses_a_memory_other_than_the_sequence():
         _linear_attention(Mono())
 
 
-def _attention(temperature: bool) -> Graph:
+def _attention(temperature: bool, head_gain: bool = False, second: bool = False) -> Graph:
     g = Graph(seq=Mono.of(seq=1))
     d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
     h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
     q, k, v = (g.linear(h, (heads, hd), n) for n in ("W_q", "W_k", "W_v"))
     s = g.contract(q, k, over=hd, name="scores")
+    if second:
+        e = g.dim("e", width=1)
+        q2, k2 = (g.linear(h, (heads, e), n) for n in ("W_q2", "W_k2"))
+        s = g.add(s, g.contract(q2, k2, over=e, name="scores2"), "scores_sum")
+    if head_gain:
+        s = g.gain(s, "temp", dims=(heads,))
     if temperature:
         s = g.scale(s, Mono(), "temperature")
     g.loss(g.linear(g.attend(g.softmax(s, "probs", mask="causal"), v, "attn"), g.dim("out"), "W_o"))
@@ -70,6 +76,17 @@ def test_uniform_head_scores_stated_through_a_score_scale():
     """A fixed factor 1 between the contraction and the softmax changes no scale, so the statement survives it."""
     assert "uniform head scores" in [s.name for s in derive_for(_attention(False), ADAM).stated]
     assert "uniform head scores" in [s.name for s in derive_for(_attention(True), ADAM).stated]
+
+
+def test_uniform_head_scores_stated_through_a_per_head_gain_and_a_second_contraction():
+    """The condition reads sizes: a per-head gain keeps the statement of the control, and so does a second contraction
+    behind the scores (over e at width 1, heads at width 1, hd fixed) whose own size does not need it."""
+    def stated(**kw):
+        return {s.name for s in derive_for(_attention(False, **kw), ADAM).stated}
+    control = "uniform head scores" in stated()
+    assert control
+    assert ("uniform head scores" in stated(head_gain=True)) == control
+    assert ("uniform head scores" in stated(second=True)) == control
 
 
 def _score_bias(temperature: bool) -> Graph:
@@ -118,7 +135,7 @@ def test_routed_weight_gradient_counts_its_members_share(name):
     ops = {op.output.name: op for op in graph.ops if op.param is not None}
 
     def length(param):
-        op = ops[param] if param in ops else next(o for o in ops.values() if o.param.name == param)
+        op = next(o for o in ops.values() if o.param.name == param)
         (gradient,) = [a for a in of(op).accumulations(op, d) if a.what == "weight gradient"]
         return gradient.length
     assert length(name) == length("W_down")
@@ -139,3 +156,21 @@ def test_gram_roundtrip_on_a_trained_input_keeps_ws_rule():
     """E W^T W = n sigma^2 I whatever produced c, so a trained c changes no rule of W (control: c a graph input)."""
     control, trained = (parameterize(derive_for(_gram_roundtrip(t), SGD), SGD)["W"] for t in (False, True))
     assert (trained.lr, trained.weight_decay) == (control.lr, control.weight_decay)
+
+
+def test_routed_lookup_refuses_its_row_gradient():
+    """A routed lookup's id share times k / N needs the routing's dependence on the id, which structure does not give."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts, topk = g.dim("experts", base_size=1, experts=1), g.dim("topk", base_size=1)
+    tok = g.input("tok", vocab, encoding="one_hot")
+    h = g.linear(tok, d, "embed")
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    values = g.add(g.linear(tok, (experts, d), "E_routed"), g.grouped(x, experts, d, "W_down"), "vals")
+    routed = g.route(scores, values, experts, topk, "routed")
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
+    d = derive_for(g, ADAM)
+    op = next(o for o in g.ops if o.output.name == "E_routed")
+    with pytest.raises(NotImplementedError, match="routing's dependence on the looked-up id"):
+        of(op).accumulations(op, d)

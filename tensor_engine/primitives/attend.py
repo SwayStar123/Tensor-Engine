@@ -26,9 +26,9 @@ from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain
 
 
 def _grows_apart(grows, fixed) -> bool:
-    """Some axis grows the size ``grows`` while ``fixed`` stays fixed along it. A factor between the contraction and the
-    softmax is one Mono, the same for every head: it changes no scale this reads. Several contractions behind the
-    scores: the statement holds only if it holds for each."""
+    """Some axis grows the size ``grows`` while ``fixed`` stays fixed along it. Sizes only: a factor between the
+    contraction and the softmax (a scale, a per-head gain, a softcap) has entries on one scale exponent; their spread
+    across heads is what `UNIFORM_HEAD_SCORES` assumes."""
     return any(power > 0 and fixed.get(axis) == 0 for axis, power in grows.powers)
 
 
@@ -52,8 +52,9 @@ class Attend(Primitive):
 
     def stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)
-        # a retained (head) axis grows at a fixed contracted size
-        heads = sizes is not None and all(_grows_apart(sizes[2], contracted) for contracted in sizes[1])
+        # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
+        # the scores needs it
+        heads = sizes is not None and any(_grows_apart(sizes[2], contracted) for contracted in sizes[1])
         values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
         return self.assumes + ((UNIFORM_HEAD_SCORES,) if heads else ()) + values
 
@@ -78,7 +79,8 @@ class Attend(Primitive):
         if sizes is None:
             return ()
         scores, contracted, retained = sizes
-        if not all(_grows_apart(c, retained) for c in contracted):
+        # the statement is needed if any contraction behind the scores needs it
+        if not any(_grows_apart(c, retained) for c in contracted):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
                            ratio_of=scores, diagnostic=True),)
