@@ -168,10 +168,9 @@ def drift_tost(axis, vertices, offsets, tolerance, level=LEVEL):
 
 
 @cache
-def _pieces(grid):
-    """Per piece j of ``grid`` (a tuple of ≥ 3 points), K[j] (4 × points): the not-a-knot spline through y is
-    Σ_k t^k (K[j] @ y)[k] at grid[j] + t; solved in exact rationals (scipy's `CubicSpline`; a parabola at 3 points), so
-    each float entry is within half an ulp."""
+def exact_pieces(grid):
+    """Per piece j of ``grid`` (a tuple of ≥ 3 points), K[j] (4 × points, exact rationals): the not-a-knot spline through
+    y is Σ_k t^k (K[j] @ y)[k] at grid[j] + t (scipy's `CubicSpline`; a parabola at 3 points)."""
     x = [Fraction(v) for v in grid]
     p = len(x)
     h = [b - a for a, b in zip(x, x[1:])]
@@ -189,10 +188,16 @@ def _pieces(grid):
         rows.append([Fraction(1), Fraction(-1)] + [Fraction(0)] * (2 * p - 2))
     m = [row[p:] for row in rref(rows, p)[0]]
     unit = [[Fraction(int(g == j)) for g in range(p)] for j in range(p)]
-    return np.array([[unit[j],
-                      [(b - a) / h[j] - h[j] * (2 * c + d) / 6 for a, b, c, d in zip(unit[j], unit[j + 1], m[j], m[j + 1])],
-                      [c / 2 for c in m[j]],
-                      [(d - c) / (6 * h[j]) for c, d in zip(m[j], m[j + 1])]] for j in range(p - 1)], dtype=float)
+    return [[unit[j],
+             [(b - a) / h[j] - h[j] * (2 * c + d) / 6 for a, b, c, d in zip(unit[j], unit[j + 1], m[j], m[j + 1])],
+             [c / 2 for c in m[j]],
+             [(d - c) / (6 * h[j]) for c, d in zip(m[j], m[j + 1])]] for j in range(p - 1)]
+
+
+@cache
+def _pieces(grid):
+    """`exact_pieces` in floats, each entry within half an ulp (an exact zero stays 0)."""
+    return np.array(exact_pieces(grid), dtype=float)
 
 
 def spline_optimum(grid, curve):
@@ -207,34 +212,18 @@ def spline_optimum(grid, curve):
     return float(min(minima, key=spline))
 
 
-def argmin_reach(grid, table, sign, level):
-    """How far in direction ``sign`` (±1) the argmin m* of the spline S through the expected losses on ``grid`` can lie
-    (``table``: seeds × grid losses): the extreme m in [grid ends] that survives one-sided t's on per-seed splines (n − 1
-    df), slope sign·S'(m) > 0 at ``level`` / 2 and, per grid point x, gap S(m) − S(x) > 0 at ``level`` / (2 · points);
-    the end opposite ``sign`` is always kept. Exact at any curve: m* has E S'(m*) = 0 (interior) or sign·E S'(m*) ≤ 0
-    (at the ``sign`` end), and E S(m*) ≤ E S(x), so it is cut with probability ≤ ``level`` (Gaussian seeds).
-
-    Each test's per-seed values y(t) on a piece are cubics in t; m is cut iff some test has κ·mean(y) > ‖y − mean(y)‖
-    (κ = √(n(n − 1)) / critical: the t above its critical value). The kept set's far end is found by subdivision, a
-    part discarded only where interval bounds certify a cut on all of it: per-term endpoint bounds on t ≥ 0, every
-    rounding covered by γ (twice the longest rounded chain, as Higham's γ_N) times the bound with absolute values, the
-    data differenced to the gap's own grid point so offsets carry no rounding, each test's differences and each
-    comparison's deviations scaled by exact powers of two (so neither underflows nor overflows at any loss scale; each
-    operation's underflow covered by an absolute floor), and a non-finite bound never cuts. So the reach only ever errs
-    outward: on the far side of the kept set's true end, by at most 2⁻⁴⁰ of a piece where the cut is certifiable."""
-    table = np.asarray(table, dtype=float)
+def _reach(grid, table, sign, tests):
+    """The far end in direction ``sign`` (±1) of the kept set of m in [grid ends] (the opposite end always kept), shared
+    by `argmin_reach` and `sign_reach`; it errs only outward (PROTOCOL "Gate 2.1, size and power", computation).
+    ``tests(coefficients, delta, floor, gamma)`` gets per piece the per-seed cubics' terms (tests × 4 × points: the
+    slope sign·S'(m), then per grid point x the gap S(m) − S(x)), the data differenced to each test's grid point and
+    scaled by a power of two (tests × seeds × points), the underflow floor and Higham's γ; it returns cut(a, b): per
+    interval [a_i, b_i] (0 ≤ a_i ≤ b_i) whether some test certifies a cut on all of it."""
     n, points = table.shape
-    if n < 2:
-        raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
-    if not np.isfinite(table).all():
-        raise ValueError("an argmin bound needs finite losses")
-    critical = np.array([stats.t.isf(level / 2, n - 1)] + [stats.t.isf(level / (2 * points), n - 1)] * points)
-    kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
     gamma = (2 * n + points + 32) * np.finfo(float).eps
     pieces = _pieces(tuple(grid))
-    powers = np.arange(4)
 
-    def far_end(j):    # the far end of piece j's kept set in t, or None where every test certifies a cut
+    def far_end(j):    # the far end of piece j's kept set in t, or None where every part is cut
         k = pieces[j]
         width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))    # covers the exact piece
         coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
@@ -242,23 +231,8 @@ def argmin_reach(grid, table, sign, level):
         delta = np.ldexp(delta, -np.frexp(np.abs(delta).max(axis=(1, 2)))[1][:, None, None])    # exact: max in [½, 1)
         amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3    # an absolute error's growth downstream
         floor = 2 * (2 * n + points + 32) * 2.0**-1074 * amplified    # every rounded operation's underflow, ≤ 2⁻¹⁰⁷⁵
-        mean = delta.mean(axis=1)
-        size = np.abs(delta).mean(axis=1)
-        mu = np.einsum("akg,ag->ak", coefficients, mean)
-        mu_size = np.einsum("akg,ag->ak", np.abs(coefficients), size)
-        dev = np.einsum("akg,aig->aik", coefficients, delta - mean[:, None]).reshape(-1, 4)    # (tests · seeds) × 4
-        dev_size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]).reshape(-1, 4)
-
-        def cut(a, b):    # per interval [a_i, b_i] (0 ≤ a_i ≤ b_i): some test certifies a cut on all of it
-            at_a, at_b = (a[:, None] ** powers).T, (b[:, None] ** powers).T    # t^k is increasing on t ≥ 0
-            low = np.maximum(mu, 0) @ at_a + np.minimum(mu, 0) @ at_b - gamma * mu_size @ at_b - floor
-            above = np.maximum(dev, 0) @ at_b + np.minimum(dev, 0) @ at_a
-            below = np.maximum(dev, 0) @ at_a + np.minimum(dev, 0) @ at_b
-            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b + floor).reshape(len(mu), n, -1)
-            top = np.frexp(spread.max(axis=1))[1]    # each comparison scaled by a power of two: max in [½, 1)
-            norm = np.sqrt((np.ldexp(spread, -top[:, None]) ** 2).sum(axis=1))    # an underflowed square is < 2⁻¹⁰⁰⁰ of it
-            certain = np.isfinite(low) & np.isfinite(spread).all(axis=1)
-            return np.any(certain & (kappa[:, None] * np.ldexp(low, -top) * (1 - gamma) > norm * (1 + gamma)), axis=0)
+        cut = tests(coefficients, delta, floor, gamma)
+        resolution = width * 2.0**-40
 
         def search(a, b):    # the far end of the kept set on [a, b] in t, or None: 16 parts, farthest first
             edges = np.linspace(a, b, 17)
@@ -272,7 +246,6 @@ def argmin_reach(grid, table, sign, level):
                     return t
             return None
 
-        resolution = width * 2.0**-40
         return search(0.0, width)
 
     for j in range(len(grid) - 2, -1, -1) if sign > 0 else range(len(grid) - 1):
@@ -281,25 +254,146 @@ def argmin_reach(grid, table, sign, level):
     return grid[0] if sign > 0 else grid[-1]
 
 
-def optimum_drift(curves, axis, tolerance, level=LEVEL):
-    """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses): {"slope": the OLS slope against ``axis``
-    of the seed-mean curves' `spline_optimum`s, "bounds": one-sided (1 − ``level``) bounds Σ a_k·reach_k on
-    θ = Σ a_k m*_k, the OLS slope of the expected-loss splines' argmins, each width's `argmin_reach` toward sign(±a_k)
-    at ``level`` / (widths with a_k ≠ 0), "fixed": both within ±``tolerance`` (TOST), "falls": the upper bound below 0}.
-    A bound misses θ only if some reach misses its m*_k (union bound): level ≤ ``level`` at any curves and covariance,
-    every n ≥ 2, Gaussian seeds."""
+def _powers(a, b):
+    """t^k (k = 0..3) at the interval ends ``a`` and ``b`` (t ≥ 0, so t^k is increasing): (4 × intervals) twice."""
+    powers = np.arange(4)
+    return (a[:, None] ** powers).T, (b[:, None] ** powers).T
+
+
+def _lower(terms, size, at_a, at_b, floor, gamma):
+    """A lower bound on Σ_k terms[..., k] t^k over each interval (`_powers`' ends), every rounding covered by γ times
+    the bound ``size`` on the terms' absolute values, every underflow by ``floor``."""
+    return np.maximum(terms, 0) @ at_a + np.minimum(terms, 0) @ at_b - gamma * size @ at_b - floor
+
+
+def argmin_reach(grid, table, sign, level):
+    """How far in direction ``sign`` (±1) the argmin m* of the spline S through the expected losses on ``grid`` can lie
+    (``table``: seeds × grid losses, finite): the extreme m in [grid ends] that survives one-sided t's on per-seed
+    splines (n − 1 df), slope sign·S'(m) > 0 at ``level`` / 2 and, per grid point x, gap S(m) − S(x) > 0 at ``level`` /
+    (2 · points); the end opposite ``sign`` is always kept. Exact at any curve: m* has E S'(m*) = 0 (interior) or
+    sign·E S'(m*) ≤ 0 (at the ``sign`` end), and E S(m*) ≤ E S(x), so it is cut with probability ≤ ``level`` (Gaussian
+    seeds).
+
+    m is cut iff some test has κ·mean(y) > ‖y − mean(y)‖ (κ = √(n(n − 1)) / critical: the t above its critical value),
+    certified on an interval (`_reach`) by per-term endpoint bounds, every rounding covered by γ times the bound with
+    absolute values, each comparison's deviations scaled by exact powers of two before squaring, and a non-finite bound
+    never cutting."""
+    table = np.asarray(table, dtype=float)
+    n, points = table.shape
+    if n < 2:
+        raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
+    if not np.isfinite(table).all():
+        raise ValueError("an argmin bound needs finite losses")
+    critical = np.array([stats.t.isf(level / 2, n - 1)] + [stats.t.isf(level / (2 * points), n - 1)] * points)
+    kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
+
+    def tests(coefficients, delta, floor, gamma):
+        mean = delta.mean(axis=1)
+        size = np.abs(delta).mean(axis=1)
+        mu = np.einsum("akg,ag->ak", coefficients, mean)
+        mu_size = np.einsum("akg,ag->ak", np.abs(coefficients), size)
+        dev = np.einsum("akg,aig->aik", coefficients, delta - mean[:, None]).reshape(-1, 4)    # (tests · seeds) × 4
+        dev_size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]).reshape(-1, 4)
+
+        def cut(a, b):
+            at_a, at_b = _powers(a, b)
+            low = _lower(mu, mu_size, at_a, at_b, floor, gamma)
+            above = np.maximum(dev, 0) @ at_b + np.minimum(dev, 0) @ at_a
+            below = np.maximum(dev, 0) @ at_a + np.minimum(dev, 0) @ at_b
+            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b + floor).reshape(len(mu), n, -1)
+            top = np.frexp(spread.max(axis=1))[1]    # each comparison scaled by a power of two: max in [½, 1)
+            norm = np.sqrt((np.ldexp(spread, -top[:, None]) ** 2).sum(axis=1))    # an underflowed square is < 2⁻¹⁰⁰⁰ of it
+            certain = np.isfinite(low) & np.isfinite(spread).all(axis=1)
+            return np.any(certain & (kappa[:, None] * np.ldexp(low, -top) * (1 - gamma) > norm * (1 + gamma)), axis=0)
+
+        return cut
+
+    return _reach(grid, table, sign, tests)
+
+
+def sign_tail(n, k):
+    """b_n(k) = 2⁻ⁿ Σ_{r ≥ k} C(n, r): P(Bin(n, ½) ≥ k), exact."""
+    return Fraction(sum(math.comb(n, r) for r in range(k, n + 1)), 2**n)
+
+
+@cache
+def sign_count(n, level):
+    """The smallest k with `sign_tail`(n, k) ≤ ``level`` (n + 1: no count of n seeds is rare enough)."""
+    return next(k for k in range(n + 2) if sign_tail(n, k) <= level)
+
+
+def sign_reach(grid, table, sign, level):
+    """`argmin_reach` with certified sign tests for the t's (``table``'s non-finite losses: missing, any real; a +inf
+    marker bounds nothing). m is cut iff at least `sign_count`(n, the test's level) seeds have y_s(m) certified > 0
+    (slope at ``level`` / 2, each gap at ``level`` / (2 · points), ``level`` exact), the denominator n counting every
+    seed. Every y_s(m) reads all of seed s's losses (the not-a-knot spline is global), so one missing loss uncertifies
+    the seed at this width for every test: at 16 seeds and the registered split over four 7-point widths (slope needs
+    15 certified, each gap 16) a width tolerates at most one diverged compared seed. Level: PROTOCOL "Gate 2.1, size
+    and power"."""
+    table = np.asarray(table, dtype=float)
+    n, points = table.shape
+    level = Fraction(level)
+    counts = np.array([sign_count(n, level / 2)] + [sign_count(n, level / (2 * points))] * points)
+    complete = table[np.isfinite(table).all(axis=1)]
+    if len(complete) < counts.min():    # no test can reach its count: nothing is cut
+        return grid[-1] if sign > 0 else grid[0]
+
+    def tests(coefficients, delta, floor, gamma):
+        y = np.einsum("akg,aig->aik", coefficients, delta)    # tests × seeds × powers
+        size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta))
+
+        def cut(a, b):
+            low = _lower(y, size, *_powers(a, b), floor, gamma)    # tests × seeds × intervals
+            return np.any((np.isfinite(low) & (low > 0)).sum(axis=1) >= counts[:, None], axis=0)
+
+        return cut
+
+    return _reach(grid, complete, sign, tests)
+
+
+def finite_mean(table):
+    """Per grid point, the mean of ``table``'s (seeds × points) finite losses; ValueError where a point has none. Biased
+    where divergence depends on the loss: gate 2.1's bounds do not read it, and its interior-minimum rule on it can
+    only FAIL an arm (conservative)."""
+    table = np.asarray(table, dtype=float)
+    finite = np.isfinite(table)
+    if not finite.any(axis=0).all():
+        raise ValueError("every compared run diverged at some grid point: no seed-mean curve")
+    return np.where(finite, table, 0.0).sum(axis=0) / finite.sum(axis=0)
+
+
+DRIFT_LEVELS = (Fraction(9, 200), Fraction(1, 200))    # gate 2.1's (α_t, α_s): the t and sign reaches' shares of LEVEL
+
+
+def optimum_drift(curves, axis, tolerance):
+    """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
+    slope against ``axis`` of the `finite_mean` curves' `spline_optimum`s, "bounds": one-sided bounds Σ a_k·reach_k on
+    θ = Σ a_k m*_k (the expected-loss splines' argmins' OLS slope), reach_k toward sign(±a_k) the tighter of
+    `argmin_reach` at α_t / W (only where every loss of the width is finite) and `sign_reach` at α_s / W ((α_t, α_s) =
+    DRIFT_LEVELS, W the widths with a_k ≠ 0), "t_bounds" / "sign_bounds": the same from either reach alone (t: None
+    where a loss is missing), "fixed": both within ±``tolerance`` (TOST), "falls": the upper bound below 0}. Level
+    ≤ α_t + α_s under any divergence: PROTOCOL "Gate 2.1, size and power"."""
     z = np.asarray(axis, dtype=float) - np.mean(axis)
     a = z / (z @ z)
-    share = level / np.count_nonzero(a)
-    optima = [spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
+    widths = np.count_nonzero(a)
+    t_level, s_level = float(DRIFT_LEVELS[0] / widths), DRIFT_LEVELS[1] / widths
+    optima = [spline_optimum(grid, finite_mean(table)) for grid, table in curves]
+    reaches = {}    # (width, side): (the t reach or None, the sign reach, their direction side · sign(a_k))
+    for k, (a_k, (grid, table)) in enumerate(zip(a, curves)):
+        for side in (-1, 1) if a_k else ():
+            direction = side * np.sign(a_k)
+            t = argmin_reach(grid, table, direction, t_level) if np.isfinite(table).all() else None
+            reaches[k, side] = t, sign_reach(grid, table, direction, s_level), direction
 
-    def bound(side):
-        return float(sum(a_k * argmin_reach(grid, table, side * np.sign(a_k), share)
-                         for a_k, (grid, table) in zip(a, curves) if a_k))
+    def bounds(pick):    # pick(t, s, direction): a width's reach, or None
+        picked = {key: pick(*found) for key, found in reaches.items()}
+        if None in picked.values():
+            return None
+        return [float(sum(a[k] * reach for (k, at), reach in picked.items() if at == side)) for side in (-1, 1)]
 
-    low, high = bound(-1), bound(1)
-    return {"slope": float(a @ optima), "bounds": [low, high], "fixed": -tolerance < low and high < tolerance,
-            "falls": high < 0}
+    low, high = bounds(lambda t, s, d: s if t is None else d * min(d * t, d * s))
+    return {"slope": float(a @ optima), "bounds": [low, high], "t_bounds": bounds(lambda t, s, d: t),
+            "sign_bounds": bounds(lambda t, s, d: s), "fixed": -tolerance < low and high < tolerance, "falls": high < 0}
 
 
 def differences(losses, reference):
