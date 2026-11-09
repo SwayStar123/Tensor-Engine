@@ -96,6 +96,18 @@ t ~ N(μ, 1) per entry (μ = 0 at the init scale, 1 at the training scale) execu
 calibrated under cross-entropy flip: ~29 lack seed power only (slopes inside the allowance), the rest are the pool
 W_z lineage offset (+0.39 against its hand +1 offset; +0.29 under cross-entropy), three known deviations no longer
 seen, and the fuzz gate's band.
+
+## 2026-11-07 — The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it
+
+Corrects the clause of 2026-10-29 "Trained transport is open" (gpt-6-pro p27). A ReLU branch's raw output
+is exactly 0 with probability 2^−d_ff per block, so the raw block average of the inverse RMS is infinite with
+probability 1 − (1 − 2^−d_ff)^L (closed form); with
+the normaliser's floor, 1/sqrt(ms + ε_b) ≤ 1/sqrt(ε_b). The Jacobian part is read as the Lipschitz constant where it
+fails to exist: ReLU kinks are crossed along the interpolation.
+`NORMALIZED_STREAM_TRANSPORT` now says both, and `Residual.issues` reports a branch not ended by a norm with ε > 0.
+p27's discharge conditions (α = ½ at fixed n: C³ activations, ε_b > 0; α = 1 jointly: Lipschitz activations, ε_b > 0)
+stay unverified (`normalized_stream.md`).
+
 ## 2026-11-08 — A write repeated in every block adds coherently; its mean-zero rest does not
 
 Task 101. A residual write w_l = c + v_l with c the same in every block and v_l mean zero given the earlier blocks
