@@ -1075,19 +1075,24 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
         assert on_cycle == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, on_cycle)
 
 
-def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():
-    """An unconverged evaluation (DeepSeek's SP stream sweep) leaves exponents like n^119205: undetermined, not a crash;
-    the other quantities are still compared."""
-    traced, derivation = _derivation("mup")
-    logits = traced.graph.loss_inputs[0].name
-    derivation.crossover_reach("width")     # read off the rows as derived, before one is replaced
-    derivation.delta[logits] = Mono.of(width=119205)
-    rows = _criteria("mup", derivation)
-    row = rows["delta", logits]
-    assert "no finite value" in row["undetermined"] and row["passed"] is False
-    assert row["measured"] == pytest.approx(1.0, abs=0.02)        # three seeds with 1% noise (`_criteria`)
-    assert rows["forward", logits]["undetermined"] is None
-    assert rows["forward", logits]["predicted"] == pytest.approx(-0.5)
+def test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_undetermined():
+    """DeepSeek's SP arm: each sweep multiplies its streams' changes by a width factor (a growth proved constant,
+    `solve._jump`), so the evaluation has no fixed point and is refused (`solve.Unsettled`). Every row is undetermined
+    with the refusal's own reasons and fails (not a violated requirement: not reported); its slope is still measured."""
+    widths = [128, 256]
+    cfg = coord._config(_coord_args(arch="deepseek", log2_lr=-10), "deepseek", "sp", widths[0], 1, widths)
+    traced, refusal = coord.reading(cfg)
+    assert isinstance(refusal, solve.Unsettled)
+    assert any(why.startswith("residual stream changes diverge") for why in refusal.unsettled)
+    keys = [(quantity, name) for quantity in coord.QUANTITIES for name in coord.gated_positions(cfg, traced)]
+    rng = np.random.default_rng(0)
+    rows = _judged("sp", refusal, widths, {width: {key: _seeds(float(width), rng) for key in keys} for width in widths})
+    assert list(rows) == keys
+    for row in rows.values():
+        assert row["undetermined"].startswith("an evaluation did not settle; no reading is taken off it: ")
+        assert row["undetermined"].endswith("; ".join(refusal.unsettled))
+        assert row["predicted"] is None and row["passed"] is False and row["reported"] is False
+        assert row["measured"] == pytest.approx(1.0, abs=0.05)
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
