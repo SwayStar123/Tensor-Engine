@@ -66,8 +66,6 @@ def _attention(temperature: bool) -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-3a (rank 2): a score scale before the softmax drops `uniform head scores`")
 def test_uniform_head_scores_stated_through_a_score_scale():
     """A fixed factor 1 between the contraction and the softmax changes no scale, so the statement survives it."""
     assert "uniform head scores" in [s.name for s in derive_for(_attention(False), ADAM).stated]
@@ -85,15 +83,13 @@ def _score_bias(temperature: bool) -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-3b (rank 3): a per-head score bias behind a scale is not seen as key-constant")
 def test_per_head_score_bias_behind_a_scale_is_invariant():
     """A per-head bias is key-constant (claims.KEY_POSITION_NULL), with or without a factor before it."""
     assert invariant_params(_score_bias(False)) == {"score_shift"}
     assert invariant_params(_score_bias(True)) == {"score_shift"}
 
 
-def _routed_bias() -> Graph:
+def _routed(parameterised) -> Graph:
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
     experts, topk = g.dim("experts", base_size=1, experts=1), g.dim("topk", base_size=1)
@@ -101,24 +97,31 @@ def _routed_bias() -> Graph:
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "silu", "a"), experts, d, "W_down")
-    routed = g.route(scores, g.bias(y, "b_down", dims=(experts, d)), experts, topk, "routed")
+    routed = g.route(scores, parameterised(g, y, (experts, d)), experts, topk, "routed")
     g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
     return g
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-P-4: a routed per-expert bias counts all B gradient terms, not the k / N share")
-def test_routed_bias_weight_gradient_counts_its_members_share():
-    """b_down[e] and W_down[e] read one output gradient (nonzero at k / N of positions), so their gradients sum equally many terms."""
-    graph = _routed_bias()
-    d = derive_for(graph, ADAM)
-    ops = {op.output.name: op for op in graph.ops}
+_PARAMETERISED = {
+    "b_down": lambda g, y, dims: g.bias(y, "b_down", dims=dims),
+    "g_down": lambda g, y, dims: g.gain(y, "g_down", dims=dims),
+    "mix": lambda g, y, dims: g.lerp(y, g.act(y, "silu", "y_act"), "mix", "mix", dims),
+}
 
-    def length(name):
-        op = ops[name]
+
+@pytest.mark.parametrize("name", _PARAMETERISED)
+def test_routed_weight_gradient_counts_its_members_share(name):
+    """A routed per-expert parameter and W_down[e] read one output gradient (nonzero at k / N of positions), so their
+    gradients sum equally many terms."""
+    graph = _routed(_PARAMETERISED[name])
+    d = derive_for(graph, ADAM)
+    ops = {op.output.name: op for op in graph.ops if op.param is not None}
+
+    def length(param):
+        op = ops[param] if param in ops else next(o for o in ops.values() if o.param.name == param)
         (gradient,) = [a for a in of(op).accumulations(op, d) if a.what == "weight gradient"]
         return gradient.length
-    assert length("b_down") == length("W_down")
+    assert length(name) == length("W_down")
 
 
 def _gram_roundtrip(trained_input: bool) -> Graph:

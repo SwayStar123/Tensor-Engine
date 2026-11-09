@@ -424,8 +424,7 @@ class Linear(Primitive):
                                      contribution - factor - entry - p.grad_out + active / 2,
                                      trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
         if op.param.trainable:
-            gradient = weight_gradient(op, d, semantics.quantity(POSITIONS, op), share)
-            sums.append(replace(gradient, assumes=gradient.assumes + routed))
+            sums.append(weight_gradient(op, d, semantics.quantity(POSITIONS, op)))
         return tuple(sums)
 
     def base_counts(self, op, graph):

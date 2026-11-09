@@ -1059,14 +1059,17 @@ def undeclared(kind: str, sums: str):
 
 def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, within: Mono = ONE) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
-    the fraction of those terms one entry's gradient reads nonzero, e.g. a routed member's k / N; the others add exact
-    zeros), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in training). P_eff
-    (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over all the terms
-    when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
+    the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
+    k / N (``support_over``), times ``within`` terms per use (e.g. the sources a query reads; a use's terms aligned in
+    training). P_eff (``effective`` <= uses) sets only its coherence: independent over batch x P_eff in training (over
+    all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM)."""
     uses = op.attrs.get("uses", ONE)
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")
+    over = op.attrs.get("support_over")
+    if over is not None:
+        share = share + op.attrs["support"] - over.size
     if not share.le(ONE):
         raise ValueError(f"{op.output.name}: a share {share} of the uses that grows")
     batch = Mono.of(batch=1)
@@ -1074,8 +1077,9 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE, w
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count
+    from .route import support_stated        # cycle: route imports base
     return Accumulation("weight gradient", count, mono_max(rules.effective_sum_gains(count, independent)),
-                        (TRAINED_GAIN_READING,) if trained else ())
+                        ((TRAINED_GAIN_READING,) if trained else ()) + support_stated(op))
 
 
 def backward_coherence(d: Derivation) -> tuple[Coherence, tuple[Stated, ...]]:
