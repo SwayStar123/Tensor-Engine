@@ -68,6 +68,7 @@ import numpy as np
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
+from .primitives.base import unknown_value
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
@@ -5303,7 +5304,7 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
         gains = rule.gains(xs, fwd[op.output], read)
         why = frozenset({f"{op.kind} {op.output.name}: {rule.inexact}"} if rule.inexact else ()) | frozenset(
             f"{op.kind} {op.output.name}: reads {o.param.name}'s {unknown}" for o in read.read
-            if (unknown := _unknown_value(o)))
+            if (unknown := unknown_value(o)))
         folded = frozenset({f"{op.kind} {op.output.name}: its blocks' writes read aligned over depth, an upper bound "
                             "where a coefficient above is not certified"})
         once = (rule.gains(xs, fwd[op.output], replace(algebra, fresh=op.attrs["stream"]))     # a write read once
@@ -5321,17 +5322,6 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
             start = Graph.stream_of(op.output)
             written[start] = written.get(start, frozenset()) | frozenset(terms.items())
     return own, written
-
-
-def _unknown_value(op: Op) -> str | None:
-    """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
-    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
-    p = op.param
-    if p.pretrained is not None:
-        return "pretrained value"
-    if p.zero_init or p.init_law == "const" or (p.init_law is None and primitives.of(op).constant_param):
-        return None
-    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
 
 
 def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, means: dict | None = None) -> list:

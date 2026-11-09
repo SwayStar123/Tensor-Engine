@@ -145,7 +145,7 @@ MEAN_ZERO = "mean zero"
 WHOLE, ZERO_MEAN = _Mean(True, None), _Mean(False, MEAN_ZERO)
 
 
-class _Passes:
+class Passes:
     """`primitives.base.OwnGains`' algebra reading only which inputs pass (a gain not None) and whether the gains read
     the op's parameter value (``read``)."""
     one = ONE
@@ -191,7 +191,7 @@ def _worst(rests) -> str | None:
 def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], zero: frozenset,
              buffers_differ: bool) -> _Mean:
     """`_block_means` of one op, from its inputs' (``xs``); ``odd``: its output is odd under a sign flip of one of the
-    block's own symmetric draws (provenance's parity, where no untracked per-block value is read: `_hides`);
+    block's own symmetric draws (provenance's parity);
     ``draws``: the block's own symmetric draws no other op reads, whose sign flip negates an output linear in them;
     ``zero``: the parameters zero at init."""
     if of(op).stream_role is not None:
@@ -209,7 +209,7 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     if rule is None or rule.inexact not in (None, MOVES_COORDINATES):
         return _Mean(False, differs or f"{op.kind} {op.output.name}: no exact linear own rule, so its mean over the "
                                        "blocks is not derived")
-    algebra = _Passes()
+    algebra = Passes()
     gains = rule.gains([ONE] * len(xs), ONE, algebra)
     passed = [x for x, g in zip(xs, gains) if g is not None]
     rests = [x.rest for x in passed] + [f"{op.kind} {op.output.name} reads {t.name} other than linearly"
@@ -238,22 +238,11 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
         graph, block)
     draws = {name for name in local if reads[name] == 1}
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
-    hidden: set[int] = set()        # tensors reading a per-block random value parity does not track (`_hides`)
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
-        if _hides(op, graph, found, buffers_differ) or any(id(t) in hidden for t in op.inputs):
-            hidden.add(id(op.output))
-        odd = id(op.output) not in hidden and any(found.parity[op.output.name].get(k) == -1 for k in local)
+        odd = any(found.parity[op.output.name].get(k) == -1 for k in local)
         means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, buffers_differ)
     return means
-
-
-def _hides(op: Op, graph: Graph, found, buffers_differ: bool) -> bool:
-    """Whether ``op`` reads a value that differs per block and that provenance's parity does not track as a source (a
-    random bias or gain, a pretrained value, a noise draw, a per-layer buffer): a sign flip of a tracked draw then need
-    not negate the output (in (A x + b) b the flip of A leaves b^2), so oddness under it certifies no zero mean."""
-    tracked = op.param is not None and op.param.name in found.parity[op.output.name]
-    return _per_block(op, graph, buffers_differ) and not tracked
 
 
 def summed_writes(op: Op) -> tuple[int, ...]:

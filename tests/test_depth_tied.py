@@ -561,48 +561,111 @@ def _drawn_parameters(law, init_law):
     return g, {name: model.params[GraphModel.key(name, 0)].detach().flatten() for name in ("gate", "ln", "step")}
 
 
-@pytest.mark.parametrize("law, init_law", [(None, "gaussian"), ("normal", "gaussian"), ("normal", "uniform")])
+@pytest.mark.parametrize("law, init_law", [(None, "gaussian"), ("normal", "gaussian"), ("normal", "uniform"),
+                                           ("normal", "orthogonal")])
 def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
     """Through `GraphModel`: a gain, a norm's gain and a normalised residual's step start at one value, or, under a
-    traced "normal" law, are drawn from the selected init law (kurtosis 3 Gaussian, 9/5 uniform), as `differs_at_init`
-    reads them."""
+    traced "normal" law, are drawn from the selected init law at that value's RMS (kurtosis 3 Gaussian, 9/5 uniform;
+    an orthogonal draw is a random direction), as `differs_at_init` reads them."""
     from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
     g, params = _drawn_parameters(law, init_law)
+    _, constant = _drawn_parameters(None, init_law)
     for name, p in params.items():
         op = next(o for o in g.ops if o.param is not None and o.param.name == name)
         assert differs_at_init(op) == (law == "normal")
         if law is None:
             assert (p == p[0]).all()
             continue
-        kurtosis = ((p - p.mean()) ** 4).mean() / p.var(unbiased=False) ** 2
         assert abs(p.mean()) < 4 * p.std() / len(p) ** 0.5
-        assert abs(kurtosis.item() - ENTRY_KURTOSIS[InitLaw(init_law)]) < 0.4, (name, kurtosis)
+        assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < 0.1, name
+        if InitLaw(init_law) in ENTRY_KURTOSIS:
+            kurtosis = ((p - p.mean()) ** 4).mean() / p.var(unbiased=False) ** 2
+            assert abs(kurtosis.item() - ENTRY_KURTOSIS[InitLaw(init_law)]) < 0.4, (name, kurtosis)
 
 
-def test_a_drawn_constant_parameter_refuses_an_orthogonal_law_and_its_known_value_readings():
-    """An orthogonal draw of a vector is not defined; first-step coefficients read a gain as a known value, and a norm
-    with a drawn gain has no Gaussian law (an independent Gaussian gain times a normalised Gaussian has kurtosis 9)."""
-    with pytest.raises(NotImplementedError, match="orthogonal draw"):
-        _drawn_parameters("normal", "orthogonal")
+def test_a_drawn_gain_refuses_the_readings_of_a_known_value():
+    """First-step coefficients read a gain as a known value, and a norm with a drawn gain has no Gaussian law (an
+    independent Gaussian gain times a normalised Gaussian has kurtosis 9)."""
     g = Graph()
     g.init_laws.update(gate="normal", ln="normal")
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     for op in (g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer):
-        with pytest.raises(NotImplementedError, match="drawn at init"):
+        with pytest.raises(NotImplementedError, match="random draw at init, read here as a known value"):
             of(op).first_step(op, None, None, None)
     from types import SimpleNamespace
     norm = g.tensors["ln"].producer
     assert of(norm).law(norm, ["gaussian"], SimpleNamespace()) is None
 
 
-def test_a_random_bias_read_again_leaves_no_mean_zero_certificate():
-    """c + (A x + b) * b with b a per-block random bias: odd under A's flip in provenance's parity (which does not track
-    b), but its mean given the earlier blocks is E[b^2]: not certified, stated."""
+@pytest.mark.parametrize("again", [True, False])
+def test_a_random_bias_read_again_leaves_no_mean_zero_certificate(again):
+    """(A x + b) * g with b a per-block random bias and g = b read again: its mean given the earlier blocks is E[b^2],
+    not zero, so b is a source of its own (`provenance.reread_params`) and the write is stated; with g a draw of its
+    own the product is odd under A's flip and mean zero."""
     g = Graph()
     d = g.dim("d", width=1)
-    before = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c")
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
     t = g.bias(g.linear(g.norm(h, "ln", gain=False), d, "A"), "t", zero_init=False, param_name="b")
-    w = g.add(before, g.gain(t, "u", dims=(d,), param_name="b"), "w")
+    if not again:
+        g.init_laws["g"] = "normal"
+    w = g.gain(t, "w", dims=(d,), param_name="b" if again else "g")
     g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=Mono.of(depth=-1)), "ln_f"), g.dim("out"), "W_out"))
-    assert roles.mean_zero_writes(g) == [] and "res" in roles.unproved_writes(g)
+    assert (roles.mean_zero_writes(g) == ["res"]) != again
+    assert ("bias t reads b, whose value differs per block" in roles.unproved_writes(g).get("res", "")) == again
+
+
+def test_a_bias_read_by_two_uses_makes_their_contraction_coherent():
+    """contract(A n + b, C n + b) over a growing dim sums b_i^2: coherent (LLN), not the CLT sum of odd operands."""
+    from tensor_engine.provenance import init_coherence
+    g = Graph()
+    d = g.dim("d", width=1)
+    n = g.input("n", g.dim("in"), encoding="dense")
+    a = g.bias(g.linear(n, d, "A"), "a", zero_init=False, param_name="b")
+    c = g.bias(g.linear(n, d, "C"), "c", zero_init=False, param_name="b")
+    g.loss(g.contract(a, c, (d,), "s"))
+    (found,) = init_coherence(g)
+    assert found.coherent and "b" in found.reason
+
+@pytest.mark.parametrize("law", [None, "normal"])
+def test_own_rows_refuse_a_gain_of_unknown_value_on_their_path(law):
+    """A tied use's own rows read through a gain: a constant gain's ones are a known coefficient; a drawn one's sum over
+    the rows is a CLT sum, not the coherent one, so `own_rows` has no rule there."""
+    from tensor_engine import provenance
+    from tensor_engine.own_rows import own_rows
+    g = Graph()
+    hidden, code = g.dim("hidden", width=1), g.dim("code")
+    if law is not None:
+        g.init_laws["gg"] = law
+    a = g.gain(g.linear(g.linear(g.input("x", g.dim("in")), code, "V1"), hidden, "Wt"), "ga", dims=(hidden,),
+               param_name="gg")
+    g.loss(g.linear(a, code, "Wf", shared="Wt"))
+    missing = own_rows(g, provenance.init_provenance(g))["Wf"].missing
+    assert (missing is not None and "gg is a random draw at init" in missing) == (law == "normal")
+
+
+def test_slices_of_a_reread_bias_are_read_coherently_as_a_bound():
+    """`nn.MultiheadAttention` with a random packed `in_proj_bias`: its q, k and v uses each add all of it before
+    slicing, so its entries are read again and it is a source of its own, and the scores' contraction is read coherent
+    (an upper bound: the slices read apart entries; a joint flip of apart sources is not modelled). PyTorch's zero
+    `in_proj_bias` is untouched. Pins the conservative choice."""
+    import torch
+    from torch import nn
+    from tensor_engine import trace
+    from tensor_engine.provenance import init_coherence, reread_params
+
+    class Net(nn.Module):
+        def __init__(self, w, random):
+            super().__init__()
+            self.inp, self.attn, self.out = nn.Linear(8, w), nn.MultiheadAttention(w, 4, batch_first=True), nn.Linear(w, 4)
+            if random:
+                nn.init.normal_(self.attn.in_proj_bias)
+
+        def forward(self, x):
+            h = self.inp(x)
+            return self.out(self.attn(h, h, h, need_weights=False)[0])
+
+    for random in (False, True):
+        torch.manual_seed(0)
+        g = trace(lambda w: Net(w, random), lambda m: (torch.randn(4, 3, 8),), (16, 32), {"x": "BTF"}, check=False).graph
+        scores = next(c for c in init_coherence(g) if c.op.endswith("scores"))
+        assert "attn.in_proj_bias" in reread_params(g) and scores.coherent == random

@@ -941,14 +941,7 @@ class Primitive:
         """The stored parameter at init, ``scale`` being its rule's init scale: entries of std = the base std (1 for
         unit scaling, else the op's base gain) x scale, drawn from ``ctx.init_law`` (`init_law`; each group member's
         out x in matrix is one orthogonal draw)."""
-        import torch
-        from ..init_law import InitLaw, matrices, orthogonal_, uniform_
-        std = base_std(op, ctx) * scale
-        if ctx.init_law == InitLaw.ORTHOGONAL:
-            return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
-        if ctx.init_law == InitLaw.UNIFORM:
-            return uniform_(torch.empty(shape), std)
-        return torch.randn(shape) * std
+        return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -1193,30 +1186,49 @@ def init_value(op: Op, ctx) -> float:
     return 0.0 if value is None else value
 
 
-def drawn(op: Op) -> bool:
-    """Whether a constant-param primitive's parameter is drawn at init (a traced "normal" law, `constant_start`)."""
-    return op.param is not None and op.param.init_law == "normal"
+def draw(op: Op, shape, std: float, ctx):
+    """Entries of RMS ``std`` drawn from ``ctx.init_law`` (`init_law`; each group member's out x in matrix is one
+    orthogonal draw)."""
+    import torch
+    from ..init_law import InitLaw, matrices, orthogonal_, uniform_
+    if ctx.init_law == InitLaw.ORTHOGONAL:
+        return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
+    if ctx.init_law == InitLaw.UNIFORM:
+        return uniform_(torch.empty(shape), std)
+    return torch.randn(shape) * std
 
 
-def refuse_drawn(op: Op) -> None:
-    """Refuse first-step coefficients through a `drawn` gain: they read it as a known value (an independent random gain
-    times a normalised Gaussian has kurtosis 9, not 3)."""
-    if drawn(op):
-        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is drawn at "
-                                  "init (a traced normal law), which they read as a known value")
+def unknown_value(op: Op) -> str | None:
+    """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
+    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
+    from . import of
+    p = op.param
+    if p.pretrained is not None:
+        return "pretrained value"
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+        return None
+    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
+
+
+def unknown_gain(op: Op) -> str | None:
+    """What leaves a gain's value unknown at init where a traced law does (a normal or kept law; `unknown_value`): its
+    entries are then no known constant (an independent Gaussian gain times a normalised Gaussian has kurtosis 9, not
+    3). None also for a pretrained gain, which carries its loaded value, and for no parameter."""
+    return None if op.param is None or op.param.pretrained is not None else unknown_value(op)
+
+
+def refuse_unknown_gain(op: Op) -> None:
+    """Refuse a reading that takes the gain's value as known (`unknown_gain`), e.g. first-step coefficients."""
+    if unknown := unknown_gain(op):
+        raise NotImplementedError(f"{op.output.name}: its gain {op.param.name} is a {unknown} at init, read here as a "
+                                  "known value")
 
 
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, `drawn`, entries of RMS ``scale`` from the
-    selected ``ctx.init_law`` (Gaussian or uniform; an orthogonal draw of a vector is refused)."""
+    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
+    RMS."""
     import torch
-    from ..init_law import InitLaw, uniform_
-    if not drawn(op):
-        return torch.ones(shape) * scale
-    if ctx.init_law == InitLaw.ORTHOGONAL:
-        raise NotImplementedError(f"{op.output.name}: {op.param.name} is drawn at init (a traced normal law), and an "
-                                  "orthogonal draw of its entries is not defined")
-    return uniform_(torch.empty(shape), scale) if ctx.init_law == InitLaw.UNIFORM else torch.randn(shape) * scale
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
 def base_std(op: Op, ctx) -> float:

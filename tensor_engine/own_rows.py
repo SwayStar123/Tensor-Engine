@@ -20,10 +20,10 @@ from .graph import Graph, Op
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .param_geometry import is_lookup_input
 from .primitives import of
-from .primitives.base import Moments, init_value, weight_std
+from .primitives.base import Moments, init_value, unknown_value, weight_std
 from .primitives.linear import Linear, summed_side
 from .provenance import OWN, InitProvenance, grows
-from .roles import blocks, per_block_copy
+from .roles import Passes, blocks, per_block_copy
 
 OWN_ROW = Stated(
     "own-row readout",
@@ -135,5 +135,10 @@ def _missing(graph: Graph, t: Op, sources: list[Op], key: str, prov: InitProvena
         if rule is None or rule.inexact:
             why = "has no own-component rule" if rule is None else f"has an exponent reading only: {rule.inexact}"
             return f"its input carries {s.output.name} through {op.kind} {op.output.name}, which {why}"
+        read = Passes()
+        rule.gains([1.0] * len(op.inputs), 1.0, read)
+        if read.read and (unknown := unknown_value(op)):
+            return (f"its input carries {s.output.name} through {op.kind} {op.output.name}, whose {op.param.name} is "
+                    f"a {unknown} at init (no known coefficient)")
         todo += op.inputs
     return None

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import lineage, provenance, rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
@@ -156,9 +156,18 @@ class Bias(Primitive):
         return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
-        # x's parity where b is zero or a sign-symmetric draw of its own (mean zero over it); any other b (a traced
-        # constant or kept law, a pretrained value, one shared by every layer) breaks x's oddness, and x's law
+        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read is
+        # a source of its own (`lineage` keeps its entries, so slices of it stay apart); any other b breaks x's
+        # oddness, and x's law
+        if _reread_draw(op, sweep):
+            return provenance.par_merge(xs[0], provenance.source(op.param.name))
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]
+
+    def lineage(self, op, ins, sweep):
+        read = super().lineage(op, ins, sweep)
+        if not _reread_draw(op, sweep):
+            return read
+        return lineage.merged([read, lineage.source(op.param.name, op.output.dims)])
 
     def law(self, op, ins, sweep):
         return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
@@ -252,9 +261,14 @@ def _init_std(op, ctx) -> tuple[float, float]:
 
 
 def _shifts(op, sweep) -> bool:
-    """Whether the bias is neither zero nor a sign-symmetric draw of its own at init (a traced "const" or "rescaled"
-    law, a pretrained value, one shared by every layer: `Graph.tie_depth`). Slices of one draw read by several uses (a
-    packed q/k/v bias) stay draws: disjoint entries."""
+    """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
+    pretrained value)."""
     p = op.param
-    return p.name not in sweep.out.zero and (p.pretrained is not None or p.name in sweep.out.depth_tied
-                                             or p.init_law not in (None, "normal"))
+    return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))
+
+
+def _reread_draw(op, sweep) -> bool:
+    """Whether the bias is a sign-symmetric draw whose entries another read also sees (`provenance.reread_params`): a
+    flip of x and of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
+    p = op.param
+    return p.name not in sweep.out.zero and not _shifts(op, sweep) and p.name in sweep.out.reread
