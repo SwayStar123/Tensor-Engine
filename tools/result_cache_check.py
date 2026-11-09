@@ -2,7 +2,7 @@
 
     python tools/result_cache_check.py mutants --count N --seed S        # list generated mutants (JSON lines)
     python tools/result_cache_check.py mutate --store DIR --count N --seed S --batch B [pytest args...]
-    python tools/result_cache_check.py estimate --store DIR --tree DIR   # what a tree's change would rerun
+    python tools/result_cache_check.py estimate --store DIR --durations XML [--merges N]  # what edits would rerun
 
 ``mutate`` applies batches of generated mutants (one per file, sampled uniformly over every mutation site of the
 engine, its rules and tables, and the test helpers) to a copy of the working tree, runs the would-be cached tests
@@ -173,6 +173,88 @@ def mutate(args, pytest_args) -> int:
     return 1 if total_hidden else 0
 
 
+SYNTHETIC = {      # edit class -> (file, function) whose body gets one more statement; docs: a line appended
+    "docs only": None,
+    "one test": ("tests/test_frontend.py", "test_a_cls_token_is_an_embedding_of_one_constant_id"),
+    "one primitive's rule": ("tensor_engine/primitives/act.py", None),
+    "solver core": ("tensor_engine/solve.py", "_sweep"),
+}
+
+
+def touch_function(tree: Path, rel: str, name: str | None) -> str:
+    """Append ``pass`` to the body of function ``name`` (default: the file's first function) in ``tree``."""
+    path = tree / rel
+    lines = path.read_text().splitlines(keepends=True)
+    node = next(n for n in ast.walk(ast.parse("".join(lines))) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and (name is None or n.name == name))
+    indent = lines[node.body[-1].lineno - 1][:node.body[-1].col_offset]
+    lines.insert(node.end_lineno, f"{indent}pass\n")
+    path.write_text("".join(lines))
+    return node.name
+
+
+def durations(xml: str) -> dict[str, float]:
+    """Node id -> seconds, from a junit XML of the recorded run."""
+    import xml.etree.ElementTree as ET
+    found = {}
+    for case in ET.parse(xml).iter("testcase"):
+        parts = case.get("classname", "").split(".")
+        module = next(i for i in range(len(parts), 0, -1) if (ROOT / Path(*parts[:i])).with_suffix(".py").is_file())
+        nodeid = "/".join(parts[:module]) + ".py::" + "::".join([*parts[module:], case.get("name")])
+        found[nodeid] = found.get(nodeid, 0.0) + float(case.get("time", 0))
+    return found
+
+
+def decisions(store: str) -> dict[str, str]:
+    """The decisions of the newest blobs in ``store`` for the tree ``RESULT_CACHE_ROOT`` names."""
+    from tests import result_blob
+    blobs = sorted(Path(store).rglob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True)[:3]
+    return result_blob.decide([s for blob in blobs for s in result_blob.load(blob.read_bytes())])
+
+
+def estimate_tree(tree: Path, store: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("R2_")}
+    env["RESULT_CACHE_ROOT"] = str(tree)
+    done = subprocess.run([sys.executable, str(ROOT / "tools" / "result_cache_check.py"), "decisions", "--store",
+                           store], env=env, capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+def estimate(args) -> int:
+    seconds = durations(args.durations)
+    total = sum(seconds.values())
+    cases = {}
+    for label, target in SYNTHETIC.items():
+        tree = copy_tree(Path(args.work) / "tree")
+        if target is None:
+            for rel in ("README.md", "docs/todo.md"):
+                with open(tree / rel, "a") as handle:
+                    handle.write("\nAn added line.\n")
+        else:
+            touch_function(tree, *target)
+        cases[label] = estimate_tree(tree, args.store)
+    merges = subprocess.run(["git", "rev-list", "--first-parent", f"-{args.merges}", "origin/master"], cwd=ROOT,
+                            check=True, capture_output=True, text=True).stdout.split()
+    for commit in merges:
+        tree = copy_tree(Path(args.work) / "tree")
+        patch = subprocess.run(["git", "diff", "--binary", f"{commit}^1", commit], cwd=ROOT, check=True,
+                               capture_output=True).stdout
+        applied = subprocess.run(["git", "apply", "--whitespace=nowarn", "-"], cwd=tree, input=patch,
+                                 capture_output=True)
+        title = subprocess.run(["git", "log", "-1", "--format=%h %s", commit], cwd=ROOT, check=True,
+                               capture_output=True, text=True).stdout.strip()[:70]
+        cases[title] = estimate_tree(tree, args.store) if applied.returncode == 0 else None
+    for label, decided in cases.items():
+        if decided is None:
+            print(json.dumps({"edit": label, "applies": False}))
+            continue
+        rerun = [n for n, v in decided.items() if v != "hit"]
+        print(json.dumps({"edit": label, "tests": len(decided), "rerun": len(rerun),
+                          "rerun seconds": round(sum(seconds.get(n, 0.0) for n in rerun)),
+                          "recorded seconds": round(total)}), flush=True)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -184,7 +266,18 @@ def main() -> int:
     run.add_argument("--store", required=True)
     run.add_argument("--batch", type=int, default=10)
     run.add_argument("--work", required=True, help="a scratch directory for the mutated copy")
+    estimated = sub.add_parser("estimate")
+    estimated.add_argument("--store", required=True)
+    estimated.add_argument("--durations", required=True, help="the junit XML of the recorded run")
+    estimated.add_argument("--merges", type=int, default=20)
+    estimated.add_argument("--work", required=True)
+    sub.add_parser("decisions").add_argument("--store", required=True)
     args, rest = parser.parse_known_args()
+    if args.command == "decisions":
+        print(json.dumps(decisions(args.store)))
+        return 0
+    if args.command == "estimate":
+        return estimate(args)
     if args.command == "mutants":
         for mutant in generate(args.count, args.seed):
             print(json.dumps(mutant))

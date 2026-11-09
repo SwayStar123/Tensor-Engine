@@ -14,7 +14,7 @@ from typing import NamedTuple
 import numpy as np
 import pytest
 
-from tests import result_cache, source_index
+from tests import result_blob, source_index
 
 REPO = Path(__file__).resolve().parent.parent
 STATUS = re.compile(r"^(sample_tests/\S+::\S+) (PASSED|FAILED|CACHED)", re.MULTILINE)
@@ -407,11 +407,11 @@ def test_verify_detects_a_record_missing_a_dependency(work):
     edit(work, "pkg/core.py", "    return helper(x) * 2\n", "    return helper(x) * 3\n")
     broken = "sample_tests/test_calls.py::test_used"
     blob = max(work.store.glob("test-results/*/*.npz"), key=lambda path: path.stat().st_mtime)
-    segments = result_cache.load(blob.read_bytes())
+    segments = result_blob.load(blob.read_bytes())
     for segment in segments:
         if broken in segment.nodeids:
             segment.bits[segment.nodeids.index(broken)] = np.zeros(segment.bits.shape[1], dtype=np.uint8)
-    blob.write_bytes(result_cache.dump({}, segments))
+    blob.write_bytes(result_blob.dump({}, segments))
     result = run(work, "--result-cache-verify", "hits")
     assert result.status["test_calls.py::test_used"] == "FAILED"
     assert "result cache verify: 1 hidden failures" in result.out

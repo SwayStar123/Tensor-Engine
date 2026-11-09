@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 REPO = Path(os.environ.get("RESULT_CACHE_ROOT") or HERE.parent).resolve()     # another root: the plugin's own tests
 PREFIX = str(REPO) + os.sep
 SKIP_PARTS = ("__pycache__", ".pytest_cache", ".git")
-OWN_FILES = frozenset(str(HERE / name) for name in ("result_cache.py", "result_record.py", "source_index.py"))
+OWN_FILES = frozenset(str(HERE / name) for name in ("result_blob.py", "result_cache.py", "result_record.py", "source_index.py"))
 OWN = frozenset(Path(path).relative_to(REPO).as_posix() for path in OWN_FILES
                 if Path(path).is_relative_to(REPO))     # keyed as the environment, never as a piece
 EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begin (it imports pytest only)
