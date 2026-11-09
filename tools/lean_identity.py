@@ -57,9 +57,15 @@ def compiler_files(formal: Path) -> list[Path]:
 
     lib, lean_lib = sysroot / "lib", sysroot / "lib" / "lean"
     rest = [*files(sysroot / "bin"), *files(lean_lib, lambda p: LIBRARY.fullmatch(p.name)),
-            *files(sysroot / "include" / "lean"),
-            *(p for p in sorted(lib.rglob("*")) if p.is_file() and not p.is_relative_to(lean_lib))]
+            *files(sysroot / "include" / "lean"), *sorted(outside(lib, lean_lib))]
     return [lean, *(p for p in rest if p != lean)]
+
+
+def outside(root: Path, skip: Path):
+    """Every regular file under ``root`` except under ``skip`` (pruned, not walked: lib/lean holds ~45k oleans)."""
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if Path(folder, d) != skip]
+        yield from (path for name in names if (path := Path(folder, name)).is_file())
 
 
 def file_digest(path: Path, memo: dict[str, list]) -> str:

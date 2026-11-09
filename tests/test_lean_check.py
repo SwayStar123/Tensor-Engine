@@ -19,9 +19,21 @@ RACE_MESSAGE = "lean_check: inputs changed during the check; result discarded\n"
 GOOD_B = "import A\n\ntheorem t : a = 1 := rfl\n\ntheorem u : a + 1 = 2 := rfl\n"
 
 
+@pytest.fixture(scope="session")
+def toolchain_memo(tmp_path_factory):
+    """The real toolchain's digests, hashed once per session (each toy project would re-hash ~1 GB otherwise)."""
+    folder = tmp_path_factory.mktemp("memo")
+    shutil.copy(FORMAL / "lean-toolchain", folder / "lean-toolchain")
+    with lean_identity.memoised(folder) as memo:
+        lean_identity.compiler_digest(folder, memo)
+    return (folder / ".lake" / "digests.json").read_text(encoding="utf-8")
+
+
 @pytest.fixture
-def project(tmp_path, monkeypatch):
+def project(tmp_path, monkeypatch, toolchain_memo):
     shutil.copy(FORMAL / "lean-toolchain", tmp_path / "lean-toolchain")
+    (tmp_path / ".lake").mkdir()
+    (tmp_path / ".lake" / "digests.json").write_text(toolchain_memo, encoding="utf-8")
     (tmp_path / "lakefile.toml").write_text('name = "Toy"\n[[lean_lib]]\nname = "A"\n[[lean_lib]]\nname = "B"\n[[lean_lib]]\nname = "C"\n')
     (tmp_path / "lake-manifest.json").write_text(json.dumps(MANIFEST))
     (tmp_path / "A.lean").write_text("def a : Nat := 1\n")
