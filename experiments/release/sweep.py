@@ -883,7 +883,7 @@ def generate(variant, stage, phase, results):
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--variant", choices=PROTOCOL["variants"], required=True)
-    p.add_argument("--stage", required=True)
+    p.add_argument("--stage", nargs="+", required=True)
     p.add_argument(
         "--phase",
         choices=(
@@ -914,26 +914,27 @@ def main(argv=None):
     root = Path(
         os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
     ).resolve()
-    configs = generate(a.variant, a.stage, a.phase, a.results or root / "runs")
     calibration_path, calibration = _calibration()
-    for c in configs:
-        calibrated = calibration is not None and c["stage"] in CALIBRATED_STAGES
-        print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")
-    out = root / "configs" / a.variant / a.stage
-    out.mkdir(parents=True, exist_ok=True)
-    groups = {}
-    for c in configs:
-        path = out / f"{c['name']}.json"
-        content = json.dumps(c, indent=2) + "\n"
-        if path.exists() and path.read_text() != content:
-            raise RuntimeError(f"refusing to overwrite different config: {path}")
-        path.write_text(content)
-        groups.setdefault(c["nodes"], []).append(str(path.resolve()))
-    for nodes, paths in groups.items():
-        (out.parent / f"{a.stage}-{a.phase}-n{nodes}.list").write_text(
-            "\n".join(paths) + "\n"
-        )
-    print(f"wrote {len(configs)} runs")
+    for stage in a.stage:
+        configs = generate(a.variant, stage, a.phase, a.results or root / "runs")
+        for c in configs:
+            calibrated = calibration is not None and c["stage"] in CALIBRATED_STAGES
+            print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")
+        out = root / "configs" / a.variant / stage
+        out.mkdir(parents=True, exist_ok=True)
+        groups = {}
+        for c in configs:
+            path = out / f"{c['name']}.json"
+            content = json.dumps(c, indent=2) + "\n"
+            if path.exists() and path.read_text() != content:
+                raise RuntimeError(f"refusing to overwrite different config: {path}")
+            path.write_text(content)
+            groups.setdefault(c["nodes"], []).append(str(path.resolve()))
+        for nodes, paths in groups.items():
+            (out.parent / f"{stage}-{a.phase}-n{nodes}.list").write_text(
+                "\n".join(paths) + "\n"
+            )
+        print(f"wrote {len(configs)} runs")
 
 
 if __name__ == "__main__":
