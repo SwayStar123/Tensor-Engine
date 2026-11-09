@@ -11,8 +11,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - Llama's seed count pending the user's choice (95 % bound / plug-in): 128–2048 no bound at the 6-seed pilot
     (plug-in 461028), (a) 4096 as a sixth width 274 / 28, (a)+(b) 206 / 21 and 221 / 23, (a)+(c) 45 / 13 and
     100 / 18. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
-  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
-    free of a slow decay; its conformance count needs a pilot in more than 15 GB.
+  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
+    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
+    get a registered 2800-seed pilot (expected count 17419, ≈ 0.7 GPU-h with the gate; PROTOCOL change log 2026-11-09,
+    DeepSeek's pilot); its conformance count needs a pilot in more than 15 GB.
   - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09; drift-0
     power 1.00 on the toy, 0.14–0.39 on the synthetic laws); the divergence fail rule is interim pending P38's
     divergence-valid exact test. A test using the widths' joint law instead of Bonferroni

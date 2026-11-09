@@ -359,7 +359,7 @@ def _vanishing_run(tmp_path, power, seeds):
     on_range = isinstance(seeds, range)
     _, result = _run_coord(tmp_path, ",".join(map(str, VANISHING_WIDTHS)), 2, None if on_range else seeds, on_range,
                            ARMS=("engine",), build=vanishing, skip_conformance=True,  # rows only: slopes and fits
-                           **({"pilot_seeds": lambda widths: seeds} if on_range else {}))
+                           **({"rows_pilot_seeds": lambda arch, widths: seeds} if on_range else {}))
     changes = _changes(result["criteria"])
     assert changes and all(row["slope_holds"] and row["low_side"] for row in changes)
     return result["seeds"], result["criteria"]
@@ -1410,6 +1410,34 @@ def test_pilot_seeds_leave_every_hotelling_test_three_denominator_df():
     assert coord.pilot_seeds(len(coord.WIDTHS["deepseek"])) == range(first, first + 6)
     for widths in range(3, 9):
         assert len(coord.pilot_seeds(widths)) - (widths - 2) == 3
+
+
+def test_rows_pilot_seeds_take_a_registered_size_at_the_models_registered_widths_only():
+    """`coord.PILOT_SIZES` sizes the rows' pilot at its model's registered widths; a model without an entry, or other
+    widths, run `coord.pilot_seeds` (no extra seeds)."""
+    first = coord.PILOT_FIRST_SEED
+    assert "llama" not in coord.PILOT_SIZES
+    assert coord.rows_pilot_seeds("llama", list(coord.WIDTHS["llama"])) == coord.pilot_seeds(len(coord.WIDTHS["llama"]))
+    assert coord.rows_pilot_seeds("deepseek", list(coord.WIDTHS["deepseek"])) == range(
+        first, first + coord.PILOT_SIZES["deepseek"])
+    assert coord.rows_pilot_seeds("deepseek", [128, 256, 512]) == coord.pilot_seeds(3)
+
+
+def test_coord_pilot_runs_the_registered_size_on_its_rows_and_pilot_seeds_on_module_conformance(tmp_path):
+    """A model registered at 4 pilot seeds at widths 128 / 256 (`coord.PILOT_SIZES`, `coord.WIDTHS` patched): its
+    pilot measures every row at 4 seeds from PILOT_FIRST_SEED and module_conformance at `coord.pilot_seeds`' 3."""
+    seen = []
+
+    def conformance(cfg, **options):
+        seen.append(options)
+        return {"width": [Check("forward", "powered", 0.0, 0.1, 0.002, 3)]}
+
+    _, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True, engine_conformance=conformance,
+                           WIDTHS={**coord.WIDTHS, "llama": (128, 256)}, PILOT_SIZES={"llama": 4})
+    first = coord.PILOT_FIRST_SEED
+    assert result["seeds"] == list(range(first, first + 4)) and result["conformance_seeds"] == 3
+    assert all(len(values) == 4 for row in result["criteria"] for values in row["rms"].values())
+    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(3, first)]
 
 
 @pytest.mark.parametrize("seeding", [["--seeds", "4"], ["count", 4, 2], ["count", 2, 4]],
