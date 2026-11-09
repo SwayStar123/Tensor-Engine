@@ -1113,9 +1113,6 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         name = op.param.name if op.param else None
         own, means = splits.get(op.output, (None, None))
         fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
-                  "own": "_" if own is None else _l(own),
-                  "means": "_" if means is None else ";".join(
-                      f"{i}>{'|'.join(_m(m) for m in ms)}" for i, ms in means.items()),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
                   # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
@@ -1123,6 +1120,10 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
                   "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
         if "copy_axis" in op.attrs:     # solve's copy deviation of each input along it (`Deviation`, `OnCopies`)
             fields.update(deviations=_devs(op, _copies(op, ctx)[1]))
+        if own is not None:             # solve's forward split (`solve._forward`), sent only where it has one
+            fields.update(own=_l(own))
+        if means is not None:
+            fields.update(means=";".join(f"{i}>{'|'.join(_m(m) for m in ms)}" for i, ms in means.items()))
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
@@ -1279,7 +1280,7 @@ def test_sweep_carries_the_own_split(monkeypatch, rates):
         fields = {f["oname"]: f for f in (dict(field.split("=", 1) for field in unquote(enc).split())
                                           for enc in query.split(" ops=", 1)[1].split(","))}
         assert fields["head"]["own"] == _l(calls[-1][-1][args[0].tensors["head"]][0]) != "_"
-        assert all(f["means"] == "_" for f in fields.values())
+        assert not any("means" in f for f in fields.values())
     values = _sweep_query(args, values_only=True, calls=calls)
     with monkeypatch.context() as m:
         m.setattr(solve, "_forward", lambda op, xs, p, ctx, own, means=None: rules.forward(op, xs, p, ctx))
