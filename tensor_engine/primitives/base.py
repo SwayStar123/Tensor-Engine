@@ -502,6 +502,11 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
 
+    def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
+        """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at
+        the same positions; None: no exact map (the default)."""
+        return None
+
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
         softmax's logits); None: not derived. Default: a value-preserving input's."""

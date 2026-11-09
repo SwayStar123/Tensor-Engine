@@ -28,7 +28,7 @@ from __future__ import annotations
 import math
 from itertools import combinations
 
-from .. import lineage, provenance, rulelang, rules
+from .. import coordinates, provenance, rulelang, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -242,19 +242,19 @@ def _upstream(tensor: Tensor, fact):
                  if (found := _upstream(producer.inputs[index], fact)) is not None), None)
 
 
-def _values(tensor: Tensor) -> tuple[Tensor, dict]:
-    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, and where it holds them:
-    the root's lineage carried down that path by the rules' coordinate maps (`Primitive.lineage`: own pieces where a
-    regroup keeps each flat coordinate, spread where a permutation moves them), so two tensors hold the same values at
-    the same coordinates only if both agree."""
+def _held(tensor: Tensor) -> tuple[Tensor, tuple] | None:
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, and the root coordinate
+    each of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps); None where a rule
+    on the path has no exact map (not guessed)."""
     from . import of
     path = []
     while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
-        path.append((tensor.producer, kept[0]))
+        path.append(tensor.producer)
         tensor = tensor.producer.inputs[kept[0]]
-    held = lineage.source(tensor.name, tensor.dims)
-    for op, index in reversed(path):
-        held = of(op).lineage(op, [held if i == index else {} for i in range(len(op.inputs))], None)
+    held = coordinates.source(tensor.name, tensor.dims)
+    for op in reversed(path):
+        if (held := of(op).held_coordinates(op, held)) is None:
+            return None
     return tensor, held
 
 
@@ -392,8 +392,8 @@ class DeltaRule(Primitive):
         # q holds k's values, erasing, no write strength, a unit key: theta = ||k||^2 = 1, so o_t = v_t (claims.DELTA_RULE_SELF_READ)
         k = op.inputs[1]
         unit = _upstream(k, lambda primitive, producer: primitive.unit_l2_over(producer))
-        (q_root, q_held), (k_root, k_held) = _values(op.inputs[0]), _values(k)
-        same = q_root is k_root and q_held == k_held
+        q_held, k_held = _held(op.inputs[0]), _held(k)
+        same = None not in (q_held, k_held) and q_held[0] is k_held[0] and q_held[1] == k_held[1]
         if not (op.attrs["erase"] and same and "beta" not in op.attrs["slots"] and unit == k.dims[-1:]):
             return ()
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
