@@ -26,7 +26,7 @@
 * `clip_factor` / `score_clip_factors`: QK-Clip's factor on a bilinear score from the score's trained scale
   (`claims.QK_CLIP`); the executed clip is `score_clip.ScoreClip`.
 
-Imported by `calculus` (which the transforms register with); torch-free (the execution is in `torch_precond`).
+Imported by `calculus` (which the transforms register with); torch-free (the execution is in `torch_optim`).
 """
 from __future__ import annotations
 
@@ -84,9 +84,9 @@ class UnitRMS(Wrapper):
     scalar_multiple = True
     clip_premise = None         # the rescale to a target RMS sets the step's size, as the clip would
 
-    def lag_response(self, t, uses, betas=None):
+    def lag_response(self, t, uses):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
-        return self.inner.lag_response(t, uses, betas) if self.by == "shape" else None
+        return self.inner.lag_response(t, uses) if self.by == "shape" else None
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -119,6 +119,11 @@ class UnitRMS(Wrapper):
     def _shape_fixed(self) -> bool:
         # `Transform.full_rank_rms` is None at every shape or at none: (1, 1) probes all
         return self.inner.full_rank_rms(1, 1) is not None
+
+    @property
+    def second_moment_sized(self):
+        # by="actual" renormalises each step to RMS gamma: v does not set the size
+        return self.by == "shape" and self.inner.second_moment_sized
 
     @property
     def entrywise(self):
@@ -302,8 +307,6 @@ class Balanced(Transform):
     normalises_after_filter = True
     output = MOMENTUM / Norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
 
-    state_moments = frozenset(("first",))
-
     def below_damping_degree(self):
         return None
 
@@ -478,7 +481,7 @@ class SignOrthogonal(Orthogonal):
         reading = read_rank(geometry, self)
         return reading.rank == "one" and reading.base == 1 and self.momentum == 0
 
-    def lag_response(self, t, uses, betas=None):
+    def lag_response(self, t, uses):
         """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
         return None
 
@@ -582,9 +585,7 @@ class PostSecondMoment(Wrapper):
     clip_premise = None             # and renormalises a clipped step
     spectral = False                # D Q is not U f(S) V^T
 
-    @property
-    def state_moments(self):
-        return self.inner.state_moments | frozenset(("second",))
+    keeps_second_moment = True
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)

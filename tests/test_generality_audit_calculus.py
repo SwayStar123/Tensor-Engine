@@ -5,7 +5,8 @@ import torch
 
 from tensor_engine import ADAM, Sphere, TrainingScale, derive_for, parameterize, validate
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
-from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, MemoryClass, Orthogonal, lag_bounds, lag_count
+from tensor_engine.calculus import (SHAMPOO2, Chain, Elementwise, Grafted, Identity, MemoryClass, Orthogonal,
+                                    executed_transforms)
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import lookup_mlp, mlp
 from tensor_engine.precision.range import stored_tensors
@@ -21,26 +22,46 @@ def _w_h1_schedule(optimizer):
     return parameter_schedules(derive_for(mlp(biases=False), optimizer), optimizer, TrainingScale.weak_force())["W_h1"]
 
 
-def _executed_state(optimizer, d, name):
-    """The executed EngineOptimizer state of one step of ``name``'s group (transform and manifold from the descriptor)."""
-    r = d.params[name]
-    manifold = optimizer.manifold_for(r.param, r.geometry)
-    group = {"transform": optimizer.transform_for(r.param, r.geometry), "betas": (0.9, 0.99), "eps": 1e-8, "lr": 1e-3}
+def _state_tensors(state):
+    for value in state.values():
+        if isinstance(value, dict):
+            yield from _state_tensors(value)
+        elif torch.is_tensor(value):
+            yield value
+
+
+def _executed_state(transform, manifold=None, grad_scale=1.0):
+    """The tensors in the EngineOptimizer state after one step on a fixed gradient times ``grad_scale``."""
+    group = {"transform": transform, "betas": (0.9, 0.99), "eps": 1e-8, "lr": 1e-3}
     if manifold is not None:
         group |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
-    w = torch.nn.Parameter(torch.randn(8, 8))
+    generator = torch.Generator().manual_seed(0)
+    w = torch.nn.Parameter(torch.randn(8, 8, generator=generator))
     opt = EngineOptimizer([{"params": [w], **group}])
-    w.grad = torch.randn(8, 8)
+    w.grad = grad_scale * torch.randn(8, 8, generator=generator)
     opt.step()
-    state = opt.state[w]
-    return state.get("inner", state)
+    return list(_state_tensors(opt.state[w]))
+
+
+def _executed_second_moment(transform, manifold=None):
+    """Whether the executed state holds a statistic even in the gradient and set by it (a second moment): a tensor
+    equal at g and -g and different from its value at g = 0."""
+    kept, flipped, zero = (_executed_state(transform, manifold, scale) for scale in (1.0, -1.0, 0.0))
+    return any(torch.allclose(a, b) and not torch.allclose(a, c) for a, b, c in zip(kept, flipped, zero))
+
+
+@pytest.mark.parametrize("transform", executed_transforms(), ids=lambda t: t.name)
+def test_declared_second_moment_is_the_executed_state(transform):
+    assert transform.keeps_second_moment == _executed_second_moment(transform)
 
 
 @pytest.mark.parametrize("optimizer", [Sphere(ADAM, step="raw"), Sphere(ADAM), LAMB], ids=lambda o: o.name)
 def test_range_lists_the_executed_second_moment(optimizer):
     """The executed step keeps v (its state), so the stored-tensor range must list W_h1's second moment."""
     d = derive_for(mlp(biases=False), optimizer)
-    assert "v" in _executed_state(optimizer, d, "W_h1")
+    r = d.params["W_h1"]
+    transform, manifold = optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry)
+    assert _executed_second_moment(transform, manifold)
     rows, _ = stored_tensors(d, optimizer)
     assert ("second moment", "W_h1") in {(t.kind.value, t.name) for t in rows}
 
@@ -110,28 +131,20 @@ def test_full_rank_premise_is_checked_against_the_base_counts(build, param):
     assert full is None or full == _rule_or_refused(graph, SHAMPOO2.with_settings(rank="auto"), param)
 
 
-def test_slow_orthogonal_lags_use_the_executed_betas():
-    slow = Orthogonal(memory_class="slow")
-    betas = (0.6, 0.99)
-    control = Orthogonal(momentum=betas[0])
-    assert np.array_equal(slow.lag_response(16, 64.0, betas), control.lag_response(16, 64.0))
-    assert lag_count(slow, 64.0, betas) == lag_count(control, 64.0)
-    assert lag_bounds(slow, 64.0, betas) == lag_bounds(control, 64.0)
-
-
 @pytest.mark.parametrize("optimizer", [Sphere(ADAM, step="raw"), Sphere(ADAM), LAMB])
 def test_wrappers_keep_state_even_when_the_step_is_resized(optimizer):
     d = derive_for(mlp(biases=False), optimizer)
     r = d.params["W_h1"]
-    assert optimizer.state_moments(r.param, r.geometry) == ADAM.state_moments(r.param, r.geometry)
+    assert optimizer.transform_for(r.param, r.geometry).keeps_second_moment == ADAM.transform.keeps_second_moment
     assert optimizer.second_moment_sized(r.param, r.geometry) == (
         optimizer.records_for(r.param, r.geometry)[0].grade == ADAM.transform.output.grade)
 
 
-def test_graft_state_is_the_union_but_size_is_the_norms():
-    from tensor_engine.calculus import Grafted, Identity
+def test_graft_executes_both_parts_state_but_its_schedule_is_the_norms():
     graft = Grafted(Identity(), Elementwise())
-    assert graft.state_moments == graft.norm.state_moments | graft.direction.state_moments
-    assert "second" in graft.state_moments
-    assert graft.second_moment_sized == graft.norm.second_moment_sized
-    assert graft.second_moment_bias_corrected == graft.norm.second_moment_bias_corrected
+    assert _executed_second_moment(graft) == _executed_second_moment(graft.direction)
+    assert not _executed_second_moment(graft.norm)
+    scale = TrainingScale.weak_force()
+    grafted, norm = schedule(graft, scale), schedule(graft.norm, scale)
+    assert (grafted.lr, grafted.one_minus_beta1, grafted.one_minus_beta2) == (norm.lr, norm.one_minus_beta1,
+                                                                              norm.one_minus_beta2)

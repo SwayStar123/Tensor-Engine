@@ -41,7 +41,7 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 |---|---|---|---|---|
 | Muon `Orthogonal` | fixed (default) | `undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)` | at b = 2/3 this is the paper's class: lr ~ K^{−1} | fuzzer A10: (B/D)^{1/2}, B^{+0.51}, K^{−0.56} (μ = 0.5) [REPORT.md:241, 302] |
 | | slow | `B D^-1` / `1` (executes and declares β1) | — | — |
-| | hybrid | `ValueError: second_moment_sized: transform muon has no second-moment-sized step` (the constructor `Orthogonal(memory_class="hybrid")` refuses earlier, calculus.py:1317) | — | — |
+| | hybrid | `ValueError: keeps_second_moment: transform muon has no running second moment` (the constructor `Orthogonal(memory_class="hybrid")` refuses earlier, calculus.py:1317) | — | — |
 | `Dual` spectral / columns / rows | fixed (default) | as Muon fixed (`transform dual ...`); task 79: columns / rows `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` | as Muon | — |
 | | slow (`memory_class="slow"`) | as Muon slow | — | — |
 | `Dual` sign | fixed | as Muon fixed; task 79: `B^(1/2) D^(-1/2)` / `B^(1/2) D^(-1/2)` | as Muon | — |

@@ -2,7 +2,7 @@
 and the claims hold for the code torch executes.
 
 (a) tests pass today: the claim's exponent reading equals what each transform computes, and the exact identities
-    hold numerically for the executed optimizer code (`torch_optim`, `torch_precond`), CPU float64.
+    hold numerically for the executed optimizer code (`torch_optim`), CPU float64.
 (b) tests marked ``# needs rule integration`` fail until `tensor_engine/calculus.py` reads its exponents from the
     claims (changing a claim's coefficient must change the transform's output)."""
 import itertools

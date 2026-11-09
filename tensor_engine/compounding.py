@@ -247,7 +247,7 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             gradient = _sum(gradient, Undetermined(error) if error else b)
             assumes.append(dominance)
         moments = (None, None, None)
-        if "second" in optimizer.state_moments(r.param, r.geometry):
+        if optimizer.transform_for(r.param, r.geometry).keeps_second_moment:
             decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
             moments = (decay, _sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half))

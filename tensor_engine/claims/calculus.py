@@ -1,7 +1,7 @@
 """Optimizer calculus (`tensor_engine/calculus.py`): each transform's entry scale and where its damping sits.
 
 The claims are about the *mathematical* transform (plain Mathlib matrices, sums, square roots, the continuous
-functional calculus): the transforms are executed by `torch_optim.py` / `torch_precond.py`, and the Newton-Schulz
+functional calculus): the transforms are executed by `torch_optim.py`, and the Newton-Schulz
 iteration behind Muon belongs to the Updates area. Exceptions state executed Lean ops: `spectral_entry_scale`
 (`Ops.orthogonalise`) and `adam_damping` (`Ops.adamUpdate`).
 Where a claim restates an executed recursion (Adam's moments, Lion's momentum, SGD momentum) the recursion is
@@ -815,7 +815,7 @@ ROTATED_RANK_ONE = Claim(
                "QL's first column a/|a|: the sign step is (a/|a|) sign(b)^T with ||S||_F^2 = #{b != 0}: the "
                "rotated side collects into one coordinate, the unrotated side keeps Adam's dense +-1 entries "
                "(the one-sided rule's rotated_in = 1). About mathematical matrices, not an executable op "
-               "(tests/test_claims_calculus.py checks (1) on the executed `torch_precond` SOAP at step 1)."),
+               "(tests/test_claims_calculus.py checks (1) on the executed `torch_optim` SOAP at step 1)."),
     terms=(),
     facts={"own_eigenbasis_sign_step_is_unit_rank_one": _OWN_EIGENBASES + "\n      " + _UNIT_RANK_ONE_STEP},
     lean_identity="\n(" + _OWN_EIGENBASES + """
@@ -889,7 +889,7 @@ ROTATED_DAMPING = Claim(
                "reduction is an assumption, not covered (the identity is the spread-0, rank-one case). The "
                "full-rank two-sided case (eps on the singular values) is not this claim. About the mathematical "
                "transform (Mathlib matrices); tests/test_claims_calculus.py compares the two-sided formula with "
-               "the executed `torch_precond` code (the one-sided variant is not executed anywhere). Blocked "
+               "the executed `torch_optim` code (the one-sided variant is not executed anywhere). Blocked "
                "SOAP (the rule passes block sizes: rotated_out = the block's fan) is covered by applying the "
                "identity per block (each block is its own rank-one problem with its own bases). The claim is "
                "about step 1 (zero EMAs, fresh bases); that the same reading holds at every later step (EMA "

@@ -120,17 +120,17 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
         if r.mu is None:
             continue
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
+        stored = (ONE + optimizer.step_gradient(r), fi, fo)        # the same stored gradient under both readings
+        readings = [(opt.transform_for(r.param, r.geometry), opt.structure_for(r.param, r.geometry),
+                     opt.rank_for(r.param, r.geometry), positions)
+                    for opt, positions in ((one_optimizer, ONE), (optimizer, d.graph.positions))]
+        if readings[0] == readings[1]:
+            continue
 
-        def gain(opt, positions):
-            how = opt.structure_for(r.param, r.geometry)
-            rank = opt.rank_for(r.param, r.geometry)
+        def gain(transform, how, rank, positions):
             action = max(g.get(axis) for g in update_gains(fi, fo, how, positions=positions, rank=rank))
-            lr = opt.lr(r, ONE)
-            if not isinstance(lr, Mono):
-                raise ValueError(f"{name}: rank-one update gain is undetermined: {lr}")
-            entry = r.mu - lr
-            return entry.get(axis) + action
-        lift = gain(one_optimizer, ONE) - gain(optimizer, d.graph.positions)
+            return transform.entry(*stored).get(axis) + action     # the weight scale of a relative step cancels
+        lift = gain(*readings[0]) - gain(*readings[1])
         if lift != 0:
             lifted[name] = lift
     return lifted
@@ -140,13 +140,16 @@ def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
     lifted = rank_one_lifts(d, axis)
 
     def lift(op):
-        return (lifted[op.param.name],) if op.param is not None and op.param.name in lifted else ()
-    reached = forward_reach(d.graph, lift)
+        return ((op.param.name, lifted[op.param.name]),) if op.param is not None and op.param.name in lifted else ()
     found = {}
-    for name, lifts in reached.items():
-        sides = {LOWER if value > 0 else UPPER for value in lifts}
+    for name, marks in forward_reach(d.graph, lift).items():
+        sides = {LOWER if value > 0 else UPPER for _, value in marks}
         if len(sides) != 1:
             raise ValueError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
-        found["delta", name] = Bound(sides.pop(), f"a rank-one first step changes the resolved update gain by "
-                                                 f"{', '.join(map(str, lifts))} along {axis}")
+        readings = (d.row_steps[0].rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
+        premises = next((reading.premises for reading in readings if reading is not None and reading.premises), ())
+        found["delta", name] = Bound(
+            sides.pop(), "a rank-one first step changes the resolved update gain of "
+                         f"{', '.join(f'{p} by {value}' for p, value in marks)} along {axis}",
+            premises[0] if premises else None)
     return found

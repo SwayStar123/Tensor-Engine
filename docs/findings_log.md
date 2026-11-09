@@ -12,7 +12,7 @@ the unconstrained schedule. Normalised spheres, tangent steps and trust ratios s
 and bias correction from their norm part while retaining both parts' state.
 
 Orthogonal's per-lag amplitudes are p(h_k / (norm(h) sqrt(uses))) for the executed filter h. Slow memory needs emitted
-beta1; without it the lag lift is undetermined, rather than fixed at momentum 0.95. Rank-one bounds compare total
+beta1, so its lag lift is undetermined, rather than fixed at momentum 0.95. Rank-one bounds compare total
 update gains: the entry scale plus the unit-entry action fan_in - min(rank, fan_in, fan_out)/2. Polar Muon's rank-
 dependent entry scale cancels its action difference; Shampoo2's inverse singular map instead makes the one-use total
 smaller (an upper bound). AdaMuon's normalised entries retain its lower bound, and one-position Adam has no lift.

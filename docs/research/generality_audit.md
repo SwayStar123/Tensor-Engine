@@ -70,7 +70,7 @@ Effort: S < 1 day, M days, L a week+.
 - **O-1a:** executed moment declarations retain v in range and compounding under every wrapper.
 - **O-1b:** raw spheres keep the inner moving-beta bound; only resized steps suppress it.
 - **O-1c:** raw spheres retain the inner hybrid schedule.
-- **O-3:** lag responses read executed betas or report an undetermined lift.
+- **O-3:** a slow-memory Orthogonal has no lag response (undetermined lift) instead of momentum 0.95's.
 - **A2-2:** signed total-gain differences give Shampoo2 an upper bound and retain AdaMuon's lower bound.
 - **O-7:** duplicate execution and test-only aliases removed; callers use the real APIs.
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).

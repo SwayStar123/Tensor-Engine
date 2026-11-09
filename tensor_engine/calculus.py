@@ -120,10 +120,6 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
-    def state_moments(self, param, geometry: ParamGeometry) -> frozenset[str]:
-        """Moments kept by the executed transform tree, including beneath normalisation."""
-        return self.transform_for(param, geometry).state_moments
-
     def second_moment_sized(self, param, geometry: ParamGeometry) -> bool:
         """Whether a running second moment sets the step size."""
         return False
@@ -431,7 +427,7 @@ class Transform:
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
     # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`)
     clip_premise: Stated | None = None
-    state_moments = frozenset()     # executed moments, independent of what sizes the final step
+    keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
     second_moment_sized = False     # a running second moment sets the step size
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
@@ -538,9 +534,9 @@ class Transform:
         reading: itself, if its ``rank`` is "auto"; None: they rest on none."""
         return self if self.unresolved_rank else None
 
-    def lag_response(self, t: int, uses: float, betas=None):
+    def lag_response(self, t: int, uses: float):
         """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
-        directions each (`LAG_LIFT`), a numpy array; None: not derived or the executed betas are unknown."""
+        directions each (`LAG_LIFT`), a numpy array; None: not derived."""
         return None
 
     def _read_rank(self, geometry: ParamGeometry):
@@ -555,7 +551,7 @@ class Transform:
 
     def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
-        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
+        ``state`` (`torch_optim`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
         matrix the step updates (read by a weight-relative step, `relative.Relative`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
@@ -681,7 +677,7 @@ class Wrapper(Transform):
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
-    state_moments = _inner("state_moments")
+    keeps_second_moment = _inner("keeps_second_moment")
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damping = _inner("damping")
@@ -820,8 +816,6 @@ class Identity(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     output = MOMENTUM
     centred_response = True
-
-    state_moments = frozenset(("first",))
 
     def __post_init__(self):
         try:
@@ -1119,8 +1113,8 @@ class Elementwise(Transform):
         return (self.divisor if self.power == 1 else self._estimate,)
 
     @property
-    def state_moments(self):
-        return frozenset(("first", "second")) if self.damped else frozenset(("first",))
+    def keeps_second_moment(self):
+        return self.damped
 
     @property
     def second_moment_sized(self):
@@ -1685,16 +1679,16 @@ def _cap_below_fans(cap: BaseCount, fans, axis: str) -> tuple[float, BaseCount] 
 
 
 @functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
-def lag_bounds(transform: Transform, uses: float, betas=None) -> tuple[float, float] | None:
+def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
     """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
     per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
     None where the response is not derived."""
-    stationary = lag_count(transform, uses, betas)
+    stationary = lag_count(transform, uses)
     if stationary is None:
         return None
-    first, low, high, t = transform.lag_response(1, uses, betas)[0] ** 2, 1.0, stationary, 1
+    first, low, high, t = transform.lag_response(1, uses)[0] ** 2, 1.0, stationary, 1
     while True:
-        partial = float(np.sum(transform.lag_response(t, uses, betas) ** 2) / first)
+        partial = float(np.sum(transform.lag_response(t, uses) ** 2) / first)
         low, high = min(low, partial), max(high, partial)
         if abs(partial - stationary) <= 1e-9 * stationary:
             return low, high
@@ -1702,15 +1696,15 @@ def lag_bounds(transform: Transform, uses: float, betas=None) -> tuple[float, fl
 
 
 @functools.lru_cache(maxsize=1 << 14)       # as `lag_bounds`, which reads it at each R
-def lag_count(transform: Transform, uses: float, betas=None) -> float | None:
+def lag_count(transform: Transform, uses: float) -> float | None:
     """The stationary L = sum_k a_k^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at ``uses`` directions
     per lag (refused where it is not summable); None where the response is not derived."""
-    first = transform.lag_response(1, uses, betas)
+    first = transform.lag_response(1, uses)
     if first is None:
         return None
 
     def at(t):
-        return float(np.sum(transform.lag_response(t, uses, betas) ** 2) / first[0] ** 2)
+        return float(np.sum(transform.lag_response(t, uses) ** 2) / first[0] ** 2)
     t, count = 64, at(64)
     while t < 1 << 20:
         t *= 2
@@ -1855,8 +1849,6 @@ class Orthogonal(Transform):
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
 
-    state_moments = frozenset(("first",))
-
     def __post_init__(self):
         try:
             object.__setattr__(self, "memory_class", MemoryClass(self.memory_class))
@@ -1999,11 +1991,12 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self._mu(betas))
 
-    def lag_response(self, t, uses, betas=None):
-        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
-        if betas is None and self.memory_class is not MemoryClass.FIXED:
+    def lag_response(self, t, uses):
+        """The orthogonaliser's map of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F);
+        None unless the executed filter is fixed (slow memory runs the emitted beta1, not ``momentum``)."""
+        if self.memory_class is not MemoryClass.FIXED:
             return None
-        h = self.momentum_filter(betas)(np.arange(t))
+        h = self.form.filter(self.momentum)(np.arange(t))
         return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
     def limit_rule(self):
@@ -2118,7 +2111,7 @@ class Kronecker(Transform):
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
 
-    state_moments = frozenset(("first", "second"))
+    keeps_second_moment = True
 
     def __post_init__(self):
         try:
@@ -2311,7 +2304,7 @@ class Rotated(Transform):
     second_moment_sized = True
     second_moment_bias_corrected = True
 
-    state_moments = frozenset(("first", "second"))
+    keeps_second_moment = True
 
     def __post_init__(self):
         try:
@@ -2528,8 +2521,8 @@ class Grafted(Transform):
         return self.norm.weight_relative
 
     @property
-    def state_moments(self):
-        return self.norm.state_moments | self.direction.state_moments
+    def keeps_second_moment(self):
+        return self.norm.keeps_second_moment or self.direction.keeps_second_moment
 
     @property
     def second_moment_sized(self):
@@ -3165,8 +3158,7 @@ class Assignment(Optimizer):
     def second_moment_sized(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
         # Raw retractions keep the inner step; normalised and tangent steps set their own size.
-        return (manifold is None or not manifold.normalises_after_filter(False)) and optimizer.second_moment_sized(
-            param, geometry)
+        return (manifold is None or manifold.step == ManifoldStep.RAW) and optimizer.second_moment_sized(param, geometry)
 
     def memory_class_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

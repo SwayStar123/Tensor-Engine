@@ -288,13 +288,13 @@ ROTATED_PAIRING = Claim(
 
 GRAFTED_PAIRING = Claim(
     name="grafted_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Grafted (Q1#Q2; no executor in torch_precond, so a statement about the math)",
+    used_by=f"{_NOT_ROUTED}: calculus.Grafted (Q1#Q2; no executor, so a statement about the math)",
     statement=("Grafting Q1#Q2 takes the direction B = Q2(G) rescaled to the Frobenius norm of A = Q1(G), with the "
                "grafting damping eps >= 0 on ||B||_F: S = ||A||_F / (||B||_F + eps) B (eps = 0 is `graft_norm`). Then "
                "<G, S>_F = ||A||_F / (||B||_F + eps) <G, B>_F (exact), and for A != 0, B != 0 the grafted step pairs "
                "positively iff the direction does: <G, S> > 0 iff <G, B> > 0. So Grafted inherits the pairing of its "
                "direction transform (the claims above) whenever its norm transform's output is nonzero. Grafted is "
-               "not executed (no `torch_precond` executor)." + _FREE),
+               "not executed (no executor)." + _FREE),
     terms=(),
     lean_identity="""
 ∀ (m n : ℕ) (G A B : Fin m → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →

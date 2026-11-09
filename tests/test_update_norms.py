@@ -119,6 +119,12 @@ def test_unit_rms_rule_data_keeps_the_inners_second_moment(inner, normalised):
         assert schedule(UnitRMS(inner), TrainingScale.weak_force()).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
 
+def test_unit_rms_by_actual_renormalises_so_the_inners_second_moment_does_not_size_the_step():
+    inner = Elementwise(memory_class="fixed")
+    assert transform_rule_data(UnitRMS(inner)).second_moment_sized
+    assert not transform_rule_data(UnitRMS(inner, by="actual")).second_moment_sized
+
+
 # ----- UnitRMS: execution ----------------------------------------------------------------------------------------------
 
 def test_executed_rms_matching_is_the_published_formula():

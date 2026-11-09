@@ -33,7 +33,6 @@ from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_tran
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .tangent import steepest
-from .torch_precond import TransformGroups
 
 
 DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
@@ -57,6 +56,24 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
         return {**config, "sphere": False, "per": "matrix", "step": "raw"}
     config |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
     return config if manifold.constraint is None else {**config, "constraint": manifold.constraint}
+
+
+class TransformGroups:
+    """Keeps param groups' transforms (objects) out of `state_dict`, so it is plain data, and puts them back on
+    `load_state_dict` (a loaded state keeps this optimizer's transforms, as for any other construction setting)."""
+
+    def state_dict(self):
+        state = super().state_dict()
+        for group in state["param_groups"]:
+            group.pop("transform", None)
+        return state
+
+    def load_state_dict(self, state_dict):
+        transforms = [group.get("transform") for group in self.param_groups]
+        super().load_state_dict(state_dict)
+        for group, transform in zip(self.param_groups, transforms):
+            if transform is not None:
+                group["transform"] = transform
 
 
 class EngineOptimizer(TransformGroups, torch.optim.Optimizer):

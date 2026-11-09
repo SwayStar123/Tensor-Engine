@@ -60,6 +60,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
+  Open (A2-2): an executed first step of Shampoo2 and unit-RMS / Adam on a rank-one against a full-rank gradient at
+  two widths, its slope against `bounds.rank_one_lifts` (tests/test_bounds_rank.py only compares derivations).
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items
