@@ -1,10 +1,12 @@
 # Done
 - **Master defects (task 102, 2026-11-09).** #142's fixed-size built-gradient cut is the TP limit's (checked);
   replica and tied_roundtrip expectations re-derived, V4.1's k = 1 router refusal asserted; a use whose built share
-  outgrows the cap is pinned alone; a capped sweep is ScaleTooComplex, caught where Unsettled was; a geometric
-  approach the solve refuses stops early (test_damping_regime's DeepSeek case: hours to ~12 min); onset reads no
-  init-scale peak it does not size by (readout_into_stack(final_norm=True) compares under Adam / Muon); coord reads a
-  refused arm as undetermined. The solve.py NameError was not reachable (the lambda ran inside its except block).
+  outgrows the cap is pinned alone; a capped sweep is ScaleTooComplex, caught where Unsettled was; sweeps moving by one
+  ratio the solve refuses stop early. test_damping_regime's DeepSeek case: #135 made a mid-sweep cap an unsettled
+  stream `built_parts` re-read per axis (hours), #142's correct cut moved DeepSeek-V4's shares over the cap (derivation
+  ~100 s -> ~350 s); it now runs the full damping report (new work) in ~12 min. Onset reads no init-scale peak it does
+  not size by (readout_into_stack(final_norm=True) compares under Adam / Muon); coord reads a refused arm as
+  undetermined. The solve.py NameError was not reachable (the lambda ran inside its except block).
 - **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
   a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
   tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,

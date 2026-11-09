@@ -115,7 +115,7 @@
  "tests/test_crossover.py": 28.1,
  "tests/test_damping.py": 7.8,
  "tests/test_damping_observation.py": 0.0,
- "tests/test_damping_regime.py": 149.0,
+ "tests/test_damping_regime.py": 727.8,
  "tests/test_depth.py": 12.4,
  "tests/test_depth_tied.py": 31.8,
  "tests/test_depth_zero_init.py": 15.3,
