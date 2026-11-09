@@ -4820,9 +4820,9 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     return _settled(d, unsettled)
 
 
-def _ratio_read(op: Op, read, forward_attained: bool) -> Read:
+def _ratio_read(op: Op, read, attained: bool) -> Read:
     """The derivation's `Read` of a primitive's ratio read (`RegimeRead.ratio_of`)."""
-    return Read(op.output.name, op.kind, read.ratio_of.name, read.what, read.saturates, read.gain, forward_attained,
+    return Read(op.output.name, op.kind, read.ratio_of.name, read.what, read.saturates, read.gain, attained,
                 False, ratio=True, diagnostic=read.diagnostic)
 
 

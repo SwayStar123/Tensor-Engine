@@ -766,10 +766,11 @@ TWO_SCALE_SELECTION = Stated(
     "score surely 0 (the tie task 95 measured): the selection is the lexicographic top-k of (coarse score, the fresh "
     "readout (U_e - U_f).h / sqrt(fan_in)), p34 Theorem 8 at fixed lr. Assumed, not checked: frozen-program "
     "convergence (p34 works it out for router SGD; Adam's requirements differ, section 7 and Counterexample 4, so "
-    "other optimizers rest on it by assumption) and the fresh fields' joint convergence with it; the router input's trained RMS positive a.s. (eq. 44; Counterexample 7 collapses it), "
-    "which gives the nonzero limiting contrast (Lemmas 6, 9); a strict coarse cutoff wherever its tie class holds a "
-    "trained row, as boundary avoidance assumes; Lemma 5's row exclusion (no decoupled weight decay, cross-row update "
-    "or score regulariser). Its lr -> 0 limit differs (Propositions 17-18)")
+    "other optimizers rest on it by assumption) and the fresh fields' joint convergence with it; the router input's "
+    "trained RMS positive a.s. (eq. 44; Counterexample 7 collapses it), which gives the nonzero limiting contrast "
+    "(Lemmas 6, 9); a strict coarse cutoff wherever its tie class holds a trained row, as boundary avoidance assumes; "
+    "Lemma 5's row exclusion (no decoupled weight decay, cross-row update or score regulariser). "
+    "Its lr -> 0 limit differs (Propositions 17-18)")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
