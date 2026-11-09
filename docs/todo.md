@@ -57,7 +57,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, delta-rule memory,
+- **Generality audit 2 (task 88), wrong results and silent overreach.** Delta-rule memory,
   unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their domain; each has a strict
   xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
@@ -74,8 +74,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
-- **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
-  rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
+- **Per-position lineage.** Engine counts follow physical layouts and primitive maps (Q-1/Q-2, task 108).
+  Open: the Lean-side composition theorem (P0.2), position independence; growing score-bias index maps need row-exposure
+  laws, and growing spatial windows need their own Jacobian rules. → `formalization.md` "Open work by todo item"
+  Exact-zero operands need regime applicability independent of their source's scale bound (a nested uniform pool
+  gets a false vanishing-logit issue; strict regression in `test_position_counts.py`).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;

@@ -202,7 +202,7 @@ class DepthRead(Primitive):
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
-                         positions=graph.positions if positions is None else positions,
+                         positions=graph.effective_positions(stack) if positions is None else positions,
                          uses=graph._parameter_uses(stack, stack.dims, uses, name))
 
     def capture_law(self, op, laws, scales):

@@ -24,6 +24,9 @@ class Unfold(Reshape):
         # not Reshape's True for a regrouping: windows over positions
         return PositionMap()
 
+    def position_count(self, op, inputs):
+        return inputs[0]        # fixed windows and strides preserve the positions' leading power
+
     @staticmethod
     def unfold(graph, x, dims, name, config):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))

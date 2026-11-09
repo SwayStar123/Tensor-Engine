@@ -6,6 +6,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-07)
 
+Parameter gradients normalize by their own use positions relative to the loss positions. Pooling therefore keeps
+upstream gradients compression^0; growing mean-pooled classifiers derive with upstream seq^0 and one downstream
+position. Independent gradients average over each use's own count ([log](findings_log.md#2026-11-09--parameter-gradients-follow-their-use-and-loss-position-counts)).
+
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
 An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is attributed to finite memory, [log](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion)), (B/D)^1/2 for a normalised linear one (Adam), B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout ([log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).

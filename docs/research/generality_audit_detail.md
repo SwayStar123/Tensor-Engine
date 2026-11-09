@@ -4,13 +4,19 @@ Per-finding detail behind `generality_audit.md` (ranks, efforts and closed items
 in `tests/test_generality_audit_<area>.py`.
 
 ## Q-1
-- **narrow**: a pool shrinks positions by `compression`, but the hand offsets (`pool.py:259-277`) read an upstream
-  parameter's per-use gradient at the loss's per-position size: gradient compression^-1 (executed ^0), eps / SGD lr
-  follow.
-- **replacement**: a per-tensor position count (the IR's per-position lineage); each use reads its own count.
-- **covers**: compressors (CSA / HCA), token merging, strided or set pooling; fuzzer A2 (task 77); Q-2.
-- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block` (asserts the gradient exponent only).
-- **files**: `primitives/pool.py`, IR lineage.
+- **fixed:** per-tensor position counts come from physical extents or a primitive's inheriting count rule; each
+  parameter use reads its own count for loss normalization, independent averaging and default effective positions.
+
+Tensor gradients are the position-summed loss's, O(1) at each loss entry. The executed loss averages over
+P_loss positions, while a parameter reads P_use positions per sample: dL/dW = (1/P_loss) sum_uses(g ⊗ act)
+= (P_use/P_loss) mean_uses(g ⊗ act). A block-r pool has P_use=T upstream and P_loss=T/r, so its backward 1/r
+is cancelled by r and upstream gradients are compression^0. Overlap still emits T/r outputs (it combines channel
+halves, not twice as many output positions). Independent parameter-gradient terms average as P_use^-1/2 at init;
+a pooling-bias row is used at T/r blocks, giving the former +1/2 compression offset directly. Lookup rows retain
+their declared row share when counting independent terms. The conformance case reads init gradients, where those
+terms are independent, and needs neither hand offset. Hard use counts are bounded below by one; explicit hard-use
+and effective-position declarations remain distinct from physical counts.
+- **evidence:** `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance; fuzzer A2 remains closed.
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
   linear attention) S_t sums every s <= t, so the memory is the sequence. W_v loses seq^-1 (gets n^-1/2 not seq^-1
@@ -100,12 +106,19 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_routed_bias_weight_gradient_counts_its_members_share`.
 - **files**: `primitives/bias.py`, `route.py`, `base.py`.
 ## Q-2
-- **narrow**: `position_reduce.py:84-90`, `score_bias.py:42-43` refuse growing means / tables with upstream parameters
-  (same missing count lineage as Q-1).
-- **replacement**: Q-1's position count (mean over P: gradient g / P).
-- **covers**: mean-pooled classifiers, T5 relative-position tables, global pool.
-- **evidence**: `test_a_mean_pooled_readout_over_a_growing_sequence_derives` (raises ValueError today).
-- **files**: `primitives/position_reduce.py`, `score_bias.py`.
+- **fixed:** growing position means and sums carry their remaining position count through keepdim and axis removal;
+  upstream and downstream parameters derive without the former count-lineage refusals.
+
+For a mean over T positions, each upstream summed-loss gradient is g/T and P_loss=1, P_use=T, so the per-use
+factor T restores seq^0. A downstream parameter has one use per sample, including with keepdim=True; its noise
+and update action therefore use one position. Sums carry the same count lineage with their declared forward factor
+instead of the mean's 1/T. Fixed-sequence control graphs check both W_in/W_out gradient and update exponents.
+A finite score-bias index table supplies no law for its extension as queries/keys grow: an exact relative-offset row
+can have Θ(P_query) exposures, while a saturated bucket can have Θ(P_query P_key). Total counts alone cannot choose
+between them. Its growing-table refusal stays open until a row-exposure declaration accompanies the executed map.
+Spatial pooling still requires fixed windows/axes: its identity scale rule does not derive growing-window mean/max
+Jacobians; count lineage alone would not justify removing that guard.
+- **evidence:** `test_a_mean_pooled_readout_over_a_growing_sequence_derives`, position-reduction API tests.
 ## O-4
 - **narrow**: normalise-after-filter is forced fixed by three mechanisms (`calculus.py:2863`, `relative.py:67`,
   `update_norms.py:99`), refusing slow LAMB ("incompatible memory classes slow, fixed"). Its expected B/D is unverified

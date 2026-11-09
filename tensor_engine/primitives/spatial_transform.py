@@ -43,6 +43,12 @@ class SpatialTransform(Gather, Primitive):
             return POSITION_WISE if features else PositionMap(gathers=True)
         return PositionMap(changes=True)
 
+    def position_count(self, op, inputs):
+        transform = op.attrs["transform"]
+        if transform[0] == "pad" and any(type(amount) is not int for amount in transform[1]):
+            raise ValueError(f"{op.output.name}: runtime padding needs a verified output position layout")
+        return inputs[0]        # fixed padding, fixed resize factors and permutations preserve the leading count
+
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 

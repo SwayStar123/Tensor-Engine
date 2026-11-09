@@ -4,7 +4,7 @@ The graph records *what* each op does to scales, not its numerical values. A
 `Dim` says how a feature dimension grows with the scaling axes (``width`` for
 hidden sizes, nothing for fixed sizes such as vocabulary or input features). A
 tensor has a tuple of feature dims, e.g. ``(heads, head_dim)``. Batch and
-sequence positions are fixed-size and implicit.
+sequence positions have per-sample counts derived from physical layouts and primitive rules.
 
 Parameters get no roles or names that carry meaning: an "embedding", "hidden" or
 "readout" matrix is just a linear op whose input and output dims happen to be
@@ -25,7 +25,7 @@ from typing import Any, Union
 
 from .assumptions import Stated
 from .activations import of_scale
-from .exponents import ONE, Mono, Number
+from .exponents import ONE, Mono, Number, mono_max
 from .norm_ball import NormBall, is_column_lookup
 
 
@@ -336,17 +336,17 @@ class Graph:
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
     ``positions`` and ``uses`` are only their defaults, which a builder's corresponding argument overrides per op."""
 
-    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono | None = None) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
         gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
         Under `sde` batch scaling, P_eff / B, fixed when B grows.
-        ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
+        ``uses``: hard per-step use count for rank caps (default ``seq``; no correlation discount)."""
         self.seq = seq
         self.positions = positions
-        self.uses = uses
+        self.uses = seq if uses is None else uses
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -511,15 +511,6 @@ class Graph:
         from .primitives import of
         from .primitives.base import read_by
 
-        reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
-        if reductions:
-            if not any(op.param is param for op in self.ops):
-                del self.params[param.name]
-            reduced = ", ".join(reductions)
-            raise ValueError(
-                f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
-                "downstream parameter-gradient position counts are not represented"
-            )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
@@ -529,12 +520,14 @@ class Graph:
         read_by(op)
         return op.output
 
-    @staticmethod
-    def _untracked_position_reductions(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
-        """Growing position reductions upstream of inputs, whose remaining use count is not yet represented."""
-        reductions = [op.output.name for op in Graph.upstream_ops(inputs)
-                      if (count := op.attrs.get("untracked_position_count")) is not None and count.powers]
-        return tuple(sorted(reductions))
+    def position_count(self, tensor: Tensor) -> Mono:
+        """The tensor's positions per sample, from its executed layout or its primitive's count rule."""
+        from .positions import count
+        return count(self, tensor)
+
+    def effective_positions(self, tensor: Tensor) -> Mono:
+        """The declared independent-position count transported to this tensor's positions."""
+        return self.positions + self.position_count(tensor) - self.seq
 
     @staticmethod
     def upstream_ops(inputs: tuple[Tensor, ...]):
@@ -552,17 +545,14 @@ class Graph:
             yield op
             pending.extend(op.inputs)
 
-    @staticmethod
-    def _upstream_trainable_parameters(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
-        parameters = {op.param.name for op in Graph.upstream_ops(inputs)
-                      if op.param is not None and op.param.trainable}
-        return tuple(sorted(parameters))
-
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
-                        name: str | None = None, base: int | None = None) -> Mono:
+                        name: str | None = None, base: int | None = None, *, positions: Mono | None = None) -> Mono:
         """Hard uses: external axes times feature axes on which the parameter is broadcast. ``base``: the external
         part's traced value at the base build, recorded with the broadcast axes' as use ``name``'s (`base_uses`)."""
-        count = self.uses if uses is None else uses
+        count = uses
+        if count is None:
+            positions = self.position_count(x) if positions is None else positions
+            count = mono_max([ONE, self.uses + positions - self.seq])
         indexed = set(parameter_axes(x.dims, dims, name or x.name))
         broadcast = [dim for axis, dim in enumerate(x.dims) if axis not in indexed]
         for dim in broadcast:

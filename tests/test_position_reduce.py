@@ -4,10 +4,9 @@ import pytest
 from tensor_engine import Graph, Mono
 
 
-def test_frontend_rejects_growing_position_reduce_after_trainable_parameter():
+def test_frontend_tracks_growing_position_reduce_after_trainable_parameter():
     import torch
     from torch import nn
-    from tensor_engine.errors import FrontendError
     from tensor_engine.frontend import trace
 
     class Model(nn.Module):
@@ -23,12 +22,12 @@ def test_frontend_rejects_growing_position_reduce_after_trainable_parameter():
     def example(model):
         return (torch.randn(2, model.rows, model.columns, 3),)
 
-    with pytest.raises(
-        FrontendError,
-        match="mean: growing position reduction has reachable upstream trainable parameters linear.weight",
-    ):
-        trace(Model, example, widths=None, layouts={"x": "BTTF"},
-              axes={"rows": (4, 8), "columns": (5, 10)}, check=True)
+    traced = trace(Model, example, widths=None, layouts={"x": "BTTF"},
+                   axes={"rows": (4, 8), "columns": (5, 10)}, check=True)
+    graph = traced.graph
+    mean = next(op for op in graph.ops if op.kind == "position_reduce")
+    assert graph.position_count(mean.output) == graph.position_count(mean.inputs[0]) - mean.attrs["size"]
+    assert graph.position_count(graph.loss_inputs[0]) == Mono()
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
@@ -85,18 +84,16 @@ def test_position_reduce_downstream_linear_executes(keepdim):
                                torch.autograd.grad(expected.sum(), inputs)[0])
 
 
-def test_growing_position_reduce_rejects_downstream_parameter():
+def test_growing_position_reduce_tracks_downstream_parameter():
     graph = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     mean = graph.position_reduce(x, "mean", keepdim=True)
     activated = graph.act(mean, "relu", "activated")
 
-    with pytest.raises(
-        ValueError,
-        match="downstream: parameter downstream follows growing position reduction mean",
-    ):
-        graph.linear(activated, graph.dim("out"), "downstream")
-    assert "downstream" not in graph.params
+    downstream = graph.linear(activated, graph.dim("out"), "downstream")
+    assert downstream.producer.param is graph.params["downstream"]
+    assert downstream.producer.attrs["positions"] == graph.position_count(mean)
+    assert downstream.producer.attrs["uses"] == graph.position_count(mean)
 
 
 def test_growing_position_reduce_allows_downstream_frozen_shared_parameter():
@@ -116,18 +113,15 @@ def test_growing_position_reduce_allows_downstream_frozen_shared_parameter():
 
 
 @pytest.mark.parametrize("operation", ["mean", "sum"])
-def test_growing_position_reduce_rejects_reachable_upstream_parameter(operation):
+def test_growing_position_reduce_tracks_reachable_upstream_parameter(operation):
     graph = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     mapped = graph.linear(x, graph.dim("hidden"), "upstream")
     activated = graph.act(mapped, "relu", "activated")
 
-    with pytest.raises(
-        ValueError,
-        match=f"pooled: growing position reduction has reachable upstream trainable parameters upstream",
-    ):
-        graph.position_reduce(activated, "pooled", keepdim=True, operation=operation)
-    assert "pooled" not in graph.tensors
+    pooled = graph.position_reduce(activated, "pooled", keepdim=True, operation=operation)
+    assert graph.position_count(pooled) == graph.position_count(mapped) - pooled.producer.attrs["size"]
+    assert "upstream" in graph.params
 
 
 @pytest.mark.parametrize("count", [Mono.of(seq=1), Mono.of(length=1)])

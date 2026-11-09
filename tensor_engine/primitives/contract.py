@@ -55,6 +55,9 @@ class Contract(Primitive):
 
     builders = ("contract",)
 
+    def position_count(self, op, inputs):
+        return inputs[0] + inputs[1]
+
     def local_along(self, op, dim, index):
         return index == 0 and dim not in op.attrs["over"]       # a key position feeds every query
 

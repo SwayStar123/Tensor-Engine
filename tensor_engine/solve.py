@@ -92,7 +92,8 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, param_geometry, use_norm
+from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input, param_geometry, sequence_uses, use_norm
+from .positions import count as position_count, parameter_count
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -4852,6 +4853,11 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
     """The gradient entry scale contributed by each use of a parameter (a shared parameter sums its uses), for
     ``names`` (default: all)."""
     uses: dict[str, list[Mono]] = {}
+    counts = {}
+    losses = {position_count(graph, t, counts) for t in graph.loss_inputs}
+    if len(losses) > 1:
+        raise ValueError(f"parameter gradients need one loss position count; loss inputs have counts {losses}")
+    loss_positions = next(iter(losses), graph.seq)
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     for op in graph.ops:
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
@@ -4860,7 +4866,17 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            uses.setdefault(op.param.name, []).append(g + activation + tied.get(op.param.name, ONE))
+            positions = parameter_count(graph, op, counts)
+            average = ONE
+            if ctx.assumptions.gradient_scale == GradientScale.INIT:
+                terms = positions
+                if "in" in primitives.of(op).param_roles(op) and is_lookup_input(op.inputs[0]):
+                    x = op.inputs[0]
+                    share = LOOKUP_ENCODINGS[x.encoding].share(x.size, sequence_uses(op))
+                    terms = mono_max([ONE, positions + share])
+                average = rules.gradient_common(terms, ctx.assumptions)
+            uses.setdefault(op.param.name, []).append(g + activation + positions - loss_positions + average
+                                                     + tied.get(op.param.name, ONE))
     return uses
 
 

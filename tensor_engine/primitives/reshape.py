@@ -165,6 +165,20 @@ class Reshape(Gather, Primitive):
             if len(op.attrs["order"]) != len(layout):
                 return None
             return tuple(layout[index] for index in op.attrs["order"])
+        selector = op.attrs.get("physical_index", op.attrs.get("position_index"))
+        if selector is not None:
+            axis, index = selector
+            axis %= len(layout)
+            result = list(layout)
+            if isinstance(index, int):
+                result.pop(axis)
+            elif isinstance(index, slice):
+                result[axis] = ("slice", result[axis], index.start, index.stop, index.step)
+            elif isinstance(index, (tuple, list)):
+                result[axis] = len(index)
+            else:
+                raise ValueError(f"{op.output.name}: position selector {index!r} has no count law")
+            return tuple(result)
         if op.attrs.get("slice"):
             return None
         if len(layout) < len(x.dims):
@@ -173,6 +187,13 @@ class Reshape(Gather, Primitive):
             return None
         prefix = layout[:-len(x.dims)] if x.dims else layout
         return (*prefix, *op.output.dims)
+
+    def position_count(self, op, inputs):
+        if {"physical_index", "position_index"} & op.attrs.keys():
+            raise ValueError(f"{op.output.name}: position selection needs its verified output layout")
+        if "physical_shape" in op.attrs or not op.attrs.get("slice"):
+            return inputs[0] + op.inputs[0].size - op.output.size
+        return inputs[0]
 
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:

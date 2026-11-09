@@ -29,17 +29,36 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
 from ..rulelang import semantics
 from . import softmax
 from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   same_axes, visible_counts, weight_gradient)
+                   contracted_pairs, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 
+def _key_positions(tensor):
+    """The physical keys summed inside each query's sink gradient, before visibility restrictions."""
+    pairs = contracted_pairs(tensor)
+    if pairs is not None:
+        return pairs.keys
+    layout = tensor.physical_layout
+    if layout is not None and len(layout) == 3 + len(tensor.dims) and layout[0] == "batch":
+        if isinstance(layout[2], Mono):
+            return layout[2]
+        if isinstance(layout[2], int):
+            return ONE
+    raise ValueError(f"{tensor.name}: sink gradient needs the physical key-position count")
+
+
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
+
+    def position_count(self, op, inputs, parameter=None):
+        if parameter is None:
+            return super().position_count(op, inputs)
+        return parameter - _key_positions(op.inputs[0])
     first_step_excluded = (
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
@@ -64,7 +83,8 @@ class SinkSoftmax(Primitive):
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
-        uses = graph._parameter_uses(x, x.dims, name=sink or name)
+        uses = graph._parameter_uses(x, x.dims, name=sink or name,
+                                     positions=graph.position_count(x) - _key_positions(x))
         shown = softmax_pairs(graph, x, mask, keys, queries)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)
@@ -108,11 +128,11 @@ class SinkSoftmax(Primitive):
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
-        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
+        uses (`weight_gradient`, P_eff transported to this use's positions): per use -p_sink times the weighted gradient sum."""
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.positions),)
+            sums += (weight_gradient(op, d, d.graph.effective_positions(op.output) - _key_positions(op.inputs[0])),)
         return sums
 
     def visible_keys(self, op):
@@ -213,7 +233,8 @@ class SinkSoftmax(Primitive):
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
                                      keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
         feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
-        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
+        out.producer.attrs["uses"] = (builder.parameter_uses(node.name, feature_axis=feature_axes)
+                                      - _key_positions(scores.tensor))
         return Value(out, list(scores.axes))
 
 

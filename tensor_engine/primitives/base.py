@@ -381,6 +381,16 @@ class Primitive:
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
 
+    def position_count(self, op: Op, inputs: list[Mono], parameter: Mono | None = None) -> Mono:
+        """Inherit tensor positions; a parameter defaults to the supplied output count before its internal sums."""
+        if parameter is not None:
+            return parameter
+        if self.position_map(op).changes:
+            raise ValueError(f"{op.output.name}: position-changing map has no verified output position count")
+        if inputs and any(size != inputs[0] for size in inputs[1:]):
+            raise ValueError(f"{op.output.name}: inputs have different position counts {inputs}")
+        return inputs[0] if inputs else ONE
+
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
         and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient

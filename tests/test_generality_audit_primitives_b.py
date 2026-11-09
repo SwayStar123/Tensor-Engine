@@ -11,8 +11,6 @@ from tensor_engine.primitives.pool import conformance_graph, pool
 DT = torch.float64
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-Q-1: the gradient before a pool is read compression^-1 too small")
 def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     """With a mean loss over the T / r pooled outputs, every one of W_v's T uses carries g / T: its gradient is compression^0."""
     def gradient_rms(r: int) -> float:
@@ -34,8 +32,6 @@ def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     assert derive_for(conformance_graph(), ADAM).params["W_v"].grad == expected   # today: times compression^-1
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="GA2-Q-2: a mean over a growing position axis with upstream parameters is refused")
 def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
     """A mean-pooled classifier over a growing sequence (ViT / BERT) derives."""
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
@@ -43,6 +39,11 @@ def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
     g.loss(g.linear(g.position_reduce(h, "pooled", keepdim=True), g.dim("out"), "W_out"))
     assert derive_for(g, ADAM).issues == []
+    control = g.along({"seq": 0, "width": 1}, axis="width")
+    actual, expected = derive_for(g, ADAM), derive_for(control, ADAM)
+    for name in ("W_in", "W_out"):
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
 
 
 def _mixed(batch_statistics: bool, doubled: bool) -> Graph:

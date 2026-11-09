@@ -42,6 +42,9 @@ class Attend(Primitive):
 
     builders = ("attend",)
 
+    def position_count(self, op, inputs):
+        return inputs[0] - inputs[1]
+
     def stated(self, op, assumptions=None):
         sizes = self._score_sizes(op)
         # a retained (head) axis grows at a fixed contracted size

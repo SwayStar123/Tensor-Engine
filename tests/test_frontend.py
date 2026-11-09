@@ -3363,11 +3363,10 @@ def test_spatial_pooling_rejects_growing_windows_and_position_reduce_records_inf
               {"x": "BCHW"})
     # A fixed position mean is represented and checked in GraphModel, including parameter gradients.
     trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"})
-    with pytest.raises(
-        FrontendError,
-        match="mean: growing position reduction has reachable upstream trainable parameters fc.bias, fc.weight",
-    ):
-        trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+    growing = trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+    mean = next(op for op in growing.graph.ops if op.kind == "position_reduce")
+    assert growing.graph.position_count(mean.output) == Mono()
+    assert growing.graph.position_count(mean.inputs[0]) == mean.attrs["size"]
 
 
 IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731

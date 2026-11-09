@@ -73,6 +73,14 @@ class Concat(Gather, Primitive):
         # a positions concat places each part's positions after the previous part's
         return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True, changes=True)
 
+    def position_count(self, op, inputs):
+        if op.attrs["along"] == "features":
+            return super().position_count(op, inputs)
+        leading = [size for size in inputs if all(other.le(size) for other in inputs)]
+        if not leading:
+            raise ValueError(f"{op.output.name}: concatenated position counts {inputs} have no leading monomial")
+        return leading[0]
+
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
         if op.attrs["along"] != "positions":

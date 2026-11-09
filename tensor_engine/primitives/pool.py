@@ -118,7 +118,8 @@ class Pool(Primitive):
         if bias:
             param = graph._param(bias if isinstance(bias, str) else f"{name}_bias", (block,) + values.dims,
                                  zero_init=zero_init)
-        uses = graph._parameter_uses(logits, logits.dims, name=param.name) if param is not None else None
+        uses = graph._parameter_uses(logits, logits.dims, name=param.name,
+                                     positions=graph.position_count(logits) - block.size) if param is not None else None
         return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
 
     def capture_law(self, op, laws, scales):
@@ -149,7 +150,7 @@ class Pool(Primitive):
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
             # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
-            sums += (weight_gradient(op, d, d.graph.positions - size, -size),)
+            sums += (weight_gradient(op, d, d.graph.effective_positions(op.output)),)
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
@@ -269,23 +270,11 @@ class Pool(Primitive):
                                  [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        before = ("the step is the mean loss's over the T / r pooled positions (`validate`): r times the mean over "
-                  "the T uses of a parameter before the pool, which its per-use gradient (`rules.param_activation`) "
-                  "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
-        pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
-                  "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
-        # hand-derived offsets (the lineage the engine does not carry, docs/todo.md): r, and (T / r)^-1/2, along
-        # compression. W_z measures +1.29, outside +1 + the allowance (1.25): it passes on the k se margin only
-        offsets = {before: 1.0, pooled: 0.5}
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
-                               kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14)),
-                               deviations=lambda: tuple(
-                                   Deviation("param", name, "lower", reason, axis="compression", offset=offsets[reason])
-                                   for name, reason in (("W_in", before), ("W_v", before), ("W_v2", before),
-                                                        ("W_z", before), ("W_z2", before), ("pooled_bias", pooled),
-                                                        ("pooled_overlap_bias", pooled))))
+                               kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14),
+                                       ("gradient_scale", "init")))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
@@ -319,9 +308,9 @@ class Pool(Primitive):
             builder.record_param(name, weight)
         out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
-        if name:     # the logits' count, as the builder's: the bias's gradient reads 1 / r of it (`sum_rule`)
+        if name:     # one use of each slot's bias per output block
             feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
-            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
+            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes) - block.size
         return Value(out, axes)
 
 

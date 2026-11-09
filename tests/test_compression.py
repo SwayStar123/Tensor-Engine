@@ -184,8 +184,8 @@ def test_pool_derivation_states_spread_pooling_and_reads_the_compression_axis():
     assert d.issues == [] and SPREAD_POOLING in d.stated
     r = parameterize(d, ADAM)
     assert r["pooled_bias"].init_std is None and r["pooled_bias"].lr == Mono()
-    # gradients through the pooling shrink like 1 / r: Adam's eps follows them
-    assert r["W_v"].eps == Mono.of(width=-1, compression=-1)
+    control = conformance_graph().along({"compression": 0, "width": 1}, axis="width")
+    assert r["W_v"].eps == parameterize(derive_for(control, ADAM), ADAM)["W_v"].eps
 
 
 # ----- keymask: torch computation --------------------------------------------------------------------------------------

@@ -224,7 +224,7 @@ class Linear(Primitive):
         the traced base build, before the broadcast feature dims (`Graph.base_uses`).
         """
         out = as_dims(out)
-        positions = graph.positions if positions is None else positions
+        positions = graph.effective_positions(x) if positions is None else positions
         over = x.dims if over is None else over
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
@@ -256,7 +256,7 @@ class Linear(Primitive):
         p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
                          shared=param_name is not None)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=graph.positions if positions is None else positions,
+                         positions=graph.effective_positions(x) if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),

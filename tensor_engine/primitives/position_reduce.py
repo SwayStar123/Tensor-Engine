@@ -99,18 +99,10 @@ class PositionReduce(Primitive):
             raise ValueError(f"{name}: position_reduce unverified reduction layout for {x.name}; "
                              "reduced axes must be verified position axes")
         size = _reduction_size(reduced)
-        parameters = graph._upstream_trainable_parameters((x,)) if size.powers else ()
-        if parameters:
-            joined = ", ".join(parameters)
-            raise ValueError(
-                f"{name}: growing position reduction has reachable upstream trainable parameters {joined}; "
-                "parameter-gradient position counts are not represented"
-            )
         factor = -size if operation == "mean" else ONE
         extra = {} if table is None else {"table": table}
         return graph._op(PositionReduce.kind, (x,), x.dims, name, reduce_axes=tuple(axes), keepdim=keepdim,
-                         reduced_dims=reduced, size=size, operation=operation, factor=factor,
-                         untracked_position_count=size, **extra)
+                         reduced_dims=reduced, size=size, operation=operation, factor=factor, **extra)
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
