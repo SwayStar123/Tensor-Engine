@@ -24,6 +24,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
     for multi-claim rows.
+  - Gate levels in Lean (task 107): 1a.1's pilot-widened lack-of-fit test is proved at level ≤ α
+    (`lack_of_fit_level`, given the Hotelling and Student-t laws as hypotheses). Open: p37's exact null and p38's
+    divergence-valid sign gate, once task 104 ships them; the exact-law branch (box {0}).
   - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
     (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
