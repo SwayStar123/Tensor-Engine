@@ -480,12 +480,9 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
-                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); where the init margin "
-                           "vanishes, two-scale selection replaces it"),
-    "two-scale selection": ("conditional modelling assumption, not proved — where the ranking's init vanishes the "
-                            "never-selected rows tie at coarse score 0 and their fresh readout breaks the tie (p34 "
-                            "Theorem 8, fixed lr; its hypotheses are stated, not checked; lr -> 0 differs, p34 "
-                            "Propositions 17-18)"),
+                           "margin (p22 Theorem 14, at init only; Counterexamples A and B)"),
+    "two-scale selection": ("conditional modelling assumption, not proved — p34 Theorem 8's hypotheses for a "
+                            "vanishing init margin"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),

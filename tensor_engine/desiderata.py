@@ -48,6 +48,10 @@ class Read:
             return derivation.forward[self.tensor] - derivation.trained(self.tensor) + self.gain
         return mono_max([v for v in self._scales(derivation) if v is not None]) + self.gain
 
+    def vanishing_ray(self, derivation) -> dict[str, Fraction] | None:
+        """A ray on which the read vanishes, or None."""
+        return _vanishing_ray(self.scale(derivation))
+
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
         if self.ratio:
@@ -113,7 +117,7 @@ class DesiderataReport:
         self._structure()
         result = {}
         for read in self.reads:
-            ray = _vanishing_ray(read.scale(self))
+            ray = read.vanishing_ray(self)
             attained = read.attained_scale(self)
             result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
         return result

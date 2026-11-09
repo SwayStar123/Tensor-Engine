@@ -882,13 +882,13 @@ def test_derived_route_scale(normalize, alignment, scale):
 
 @pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)
 def test_moe_block_derives_and_states_its_assumptions(opt):
+    """Its router's experts are fixed in width (output-like), so the init margin vanishes: two-scale selection."""
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
-    (ray,) = _margin_reads(d).values()
-    selection = "boundary avoidance" if ray is None else "two-scale selection"     # its init margin's regime
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "router's own maximality", selection, "balanced exposure",
+            "expert contrast", "router's own maximality", "two-scale selection", "balanced exposure",
             "aligned members"} <= names
+    assert "boundary avoidance" not in names
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
@@ -954,7 +954,7 @@ def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
 
 
 def _margin_reads(d):
-    """The derivation's selection-margin reads (`primitives.base.margin_reads`) with their regime (`regimes`)."""
+    """The derivation's selection-margin reads (`Route.declared_regime_reads`) with their regime (`regimes`)."""
     return {r: ray for r, ray in d.regimes().items() if r.what == "selection margin"}
 
 
@@ -1200,7 +1200,8 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     d = route_flips.traced_rules(pinned=pinned)[1]
     (read, ray), = _margin_reads(d).items()
     vanishing = not d.delta[read.tensor].le(d.forward[read.tensor])
-    assert vanishing == (ray is not None) != pinned
+    assert vanishing == (ray is not None)
+    assert vanishing != pinned
     names = {s.name for s in d.stated}
     assert ("two-scale selection" in names) == vanishing and ("boundary avoidance" in names) != vanishing
 

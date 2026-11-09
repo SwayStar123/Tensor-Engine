@@ -68,8 +68,8 @@ import numpy as np
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
-from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, _vanishing_ray, complete as _complete,
-                         enforce as _enforce, split_groups, violates as _violates)
+from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
+                         split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
@@ -1247,9 +1247,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
-                t = read.ratio_of
-                reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
-                                  t.name not in ctx.bounded, False, ratio=True, diagnostic=read.diagnostic))
+                reads.append(_ratio_read(op, read, read.ratio_of.name not in ctx.bounded))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         if with_desiderata and not _in_stream(op):
             at_exact = terms
@@ -4692,6 +4690,12 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     return _settled(d, unsettled)
 
 
+def _ratio_read(op: Op, read, forward_attained: bool) -> Read:
+    """The derivation's `Read` of a primitive's ratio read (`RegimeRead.ratio_of`)."""
+    return Read(op.output.name, op.kind, read.ratio_of.name, read.what, read.saturates, read.gain, forward_attained,
+                False, ratio=True, diagnostic=read.diagnostic)
+
+
 def _vanishing_replaced(d: Derivation) -> tuple:
     """``d.stated`` with each ratio read's `RegimeRead.vanishing` replacement in place of the stated it replaces where
     that read vanishes on a ray (both while another op's read keeps it)."""
@@ -4699,9 +4703,8 @@ def _vanishing_replaced(d: Derivation) -> tuple:
     for op in d.graph.ops:
         for read in primitives.of(op).regime_reads(op):
             if read.vanishing is not None:
-                t = read.ratio_of.name
                 kept, replacement = read.vanishing
-                vanishes = _vanishing_ray(d.forward[t] - d.trained(t) + read.gain) is not None
+                vanishes = _ratio_read(op, read, False).vanishing_ray(d) is not None
                 by_stated.setdefault(kept, {})[replacement if vanishes else kept] = None
     return tuple(dict.fromkeys(r for s in d.stated for r in by_stated.get(s, (s,))))
 

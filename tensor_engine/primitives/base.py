@@ -62,8 +62,8 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
 from ..rulelang import semantics
-from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDARY_AVOIDANCE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
-                           TRAINED_GAIN_READING, TWO_SCALE_SELECTION, Coherence, GradientScale, Stated)
+from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
+                           Coherence, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -145,8 +145,8 @@ class RegimeRead:
     reads, as a diagnostic only (``ratio_of``: that tensor's init scale relative to its trained scale, reported apart
     from derivation failures if ``diagnostic``). ``divisor`` marks a reciprocal read even when that rule's change term
     is inactive on the current graph. ``desideratum`` makes a non-saturating read a nondegeneracy desideratum (its
-    upper bound, if any, is a requirement of the rule's own). ``vanishing``: a ratio read's (stated, its replacement),
-    the derivation stating the replacement where the read vanishes on a ray (`solve._vanishing_replaced`)."""
+    upper bound, if any, is a requirement of the rule's own). ``vanishing``: (a stated, its replacement) the derivation
+    states in place of it where this ratio read vanishes on a ray (`solve._vanishing_replaced`)."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -157,16 +157,6 @@ class RegimeRead:
     divisor: bool = False
     desideratum: bool = False
     vanishing: tuple[Stated, Stated] | None = None
-
-
-def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
-    """A re-selecting op's (`rules.reselects`) selection margin, read at init against its trained scale as a diagnostic:
-    where it vanishes on a ray the step re-ranks from a margin that is 0 in the limit, singular at lr -> 0 (p22
-    Counterexample B), and the selection is two-scale in place of boundary avoidance."""
-    if not rules.reselects(op):
-        return ()
-    return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True,
-                       vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION)),)
 
 
 def _stored_transposed(op: Op) -> bool:
@@ -402,9 +392,8 @@ class Primitive:
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
-        ranking's margin (`margin_reads`)."""
-        return self.declared_regime_reads(op) + margin_reads(op) + (
+        """Every operand read of this variant, declared or the rule set's (for introspection)."""
+        return self.declared_regime_reads(op) + (
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:

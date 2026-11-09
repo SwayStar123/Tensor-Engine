@@ -40,8 +40,8 @@ from fractions import Fraction
 from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
-                           ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE,
-                           UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
+                           ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION,
+                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -53,7 +53,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
                         present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
+from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, RegimeRead, Sums,
                    backward_sum, derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -236,6 +236,15 @@ class Route(Primitive):
             if op.attrs["normalize"]:
                 sums += (backward_sum("normaliser gradient", top, d),)
         return sums
+
+    def declared_regime_reads(self, op):
+        """The selection margin at the ranking tensor, init against trained scale: where it vanishes on a ray a
+        never-selected member's coarse score is surely 0 and the selection is two-scale (p34 Theorem 8), its width
+        limit discontinuous at lr -> 0 (p34 Propositions 17-18), so boundary avoidance is replaced."""
+        if not rules.reselects(op):
+            return ()
+        return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True,
+                           vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION)),)
 
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
