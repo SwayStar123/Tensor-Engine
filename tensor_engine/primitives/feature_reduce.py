@@ -7,7 +7,7 @@ import math
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
@@ -289,7 +289,7 @@ def conformance_graph():
     g = Graph()
     width = g.dim("width", width=1)
     one = g.dim("one", base_size=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     mean = g.feature_reduce(h, width, one, "mean", "mean", (2,), True)
     total = g.feature_reduce(h, width, one, "sum", "sum", (2,), True)
     out = g.dim("out")

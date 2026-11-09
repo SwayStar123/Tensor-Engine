@@ -1325,7 +1325,7 @@ def test_repeated_blocks_accepts_structurally_indexed_module_names():
             self.layers = nn.Sequential(OrderedDict(
                 (f"encoder_layer_{i}", Block()) for i in range(depth)))
 
-    assert repeated_blocks(Stack(1), Stack(2)) == {"layers"}
+    assert repeated_blocks(Stack(1), Stack(2)) == {"layers": frozenset()}
 
 
 class FunctionalNorms(nn.Module):
@@ -6424,7 +6424,9 @@ def test_repeated_block_names_with_nonzero_indices_check_and_execute_depth(label
 
     traced = trace(Stack, lambda m: (torch.randn(2, 3, next(m.parameters()).shape[0]),), None, {"x": "BTF"},
                    axes={"width": (4, 8), "depth": (1, 2)})
-    assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in labels[:2])}
+    executed = labels[1::-1] if reverse else labels[:2]
+    assert traced.stack_members == {"layers": tuple(f"layer_{i}" for i in executed)}
+    assert traced.stack_blocks == {"layers": "layer_5"}
     assert traced.engine_name(f"layers.layer_{labels[1]}.proj.weight") == "layers.layer_5.proj.weight"
     deeper = Stack(4, 3)
     inputs = (torch.randn(2, 3, 4),)
@@ -6787,7 +6789,9 @@ def test_repeated_blocks_reject_swapped_parameter_uses():
         def forward(self, x):
             return self.blocks(x)
 
-    with pytest.raises(FrontendError, match="do not execute the same operations"):
+    first, second = (re.escape(f"'{name}', ('{name}.weight',), ('{name}.bias',)") for name in ("first", "second"))
+    with pytest.raises(FrontendError, match=f"block '1' executes the same operations as base block '0' on differently "
+                       f"named attributes \\(\\({second}, {first}\\) for \\({first}, {second}\\)\\)"):
         trace(Model, lambda _: (torch.randn(2, 2, 3),), None, {"x": "BTF"},
               axes={"depth": (1, 2)})
 

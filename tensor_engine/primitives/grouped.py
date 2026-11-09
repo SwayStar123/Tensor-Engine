@@ -54,17 +54,19 @@ class Grouped(Linear):
 
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
-                positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None) -> Tensor:
+                positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
+                param_name: str | None = None) -> Tensor:
         """A stack of independent matrices of shape (group, *out, *in), one per member of ``group``. Batched if x's
         leading dim is ``group`` (y[g] = W[g] x[g], x dims (group, *in)), else broadcast (y[g] = W[g] x, x dims
         (*in)). Output dims (group, *out). ``positions``: P_eff of the weight gradient; ``uses``: its hard use count
-        (both default to the graph's); ``base_uses``: as `Linear.linear`'s."""
+        (both default to the graph's); ``base_uses``: as `Linear.linear`'s; ``param_name``: the declared weight read again."""
         out = as_dims(out)
         batched = bool(x.dims) and x.dims[0] == group
         in_dims = x.dims[1:] if batched else x.dims
         if not in_dims:
             raise ValueError(f"grouped {name}: the input has no feature dims to contract")
-        p = graph._param(name, out, in_dims, zero_init=zero_init, group_dims=(group,))
+        p = graph._param(param_name or name, out, in_dims, zero_init=zero_init, group_dims=(group,),
+                         shared=param_name is not None)
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
                          batched=batched,
                          positions=graph.positions if positions is None else positions,
@@ -73,9 +75,11 @@ class Grouped(Linear):
     @staticmethod
     def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
                      zero_init: bool = False, positions: Mono | None = None, uses: Mono | None = None,
-                     base_uses: int | None = None) -> Tensor:
-        """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit."""
-        p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
+                     base_uses: int | None = None, param_name: str | None = None) -> Tensor:
+        """Independent maps with member fan-in ``inp * kernel``; spatial positions are implicit. ``param_name``: the
+        declared weight read again."""
+        p = graph._param(param_name or name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,),
+                         shared=param_name is not None)
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
                          batched=True, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
@@ -162,17 +166,15 @@ class Grouped(Linear):
             raise FrontendError(f"{node.name}: batched, but the input's axis before its features is not the group")
         if not feats or feats[-1] != inp:
             raise FrontendError(f"{node.name}: the input's last feature axis is not the weight's fan-in")
-        name = weight.param
+        name = builder.parameter_owner(weight.param, builder.params[0][weight.param])
         builder.record_param(name, builder.params[0][name])
-        if name in builder.g.params:
-            raise FrontendError(f"{node.name}: grouped weight {name} used twice (tied grouped weights are not supported)")
         x_tensor = x.tensor
         lead = (group, inp) if batched else (inp,)
         if feats != lead:
             raise FrontendError(f"{node.name}: grouped_linear's input must have feature axes {lead}, not {feats}")
         counts = builder.use_counts(node.name, feature_axis=(-2, -1))
-        y = builder.g.grouped(x_tensor, group, out, name, zero_init=builder.is_zero(name), uses=builder.factor(*counts),
-                              base_uses=counts[0])
+        y = builder.g.grouped(x_tensor, group, out, builder.use_name(name, node.name), zero_init=builder.is_zero(name),
+                              uses=builder.factor(*counts), base_uses=counts[0], param_name=name)
         axes = x.axes[:-1] + [Axis("feat", out)] if batched else x.axes[:-1] + [Axis("feat", group), Axis("feat", out)]
         return Value(y, axes)
 

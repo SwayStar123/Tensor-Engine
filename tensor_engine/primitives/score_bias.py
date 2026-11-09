@@ -9,7 +9,7 @@ constants at the traced length (they are not a law over a growing position axis)
 """
 from __future__ import annotations
 
-from ..graph import Dim, Graph, Tensor
+from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
                    param_axes, same_axes, suffix_axes)
@@ -59,12 +59,7 @@ class ScoreBias(Bias):
                              "or -1")
         dims = graph._suffix(x, dims) if dims else ()
         stored = (rows, *dims)
-        p = graph.params.get(param_name) if param_name else None
-        if p is not None and p.out_dims != stored:
-            raise ValueError(f"score bias {name}: shared parameter {p.name!r} has shape {p.out_dims}, expected "
-                             f"{stored}")
-        if p is None:
-            p = graph._param(param_name or name, stored, zero_init=zero_init)
+        p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
         return graph._op(ScoreBias.kind, (x,), x.dims, name, param=p,
                          index_table=tuple(tuple(int(row) for row in keys) for keys in index),
                          uses=graph._parameter_uses(x, dims, name=name))
@@ -137,7 +132,7 @@ def conformance_graph() -> Graph:
     heads, head_dim, buckets = g.dim("heads", width=1), g.dim("head_dim"), g.dim("buckets", base_size=4)
     # dense: test_liveness draws every input dense, so a one-hot input (unit gain per column) saturated a softmax row
     # to an exact 1 (a rounding zero gradient) at seed 2
-    h = g.linear(g.input("x", feats, encoding="dense"), d, "embed")
+    h = g.linear(g.input("x", feats, encoding=DENSE), d, "embed")
     q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     index = [[min(query - key, 3) if key <= query else -1 for key in range(SEQ)] for query in range(SEQ)]

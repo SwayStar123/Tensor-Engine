@@ -1,4 +1,8 @@
 # Done
+- **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
+  a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
+  tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
+  MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
 - **Attention over one input's maps reads its values' scale (2026-11-08).** attend declares `Dependence.across`
   (probabilities, values); through ids only an issue (an upper bound on joint rays and below the crossover).
 - **Shared-input averages beyond the delta rule (2026-11-07).** pool's values and logits of one input read coherent

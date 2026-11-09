@@ -234,11 +234,11 @@ class SpatialPool(Reshape):
 
 
 def conformance_graph():
-    from ..graph import Graph
+    from ..graph import DENSE, Graph
 
     g = Graph()
     width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     spatial = g.reshape(h, h.dims, "spatial")
     spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
     out = g.dim("out")

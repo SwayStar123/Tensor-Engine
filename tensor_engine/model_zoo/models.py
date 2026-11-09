@@ -3,6 +3,7 @@ from fractions import Fraction
 
 from tensor_engine import Graph, Mono
 from tensor_engine.exponents import ONE
+from tensor_engine.graph import DENSE, POSITION_INDEX
 
 
 def mlp(depth: int = 2, act: str = "relu", biases: bool = True, zero_bias: bool = True) -> Graph:
@@ -108,15 +109,15 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     normalized = stream == "normalized"
     x = g.linear(g.input("tokens", vocab), d, "embed")
     if pos_embed:
-        positions = g.input("positions", g.dim("ctx"), encoding="position_index")
+        positions = g.input("positions", g.dim("ctx"), encoding=POSITION_INDEX)
         x = g.add(x, g.linear(positions, d, "pos_embed"), "embed+pos")
     h = g.stream(g.norm(x, "embed_norm", gain=False) if normalized else x, "stream", depth=Mono.of(depth=1))
     a = h if normalized else g.norm(h, "ln_attn")
     q = lin(a, (heads, head_dim), "W_q")
     if kv_groups:
         kv_heads = g.dim("kv_heads")
-        k = g.expand(lin(a, (kv_heads, head_dim), "W_k"), (heads, head_dim), "k_rep")
-        v = g.expand(lin(a, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep")
+        k = g.expand(lin(a, (kv_heads, head_dim), "W_k"), (heads, head_dim), "k_rep", new=())
+        v = g.expand(lin(a, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep", new=())
     else:
         k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "kv")
     if qk_norm:
@@ -234,7 +235,7 @@ def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
     heads = {0: g.dim("heads0", width=1), 1: g.dim("heads1", width=1)}
     ff = {0: g.dim("ff0", width=1), 1: g.dim("ff1", width=1)}
 
-    cond = g.norm(g.linear(g.input("fourier", d_map, encoding="dense"), d_map, "time_in"), "map_in")
+    cond = g.norm(g.linear(g.input("fourier", d_map, encoding=DENSE), d_map, "time_in"), "map_in")
     a, gate = g.linear(g.norm(cond, "map.norm"), d_map, "map.up"), g.linear(g.norm(cond, "map.norm2"), d_map, "map.gate")
     cond = g.norm(g.add(cond, g.linear(g.mul(a, g.act(gate, "gelu"), "map.geglu"), d_map, "map.down"), "map.res"), "map_out")
 
@@ -257,7 +258,7 @@ def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
         u = g.mul(g.linear(m, ff[level], f"{name}.up"), g.act(g.linear(m, ff[level], f"{name}.gate"), "gelu"), f"{name}.geglu")
         return g.residual(h, g.linear(u, w[level], f"{name}.down"), f"{name}.res_ff", scale=branch_scale, free_axes=(axis,))
 
-    x = g.linear(g.input("patches", patch, encoding="dense"), w[0], "patch_in")
+    x = g.linear(g.input("patches", patch, encoding=DENSE), w[0], "patch_in")
     enc = layer(g.stream(x, "enc", depth=Mono.of(depth_outer=1)), 0, "enc", outer_scale, "depth_outer")
     merged = g.linear(g.slice(enc, (folded,), "fold"), w[1], "merge")
     mid = layer(g.stream(merged, "mid", depth=Mono.of(depth_mid=1)), 1, "mid", mid_scale, "depth_mid")
@@ -307,8 +308,9 @@ def parallel_block() -> Graph:
     heads, kv_heads, head_dim = g.dim("heads", width=1), g.dim("kv_heads"), g.dim("head_dim")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     q = g.rope(g.linear(h, (heads, head_dim), "W_q"), "q_rope", over=head_dim)
-    k = g.expand(g.rope(g.linear(h, (kv_heads, head_dim), "W_k"), "k_rope", over=head_dim), (heads, head_dim), "k_rep")
-    v = g.expand(g.linear(h, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep")
+    k = g.expand(g.rope(g.linear(h, (kv_heads, head_dim), "W_k"), "k_rope", over=head_dim), (heads, head_dim), "k_rep",
+                 new=())
+    v = g.expand(g.linear(h, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep", new=())
     u = g.mul(g.act(g.linear(h, d_ff, "W_gate"), "silu", name="gate"), g.linear(h, d_ff, "W_up"), "glu")
     mlp = g.gain(g.linear(u, d, "W_down"), "layer_scale", dims=(d,))
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
@@ -323,7 +325,7 @@ def dropout_mlp(depth: int = 2, p: float = 0.1, ratio=ONE, per: str = "coordinat
     dropout ops). ``ratio``: how the mask's noise ratio scales (default: a constant rate; None: derived), see `Graph.dropout`."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.input("x", d_in, encoding="dense")
+    h = g.input("x", d_in, encoding=DENSE)
     for i in range(depth):
         h = g.act(g.linear(h, n, "W_in" if i == 0 else f"W_h{i}"), "relu", name=f"h{i}")
         if dropout:
@@ -340,7 +342,7 @@ def dropout_stack(alpha, p: float = 0.1, ratio=ONE, per: str = "coordinate", dro
     from tensor_engine import Mono
     g = Graph()
     vocab, d, f = g.dim("vocab"), g.dim("d", width=1), g.dim("ff", width=1)
-    x = g.input("x", g.dim("in"), encoding="dense") if dense else g.input("tokens", vocab)
+    x = g.input("x", g.dim("in"), encoding=DENSE) if dense else g.input("tokens", vocab)
     h = g.stream(g.linear(x, d, "embed"), "stream", depth=Mono.of(depth=1))
     u = g.act(g.linear(g.norm(h, "ln"), f, "W_up"), "relu", name="u")
     b = g.linear(u, d, "W_down")
@@ -360,7 +362,7 @@ def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = F
     n, out = g.dim("hidden", width=1), g.dim("out")
     x = g.linear(g.input("tokens", vocab), n, "embed")
     if positions:
-        table = g.linear(g.input("position", g.dim("ctx", width=1), encoding="position_index"), n, "pos_embed",
+        table = g.linear(g.input("position", g.dim("ctx", width=1), encoding=POSITION_INDEX), n, "pos_embed",
                          zero_init=True)
         x = g.add(x, table, "embed+pos")
     h = g.act(g.linear(x, n, "W_h"), "relu", name="h")
@@ -386,7 +388,7 @@ def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = 
     normalized = stream == "normalized"
     if normalized and (gain or final_gain):
         raise ValueError("normalized stream does not support gain or final_gain")
-    embedded = g.linear(g.input("x", d_in, encoding="dense"), d, "W_e")
+    embedded = g.linear(g.input("x", d_in, encoding=DENSE), d, "W_e")
     h = g.stream(g.norm(embedded, "embed_norm", gain=False) if normalized else embedded,
                  "stream", depth=Mono.of(depth=1))
     block_input = h if normalized else g.norm(h, "ln", gain=gain)
@@ -451,7 +453,7 @@ def gpt(n_layers: int = 2) -> Graph:
     vocab, ctx = g.dim("vocab"), g.dim("ctx")
     d, heads, head_dim, d_ff = g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("d_ff", width=1)
     x = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
-              g.linear(g.input("positions", ctx, encoding="position_index"), d, "wpe"), "embed")
+              g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
     for i in range(n_layers):
         a = g.bias(g.norm(x, f"ln1_{i}"), f"ln1_b{i}")
         q, k, v = (g.bias(g.linear(a, (heads, head_dim), f"W_{c}{i}"), f"b_{c}{i}") for c in "qkv")
@@ -495,7 +497,7 @@ def copy_sum(trainable: bool = True, grow_slot: bool = False) -> Graph:
     d_in, slot, heads = g.dim("in"), g.dim("slot", width=int(grow_slot)), g.dim("heads", width=1)
     n, d_out = g.dim("hidden", width=1), g.dim("out")
     v = g.linear(g.input("x", d_in), slot, "V")
-    vr = g.expand(v, (heads, slot), "v_rep")
+    vr = g.expand(v, (heads, slot), "v_rep", new=(0,))
     z = g.act(g.linear(vr, n, "W_c"), "relu", name="z")
     g.loss(g.linear(z, d_out, "W_out"))
     if not trainable:
@@ -512,7 +514,7 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -
     ``eps``: the Sinkhorn's."""
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
-    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies")
+    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
     for l in range(blocks):
         xh = g.norm(X, f"xh{l}", gain=False)
 
@@ -525,7 +527,7 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -
              else g.act(gate((n, n), "res"), "sigmoid", name=f"B{l}"))
         h = g.norm(g.mix(A, X, n, f"read{l}"), f"ln{l}")
         b = g.linear(g.act(g.linear(h, d_ff, f"W_up{l}"), "relu", name=f"act{l}"), d, f"W_down{l}")
-        write = g.mul(g.expand(C, (n, d), f"Cx{l}"), g.expand(b, (n, d), f"bx{l}"), f"write{l}")
+        write = g.mul(g.expand(C, (n, d), f"Cx{l}", new=(1,)), g.expand(b, (n, d), f"bx{l}", new=(0,)), f"write{l}")
         X = g.add(g.mix(B, X, n, f"mixed{l}"), write, f"X{l + 1}")
     xf = g.norm(X, "xf", gain=False)
     pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre"), "sigmoid", name="head_pre")
@@ -543,7 +545,7 @@ def gated_residual(broadcast: bool = False) -> Graph:
     f = g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     gate = g.act(g.linear(x, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
     if broadcast:
-        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d", new=(0,))
     h = g.residual(h, g.mul(gate, f, "gated"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     return g
@@ -624,7 +626,7 @@ def prenorm_attention_block() -> Graph:
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1), uses=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
-    h = g.input("x", d, encoding="dense")
+    h = g.input("x", d, encoding=DENSE)
     a = g.norm(h, "ln")
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))

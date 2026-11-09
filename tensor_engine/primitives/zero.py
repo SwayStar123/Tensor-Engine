@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import rulelang
-from ..graph import Graph, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import NOTHING, X
 from .base import POSITION_WISE, Dependence, OwnGains, Primitive, Sums, rescaled, same_axes
@@ -98,6 +98,6 @@ class Zero(Primitive):
 def conformance_graph():
     g = Graph()
     width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     g.loss(g.linear(g.add(h, g.zero(h, "zero"), "with_zero"), g.dim("out"), "W_out"))
     return g
