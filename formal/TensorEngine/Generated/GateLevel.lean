@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/GateLevel.lean. -/
 import Mathlib.Probability.Notation
 import Mathlib.Probability.Independence.Basic
-import Mathlib.Geometry.Convex.Cone.Pointed
 open MeasureTheory
 open ProbabilityTheory
 open Matrix

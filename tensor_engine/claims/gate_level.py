@@ -10,8 +10,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "GateLevel"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Notation", "Mathlib.Probability.Independence.Basic",
-                                 "Mathlib.Geometry.Convex.Cone.Pointed")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Notation", "Mathlib.Probability.Independence.Basic")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Matrix")
 
 TWO_CONE_LEVEL = Claim(
