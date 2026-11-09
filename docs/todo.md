@@ -69,6 +69,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **DeepSeek / Adam's capped built shares.** V4.1's nine and V4's six uses' built-part evaluations exceed the monomial
   cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep exact shares); the experts'
   inputs keep init g^-½ n^-½. A smaller form of those evaluations would derive them.
+- **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
+  and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
+  share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage

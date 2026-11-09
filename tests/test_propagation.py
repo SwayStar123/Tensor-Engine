@@ -104,7 +104,26 @@ def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monke
     assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
     assert [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")] == [
         "built share of W_side: its evaluation does not settle inside the cone; the per-axis share n^(-1/2) is kept, "
-        "joint optimality is not checked"]
+        "neither joint optimality nor joint stability is checked"]
+
+
+def test_a_capped_share_in_an_unsettled_evaluation_is_not_read_per_axis(monkeypatch):
+    """W_side's built evaluation outgrew the scale cap in an evaluation that did not settle: it is read at the bound and
+    recorded capped (`solve._derived_propagation` pins it), never given a per-axis share (n^-1/2 on each axis here)."""
+    _, d = audited(W * F(-3, 2))
+    real = provenance.built_parts
+
+    def capped(derivation):
+        found = real(derivation)
+        if isinstance(derivation, provenance._Along):
+            return found
+        return [replace(p, built=p.change, settled=False, capped="a reduced scale of 33 monomials (more than 32)")
+                if p.use == "W_side" else p for p in found]
+
+    monkeypatch.setattr(provenance, "built_parts", capped)
+    assert derive_propagation(d) == Propagation()
+    assert d.capped_shares == {"W_side": "a reduced scale of 33 monomials (more than 32)"}
+    assert not [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")]
 
 
 def test_the_derived_share_changes_the_audited_change_only_for_the_weak_consumer():
@@ -171,10 +190,17 @@ def test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weigh
     d = derive_for(fixed_bottleneck(), opt)
     assert parts(d)["W"].share is None and parts(d)["W"].change is not None
     assert d.params["W"].sigma == W * F(-1, 2)
+    assert _limit_rows(d, opt) == [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
+    built = derive_for(fixed_bottleneck(), opt, Assumptions(propagation=Propagation()))
+    assert built.params["W"].sigma == W * -1
+    assert _limit_rows(built, opt) == [("agree", F(-1), F(-1)), ("real", F(0), F(-1, 2))]
+
+
+def _limit_rows(d, opt):
+    """(kind, engine, TP limit) of W's output scale and change, by `limit_reference`."""
     result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "out": 8, "ctx": 4}, lr=base_lr(d.graph, opt),
                              steps=1, robust=0, virtual=32, sample=128)
-    rows = [(r.kind, r.engine, r.tp) for r in result.rows if r.name == "W" and r.quantity in ("forward", "delta")]
-    assert rows == [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
+    return [(r.kind, r.engine, r.tp) for r in result.rows if r.name == "W" and r.quantity in ("forward", "delta")]
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
@@ -266,6 +292,29 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
                              "than 32)): read as the whole change built (the operator-norm bound)"]
     assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
                      Propagation((("v", None),))]
+
+
+def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch):
+    """u's plain steps oscillate (0 <-> n^-1/2), its damped ones approach n^-1/8 geometrically and are extrapolated
+    there; that evaluation caps w, and the pinned map sends u to n^-1/3. The pin is a new map: the next step is plain
+    (to what the last damped iterate implied), not damped or extrapolated off the old map's trail."""
+    eighth, pins = W * F(-1, 8), []
+
+    def implied(d):
+        u = d.assumptions.propagation.share("u")
+        if pins or u == eighth:
+            pins.append(u)
+            d.capped_shares = {"w": "a reduced scale of 33 monomials (more than 32)"}
+            return Propagation((("u", W * F(-1, 3)),))
+        if u == ONE:
+            return Propagation((("u", W * F(-1, 2)),))
+        return Propagation() if u == W * F(-1, 2) else Propagation((("u", eighth + (u - eighth) * F(1, 2)),))
+    monkeypatch.setattr(solve, "derive_propagation", implied)
+    step, calls = _step(None)
+    result = solve._derived_propagation(Assumptions(), step)
+    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 3)),))
+    assert calls[calls.index(Propagation((("u", eighth),))) + 1:] == [Propagation((("u", W * F(-41, 256)),)),
+                                                                       Propagation((("u", W * F(-1, 3)),))]
 
 
 def test_shares_that_never_settle_are_read_as_the_whole_change_built(monkeypatch):

@@ -30,7 +30,7 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
              f"mu[W_b]: inner, outer coupled but pieces not identified; {KEPT}",
              f"alpha[W_a]: coupled in axis groups that do not add up; {KEPT}",
              "built share of W_out: its evaluation does not settle inside the cone; the per-axis share 1 is kept, "
-             "joint optimality is not checked"]
+             "neither joint optimality nor joint stability is checked"]
     d = SimpleNamespace(joint_optimality_unchecked=notes, held_inits=("W_in", "W_a", "W_b", "W_out"),
                         params=dict.fromkeys(graph.params))
     items, by_param = solve._held_stated(graph, d)

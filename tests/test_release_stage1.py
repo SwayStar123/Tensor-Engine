@@ -18,7 +18,7 @@ from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from experiments.release.seeds import seed_count
 from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
 from tests.slope_null import expected_miss
@@ -1093,6 +1093,28 @@ def test_coord_reads_every_row_of_an_arm_whose_evaluation_does_not_settle_as_und
         assert row["undetermined"].endswith("; ".join(refusal.unsettled))
         assert row["predicted"] is None and row["passed"] is False and row["reported"] is False
         assert row["measured"] == pytest.approx(1.0, abs=0.05)
+
+
+def test_coord_reads_every_row_of_an_arm_whose_evaluation_outgrows_the_scale_cap_as_undetermined(tmp_path):
+    """An arm whose evaluation outgrows the scale cap (`ScaleTooComplex`) is refused as one that does not settle: every
+    row undetermined with the cap's reason, which is the arm's issue; the other arms are read as derived."""
+    cap = ScaleTooComplex("a reduced scale of 33 monomials (more than 32)")
+
+    def capped(cfg):
+        if cfg.arm == "sp":
+            raise cap
+        return predicted(cfg)
+
+    code, result = _run_coord(tmp_path, "128,256", 1, 3, predicted=capped,
+                              engine_conformance=lambda cfg, **options: _CHECKS)
+    rows = [row for row in result["criteria"] if row["arm"] == "sp"]
+    assert rows and all(row["undetermined"] == str(cap) and row["predicted"] is None and row["passed"] is False
+                        for row in rows)
+    assert result["issues"]["sp"] == [str(cap)]
+    assert all(row["predicted"] is not None for row in result["criteria"] if row["arm"] != "sp" and
+               row["quantity"] == "forward")
+    assert all(str(cap) not in result["issues"][arm] for arm in ("mup", "engine"))
+    assert code == 1
 
 
 def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):

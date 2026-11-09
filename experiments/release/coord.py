@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 from tensor_engine import Mono, crossover
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
+from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.solve import Unsettled
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _recorded_values, _rms,
@@ -226,12 +227,15 @@ def run_sample(args, cfg, traced, positions):
     return measure(model, groups, draw_tokens(cfg, args.device), args.steps, traced.stacks, positions)
 
 
+REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap
+
+
 def reading(cfg):
     """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
-    or the `solve.Unsettled` refusal of the arm's evaluation, which leaves every row of `criteria` undetermined)."""
+    or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
     try:
         traced, derivation = predicted(cfg)
-    except Unsettled as refusal:
+    except REFUSALS as refusal:
         return _engine(cfg)[0], refusal
     derivation = held_reading(derivation)
     derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
@@ -414,7 +418,7 @@ def criteria(arm, derivation, widths, rms, steps):
     law fitted (`low_side`, to the order `law_drops` reads, recorded as the fit's ``order``; a mix of one gap with its
     `mix_remainder`, one of several gaps undetermined) with its leading coefficient significantly positive (`judge`);
     raising it, the mirror (at least SLOPE_TOLERANCE plus its margin below e; the law's power is negative). A quantity
-    without a single derived exponent (missing, an Envelope, Undetermined, its evaluation refused unsettled,
+    without a single derived exponent (missing, an Envelope, Undetermined, its evaluation refused,
     resting on a rule requirement violated along width, `Derivation.unsound_along`), measured across a
     crossover of its exponent (`Derivation.crossed_along`: past a "below" one, the rank reading's, or before an "above"
     one of alternatives), whose crossovers leave it undetermined (`row_law`), whose mix its widths do not identify
@@ -422,18 +426,16 @@ def criteria(arm, derivation, widths, rms, steps):
     reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each "above" crossover's own minimum width (`Crossover.min_ratio` at
     SLOPE_TOLERANCE times ``widths[0]``, the traced base width) and each "below" one's maximum (`Crossover.max_ratio`)
-    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`. `measure` holds the
-    selections, so every row reads the derivation's `held_reading`. ``derivation`` the `solve.Unsettled` refusal of
-    the arm's evaluation (`reading`): every row is undetermined with its reasons."""
+    are reported, not gated: they bound nothing about the row. ``passed`` is set by `judge`. ``derivation``: `reading`'s
+    (its `held_reading`, as `measure` holds the selections), or its refusal: every row is undetermined with it."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations, laws = {}, [], {}, {}
-    refused = isinstance(derivation, Unsettled)
+    refused = isinstance(derivation, REFUSALS)
     if refused:
         unsound_along_width, reach, past, below = {}, {}, {}, {}
     else:
-        derivation = held_reading(derivation)
         unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
         reach = {key: applying for key, found in derivation.crossover_reach("width").items()
                  if (applying := tuple(r for r in found if r.crossover.applies(steps)))}
@@ -660,7 +662,8 @@ def main():
         args.log2_lr = -8 if arm == "engine" else -10
         traced, derivation = reading(_config(args, args.arch, arm, widths[0], 1, widths))
         # reported: an arm's issues do not block its exponents (a refused evaluation's: its reasons)
-        issues[arm] = list(derivation.unsettled if isinstance(derivation, Unsettled) else map(str, derivation.issues))
+        issues[arm] = (list(derivation.unsettled) if isinstance(derivation, Unsettled) else [str(derivation)]
+                       if isinstance(derivation, ScaleTooComplex) else [str(issue) for issue in derivation.issues])
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
         gated[arm] = list(positions)
         rms = {}
