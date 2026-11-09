@@ -45,7 +45,7 @@ import torch
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import NotDerived
-from tensor_engine.exponents import MAX_MONOMIALS, Mono, ray_label
+from tensor_engine.exponents import MAX_MONOMIALS, ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
@@ -142,8 +142,8 @@ def shard(model, optimizer=None):
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
 # not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked` (by
-# its own coupled rule, or by its axis group's evaluation on the ray below), at which its input vanishes in training
-# where width and the experts grow together (a degenerate read, reported).
+# its own coupled rule, or, with a vanishing built share, by its axis group's evaluation on the ray below), at which its
+# input vanishes in training where width and the experts grow together (a degenerate read, reported).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
                      ("kimi_k3_residual", "muon"),
                      ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
@@ -220,10 +220,13 @@ MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param 
 # own-row step sizes eps at the smallest slice and keeps every slice at the rule.
 ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
                "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
-# V4.1 under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
-# experts' joint built share settles at min(1, (n / granularity)^1/2) with the crossed-fan inits held, and the next
-# evaluation at it exceeds `exponents.MAX_MONOMIALS`: every share is read as the whole change built (reported; todo)
-TOO_COMPLEX_SHARES = {("deepseek_v41", "adam")}
+# DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
+# experts' joint built share reaches min(1, (n / granularity)^1/2) with the crossed-fan inits held, where the built-part
+# evaluations of the routers, the experts' inputs (and on V4.1 others) exceed `exponents.MAX_MONOMIALS`: those uses are
+# read as the whole change built, each an issue, and the others keep their derived shares (the indexers' None)
+TOO_COMPLEX_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
+_CAPPED = re.compile(rf"{re.escape(UNSETTLED_SHARES)}read by (\S+) are not derived \(a reduced scale of \d+ monomials "
+                     rf"\(more than {MAX_MONOMIALS}\)\): read as the whole change built \(the operator-norm bound\)")
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -298,19 +301,25 @@ def define_tests(namespace):
         assert d.issues[:len(known)] == [_issue(*row) for row in known]
         row_coupled = d.issues[len(known):]
         if (model, optimizer) in TOO_COMPLEX_SHARES:
-            capped, *row_coupled = row_coupled
-            assert capped.startswith(f"{UNSETTLED_SHARES}are not derived (a reduced scale of ")
-            assert f"(more than {MAX_MONOMIALS})): read as the whole change built" in capped
+            capped = [match[1] for match in map(_CAPPED.fullmatch, map(str, row_coupled)) if match]
+            row_coupled = row_coupled[len(capped):]
+            shares = d.assumptions.propagation
+            assert capped and all(shares.share(use) == ONE for use in capped)
+            assert any(share is None for _, share in shares.shares)        # an exact share kept beside the pinned ones
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
-            routers = {f"mu[{name}]" for name in d.params if ".router." in name}
+            routers = {name for name in d.params if ".router." in name}
+            # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
+            # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
+            shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
+                      and d.assumptions.propagation.share(op.output.name) != ONE}
             own = {note.split(":")[0] for note in d.joint_optimality_unchecked
                    if "coupled-rule evaluation failed" in note and note.endswith(PRODUCT_KEPT)}
-            # where the routers' built shares settle, their axis group fails first, on the degenerate read's ray
             group = [note for note in d.joint_optimality_unchecked if note.startswith("every sigma / mu / alpha over (")
                      and f"no stable point along {_ROUTER_RAY} (" in note and note.endswith(PRODUCT_KEPT)]
-            assert own == routers or (group and own <= routers)
+            assert own == {f"mu[{name}]" for name in routers - shared}
+            assert bool(group) == bool(shared)
         rep = registry(replica_tier)[model]
         names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
         assert set(r) == names

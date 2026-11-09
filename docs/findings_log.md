@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — A use whose built share outgrows the scale cap is pinned at the bound alone; V4.1 / Adam's indexers keep n^-1/2
+
+Task 102 item 1, refining the entry below. The cap failure is per use: at V4.1 / Adam's shares (experts min(1,
+(n/g)^1/2)) the built-part evaluations of nine uses (both routers, the experts' gate / up, `enc_collapse`, the two
+`wkv`s) exceed 32 monomials (33 to 38). Each such use is now read as the whole change built for good (an issue naming
+it) and the rest iterate to their fixed point (`solve._derived_propagation`, `Derivation.capped_shares`). Sound: every
+evaluated size is a max-plus (monotone) function of the shares, so a share at its upper bound only over-estimates.
+Pinning for good is what converges: re-evaluated at the bound, the routers and experts settle exactly, imply
+the capped shares again, and the iteration cycles. V4.1 / Adam: indexers n^-1/2 again (their exact None shares),
+expert inputs still g^-1/2 n^-1/2 (pinned). V4 / Adam reaches the same cap once a capped sweep refuses (item 3): its
+routers and experts (six uses) pinned, indexers kept at n^-1/2, expert inputs g^-1/2 n^-1/2 (were n^-1/2). Also: every
+DeepSeek router case in `ROUTER_DEGENERATE` (Muon too, not only DUAL / HyperP) has a vanishing router share and is named
+by its axis group, the Kimi cases (whole change built) by their own coupled rules; the replica test now asserts that
+form per router.
+
 ## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
 
 Task 102 item 4. `ParamResult.grad_init` reads every parameter at its steady grown part with activations at init. SGD's

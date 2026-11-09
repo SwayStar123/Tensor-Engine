@@ -2,7 +2,14 @@
  "derived": {
   "deepseek_v4/adam": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "the built shares of the changes read by blocks.0.moe1.body.router.weight are not derived (a reduced scale of 33 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe1.body.w_gate are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe1.body.w_up are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe2.body.router.weight are not derived (a reduced scale of 35 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe2.body.w_gate are not derived (a reduced scale of 36 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by blocks.0.moe2.body.w_up are not derived (a reduced scale of 36 monomials (more than 32)): read as the whole change built (the operator-norm bound)"
+    ],
     "params": {
      "blocks.0.csa.body.ape": [
       null,
@@ -201,11 +208,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "blocks.0.moe1.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe1.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe1.hc.alpha_post": [
@@ -261,11 +268,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "blocks.0.moe2.body.w_gate": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe2.body.w_up": [
-      "n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe2.hc.alpha_post": [
@@ -478,7 +485,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe1.body.w_up": {
       "fan_in": "n",
@@ -489,7 +496,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
@@ -522,7 +529,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_gate",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe2.body.w_up": {
       "fan_in": "n",
@@ -533,7 +540,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_up",
-      "sigma": "n^(-1/2)"
+      "sigma": "granularity^(-1/2) n^(-1/2)"
      },
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
@@ -1152,7 +1159,15 @@
   "deepseek_v41/adam": {
    "engine": {
     "issues": [
-     "the built shares of the changes are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)"
+     "the built shares of the changes read by enc.0.moe.body.router.weight are not derived (a reduced scale of 33 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by enc.0.moe.body.w_gate are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by enc.0.moe.body.w_up are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by enc_collapse.fn.weight are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by wkv_global.weight are not derived (a reduced scale of 34 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.attn.body.wkv.weight are not derived (a reduced scale of 35 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.moe.body.router.weight are not derived (a reduced scale of 33 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.moe.body.w_gate are not derived (a reduced scale of 38 monomials (more than 32)): read as the whole change built (the operator-norm bound)",
+     "the built shares of the changes read by dec.0.moe.body.w_up are not derived (a reduced scale of 38 monomials (more than 32)): read as the whole change built (the operator-norm bound)"
     ],
     "params": {
      "collapse.alpha": [
@@ -1168,7 +1183,7 @@
       "n^-1"
      ],
      "dec.0.attn.body.indexer.weights.weight": [
-      "n^-1",
+      "n^(-1/2)",
       "n^-1"
      ],
      "dec.0.attn.body.indexer.wk.weight": [
@@ -1176,7 +1191,7 @@
       "1"
      ],
      "dec.0.attn.body.indexer.wq.weight": [
-      "n^-1",
+      "n^(-1/2)",
       "n^-1"
      ],
      "dec.0.attn.body.kv_norm.weight": [
@@ -1312,7 +1327,7 @@
       "1"
      ],
      "enc.0.attn.body.indexer.weights.weight": [
-      "n^-1",
+      "n^(-1/2)",
       "n^-1"
      ],
      "enc.0.attn.body.indexer.wk.weight": [
@@ -1320,7 +1335,7 @@
       "1"
      ],
      "enc.0.attn.body.indexer.wq.weight": [
-      "n^-1",
+      "n^(-1/2)",
       "n^-1"
      ],
      "enc.0.attn.body.kv_norm.weight": [
@@ -1509,7 +1524,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.attn.body.indexer.weights.weight",
-      "sigma": "n^-1"
+      "sigma": "n^(-1/2)"
      },
      "dec.0.attn.body.indexer.wq.weight": {
       "fan_in": "n",
@@ -1520,7 +1535,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.attn.body.indexer.wq.weight",
-      "sigma": "n^-1"
+      "sigma": "n^(-1/2)"
      },
      "dec.0.attn.body.wkv.weight": {
       "fan_in": "n",
@@ -1597,7 +1612,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.attn.body.indexer.weights.weight",
-      "sigma": "n^-1"
+      "sigma": "n^(-1/2)"
      },
      "enc.0.attn.body.indexer.wq.weight": {
       "fan_in": "n",
@@ -1608,7 +1623,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.attn.body.indexer.wq.weight",
-      "sigma": "n^-1"
+      "sigma": "n^(-1/2)"
      },
      "enc.0.attn.body.wgate_c.weight": {
       "fan_in": "n",

@@ -323,6 +323,8 @@ class Derivation(DesiderataReport):
     floated_inits: tuple[str, ...] = ()   # the crossed fans whose init a joint-ray solve floated (`_crossed_fans`)
     held_inits: tuple[str, ...] = ()      # the other solved inits, held at their per-axis products on joint rays
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
+    # use -> why the evaluation of its built share outgrew the scale cap (`provenance.derive_propagation`)
+    capped_shares: dict[str, str] = field(default_factory=dict)
     # Graph.stated plus the primitives' assumptions, each once in graph order, and the backward regimes (`derive`);
     # `derive_for` appends those of the transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
@@ -4146,7 +4148,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
     decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
     maps of exponents, whose slopes are -1). Shares that still do not settle are read as the whole change built, the
-    larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
+    larger coherent gain and so the stricter stability constraint, and reported. A use whose own evaluation outgrows the
+    scale cap (`Derivation.capped_shares`) is read as the whole change built from then on, reported, and the others are
+    iterated to their fixed point: every size is monotone in a share, so the pin only over-estimates (pinned for good:
+    a capped use read at the bound can imply the capped share again, a cycle). ``start``: the shares to begin from
     (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
     depend on it). ``final``: the step whose result is returned (`derive`'s with its coupled rules), iterated on from
     the fixed point of the cheaper ``step``, whose shares it re-checks. ``floated``: a derivation's floated crossed
@@ -4165,6 +4170,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
         seen, trail, weight, derivation = [], [], Fraction(1), None
         evaluations = {}
+        pinned = {}     # use -> why: read as the whole change built for good once its evaluation outgrew the scale cap
 
         def evaluate(current):
             if current not in evaluations:
@@ -4172,10 +4178,25 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     assumed[id(current)] = (current, replace(assumptions, propagation=current))
                 result = step(assumed[id(current)][1])
                 evaluations[current] = (result, implied(result) if result.settled else None)
-            return evaluations[current]
+            result, derived = evaluations[current]
+            pinned.update({use: why for use, why in result.capped_shares.items() if use not in pinned})
+            if derived is None:
+                return result, None
+            return result, Propagation(tuple((use, s) for use, s in derived.shares if use not in pinned),
+                                       derived.default)
+
+        def fixed(derivation):
+            """``derivation`` at the fixed point, each pinned share an issue."""
+            for use, why in pinned.items():
+                issue = (f"{UNSETTLED_SHARES}read by {use} are not derived ({why}): read as the whole change built "
+                         f"(the operator-norm bound)")
+                if issue not in derivation.issues:
+                    derivation.issues.append(issue)
+            return derivation, None
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
+                pins = len(pinned)
                 derivation, derived = evaluate(shares)
             except ScaleTooComplex as error:
                 if shares == Propagation():
@@ -4186,9 +4207,11 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     return derivation, "are not derived: the residual streams did not settle"
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
+            if len(pinned) > pins:                   # a new pin changes the map: its earlier iterates are not revisits
+                weight, seen, trail = Fraction(1), [], []
             try:
                 if derived == shares:
-                    return derivation, None
+                    return fixed(derivation)
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
                     if floated is not None and floated(derivation) and any(
                             isinstance(share, Envelope) for p in (shares, derived) for _, share in p.shares):
@@ -4202,7 +4225,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                     if limit is not None:
                         derivation, at_limit = evaluate(limit)
                         if at_limit == limit:
-                            return derivation, None
+                            return fixed(derivation)
                 shares = damp_propagation(shares, derived, weight)
             except ScaleTooComplex as error:
                 return derivation, f"are not derived ({error})"

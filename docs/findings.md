@@ -532,6 +532,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A use whose built share outgrows the scale cap is pinned at the bound alone; V4.1 / Adam's indexers keep n^-1/2](findings_log.md#2026-11-09--a-use-whose-built-share-outgrows-the-scale-cap-is-pinned-at-the-bound-alone-v41--adams-indexers-keep-n-12)
 - [Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping](findings_log.md#2026-11-09--step-damping-and-sgds-lr-sizing-read-a-state-at-no-one-time-a-true-init-step-1-gradient-alone-does-not-fix-damping)
 - [A built gradient stops at a fixed-size tensor; DeepSeek-V4.1 / Adam's shares then hit the monomial cap](findings_log.md#2026-11-09--a-built-gradient-stops-at-a-fixed-size-tensor-deepseek-v41--adams-shares-then-hit-the-monomial-cap)
 - [A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy](findings_log.md#2026-11-08--a-tied-heads-own-fraction-fixes-gemmas-init-logits-its-embedding-init-is-set-by-non_lazy)

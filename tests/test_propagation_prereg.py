@@ -63,11 +63,20 @@ ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over 
                    "fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band "
                    "(not derived)")
 SHARES_TOO_COMPLEX = ("built gradients stop at fixed-size tensors (the TP limit, `solve._backward_sweep`), so the "
-                      "routed experts' joint built share settles; the evaluation at it exceeds `exponents.MAX_MONOMIALS`, "
-                      "so every share is read as the whole change built (the operator-norm bound): the indexers keep "
-                      "the old n^-1 and the expert inputs' init gains granularity^-1/2 (LINEAR_INIT_FORWARD)")
-CAPPED_ISSUE = (f"{UNSETTLED_SHARES}are not derived (a reduced scale of 34 monomials (more than {MAX_MONOMIALS})): "
-                "read as the whole change built (the operator-norm bound)")
+                      "routed experts' joint built share reaches min(1, (n/g)^1/2), where the built-part evaluations of "
+                      "these uses exceed `exponents.MAX_MONOMIALS`: each is read as the whole change built (the "
+                      "operator-norm bound) from then on, the expert inputs' init gaining granularity^-1/2 "
+                      "(LINEAR_INIT_FORWARD); the other shares keep their fixed point (the indexers' None)")
+CAPPED_ISSUE = (f"{UNSETTLED_SHARES}read by {{}} are not derived (a reduced scale of {{}} monomials (more than "
+                f"{MAX_MONOMIALS})): read as the whole change built (the operator-norm bound)")
+# Adam's capped uses per DeepSeek version, in contraction order, with their evaluations' sizes
+CAPPED_USES = {
+    "deepseek_v4": [(f"blocks.0.moe{i}.body.{use}", size) for i, sizes in ((1, (33, 34, 34)), (2, (35, 36, 36)))
+                    for use, size in zip(("router.weight", "w_gate", "w_up"), sizes)],
+    "deepseek_v41": [("enc.0.moe.body.router.weight", 33), ("enc.0.moe.body.w_gate", 34), ("enc.0.moe.body.w_up", 34),
+                     ("enc_collapse.fn.weight", 34), ("wkv_global.weight", 34), ("dec.0.attn.body.wkv.weight", 35),
+                     ("dec.0.moe.body.router.weight", 33), ("dec.0.moe.body.w_gate", 38), ("dec.0.moe.body.w_up", 38)],
+}
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
@@ -131,11 +140,10 @@ def _deepseek_changes(version, optimizer):
         hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
         experts = [f"{stage}.0.moe.body" for stage in ("enc", "dec")]       # graph order: the issues' order
         collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
-    capped = (version, optimizer) == ("deepseek_v41", "adam")      # SHARES_TOO_COMPLEX
-    if not capped:
-        _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
-        for name in indexers:
-            changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
+    capped = optimizer == "adam"      # SHARES_TOO_COMPLEX
+    _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
+    for name in indexers:
+        changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
     for hc in hcs:
         old_depth = "L^-1" if version == "deepseek_v41" and hc.startswith("dec.") else "L^(-1/2)"
         changes[("params", f"{hc}.alpha_res")] = ([old_depth, old_depth], ["1", "1"], COPY_MIXING)
@@ -171,7 +179,7 @@ def _deepseek_changes(version, optimizer):
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     if capped:
-        changes[("issues",)] = ([], [CAPPED_ISSUE], SHARES_TOO_COMPLEX)
+        changes[("issues",)] = ([], [CAPPED_ISSUE.format(*use) for use in CAPPED_USES[version]], SHARES_TOO_COMPLEX)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
                   else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))
