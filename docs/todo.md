@@ -158,6 +158,9 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
+- **Lean build tooling (task 109 leftovers).** Delete the `lean-cache/*` branches on origin (the cloud session was
+  not allowed to). lean-beam 0.2.0: no faster than `lean_check` (1.3 s last-proof edit, 29–54 s mid-file, 3.8 GB),
+  but gives goal states / `run-at` in 0.14 s; revisit for hand-written proofs once it leaves beta.
 
 ## Later
 
