@@ -499,12 +499,12 @@ def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
     import torch
 
     from tensor_engine.torch_model import GraphModel, Shape
-    from tensor_engine.onset import first_block_null
+    from tensor_engine.onset import block_null
     from tensor_engine.parameterization import parameterize
 
     graph = read_graph(distinct=False)
     graph.loss(graph.tensors["read"])
-    assert first_block_null(graph) == frozenset()
+    assert block_null(graph) == frozenset()
     torch.manual_seed(0)
     d = derive_for(graph, ADAM)
     model = GraphModel(graph, d, parameterize(d, ADAM),
@@ -516,12 +516,12 @@ def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
 
 def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser():
     """A weighted read of identical copies is (the weights' sum) x; a normalising consumer ignores that scalar, so the gate's
-    gradient is identically zero in the first block (`nd.first_block_null`, `Primitive.invariance`). Not so for streams that
+    gradient is identically zero in the first block (`nd.block_null`, `Primitive.invariance`). Not so for streams that
     differ, for a reader that is not scale-invariant, nor for the parameters that other consumers also use."""
-    assert nd.onset(read_graph(distinct=False)).first_block_null == {"W_gate", "xh"}      # and the norm gain that only feeds the gate
-    assert nd.onset(read_graph(distinct=True)).first_block_null == frozenset()           # the symmetry-broken control
-    assert nd.onset(read_graph(distinct=False, normalised=False)).first_block_null == frozenset()
-    assert nd.onset(mlp()).first_block_null == frozenset()                                # no copies at all
+    assert nd.onset(read_graph(distinct=False)).block_null == {"W_gate", "xh"}  # and the gain only feeding the gate
+    assert nd.onset(read_graph(distinct=True)).block_null == frozenset()           # the symmetry-broken control
+    assert nd.onset(read_graph(distinct=False, normalised=False)).block_null == frozenset()
+    assert nd.onset(mlp()).block_null == frozenset()                                # no copies at all
 
 
 @pytest.mark.parametrize("random_biases", [False, True])
@@ -533,8 +533,76 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     collapse and the later blocks are live."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
-    assert on.first_block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
+    assert on.block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
+
+
+def distinct_start_mhc(consensus: bool) -> Graph:
+    """The mHC conformance graph with distinct per-stream embeddings, a zero-initialised write gate (equal across the
+    streams) and, for ``consensus``, a zero-initialised mixing gate (a constant Sinkhorn matrix)."""
+    g = Graph()
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    X = g.stream(g.linear(g.input("tokens", vocab), (n, d), "embed"), "stream", depth=Mono.of(depth=1))
+    xh = g.norm(X, "xh", gain=False)
+
+    def gate(dims, name, zero):
+        return g.bias(g.linear(xh, dims, "W_" + name, zero_init=zero), "S_" + name, zero_init=zero)
+
+    A = g.act(gate((n,), "pre", False), "sigmoid", name="A")
+    C = g.act(gate((n,), "post", True), "sigmoid", name="C")
+    B = g.sinkhorn(gate((n, n), "res", consensus), n, n, "B", eps=0.0)
+    h = g.norm(g.mix(A, X, n, "read"), "ln")
+    branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
+    X = g.hyper_residual(X, B, C, branch, "res")
+    pre = g.act(gate((n,), "head_pre", False), "sigmoid", name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("consensus", [True, False])
+def test_a_later_block_can_be_copy_null_when_the_first_is_not(consensus):
+    """Distinct embeddings make the first block's streams differ, so its read gate W_pre is live. A constant mixing
+    (zero Sinkhorn logits) and a write equal across the streams (zero-init W_post: C = sigmoid(0)) make the second
+    block's start identical copies, so W_pre's gradient there is zero (a normaliser ignores the read's scalar), as are
+    the mixing gate's there and the head's collapse gate's after it; a first-block-only analysis misses them. Random
+    mixing logits reach no consensus: nothing is null. Checked on the executed two-block model (a cancellation leaves a
+    rounding residue, ~1e-11 relative in float64)."""
+    import torch
+
+    from tensor_engine import copies
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = distinct_start_mhc(consensus)
+    assert 0 not in copies.exact_axes(graph)["stream"]
+    gates = {"W_pre", "S_pre", "W_res", "S_res", "W_head_pre", "S_head_pre"}
+    assert nd.onset(graph).block_null == (gates if consensus else frozenset())
+
+    torch.manual_seed(0)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM),
+                       Shape({"vocab": 8, "d": 8, "n": 2, "d_ff": 8}, {"width": 1, "depth": 1}, {"stream": 2})).double()
+    outputs, _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
+    torch.nn.functional.cross_entropy(outputs[-1], torch.arange(8)).backward()
+    grad = {name: p.grad.norm().item() for name, p in model.params.items()}
+    for live, null in (("W_pre__0", "W_pre__1"), ("W_pre__0", "W_res__1"), ("W_pre__0", "W_head_pre__0")):
+        assert grad[live] > 1e-6
+        assert (grad[null] < 1e-9 * grad[live]) if consensus else (grad[null] > 1e-6)
+
+
+def test_an_invariance_at_a_zero_tensor_is_a_zero_product_not_a_cancellation():
+    """A gated read of zero-initialised values into a normaliser: the gate's gradient <g, V> is zero because V is
+    (exactly, no rounding residue), so it is no cancellation and no exact-cancellation statement is made."""
+    from tensor_engine.onset import cancelled
+
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    weights = g.act(g.linear(x, (n,), "W_gate"), "sigmoid", name="A")
+    read = g.mix(weights, g.linear(x, (n, d), "W_v", zero_init=True), n, "read")
+    g.loss(g.linear(g.norm(read, "ln"), vocab, "head"))
+    assert cancelled(g) == frozenset()
+    assert not any(s.name == "exact cancellation" for s in derive_for(g, ADAM).param_stated["W_gate"])
 
 
 def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():

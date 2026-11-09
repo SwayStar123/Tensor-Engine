@@ -2,6 +2,8 @@
 (`tensor_engine.tp`, `tensor_engine.provenance`, experiments/tp_*.py).
 
 """
+from fractions import Fraction
+
 from tensor_engine import Graph, Mono
 
 
@@ -219,4 +221,42 @@ def shared_kv_attention() -> Graph:
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def diluted_tied_head(block_scale: Mono | None = None) -> Graph:
+    """Gemma's shape: a tied embedding scaled by sqrt(d) beside a block's output (times ``block_scale``), through a
+    gainless final norm into its tied head with no free multiplier: the head's input carries the embedding's own rows
+    at a fraction of its scale."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed", scale=Mono.of(width=Fraction(1, 2)))
+    y = g.linear(g.act(g.linear(g.norm(h, "ln", gain=False), d, "W"), "relu", name="a"), d, "W2",
+                 **({} if block_scale is None else {"scale": block_scale}))
+    g.loss(g.linear(g.norm(g.add(h, y, "s"), "ln_f", gain=False), vocab, "head", shared="embed"))
+    return g
+
+
+def tied_depth_writes(prefix: str = "", writes: int = 1, final_norm: bool = True, tied: bool = True,
+                      in_block: tuple[bool, ...] | bool = False) -> Graph:
+    """An independent stream U x and ``writes`` residual writes of a tied embedding's token row per block, repeated over
+    L blocks, read by the tied head (through a final norm). A write's rows are looked up before the stream, so every
+    block writes the same rows, or, ``in_block`` (per write, or for all), inside each block, so each block writes its
+    own copy (a write looked up before the stream comes first: it declares the parameter). ``prefix`` renames every
+    tensor and parameter."""
+    inside = in_block if isinstance(in_block, tuple) else (in_block,) * writes
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    tokens = g.input(prefix + "tokens", vocab)
+
+    def lookup(i):
+        return g.linear(tokens, d, f"{prefix}embed{i or ''}", shared=prefix + "embed" if i else None)
+
+    rows = [None if inside[i] else lookup(i) for i in range(writes)]
+    s = g.stream(g.linear(g.input(prefix + "x", feat), d, prefix + "U"), prefix + "st", depth=Mono.of(depth=1))
+    for i in range(writes):
+        s = g.residual(s, lookup(i) if inside[i] else rows[i], f"{prefix}r{i}", scale=Mono())
+    x = g.norm(s, prefix + "ln_f", gain=False) if final_norm else s
+    head = {"shared": prefix + "embed", "scale": None} if tied else {}
+    g.loss(g.linear(x, vocab, prefix + "head", **head))
     return g

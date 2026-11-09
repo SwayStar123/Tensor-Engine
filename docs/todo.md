@@ -87,6 +87,16 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
+  Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
+  is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
+  `primitives/residual.py` (~79, `RESIDUAL_FORWARD`) reads a write with a block-invariant part as a CLT sum over
+  depth, e.g. w = E[token] + W norm(stream) (`test_an_own_component_above_its_tensors_scale_is_a_violation`): the
+  engine derives σ(E) = L^-1/2 and a unit stream, while E[token] repeats in every block, so the stream grows
+  Θ(L^1/2); it reports this (an attained own component above its input, a `Violation`); derive the block-invariant
+  part coherently. Conversely `primitives.differs_at_init` ignores a traced random init law (`Param.init_law`) on a
+  constant-param primitive, so writes g_l E[token] through per-block random gains count as identical (coherent, L)
+  where they add as √L; uses reading copies of the rows from different blocks are underived (issue, full
+  reading); own rows written over depth through hyper-residual streams untested.
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
@@ -105,11 +115,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
     `_constant_growth`'s premises; the rule is stated, not formalised in Lean.
   - route flips (task 86): boundary avoidance after training (stated; task 95 measured the tie surviving on a vanishing
-    ray with N - k >= 2, not certified from structure); `first_block_null` / `invariant_params` read only the first
-    block, though a constant mixing makes later blocks start as copies (their mixing gradient then vanishes at step 1:
-    onset orders); a Sinkhorn of logits
-    constant along one index only is constant too (consensus), which name-keyed copy sets cannot express (missed: no
-    refusal); the growing-k
+    ray with N - k >= 2, not certified from structure); deviation flows (`copies.flows`) are still keyed by dim name:
+    index spaces cannot key them, as a mix with targets maps block l's stream space to block l+1's (multi_stream), so
+    one stream's deviation would split per block; it needs a per-primitive "same copy axis" declaration (task 99), and
+    until then a tensor with a dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n));
+    `carries_copies` unchecked for lerp, delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero,
+    and a slice or regroup along a copy axis claims none (both under-claim: a missed refusal or null); the growing-k
     swap count (needs the Gaussian margin lemmas #131 left
     open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
     would span keymask -> softmax -> attend).

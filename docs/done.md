@@ -6,6 +6,18 @@
 - **Delta rule: shared-input memory sum and self-query score (p26, 2026-11-07).** Keys and values of one graph input
   meet across positions (`Dependence.across`): read coherent, an issue through growing inputs only; q is k reads its own
   score aligned in the backward. claims.DELTA_RULE_SHARED_PROJECTION / _SELF_READ, proved.
+- **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
+  (`Primitive.own_gains`, on the LP's affine forms, over a stream's depth) and the coherent reading takes it beside
+  the remainder's CLT sum (`Derivation.own_fractions` names the active term and
+  its threshold); `_proved` no longer proves a term row through its own variable. Gemma's init logits agree with the limit (its shape also at finite width); σ stays n^-1 by
+  `non_lazy`.
+- **Copy information by position (task 99, 2026-11-08).** Copy sets are axis positions from each primitive's
+  `axis_links` (`Primitive.copy_flow`; Sinkhorn, hyper_residual and expand state their own); cancellations and
+  `onset.block_null` read every block's starts until they repeat; `seeded.symmetric_pairs` matches parameters by index
+  space. Copy-carrying ops that are not equivariant (contract, attend, concat, reshape, softmax, ...) declare
+  `carries_copies`; a zero or constant parameter is shared by the copies. Fixed: an expanded member vector's Sinkhorn
+  consensus at eps = 0 is refused (also behind a zero bias), a copied ranking behind a reshape is refused, later-block
+  nulls are found, a repeated axis is no copy axis. Goldens unchanged.
 - **Exact least fixed points of the stream sweep (task 98, 2026-11-08).** A sweep run that does not settle in four
   sweeps reads the sweep's map off one swept pass (`exponents.free`: envelopes over fresh state axes, rule-language
   rules only, attested by the engine's pass) and solves its least fixed point exactly (`fixpoint`: Bekić elimination,
