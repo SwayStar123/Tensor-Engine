@@ -260,7 +260,7 @@ class ParamResult:
     param: Param
     sigma: Mono | None   # effective weight entries at init (None: zero init)
     mu: Mono | None      # effective weight entry change per step (None: frozen or `onset.untrained`)
-    grad_out: Mono | None    # loss-gradient scale of the op's output (None: none reaches it, `onset.untrained`)
+    grad_out: Mono | None    # gradient entry scale, its uses' largest (`_param_uses`; None: none, `onset.untrained`)
     activation: Mono     # activation multiplying the parameter in its gradient
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed

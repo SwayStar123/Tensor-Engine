@@ -32,7 +32,7 @@ from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.rules import sum_gains
 from tensor_engine.primitives import PRIMITIVES, of
-from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums
+from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums, derived_factor
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
 from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, source_keys
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
@@ -1000,6 +1000,47 @@ def test_inconsistent_positions_raise():
     g.loss(g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("out"), "W"))
     with pytest.raises(ValueError, match="exceeds the hard use count"):
         accumulation_errors(derive(g), BF16, "nearest")
+
+
+def _detached_use():
+    """W's only use passes it no gradient while its output and input gradients are live: W gets no gradient at all."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    y = g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), d, "W")
+    y.producer.attrs["parameter_detached"] = True
+    g.loss(g.linear(y, d, "W_out"))
+    return g, ("W",)
+
+
+def _shared_uses():
+    """W shared by two uses whose output gradients differ (scaled by L^-1 and n^-1 into the loss), each reading its own
+    input."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    a = g.linear(g.linear(x, d, "W_a_in"), d, "W")
+    b = g.linear(g.linear(x, d, "W_b_in"), d, "W_b", shared="W")
+    g.loss(g.linear(g.add(g.scale(a, Mono.of(depth=-1), "a_scaled"), g.scale(b, Mono.of(width=-1), "b_scaled"), "sum"),
+                    d, "W_out"))
+    return g, ("W", "W_b")
+
+
+@pytest.mark.parametrize("build", [_detached_use, _shared_uses], ids=["detached", "shared"])
+def test_a_linear_use_reads_its_own_output_gradient(build):
+    """A linear use's input-gradient gain is the derivation's gradient of its input (read by this use alone) over its
+    terms' (its own output gradient, factor and entry), whatever the parameter's gradient: none when detached, the
+    uses' largest when shared (the backward is linear in it, so only the detached case failed: a KeyError)."""
+    graph, uses = build()
+    d = derive_for(graph, ADAM)
+    if build is _detached_use:
+        assert d.params["W"].mu is None and d.grad["W"] is not None
+    else:
+        assert d.grad["W"] != d.grad["W_b"]
+    for name in uses:
+        op = next(op for op in d.graph.ops if op.output.name == name)
+        x = op.inputs[0].name
+        (gain,) = [s.gain for s in of(op).accumulations(op, d) if s.what == "input gradient"]
+        assert gain == d.grad[x] - d.grad[name] - derived_factor(op, d) - d.scales["W"].trained
 
 
 def _per_sequence_lookups():
