@@ -6200,14 +6200,14 @@ def _gradient_parts(graph: Graph, fwd, scales: dict[str, ParamScales], ctx, grad
             with claims_used() as used:
                 ga = call(op, a) if a is not None else None
             gu = call(op, u) if u is not None else None
-            whole = call(op, _top([a, u])) if ga is not None and gu is not None else ga or gu
+            whole = call(op, _top([a, u])) if ga is not None and gu is not None else ga if ga is not None else gu
             cut = _unattained_inputs(graph, op, used)
-            for i, t in enumerate(op.inputs):
-                if whole[i] is None:
+            for i, (t, gx) in enumerate(zip(op.inputs, whole)):     # a stopped op returns no input's
+                if gx is None:
                     continue
                 pa, pu = (ga[i] if ga is not None else None), (gu[i] if gu is not None else None)
-                if pa is None or i in cut or (op.output.name, i) not in edges or _top([pa, pu]) != whole[i]:
-                    pa, pu = None, whole[i]
+                if pa is None or i in cut or (op.output.name, i) not in edges or _top([pa, pu]) != gx:
+                    pa, pu = None, gx
                 gains = repeated.get((id(op), i), [ONE])
                 found[t][0].extend(pa + gain for gain in gains if pa is not None)
                 found[t][1].extend(pu + gain for gain in gains if pu is not None)
