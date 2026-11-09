@@ -985,8 +985,8 @@ def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_
         forms = solve._row_forms(exprs, index, {"width": F(1)})
         rows = [(exact, bound) for exact, bound, *_ in forms]
         built, given = Polyhedron(rows, 6), Polyhedron(rows, 6, [(floats, bound) for _, _, floats, bound in forms])
-        for name in ("data", "indices", "indptr"):
-            assert np.array_equal(getattr(built._matrix, name), getattr(given._matrix, name))
+        for mine, theirs in zip(built._colwise, given._colwise, strict=True):
+            assert np.array_equal(mine, theirs) and mine.dtype == theirs.dtype
         assert np.array_equal(built._upper, given._upper) and built._upper.dtype == given._upper.dtype
         objective = {i: float(rng.randint(-2, 2)) for i in range(6)}
         fixed = {i: F(rng.randint(-2, 2)) for i in rng.sample(range(6), rng.randint(0, 2))}

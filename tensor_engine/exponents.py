@@ -283,8 +283,7 @@ class Mono:
         if isinstance(other, Envelope):
             below = _violation(_groups(self), other.groups) is None
         else:
-            mine, theirs = dict(self._powers), dict(other._powers)
-            below = all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
+            below = _powers_le(self._powers, other._powers)
         return _read(below, self, other) if _SWEPT.get() else below
 
     def strictly_below(self, other: "Mono") -> bool:
@@ -321,6 +320,16 @@ class Mono:
 
 ONE = Mono()
 _POWERS = attrgetter("_powers")
+
+
+def _powers_le(mine, theirs) -> bool:
+    """Every axis's power in ``mine`` at most its power in ``theirs`` (absent: 0), compared as integer cross products."""
+    rest = dict(theirs)
+    for a, p in mine:
+        q = rest.pop(a, ZERO)
+        if p.numerator * q.denominator > q.numerator * p.denominator:
+            return False
+    return all(q.numerator >= 0 for q in rest.values())
 
 
 @lru_cache(maxsize=1 << 16)            # pure in the power lists (raw: unguarded keys) and the sign
