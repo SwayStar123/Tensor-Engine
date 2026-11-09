@@ -3,8 +3,8 @@
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
 claim attained. Three such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
-    (`Derivation.attained_delta`) and a gradient no attained backward path reaches (`solve.unattained_gradients`) are
-    upper bounds;
+    (`Derivation.attained_delta`) and a gradient whose rest (reached only through such claims, unattained gradients or
+    weights exactly zero at init) outgrows its attained part (`Derivation.grad_parts`) are upper bounds;
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
@@ -20,7 +20,7 @@ from . import primitives
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated
 from .exponents import Mono
 from .rules import Channel
-from .solve import unattained_below, unattained_gradients
+from .solve import unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -38,7 +38,7 @@ def bounds(d, grads, axis: str, first_one_use_step: bool) -> dict[tuple[str, str
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_one_use_step``: the update compared is the
     first, with one use (a rank-one gradient)."""
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads), _depth_sums(d, axis), _unattained(d, axis),
+    for more in (_gradients(grads, axis), _depth_sums(d, axis), _unattained(d, axis),
                  _rank_one_lift(d, axis) if first_one_use_step else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
@@ -57,13 +57,12 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
                  a.floor if a.floor is not None else b.floor)
 
 
-def _gradients(d) -> dict[tuple[str, str], Bound]:
-    zero = {n for n, p in d.graph.params.items() if p.zero_init}
-    weak, tensors = unattained_gradients(d.graph, d.assumptions, zero)
-    why = ("no attained backward path reaches it: each path rests on an unattained claim (`Claim.unattained`) or "
-           "passes a weight that is exactly zero at init")
-    return ({("grad", t.name): Bound(UPPER, why) for t in tensors}
-            | {("param", name): Bound(UPPER, why) for name in weak})
+def _gradients(d, axis: str) -> dict[tuple[str, str], Bound]:
+    why = ("its gradient's attained part (`Derivation.grad_parts`) grows slower than the rest, reached only through an "
+           "unattained claim (`Claim.unattained`), an unattained gradient or a weight exactly zero at init, or it has "
+           "none")
+    return {key: Bound(UPPER, why) for key, (attained, rest) in d.grad_parts.items()
+            if rest is not None and (attained is None or attained.get(axis) < rest.get(axis))}
 
 
 def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:

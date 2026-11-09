@@ -78,7 +78,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
                           GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
                           NORM_EPS_DOMINANCE, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
-                          Stated, Structure, attained_change_uncancelled, attained_divisors, entry_name, held,
+                          Stated, Structure, attained_divisors, attained_part_uncancelled, entry_name, held,
                           name_fields, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -311,6 +311,8 @@ class Derivation(DesiderataReport):
     # a change with an unattained part (beside `attained_delta`): a bound on that part, its unattained claims' terms
     # where those alone are unattained, else the whole change (`solve._propagate`)
     unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
+    # ("grad", tensor) / ("param", parameter) -> its gradient's (attained part, rest) (`_gradient_parts`)
+    grad_parts: dict[tuple[str, str], tuple] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`_EvalContext.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
@@ -947,22 +949,32 @@ def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
 
 def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     """The parameters and tensors whose gradient is only an upper bound, so that a parameter's update (`Param.mu`) is not
-    attained at its scale. A gradient is attained if some path from the loss to it is: an edge (consumer, input) is
-    attained when the consumer's output gradient is and its backward result for that input does not read an unattained
-    claim where it fails (`Primitive.unattained_inputs`); a parameter when one of its uses has an attained output gradient
-    and `param_activation` reads none. One attained path suffices (the paths add). Which claims a rule reads does not
-    depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
-    results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once per
-    graph, assumptions (`rule_memo.token`) and zero set within a `rule_memo` scope."""
-    same = rule_memo.token(a)
-    weak, unattained = rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero)), same,
-                                      lambda: _unattained_gradients_of(graph, a, zero))
+    attained at its scale, read structurally and optimistically: the solve's pre-pass (`_build`, `_sweep_changes`); the
+    derivation's claims about attainment read the dominance certificate at the returned rules (`gradient_attainment`).
+    A gradient is attained here if some path from the loss to it is: an edge (consumer, input) is attained when the
+    consumer's output gradient is and its backward result for that input does not read an unattained claim where it
+    fails (`Primitive.unattained_inputs`); a parameter when one of its uses has an attained output gradient and
+    `param_activation` reads none. One attained path suffices, whatever the others add. Which claims a rule reads does
+    not depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed
+    to its results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once
+    per graph, assumptions (`rule_memo.token`) and zero set within a `rule_memo` scope."""
+    weak, unattained, _, _ = _attained_paths(graph, a, zero)
     return set(weak), set(unattained)
 
 
-def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
+def _attained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
+    """`unattained_gradients`' parameters and tensors, its attained edges (output name, input index) and its attained
+    parameter uses (by output name), memoized."""
+    same = rule_memo.token(a)
+    return rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero)), same,
+                          lambda: _unattained_gradients_of(graph, a, zero))
+
+
+def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
+    edges: set[tuple[str, int]] = set()
+    uses: set[str] = set()
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -972,13 +984,16 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tu
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         reached = op.output in attained
         cut = _unattained_inputs(graph, op, used)
-        attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs)) if reached and i not in cut and gx is not None)
+        edges.update((op.output.name, i) for i, gx in enumerate(gxs) if reached and i not in cut and gx is not None)
+        attained.update(t for i, t in enumerate(op.inputs) if (op.output.name, i) in edges)
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
             if reached and not _unattained_inputs(graph, op, used):
                 strong.add(op.param.name)
-    return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}
+                uses.add(op.output.name)
+    return (frozenset(set(graph.params) - strong), frozenset(t for t in graph.tensors.values() if t not in attained),
+            frozenset(edges), frozenset(uses))
 
 
 UNATTAINED_MARK = "?unattained"    # the axis prefix `_split_terms` tags an unattained claim reading's terms with
@@ -1050,13 +1065,29 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
 def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
     """Whether the unattained part of ``name``'s change (`Derivation.unattained_delta`) is shown strictly below its
     attained part, on every axis either grows on (`_strictly_below`) or along ``axis``: a sufficient condition for it
-    not to cancel the leading attained term (`attained_change_uncancelled` otherwise)."""
+    not to cancel the leading attained term (`attained_part_uncancelled` otherwise)."""
     attained, rest = d.attained_delta.get(name), d.unattained_delta.get(name)
     if rest is None:
         return True
     if attained is None:
         return False
     return rest.get(axis) < attained.get(axis) if axis is not None else _strictly_below(rest, attained)
+
+
+def gradient_attainment(d: Derivation) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """(weak, tied): the keys of `Derivation.grad_parts` whose gradient is only an upper bound, its rest not at most its
+    attained part on every ray (or no attained part), and those whose rest is at most it but not strictly below it on
+    every axis either grows on (`_strictly_below`): their attained part is a lower bound if the rest does not cancel
+    it. Every other gradient is attained: its rest is strictly smaller."""
+    weak, tied = set(), set()
+    for key, (attained, rest) in d.grad_parts.items():
+        if rest is None:
+            continue
+        if attained is None or not rest.le(attained):
+            weak.add(key)
+        elif not _strictly_below(rest, attained):
+            tied.add(key)
+    return weak, tied
 
 
 def _strictly_below(low, high) -> bool:
@@ -2638,18 +2669,20 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
-    """State, per trainable parameter whose gradient is only an upper bound, the coefficients read from it: the lr of a
-    step that scales with the gradient, the weight decay derived from that lr, and epsilon."""
-    weak, _ = unattained_gradients(d.graph, d.assumptions, {n for n, p in d.graph.params.items() if p.zero_init})
+    """State, per trainable parameter whose gradient is only an upper bound (`gradient_attainment`), the coefficients
+    read from it (the lr of a step that scales with the gradient, the weight decay derived from that lr, epsilon) and,
+    where the solve's structural pre-pass read its update as attained (`unattained_gradients`), that update."""
+    structural, _ = unattained_gradients(d.graph, d.assumptions, {n for n, p in d.graph.params.items() if p.zero_init})
+    weak, _ = gradient_attainment(d)
     readers = {}
-    for name in sorted(weak):
+    for name in sorted(name for kind, name in weak if kind == "param"):
         p, r = d.graph.params[name], d.params.get(name)
         if r is None or r.mu is None:       # frozen or untrained (`onset.untrained`): no step reads the gradient
             continue
         lr = not optimizer.transform_for(p, geometry[name]).gradient_free_step
         coefficients = (("lr",) if lr else ()) + (
             ("weight_decay",) if lr and optimizer.weight_decay(r, ONE) is not None else ()) + (
-            ("eps",) if optimizer.eps(r, ONE) is not None else ())
+            ("eps",) if optimizer.eps(r, ONE) is not None else ()) + (("update",) if name not in structural else ())
         if coefficients:
             readers[name] = coefficients
     if not readers:
@@ -3705,11 +3738,16 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
     uncancelled = _uncancelled_reads(derivation)
-    if uncancelled:
+    # a trained parameter's gradient tied with its rest: the solve read its update as attained
+    tied = sorted(name for kind, name in gradient_attainment(derivation)[1]
+                  if kind == "param" and derivation.params.get(name) is not None and derivation.params[name].mu is not None)
+    if uncancelled or tied:
         from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
-        statement = attained_change_uncancelled(f"{read.tensor} (read by {read.op})" for read in uncancelled)
+        statement = attained_part_uncancelled([f"{read.tensor} (read by {read.op})" for read in uncancelled]
+                                              + [f"{name}'s gradient (its update and the coefficients read from it)"
+                                                 for name in tied])
         derivation.stated += (statement,)
-        for name in sorted({p for read in uncancelled for p in nearest_params(graph, read.tensor)}):
+        for name in sorted({p for read in uncancelled for p in nearest_params(graph, read.tensor)} | set(tied)):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     if built.frozen_reads:
@@ -4886,14 +4924,18 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
-    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+    grad, centered = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+    grad_parts = _gradient_parts(graph, acts, scales, ctx, grad, centered, symmetry)
     params = {}
     geometry = param_geometry(graph)
     uses = _param_uses(graph, grad, acts, ctx)
     null = set() if symmetry is None else set(graph.params) - set(uses)
     if null:
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
-        uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
+        broken = _backward(graph, acts, scales, ctx)[0]
+        uses.update(_param_uses(graph, broken, acts, ctx, names=null))
+        grad_parts.update((key, value) for key, value in _gradient_parts(graph, acts, scales, ctx, broken, {}, None,
+                                                                          names=null).items() if key[0] == "param")
     param_grads = {name: mono_max(values) for name, values in uses.items()}
     from .onset import gradient_free, loss_read, untrained            # cycle: onset imports solve
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
@@ -4918,7 +4960,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
-                   grad={t.name: v for t, v in grad.items()},
+                   grad={t.name: v for t, v in grad.items()}, grad_parts=grad_parts,
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
@@ -6109,6 +6151,113 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 found = parts.get((t, a), [])
                 centered[(t, a)] = mono_max(found) if found else None
     return grad, centered
+
+
+def _gradient_parts(graph: Graph, fwd, scales: dict[str, ParamScales], ctx, grad: dict, centered: dict, symmetry,
+                    names: set[str] | None = None) -> dict[tuple[str, str], tuple]:
+    """By ("grad", tensor) and ("param", parameter, of ``names``, default all) the evaluated gradient (``grad``,
+    `_backward`'s at ``symmetry`` and ``centered``) as (attained part, rest), each a scale or None: the attained part is
+    the largest contribution along `unattained_gradients`' attained edges and uses whose evaluated call there reads no
+    unattained claim where it fails (`_unattained_inputs`); the rest bounds every other contribution. A backward rule is
+    split by running it on each part of its output gradient; where those results do not make up its result on the whole
+    (a rule not additive in the gradient), that whole is rest. Stream ops share their stream's parts, iterated to a
+    fixed point as in `_backward`. Its claim readings are not logged (`unlogged`): it re-reads `_backward`'s rules."""
+    from .claims.core import unlogged
+    from .onset import loss_ignored           # cycle: onset imports solve
+    zero = {n for n, p in graph.params.items() if p.zero_init}
+    _, unattained, edges, uses = _attained_paths(graph, ctx.assumptions, zero)
+    repeated = _repeated_reads(graph, ctx.assumptions)
+    stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
+    ignored = loss_ignored(graph)
+    axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
+
+    def call(op: Op, g: Mono) -> list:
+        p = scales[op.param.name] if op.param else None
+        factor = ctx.factor(op) if op.has_factor else None
+        xs = [fwd[t] for t in op.inputs]
+        if symmetry is None:
+            return rules.backward(op, xs, g, p, factor, ctx.assumptions)
+        out = {a: centered[(op.output, a)] for a in axes(op.output)}
+        return rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
+                                   symmetry.at(op, fwd[op.output], out))[0]
+
+    def sweep(streams: dict) -> tuple[dict, dict]:
+        found = {t: ([], []) for t in graph.tensors.values()}
+        for t in graph.loss_inputs:
+            found[t][0].append(ONE)
+        parts: dict[Tensor, tuple] = {}
+        for op in reversed(graph.ops):
+            if op.output.name in ignored:
+                continue
+            attained, rest = found[op.output]
+            typical = streams.get(stream_of[op], (None, None)) if op in stream_of else (None, None)
+            a, u = _top(attained + [typical[0]]), _top(rest + [typical[1]])
+            if op.output in unattained and a is not None:      # the structural pre-pass bounds the certificate
+                a, u = None, _top([a, u])
+            parts[op.output] = a, u
+            if a is None and u is None:
+                continue
+            with claims_used() as used:
+                ga = call(op, a) if a is not None else None
+            gu = call(op, u) if u is not None else None
+            whole = call(op, _top([a, u])) if ga is not None and gu is not None else ga or gu
+            cut = _unattained_inputs(graph, op, used)
+            for i, t in enumerate(op.inputs):
+                if whole[i] is None:
+                    continue
+                pa, pu = (ga[i] if ga is not None else None), (gu[i] if gu is not None else None)
+                if pa is None or i in cut or (op.output.name, i) not in edges or _top([pa, pu]) != whole[i]:
+                    pa, pu = None, whole[i]
+                gains = repeated.get((id(op), i), [ONE])
+                found[t][0].extend(pa + gain for gain in gains if pa is not None)
+                found[t][1].extend(pu + gain for gain in gains if pu is not None)
+        for t in graph.tensors.values():
+            if t.producer is None:
+                parts[t] = _top(found[t][0]), _top(found[t][1])
+        typical = {}
+        for op, stream in stream_of.items():
+            if op.output in parts:
+                held = typical.get(stream, (None, None))
+                typical[stream] = tuple(_top([x, y]) for x, y in zip(held, parts[op.output]))
+        return parts, typical
+
+    with unlogged():
+        streams: dict = {}
+        for _ in range(MAX_STREAM_ITERATIONS):
+            parts, typical = sweep(streams)
+            if typical == streams:
+                break
+            streams = typical
+        mismatched = [t.name for t, (a, u) in parts.items() if _top([a, u]) != grad[t]]
+        if mismatched and ctx.settled:
+            raise DerivationError(f"the gradient parts of {', '.join(mismatched)} do not make up their evaluated "
+                                  "gradient (`_gradient_parts`)")
+        if mismatched:          # an unsettled backward (`_backward`): no part is read attained
+            parts = {t: (None, g) for t, g in grad.items()}
+        tied = _tied_gradient_gains(graph, ctx.assumptions)
+        by_param: dict[str, tuple[list, list]] = {}
+        for op in graph.ops:
+            if (op.param is None or (names is not None and op.param.name not in names)
+                    or op.attrs.get("parameter_detached") or grad[op.output] is None):
+                continue
+            a, u = parts[op.output]
+            with claims_used() as used:
+                activation = rules.param_activation(op, [fwd[t] for t in op.inputs], ctx.assumptions,
+                                                    ctx.factor(op) if op.has_factor else ONE)
+            gain = activation + tied.get(op.param.name, ONE)
+            if op.output.name not in uses or _unattained_inputs(graph, op, used):
+                a, u = None, _top([a, u])
+            attained, rest = by_param.setdefault(op.param.name, ([], []))
+            attained.extend([a + gain] if a is not None else [])
+            rest.extend([u + gain] if u is not None else [])
+    return ({("grad", t.name): ap for t, ap in parts.items()}
+            | {("param", name): (_top(a), _top(u)) for name, (a, u) in by_param.items()})
+
+
+def _top(values: list) -> Mono | Envelope | None:
+    """The largest of ``values`` that are not None (None: none)."""
+    kept = [v for v in values if v is not None]
+    return mono_max(kept) if kept else None
 
 
 def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]:
