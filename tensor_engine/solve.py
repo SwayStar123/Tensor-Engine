@@ -4557,19 +4557,21 @@ def _pieces(streams: dict) -> int:
                for by_channel in streams.values() for v in by_channel.values() if v is not None)
 
 
-def _ratio(*states: dict) -> Fraction | None:
-    """The r in (0, 1) by which each monomial of the streams moved, between successive ``states``, r times its previous
-    move (exponents, monomials matched in order, at least one moving), or None."""
+def _ratio(earlier: dict, before: dict, after: dict) -> Fraction | None:
+    """The r in (0, 1) where each monomial of the streams moved from ``before`` to ``after`` r times its move from
+    ``earlier`` (exponents; monomials matched in order, at least one moving), or None."""
+    states = (earlier, before, after)
     shapes = [{path: v if v is None else tuple(map(len, v.groups)) if isinstance(v, Envelope) else 0
                for path, v in _leaves(state).items()} for state in states]
     if any(shape != shapes[0] for shape in shapes):
         return None
+    leaves = [_leaves(state) for state in states]
     ratios = set()
-    for path, v in _leaves(states[0]).items():
+    for path, v in leaves[0].items():
         if v is None:
             continue
         a, b, c = ([m for g in w.groups for m in g] if isinstance(w, Envelope) else [w]
-                   for w in (v, *(_leaves(state)[path] for state in states[1:])))
+                   for w in (state[path] for state in leaves))
         for first, moved in ((y - x, z - y) for x, y, z in zip(a, b, c)):
             if first == ONE:
                 if moved != ONE:
