@@ -256,7 +256,7 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
     mean_response = (h - delta) * Fraction(1, 2)
     covariance = -delta
     base = Identity()
-    data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, True, False, MemoryClocks(delta, delta))
+    data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, False, True, False, MemoryClocks(delta, delta))
     result = schedule(data, ranged(stationary_mean_response=mean_response,
                                    integrated_covariance=covariance))
     assert result.lr == (h + delta) * Fraction(1, 2)
@@ -314,7 +314,8 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
 def test_declared_clocks_must_match_memory_class(memory, clocks):
     h = Mono.of(batch=1, tokens=-1)
     base = Elementwise()
-    data = TransformRuleData(base, memory, base.output, base.damping, True, base.centred_response, True, clocks(h))
+    data = TransformRuleData(base, memory, base.output, base.damping, True, True, base.centred_response, True,
+                           clocks(h))
     with pytest.raises(ValueError, match="contradicts"):
         schedule(data, ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
 

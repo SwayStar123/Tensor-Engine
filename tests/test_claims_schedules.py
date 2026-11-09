@@ -59,7 +59,7 @@ def _fixed_data():
     transform = Elementwise(memory_class="fixed")
     damped = State("d", Grade(first=1, second=1))     # a damped quantity of grade (1, 1), over r of (0, 1): (1, 0)
     return TransformRuleData(transform, MemoryClass.FIXED, damped / State("r", Grade(second=1)), (damped,), True, True,
-                             True)
+                             True, True)
 
 
 def _assert_fixed_outputs(actual, expected):
