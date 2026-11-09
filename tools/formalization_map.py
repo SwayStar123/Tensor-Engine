@@ -521,6 +521,10 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
+                                      "change reads it as a lower bound of the whole, whose unattained part is not "
+                                      "shown strictly below it, assuming it does not cancel it "
+                                      "(`solve._uncancelled_reads`)"),
     "one-sided gradient coefficients": ("conditional modelling assumption — the coefficients read from a gradient "
                                         "no attained backward path reaches (an unattained claim or a zero-init "
                                         "weight, `solve.unattained_gradients`) are one-sided"),
