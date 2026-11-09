@@ -307,7 +307,8 @@ class AdamRunning:
         if eps is not None and eps.exp > self.top:
             gap = self.top - eps.exp
             step, root, j = {}, v_hat.sqrt(), 0
-            crossover = (float(root.max()) / eps.coef) ** (1 / float(-gap)) if root.numel() else 0.0   # sqrt(v) = eps
+            # the width where sqrt(v) = eps
+            crossover = (float(root.max()) / eps.coef) ** (1 / float(-gap)) if root.numel() else 0.0
             if crossover > REACH:
                 UNREACHED.append(crossover)
             while j == 0 or j * -gap <= self.window:

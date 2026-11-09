@@ -20,11 +20,11 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
 
 
 TRAINED_READER_OPEN = ("trained readers (the fresh-reader CLT, claims.NETWORK_JOINT_READOUT_CLT, covers step 0): "
-                       "covered for iid rows with differentiable responses (p33 Thm 1, "
-                       "claims.TRAINED_READER_TRANSCRIPT) and for damping-free or shrinking-eps Adam (p33 Thm 5.1); "
-                       "not covered by any claim: Adam eps at the gradient's own order (a non-Gaussian law, p33 "
-                       "Thm 5.2, which the limit carries pathwise, checked against execution only), shared-matrix "
-                       "pairs (p33 Thm 3) and step counts growing with width (p33 Counterexample 9.3)")
+                       "claim-backed only for phi = id, one SGD step, Gaussian init (claims.TRAINED_READER_TRANSCRIPT); "
+                       "paper results without a claim: iid rows with differentiable responses (p33 Thm 1), "
+                       "damping-free or shrinking-eps Adam (Thm 5.1), the non-Gaussian law at Adam eps of the "
+                       "gradient's order (Thm 5.2), shared-matrix pairs (Thm 3), step counts growing with width "
+                       "(Counterexample 9.3); the limit carries the Adam cases pathwise, checked against execution only")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
