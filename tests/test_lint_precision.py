@@ -558,3 +558,17 @@ def test_piecewise_rounding_reads_each_axis():
     assert down.fix == ("fp32 master weights or a format with more significand bits; no sizes: a crossing size needs "
                         "one power law, and the scale is piecewise")
     assert not [f for f in of_kind(found, "precision unchecked") if "piecewise" in f.reason]
+
+
+def test_a_reading_discharged_at_its_use_leaves_the_rounding_error():
+    """moe_block's members flip one at a time under their own weights, which its router's scores never read
+    (`measurable.centred_members`): the route's forward sum declares the uncorrelated-members reading, and its rounding
+    error no longer rests on it."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
+    g = moe_block()
+    d = derive_for(g, ADAM)
+    op = g.tensors["routed"].producer
+    (declared,) = [s for s in of(op).accumulations(op, d) if s.what == "forward"]
+    (error,) = [e for e in op_errors(d, op, BF16, "nearest") if e.sum.what == "forward"]
+    assert UNCORRELATED_MEMBERS in declared.assumes and UNCORRELATED_MEMBERS not in error.stated

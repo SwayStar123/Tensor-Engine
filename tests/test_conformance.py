@@ -227,7 +227,7 @@ def test_mlp_width(opt, init_law):
 
 
 def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
-    """Every weight of the mlp is used once and nothing upstream reads it (`linear.input_may_depend_on_weight`), so the
+    """Every weight of the mlp is used once and nothing upstream reads it (`measurable.independent_of_weight`), so the
     derivation does not state vanishing Z-dot; the CLT reading of W x at init it rests on instead holds as measured on
     GraphModel across widths."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
