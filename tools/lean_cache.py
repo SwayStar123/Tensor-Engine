@@ -252,7 +252,7 @@ def warn(what: str, error: Exception, consequence: str) -> None:
 
 def fetch_mathlib() -> None:
     if lake("exe", "cache", "get").returncode:
-        raise CacheError("`lake exe cache get` (Mathlib) failed")
+        raise CacheError("`lake exe cache get` failed: Mathlib's prebuilt modules were not downloaded")
 
 
 def read_object(blob: bytes) -> tuple[str, dict[str, str]]:
@@ -340,9 +340,8 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
     """Put a module's mappings, merged over the stored ones, after their artifacts; (objects, bytes) sent.
 
     ``listing`` maps the scope's stored keys to their last-modified times, ``known`` holds the bodies already fetched
-    and unchanged since. An entry stays only if its artifact is
-    fresh or was re-put here from the local cache, so the object never outlives an artifact; an unchanged fresh
-    object is left.
+    and unchanged since. An entry stays only if its artifact is fresh or was re-put here from the local cache, so the
+    object never outlives an artifact; an unchanged fresh object is left.
     """
     key, sent, old = f"{prefix}/modules/{digest}.jsonl", [0, 0], {}
     old_body = known[key] if key in known else store.get(key) if key in listing else None
@@ -477,7 +476,7 @@ def main() -> int:
         return try_fetch()
     try:
         gc(Store())
-    except CacheError as error:
+    except FAILURES as error:
         raise SystemExit(f"the Lean cache gc failed: {error}")
     return 0
 

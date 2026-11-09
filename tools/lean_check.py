@@ -4,9 +4,10 @@
 
 Edit loop only: a module counts as checked after `lake build`, never after this. Lean maps whatever dependency files
 are on disk without checking them against the snapshot, so a fingerprint (path, inode, size, mtime_ns) of every file
-in `<snap>.deps` is stored at save time and a mismatch or a missing file forces a fresh save. Lake replaces outputs by
-new files (or hard links to other cache entries), never in place, so a changed olean has a new inode; hashing GBs of
-oleans per check would cost more than the check saves.
+in `<snap>.deps` is stored at save time and a mismatch or a missing file forces a fresh save. Lake in practice
+replaces outputs by new files (or hard links to other cache entries), so a changed olean has a new inode; hashing GBs
+of oleans per check would cost more than the check saves. A dependency changing while a save runs (a concurrent
+`lake build`) leaves no fingerprint, so the next run resaves.
 """
 from __future__ import annotations
 
@@ -35,14 +36,36 @@ def lean(source: Path, *flags: str) -> int:
 
 
 def save(source: Path, snap: Path, load: bool) -> int:
-    new = snap.with_name(snap.name + ".new")
+    new = snap.with_name(f"{snap.name}.{os.getpid()}.new")
+    new_deps, fp = Path(f"{new}.deps"), fingerprint_path(snap)
     code = lean(source, f"--incr-save={new}", *([f"--incr-load={snap}"] if load else []))
-    fp = snap.with_name(snap.name + ".fingerprint")
+    if code not in (0, 1) or not (new.exists() and new_deps.exists()):
+        new.unlink(missing_ok=True)
+        new_deps.unlink(missing_ok=True)
+        return code or 1
     fp.unlink(missing_ok=True)      # written last: an interrupted save leaves no valid snapshot
-    os.replace(f"{new}.deps", f"{snap}.deps")
+    os.replace(new_deps, f"{snap}.deps")
     os.replace(new, snap)
-    fp.write_text(json.dumps(fingerprint(Path(f"{snap}.deps"))))
+    before = fingerprint(Path(f"{snap}.deps"))
+    tmp = fp.with_name(fp.name + ".tmp")
+    tmp.write_text(json.dumps(before))
+    if fingerprint(Path(f"{snap}.deps")) == before:
+        os.replace(tmp, fp)
+    else:
+        tmp.unlink()
     return code
+
+
+def fingerprint_path(snap: Path) -> Path:
+    return snap.with_name(snap.name + ".fingerprint")
+
+
+def stored(snap: Path) -> list | None:
+    """The snapshot's fingerprint, None when the snapshot is missing or unreadable."""
+    try:
+        return json.loads(fingerprint_path(snap).read_text()) if snap.exists() else None
+    except (OSError, json.JSONDecodeError):
+        return None
 
 
 def main(argv: list[str]) -> int:
@@ -50,13 +73,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("file", type=Path)
     parser.add_argument("--save", action="store_true")
     args = parser.parse_args(argv)
+    if not args.file.resolve().is_relative_to(FORMAL):
+        parser.error(f"{args.file} is not under {FORMAL}")
     source = args.file.resolve().relative_to(FORMAL)
     snap = INCR / (".".join(source.with_suffix("").parts) + ".snap")
     snap.parent.mkdir(parents=True, exist_ok=True)
-    fp = snap.with_name(snap.name + ".fingerprint")
-    present = snap.exists() and fp.exists() and Path(f"{snap}.deps").exists()
-    current = fingerprint(Path(f"{snap}.deps")) if present else None
-    fresh = current is not None and json.loads(fp.read_text()) == current
+    deps = Path(f"{snap}.deps")
+    old = stored(snap)
+    present = old is not None and deps.exists()
+    fresh = present and old == fingerprint(deps)
     if fresh and args.save:
         print("lean_check: saved (rolled forward)", flush=True)
         return save(source, snap, load=True)
