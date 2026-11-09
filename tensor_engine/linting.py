@@ -7,7 +7,7 @@ reads), desiderata that stability makes infeasible (`Derivation.desiderata_confl
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
 parameters whose data exposure vanishes with scale (`starved`: routed experts), row slices of a parameter its one rule
-holds below their own maximum (`parts`, carried as `NotMaximal`), rescalings of parameters the loss is invariant to,
+holds below their own maximum and steps sized below theirs (`Derivation.issues`, carried as `NotMaximal`), rescalings of parameters the loss is invariant to,
 which nothing restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones the rules carry in
 other parameters (`rescaling.placements`), the order choices the derivation states (`_order_choices`: a selection among
 orders no rescaling or automorphism relates, an order not checked), and coefficients the theory leaves undetermined
@@ -404,8 +404,7 @@ def _undetermined(rules) -> list[Finding]:
 
 def _not_maximal(derivation) -> list[Finding]:
     return [Finding("not_maximal", issue.params, str(issue),
-                    "the slices held below their maximum change less, at init or per step, than the theory allows",
-                    f"split {', '.join(issue.params)} into one parameter per slice (separate modules)")
+                    "held below their maximum, they change less, at init or per step, than the theory allows", issue.fix)
             for issue in derivation.issues if isinstance(issue, NotMaximal)]
 
 

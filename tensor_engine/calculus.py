@@ -184,9 +184,7 @@ class Optimizer:
         if transform.needs_attained_step(kept) and self.keeps_damping(param, geometry):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         degree, damping = self.noise_powers(param, geometry)
-        if degree > 0:      # the gradient peak sizes a step growing with it (`lr`)
-            assumptions += (SGD_PEAK,)
-        elif degree < 0:    # largest at the smallest gradient: only its damping caps it
+        if degree < 0:      # largest at the smallest gradient: only its damping caps it
             if damping is None:
                 raise DerivationError(f"optimizer {self.name}: an undamped step of gradient degree {degree} grows "
                                       "without bound as the gradient vanishes")
@@ -764,13 +762,6 @@ class Wrapper(Transform):
         return self.inner.filtered(g, state.setdefault("inner", {}), betas)
 
 
-SGD_PEAK = Stated(
-    "sgd sized by its largest gradient",
-    "an update linear in the gradient is sized by the largest gradient of the run (`ParamResult.grad_peak`), so no step "
-    "exceeds the update the rules ask for. That is the init-scale gradient where a normaliser divides by an activation that "
-    "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
-    "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
-    "stable step and the maximal one cannot both be met with one lr)")
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "

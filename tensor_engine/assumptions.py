@@ -229,7 +229,16 @@ class NotDerived(ParamIssue):
 
 
 class NotMaximal(ParamIssue):
-    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
+    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
+    ``fix``: the design change that attains them."""
+
+    def __new__(cls, text: str, params: tuple[str, ...], fix: str):
+        self = super().__new__(cls, text, params)
+        self.fix = fix
+        return self
+
+    def __getnewargs__(self):
+        return str(self), self.params, self.fix
 
 
 @dataclass(frozen=True)
@@ -401,10 +410,12 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
-TRAINING_GRADIENT_LR = Stated(
-    "gradient-linear lr at the training gradient",
-    "a gradient-linear update is sized by the training-scale gradient; until training aligns the sum, lr sits below "
-    "maximal by the ratio of the init-scale to the training-scale gradient")
+SGD_PEAK = Stated(
+    "sgd sized by its largest gradient",
+    "a step linear in the gradient is sized by the larger of its init-scale and training-scale gradients "
+    "(`ParamResult.grad_peak`), so no step exceeds its derived update. Where the init-scale one is the larger (a "
+    "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
+    "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",

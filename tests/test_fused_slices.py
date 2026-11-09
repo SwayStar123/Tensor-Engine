@@ -183,9 +183,9 @@ def test_a_param_issue_keeps_its_type_and_params_through_copy_and_pickle():
     import copy
     import pickle
     from tensor_engine.assumptions import NotMaximal
-    issue = NotMaximal("w: a slice below its maximum", ("w",))
+    issue = NotMaximal("w: a slice below its maximum", ("w",), "split w")
     for copied in (copy.deepcopy(issue), pickle.loads(pickle.dumps(issue))):
-        assert (type(copied), copied, copied.params) == (NotMaximal, issue, ("w",))
+        assert (type(copied), copied, copied.params, copied.fix) == (NotMaximal, issue, ("w",), "split w")
 
 
 def test_a_slice_below_its_maximum_is_linted_as_not_maximal():

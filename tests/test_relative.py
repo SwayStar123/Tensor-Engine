@@ -273,14 +273,14 @@ def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
     assert wrapped.structure == ADAM_FIXED.structure and wrapped.cap == ADAM_FIXED.cap
 
 
-def test_only_a_gradient_sized_step_states_the_peak_convention():
+def test_only_a_gradient_sized_step_reads_the_init_gradient():
     """LARS's normalised step and Shampoo2's (degree -1: largest at the smallest gradient) never read
     `ParamResult.grad_peak`; SGD's linear step does."""
-    from tensor_engine.calculus import SGD, SGD_PEAK, SHAMPOO2
-    assert SGD_PEAK in derive_for(mlp(), SGD).stated
-    assert SGD_PEAK not in derive_for(mlp(), LARS).stated
+    from tensor_engine.calculus import SGD, SHAMPOO2
+    assert all(r.grad_init is not None for r in derive_for(mlp(), SGD).params.values())
     assert SHAMPOO2.noise_powers(mlp().params["W_h1"], param_geometry(mlp())["W_h1"])[0] < 0
-    assert SGD_PEAK not in derive_for(mlp(), SHAMPOO2).stated
+    for optimizer in (LARS, SHAMPOO2):
+        assert all(r.grad_init is None for r in derive_for(mlp(), optimizer).params.values())
 
 
 @pytest.mark.parametrize("degree, power", [(-1, 1), (-1, 2), (-2, 2), (-1, 3), (-3, 2)])

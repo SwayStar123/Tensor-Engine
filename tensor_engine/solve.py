@@ -76,8 +76,8 @@ from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
-                          TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
+                          SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
+                          ExactRank, GradientScale, NotMaximal, Propagation, Stated, Structure, attained_change_uncancelled,
                           attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -2460,9 +2460,21 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
 
 
-def lifts_training_gradient(grad: Mono | Envelope, grad_init: Mono | Envelope) -> bool:
-    """Whether the training-scale gradient exceeds the init-scale one on some ray (not at most it on every ray)."""
-    return not grad.le(grad_init)
+def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
+    """Whether ``x`` exceeds ``y`` on some ray (is not at most it on every ray)."""
+    return not x.le(y)
+
+
+def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal:
+    """A step of gradient ``degree`` sized at the peak of ``r``'s two gradients is below its derived update while the
+    gradient sits at the smaller one: at init where the training one is the larger, in training where the init one is."""
+    when = [f"{at} by ({low} / {high})^{degree}" for at, low, high in
+            (("at init", r.grad_init, r.grad), ("in training", r.grad, r.grad_init)) if above_somewhere(high, low)]
+    return NotMaximal(f"{name}'s step, linear in its gradient, is sized at the larger of its training-scale gradient "
+                      f"{r.grad} and init-scale one {r.grad_init} (`ParamResult.grad_peak`), so it is below its derived "
+                      f"update {' and '.join(when)} on the rays where that ratio is below 1 (the decay derived from its lr "
+                      "holds the weight at the radius of the step taken)", (name,),
+                      "a step not linear in the gradient (normalised), which one gradient scale sizes")
 
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -2493,9 +2505,11 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    # a training gradient above the init one on some ray sizes the lr there: its reading is assumed
-                    lifted = (TRAINING_GRADIENT_LR,) if lifts_training_gradient(r.grad, r.grad_init) else ()
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + lifted
+                    if r.grad_init != r.grad:
+                        d.issues.append(peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0]))
+                    # a trained step below the update the derivation reads as attained
+                    below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) else ()
+                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
                     d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
