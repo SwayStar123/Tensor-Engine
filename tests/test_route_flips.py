@@ -23,6 +23,7 @@ import pytest
 
 from experiments import route_flips
 from experiments.route_flips import ROUTER, step_over_margin
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.onset import invariant_params
 from tests.slope_null import POWER, Mean
 
@@ -193,23 +194,23 @@ def test_flip_fraction_follows_the_margin_law(case):
 def test_normalised_top1_router_is_loss_invariant_with_zero_gradient():
     traced, derivation, _ = route_flips.traced_rules(1)
     assert ROUTER in invariant_params(traced.graph) and ROUTER not in invariant_params(traced.graph, finite=True)
-    # the derivation still sizes its lr, and says so
-    assert any("identically zero" in issue for issue in derivation.issues), derivation.issues
+    # the derivation does not step it
+    assert derivation.unstepped[ROUTER][0] is LOSS_INVARIANT_PARAMETER and derivation.scales[ROUTER].mu is None
     gradients = route_flips.router_gradients()
     assert gradients[2] > 1e-6 and gradients[1] < 1e-12 * gradients[2], gradients
 
 
-@pytest.mark.xfail(strict=True, raises=OffBand, reason=(
-    "the derivation steps a loss-invariant router (onset.invariant_params): its own update gives the logits a Theta(1) "
-    "change, while executed its gradient is 0 and the logits move only through the input (the init's CLT action, "
-    "n^-1/2). Fixed when the derivation gives an invariant parameter no own change"))
 def test_top1_router_logits_change_as_derived():
+    """The loss-invariant router is not stepped and no backward reaches it: the logits change only through its input,
+    across its init map (CLT), which is the change the derivation reads (the through-input reading coincides)."""
     derivation, table, held_out = width(1)
     router = next(op for op in derivation.graph.ops if op.param is not None and op.param.name == ROUTER)
     source = router.inputs[0].name
     through_input = _along(derivation.forward[ROUTER] + derivation.delta[source] - derivation.forward[source], "width")
-    _check(route_flips.WIDTHS, table["score_step"], held_out["score_step"], _along(derivation.delta[ROUTER], "width"),
-           [through_input])
+    expected = _along(derivation.delta[ROUTER], "width")
+    assert through_input == expected
+    aligned = expected + 0.5        # the same contraction over the width read coherent (LLN), not CLT
+    _check(route_flips.WIDTHS, table["score_step"], held_out["score_step"], expected, [aligned])
 
 
 def test_top1_routed_change_keeps_the_engines_exponent():

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Gate 1a.1 for one model (PROTOCOL 1a.1, power rule): its pilot (low-side rows and module_conformance), the seed
-# counts the pilot derives (low side, module_conformance), then the gate at those counts, all at the registered widths.
+# counts the pilot derives (low side, module_conformance), then the gate at those counts, all at the model's
+# registered widths (`coord.WIDTHS`).
 # Writes DIR/ARCH.pilot.json, DIR/ARCH.count.json and DIR/ARCH.json; a rerun skips the coord runs whose output exists
 # (after a code change, delete DIR/ARCH.*.json and DIR/ARCH.*.partial.jsonl first: a checkpoint of another commit is
 # refused). Stops after the count when the pilot supports none. pack.sbatch's USR1 (time limit) exits 3: a requeue; a
