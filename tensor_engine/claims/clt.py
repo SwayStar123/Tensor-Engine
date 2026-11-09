@@ -1017,10 +1017,10 @@ TRAINED_READER_TRANSCRIPT = Claim(
 
 SHARED_MATRIX_READOUT_SECOND_MOMENT = Claim(
     name="shared_matrix_readout_second_moment",
-    used_by=("tp/ shared-matrix contraction (tp/tape.py `_reject_shared_draws`, tp/series.py bilinear): a "
-             "contraction of two reads of one init matrix has r^-1/2-term variance 1 + (d_out + 1)/d_in "
-             "(2 + 1/d square), not the independent-read value 1 the fresh-reader limit gives; the tp "
-             "shared-matrix test reads this closed form"),
+    used_by=("prose only, not read by a rule: tp/tape.py UNREPRESENTED (the limit reports a contraction of two reads "
+             "of one init matrix rather than give it the independent-read variance 1; this closed form, 1 + (d_out + "
+             "1)/d_in, is the value it would need), cited by tests/test_tp_parity.py::"
+             "test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported"),
     statement=("W the engine's iid init array (`Limits.weightLaw m n`, entries scaled by the executed `Ops.linear` "
                "factor 1/sqrt(n)), u, v ~ N(0, I_n) independent of it, F = (1/sqrt(m)) sum_i (Wu)_i (Wv)_i, "
                "m, n > 0: E F = 0 and E F^2 = 1 + (m + 1)/n (2 + 1/d for m = n = d). With independent matrices W "

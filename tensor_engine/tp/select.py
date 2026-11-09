@@ -4,8 +4,12 @@ A top-k is a discontinuous function of its scores, so a limit has to say what it
 ``sum_e n^e Z_e`` and the selection ranks the sums; as n -> infinity the ranking is the *lexicographic* order of the
 coefficient arrays, highest exponent first: the leading order decides, and entries that tie exactly there (a router's
 scores at init are all act(0) to leading order, the logits' r^-1/2 fluctuation being what separates them) are ordered by
-the next order kept in the series. This is exactly the limit of the executed selection for any series that carries
-every order that matters. Two approximations remain, stated where they bite:
+the next order kept in the series. This is the limit of the executed selection for any series that carries every order
+that matters, each exactly. Three approximations remain, stated where they bite:
+* an order whose coefficient samples a law-of-large-numbers sum parity cannot prove zero carries Monte Carlo noise
+  (falling like V^-1/2) that can outrank the next order: given the sums' standard errors (`tape.Node.noise`), `topk_mask`
+  counts the rows whose deciding gap between the k-th and (k+1)-th entries is not told from that noise
+  (`nulltest.threshold`), and the model reports them, or reports that the noise is not tracked (`selector_noise`);
 * orders more than `series.WINDOW` below the leading one are not kept, so an entry pair tied through every kept order is
   broken by position (the executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where
   the k-th and (k+1)-th entries tie in every kept order, and the model reports them (`LimitModel.issue`);
@@ -16,15 +20,34 @@ from __future__ import annotations
 
 import torch
 
+from .nulltest import ALPHA, threshold
 from .series import Series
+from .tape import Unknown
+
+NOISY_GAP = "the selection's deciding gap is within the Monte Carlo noise of the sums it rests on"     # `topk_mask`
+TIE = 1e-10       # |gap| over the two entries' larger magnitude at or below which they tie (rounding of one value)
+UNTRACKED = "selection noise not tracked through"       # its selector's noise is `tape.Unknown`
 
 
-def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None):
-    """(mask, ties): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
+def selector_noise(node, issue, name: str) -> Series | None:
+    """A selector's noise for `topk_mask`, or None (untested) where it is not tracked, recorded by ``issue``."""
+    noise = node.noise()
+    if isinstance(noise, Unknown):
+        issue(f"{name}: {UNTRACKED} {noise.where}")
+        return None
+    return noise
+
+
+def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None,
+              noise: Series | None = None):
+    """(mask, ties, unresolved): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
     lexicographic order of its coefficient arrays (highest exponent first), among the ``allowed`` entries (default all);
-    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries are equal in every kept order."""
+    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries tie (`TIE`) in every kept order;
+    ``unresolved``: of the others, the rows whose gap at the first order the two differ in is within z standard errors
+    (``noise``, per order; none: not tested) of zero, z the threshold of a family of the tested rows."""
     n = shape[dim]
-    keys = [t.coef.expand(shape).movedim(dim, -1) for _, t in sorted(value.terms.items(), reverse=True)]
+    orders = sorted(value.terms, reverse=True)
+    keys = [value.terms[e].coef.expand(shape).movedim(dim, -1) for e in orders]
     if not keys:
         keys = [torch.zeros(shape, dtype=torch.float64).movedim(dim, -1)]
     ok = torch.ones(shape, dtype=torch.bool).movedim(dim, -1) if allowed is None else allowed.movedim(dim, -1)
@@ -35,11 +58,24 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
         index = index.gather(-1, order)
     k = min(k, n)
     chosen = torch.zeros_like(ok).scatter(-1, index[..., :k], True) & ok
-    ties = 0
+    ties = unresolved = 0
     if 0 < k < n:
         last, nxt = index[..., k - 1:k], index[..., k:k + 1]
-        same = torch.ones(last.shape, dtype=torch.bool)
-        for key in keys:
-            same &= key.gather(-1, last) == key.gather(-1, nxt)
-        ties = int((same & ok.gather(-1, last) & ok.gather(-1, nxt)).sum())
-    return chosen.movedim(-1, dim), ties
+        both = ok.gather(-1, last) & ok.gather(-1, nxt)
+        pairs = [(key.gather(-1, last), key.gather(-1, nxt)) for key in keys[1:]]
+        gaps = torch.stack([a - b for a, b in pairs], -1)
+        differ = gaps.abs() > TIE * torch.stack([torch.maximum(a.abs(), b.abs()) for a, b in pairs], -1)
+        ties = int((~differ.any(-1) & both).sum())
+        if noise is not None and orders:
+            errors = []
+            for e in orders:
+                t = noise.terms.get(e)
+                se = torch.zeros(shape, dtype=gaps.dtype) if t is None else t.coef.expand(shape)
+                se = se.movedim(dim, -1)
+                errors.append((se.gather(-1, last) ** 2 + se.gather(-1, nxt) ** 2).sqrt())
+            first = differ.to(torch.int8).argmax(-1, keepdim=True)
+            gap, error = (x.gather(-1, first).squeeze(-1) for x in (gaps, torch.stack(errors, -1)))
+            tested = both & differ.any(-1)
+            z = threshold(max(int(tested.sum()), 1), ALPHA)
+            unresolved = int((tested & (gap.abs() <= z * error)).sum())
+    return chosen.movedim(-1, dim), ties, unresolved

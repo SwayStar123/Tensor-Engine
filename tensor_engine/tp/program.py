@@ -63,11 +63,14 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import Saturated, Scalar, Series, Term, par_generic, par_mul, smooth as series_smooth
+from .series import (MAX_PARTS, Families, Origin, Saturated, Scalar, Series, Term, par_generic, par_merge, par_mul,
+                     smooth as series_smooth, sum_origin)
 from .spaces import split
-from .tape import Layout, Node, Tape, regroup
+from .tape import Layout, Node, Tape, Unknown, exact, regroup
 from .updates import Hyper, take_unreached
 
+SLICES = 16     # the most slices of a random init given their own parity sources (a product computes one part each)
+SHARED_SLICES = "slices along fixed axes share one parity source"      # the issue `LimitModel._slices` records
 
 INDEPENDENT_COORDINATES = Stated(
     "independent summed coordinates",
@@ -100,15 +103,33 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     return transform
 
 
-def mark_init(value: Series, init: Series | None) -> None:
-    """Record in each order of ``value`` the part that is the same random variable as at init."""
+def mark_init(value: Series, init: Series | None) -> Series:
+    """``value`` with each order holding apart the part that is the same random variable as at init (a new series:
+    an output's series may be shared, e.g. a detached parameter's)."""
+    out = Series(value.terms)
     if init is None:
-        return
-    for e, t in list(value.terms.items()):
+        return out
+    for e, t in value.terms.items():
         t0 = init.terms.get(e)
         if t0 is not None and t0.coef.shape == t.coef.shape and not t.comps and not torch.equal(t0.coef, t.coef):
-            value.terms[e] = Term.of([(t0.coef, t0.parity, t0.dependencies),
-                                      (t.coef - t0.coef, t.parity, t.dependencies)])
+            rest = (t.coef - t0.coef, par_merge(t.parity, t0.parity), t.dependencies | t0.dependencies)
+            out.terms[e] = _with_init_parts(t0, [rest], Origin.ALGEBRAIC)
+    return out
+
+
+def with_init(init: Series, moves: Series) -> Series:
+    """A parameter's value: its init plus the sum of its updates (sharing their terms: a term is never mutated)."""
+    out = Series(moves.terms)
+    for e, t0 in init.terms.items():
+        tm = moves.terms.get(e)
+        out.terms[e] = t0 if tm is None else _with_init_parts(t0, tm.parts(), sum_origin(t0.origin, tm.origin))
+    return out.prune()
+
+
+def _with_init_parts(t0: Term, rest: list, origin) -> Term:
+    """An order of a value holding its init's parts (each with its own parity) apart from ``rest``, whose own parts
+    merge beyond `MAX_PARTS` (one rest part, as `mark_init`'s, never merges)."""
+    return Term.of([*t0.parts(), *rest], origin, bound=len(t0.parts()) + MAX_PARTS)
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -155,15 +176,18 @@ class Trace:
 class GrownMatrix:
     """A weight whose two sides grow: Gaussian init (never materialised) plus a list of updates."""
 
-    def __init__(self, key: str, layout: Layout, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
+    def __init__(self, key: str, layout: Layout, out_dims, in_dims, columns, scale: Scalar | None, hyper: Hyper,
                  gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
         self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
         self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
         self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
-        # the parities that can zero a moment over the input side and over the output side (`Layout.along`)
-        self.along = (lambda parity: layout.along(parity, in_dims), lambda parity: layout.along(parity, out_dims))
+        self.sampled = False                      # whether the last `act` read a sampled moment
+        # the parities that can zero a moment over the input side and over the output side, its vectors also varying
+        # along the growing dims ``columns`` (`Layout.along`)
+        self.along = (lambda parity: layout.along(parity, in_dims, columns),
+                      lambda parity: layout.along(parity, out_dims, columns))
         self.gauss = None
         if scale is not None:
             layout.add_source(key, tuple(out_dims) + tuple(in_dims))
@@ -183,8 +207,10 @@ class GrownMatrix:
         """W x (or W^T x) for x a series of (coords, columns) arrays. The Gaussian's variance ratio and Z-dot factor
         (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
         r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot
-        r^((p_in - p_out) / 2) (p: a side's number of growing dims)."""
+        r^((p_in - p_out) / 2) (p: a side's number of growing dims). ``sampled`` records whether a Z-dot regression or
+        an update (sampled moments both) contributed."""
         out = Series()
+        self.sampled = False
         if self.gauss is not None:
             skew = Fraction(self.grow_out - self.grow_in, 2)
             hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
@@ -192,10 +218,13 @@ class GrownMatrix:
                 parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
                 for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
                     if part is not None:
+                        self.sampled |= part is parts.dot
                         z, par, dependencies = part
                         out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
-            out = out + u.apply(x, transpose)
+            applied = u.apply(x, transpose)
+            self.sampled |= not applied.prune().is_zero
+            out = out + applied
         return out.prune()
 
     def discard(self) -> None:
@@ -221,10 +250,11 @@ class GroupedMatrix:
     `GrownMatrix` per member, each with its own Gaussian init, gradient factors and update (per-member Muon, per-member
     sphere). Members read the shared input (broadcast) or each its own slice of the input (batched)."""
 
-    def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
-                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+    def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, columns, scale: Scalar | None,
+                 hyper: Hyper, gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
         self.out_dims = out_dims
-        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, scale, hyper, gen, dtype, sample, resolution)
+        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, columns, scale, hyper, gen, dtype, sample,
+                                    resolution)
                         for g in range(math.prod(layout.vsize(d) for d in group_dims))]
 
     def discard(self) -> None:
@@ -253,8 +283,9 @@ class LimitModel:
     entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
-    `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
-    mean-field network, every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
+    `docs/findings_log.md`); untested, an update sum that parity cannot prove zero keeps its sampled mean;
+    ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the mean-field network,
+    every mask replaced by its mean). ``self.graph`` is ``graph`` with one dim per index space
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's)."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
@@ -308,6 +339,7 @@ class LimitModel:
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
+        self.init_issues: list[str] = []       # what the init's parity bookkeeping could not represent (`_slices`)
         self.state: dict[str, dict] = {}
         for op in graph.ops:
             if op.param is None:
@@ -316,14 +348,18 @@ class LimitModel:
                 key = self._param_key(op, layer)
                 if key not in self.params:
                     self.params[key] = self._init(op, key)
+                    if isinstance(self.params[key], Node):       # a parameter at init samples no mean
+                        self.params[key].noise = exact
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
-        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
+        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution, self.issue)
         self.fluctuations: dict = {}
-        self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
+        self.issues: list = list(self.init_issues)     # what the limit could not determine (`Trace.issues`)
         self._fluct_step = 0
         self.init_values: dict = {}
+        self.init_batch: dict = {}              # the init pass's inputs (`_on_init_batch`)
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
+        self.moves: dict[str, Series] = {}      # per explicit parameter, the sum of its updates
 
     # ----- setup ----------------------------------------------------------------------------
     def blocks_of(self, stream: str) -> int:
@@ -359,11 +395,15 @@ class LimitModel:
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r^growing)
                 _, base_in, growing = self.layout.space(p.in_dims)
                 scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power(growing))
+            # the growing dims its applications' vectors vary along besides its sides (`Layout.along`)
+            columns = {d for o in self.graph.ops if o.param is not None and o.param.name == p.name
+                       for t in (*o.inputs, o.output) for d in t.dims if self.layout.grows(d)}
+            columns = tuple(columns - set(out_dims) - set(p.in_dims))
             if group and not stacked:
-                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
-                                     self.sample, self.update_resolution)
-            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample,
-                                 self.update_resolution)
+                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, columns, scale, h, self.gen,
+                                     self.dtype, self.sample, self.update_resolution)
+            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, columns, scale, h, self.gen, self.dtype,
+                                 self.sample, self.update_resolution)
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
             return matrix
@@ -378,11 +418,36 @@ class LimitModel:
         if not bool(torch.any(value != 0)):
             return Node(Series(), axes, shape, key)
         if torch.equal(value, again):
-            parity = {}
-        else:       # a random init is a parity source of the sums along its own dims (`Layout.along`)
-            parity = source(key)
-            self.layout.add_source(key, axes)
-        return Node(Series.of(value, init.exp, parity), axes, shape, key)
+            return Node(Series.of(value, init.exp), axes, shape, key)
+        self.layout.add_source(key, axes)
+        parts = []
+        for slice_key, mask in self._slices(key, axes, shape):
+            self.layout.add_source(slice_key, axes)
+            parts.append((value * mask, par_mul(source(key), source(slice_key)), Families()))
+        if not parts:
+            return Node(Series.of(value, init.exp, source(key)), axes, shape, key)
+        return Node(Series({Fraction(init.exp): Term.of(parts, bound=len(parts))}), axes, shape, key)
+
+    def _slices(self, key: str, axes: tuple, shape: tuple) -> list:
+        """The slices of a random init along its fixed axes that are parity sources of their own besides the whole
+        init (`Layout.along`), as (key, mask of its entries), if it has a growing axis: a moment over the growing axes
+        between different slices (a router's or a readout's rows, two tokens' embedding rows) is then exactly zero.
+        Assumes the init law is invariant under flipping one slice, as every engine law is (iid symmetric entries, or
+        orthogonal per matrix: a slice is rows or columns of it); a law with a nonzero mean is not. Above ``SLICES``
+        slices they share the init's source, recorded as an issue."""
+        fixed = [k for k, a in enumerate(axes) if not self.layout.grows(a)]
+        count = math.prod(shape[k] for k in fixed)
+        if len(fixed) == len(axes) or count == 1:
+            return []
+        if count > SLICES:
+            self.init_issues.append(f"{key}: its {count} {SHARED_SLICES} (more than SLICES = {SLICES}): their "
+                                    "cross-slice moments are sampled means")
+            return []
+        index = torch.zeros((), dtype=torch.long)
+        for k in fixed:
+            index = index * shape[k] + torch.arange(shape[k]).reshape([shape[k] if j == k else 1 for j in range(len(shape))])
+        index = index.expand(shape)
+        return [(f"{key}[{i}]", (index == i).to(self.dtype)) for i in range(count)]
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
         """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape."""
@@ -438,7 +503,11 @@ class LimitModel:
             axes = self.act_axes(t)
             if len(axes) != x.ndim:
                 raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
-            values[(t.name, 0)] = Node(Series.of(x), axes, tuple(x.shape), t.name)
+            values[(t.name, 0)] = node = Node(Series.of(x), axes, tuple(x.shape), t.name)
+            node.noise = exact
+        self._batch, self._same_batch = {k: v.value.coef(0) for k, v in values.items()}, None
+        if step == 0:
+            self.init_batch = self._batch
         done = set()
         self._fluct_step = step
         for op in self.graph.ops:
@@ -455,6 +524,15 @@ class LimitModel:
                 self._run(op, values, 0, None)
         self.values = values
         return values
+
+    def _on_init_batch(self) -> bool:
+        """Whether this pass reads the init pass's batch: only there is an output its init value plus a change."""
+        if self._same_batch is None:
+            now, then = self._batch, self.init_batch
+            self._same_batch = now.keys() == then.keys() and all(
+                x is None and then[k] is None or x is not None and then[k] is not None and x.shape == then[k].shape
+                and torch.equal(x, then[k]) for k, x in now.items())
+        return self._same_batch
 
     def _runtime_size(self, name: str, axis: int) -> int:
         if name not in self._runtime_shapes:
@@ -592,8 +670,8 @@ class LimitModel:
         if self._fluct_step == 0:
             self.init_values[key] = out.value
             self._carry_fluctuation(op, out, layer)
-        else:
-            mark_init(out.value, self.init_values.get(key))
+        elif self._on_init_batch():
+            out.value = mark_init(out.value, self.init_values.get(key))
         values[key] = out
 
     def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
@@ -639,7 +717,7 @@ class LimitModel:
             for eb, tb in b.terms.items():
                 for _, pa, _ in ta.parts():
                     for _, pb, _ in tb.parts():
-                        _, shift, clt = self.layout.sum_of(par_mul(pa, pb), summed)
+                        _, shift, clt = self.layout.sum_of(par_mul(pa, pb), summed, ())     # kept moves no CLT
                         if clt and shift != independent:
                             raise NotImplementedError(
                                 f"an init fluctuation coherent along some of the summed dims {sorted(map(str, summed))}:"
@@ -648,6 +726,15 @@ class LimitModel:
                 if best is None or e > best[0]:
                     best = (e, (fn(ta.coef ** 2, tb.coef ** 2) * coef).mean().sqrt().item())
         return best
+
+    @staticmethod
+    def _grown_noise(x: Node, sampled: bool, name: str):
+        """A Gaussian matrix's product: exact from an exact input when no sampled moment (a Z-dot regression, an
+        update) entered; else `Unknown` (its noise is not carried through the Gaussian conditioning)."""
+        def noise():
+            n = x.noise()
+            return n if not sampled and not isinstance(n, Unknown) and n.is_zero else Unknown(name)
+        return noise
 
     def grown(self, w, x: Node, transpose: bool, out_dims, axes, name, batched: bool | None = None) -> Node:
         """W x (or W^T x) of a weight whose two sides grow, recording its gradient factors for the update. A stack
@@ -661,6 +748,7 @@ class LimitModel:
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         node = Node(value, axes, out_shape, name)
+        node.noise = self._grown_noise(x, w.sampled, name)
         x_lead = cols.leading()
 
         def vjp(g: Series):
@@ -686,12 +774,14 @@ class LimitModel:
             out[:, g] = c.T
             return out
 
-        value, x_leads = Series(), []
+        value, x_leads, sampled = Series(), [], False
         for g, member in enumerate(w.members):
             cols = x.value.map(lambda c, g=g: columns(c, g))
             x_leads.append(cols.leading())
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
+            sampled |= member.sampled
         node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
+        node.noise = self._grown_noise(x, sampled, name)
 
         def vjp(grad: Series):
             back = Series()
@@ -834,8 +924,10 @@ class LimitModel:
         g = node.cotangent() or Series()
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
-        node.value = (node.value + delta).prune()
-        mark_init(node.value, self.param_init.get(key))
+        self.moves[key] = (self.moves.get(key, Series()) + delta).prune()
+        node.value = with_init(self.param_init[key], self.moves[key])
+        if not self.moves[key].is_zero:          # its gradient's sampled moments are not tracked
+            node.noise = lambda: Unknown(f"{key} (updated)")
         if delta.is_zero:
             return None
         return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()
@@ -858,6 +950,7 @@ class LimitModel:
         take_unreached()
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
+        trace.issues.extend(self.init_issues)
         for t in range(steps + 1):
             self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:

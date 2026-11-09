@@ -499,7 +499,7 @@ def trained_reader_transcript_identity : Prop :=
           + 2 * (ηu ^ 2 + ηv ^ 2) * Programs.Training.gram ξ ξ ^ 2 * dloss 0 ^ 2).toNNReal))
 
 /-- W the engine's iid init array (`Limits.weightLaw m n`, entries scaled by the executed `Ops.linear` factor 1/sqrt(n)), u, v ~ N(0, I_n) independent of it, F = (1/sqrt(m)) sum_i (Wu)_i (Wv)_i, m, n > 0: E F = 0 and E F^2 = 1 + (m + 1)/n (2 + 1/d for m = n = d). With independent matrices W for u and W' for v: E F = 0 and E F^2 = 1. The excess (m + 1)/n is the cross-row covariance 1/n of (Wu)_i (Wv)_i (i != j) plus the 2/n fourth-moment term of a row. Exact finite-width second moments; the CLT limit is not claimed.
-    Used by: tp/ shared-matrix contraction (tp/tape.py `_reject_shared_draws`, tp/series.py bilinear): a contraction of two reads of one init matrix has r^-1/2-term variance 1 + (d_out + 1)/d_in (2 + 1/d square), not the independent-read value 1 the fresh-reader limit gives; the tp shared-matrix test reads this closed form. -/
+    Used by: prose only, not read by a rule: tp/tape.py UNREPRESENTED (the limit reports a contraction of two reads of one init matrix rather than give it the independent-read variance 1; this closed form, 1 + (d_out + 1)/d_in, is the value it would need), cited by tests/test_tp_parity.py::test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported. -/
 def shared_matrix_readout_second_moment_identity : Prop :=
   ∀ {m n : ℕ}, 0 < m → 0 < n →
     (∫ ω, ReadoutL2.sharedReadout m n ω ∂((Limits.weightLaw m n).prod (ReadoutL2.uvLaw n)) = 0 ∧

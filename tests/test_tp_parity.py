@@ -13,8 +13,8 @@ import pytest
 import torch
 
 from tensor_engine.graph import Graph
-from tensor_engine.provenance import OWN, odd_product, source
-from tensor_engine.tp.series import Series, Term, bilinear, par_merge
+from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
+from tensor_engine.tp.series import Families, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Node, Tape
 
@@ -44,6 +44,36 @@ def test_parts_of_different_parity_stay_apart_and_each_moment_is_exactly_zero():
     merged = Series({Fraction(0): Term(g_u + g_w, {"U": 0, "W": 0})})           # what one merged parity would carry
     sampled = bilinear(inner, merged, Series.of(x, 0), moment=mean)
     assert not sampled.is_zero and sampled.terms[Fraction(0)].coef.abs().item() > 0
+
+
+def test_a_weak_even_part_is_not_merged_into_an_odd_slice():
+    """Seven slices of one init W (each odd under W and its own key, large) and one weak even part, bound six: the merge
+    joins two slices (odd under W both, `series._lost`), so the even part stays apart and its mean against an even x is
+    exactly the law-of-large-numbers term, the slices' odd moments dropped. Merging the weakest, as before, joined it to
+    a slice: mixed, its mean sampled the slice's noise (a real r^-1 term of a centred mean read as noise, then CLT)."""
+    n = 64
+    slices = [(particles(n, k) * 10, par_mul(source("W"), source(f"W[{k}]")), Families()) for k in range(7)]
+    weak, x = particles(n, 8) * 0.01 + 0.01, particles(n, 9).abs()
+    term = Term.of(slices + [(weak, Parity(), Families())])
+    assert len(term.parts()) == 6 and any(p == Parity() and torch.equal(c, weak) for c, p, _ in term.parts())
+    lln = bilinear(inner, Series({Fraction(0): term}), Series.of(x, 0), moment=mean)
+    torch.testing.assert_close(lln.coef(0), inner(weak, x))
+
+
+def test_mark_init_keeps_the_inits_parts_and_leaves_the_value_unchanged():
+    """An output after a step is its init's parts (each its own parity, here two slices) plus one change part of the
+    merged parity (`program.mark_init`: bound len(init parts) + MAX_PARTS, so the single change part never merges); the
+    series it was given is not mutated (an output's series may be shared)."""
+    from tensor_engine.tp.program import mark_init
+    a, b, c = particles(8, 1), particles(8, 2), particles(8, 3)
+    init = Series({Fraction(0): Term.of([(a, par_mul(source("W"), source("W[0]")), Families()),
+                                          (b, par_mul(source("W"), source("W[1]")), Families())])})
+    value = Series.of(a + b + c, 0, source("W"))
+    marked = mark_init(value, init)
+    parts = marked.terms[Fraction(0)].parts()
+    assert [p for _, p, _ in parts[:2]] == [p for _, p, _ in init.terms[Fraction(0)].parts()] and len(parts) == 3
+    torch.testing.assert_close(parts[2][0], c)
+    assert not value.terms[Fraction(0)].comps and torch.equal(marked.terms[Fraction(0)].coef, value.coef(0))
 
 
 def test_parts_survive_linear_maps_and_products():
@@ -111,7 +141,7 @@ def test_a_growing_output_keeps_its_zero_mean_moment_fluctuation_per_coordinate(
         assert tape.layout.derived == ({"S@i": ("S", frozenset("i"))} if law == "fresh" else {}), law
         (a, _), (b, _) = operands
         torch.testing.assert_close(y.value.coef(Fraction(1, 2)), (a * b).sum(-1) / 8)
-    assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,)) == source("B")
+    assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,), ()) == source("B")
     tape.fluctuations = False
     assert _reduced(tape, i, j, *operands)[0].value.is_zero
 
@@ -168,7 +198,7 @@ def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refus
     y, _ = _reduced(tape, i, j, *_laws(16, torch.Generator().manual_seed(4))["fresh"][0])
     assert {key.removesuffix(OWN) for key in y.value.terms[Fraction(1, 2)].parity} == {"S@i"}
     assert other.layout.derived == {} and other.layout.dims("S@i") is None
-    assert other.layout.along(source("S@i"), (j,)) == source("S@i")         # unregistered: kept, as any such key
+    assert other.layout.along(source("S@i"), (j,), ()) == source("S@i")         # unregistered: kept, as any such key
     with pytest.raises(ValueError, match="S@i"):
         other.layout.collapsed(source("S@i"), (i,))
     with pytest.raises(ValueError, match="T"):
@@ -484,3 +514,169 @@ def test_bit_masks_pickle_by_entries_across_processes():
     import sys
     dumped = subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "dump"], capture_output=True, check=True).stdout
     subprocess.run([sys.executable, "-c", _PICKLE_SCRIPT, "load"], input=dumped, capture_output=True, check=True)
+
+
+def _shared_pair(shared: bool):
+    """x = W u, y = W2 v with u = E1 c, v = E2 c independent init vectors, W2 = W or independent; s = x . y / sqrt(d)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.exponents import ONE
+    g = Graph()
+    s, d, c = g.dim("scalar"), g.dim("d", width=1), g.dim("classes")
+    x = g.input("x", s, encoding="dense")
+    a = g.linear(g.linear(x, d, "E1"), d, "W")
+    b = g.linear(g.linear(x, d, "E2"), d, "W2", **({"shared": "W"} if shared else {}))
+    g.contract(a, b, over=d, name="score", scale=ONE)
+    g.loss(g.linear(g.add(a, b, "ab"), c, "head"))
+    der = derive_for(g, SGD)
+    return g, der, parameterize(der, SGD), SGD
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported(shared):
+    """W_ij iid N(0, 1/d), u, v independent N(0, I_d). Given u, v, row i contributes (W u)_i (W v)_i, a product of jointly
+    Gaussian entries of covariance u.v / d, so x . y has mean u.v and variance ((u.u)(v.v) + (u.v)^2) / d; unconditionally
+    d^-1/2 x . y has mean 0 and variance (d^2 + d) / d^2 + Var(u.v) / d = 2 + 1/d (with independent W2: 1). The limit has
+    no law-of-large-numbers term (x . y is odd under E1's flip, which W sums out) and a CLT term of variance 2, whose
+    between-row part the particle contraction (variance 1) lacks: the tape refuses it (`tape.UNREPRESENTED`) and keeps no
+    sampled mean. With an independent W2 the particle contraction is the CLT term, at the derived order of x and y times
+    a zero-mean sum over d (`claim_bridge.sum_power`). The second moment is the claim
+    SHARED_MATRIX_READOUT_SECOND_MOMENT (`claims/clt.py`): E F^2 = 1 + (d_out + 1) / d_in shared, 1 independent."""
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.claim_bridge import sum_power
+    from tensor_engine.tp.tape import UNREPRESENTED
+    g, der, rules, sgd = _shared_pair(shared)
+    clt = der.forward["W"].get("width") + der.forward["W2"].get("width") + sum_power(1, zero_mean=True)
+    for seed in range(3):
+        model = LimitModel(g, der, rules, sgd, {"scalar": 1, "d": 1, "classes": 2}, virtual=64, sample=16, seed=seed)
+        score = model.forward(torch.zeros(1, 1, dtype=torch.long),
+                              inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})[("score", 0)].value
+        refused = [i for i in model.issues if i == f"score@0: {UNREPRESENTED}"]
+        assert (score.is_zero, bool(refused)) == (shared, shared)
+        if not shared:
+            assert set(score.terms) == {clt}
+
+
+def test_an_unseen_tokens_logits_after_a_step_have_no_sampled_mean():
+    """Train one SGD step on token 0, read the logits of token 1. Each embedding row is its own source
+    (`LimitModel._slices`), so token 1's features are odd under row 1's flip and every update's features (token 0's) are
+    even under it: each moment between them, through W or summed out before the head, is exactly zero, and the logits
+    keep only their r^-1/2 fresh-readout term (with one source per embedding the head update's moment sampled a mean of
+    order V^-1/2 at r^0)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    g = Graph()
+    vocab, d, c = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
+    h = g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h0")
+    h = g.act(g.linear(h, d, "W"), "tanh", name="h1")
+    g.loss(g.linear(h, c, "head"))
+    der = derive_for(g, SGD)
+    rules = parameterize(der, SGD)
+    for seed in range(3):
+        model = LimitModel(g, der, rules, SGD, {"vocab": 4, "d": 1, "classes": 2}, base_lr=0.5, virtual=64, seed=seed)
+        model.train(torch.tensor([[0]]), torch.tensor([[1]]), 1)
+        logits = model.forward(torch.tensor([[1]]), step=1)[("head", 0)].value
+        assert set(logits.terms) == {Fraction(-1, 2)}
+
+
+def test_slices_beyond_the_cap_share_the_inits_source_and_say_so():
+    """An embedding of SLICES + 1 rows keeps one parity source for its rows (`LimitModel._slices`), recorded as an
+    issue naming it and its row count; at SLICES rows it has one per row and no issue."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import SHARED_SLICES, SLICES, LimitModel
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h"), vocab, "head"))
+    der = derive_for(g, SGD)
+    for rows in (SLICES, SLICES + 1):
+        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1}, virtual=8)
+        trace = model.train(torch.tensor([[0]]), torch.tensor([[1]]), 0)
+        shared = [i for i in trace.issues if i.startswith(f"E__0: its {rows} {SHARED_SLICES}")]
+        assert (len(shared), "E__0[0]" in model.layout.sources) == ((0, True) if rows == SLICES else (1, False))
+
+
+def _moe_trace():
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.primitives.route import moe_block
+    from tensor_engine.tp.program import LimitModel
+    g = moe_block("sigmoid", shared_act="softplus")
+    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 8, "topk": 2, "shared_ff": 16}
+    gen = torch.Generator().manual_seed(0)
+    tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
+    der = derive_for(g, SGD, init_independent_of=("depth",))
+    return LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=32, sample=256).train(
+        tokens, targets, 2)
+
+
+def _self_scores(via: str) -> Graph:
+    """Scores h_i . h_j of a width-n linear h of dense inputs, a top-2 over keys selected by them directly, through an
+    add, or through a softmax over the keys."""
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
+    s = g.contract(h, h, over=d, name="s")
+    selector = {"direct": s, "add": g.add(s, s, "sum"), "softmax": g.softmax(s, "p", mask="none")}[via]
+    g.loss(g.keymask(s, "kept", "topk", selector=selector, count=2))
+    return g
+
+
+@pytest.mark.parametrize("via", ["direct", "add", "softmax"])
+def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
+    """h_p = W x_p, scores h_i . h_j: per row the LLN means x_i . x_j (one W slice per input feature, `_slices`, each
+    an even sampled mean |W_a|^2 of per-particle spread sqrt 2). With the rows below the 2nd and 3rd largest differ by
+    0.07 to 0.4, within z = 3.2 standard errors of those means at 64 particles (sqrt(2 / 64) per unit overlap) but not
+    at 4096: the gap is reported at 64 only, its noise carried through an add (`tape.bound`). A softmax mixes the keys,
+    so its noise is not tracked: reported in every case (`select.UNTRACKED`). Orthogonal inputs give exact zeros off
+    the diagonal (cross-slice moments): no gap issue."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import NOISY_GAP, UNTRACKED
+    g = _self_scores(via)
+    der = derive_for(g, SGD)
+    overlapping = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+    orthogonal = torch.eye(4, dtype=torch.float64)[None]
+    expected = f"kept: {UNTRACKED} p@0" if via == "softmax" else f"kept: {NOISY_GAP}"
+    for x, virtual, reported in ((overlapping, 64, True), (overlapping, 4096, via == "softmax"),
+                                 (orthogonal, 64, via == "softmax")):
+        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
+        model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
+        assert [i.startswith(expected) for i in model.issues] == ([True] if reported else []), (virtual, model.issues)
+
+
+def test_entries_equal_up_to_rounding_tie_in_a_selection():
+    """Two scores one rounding apart (relative 1e-14, `select.TIE`) tie for the top-1, counted as a tie, and their
+    gap is not read as a decided one."""
+    from tensor_engine.tp.select import topk_mask
+    value = Series.of(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64))
+    assert topk_mask(value, 1, -1, (1, 3), noise=Series())[1:] == (1, 0)
+
+
+def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():
+    """moe_block, 8 experts, two SGD steps in the limit. A router row the limit never selected has zero score gradient,
+    so it stays at its init, and every feature the stream holds is even under its flip (`LimitModel._slices`): its logit
+    has no order-0 term, and within the order-0 tie the lexicographic top-k (`select.topk_mask`) ranks such rows by their
+    r^-1/2 fresh-readout coefficients (with one source per router, its order 0 was a sampled mean of order V^-1/2 that
+    ranked them)."""
+    from tensor_engine.tp.select import topk_mask
+    experts, k = 8, 2
+    trace = _moe_trace()
+    logits = [trace.values[t][("W_router", 0)] for t in range(3)]
+    shape = tuple(logits[2].terms[logits[2].lead].coef.shape)
+    used = torch.zeros(experts, dtype=torch.bool)
+    for value in logits[:2]:
+        used |= topk_mask(value, k, -1, shape)[0].reshape(-1, experts).any(0)
+    unused = (~used).nonzero().flatten()
+    assert len(unused) > 1
+
+    def order(e):
+        t = logits[2].terms.get(Fraction(e))
+        return torch.zeros(shape, dtype=torch.float64) if t is None else t.coef.expand(shape).reshape(-1, experts)
+    assert not bool(order(0)[:, unused].any()) and bool(order(Fraction(-1, 2))[:, unused].all())
+    chosen = topk_mask(logits[2], k, -1, shape)[0].reshape(-1, experts)
+    fresh = order(Fraction(-1, 2))
+    compared = 0
+    for row in range(chosen.shape[0]):
+        picked, passed = unused[chosen[row, unused]], unused[~chosen[row, unused]]
+        if len(picked) and len(passed):
+            assert fresh[row, picked].min() > fresh[row, passed].max()
+            compared += 1
+    assert compared        # some position selects a never-selected row over another

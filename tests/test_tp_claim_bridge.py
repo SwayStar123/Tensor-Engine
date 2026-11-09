@@ -18,10 +18,10 @@ class _Layout:
     def sum_factor(self, dims):
         return 4.0, len(dims)
 
-    def along(self, parity, dims):
+    def along(self, parity, dims, kept):
         return parity
 
-    def sum_of(self, parity, dims):
+    def sum_of(self, parity, dims, kept):
         """`Layout.sum_of` at base / V = 4 per summed dim, CLT where the part is odd."""
         clt = -1 in parity.values()
         return (2.0 if clt else 4.0) ** len(dims), len(dims) * claim_bridge.sum_power(1, zero_mean=clt), clt
@@ -61,16 +61,16 @@ def test_tape_mean_and_odd_sums_read_the_sum_claim(monkeypatch):
     tape = Tape(_Layout())
     even = Series.of(torch.tensor([2.0]))
     odd = Series.of(torch.tensor([3.0]), parity={"source": -1})
-    assert (tape._summed(even, ("width",)).lead,
-            tape._summed(even, ("width",)).coef(1).item()) == (1, 8.0)
-    assert (tape._summed(odd, ("width",)).lead,
-            tape._summed(odd, ("width",)).coef(Fraction(1, 2)).item()) == (Fraction(1, 2), 6.0)
+    assert (tape._summed(even, ("width",), ()).lead,
+            tape._summed(even, ("width",), ()).coef(1).item()) == (1, 8.0)
+    assert (tape._summed(odd, ("width",), ()).lead,
+            tape._summed(odd, ("width",), ()).coef(Fraction(1, 2)).item()) == (Fraction(1, 2), 6.0)
 
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
-    assert (tape._summed(even, ("width",)).lead,
-            tape._summed(even, ("width",)).coef(2).item()) == (2, 8.0)
-    assert (tape._summed(odd, ("width",)).lead,
-            tape._summed(odd, ("width",)).coef(Fraction(1, 3)).item()) == (Fraction(1, 3), 6.0)
+    assert (tape._summed(even, ("width",), ()).lead,
+            tape._summed(even, ("width",), ()).coef(2).item()) == (2, 8.0)
+    assert (tape._summed(odd, ("width",), ()).lead,
+            tape._summed(odd, ("width",), ()).coef(Fraction(1, 3)).item()) == (Fraction(1, 3), 6.0)
 
 
 def test_layout_sum_split_reads_the_sum_claim(monkeypatch):
@@ -83,12 +83,12 @@ def test_layout_sum_split_reads_the_sum_claim(monkeypatch):
     a, b = graph.dim("a", width=1), graph.dim("b", width=1)
     layout = Layout(graph, {"a": 1, "b": 1}, 4)
     layout.add_source("S", (a,))
-    assert layout.sum_of({"S": -1}, (a, b)) == (0.5 * 0.25, Fraction(3, 2), True)
-    assert layout.sum_of({}, (a, b)) == (0.25 * 0.25, Fraction(2), False)
+    assert layout.sum_of({"S": -1}, (a, b), ()) == (0.5 * 0.25, Fraction(3, 2), True)
+    assert layout.sum_of({}, (a, b), ()) == (0.25 * 0.25, Fraction(2), False)
 
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
-    assert layout.sum_of({"S": -1}, (a, b)) == (0.5 * 0.25, Fraction(1, 3) + 2, True)
-    assert layout.sum_of({}, (a, b)) == (0.25 * 0.25, Fraction(4), False)
+    assert layout.sum_of({"S": -1}, (a, b), ()) == (0.5 * 0.25, Fraction(1, 3) + 2, True)
+    assert layout.sum_of({}, (a, b), ()) == (0.25 * 0.25, Fraction(4), False)
 
 
 def test_null_split_reads_both_sum_channels(monkeypatch):
@@ -126,7 +126,7 @@ def test_mapped_odd_and_gradient_sums_read_the_sum_claim(monkeypatch):
     tape = Tape(_Layout())
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
     odd = Series.of(torch.tensor([2.0]), parity={"source": -1})
-    mapped = tape._summed_map(odd, lambda x: x * 3, ("width",))
+    mapped = tape._summed_map(odd, lambda x: x * 3, ("width",), ())
     assert (mapped.lead, mapped.coef(Fraction(1, 3)).item()) == (Fraction(1, 3), 12.0)
 
     out = Series()

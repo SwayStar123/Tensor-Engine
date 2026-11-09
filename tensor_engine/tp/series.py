@@ -19,10 +19,11 @@ readout's scales included. Under the fresh-readout theorem's assumptions the est
 vanishes as particle count V grows; the unit-variance linear witness has excess kurtosis 6/V.
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
-matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init
-distribution. Each term records, per source, whether it is odd (-1) or of mixed parity (0) under that
-flip; absent means even. A moment E[a b] whose integrand is odd under some source is exactly zero
-(the Monte Carlo estimate would only be noise), so it is dropped structurally.
+matrix, a set of initial vectors, each row of a weight's fixed side: `LimitModel._slices`) is a *source*; flipping its
+sign is a symmetry of the init distribution. Each term records, per source, whether it is odd (-1) or of mixed parity (0)
+under that flip; absent means even. A moment E[a b] whose integrand is odd under some source varying along the summed
+dims, or summed out before (`tape.Layout.sum_of`), is exactly zero (the Monte Carlo estimate would only be noise), so it
+is dropped structurally.
 """
 from __future__ import annotations
 
@@ -39,7 +40,10 @@ from fractions import Fraction
 import torch
 
 WINDOW = Fraction(1)
-MAX_PARTS = 6         # parts of different parity kept apart in one order (`Term.of`)
+# Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
+# merges into mixed parity where they differ (conservative). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses
+# what one source per init gives; an init holds its slices apart (`program.with_init`).
+MAX_PARTS = 6
 ENUMERATED_DEGREE = 8  # Explicit mixed-direction combinations are manageable through this degree.
 DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many evaluations in the degree.
 
@@ -128,6 +132,23 @@ def derivation_origin(*terms: tuple[Fraction, "Series", Term]) -> Origin:
 def sum_origin(*origins: Origin) -> Origin:
     return origins[0] if origins and all(origin is origins[0] for origin in origins) else Origin.MIXED
 
+def _lost(a: tuple, b: tuple, shared: dict) -> int:
+    """What merging two parts (`Term.of`) loses: each key odd in one of them only, weighted by ``shared`` (the number of
+    parts odd under it: an init's whole key, odd in all its slices, outweighs one slice's), and each other key or
+    family on which they differ, weighing one."""
+    (_, p, d, _), (_, q, e, _) = a, b
+    odd = p.odd ^ q.odd
+    rest = ((p.mixed ^ q.mixed) & ~(p.odd | q.odd)).bit_count() + (d.mask ^ e.mask).bit_count()
+    return rest + sum(shared[bit] for bit in _bits(odd))
+
+
+def _bits(mask: int):
+    while mask:
+        bit = mask & -mask
+        yield bit
+        mask ^= bit
+
+
 @dataclass
 class Term:
     """One coefficient order, retaining distinct parity/dependency components for structural-zero checks; weak
@@ -151,18 +172,29 @@ class Term:
         return list(self.comps) if self.comps else [(self.coef, self.parity, self.component_dependencies)]
 
     @staticmethod
-    def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC) -> "Term":
-        """Build a term from coefficient, parity, and dependency parts."""
+    def of(parts: list[tuple[torch.Tensor, dict, Families]], origin=Origin.ALGEBRAIC, bound: int = MAX_PARTS) -> "Term":
+        """Build a term from coefficient, parity, and dependency parts, at most ``bound`` of them."""
         merged: dict = {}
         for c, p, dependencies in parts:
             key = Parity.of(p), Families.of(dependencies)
             merged[key] = (merged[key][0] + c, *key) if key in merged else (c, *key)
         comps = list(merged.values())
-        # Bound provenance storage by conservatively merging the weakest components.
-        while len(comps) > MAX_PARTS:
-            comps.sort(key=lambda cp: float(cp[0].detach().abs().max()))
-            (c1, p1, d1), (c2, p2, d2) = comps[0], comps[1]
-            comps = [(c1 + c2, par_merge(p1, p2), d1 | d2)] + comps[2:]
+        if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
+            comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
+        if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
+            comps = [(c, p, d, float(c.detach().abs().max())) for c, p, d in comps]
+            while len(comps) > bound:
+                shared: dict = {}
+                for cp in comps:
+                    for bit in _bits(cp[1].odd):
+                        shared[bit] = shared.get(bit, 0) + 1
+                i, j = min(itertools.combinations(range(len(comps)), 2), key=lambda ij: (
+                    _lost(comps[ij[0]], comps[ij[1]], shared), comps[ij[0]][3] + comps[ij[1]][3]))
+                (c1, p1, d1, _), (c2, p2, d2, _) = comps[i], comps[j]
+                c = c1 + c2
+                comps = [(c, par_merge(p1, p2), d1 | d2, float(c.detach().abs().max()))] + [
+                    cp for k, cp in enumerate(comps) if k not in (i, j)]
+            comps = [cp[:3] for cp in comps]
         if len(comps) == 1:
             return Term(comps[0][0], comps[0][1], component_dependencies=comps[0][2], origin=origin)
         total, parity = comps[0][0], comps[0][1]
@@ -315,12 +347,13 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
-             collapse=None, nonzero=None, dropped=None) -> Series:
+             collapse=None, nonzero=None, dropped=None, unrepresented=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over width-growing dims (an inner product), and ``moment(parity)`` is (coefficient, power of r,
     CLT) turning a pair's particle sum into the true sum (`tape.Layout.sum_of`). A pair whose integrand is odd under a
-    source varying along the summed dims (CLT) vanishes exactly in the LLN limit.
+    source varying along the summed dims (CLT) vanishes exactly in the LLN limit; so does one whose coefficient is 0 (odd
+    only under sources summed out before), whose CLT is not represented: ``unrepresented()`` is called if it is nonzero.
 
     ``fluctuations``, only with ``moment``: such a pair is then not dropped but kept as its CLT-order particle
     contraction, without the entries ``nonzero(sum, sum of squares)`` reads as roundoff of an exact zero; ``dropped()``
@@ -360,6 +393,10 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                 for cb, pb, db in tb.parts():
                     parity = par_mul(pa, pb)
                     coef, power, clt = moment(parity)
+                    if coef == 0:
+                        if unrepresented is not None and bool(fn(ca, cb).any()):
+                            unrepresented()
+                        continue
                     if not clt:
                         out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
                                      derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)

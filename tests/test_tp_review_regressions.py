@@ -21,7 +21,7 @@ def _downstream_matrix_input(value):
     width = graph.dim("width", width=1)
     layout = Layout(graph, {"width": 2}, 1)
     frozen = Hyper(None, None, None, Scalar(1.0))
-    matrix = GrownMatrix("later", layout, (width,), (width,), Scalar(1.0), frozen,
+    matrix = GrownMatrix("later", layout, (width,), (width,), (), Scalar(1.0), frozen,
                          torch.Generator().manual_seed(9), torch.float64, 4)
     return matrix.act(value, False), matrix
 
@@ -50,7 +50,7 @@ def test_limit_parameter_map_runs_forward_backward_and_update():
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"d": 3}, base_lr=0.1, virtual=8, sample=16)
     parameter = model.params["gain__0"]
-    parameter.value = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+    parameter.value = model.param_init["gain__0"] = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
     x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
     values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
     torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
