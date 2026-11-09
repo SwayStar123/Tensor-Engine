@@ -872,3 +872,86 @@ def test_a_subtracted_position_number_stays_a_position_index():
     kinds = [[op.kind for op in trace(lambda width: _PositionShift(width, how), TOKENS, (16, 32),
                                       {"x": "BTF"}).graph.ops] for how in ("operator", "subtract")]
     assert kinds[0] == kinds[1]
+
+
+class _TiedNorms(nn.Module):
+    """Two LayerNorms whose gains are one tensor in the builds ``tied`` selects."""
+
+    def __init__(self, width, tied):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.n1 = nn.LayerNorm(width)
+        self.n2 = nn.LayerNorm(width)
+        self.out = nn.Linear(width, 5, bias=False)
+        if tied(width):
+            self.n2.weight = self.n1.weight
+
+    def forward(self, x):
+        return self.out(self.n2(self.a(self.n1(x))))
+
+
+@pytest.mark.parametrize("tied, base, other", [
+    (lambda width: width == 16, "one tensor with n1.weight, n2.weight", "its own tensor"),
+    (lambda width: width == 32, "its own tensor", "one tensor with n1.weight, n2.weight")],
+    ids=["tied_at_base", "tied_at_other"])
+def test_parameter_sharing_that_changes_across_builds_is_refused(tied, base, other):
+    with pytest.raises(FrontendError, match=f"parameter 'n1.weight' is {base} in the base build but {other} in the "
+                                            "width=32 build: parameter sharing must be the same in every build"):
+        trace(lambda width: _TiedNorms(width, tied), TOKENS, (16, 32), {"x": "BTF"})
+
+
+class _TiedBlock(nn.Module):
+    def __init__(self, width, tied):
+        super().__init__()
+        self.g = nn.Linear(width, width, bias=False)
+        self.f = nn.Linear(width, width, bias=False)
+        if tied:
+            self.f.weight = self.g.weight
+
+    def forward(self, x):
+        return x + self.f(F.gelu(self.g(x)))
+
+
+class _TiedStack(nn.Module):
+    """Blocks whose two linears share a weight when ``tied_blocks(width)``; LayerNorm gains around the stack shared
+    when ``tied_norms(depth)``."""
+
+    def __init__(self, width, depth, tied_blocks, tied_norms):
+        super().__init__()
+        self.a = nn.Linear(width, width, bias=False)
+        self.n1 = nn.LayerNorm(width)
+        self.blocks = nn.ModuleList(_TiedBlock(width, tied_blocks(width)) for _ in range(depth))
+        self.n2 = nn.LayerNorm(width)
+        self.out = nn.Linear(width, 5, bias=False)
+        if tied_norms(depth):
+            self.n2.weight = self.n1.weight
+
+    def forward(self, x):
+        h = self.n1(self.a(x))
+        for block in self.blocks:
+            h = block(h)
+        return self.out(self.n2(h))
+
+
+def _tied_stack(tied_blocks, tied_norms):
+    return trace(lambda width, depth: _TiedStack(width, depth, tied_blocks, tied_norms), TOKENS, None, {"x": "BTF"},
+                 axes={"width": (16, 32), "depth": (1, 2)})
+
+
+def test_parameter_sharing_kept_in_every_build_traces_as_one_parameter():
+    traced = _tied_stack(lambda width: True, lambda depth: True)
+    assert traced.aliases == {"blocks.0.f.weight": "blocks.0.g.weight", "n2.weight": "n1.weight"}
+    assert {"blocks.0.f.weight", "n2.weight"}.isdisjoint(traced.graph.params)
+
+
+def test_parameter_sharing_that_changes_in_a_depth_build_is_refused():
+    with pytest.raises(FrontendError, match="parameter 'n1.weight' is its own tensor in the base build but one tensor "
+                                            "with n1.weight, n2.weight in the depth=2 build"):
+        _tied_stack(lambda width: False, lambda depth: depth > 1)
+
+
+def test_parameter_sharing_in_a_stack_block_that_changes_with_width_is_refused():
+    with pytest.raises(FrontendError, match=r"parameter 'blocks\.\*\.f\.weight' is one tensor with blocks\.\*\.f\.weight, "
+                                            r"blocks\.\*\.g\.weight in the base build but its own tensor in the "
+                                            r"width=32 build"):
+        _tied_stack(lambda width: width == 16, lambda depth: False)
