@@ -24,6 +24,7 @@ import hashlib
 import itertools
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -51,6 +52,8 @@ SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spaw
 NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.sendmsg"}
 WATCHED = {"os.listdir", "os.scandir", "os.rename", *SPAWNS, *NETWORK}
 UNTRACKED_ENVIRONMENT = ("PYTEST_", "RESULT_CACHE_")     # set per worker and test by pytest, xdist and this plugin
+SHELL_VARIABLES = {"_", "OLDPWD", "PWD", "SHLVL"}         # the shell's bookkeeping (the working directory is a setting)
+SECRET = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL", re.IGNORECASE)   # recorded by presence, never value
 CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
 LOCAL_CLOCKS = {"localtime": 0, "gmtime": 0, "ctime": 0, "asctime": 0, "strftime": 1}   # read the clock without a time
 WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
@@ -117,12 +120,17 @@ def listing_digest(rel: str) -> str:
 
 
 def environment_digest(name: str) -> str:
-    """The hash of environment variable ``name`` ("*": the whole environment but the run's own variables)."""
+    """The hash of environment variable ``name`` ("*": the whole environment but the run's own and the shell's
+    variables); a secret's presence only."""
     if name == "*":
-        return source_index.digest(repr(sorted(item for item in os.environ.items()
-                                               if not item[0].startswith(UNTRACKED_ENVIRONMENT))))
+        return source_index.digest(repr(sorted((k, environment_digest(k)) for k in os.environ
+                                               if tracked_variable(k))))
     value = os.environ.get(name)
-    return "absent" if value is None else source_index.digest(value)
+    return "absent" if value is None else "set" if SECRET.search(name) else source_index.digest(value)
+
+
+def tracked_variable(name) -> bool:
+    return isinstance(name, str) and not name.startswith(UNTRACKED_ENVIRONMENT) and name not in SHELL_VARIABLES
 
 
 INPUTS = {"f": file_digest, "s": stat_digest, "d": listing_digest, "v": environment_digest}  # read, not run
@@ -549,11 +557,13 @@ class Recorder:
             environ.__iter__
 
         def tracked(env, key) -> bool:
-            return (env is os.environ and recorder.stack and not recorder.busy and isinstance(key, str)
-                    and not key.startswith(UNTRACKED_ENVIRONMENT))
+            return env is os.environ and recorder.stack and not recorder.busy and tracked_variable(key)
 
         def read(env, key):
-            if tracked(env, key) and key not in recorder.stack[-1].environment and _caused_by_repo():
+            # a read by an iteration (items(), values(), copy()) is part of the whole read: `every` decides
+            if (tracked(env, key) and key not in recorder.stack[-1].environment
+                    and sys._getframe(1).f_code.co_name not in ("__iter__", "copy")
+                    and _caused_by_repo()):
                 top = recorder.stack[-1]
                 if (writer := recorder.env_writers.get(key)) is not None:
                     top.environment[key] = None
