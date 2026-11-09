@@ -5,6 +5,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
+import Mathlib.Probability.Distributions.Uniform
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.Sums
@@ -17,6 +18,7 @@ set_option linter.deprecated false
 set_option maxHeartbeats 4000000
 
 open MeasureTheory ProbabilityTheory
+open scoped ENNReal
 
 namespace TensorEngine.Rules
 
@@ -236,7 +238,7 @@ open Exp Claims
 variable {A : Finset String} {r : String → ℝ}
 
 /-- The uniform probability space of a finite family of fair coins. -/
-noncomputable def splitSigns (n : ℕ) : MeasureSpace (Fin n → Bool) where
+@[instance_reducible] noncomputable def splitSigns (n : ℕ) : MeasureSpace (Fin n → Bool) where
   toMeasurableSpace := inferInstance
   volume := Measure.pi fun _ => (PMF.uniformOfFintype Bool).toMeasure
 
@@ -276,6 +278,16 @@ private theorem splitSigns_mean {n : ℕ} (j : Fin n) :
   rw [he, PMF.integral_eq_sum]
   simp [splitSign, PMF.uniformOfFintype_apply, Fintype.sum_bool]
 
+private theorem integral_fst {n : ℕ} (g : (Fin n → Bool) → ℝ) :
+    ∫ ω : (Fin n → Bool) × (Fin n → Bool), g ω.1 = ∫ x, g x := by
+  rw [Measure.volume_eq_prod, integral_fun_fst]
+  simp
+
+private theorem integral_snd {n : ℕ} (g : (Fin n → Bool) → ℝ) :
+    ∫ ω : (Fin n → Bool) × (Fin n → Bool), g ω.2 = ∫ x, g x := by
+  rw [Measure.volume_eq_prod, integral_fun_snd]
+  simp
+
 private theorem splitSigns_orth {n : ℕ} {j j' : Fin n} (h : j ≠ j') :
     ∫ ω : Fin n → Bool, splitSign (ω j) * splitSign (ω j') = 0 := by
   have hi : iIndepFun (fun (j : Fin n) (ω : Fin n → Bool) => splitSign (ω j))
@@ -283,8 +295,8 @@ private theorem splitSigns_orth {n : ℕ} {j j' : Fin n} (h : j ≠ j') :
     iIndepFun_pi (X := fun _ : Fin n => splitSign)
       (fun _ => (measurable_of_finite splitSign).aemeasurable)
   rw [(hi.indepFun h).integral_fun_mul_eq_mul_integral
-    (splitSign_memLp _ (measurable_pi_apply j) 2).aestronglyMeasurable
-    (splitSign_memLp _ (measurable_pi_apply j') 2).aestronglyMeasurable,
+    (splitSign_memLp (fun ω => ω j) (measurable_pi_apply j) 2).aestronglyMeasurable
+    (splitSign_memLp (fun ω => ω j') (measurable_pi_apply j') 2).aestronglyMeasurable,
     splitSigns_mean, zero_mul]
 
 /-- Fair-sign branch noise gives a concrete residual means split on the executed stack. -/
@@ -303,7 +315,7 @@ theorem splitHyp_residual_means_signs (op : OpInfo) (hk : op.kind = "residual")
       (fun N => Fin ⌈N⌉₊ → Bool) (fun N => ⌈N⌉₊) kf mean (fun _ => 1)
       (fun _ _ => 1) (fun _ l ω => splitSign (ω l))
       (fun _ => memLp_const 1)
-      (fun _ l => splitSign_memLp _ (measurable_pi_apply l) 2)
+      (fun _ l => splitSign_memLp (fun ω => ω l) (measurable_pi_apply l) 2)
       (fun _ _ _ h => splitSigns_orth h) (fun _ l => splitSigns_mean l)
       (fun _ _ => by simp [splitSign_sq]) hL hk2 hc)
 
@@ -326,9 +338,9 @@ theorem splitHyp_linear_own_signs (op : OpInfo) (hk : op.kind = "linear") (o σ 
     (fun N _ j ω => sd N * splitSign (ω.1 j)) (fun _ j ω => splitSign (ω.2 j))
     (fun _ => 0) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ 1 (fun _ _ => by simp) hn hs hk2 ho
   · intro N j
-    exact (splitSign_memLp _ ((measurable_pi_apply j).comp measurable_fst) 4).const_mul (sd N)
+    exact (splitSign_memLp (fun ω => ω.1 j) ((measurable_pi_apply j).comp measurable_fst) 4).const_mul (sd N)
   · intro N j
-    exact splitSign_memLp _ ((measurable_pi_apply j).comp measurable_snd) 2
+    exact splitSign_memLp (fun ω => ω.2 j) ((measurable_pi_apply j).comp measurable_snd) 2
   · intro N j j' hj
     calc
       ∫ ω : (Fin ⌈N⌉₊ → Bool) × (Fin ⌈N⌉₊ → Bool),
@@ -340,7 +352,7 @@ theorem splitHyp_linear_own_signs (op : OpInfo) (hk : op.kind = "linear") (o σ 
         ext ω
         ring
       _ = 0 := by
-        rw [integral_fun_fst, splitSigns_orth hj]
+        rw [integral_fst (fun x => splitSign (x j) * splitSign (x j')), splitSigns_orth hj]
         simp
   · intro N j
     simp [mul_pow, splitSign_sq]
@@ -349,10 +361,12 @@ theorem splitHyp_linear_own_signs (op : OpInfo) (hk : op.kind = "linear") (o σ 
   · intro N j
     simp [mul_pow, splitSign_four]
   · intro N j
-    rw [integral_fun_snd, splitSigns_mean]
+    rw [integral_snd (fun x => splitSign (x j)), splitSigns_mean]
     simp
   · intro N
-    exact indepFun_prod (measurable_of_finite _) (measurable_of_finite _)
+    rw [Measure.volume_eq_prod]
+    exact indepFun_prod (X := fun x j => sd N * splitSign (x j)) (Y := fun x j => splitSign (x j))
+      (measurable_of_finite _) (measurable_of_finite _)
 
 end SignWitnesses
 
