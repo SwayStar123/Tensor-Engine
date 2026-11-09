@@ -4,6 +4,6 @@ from tests.rulecheck_differential_shared import (
     test_comparison_sees_a_dropout_wiring_bug,
     test_comparison_sees_each_depth_stack_direction_mutated,
     test_comparison_sees_depth_stack_weight_dropped_or_reversed,
-    test_sweep_carries_forward_splits,
+    test_sweep_carries_the_own_split,
     test_sweep_carries_write_mean_requirements,
 )
