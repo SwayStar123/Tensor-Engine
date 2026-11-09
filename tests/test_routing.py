@@ -895,9 +895,8 @@ def test_derived_route_scale(normalize, alignment, scale):
 def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
-    assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "router's own maximality", "boundary avoidance", "balanced exposure",
-            "aligned members"} <= names
+    assert {"spread routing weights", "uncorrelated selected members", "route margin", "router's own maximality",
+            "boundary avoidance", "balanced exposure", "aligned members"} <= names
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
@@ -914,7 +913,7 @@ def test_a_route_selecting_every_member_has_no_flip_term(every):
 
     assert op.attrs["selects_all"] == every
     assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
-    flips = {"route margin", "route crossing", "expert contrast"}
+    flips = {"route margin"}
     names = {s.name for s in of(op).stated(op, Assumptions())}
     if every:
         assert flips.isdisjoint(names) and "boundary avoidance" not in names
@@ -942,7 +941,7 @@ def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():
     assert (held.forward, held.grad, held.params) == (d.forward, d.grad, d.params)
     names = {s.name for s in held.stated}
     assert "route margin" in {s.name for s in d.stated} and "route margin" not in names
-    assert {s.name for s in d.stated} - names == {"route margin", "route crossing", "expert contrast"}
+    assert {s.name for s in d.stated} - names == {"route margin"}
 
 
 def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
@@ -958,6 +957,9 @@ def test_the_flip_term_is_an_upper_bound_beside_an_attained_held_part():
     flips = [r for s in sets for r in s.rows if any(key.source == ROUTE_FLIP.name for key in r.cited)]
     assert flips and {key.role for r in flips for key in r.cited} & {"dx2+factor+x0+x1-x2", "dx2+factor+x1-x2"}
     assert {nondegeneracy.row_status(r)[0] for r in flips} == {"upper_only"}
+    # the reason names the lower sides the reading leaves out, which nothing states
+    assert all(ROUTE_FLIP.unattained in nondegeneracy.row_status(r)[1] for r in flips)
+    assert "Gram hypothesis" in ROUTE_FLIP.unattained and "crossing's lower side" in ROUTE_FLIP.unattained
     listed = dict(attainment.attains_table())
     assert {nondegeneracy.row_status(r, listed)[0] for r in flips} == {"uncited"}
 

@@ -141,7 +141,7 @@ def test_normalised_routing_changes_by_the_smaller_ratio():
     """weights s_e / sum s: their change is the bias step over the scores, width^-1 depth^-1 / (width^-1 + depth^-1)
     = min(width^-1, depth^-1); the re-selections that ratio of step to margin causes add its root (claims.ROUTE_FLIP),
     which is larger: min(width^-1/2, depth^-1/2). An upper reading: the flip term's lower side needs the Gram
-    hypothesis (`expert contrast`), which the engine does not check."""
+    hypothesis, which the engine does not check (route_flip is unattained)."""
     d = evaluate(_routing(), {"b": ParamScales(None, -N - L)})
     assert d.forward["b"] == mono_max([-N, -L])
     assert d.delta["routed"] == mono_min([-N / 2, -L / 2])

@@ -763,20 +763,6 @@ ROUTE_MARGIN = Stated(
     "to the members makes sigma over-read",
     consequence=("route_flip",))
 
-ROUTE_CROSSING = Stated(
-    "route crossing",
-    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
-    "probability bounded below (p22 eq. 19); a step moving the members in common or away from the boundary flips less",
-    consequence=("route_flip",))
-
-EXPERT_CONTRAST = Stated(
-    "expert contrast",
-    "the flip term's lower side: the post-step members' Gram form is at least lambda > 0 on zero-sum weights over the "
-    "old and new selections A u B (claims.ROUTE_FLIP_RMS's hypothesis, p22 eq. 13), so a flip's jump is at least the "
-    "members' own scale; not checked by the engine, and impossible where the value dimension D < |A u B| - 1 (one "
-    "feature with k >= 1); identical or aligned members jump less",
-    consequence=("route_flip",))
-
 ROUTER_MAXIMALITY = Stated(
     "router's own maximality",
     "a trained parameter upstream of a route's scores is sized by its own output's Theta(1) step (the per-parameter "

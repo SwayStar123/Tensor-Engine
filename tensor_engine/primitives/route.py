@@ -38,8 +38,8 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
@@ -241,10 +241,11 @@ class Route(Primitive):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = op.attrs["member_values"] and (assumptions is None
                                                or assumptions.gradient_scale != GradientScale.TRAINING)
-        # the flip term (`FLIP`) and what it rests on
+        # the flip term (`FLIP`) and what its upper side rests on: its lower side (the crossing, the Gram contrast) is
+        # never read, route_flip being unattained (`Claim.unattained`: its readings read upper_only)
         flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
+                + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE,) if rules.reselects(op) else ())  # the free steps re-select, held or not
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
