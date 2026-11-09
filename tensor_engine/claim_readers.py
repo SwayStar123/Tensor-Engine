@@ -21,8 +21,8 @@ def _label(path: Path) -> str:
 
 def _names(node: ast.AST) -> set[str]:
     """The identifiers a function's code uses (names and attribute names)."""
-    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} | \
-           {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+    return {n.id if isinstance(n, ast.Name) else n.attr
+            for n in ast.walk(node) if isinstance(n, (ast.Name, ast.Attribute))}
 
 
 def _all_sources() -> list[Path]:
@@ -56,33 +56,39 @@ def claim_names() -> set[str]:
     return {name for name, value in vars(claims).items() if isinstance(value, Claim)}
 
 
-def _dataclass_fields(trees: list[ast.Module]) -> dict[str, set[str]]:
-    """Dataclass name -> its field names."""
-    out: dict[str, set[str]] = {}
-    for tree in trees:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef) and any("dataclass" in ast.unparse(d) for d in node.decorator_list):
-                out[node.name] = {m.target.id for m in node.body
-                                  if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)}
-    return out
+def _facts(path: Path, names: set[str], label: str) -> tuple[list[tuple[str, set[str]]], dict[str, set[str]], list]:
+    """One parse of a module: its functions (labelled from ``label``, as `module_functions`), its dataclasses' field names, and the calls passing
+    claim names (callee, keyword, claims) in keywords."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    dataclasses_: dict[str, set[str]] = {}
+    calls = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and any("dataclass" in ast.unparse(d) for d in node.decorator_list):
+            dataclasses_[node.name] = {m.target.id for m in node.body
+                                       if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)}
+        elif isinstance(node, ast.Call):
+            for kw in node.keywords:
+                values = kw.value.elts if isinstance(kw.value, ast.Tuple) else [kw.value]
+                if held := {v.value for v in values if isinstance(v, ast.Constant)} & names:
+                    calls.append((ast.unparse(node.func).rpartition(".")[2], kw.arg, held))
+    return _members(tree.body, label), dataclasses_, calls
+
+
+def _claim_fields(facts) -> dict[str, set[str]]:
+    dataclasses_ = {name: fields for _, classes, _ in facts for name, fields in classes.items()}
+    fields: dict[str, set[str]] = {}
+    for _, _, calls in facts:
+        for callee, arg, held in calls:
+            if arg in dataclasses_.get(callee, ()):
+                fields.setdefault(arg, set()).update(held)
+    return fields
 
 
 def claim_fields(paths: list[Path]) -> dict[str, set[str]]:
     """Dataclass field -> the claims (Python names) some call of that dataclass passes in it as a string (or tuple of
     strings), e.g. ``second_moment_claim`` of `Activation`."""
     names = claim_names()
-    trees = [ast.parse(path.read_text(encoding="utf-8")) for path in paths]
-    dataclasses_ = _dataclass_fields(trees)
-    fields: dict[str, set[str]] = {}
-    for tree in trees:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and ast.unparse(node.func).rpartition(".")[2] in dataclasses_:
-                for kw in node.keywords:
-                    values = kw.value.elts if isinstance(kw.value, ast.Tuple) else [kw.value]
-                    held = {v.value for v in values if isinstance(v, ast.Constant)} & names
-                    if held and kw.arg in dataclasses_[ast.unparse(node.func).rpartition(".")[2]]:
-                        fields.setdefault(kw.arg, set()).update(held)
-    return fields
+    return _claim_fields([_facts(path, names, path.stem) for path in paths])
 
 
 def claims_read(used: set[str], names: set[str], fields: dict[str, set[str]]) -> set[str]:
@@ -171,12 +177,12 @@ def readers() -> dict[str, tuple[str, ...]]:
     from . import claims, rulelang
     from .primitives import PRIMITIVES
     names = claim_names()
-    paths = engine_sources()
-    fields = claim_fields(paths)
+    facts = [_facts(path, names, _label(path)) for path in engine_sources()]
+    fields = _claim_fields(facts)
     found: dict[str, list[str]] = {}
     read_by: dict[str, set[str]] = {}
-    for path in paths:
-        for label, used in module_functions(path):
+    for functions, _, _ in facts:
+        for label, used in functions:
             read_by[label] = claims_read(used, names, fields)
             for claim in sorted(read_by[label]):
                 found.setdefault(claim, []).append(label)

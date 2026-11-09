@@ -29,6 +29,8 @@ GLOBS = {"glob", "rglob"}
 SHELLS = {"bash", "sh", "zsh"}
 LS_FILES = ("git", "ls-files")  # test-select: the pattern of a command, not one
 CALLS = {("os", "walk"), ("pytest", "main")}      # a source tree walk; a nested pytest run collects any test file
+RELEVANT = {ast.Import, ast.ImportFrom, ast.Constant, ast.JoinedStr, ast.List, ast.Tuple, ast.Attribute, ast.Call}
+UNREAD = {ast.Name, ast.Load, ast.Store, ast.Del}
 MARKER = "# test-select:"
 DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 
@@ -65,13 +67,13 @@ class Graph:
                  for package in PACKAGES for path in (root / package).rglob("*.py")]
         self.modules = {module_name(rel): rel for rel in files}
         self.files = set(files)
-        sources = {rel: (root / rel).read_text(encoding="utf-8") for rel in files}
-        trees = {rel: ast.parse(source, rel) for rel, source in sources.items()}
-        self.lazy = {module_name(rel): found for rel, tree in trees.items()
-                     if Path(rel).stem == "__init__" and (found := _exports(tree))}
+        trees = {rel: ast.parse((root / rel).read_text(encoding="utf-8"), rel)
+                 for rel in files if Path(rel).stem == "__init__"}
+        self.lazy = {module_name(rel): found for rel, tree in trees.items() if (found := _exports(tree))}
         self.edges, self.opaque = {}, set()
-        for rel in files:
-            self.edges[rel], opaque = self._scan(rel, trees[rel], sources[rel].splitlines())
+        for rel in files:     # one tree alive at a time: keeping all of them makes the garbage collector the cost
+            source = (root / rel).read_text(encoding="utf-8")
+            self.edges[rel], opaque = self._scan(rel, trees.get(rel) or ast.parse(source, rel), source.splitlines())
             if opaque:
                 self.opaque.add(rel)
 
@@ -121,7 +123,7 @@ class Graph:
     def _scan(self, rel: str, tree: ast.Module, lines: list[str]) -> tuple[set[str], bool]:
         """This file's direct dependencies (its own packages' `__init__`s included), and whether it is opaque."""
         edges, opaque = self._resolve(module_name(rel), rel), False
-        nodes = list(ast.walk(tree))
+        nodes = _walk(tree)
         marked = [stmt for stmt in nodes if isinstance(stmt, ast.stmt) and MARKER in lines[stmt.lineno - 1]]
         exempt = {line for stmt in marked for line in range(stmt.lineno, stmt.end_lineno + 1)}
         for stmt in marked:
@@ -137,6 +139,8 @@ class Graph:
             if isinstance(stmt, ast.Assign) and (value := _string(stmt.value, strings)) is not None:
                 strings |= {target.id: value for target in stmt.targets if isinstance(target, ast.Name)}
         for node in nodes:      # breadth first: a command list comes before its interpreter
+            if type(node) not in RELEVANT:
+                continue
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 edges |= set() if id(node) in typing_only else self._imported(node, rel)
             elif getattr(node, "lineno", None) in exempt:
@@ -206,6 +210,19 @@ class Graph:
         hit = changed | self.opaque if changed else set()
         always = self.closure(CONFTEST)
         return [test for test in self.tests() if (self.closure(test) | always) & hit]
+
+
+def _walk(tree: ast.AST) -> list[ast.AST]:
+    """``ast.walk``'s breadth-first order without the childless nodes no rule reads (names, expression contexts)."""
+    nodes = [tree]
+    for node in nodes:
+        for name in node._fields:
+            child = getattr(node, name, None)
+            if isinstance(child, list):
+                nodes.extend(item for item in child if isinstance(item, ast.AST) and type(item) not in UNREAD)
+            elif isinstance(child, ast.AST) and type(child) not in UNREAD:
+                nodes.append(child)
+    return nodes
 
 
 def _name(node) -> str | None:
