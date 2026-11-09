@@ -43,6 +43,11 @@ ERROR_RATE = 0.05
 WIDTHS = {"llama": (128, 256, 512, 1024, 2048, 4096), "deepseek": (128, 256, 512, 1024, 2048)}
 STEPS = 10    # PROTOCOL 1a.1
 PILOT_FIRST_SEED = 10 ** 6    # PROTOCOL 1a.1: the pilot's first seed (`pilot_seeds`); `main` keeps the gate's 1..n below
+# PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`) where `pilot_seeds`
+# left a row's count bound straddling its null set: the largest `seeds.pilot_needed` over those rows in the model's CPU
+# pilot, rounded up to two significant figures (change log 2026-11-09, DeepSeek's pilot: 2730); a row still
+# straddling at that size leaves no count (`seeds.bounded`)
+PILOT_SIZES = {"deepseek": 2800}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
@@ -55,9 +60,19 @@ QUANTITIES = ("forward", "delta")
 
 
 def pilot_seeds(widths):
-    """PROTOCOL 1a.1: the pilot's seeds at ``widths`` widths, p_max + 3 of them, p_max = widths − 2 the most lack-of-fit
-    df a gated law has (two terms), so every row's Hotelling test has at least 3 denominator df (its F's mean finite)."""
+    """PROTOCOL 1a.1: module_conformance's pilot seeds at ``widths`` widths (and by default the rows',
+    `rows_pilot_seeds`), p_max + 3 of them, p_max = widths − 2 the most lack-of-fit df a gated law has (two terms), so
+    every row's Hotelling test has at least 3 denominator df (its F's mean finite)."""
     return range(PILOT_FIRST_SEED, PILOT_FIRST_SEED + widths - 2 + 3)
+
+
+def rows_pilot_seeds(arch, widths):
+    """PROTOCOL 1a.1: the slope and low-side rows' pilot seeds of ``arch`` at ``widths``: from PILOT_FIRST_SEED, its
+    PILOT_SIZES entry at its registered widths where larger than `pilot_seeds` (module_conformance's pilot), else
+    `pilot_seeds`."""
+    base = pilot_seeds(len(widths))
+    size = PILOT_SIZES.get(arch, 0) if tuple(widths) == WIDTHS[arch] else 0
+    return base if size <= len(base) else range(base.start, base.start + size)
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -710,7 +725,8 @@ def main():
     parser.add_argument("--arch", choices=ARCHS, required=True)
     parser.add_argument("--widths", help="comma-separated (default: the model's registered `WIDTHS`)")
     seeding = parser.add_mutually_exclusive_group(required=True)
-    seeding.add_argument("--pilot", action="store_true", help="run `pilot_seeds`: the power rule's input")
+    seeding.add_argument("--pilot", action="store_true", help="run `rows_pilot_seeds` (module_conformance at "
+                         "`pilot_seeds`): the power rule's input")
     seeding.add_argument("--count", type=Path, help="the seed count `seeds.py` derived from this run's pilot")
     seeding.add_argument("--seeds", type=int, help="a diagnostic at seeds 1..N: no gate verdict")
     parser.add_argument("--steps", type=int, default=STEPS)
@@ -744,9 +760,9 @@ def main():
         parser.error("the gate runs module_conformance: --skip-conformance is for a CPU check only")
     if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):
         parser.error(f"{args.count} was derived from a pilot on {count.get('device')}: a CPU count supports no gate")
-    pilot = pilot_seeds(len(widths))
-    seeds = pilot if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
-    conformance_seeds = (pilot if args.pilot else range(1, args.seeds + 1) if args.seeds is not None
+    seeds = (rows_pilot_seeds(args.arch, widths) if args.pilot
+             else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1))
+    conformance_seeds = (pilot_seeds(len(widths)) if args.pilot else range(1, args.seeds + 1) if args.seeds is not None
                          else range(1, (count.get("conformance_seeds") or 0) + 1))
     if not args.pilot and max(seeds.stop, conformance_seeds.stop) > PILOT_FIRST_SEED:
         parser.error(f"seeds 1..{max(seeds.stop, conformance_seeds.stop) - 1} reach the pilot's, from "

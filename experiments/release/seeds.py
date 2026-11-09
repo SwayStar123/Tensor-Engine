@@ -11,7 +11,7 @@ import numpy as np
 from scipy import optimize, stats
 
 from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, in_null, lack_of_fit_basis, lack_of_fit_threshold,
-                    n_row_tests, null_distance, on_gpu, pilot_seeds, slope_check, test_level, tested_null)
+                    n_row_tests, null_distance, on_gpu, rows_pilot_seeds, slope_check, test_level, tested_null)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -332,10 +332,10 @@ def main():
     args = parser.parse_args()
     pilot = json.loads(args.pilot.read_text())
     record, plug_in, plug_in_conformance = None, None, None
-    expected = list(pilot_seeds(len(pilot["widths"])))
-    if not (pilot.get("kind") == "pilot" and pilot["seeds"] == expected):
-        found, effects = None, [f"not a pilot run (coord.py --pilot, seeds {expected}): {pilot.get('kind')}, "
-                                f"seeds {pilot['seeds']}"]
+    expected = rows_pilot_seeds(pilot["arch"], pilot["widths"])
+    if not (pilot.get("kind") == "pilot" and pilot["seeds"] == list(expected)):
+        found, effects = None, [f"not a pilot run (coord.py --pilot, seeds {expected.start}..{expected.stop - 1}): "
+                                f"{pilot.get('kind')}, {len(pilot['seeds'])} seeds from {pilot['seeds'][:1]}"]
     elif pilot["missing"] or not all(pilot["gated"].values()):
         found, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
     else:
@@ -363,7 +363,7 @@ def main():
             print(f"pilot cannot support the power rule: {reason}")
         print(f"{pilot['arch']}: {plugged}")
         return 1
-    print(f"{pilot['arch']}: pilot seeds {pilot['seeds']}, widths {pilot['widths']}, level "
+    print(f"{pilot['arch']}: pilot seeds {expected.start}..{expected.stop - 1}, widths {pilot['widths']}, level "
           f"{level:.2g} per test, power >= {POWER} at the least favourable end of each test's {CONFIDENCE} confidence "
           "region")
     for e in effects:

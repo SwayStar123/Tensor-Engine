@@ -720,6 +720,33 @@ def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_tha
         assert bounds(needed) and not bounds(needed - 1)
 
 
+def _at_pilot(rows, n):
+    """``rows`` with each fit's estimates (a, its spread, Σ, the normaliser's per-width mean and sd) as from a pilot of
+    ``n`` seeds."""
+    return [{**row, "low_side": [{**fit, "df": n - 1, "sigma_df": n - 1,
+                                  "se": fit["se"] * math.sqrt((fit["df"] + 1) / n)} for fit in row["low_side"]]}
+            for row in rows]
+
+
+def test_a_row_straddling_at_the_small_pilot_is_resolved_by_the_pilot_size_it_names():
+    """`coord.PILOT_SIZES`' rule: a decayed row straddling K at `coord.pilot_seeds`' size names the pilot of
+    `seeds.pilot_needed` seeds; its estimates from a pilot of that size bound it, one seed short they still straddle
+    (K = {0}: its gap does not move with the pilot). At the named size the gap's lower end is about 0, so its count
+    is far above one from a pilot four times larger, which is finite and above the plug-in."""
+    small = len(coord.pilot_seeds(len(RATIOS)))
+    rows = [{**row, "slope": None} for row in _rows(np.random.default_rng(5), small, quantities=("x",))]
+    n, (reason,) = _count(rows, seeds.CONFIDENCE)
+    assert n is None and "straddles its null set's boundary" in reason
+    needed = int(reason.rsplit("a pilot of ", 1)[1].split()[0])
+    assert needed > small
+    _, short = _count(_at_pilot(rows, needed - 1), seeds.CONFIDENCE)
+    assert ["straddles" in r for r in short] == [True]
+    at_needed, found = _count(_at_pilot(rows, needed), seeds.CONFIDENCE)
+    assert at_needed is not None or not any("straddles" in r for r in found)
+    larger = _count(_at_pilot(rows, 4 * needed), seeds.CONFIDENCE)[0]
+    assert _count(rows)[0] < larger < (seeds.CAP if at_needed is None else at_needed)
+
+
 def test_an_effect_whose_lower_bound_is_not_positive_gives_no_bound():
     rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     fit = rows[0]["low_side"][0]
