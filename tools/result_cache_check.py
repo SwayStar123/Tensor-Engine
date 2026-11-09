@@ -5,11 +5,13 @@
     python tools/result_cache_check.py isolate --store DIR --work DIR [--tests N] [pytest args...]
     python tools/result_cache_check.py estimate --store DIR --durations XML [--merges N]  # what edits would rerun
 
-``mutate`` applies batches of generated mutants (one per file; an operator kind drawn uniformly, then a site of it
-over the engine, its rules and tables, the test helpers, test modules and conftest) to a copy of the working tree,
+``mutate`` applies batches of generated mutants (one per file; an area, an operator kind and a site drawn uniformly:
+the engine with its rules and tables, experiments, test helpers, test modules and conftest, data files) to a copy of
+the working tree,
 runs every test for real in the normal order (``--result-cache-verify all``) against a copy of the records in
 ``--store``, and reports every hidden failure: a test the cache would have reused that fails. One is a bug in the
-record. The records must come from a full run of the same tree with the same pytest arguments.
+record; ``--break-records`` first clears the mutated files from the records, so the check must fire. The records must
+come from a full run of the same tree with the same pytest arguments.
 
 ``isolate`` records every test file again alone in a fresh process (and ``--tests`` sampled tests each alone): what a
 test depends on when nothing ran before it must be within what the full run recorded for it, else state another test
@@ -17,6 +19,7 @@ left hid a dependency.
 """
 import argparse
 import ast
+import itertools
 import json
 import os
 import random
@@ -28,6 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+DATA_SITES = 50
 TARGETS = ("tensor_engine/**/*.py", "tests/*.py", "experiments/**/*.py")
 SWAPS = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult, ast.FloorDiv: ast.Mod,
          ast.Mod: ast.FloorDiv, ast.Pow: ast.Mult, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE,
@@ -97,18 +101,47 @@ def mutated(node, skip):
     return None
 
 
+def data_sites(rel: str):
+    """Mutations of a data file the tests read: one of its first ``DATA_SITES`` digits, incremented."""
+    for number, line in enumerate((ROOT / rel).read_text().splitlines(), 1):
+        for column, char in enumerate(line):
+            if char.isdigit():
+                yield number, len(line[:column].encode()), number, len(line[:column + 1].encode()), \
+                    str((int(char) + 1) % 10), "data"
+
+
+def data_files() -> list[str]:
+    listed = subprocess.run(["git", "ls-files", "tensor_engine", "tests"], cwd=ROOT, check=True,
+                            capture_output=True, text=True).stdout.split()
+    return [rel for rel in listed if rel.endswith((".json", ".txt"))]
+
+
+def area(rel: str) -> str:
+    name = Path(rel).name
+    if not rel.endswith(".py"):
+        return "data"
+    if rel.startswith("tests/"):
+        return "test modules" if name.startswith("test_") or name == "conftest.py" else "test helpers"
+    return rel.split("/")[0]
+
+
 def generate(count: int, seed: int) -> list[dict]:
-    """``count`` mutants: an operator kind drawn uniformly, then a site of that kind uniformly over every target file
-    (string constants alone outnumber the rest, so a plain uniform draw would be mostly renamed labels)."""
-    by_kind: dict[str, list] = {}
+    """``count`` mutants: an area (engine, experiments, test helpers, test modules, data), then an operator kind, then a
+    site, each drawn uniformly (string constants and test modules alone outnumber the rest)."""
+    sites_by: dict[str, dict[str, list]] = {}
     for rel in target_files():
         for site in sites(rel):
-            by_kind.setdefault(site[-1], []).append((rel, *site))
-    rng, kinds, chosen = random.Random(seed), sorted(by_kind), []
-    if count > sum(map(len, by_kind.values())):
-        raise ValueError(f"only {sum(map(len, by_kind.values()))} mutation sites")
+            sites_by.setdefault(area(rel), {}).setdefault(site[-1], []).append((rel, *site))
+    for rel in data_files():
+        sites_by.setdefault("data", {}).setdefault("data", []).extend(
+            (rel, *site) for site in itertools.islice(data_sites(rel), DATA_SITES))
+    total = sum(len(found) for kinds in sites_by.values() for found in kinds.values())
+    if count > total:
+        raise ValueError(f"only {total} mutation sites")
+    rng, chosen = random.Random(seed), []
     while len(chosen) < count:
-        site = rng.choice(by_kind[rng.choice(kinds)])
+        kinds = sites_by[rng.choice(sorted(sites_by))]
+        site = rng.choice(kinds[rng.choice(sorted(kinds))])
         if site not in chosen:
             chosen.append(site)
     keys = ("file", "line", "col", "end_line", "end_col", "replacement", "kind")
@@ -167,6 +200,8 @@ def mutate(args, pytest_args) -> int:
         if store.exists():
             shutil.rmtree(store)
         shutil.copytree(args.store, store)
+        if args.break_records:      # the detector must fire: records that miss the mutated files
+            break_records(store, {mutant["file"] for mutant in batch})
         env = {k: v for k, v in os.environ.items() if not k.startswith(("R2_", "RESULT_CACHE_"))}
         env["RESULT_CACHE_STORE"] = str(store)
         done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", "all", "-p", "no:cacheprovider",
@@ -184,6 +219,18 @@ def mutate(args, pytest_args) -> int:
         total_hidden += int(found.group(1))
     print(json.dumps({"mutants": len(mutants), "hidden failures": total_hidden}))
     return 1 if total_hidden else 0
+
+
+def break_records(store: Path, files: set[str]) -> None:
+    """Clear every record's pieces of ``files`` (a deliberately broken record)."""
+    import numpy as np
+    from tests import result_blob
+    for blob in store.rglob("*.npz"):
+        segments = result_blob.load(blob.read_bytes())
+        for segment in segments:
+            mask = np.packbits(np.array([key[1] in files for key in segment.keys] or [False]), bitorder="little")
+            segment.bits &= ~mask[:segment.bits.shape[1]]
+        blob.write_bytes(result_blob.dump({}, segments))
 
 
 def pieces_by_test(store: Path) -> dict[str, set]:
@@ -324,6 +371,7 @@ def main() -> int:
     run.add_argument("--store", required=True)
     run.add_argument("--batch", type=int, default=10)
     run.add_argument("--work", required=True, help="a scratch directory for the mutated copy")
+    run.add_argument("--break-records", action="store_true", help="clear the mutated files from the records first")
     estimated = sub.add_parser("estimate")
     estimated.add_argument("--store", required=True)
     estimated.add_argument("--durations", required=True, help="the junit XML of the recorded run")
