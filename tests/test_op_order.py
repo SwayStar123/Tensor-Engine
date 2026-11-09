@@ -492,13 +492,14 @@ def test_a_contraction_whose_own_pairs_differ_keeps_its_operands_apart():
 
 
 def test_held_for_reads_every_field_its_classes_declare(monkeypatch):
-    """`Assumptions.held_for` reads the fields by their declared class: dropping `broadcast_means` from its class
-    makes two names that differ only there alike; it is read again once declared."""
+    """`Assumptions.held_for` reads the fields `name_fields` declares: dropping `broadcast_means` from them makes two
+    names that differ only there alike."""
     from tensor_engine import assumptions as declared
     from tensor_engine.assumptions import BroadcastMean
     held = Assumptions(broadcast_means=(("U", BroadcastMean(statistic="its mean", exponent=Mono.of(width=-1))),))
     assert held.held_for("U") != held.held_for("W")
-    monkeypatch.setattr(declared, "TENSOR_PAIRS", ())
+    every = declared.name_fields()
+    monkeypatch.setattr(declared, "name_fields", lambda: tuple(n for n in every if n.path != ("broadcast_means",)))
     assert held.held_for("U") == held.held_for("W")
 
 

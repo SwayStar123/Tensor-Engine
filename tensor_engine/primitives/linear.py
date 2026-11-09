@@ -11,7 +11,8 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import is_lookup_input, member_share, routed_share, use_terms
+from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, member_share, routed_share, sequence_uses,
+                              use_terms)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
@@ -20,7 +21,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
                    Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, rescaled, sequence_uses, stored_std, weight_gradient, weight_std)
+                   passes, rescaled, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -116,7 +117,8 @@ DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support
                                  If(SHARED, NOTHING, Ref("random")),
                                  Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
                              init=(1,), grown=(2,), decorrelates=True)))))
-PARAM_ACTIVATION = Sum(X, K)        # a fused multiplier scales this use's gradient contribution
+# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses
+PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K))
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
@@ -198,10 +200,11 @@ class Linear(Primitive):
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
+        rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
-            return self.assumes + update
+            return self.assumes + update + rows
         forward = () if _selects(op) else (VANISHING_Z_DOT,)   # a coherent use's remainder is a CLT reading too
-        return self.assumes + forward + update
+        return self.assumes + forward + update + rows
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -597,13 +600,14 @@ def _product(op, model, x, layer: int, name: str, factor):
     return node
 
 
+def _row_law(op) -> LookupLaw:
+    return LOOKUP_ENCODINGS[op.inputs[0].encoding]
+
+
 def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
-    holds, its encoding's law (`torch_ops.Encoding.row_share`: a position index once per sequence, a token id 1 /
-    size of them under `UNIFORM_IDS`)."""
-    from ..torch_ops import ENCODINGS
-    x = op.inputs[0]
-    encoding = ENCODINGS[x.encoding]
-    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), encoding.row_share(x.size, sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + encoding.row_stated)
+    holds (`param_geometry.LookupLaw`)."""
+    law = _row_law(op)
+    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), law.share(op.inputs[0].size, sequence_uses(op)))
+    return replace(s, what="row gradient", assumes=s.assumes + law.stated)

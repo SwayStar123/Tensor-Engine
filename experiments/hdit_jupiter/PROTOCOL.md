@@ -10,7 +10,7 @@ The CPU pre-registration (`experiments/hdit_transfer_preregistration.md`) applie
 and task (HDiT on CIFAR-10 epsilon-prediction, its splits, batches keyed by (seed, step)), the three arms and their
 matched policies, the nine sweeps with their axes, arms and coordinates, lr grids and seeds (half-octave grids of 7,
 extensions and shifts, seeds 2 and 3 at the best point and its neighbours), the optimum and drift-slope fits, the
-transfer comparison, the overall rule (all nine engine verdicts pass), "a failure is a finding", and the known limits.
+transfer comparison, "a failure is a finding", and the known limits.
 The verdicts are the calibrated tests of "Verdicts and seeds", which replaced the CPU registration's range rules (its
 change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` calls its pure schedule; `analyze` and
 `plot` are its commands): nothing is reimplemented. This file states only what differs.
@@ -34,41 +34,18 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
 
 `experiments/verdicts.py`, as in the release PROTOCOL's "Paired verdicts"; h = ½ octave.
 
-- **Engine verdict** per sweep: the optimum is determined at every condition and the drift slope is shown within ±τ
-  by `drift_fixed` (TOST, each side at 0.05, a weighted line fit whose weight 1/(1 + 12d²/h²) tracks each vertex's
-  variance, d its offset from its parabola's centre grid point; SE from the weighted residuals). τ = h/(2D), D the doublings from the
-  proxy to the sweep's target along each grown axis (2 for every sweep: τ = 0.125 octave per doubling): a drift within
-  τ costs at most the grid's own Δ at the target. With 3 or 4 conditions the test has 1 or 2 df (t = 6.31 / 2.92);
-  six of the nine sweeps have 3. A failure reads **drifts** (the slope shown past ±τ) or **unshown** (determined, but
-  neither shown fixed nor shown drifting: no evidence either way) or undetermined; the overall rule (all nine pass)
-  is False on any of them, and its report lists the unshown sweeps apart.
-- **Expected power** (`python -m experiments.optimum_power`, `hdit_power`: the shipped `hf_transfer` path (grid centred
-  on the previous condition, shifts, extensions, edge = undetermined, `arm_stats`, `engine_verdict`) on synthetic
-  per-condition losses at the sweeps' coordinates, τ = 0.125, 3 seeds, 4000 draws; r = σ/(κh²) as in the release
-  PROTOCOL, σ the shift-free run noise, the per-seed shift sd σ): P(pass) at r = 0.25 / 0.5 / 1, with 3 conditions (1 df)
-  and 4 (2 df):
-
-  | | r = 0.25 | r = 0.5 | r = 1 |
-  |---|---|---|---|
-  | size, slope +τ / −τ, 3 conditions | 0.053 / 0.055 | 0.041 / 0.043 | 0.028 / 0.021 |
-  | size, slope +τ / −τ, 4 conditions | 0.058 / 0.047 | 0.048 / 0.052 | 0.032 / 0.031 |
-  | power, slope 0, 3 / 4 conditions | 0.29 / 0.82 | 0.08 / 0.24 | 0.03 / 0.05 |
-  | mutant, slope 2τ, 3 / 4 conditions | 0.000 / 0.000 | 0.007 / 0.000 | 0.011 / 0.004 |
-
-  (Seed 0, the default run; `--seed 1` reruns it independently: worst size 0.059.) The worst size is 0.058, ≈ 2.4
-  binomial SE (0.0034 at 4000 draws) above 0.05, at r = 0.25 with 4 conditions. P(all nine sweeps
-  pass | engine fixed), the per-sweep power rates multiplied (six sweeps have 3 conditions, three have 4; independent
-  draws, whereas the real sweeps share the proxy's runs): 3e-4 at r = 0.25, 4e-9 at r = 0.5, 6e-14 at r = 1. The
-  overall rule is calibrated but almost never passes at these noise levels, and most single sweeps end unshown, not
-  drifts. The decision is the user's (more conditions per sweep, or a pooled SE across sweeps).
-- **Informative:** SP's slope shown negative (`drift_negative`, 0.05). **Gate 2.1:** the engine verdict and SP
-  informative. A drifts or undetermined engine failure reads as an engine finding if μP passes the engine verdict, finite-size
-  first if μP's slope is shown past ±τ, else unread; an unshown failure reads unshown (no evidence, not a finding: the
-  registered "μP passes and the engine fails" needs a failure the data show).
+- **Engine verdict** per sweep (`hf_transfer.engine_verdict`): **fail** if the optimum is undetermined at a
+  condition, else **undecided**; it never passes, and the overall rule is False on a failure, else undecided. No
+  calibrated drift test fits this design: the compared seeds 2, 3 run seed 1's best ± 1 and shifts their own losses
+  choose, not seed 1's whole window (which gate 2.1's `verdicts.optimum_drift` needs, release PROTOCOL "Gate 2.1, size
+  and power"), and on that window 2 compared seeds have no power. The drift slope (`verdicts.drift_slope` of the
+  seed-mean vertices) and SP's are reported, descriptive. A decision needs a registered change: compared seeds on seed
+  1's whole window and a compared-seed count with power (the release table: drift-0 power 0.81 at 8 on the toy law,
+  0.00 at 2 and 3). Change log 2026-11-08 says why the residual-SE test (`drift_fixed`) went.
 - **Claims** (test loss at the target): runs paired by seed. A seed sets the init draw and the data generator's key,
   so two arms' same-seed runs see the same batches; their init draws differ in scale, so the pairing is partial.
   "Matches": TOST (`equivalent`); "not worse": non-inferiority (`non_inferior`); both at Δ. Level: 0.05 given Δ;
-  ≤ 0.10 overall (Δ's bound holds at 0.95). The drift verdict's level: nominal 0.05, measured ≤ 0.059 (above).
+  ≤ 0.10 overall (Δ's bound holds at 0.95).
 - **Δ** = κ_lcb h²/8 from the Engine's proxy val curve at seed 1's best grid point ± 1, without seed 1 (the chooser).
   κ is the mean of the seeds' second differences (a per-seed shift or tilt cancels in each), its lower bound their t
   interval, taken at looks 1-5 of 4, 8, 16, 32, 64 seeds besides seed 1 (look 1 = seeds 2-5), each look at
@@ -217,3 +194,11 @@ directory and the results directory (their `protocol.json` refuses the new proto
   κ comes from per-seed second differences (df s − 1) at looks of 4, 8, 16, 32, 64 seeds (2 seeds: df 1); tuned
   claim points and, sequentially, every claim point run seeds 2..n+1, not seed 1. The expected-power table is
   recalibrated.
+- Before any stage ran (2026-11-08, task 96 re-review): the engine verdict's residual-SE drift test (`drift_fixed` /
+  `drift_negative` on the seed-mean vertices) is removed and the verdict never passes ("Verdicts and seeds"). Reason:
+  per-seed tilts shared across conditions move every vertex along a line, leaving ~0 residual and an uncertain slope;
+  at a true drift τ = 0.125 the shipped planner → fits → verdict declared fixed in 229/500 draws (W sweep, tilt sd 0.2
+  octave per doubling, run and shift noise 0.002 nat, κ = 1; the reviewer's 228/500). Gate 2.1's calibrated test does
+  not fit the design (compared seeds off seed 1's whole window; 2 compared seeds, power 0 on that window: 0/200 at
+  drift 0 under those tilts with the window run), so the decision waits for a registered change. The expected-power
+  table (`optimum_power.hdit_power`) and the informative / gate-2.1 readings went with it.

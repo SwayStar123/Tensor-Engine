@@ -15,13 +15,14 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, rules
-from tensor_engine.assumptions import GradientScale, Stated
+from tensor_engine.assumptions import TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, GradientScale, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
+from tensor_engine.validate import SMALL_SIZES, conformance, fired
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
 
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 
 GAUGE = PRESETS["mup"].gauge
 
@@ -62,6 +63,64 @@ def test_the_training_gradient_sizes_sgd_where_it_is_the_larger():
 def test_normalised_steps_do_not_read_the_init_gradient(optimizer):
     d = derive_for(normalised_projection(), optimizer)
     assert all(r.grad_init is None for r in d.params.values())
+
+
+def gated_mix(readout: bool = True) -> Graph:
+    """tokens -> W_gate (to a fixed n) -> sigmoid -> mix over n with a dense input v (n, m ~ width) -> W_out (without
+    ``readout``: the loss on the mix, over the m ~ width coordinates)."""
+    g = Graph()
+    vocab, n, m = g.dim("vocab"), g.dim("n"), g.dim("m", width=1)
+    gate = g.act(g.linear(g.input("tokens", vocab), n, "W_gate"), "sigmoid")
+    mixed = g.mix(gate, g.input("v", (n, m), "dense"), n, "mix")
+    g.loss(g.linear(mixed, vocab, "W_out") if readout else mixed)
+    return g
+
+
+def test_an_sgd_lr_above_the_init_gradient_states_the_training_reading():
+    """W_gate's gradient sums sigma' g_r v_ir over the width m, with g = W_out^T dL independent of v at init: CLT there
+    (m^-1/2 times the training sum, aligned: LLN). SGD's lr is sized from the larger training gradient, so its rule rests
+    on the training reading; W_out (gradient the same at both scales), a normaliser's W_r (init gradient the larger,
+    which sizes it), the plain MLP and Adam's normalised step do not."""
+    d = derive_for(gated_mix(), SGD)
+    gate = d.params["W_gate"]
+    # the derived CLT / LLN gap: the init-scale sum is below the aligned one, so training exceeds init
+    assert not gate.grad.le(gate.grad_init) and gate.grad_init.le(gate.grad)
+    sgd = parameterize(d, SGD, GAUGE)
+    assert TRAINING_GRADIENT_LR in sgd["W_gate"].assumes and TRAINING_GRADIENT_LR not in sgd["W_out"].assumes
+    assert TRAINING_GRADIENT_LR not in parameterize(derive_for(normalised_projection(), SGD), SGD, GAUGE)["W_r"].assumes
+    plain, adam = derive_for(mlp(), SGD), derive_for(gated_mix(), ADAM)
+    for derivation, optimizer in ((plain, SGD), (adam, ADAM)):
+        assert not any(TRAINING_GRADIENT_LR in rule.assumes
+                       for rule in parameterize(derivation, optimizer, GAUGE).values())
+
+
+def test_a_training_gradient_above_the_init_one_on_some_ray_lifts_the_lr():
+    """The predicate behind `TRAINING_GRADIENT_LR`: above on one axis and below on another is above on some ray."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.solve import lifts_training_gradient
+    init = Mono.of(width=0, depth=0)
+    assert lifts_training_gradient(Mono.of(width=1, depth=-1), init)
+    assert lifts_training_gradient(Mono.of(width=0, depth=1), init)
+    assert not lifts_training_gradient(Mono.of(width=-1, depth=-1), init) and not lifts_training_gradient(init, init)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM])
+def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_coordinate(optimizer):
+    """`Graph.loss` reads its input's gradient as Theta(1) per coordinate: every rule upstream of a loss over the mix's
+    m ~ width coordinates names that reading; a loss over the fixed vocab does not."""
+    scaled = parameterize(derive_for(gated_mix(readout=False), optimizer), optimizer, GAUGE)
+    assert UNIT_LOSS_GRADIENT in scaled["W_gate"].assumes
+    fixed = parameterize(derive_for(gated_mix(), optimizer), optimizer, GAUGE)
+    assert not any(UNIT_LOSS_GRADIENT in rule.assumes for rule in fixed.values())
+
+
+def test_cross_entropy_over_a_scaled_dim_breaks_the_unit_loss_gradient():
+    """Cross-entropy over the m classes of the mix (the validator's loss) has gradient p - onehot, of RMS m^-1/2: the
+    mix's gradient row fires, and its check names the reading it breaks."""
+    checks = conformance(gated_mix(readout=False), SGD, "width", ratios=(1, 2, 4, 8),
+                         base={"vocab": 32, "n": 32, "m": 32}, seeds=8)
+    (row,) = [c for c in checks if (c.quantity, c.name) == ("grad", "mix")]
+    assert fired([row], SMALL_SIZES) and UNIT_LOSS_GRADIENT in row.stated
 
 
 def test_a_falling_step_is_sized_by_the_training_gradient():
