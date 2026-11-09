@@ -158,12 +158,11 @@ def structure(value) -> Structure | Beta:
 
 
 class Rung(Choice):
-    """How far an assumption the derivation still states is discharged (`Stated.rung`); one the graph, the rules or the
-    optimizer decide, or a sound rule makes unneeded, is no longer stated."""
+    """How far a stated assumption is discharged (`Stated.rung`)."""
     STATED = "stated"               # taken on trust
-    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses (`Stated.proved`)
-    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module (`Stated.check`)
-    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent (`Stated.irreducible`: why no rung above)
+    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
+    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
+    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
 
 
 @dataclass(frozen=True)
@@ -180,7 +179,8 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity. ``proved``, ``check``, ``irreducible``: its `rung`'s evidence."""
+    derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
+    confirms or refutes it on the user's module; ``irreducible``: why it is a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
