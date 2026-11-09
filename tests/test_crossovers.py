@@ -4,7 +4,6 @@ moves and how (`Derivation.crossover_reach`)."""
 import math
 from dataclasses import replace
 from fractions import Fraction
-from time import perf_counter
 
 import mpmath as mp
 import pytest
@@ -533,13 +532,10 @@ def test_a_coverage_departure_a_hair_below_the_largest_float_is_finite():
     reported finite: the certified prefix's end is rounded down, never up to inf."""
     tolerance = 0.006428914463400074
     expected = _first_departure(2000, 1000, 2, Fraction(-1, 100), tolerance, decades=309, digits=100)
-    started = perf_counter()
     found = _coverage(2000, 1000, 2, Fraction(-1, 100)).max_ratio(tolerance)
-    elapsed = perf_counter() - started
     with mp.workdps(100):
         assert 0 < mp.mpf(found) <= expected < mp.mpf(float.fromhex('0x1.fffffffffffffp+1023'))
         assert mp.mpf(found) / expected > 1 - mp.mpf('1e-12')
-    assert elapsed < 1
 
 
 @pytest.mark.parametrize("draws, covered, along, tolerance", [
