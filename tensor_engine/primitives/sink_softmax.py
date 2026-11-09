@@ -38,6 +38,7 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
     first_step_excluded = (
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
