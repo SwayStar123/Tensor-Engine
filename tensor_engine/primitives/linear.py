@@ -203,7 +203,7 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT,)   # a coherent use's remainder is a CLT reading too
+        forward = (VANISHING_Z_DOT,) if not _selects(op) and input_may_depend_on_weight(op) else ()
         return self.assumes + forward + update + rows
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
@@ -572,6 +572,18 @@ class Linear(Primitive):
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+
+
+def input_may_depend_on_weight(op) -> bool:
+    """Whether a use's input may depend on its weight at init: the weight is pretrained (not drawn independently of the
+    data), another use of it lies upstream of the input (tied or recurrent), or it is shared by every layer of its block
+    (`Graph.tie_depth`) and the input comes from that block's stream, whose typical layer carries the earlier layers'
+    uses. Otherwise W is independent of x, so the CLT reading of W x at init is exact at every width
+    (`VANISHING_Z_DOT`)."""
+    from . import of
+    p, upstream = op.param, list(Graph.upstream_ops(op.inputs))
+    return (bool(p.pretrained) or any(u.param is not None and u.param.name == p.name for u in upstream)
+            or p.depth_tied and any(of(u).stream_role is not None for u in upstream))
 
 
 def _selects(op) -> bool:

@@ -15,11 +15,12 @@ from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
 from tensor_engine.torch_optim import DEFAULT_EPS
-from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
+from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, LOSS_INVARIANT_PARAMETER, ZERO_PRODUCTS
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, untrained
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -125,6 +126,43 @@ def test_the_zero_product_condition_is_stated_where_the_deadlock_claim_is_made()
     with pytest.raises(DegenerateInit, match=r"only while values are finite and eps does not vanish in the state dtype "
                                              r"\(exact zero products\)"):
         derive_for(saddle, ADAM)
+
+
+def _zero_readout(prefix: str) -> Graph:
+    g = Graph()
+    hidden = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), prefix + "first"), "relu")
+    g.loss(g.linear(hidden, g.dim("out"), prefix + "last", zero_init=True))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, ADAM_MINI, ADAFACTOR, ADEMAMIX], ids=lambda o: o.name)
+def test_a_damped_step_before_its_onset_rests_on_zero_products_whatever_the_names(optimizer):
+    """Before a zero-init's dependents move, a damped step reads an exact zero gradient: 0 / (0 + eps) = 0, the
+    `ZERO_PRODUCTS` condition, stated on exactly those parameters (from the structural onset, not from names)."""
+    for prefix in ("ordinary_", "completely_renamed_"):
+        graph = _zero_readout(prefix)
+        d, geometry = derive_for(graph, optimizer), param_geometry(graph)
+        delayed = {name for name, u in onset(graph).update.items() if u is not None and u > 1}
+        damped = {name for name in delayed if optimizer.records_for(graph.params[name], geometry[name])[1] is not None}
+        assert damped == {prefix + "first"}
+        assert {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s} == delayed
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_an_adam_step_on_an_exactly_zero_gradient_leaves_the_parameter_bit_identical(dtype):
+    """The damped step `ZERO_PRODUCTS` covers: torch's Adam and the engine's on a zero gradient (decay 0) move a
+    nonzero parameter by exactly 0 / (sqrt(0) + eps) = 0, at every step."""
+    g = torch.Generator().manual_seed(3)
+    for make in (lambda W: torch.optim.Adam([W], lr=0.1, betas=BETAS, eps=1e-8, weight_decay=0.0),
+                 lambda W: EngineOptimizer([{"params": [W], "lr": 0.1, "direction": "adam", "step": "raw",
+                                             "weight_decay": 0.0, "betas": BETAS, "eps": 1e-8}])):
+        W = torch.randn(6, 5, generator=g).to(dtype).requires_grad_()
+        before = W.detach().clone()
+        optimizer = make(W)
+        for _ in range(3):
+            W.grad = torch.zeros_like(W)
+            optimizer.step()
+        assert torch.equal(W.detach(), before)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])

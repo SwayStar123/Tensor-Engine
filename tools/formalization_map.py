@@ -159,6 +159,7 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "a shared input's Gram across positions": "conditional modelling assumption — averages meeting across positions through one input are read coherent while that input's Gram is Theta(1) in mean square; the rank bound it rests on is proved (claims.DELTA_RULE_SHARED_PROJECTION), its size is a data-law statistic",
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
     "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested)",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
@@ -300,7 +301,6 @@ ASSUMPTION_DISPOSITIONS = {
                              "read at the declared `Assumptions.activation_alignment`; aligned (LLN, the default) is "
                              "an upper bound, independent (CLT) a typical reading that understates aligned changes"),
     "backward alignment": "conditional modelling assumption — a grown part's output side need not be aligned with the current backward signal; Lean proves only the exact rank-one identity",
-    "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "attainment step undetermined": ("conditional modelling assumption — onset reads the training-scale alignment "
                                      "as built by the first update; the step it is built by is not derived and "
                                      "can grow with the width (fuzz 25 / 34, experiments/onset_attainment.py)"),
@@ -328,16 +328,12 @@ ASSUMPTION_DISPOSITIONS = {
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
-    "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers; a column-normalised (Adam, sign, Lion) consumer violates it (tests/test_rule_findings.py section 7)",
+    "input-proportional consumer update": "conditional modelling assumption — decided where every consumer declares its column response (`calculus.Optimizer.column_response`: SGD 1, attained; Adam / Lion 0, an upper bound reported `assumptions.NotMaximal`); stated for the others (Muon, Shampoo), whose whitening depends on the update's rank (tests/test_rule_findings.py section 7)",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities' and the route's score gradients, carried by the parameters upstream (`provenance.backward_regimes`)",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
-    "crossed-fan inits held": (
-        "conditional modelling assumption — the init keeps its per-axis product where its joint maximal init is not "
-        "returned (no certified atlas, the desiderata off it, shares that do not settle, a failed evaluation, "
-        "init-independent rays): stable, not maximal there"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound is proved only in "
                                "expectation under a last-matrix sign symmetry that gradient histories break; "
@@ -379,7 +375,6 @@ ASSUMPTION_DISPOSITIONS = {
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
     "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
-    "gradient-linear lr at the training gradient": "conditional modelling assumption — the update sits below maximal by the init-scale / training-scale gradient ratio until training aligns the sum",
     "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
                                            "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "
                                            "classes^-1/2)"),
@@ -488,11 +483,6 @@ ASSUMPTION_DISPOSITIONS = {
                      "`Assumptions.route_margin_exponent`, default 1) at the ranking tensor; Lean proves the flip "
                      "probability's power bracket and its exponent reading (claims.ROUTE_FLIP), not the margin's law "
                      "(p22 Lemmas 8-9, unverified)"),
-    "route crossing": ("conditional modelling assumption, not proved — the flip term's lower side: a step within the "
-                       "margin reverses the cutoff pair with probability bounded below (p22 eq. 19)"),
-    "expert contrast": ("conditional modelling assumption, not checked — the flip term's lower side: "
-                        "route_flip_rms's Gram hypothesis on zero-sum weights over A u B (p22 eq. 13), impossible "
-                        "where the value dimension D < |A u B| - 1; the flip terms are upper_only"),
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
@@ -509,7 +499,7 @@ ASSUMPTION_DISPOSITIONS = {
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
-    "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
+    "sgd sized by its largest gradient": "conditional modelling assumption — stated only where the init-scale gradient exceeds the training-scale one: the trained step is then below the update the derivation reads as attained (the gap itself is an `assumptions.NotMaximal` issue)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
     "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys)",

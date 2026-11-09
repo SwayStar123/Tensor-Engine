@@ -231,7 +231,16 @@ class NotDerived(ParamIssue):
 
 
 class NotMaximal(ParamIssue):
-    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
+    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
+    ``fix``: the design change that attains them."""
+
+    def __new__(cls, text: str, params: tuple[str, ...], fix: str):
+        self = super().__new__(cls, text, params)
+        self.fix = fix
+        return self
+
+    def __getnewargs__(self):
+        return str(self), self.params, self.fix
 
 
 @dataclass(frozen=True)
@@ -366,8 +375,10 @@ VALUE_CHANGE_COHERENCE = Stated(
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
-    "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: "
+    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Stated only where x may depend on W at init "
+    "(`linear.input_may_depend_on_weight`): otherwise W is independent of x and the reading is exact. The trained "
+    "W0 dx is read by the propagation split (claims.PROPAGATION_SPLIT), not here.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
@@ -403,10 +414,12 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
-TRAINING_GRADIENT_LR = Stated(
-    "gradient-linear lr at the training gradient",
-    "a gradient-linear update is sized by the training-scale gradient; until training aligns the sum, lr sits below "
-    "maximal by the ratio of the init-scale to the training-scale gradient")
+SGD_PEAK = Stated(
+    "sgd sized by its largest gradient",
+    "a step linear in the gradient is sized by the larger of its init-scale and training-scale gradients "
+    "(`ParamResult.grad_peak`), so no step exceeds its derived update. Where the init-scale one is the larger (a "
+    "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
+    "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
@@ -455,12 +468,6 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     consequence=("forced_response_near_identity",),
 )
 
-ADAM_EPS_ABOVE_NOISE = Stated(
-    "adam_eps_above_noise",
-    "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
-    "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
-)
-
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
 # deadlock, claim `zero_gradient_fixed_point`) needs no exact-cancellation or exact-copies assumption, only the finiteness
 # and eps condition stated here.
@@ -470,7 +477,8 @@ ZERO_PRODUCTS = Stated(
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
-    "the saddle.")
+    "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
+    "suppress.")
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
@@ -755,20 +763,6 @@ ROUTE_MARGIN = Stated(
     "to the members makes sigma over-read",
     consequence=("route_flip",))
 
-ROUTE_CROSSING = Stated(
-    "route crossing",
-    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
-    "probability bounded below (p22 eq. 19); a step moving the members in common or away from the boundary flips less",
-    consequence=("route_flip",))
-
-EXPERT_CONTRAST = Stated(
-    "expert contrast",
-    "the flip term's lower side: the post-step members' Gram form is at least lambda > 0 on zero-sum weights over the "
-    "old and new selections A u B (claims.ROUTE_FLIP_RMS's hypothesis, p22 eq. 13), so a flip's jump is at least the "
-    "members' own scale; not checked by the engine, and impossible where the value dimension D < |A u B| - 1 (one "
-    "feature with k >= 1); identical or aligned members jump less",
-    consequence=("route_flip",))
-
 ROUTER_MAXIMALITY = Stated(
     "router's own maximality",
     "a trained parameter upstream of a route's scores is sized by its own output's Theta(1) step (the per-parameter "
@@ -846,9 +840,10 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's consumer has an update proportional to its input, so each part's trained gradient "
-    "slice scales as its RMS over the concatenation's; under a column-normalised update a diluted part's gradient and "
-    "upstream eps are over-estimated by that ratio (lazy, not unstable)")
+    "a feature concatenation's training backward reads each part's gradient slice as its consumers' updates build it "
+    "when their columns are proportional to the input's (`Optimizer.column_response` 1), an upper bound where they are "
+    "alike (0); stated where a consumer downstream declares neither (a spectral step's whitening of its input depends "
+    "on its rank), whose slices the reading is not shown to bound")
 
 
 # stated by `parameterize` for training scales on a graph with a positions axis
@@ -1066,23 +1061,26 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-NONDEGENERATE = Stated(
-    "nondegenerate reads",
-    "an input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation's knee, a softmax's "
-    "temperature, a norm's eps) has trained scale Theta(1) (its init scale or its change per step, whichever is "
-    "larger), so the op is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
-    "Enforced for saturating reads as a disjunction over the exact init scale (or its terms) and the change terms (a "
-    "relaxation where they read bound variables; the exact status is checked on the derived point, "
-    "`Derivation.regimes`); a scale-free read (a norm's) is reported, not enforced.")
+def nondegenerate_reads(reads) -> Stated:
+    """The enforced reads whose nondegeneracy the derived point leaves "unknown" (`DesiderataReport.regimes`: no
+    attained alternative of scale Theta(1)); ``reads``: a description of each."""
+    return Stated(
+        "nondegenerate reads",
+        f"{'; '.join(sorted(reads))}: each input an op reads against an O(1) scale of its own (`rules._regime`: a "
+        "bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1) (its init scale "
+        "or its change per step, whichever is larger), so the op is not linearised in training. Enforced as a "
+        "disjunction over the exact init scale (or its terms) and the change terms; on the derived point only an "
+        "unattained bound reaches Theta(1) for these, so it is stated, not derived.")
 
-NON_LAZY = Stated(
-    "non-lazy tensors",
-    "every computed tensor outside a residual stream changes under its own parameters' updates at least as much as "
-    "its init scale (`Derivation.lazy` empty): the layer is not asymptotically linear in its parameters. It is a "
-    "disjunction over the terms of the tensor's own change (any mechanism may carry it), enforced on the linear "
-    "program's change bound variables (a relaxation, as for nondegeneracy; the exact status is `Derivation.lazy`).")
 
-STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
+def non_lazy_tensors(names) -> Stated:
+    """The tensors `Derivation.lazy` finds non-lazy only through a change with an unattained part
+    (`Derivation.unattained_non_lazy`)."""
+    return Stated(
+        "non-lazy tensors",
+        f"{', '.join(sorted(names))}: each changes under its own parameters' updates at least as much as its init "
+        "scale, so the layer is not asymptotically linear in its parameters. On the derived point only a change with "
+        "an unattained part (`Derivation.unattained_delta`) reaches that scale, so it is stated, not derived.")
 
 
 @dataclass(frozen=True)

@@ -93,12 +93,16 @@ def test_a_zero_input_to_a_norm_passes_gradients_but_is_flagged():
 
 
 def test_a_fixed_norm_eps_outgrowing_its_moment_is_reported():
-    """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys), so its fixed eps
-    outgrows the second moment along seq; deep_transformer's norms read order-one inputs."""
-    d = derive_for(attention_block(output="norm", unit=True), ADAM)
+    """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys of values of their own
+    tokens), so its fixed eps outgrows the second moment along seq; over values of the queries' tokens it reads their
+    scale (an upper bound through ids: the issue), so no crossover; deep_transformer's norms read order-one inputs."""
+    d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
     assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}
-    d = derive_for(deep_transformer(), ADAM)
-    assert d.eps_crossovers() == set()
+    shared = derive_for(attention_block(output="norm", unit=True), ADAM)
+    assert shared.forward["attn"] == shared.forward["W_v"] and shared.eps_crossovers() == set()
+    (issue,) = shared.issues
+    assert issue.startswith("attn: ") and "through 'tokens' only: ids" in issue
+    assert derive_for(deep_transformer(), ADAM).eps_crossovers() == set()
 
 
 @pytest.mark.parametrize("kind, clamp, grows, moment, eps", [

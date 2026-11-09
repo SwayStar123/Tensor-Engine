@@ -15,7 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, rules
-from tensor_engine.assumptions import TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, GradientScale, Stated
+from tensor_engine.assumptions import SGD_PEAK, UNIT_LOSS_GRADIENT, GradientScale, NotMaximal, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
@@ -76,32 +76,45 @@ def gated_mix(readout: bool = True) -> Graph:
     return g
 
 
-def test_an_sgd_lr_above_the_init_gradient_states_the_training_reading():
+def peak_issues(d) -> dict[str, NotMaximal]:
+    return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and "grad_peak" in issue}
+
+
+def test_a_peak_sized_step_reports_its_gap_where_its_two_gradients_differ():
     """W_gate's gradient sums sigma' g_r v_ir over the width m, with g = W_out^T dL independent of v at init: CLT there
-    (m^-1/2 times the training sum, aligned: LLN). SGD's lr is sized from the larger training gradient, so its rule rests
-    on the training reading; W_out (gradient the same at both scales), a normaliser's W_r (init gradient the larger,
-    which sizes it), the plain MLP and Adam's normalised step do not."""
-    d = derive_for(gated_mix(), SGD)
+    (m^-1/2 times the training sum, aligned: LLN). SGD's lr is sized from the larger training gradient, so its early
+    steps are below maximal by the ratio: a `NotMaximal` issue naming it, no assumption (nothing over-steps). A
+    normaliser's W_r and the parameters upstream of it (init gradient the larger) are below in training, where the derivation reads its update as
+    attained: that rests on `SGD_PEAK`. W_out (the same gradient at both scales), the plain MLP and Adam: neither."""
+    from tensor_engine.linting import lint
+    graph = gated_mix()
+    d = derive_for(graph, SGD)
     gate = d.params["W_gate"]
-    # the derived CLT / LLN gap: the init-scale sum is below the aligned one, so training exceeds init
-    assert not gate.grad.le(gate.grad_init) and gate.grad_init.le(gate.grad)
-    sgd = parameterize(d, SGD, GAUGE)
-    assert TRAINING_GRADIENT_LR in sgd["W_gate"].assumes and TRAINING_GRADIENT_LR not in sgd["W_out"].assumes
-    assert TRAINING_GRADIENT_LR not in parameterize(derive_for(normalised_projection(), SGD), SGD, GAUGE)["W_r"].assumes
-    plain, adam = derive_for(mlp(), SGD), derive_for(gated_mix(), ADAM)
-    for derivation, optimizer in ((plain, SGD), (adam, ADAM)):
-        assert not any(TRAINING_GRADIENT_LR in rule.assumes
-                       for rule in parameterize(derivation, optimizer, GAUGE).values())
+    assert not gate.grad.le(gate.grad_init) and gate.grad_init.le(gate.grad)    # training exceeds init
+    issues = peak_issues(d)
+    assert set(issues) == {n for n, r in d.params.items() if r.grad_init is not None and r.grad_init != r.grad}
+    assert "W_gate" in issues and "W_out" not in issues
+    assert f"at init by ({gate.grad_init} / {gate.grad})^1" in issues["W_gate"] and "in training" not in issues["W_gate"]
+    assert not any(SGD_PEAK in rule.assumes for rule in parameterize(d, SGD, GAUGE).values())
+    assert [f.reason for f in lint(graph, SGD, derivation=d) if f.kind == "not_maximal"] == [issues["W_gate"]]
+    projection = derive_for(normalised_projection(), SGD)
+    r = projection.params["W_r"]
+    assert f"in training by ({r.grad} / {r.grad_init})^1" in peak_issues(projection)["W_r"]
+    below = {name for name, p in projection.params.items() if not p.grad_init.le(p.grad)}
+    assert "W_r" in below and "unembed" not in below
+    assert {name for name, rule in parameterize(projection, SGD, GAUGE).items() if SGD_PEAK in rule.assumes} == below
+    for derivation in (derive_for(mlp(), SGD), derive_for(gated_mix(), ADAM)):
+        assert not peak_issues(derivation) and SGD_PEAK not in derivation.stated
 
 
-def test_a_training_gradient_above_the_init_one_on_some_ray_lifts_the_lr():
-    """The predicate behind `TRAINING_GRADIENT_LR`: above on one axis and below on another is above on some ray."""
+def test_above_somewhere_is_above_on_some_ray():
+    """The predicate behind the peak's two directions: above on one axis and below on another is above on some ray."""
     from tensor_engine.exponents import Mono
-    from tensor_engine.solve import lifts_training_gradient
+    from tensor_engine.solve import above_somewhere
     init = Mono.of(width=0, depth=0)
-    assert lifts_training_gradient(Mono.of(width=1, depth=-1), init)
-    assert lifts_training_gradient(Mono.of(width=0, depth=1), init)
-    assert not lifts_training_gradient(Mono.of(width=-1, depth=-1), init) and not lifts_training_gradient(init, init)
+    assert above_somewhere(Mono.of(width=1, depth=-1), init)
+    assert above_somewhere(Mono.of(width=0, depth=1), init)
+    assert not above_somewhere(Mono.of(width=-1, depth=-1), init) and not above_somewhere(init, init)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
