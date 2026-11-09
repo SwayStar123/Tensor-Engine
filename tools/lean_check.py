@@ -17,7 +17,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -46,9 +45,10 @@ def config_identity() -> list:
     blobs = [(FORMAL / "lean-toolchain").read_bytes(), (FORMAL / "lakefile.toml").read_bytes(),
              manifest.read_bytes() if manifest.exists() else b""]
     files = [hashlib.sha256(blob).hexdigest() for blob in blobs]
-    sysroot = subprocess.run(["lake", "env", "printenv", "LEAN_SYSROOT"], cwd=FORMAL, capture_output=True, text=True,
-                             check=True).stdout.strip()
-    binary = os.stat(shutil.which("lean", path=str(Path(sysroot, "bin"))))
+    # elan resolves the toolchain `lake env lean` runs (file and ELAN_TOOLCHAIN) in ms; `lake env` would load Mathlib's
+    # workspace (~0.9 s)
+    lean = subprocess.run(["elan", "which", "lean"], cwd=FORMAL, capture_output=True, text=True, check=True)
+    binary = os.stat(lean.stdout.strip())
     return [files, os.environ.get("ELAN_TOOLCHAIN"), [binary.st_ino, binary.st_size, binary.st_ctime_ns]]
 
 
