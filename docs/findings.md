@@ -534,7 +534,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A dependence analysis discharges 0.69 assumptions per model, not the estimated 1.1–1.25](findings_log.md#2026-11-09--a-dependence-analysis-discharges-069-assumptions-per-model-not-the-estimated-11125)
+- [A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25](findings_log.md#2026-11-09--a-dependence-analysis-discharges-056-assumptions-per-model-not-the-estimated-11125)
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
 - [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)
 - [Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×](findings_log.md#2026-11-07--gate-1a1s-lack-of-fit-is-exact-only-with-a-normaliser-independent-of-its-seeds-its-plug-in-count-moves-up-to-15)

@@ -3,16 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-09 — A dependence analysis discharges 0.69 assumptions per model, not the estimated 1.1–1.25
+## 2026-11-09 — A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25
 
-Task 113, `tools/assumption_reach.py` over 195 models. Discharged at the use where the graph certifies it: symmetric
-activation input 123 → 11 models (112 instances; the rest read pretrained weights or a UNet stream), uncorrelated
-selected members 22 → 0. Vanishing Z-dot stays at 26: every remaining use reads a tied, depth-tied or pretrained weight,
-whose input does depend on it. LayerNorm uncorrelated coordinates stays at 7: each normalises a residual stream or a
-group / batch statistic, whose coordinates are not odd one at a time (a stream sums writes even in each flip). The
-estimate assumed 80 % of the Z-dot uses dischargeable; #167's structural predicate had already taken them. Symmetry
-needs a growing flip (a fixed-size one is shared by a width sum) and, for a randomly drawn bias, the joint flip of the
-weight and the bias (`Facts.joint`).
+Task 113, `tools/assumption_reach.py` over 195 models. Symmetric activation input 123 → 13 models (110 instances; the
+rest read pretrained weights, a fused gate/up split by a reshape, or a random bias). Not dischargeable from init facts:
+uncorrelated selected members (22) and LayerNorm uncorrelated coordinates (7) are also read at trained scale (the
+route's forward sum and flip, LayerNorm's mean accumulation), and the LayerNorm inputs are residual streams or group /
+batch statistics anyway. Vanishing Z-dot stays at 26: every remaining use reads a tied, depth-tied or pretrained
+weight. Symmetry must hold entry by entry along a growing axis: a flip reaching an activation through a scalar (s = w·x
+gating a nonnegative h) leaves the width average conditional on s, which the pairing bound does not cover.
 
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 

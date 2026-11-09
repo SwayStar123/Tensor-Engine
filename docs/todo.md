@@ -89,10 +89,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
-  Dependence and sign-flip symmetry (task 113, `measurable`) are init only. Open: per-position atoms (positions are
-  not in the IR); trained and cotangent phases (answered "may depend"); joint flips through streams (a stream start
-  drops them); LayerNorm on a stream or a group / batch norm (no slice-odd input: the 7 models keep it); the 26 Z-dot
-  uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian law (E z^4 = 3 v^2).
+  Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
+  alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
+  (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
+  atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
+  bias: the UNet); the 26 Z-dot uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
