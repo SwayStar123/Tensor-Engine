@@ -142,7 +142,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontend.py::test_gpt_depth_from_plain_residual_code",
     "test_frontend.py::test_param_groups_cover_every_block_of_a_deeper_model",
     "test_frontend.py::test_shape_assert_uses_export_fallback_and_matches_fx_graph",
-    # covered in the fast tier by the Muon replica's case and test_mhc_depth's every-frontier-optimizer test
+    # the same reading of V4's fused mHC block (replica classes, MLP body) is fast under every optimizer in
+    # test_mhc_depth.py::test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer
     "test_frontier_replicas_deepseek_v4_adam.py::test_mhc_mixing_only_gradients_are_upper_bounds",
     "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_mhc_mixing_only_gradients_are_upper_bounds",
     "test_frontier_replicas_deepseek_v41_adam.py::test_deepseek_v41_rules_export_the_exposure_the_clocks_use",
