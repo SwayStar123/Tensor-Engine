@@ -188,7 +188,7 @@ class Residual(Primitive):
         start = graph.stream_of(stream)
         param = None
         if normalized is not None:
-            param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
+            param = graph._param(normalized, stream.dims, shared=True)
             scale = ONE if scale is None else scale
         uses = graph._parameter_uses(stream, stream.dims, name=name) if param is not None else None
         imposed = {"imposed_scale_inputs": (1,)} if scale is not None and scale != ONE else {}

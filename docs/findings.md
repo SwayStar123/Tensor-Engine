@@ -533,6 +533,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Conformance's cross-entropy does not execute the engine's loss seed](findings_log.md#2026-11-08--conformances-cross-entropy-does-not-execute-the-engines-loss-seed)
 - [A parameter no gradient reaches got a fictitious update; it is now derived frozen](findings_log.md#2026-11-07--a-parameter-no-gradient-reaches-got-a-fictitious-update-it-is-now-derived-frozen)
 - [The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it](findings_log.md#2026-11-07--the-transport-clauses-raw-branch-rms-fails-at-fixed-width-the-floored-normaliser-carries-it)
 - [A write repeated in every block adds coherently; its mean-zero rest does not](findings_log.md#2026-11-08--a-write-repeated-in-every-block-adds-coherently-its-mean-zero-rest-does-not)

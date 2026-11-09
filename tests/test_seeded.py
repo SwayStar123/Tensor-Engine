@@ -190,7 +190,7 @@ def _copied_pair(right_zero: bool = True):
     ``copies`` while W_2's slices along it start equal (``right_zero``)."""
     g = Graph()
     d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
-    h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h")
+    h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h", new=(0,))
     h = g.gain(h, "W_1", (copies, d))
     g.loss(g.linear(h, d_out, "W_2", zero_init=right_zero))
     return g
@@ -218,7 +218,7 @@ def _neuron(between: str):
     d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
     x = g.linear(g.input("x", d_in, encoding="dense"), d, "W_0")
     g.freeze("W_0")
-    h = g.gain(g.expand(x, (copies, d), "h"), "W_1", (copies, d))
+    h = g.gain(g.expand(x, (copies, d), "h", new=(0,)), "W_1", (copies, d))
     z = g.feature_reduce(h, d, copies, "z", "sum", (-1,), False)
     if between == "bias":
         z = g.bias(z, "b", (copies,), zero_init=False)
@@ -484,7 +484,7 @@ def test_symmetric_pairs_need_copies_and_equal_right_slices():
     kept, third = Graph(), Graph()
     for g, w_2 in ((kept, "gain"), (third, "linear")):
         d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
-        h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h")
+        h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h", new=(0,))
         if g is third:
             h = g.gain(h, "W_3", (copies, d))
         h = g.gain(h, "W_1", (copies, d))

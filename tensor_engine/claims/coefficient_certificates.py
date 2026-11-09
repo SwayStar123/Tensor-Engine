@@ -134,6 +134,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..exponents import Mono
+from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
@@ -154,7 +155,7 @@ FIXED_NORM_T = (1 - FIXED_NORM_DELTA) / FIXED_NORM_DELTA
 ARCTAN_BOUND = Fraction(15708, 10 ** 4)    # |arctan| <= pi/2 < 1.5708 (Lean's `atomOk .arctan`)
 NS_DELTA = NEWTON_SCHULZ_BAND.value("delta")   # the claim's constants
 NS_BAND = (NEWTON_SCHULZ_BAND.value("lo"), NEWTON_SCHULZ_BAND.value("hi"))
-ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
+SELECTING_ENCODINGS = (ONE_HOT, POSITION_INDEX)   # input encodings that select one weight column
 # sup |phi'| of the activations with Gaussian derivative brackets, from the proved claim `activation_derivative_sups`
 # (upper bounds: tanh 1 and sigmoid 1/4 are attained, silu' peaks at 1.0998 and gelu' at 1.129)
 SUP_DERIVATIVE = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1")
@@ -917,7 +918,7 @@ class Config:
         if op.kind == "norm":
             return Q(theta(f"gain[{p}]"), sigma)
         base = C(1)
-        if op.kind == "linear" and not (op.inputs[0].producer is None and op.inputs[0].encoding in ONE_HOT):
+        if op.kind == "linear" and not (op.inputs[0].producer is None and op.inputs[0].encoding in SELECTING_ENCODINGS):
             base = Q(self.size(op.param.in_dims).e).sqrt().inv()
         return Q(theta(f"std[{p}]"), sigma) * base
 
@@ -1167,7 +1168,7 @@ def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str
     for t in cfg.graph.tensors.values():
         if t.producer is not None:
             continue
-        if t.encoding in ONE_HOT:
+        if t.encoding in SELECTING_ENCODINGS:
             d = cfg.size(t.dims)
             out[t.name] = _reading(d.inv(), None, "one_hot", (), (), abs_=d.inv(), exact=True, nz=d.inv())
         else:
