@@ -296,9 +296,9 @@ def _target_gates(runs):
 def _seed_curves(runs, arch, arm, compared):
     """One arm's gate-2.1 input over W's widths: per width (seed 1's grid, its extension included, cut to the finite
     block around its best point (`sweep.finite_block`); the compared seeds' losses there, a diverged run's inf passed
-    through as missing). ValueError (naming the curve) when a width's `verdicts.finite_mean` curve has no interior
-    minimum (`verdicts.spline_optimum`), a known failure that beats missing runs elsewhere; else Pending (the first
-    width's) while runs are missing."""
+    through as missing). ValueError (naming the curve) when a width with every compared loss finite has no interior
+    minimum of its seed-mean spline (`verdicts.point_optimum`), a known failure that beats missing runs elsewhere; else
+    Pending (the first width's) while runs are missing."""
     curves, pending = [], []
     for width in sweep.PROTOCOL["widths"]:
         name = f"{arch} {arm} W d{width}"
@@ -323,7 +323,7 @@ def _seed_curves(runs, arch, arm, compared):
             continue
         table = [[losses[x, seed] for x in block] for seed in compared]
         try:
-            verdicts.spline_optimum(block, verdicts.finite_mean(table))
+            verdicts.point_optimum(block, table)
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
         curves.append((block, table))
@@ -335,7 +335,7 @@ def _seed_curves(runs, arch, arm, compared):
 def _arm21(runs, arch, arm):
     """One arm's gate-2.1 decision as (status, note, `verdicts.optimum_drift`'s record or None): the compared seeds
     (`sweep.w_compared_seeds`) on each W width's seed-1 block (`_seed_curves`; a compared seed's divergence there is a
-    missing loss, a width whose seed-mean spline has no interior minimum fails); the Engine's drift slope shown within
+    missing loss, a complete width whose seed-mean spline has no interior minimum fails); the Engine's drift slope shown within
     ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni t and sign argmin reaches, exact, PROTOCOL 2.1)."""
     tau = analyze.drift_tolerance(arch)
     try:
@@ -346,7 +346,8 @@ def _arm21(runs, arch, arm):
     except ValueError as error:
         return "FAIL", f"{arch} {arm}: {error}", None
     low, high = found["bounds"]
-    note = f"{arch} {arm}: slope {found['slope']:+.3g} in [{low:+.3g}, {high:+.3g}]"
+    slope = "undetermined" if found["slope"] is None else f"{found['slope']:+.3g}"
+    note = f"{arch} {arm}: slope {slope} in [{low:+.3g}, {high:+.3g}]"
     note += f", τ {tau:.3g}" if arm == "engine" else ""
     note += " (a compared run diverged: sign reaches alone at its width)" if found["t_bounds"] is None else ""
     return ("PASS" if found["fixed" if arm == "engine" else "falls"] else "FAIL"), note, found

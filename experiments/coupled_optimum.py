@@ -316,6 +316,10 @@ def calibration_law(name, slope, record=None):
     return law._replace(ceiling=np.where(top, law.mean + excess * spread, np.inf))
 
 
+CALIBRATION_HEADER = ("| law | fixed at +τ / −τ, max over n | falls at 0, max | se at 0.05 | drift-0 pass | beyond t "
+                      "| a compared divergence in the block |")
+
+
 def calibration_rows(names, seed_counts, reps, record=None, seed=7):
     """PROTOCOL's calibration table rows: per law the largest size over ``seed_counts`` (pass rate among null draws of
     the Engine's test at drift ±τ and of SP's at 0), the Monte Carlo se of a 0.05 rate over ``reps`` draws, and at each
@@ -351,11 +355,12 @@ def true_optimum(grid, curve):
 
 
 def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
-    """{"pass", "beyond t", "diverged", "null", "null pass"}: over ``reps`` draws of ``law``'s runs, W's widths and seeds
-    1..n + 1 standing in for the protocol's, the rate at which the collector (`collect._arm21`; Engine rows for ``test``
-    "fixed", SP rows for "falls") passes gate 2.1, the rate of passes where the t bounds alone (`optimum_drift`'s
-    "t_bounds", at α_t) would not pass, the share of draws with a compared run diverged inside seed 1's block, the share of draws whose
-    truth is in the test's null, and the pass rate among those. The runs are the sweep's: seed 1 on the registered grid
+    """{"pass", "beyond t", "diverged", "diverged seeds", "null", "null pass"}: over ``reps`` draws of ``law``'s runs,
+    W's widths and seeds 1..n + 1 standing in for the protocol's, the rate at which the collector (`collect._arm21`;
+    Engine rows for ``test`` "fixed", SP rows for "falls") passes gate 2.1, the rate of passes the t bounds alone would
+    not give (`optimum_drift`'s "t_alone"), the share of draws with a compared run diverged inside seed 1's block, the
+    mean count per width of compared seeds with such a run, the share of draws whose truth is in the test's null, and
+    the pass rate among those. The runs are the sweep's: seed 1 on the registered grid
     plus `sweep.extension_lrs`, the compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of
     `true_optimum` of ``law``'s mean on those blocks; null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's draw is the
     same at every n (common random numbers)."""
@@ -368,11 +373,7 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
     root, shape = u * np.sqrt(s), np.shape(law.mean)
     a = np.asarray([math.log2(w) for w in law.widths]) - np.mean([math.log2(w) for w in law.widths])
     a /= a @ a
-
-    def passes(bounds):
-        return bounds is not None and (-tau < bounds[0] and bounds[1] < tau if test == "fixed" else bounds[1] < 0)
-
-    hits = dict.fromkeys(("pass", "beyond t", "diverged", "null", "null pass"), 0)
+    hits = dict.fromkeys(("pass", "beyond t", "diverged", "diverged seeds", "null", "null pass"), 0)
     with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), w_compared_seeds=n):
         for rep in range(reps):
             losses = (np.ravel(law.mean) + np.random.default_rng([seed, rep]).standard_normal((n + 1, len(s))) @ root.T)
@@ -400,12 +401,14 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
                         for k, (a_k, grid) in enumerate(zip(a, blocks)))
             null = bool(abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9)
             hits["pass"] += passed
-            hits["beyond t"] += passed and not passes(found["t_bounds"])
-            hits["diverged"] += any(not np.isfinite(losses[1:, k, [index[x] for x in grid]]).all()
-                                    for k, grid in enumerate(blocks))
+            hits["beyond t"] += passed and not found["t_alone"][test]
+            lost = [(~np.isfinite(losses[1:, k, [index[x] for x in grid]])).any(axis=1).sum()
+                    for k, grid in enumerate(blocks)]    # per width, the compared seeds with a diverged run
+            hits["diverged"] += any(lost)
+            hits["diverged seeds"] += np.mean(lost)
             hits["null"] += null
             hits["null pass"] += passed and null
-    return {**{key: hits[key] / reps for key in ("pass", "beyond t", "diverged", "null")},
+    return {**{key: float(hits[key] / reps) for key in ("pass", "beyond t", "diverged", "diverged seeds", "null")},
             "null pass": hits["null pass"] / hits["null"] if hits["null"] else None}
 
 
@@ -802,7 +805,8 @@ def main():
     p.add_argument("--widths", type=int, nargs="+", default=list(WIDTHS))
     args = p.parse_args()
     if args.families:
-        print("\n".join(calibration_rows(args.families, [int(n) for n in args.seeds_list.split(",")], args.reps, args.record)))
+        counts = [int(n) for n in args.seeds_list.split(",")]
+        print("\n".join([CALIBRATION_HEADER, *calibration_rows(args.families, counts, args.reps, args.record)]))
         if args.counts:
             print(json.dumps(calibration_counts(args.families, args.reps, args.record)))
         return

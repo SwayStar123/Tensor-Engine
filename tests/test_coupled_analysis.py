@@ -401,8 +401,8 @@ def test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence():
     shape = cubic_shape((0.0, 0.0, 0.0))
     past = coupled_optimum.GateLaw(widths, offsets, np.array([1 + 2 * (offsets - 1.75) ** 2] * 3), iid(widths, 1e-3),
                                    np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
-    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "beyond t": 0.0, "diverged": 0.0, "null": 0.0,
-                                                       "null pass": None}
+    assert coupled_optimum.gate_rates(past, 4, 20) == {"pass": 1.0, "beyond t": 0.0, "diverged": 0.0,
+                                                       "diverged seeds": 0.0, "null": 0.0, "null pass": None}
     cut = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 1.5, 1.0, 0.0))
     assert coupled_optimum.gate_rates(cut, 4, 20)["pass"] == 1.0
     beside = coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 1e-3), np.where(offsets >= 0.0, 1.0, 0.0))
@@ -468,8 +468,8 @@ def test_gate_pipeline_fails_the_reviews_well_jumping_drift(seeds):
     well = lambda x: 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
     law = coupled_optimum.GateLaw(widths, offsets, np.array([well(-offsets), 1 + offsets**2, well(offsets)]),
                                   iid(widths, 1e-6), np.zeros((3, len(offsets))), np.full((3, len(offsets)), np.inf))
-    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "beyond t": 0.0, "diverged": 0.0, "null": 1.0,
-                                                          "null pass": 0.0}
+    assert coupled_optimum.gate_rates(law, seeds, 20) == {"pass": 0.0, "beyond t": 0.0, "diverged": 0.0,
+                                                          "diverged seeds": 0.0, "null": 1.0, "null pass": 0.0}
 
 
 def test_valued_records_why_there_is_no_value():

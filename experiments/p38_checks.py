@@ -27,16 +27,6 @@ X = np.linspace(GRID[0], GRID[-1], 241)    # argmin scan and anchor points (step
 LAW_OFFSETS = tuple(coupled_optimum.law_offsets())
 
 
-def tail(n, k):
-    """2ⁿ b_n(k): the count of r ≥ k successes among n fair coins."""
-    return sum(math.comb(n, r) for r in range(max(k, 0), n + 1))
-
-
-def critical(n, eta):
-    """Lemma 5's k(n, η): the smallest k in 1..n + 1 with b_n(k) ≤ η."""
-    return next(k for k in range(1, n + 2) if Fraction(tail(n, k), 2**n) <= eta)
-
-
 def slope_weights(count):
     """a_w for unit-spaced z: (z − z̄) / Σ (z − z̄)²."""
     z = [Fraction(i) for i in range(count)]
@@ -118,7 +108,7 @@ def flips(n):
 
 def p_value_counts(n):
     """2ⁿ p_j as a function of M = max(N⁺, N⁻): min(2ⁿ, 2 · 2ⁿ b_n(M)) (decreasing in M)."""
-    return np.array([min(2**n, 2 * tail(n, m)) for m in range(n + 1)])
+    return np.array([min(2**n, int(2 * 2**n * verdicts.sign_tail(n, m))) for m in range(n + 1)])
 
 
 def joint_exhaustive(n, p):
@@ -145,12 +135,12 @@ def joint_exhaustive(n, p):
 def lemma_14():
     """Lemma 14's numbers and the k(16, η) table of Section 4: failures."""
     failures = []
-    if Fraction(tail(16, 15), 2**16) != Fraction(17, 65536) or Fraction(tail(16, 14), 2**16) != Fraction(137, 65536):
+    if verdicts.sign_tail(16, 15) != Fraction(17, 65536) or verdicts.sign_tail(16, 14) != Fraction(137, 65536):
         failures.append("b_16(15), b_16(14)")
-    if Fraction(2 * tail(16, 13), 2**16) != Fraction(697, 32768) or not Fraction(2 * tail(16, 12), 2**16) > ALPHA:
+    if 2 * verdicts.sign_tail(16, 13) != Fraction(697, 32768) or not 2 * verdicts.sign_tail(16, 12) > ALPHA:
         failures.append("2 b_16(13) or 13's minimality")
     for p, want in ((18, 10), (24, 10), (30, 11)):
-        if critical(16, ALPHA / (2 * p)) != 15:
+        if verdicts.sign_count(16, ALPHA / (2 * p)) != 15:
             failures.append(f"k(16, α/2p) at p={p}")
         if next(n for n in range(1, 64) if Fraction(1, 2**n) <= ALPHA / (2 * p)) != want:
             failures.append(f"Bonferroni discreteness at p={p}")
@@ -404,7 +394,7 @@ def measure(reps, seed=11):
         root = noise_root(law)
         truths = {name: basis.contrasts(registered(law.mean)[None])[0] for name, basis in bases.items()}
         for n in (16, 64):
-            k = critical(n, ALPHA / (2 * p))
+            k = verdicts.sign_count(n, ALPHA / (2 * p))
             hits = {(name, key): 0 for name in bases for key in ("a1", "a2", "a2!b", "cover")}
             reach = 0
             ideal = {name: [] for name in bases}
@@ -445,7 +435,7 @@ def refinement(reps, seed=11):
     tau = analyze.drift_tolerance("llama")
     joint = Flips(16)
     basis = Basis(len(GRID) // 2)
-    k = critical(16, ALPHA / (2 * len(WIDTHS) * (len(GRID) - 1)))
+    k = verdicts.sign_count(16, ALPHA / (2 * len(WIDTHS) * (len(GRID) - 1)))
     print(f"\n(ii) n = 16, centre reference, {reps} draws per law: share with greedy sup > α (box route cannot use k) "
           f"/ union bound ≤ α (box route certifies k); Bonferroni-failing draws with a null witness of p_J > α")
     for law_name in LAWS[:3]:

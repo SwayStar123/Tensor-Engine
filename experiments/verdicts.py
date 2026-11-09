@@ -270,14 +270,9 @@ def argmin_reach(grid, table, sign, level):
     """How far in direction ``sign`` (±1) the argmin m* of the spline S through the expected losses on ``grid`` can lie
     (``table``: seeds × grid losses, finite): the extreme m in [grid ends] that survives one-sided t's on per-seed
     splines (n − 1 df), slope sign·S'(m) > 0 at ``level`` / 2 and, per grid point x, gap S(m) − S(x) > 0 at ``level`` /
-    (2 · points); the end opposite ``sign`` is always kept. Exact at any curve: m* has E S'(m*) = 0 (interior) or
-    sign·E S'(m*) ≤ 0 (at the ``sign`` end), and E S(m*) ≤ E S(x), so it is cut with probability ≤ ``level`` (Gaussian
-    seeds).
-
-    m is cut iff some test has κ·mean(y) > ‖y − mean(y)‖ (κ = √(n(n − 1)) / critical: the t above its critical value),
-    certified on an interval (`_reach`) by per-term endpoint bounds, every rounding covered by γ times the bound with
-    absolute values, each comparison's deviations scaled by exact powers of two before squaring, and a non-finite bound
-    never cutting."""
+    (2 · points); the end opposite ``sign`` is always kept. m is cut iff some test has κ·mean(y) > ‖y − mean(y)‖
+    (κ = √(n(n − 1)) / critical: the t above its critical value), certified per interval by `_lower` and power-of-two
+    scaled deviations. Level: PROTOCOL "Gate 2.1, size and power"."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     if n < 2:
@@ -323,13 +318,10 @@ def sign_count(n, level):
 
 
 def sign_reach(grid, table, sign, level):
-    """`argmin_reach` with certified sign tests for the t's (``table``'s non-finite losses: missing, any real; a +inf
-    marker bounds nothing). m is cut iff at least `sign_count`(n, the test's level) seeds have y_s(m) certified > 0
-    (slope at ``level`` / 2, each gap at ``level`` / (2 · points), ``level`` exact), the denominator n counting every
-    seed. Every y_s(m) reads all of seed s's losses (the not-a-knot spline is global), so one missing loss uncertifies
-    the seed at this width for every test: at 16 seeds and the registered split over four 7-point widths (slope needs
-    15 certified, each gap 16) a width tolerates at most one diverged compared seed. Level: PROTOCOL "Gate 2.1, size
-    and power"."""
+    """`argmin_reach` with certified sign tests for the t's (``table``'s non-finite losses: missing, any real): m is cut
+    iff at least `sign_count`(n, the test's level) seeds have y_s(m) certified > 0 (slope at ``level`` / 2, each gap at
+    ``level`` / (2 · points), ``level`` exact), n counting every seed. y_s reads all of seed s's losses (the spline is
+    global), so a seed with a missing loss certifies nothing. Level: PROTOCOL "Gate 2.1, size and power"."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     level = Fraction(level)
@@ -352,9 +344,8 @@ def sign_reach(grid, table, sign, level):
 
 
 def finite_mean(table):
-    """Per grid point, the mean of ``table``'s (seeds × points) finite losses; ValueError where a point has none. Biased
-    where divergence depends on the loss: gate 2.1's bounds do not read it, and its interior-minimum rule on it can
-    only FAIL an arm (conservative)."""
+    """Per grid point, the mean of ``table``'s (seeds × points) finite losses; ValueError where a point has none. A point
+    estimate, biased where divergence depends on the loss: no decision reads it on a width with a missing loss."""
     table = np.asarray(table, dtype=float)
     finite = np.isfinite(table)
     if not finite.any(axis=0).all():
@@ -362,22 +353,41 @@ def finite_mean(table):
     return np.where(finite, table, 0.0).sum(axis=0) / finite.sum(axis=0)
 
 
+def point_optimum(grid, table):
+    """`spline_optimum` of the `finite_mean` curve: ValueError (no interior minimum) on a width with every loss finite,
+    None on a width with a missing loss, whose biased mean decides nothing."""
+    try:
+        return spline_optimum(grid, finite_mean(table))
+    except ValueError:
+        if np.isfinite(table).all():
+            raise
+        return None
+
+
+def drift_verdicts(bounds, tolerance):
+    """{"fixed": ``bounds`` within ±``tolerance`` (TOST), "falls": the upper bound below 0}; both False for None."""
+    if bounds is None:
+        return {"fixed": False, "falls": False}
+    low, high = bounds
+    return {"fixed": -tolerance < low and high < tolerance, "falls": high < 0}
+
+
 DRIFT_LEVELS = (Fraction(9, 200), Fraction(1, 200))    # gate 2.1's (α_t, α_s): the t and sign reaches' shares of LEVEL
 
 
 def optimum_drift(curves, axis, tolerance):
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
-    slope against ``axis`` of the `finite_mean` curves' `spline_optimum`s, "bounds": one-sided bounds Σ a_k·reach_k on
+    slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds Σ a_k·reach_k on
     θ = Σ a_k m*_k (the expected-loss splines' argmins' OLS slope), reach_k toward sign(±a_k) the tighter of
     `argmin_reach` at α_t / W (only where every loss of the width is finite) and `sign_reach` at α_s / W ((α_t, α_s) =
     DRIFT_LEVELS, W the widths with a_k ≠ 0), "t_bounds" / "sign_bounds": the same from either reach alone (t: None
-    where a loss is missing), "fixed": both within ±``tolerance`` (TOST), "falls": the upper bound below 0}. Level
+    where a loss is missing), "fixed" / "falls": `drift_verdicts` of the bounds, "t_alone": of the t bounds}. Level
     ≤ α_t + α_s under any divergence: PROTOCOL "Gate 2.1, size and power"."""
     z = np.asarray(axis, dtype=float) - np.mean(axis)
     a = z / (z @ z)
     widths = np.count_nonzero(a)
     t_level, s_level = float(DRIFT_LEVELS[0] / widths), DRIFT_LEVELS[1] / widths
-    optima = [spline_optimum(grid, finite_mean(table)) for grid, table in curves]
+    optima = [point_optimum(grid, table) for grid, table in curves]
     reaches = {}    # (width, side): (the t reach or None, the sign reach, their direction side · sign(a_k))
     for k, (a_k, (grid, table)) in enumerate(zip(a, curves)):
         for side in (-1, 1) if a_k else ():
@@ -392,8 +402,10 @@ def optimum_drift(curves, axis, tolerance):
         return [float(sum(a[k] * reach for (k, at), reach in picked.items() if at == side)) for side in (-1, 1)]
 
     low, high = bounds(lambda t, s, d: s if t is None else d * min(d * t, d * s))
-    return {"slope": float(a @ optima), "bounds": [low, high], "t_bounds": bounds(lambda t, s, d: t),
-            "sign_bounds": bounds(lambda t, s, d: s), "fixed": -tolerance < low and high < tolerance, "falls": high < 0}
+    t_bounds = bounds(lambda t, s, d: t)
+    return {"slope": None if None in optima else float(a @ optima), "bounds": [low, high], "t_bounds": t_bounds,
+            "sign_bounds": bounds(lambda t, s, d: s), **drift_verdicts([low, high], tolerance),
+            "t_alone": drift_verdicts(t_bounds, tolerance)}
 
 
 def differences(losses, reference):
