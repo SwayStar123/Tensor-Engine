@@ -167,7 +167,7 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
             grads[Regime.INIT] = r.grad_init
-        keeps_v = optimizer.second_moment_normalised(r.param, r.geometry)
+        keeps_v = "second" in optimizer.state_moments(r.param, r.geometry)
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
             out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments))

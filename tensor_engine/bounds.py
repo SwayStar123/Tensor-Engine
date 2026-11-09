@@ -8,18 +8,19 @@ claim attained. Three such places, all read from the derivation's structure:
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
-  * a first step with one use (a rank-one gradient, no history): a parameter whose rule rests on a `Stated` with a
-    ``rank_one_lift`` steps above it by min(fan_in, fan_out)^1/2; where that grows along the axis, its output's change
-    and every change downstream are lower bounds.
+  * a first step with one use (a rank-one gradient, no history): a parameter whose rank-one total gain differs from
+    its resolved gain moves above or below its rule by that ratio; its output's change and every change downstream
+    are lower or upper bounds respectively.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 
 from . import primitives
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated
-from .exponents import Mono
-from .rules import Channel
+from .exponents import ONE, Mono
+from .rules import Channel, update_gains
 from .solve import unattained_below, unattained_gradients
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
@@ -108,15 +109,44 @@ def forward_reach(graph, marks) -> dict[str, tuple]:
     return reached
 
 
-def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
+def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
+    """Signed differences of total update gain at rank one and the resolved rank, including entry scale."""
+    if d.row_steps is None:
+        raise ValueError("rank-one first-step bounds need the derivation's executed optimizer")
+    optimizer = d.row_steps[0]
+    one_optimizer = optimizer.with_settings(rank="one")
     lifted = {}
-    for name, stated in d.param_stated.items():
-        geometry = d.params[name].geometry
-        s = next((s for s in stated if s.rank_one_lift), None)
-        if s is not None and min(geometry.read_fan_in.get(axis), geometry.fan_out.get(axis)) > 0:
-            lifted[name] = s
+    for name, r in d.params.items():
+        if r.mu is None:
+            continue
+        fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
+
+        def gain(opt, positions):
+            how = opt.structure_for(r.param, r.geometry)
+            rank = opt.rank_for(r.param, r.geometry)
+            action = max(g.get(axis) for g in update_gains(fi, fo, how, positions=positions, rank=rank))
+            lr = opt.lr(r, ONE)
+            if not isinstance(lr, Mono):
+                raise ValueError(f"{name}: rank-one update gain is undetermined: {lr}")
+            entry = r.mu - lr
+            return entry.get(axis) + action
+        lift = gain(one_optimizer, ONE) - gain(optimizer, d.graph.positions)
+        if lift != 0:
+            lifted[name] = lift
+    return lifted
+
+
+def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
+    lifted = rank_one_lifts(d, axis)
+
     def lift(op):
         return (lifted[op.param.name],) if op.param is not None and op.param.name in lifted else ()
     reached = forward_reach(d.graph, lift)
-    return {("delta", name): Bound(LOWER, f"a rank-one first step lifts a flat rule by its rank's square root, which "
-                                          f"grows along {axis} (`{s[0].name}`)", s[0]) for name, s in reached.items()}
+    found = {}
+    for name, lifts in reached.items():
+        sides = {LOWER if value > 0 else UPPER for value in lifts}
+        if len(sides) != 1:
+            raise ValueError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
+        found["delta", name] = Bound(sides.pop(), f"a rank-one first step changes the resolved update gain by "
+                                                 f"{', '.join(map(str, lifts))} along {axis}")
+    return found

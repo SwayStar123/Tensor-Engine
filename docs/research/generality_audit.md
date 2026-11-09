@@ -6,11 +6,8 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
-- **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
 
 ## 2. Silent overreach
-- **O-1b** Adam on a raw sphere drops MOVING_BETA_STEP_BOUND (`sde.py:511`). xfail calculus. S.
-- **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
 - **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
 
@@ -19,14 +16,12 @@ Effort: S < 1 day, M days, L a week+.
 - **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
-- **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
 - **L-9** rule-check links miss the leaky_relu family (`OpInfo` carries no slope) and exp on a sub-Gaussian input.
   Open list `L9_OPEN` in lean tests. M.
 - **S-1** stream fixed point iterated under a 200 cap (`solve.py:3795`). M.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
-- **A2-2** `Stated.rank_one_lift` is a hand flag (`update_norms.py:401`). M.
 - **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. Resolved in theory
   (findings 2026-11-08 'Conformance's cross-entropy...'): the linear loss −Σ t·y on both paths; landing needs the
   33 cross-entropy calibrations redone (`cl-audit-frontend-f1`). M.
@@ -48,7 +43,6 @@ Effort: S < 1 day, M days, L a week+.
 - **Q-11** kind dispatch (`score_clip.py:99`, `own_rows.py:93`). S.
 - **O-5** `StepForm` hand-lists three optimizers (`calculus.py:226`). M.
 - **O-6** manifold / ball kinds dispatched by string (`torch_optim.py:41`). M.
-- **O-7** dead or duplicate (`update_norms.py:483`, `torch_precond.py:11`). S.
 - **S-3** verdicts as strings parsed back (`solve.py:2497`). S.
 - **S-6** gauge encoded twice (`torch_model.py:102`). S.
 - **A2-4** contradicting `activation_alignment` override unreported. S.
@@ -73,6 +67,12 @@ Effort: S < 1 day, M days, L a week+.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
 ## Closed
+- **O-1a:** executed moment declarations retain v in range and compounding under every wrapper.
+- **O-1b:** raw spheres keep the inner moving-beta bound; only resized steps suppress it.
+- **O-1c:** raw spheres retain the inner hybrid schedule.
+- **O-3:** lag responses read executed betas or report an undetermined lift.
+- **A2-2:** signed total-gain differences give Shampoo2 an upper bound and retain AdaMuon's lower bound.
+- **O-7:** duplicate execution and test-only aliases removed; callers use the real APIs.
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
 - Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1

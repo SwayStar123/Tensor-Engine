@@ -23,7 +23,7 @@ AREA = "Calculus"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.OpsReal.Updates")
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
-# `torch_optim.EngineOptimizer._direction` / `torch_precond.chain_direction`): zero-initialised EMAs
+# `torch_optim.EngineOptimizer._direction` / `Transform.execute`): zero-initialised EMAs
 # m_t = b1 m + (1 - b1) g, v_t = b2 v + (1 - b2) g^2, step m_t / (1 - b1^t) / (sqrt(v_t / (1 - b2^t)) + eps).
 _ADAM_BETAS = "0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1"
 
@@ -872,7 +872,7 @@ ROTATED_DAMPING = Claim(
     name="rotated_damping",
     used_by=("calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' "
              "fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate)"),
-    statement=("SOAP's first step as executed (`torch_precond.chain_direction('soap')` at t = 1: zero-initialised "
+    statement=("SOAP's first step as executed (`Rotated.execute` at t = 1: zero-initialised "
                "EMAs, so the bias-corrected first moment is G and the second moment the squared rotated gradient "
                "R*R; step QL (R / (sqrt(R^2) + eps)) QR^T entrywise; the eigenbases do not depend on the eps "
                "added to L and R before `eigh`) on a rank-one G = a b^T (a, b nonzero), eigenbases whose leading "

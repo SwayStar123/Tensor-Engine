@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — Executed optimizer state survives step normalisation; rank bounds read gain rules
+
+Task 108 group 3 (O-1a/b/c, O-3, A2-2). A wrapper normalising Q by RMS(Q) cancels its size but still executes v <-
+beta2 v + (1-beta2) g^2. Range and compounding therefore retain the inner second-moment prediction on spheres and
+LAMB. A raw sphere takes Q itself before retraction: its Adam moving-beta assumption and hybrid lr/beta clocks equal
+the unconstrained schedule. Normalised spheres, tangent steps and trust ratios set size externally; grafts take size
+and bias correction from their norm part while retaining both parts' state.
+
+Orthogonal's per-lag amplitudes are p(h_k / (norm(h) sqrt(uses))) for the executed filter h. Slow memory needs emitted
+beta1; without it the lag lift is undetermined, rather than fixed at momentum 0.95. Rank-one bounds compare total
+update gains: the entry scale plus the unit-entry action fan_in - min(rank, fan_in, fan_out)/2. Polar Muon's rank-
+dependent entry scale cancels its action difference; Shampoo2's inverse singular map instead makes the one-use total
+smaller (an upper bound). AdaMuon's normalised entries retain its lower bound, and one-position Adam has no lift.
+Comparing action alone would give Muon a false lower bound and Shampoo2 the wrong side. Controls use the engine's
+rank-one derivation, with no fitted exponents.
+
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
 Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after

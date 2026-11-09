@@ -41,22 +41,27 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_batch_statistics_are_not_per_position_scale_invariant`.
 - **files**: `primitives/norm.py`.
 ## O-1a
-- **narrow**: `second_moment_normalised` (`calculus.py:2859`, `relative.py:79`) answers both "keeps v" and "v sizes the
-  step"; false on fixed-radius manifolds and normalised Relative, so range (`precision/range.py:170`) omits the executed
-  v and INSTANTANEOUS_SQUARE (spheres, LAMB). No lr / eps wrong. The `:2641` comment is false for raw steps.
-- **replacement**: `state` (moments executed, from the transform tree) separate from "step size set by v".
+- **fixed:** State is declared per transform (`state_moments`) and wrappers union their parts; range and compounding
+  read it independently of `second_moment_sized`. A stored EMA v <- beta2 v + (1-beta2) g^2 still has scale g^2 when
+  an outer normalisation cancels its contribution to the final step size. Thus Sphere (raw or normalised) and LAMB
+  retain the same second-moment range as their inner transform, under `INSTANTANEOUS_SQUARE`; normalising Q / RMS(Q)
+  changes neither the executed EMA nor its stored scale.
 - **covers**: nGPT preset (Adam on `ROW_SPHERE_RAW`), HyperP / synthesis sphere edges, LAMB.
 - **evidence**: `test_range_lists_the_executed_second_moment[sphere(adam, raw)|sphere(adam)|lamb]`.
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py:248`.
 ## O-1b
-- **narrow**: a raw sphere step is Adam's own step, yet `sde.py:511` drops MOVING_BETA_STEP_BOUND (same root as O-1a).
-- **replacement**: read "v sets the step" from O-1a's split.
+- **fixed:** SDE reads `second_moment_sized`. A raw retraction takes the inner Q before retraction, so its second-
+  moment clock and moving-beta step-bound assumption carry over. A normalised sphere fixes the step to lr times
+  radius, and a tangent step uses the unit-ball LMO, so neither size is set by v; normalised Relative similarly
+  divides out RMS(Q). The fixed-radius comment now distinguishes raw steps.
 - **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`.
 - **files**: `sde.py`, `calculus.py`.
 ## O-3
-- **narrow**: `Orthogonal.lag_response` (`calculus.py:1781-1785`) lifts rank with the filter of momentum 0.95, not the
-  executed beta1 of slow memory (validity range only).
-- **replacement**: `lag_response(t, uses, betas)` reads the executed filter.
+- **fixed:** `lag_response(t, uses, betas)` reads the executed momentum filter. For Orthogonal the amplitudes are the
+  singular-value map applied to h_k / (norm(h) sqrt(uses)), with h from `momentum_filter(betas)`: fixed memory uses
+  the declared momentum, slow memory the emitted beta1. Without emitted betas the slow response is undetermined
+  (`None`), so rank-auto validity reports its unproved lag lift instead of using 0.95. Lag counts and bounds propagate
+  optional betas; wrappers and Dual forward them.
 - **covers**: slow-memory Muon / Dual with `rank="auto"`.
 - **evidence**: `test_slow_orthogonal_lag_response_is_not_the_fixed_momentum`.
 - **files**: `calculus.py`.
@@ -115,8 +120,10 @@ in `tests/test_generality_audit_<area>.py`.
 - **evidence**: `test_slow_lamb_is_derived_like_slow_lion`.
 - **files**: `calculus.py`, `relative.py`, `update_norms.py`.
 ## O-1c
-- **narrow**: `sde.py:493` refuses hybrid Adam on a raw sphere as "no running second moment" (O-1a's root).
-- **replacement**: O-1a's `state` declaration.
+- **fixed:** Raw spheres inherit the inner second-moment-sized declaration. Their output grades, first/second clocks
+  and memory class are unchanged, hence the same SDE equations give exactly the inner hybrid Adam lr and beta-gap
+  exponents. The hybrid refusal now tests whether the step is second-moment-sized, independently of the state
+  declaration.
 - **evidence**: `test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam`.
 - **files**: `sde.py`.
 ## S-1
@@ -144,10 +151,15 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: one averaging law over a declared axis (keys, features, depth).
 - **files**: `primitives/base.py`, `attend.py`, `softmax.py`, `claims/`.
 ## A2-2
-- **narrow**: `Stated.rank_one_lift` (`assumptions.py:160`, only user `update_norms.py:401` `SIGN_FULL_RANK`) is a hand
-  flag; `bounds(...)` returns `{}` for Shampoo2 at mlp batch 1.
-- **replacement**: `bounds._rank_one_lift` = gain at rank "one" minus gain at the resolved rank, per transform.
-- **files**: `assumptions.py`, `update_norms.py`, `bounds.py:108-121`, `tests/test_conformance.py` (`_lifts`).
+- **fixed:** `rank_one_lifts` compares total gain at rank one against the resolved transform: entry scale (read via
+  the existing optimizer lr rule on the same parameter) plus `update_gains`, along the requested axis. A flat unit-
+  entry action gains fan_in - rank/2, but entries can also depend on rank. Polar Muon's entry contributes rank/2,
+  cancelling the action difference; Shampoo2's inverse singular map instead makes the rank-one total gain smaller,
+  hence an upper bound. AdaMuon's normalised entries keep its positive difference and lower bound; one-position Adam
+  has zero difference. Controls use rank-one derivations, not hand exponents. Removing `Stated.rank_one_lift` adds no
+  transform hook; a missing optimizer or undetermined entry rule is refused.
+- **files**: `bounds.py`, `assumptions.py`, `update_norms.py`, `tests/test_bounds_rank.py`, `tests/test_conformance.py`.
+
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4
   under CE), the graph path uses CE (`:401`). Documented in `_ModuleRecorder.loss`; = UD10. No verdict divergence shown.
@@ -299,9 +311,10 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: `Constraint.retract`, `.normal`, `.lipschitz` on the class.
 - **files**: `torch_optim.py`, `tangent.py`, `calculus.py`.
 ## O-7
-- **narrow**: dead or duplicate: `SignOrthogonal.execute` (`update_norms.py:483`) = `Orthogonal.execute`;
-  `torch_precond.py:11` re-exports; test-only `KINDS` / `chain_direction`; `Chain.normalises_gradient`.
-- **replacement**: delete, repoint callers.
+- **fixed:** Removed identical SignOrthogonal.execute, torch_precond re-exports and test-only KINDS / chain_direction,
+  and Chain.normalises_gradient. Repository callers now use the transform registry, Transform.execute, the entry rule
+  or newton_schulz directly; no aliases remain.
+
 - **files**: `update_norms.py`, `torch_precond.py`, `calculus.py`.
 ## S-3
 - **narrow**: verdicts / provenance carried as strings and regex-parsed back (`solve.py:2433, 2497, 2506`,

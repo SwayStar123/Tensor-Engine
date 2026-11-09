@@ -851,8 +851,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     orders = clocks.orders
-    if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
-        raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
+    if memory is MemoryClass.HYBRID and not data.second_moment_sized:
+        raise ValueError(f"second_moment_sized: transform {name} has no second-moment-sized step")
     if scale.displacement.axes - {"batch", "tokens"}:
         raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale
@@ -880,7 +880,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
     equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
-    if data.second_moment_normalised and second_moves and not equal_betas:
+    if data.second_moment_sized and second_moves and not equal_betas:
         assumptions.append(MOVING_BETA_STEP_BOUND)      # the O(1) step with a moving b2 is proved for b1 = b2 only
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope
@@ -892,7 +892,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
     # a clock outlasting the run averages the run's steps (`_averaging`); only an uncorrected running second moment
     # (whichever beta it runs on) is then set by its zero init, V ~ (D/B)^(1-a) E g^2, which b does not read
-    uncorrected = data.second_moment_normalised and not data.second_moment_bias_corrected
+    uncorrected = data.second_moment_sized and not data.second_moment_bias_corrected
     if uncorrected and GapOrder.BEYOND in orders and not moment_error:
         moment_error = (f"transform {name}: its uncorrected running second moment under a clock outlasting the run "
                         "(gap order above 1 in D/B) is set by its zero init (pro answer p15 Lemma 3, unverified)")

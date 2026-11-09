@@ -135,7 +135,7 @@ def test_executed_adam_fixed_direction_is_a_scaled_sign_update():
     import math
     import torch
     from tensor_engine.torch_ops import linear
-    from tensor_engine.torch_precond import chain_direction
+    from tensor_engine.calculus import transform_named
     gen = torch.Generator().manual_seed(33)
     G = torch.randn(5, 7, generator=gen, dtype=torch.float64)
     G[0, 0] = 0.0
@@ -146,7 +146,7 @@ def test_executed_adam_fixed_direction_is_a_scaled_sign_update():
         alpha = 0.2 + 3.0 * torch.rand(1, generator=gen, dtype=torch.float64).item()
         if t % 7 == 0:
             alpha = -alpha                                    # sign changes of the schedule are allowed
-        u = chain_direction("adam", alpha * G, state, t, (b1, b2), 0.0)
+        u = transform_named("adam").execute(alpha * G, state, t, (b1, b2), 0.0)
         ma = b1 * ma + (1 - b1) * alpha
         va = b2 * va + (1 - b2) * alpha ** 2
         rho = (ma / (1 - b1 ** t)) / math.sqrt(va / (1 - b2 ** t))

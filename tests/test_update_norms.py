@@ -114,7 +114,7 @@ def test_unit_rms_settings_and_registry():
 def test_unit_rms_rule_data_keeps_the_inners_second_moment(inner, normalised):
     """The batch / duration rule reads the wrapped transform's running second moment (hybrid memory needs one)."""
     data = transform_rule_data(UnitRMS(inner))
-    assert data.second_moment_normalised is normalised and data.memory_class == transform_rule_data(inner).memory_class
+    assert data.second_moment_sized is normalised and data.memory_class == transform_rule_data(inner).memory_class
     if normalised:
         assert schedule(UnitRMS(inner), TrainingScale.weak_force()).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 

@@ -27,7 +27,7 @@ from tensor_engine import validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.bounds import LOWER, UPPER, Bound, rank_one_lifts
 from tensor_engine import primitives
 from tensor_engine.primitives import PRIMITIVES, forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import range_claims
@@ -186,12 +186,12 @@ MLP_KWARGS = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, b
 
 
 def _lifts(graph, opt) -> bool:
-    """Whether a trained parameter's rule states a rank-one first-step lift (`Stated.rank_one_lift`), derived at
+    """Whether a trained parameter's rank-one gain differs from its resolved gain, derived at
     `MLP_KWARGS`' counts (`validate.at_measurement`)."""
     measured_graph = validate.at_measurement(graph, MLP_KWARGS["base"], {}, batch=MLP_KWARGS["batch"],
                                              seq=MLP_KWARGS["seq"])
     d = derive_for(measured_graph, opt, init_independent_of=("depth",))
-    return any(s.rank_one_lift for stated in d.param_stated.values() for s in stated)
+    return bool(rank_one_lifts(d, "width"))
 
 
 def _seen_above(checks, allowance) -> set[tuple[str, str]]:

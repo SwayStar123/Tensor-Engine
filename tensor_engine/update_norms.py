@@ -84,9 +84,9 @@ class UnitRMS(Wrapper):
     scalar_multiple = True
     clip_premise = None         # the rescale to a target RMS sets the step's size, as the clip would
 
-    def lag_response(self, t, uses):
+    def lag_response(self, t, uses, betas=None):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
-        return self.inner.lag_response(t, uses) if self.by == "shape" else None
+        return self.inner.lag_response(t, uses, betas) if self.by == "shape" else None
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -302,6 +302,8 @@ class Balanced(Transform):
     normalises_after_filter = True
     output = MOMENTUM / Norm(MOMENTUM, "row and column norms")     # alternating l2 normalisations (`balance`)
 
+    state_moments = frozenset(("first",))
+
     def below_damping_degree(self):
         return None
 
@@ -411,11 +413,11 @@ SIGN_FULL_RANK = Stated(
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
     "(uses, or momentum history), whose mixed modes it lifts while they stay above its crossover: measured flat below "
     "n ~ 10^3 (findings_log 2026-10-30, tests/test_update_norms.py). Beyond, the flat rule (emitted at every width) is "
-    "open.", rank_one_lift=True)        # a first step with one use is rank one: above the flat rule
+    "open.")
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
-    "input: above the flat rule by the gain ratio (`SIGN_FULL_RANK.rank_one_lift`, tests/test_conformance.py "
+    "input: above the flat rule by the gain ratio (`bounds.rank_one_lifts`, tests/test_conformance.py "
     "test_mlp_width).")
 SIGN_SHARED_INPUT = Stated(
     "sign_shared_input",
@@ -476,7 +478,7 @@ class SignOrthogonal(Orthogonal):
         reading = read_rank(geometry, self)
         return reading.rank == "one" and reading.base == 1 and self.momentum == 0
 
-    def lag_response(self, t, uses):
+    def lag_response(self, t, uses, betas=None):
         """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
         return None
 
@@ -490,9 +492,6 @@ class SignOrthogonal(Orthogonal):
 
     def below_damping_degree(self):
         return None
-
-    def execute(self, g, state, t, betas, eps, *, weight=None):
-        return self.orthogonaliser(self.filtered(g, state, betas), eps=eps)
 
     def filtered(self, g, state, betas):
         """Sign(M): the spectral ball's LMO acts on it."""
@@ -576,12 +575,16 @@ class PostSecondMoment(Wrapper):
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
     inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
-    second_moment_normalised = True
+    second_moment_sized = True
     second_moment_bias_corrected = False    # uncorrected, as published
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     clip_premise = None             # and renormalises a clipped step
     spectral = False                # D Q is not U f(S) V^T
+
+    @property
+    def state_moments(self):
+        return self.inner.state_moments | frozenset(("second",))
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)

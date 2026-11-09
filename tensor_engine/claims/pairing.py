@@ -192,7 +192,7 @@ MOMENTUM_LATE_STEP_NO_PAIRING = Claim(
 
 ORTHOGONAL_PAIRING = Claim(
     name="orthogonal_pairing",
-    used_by=f"{_NOT_ROUTED}: calculus.Orthogonal (Muon, executed `torch_precond.orthogonalise` = `Ops.orthogonalise`)",
+    used_by=f"{_NOT_ROUTED}: calculus.Orthogonal (Muon, executed `newton_schulz.orthogonalise` = `Ops.orthogonalise`)",
     statement=("For G = U diag(s) V^T with orthonormal columns in U and V and s >= 0 (any thin SVD, zero singular "
                "values allowed): (i) the exact polar factor U V^T pairs as the nuclear norm, <G, U V^T>_F = "
                "sum_k s_k = ||G||_*, which is >= ||G||_F (exact); (ii) the executed Newton-Schulz quintic "

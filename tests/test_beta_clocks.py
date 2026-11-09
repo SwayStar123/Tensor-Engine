@@ -64,7 +64,7 @@ def test_a_clock_outlasting_the_run_derives_as_the_slow_clock_when_bias_correcte
 def test_an_uncorrected_second_moment_under_a_clock_outlasting_the_run_is_refused(clocks):
     """AdaMuon's V runs on beta1, uncorrected: either clock beyond the horizon leaves it set by its zero init."""
     transform = PostSecondMoment(inner=Orthogonal(memory_class="slow"), beta=None)
-    assert transform.second_moment_normalised and not transform.second_moment_bias_corrected
+    assert transform.second_moment_sized and not transform.second_moment_bias_corrected
     result = schedule(transform_rule_data(transform, memory_clocks=clocks), _scale(**DECLARED))
     assert isinstance(result.lr, Undetermined)
     assert "uncorrected running second moment under a clock outlasting the run" in result.lr.reason

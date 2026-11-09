@@ -1,4 +1,5 @@
 # Done
+- **Audit group 3 (task 108, 2026-11-09).** Executed moments separated from step sizing; raw spheres retain Adam schedules; lag lifts read executed betas; rank-one bounds derive from gain rules; duplicate optimizer helpers removed. O-1a/b/c, O-3, A2-2, O-7 closed; O-4 remains task 79.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
