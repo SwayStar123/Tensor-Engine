@@ -360,6 +360,7 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
 
     original = collect._seed_curves
 
+    # one refusal per `_arm21` call relies on it calling `_seed_curves` exactly once and not catching `Diverged`
     def seed_curves(*args):    # the collector's own, counting its refusals
         try:
             return original(*args)

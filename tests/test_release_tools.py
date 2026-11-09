@@ -1220,6 +1220,7 @@ def _counts(root):
 def _rewrite_targets(root, label, fields):
     """Overwrite the target runs of the seeds in ``fields`` ({seed ≥ 2: fields}) per architecture (where they exist);
     tuned SP's are the seeds at its best seed-1 grid point, which no rewrite moves, so the runs are read once."""
+    assert 1 not in fields    # seed 1 sets the target
     runs = [row for row in analyze.load_runs(root) if row["stage"] == "T"]
     for arch in ("llama", "deepseek"):
         arm = [row for row in runs if row["arch"] == arch and analyze.target_arm(row) == label]
