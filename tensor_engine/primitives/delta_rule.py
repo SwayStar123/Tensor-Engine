@@ -34,7 +34,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Envelope, Mono, Scale, mono_max, mono_min
-from ..graph import Graph, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
@@ -636,7 +636,7 @@ def conformance_graph() -> Graph:
     g = Graph()
     d_in, d, heads = g.dim("in"), g.dim("d", width=1), g.dim("heads")
     dk, dv, hv, out = g.dim("dk", width=1), g.dim("dv", width=1), g.dim("hv", width=1), g.dim("out")
-    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+    h = g.norm(g.linear(g.input("x", d_in, encoding=DENSE), d, "W_in"), "h")
     q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
     k = g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2")
     v = g.linear(h, (heads, dv), "W_v")

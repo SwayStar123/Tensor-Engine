@@ -140,10 +140,10 @@ def _graph(gate):
     g = Graph()
     f, t, scalar = g.dim("F", width=1), g.dim("T", width=1), g.dim("scalar")
     one = g.input("one", scalar, encoding="dense")
-    ones_f = g.expand(one, (f,), "ones_f")
+    ones_f = g.expand(one, (f,), "ones_f", new=())
     z0, z1 = g.linear(ones_f, t, "W"), g.linear(ones_f, t, "V")
     if GATES[gate][1]:
-        z1 = g.add(z1, g.expand(one, (t,), "bias"), "1+z1")
+        z1 = g.add(z1, g.expand(one, (t,), "bias", new=()), "1+z1")
     z2 = g.linear(g.mul(g.act(z0, ACTS[gate], name="a0"), z1, "gate"), f, "Wt", shared="W")
     g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"))
     return g

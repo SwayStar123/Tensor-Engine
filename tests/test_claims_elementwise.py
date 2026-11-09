@@ -101,7 +101,7 @@ def _structural_graph():
     heads, hd = g.dim("heads", width=1), g.dim("head_dim")
     x = g.input("x", d_in)
     cat = g.concat([g.linear(x, n, "W1"), g.linear(x, n, "W2")], (g.dim("cat", width=1),), "cat")
-    big = g.expand(g.linear(x, kv, "Wk"), (kv, grp), "rep")
+    big = g.expand(g.linear(x, kv, "Wk"), (kv, grp), "rep", new=(1,))
     a = g.linear(x, (heads, hd), "Wa")
     shared_gain = g.gain(a, "shared_gain", (hd,))
     shared_bias = g.bias(a, "shared_bias", dims=(hd,), zero_init=False)

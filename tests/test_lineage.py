@@ -487,7 +487,7 @@ def test_a_branch_reading_the_multi_stream_without_a_fresh_weight_is_correlated(
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
-    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "stream",
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
                  depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
     A = g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A")
@@ -1089,7 +1089,7 @@ def test_a_score_bias_keeps_its_input_law_unless_a_random_table_skips_pairs(zero
     if not skips:
         op.attrs["index_table"] = tuple(tuple(max(row, 0) for row in keys) for keys in op.attrs["index_table"])
     sweep = SimpleNamespace(out=SimpleNamespace(zero=frozenset({op.param.name} if zero else ()),
-                                                pretrained=frozenset()))
+                                                pretrained=frozenset(), reread=frozenset()))
     assert of(op).law(op, ["gaussian"], sweep) == law
 
 
@@ -1342,7 +1342,7 @@ def test_a_mix_of_copies_over_a_growing_count_is_a_law_of_large_numbers_sum():
     vocab, d, n = g.dim("vocab"), g.dim("d"), g.dim("n", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     w = g.act(g.linear(g.input("other", vocab), n, "W"), "sigmoid", name="w")
-    out = g.mix(w, g.expand(x, (n, d), "copies"), n, "sum")
+    out = g.mix(w, g.expand(x, (n, d), "copies", new=(0,)), n, "sum")
     g.loss(g.linear(out, vocab, "head"))
     (contraction,) = [c for c in provenance.init_coherence(g) if c.kind == "mix"]
     assert contraction.coherent and contraction.reason == "terms read embed at several coordinates"
@@ -1604,7 +1604,7 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
     g = Graph()
     vocab, d, half, two = g.dim("vocab"), g.dim("d", width=1), g.dim("half"), g.dim("two")
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    q, k = (g.expand(g.linear(x, half, f"W_{n}"), (half, two), n) for n in "qk")
+    q, k = (g.expand(g.linear(x, half, f"W_{n}"), (half, two), n, new=(1,)) for n in "qk")
     scores = g.contract(q, k, over=(half, two), name="scores")
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, d, "W_v"), "attn"), vocab, "head"))
     found, stated = correlated_operands(g)

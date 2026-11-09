@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rulelang
 from ..exponents import ONE
-from ..graph import Dim, count_value
+from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
@@ -167,7 +167,7 @@ def conformance_graph():
 
     g = Graph()
     width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     spatial = g.reshape(h, h.dims, "spatial")
     spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
     transformed = g.spatial_transform(spatial, "nearest", ("interpolate", (2, 3)),
