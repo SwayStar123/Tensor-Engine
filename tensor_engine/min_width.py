@@ -22,6 +22,7 @@ from .claims.coefficient_certificates import claim_enclosure, theta, upper_sqrt
 from .constants import act_moment, act_rms
 from .exponents import ONE
 from .netsor import Combine, Identity, MatMul, Nonlin, Outside, Step, instructions, program
+from .graph import DENSE
 from .param_geometry import is_lookup_input
 from .sde import Undetermined
 
@@ -111,7 +112,7 @@ def min_widths_module(traced, scale: Mapping[str, float], factor: float, delta: 
 
 def _stated(model, inputs) -> dict[str, tuple[float, ...]]:
     """The stated mean squares, checked against the graph's dense inputs."""
-    dense = {t.name for t in model.graph.tensors.values() if t.producer is None and t.encoding == "dense"}
+    dense = {t.name for t in model.graph.tensors.values() if t.producer is None and t.encoding == DENSE}
     stated = {name: tuple(values) for name, values in (inputs or {}).items()}
     if set(stated) - dense:
         raise ValueError(f"inputs {sorted(set(stated) - dense)} are not dense graph inputs (dense: {sorted(dense)})")
@@ -220,7 +221,7 @@ def _positions(x, stated) -> list[float | None] | Undetermined:
     """The stated mean square of input ``x`` at each position (one-hot: one class, None)."""
     if is_lookup_input(x):
         return [None]
-    if x.encoding != "dense":
+    if x.encoding != DENSE:
         return Undetermined(f"input {x.name!r} ({x.encoding}) has no stated law")
     if x.name not in stated:
         return Undetermined(f"dense input {x.name!r}: state the mean square of its fixed vectors (inputs=)")

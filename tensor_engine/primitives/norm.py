@@ -16,8 +16,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
-                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient, param_axes,
-                   same_axes, suffix_axes)
+                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -132,17 +132,19 @@ class Norm(Primitive):
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", eps: float = 1e-12,
-             constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False) -> Tensor:
+             constant_gain: float = 1.0, default_eps: bool = False, clamp: bool = False,
+             param_name: str | None = None) -> Tensor:
         """Normalise over a feature suffix ``over`` or an explicit `Reduction` over executed axes (BatchNorm's batch and
         positions, GroupNorm's channel groups and positions, `F.normalize` over any axis). ``clamp``: an l2 norm clamped
-        below at its eps (`F.normalize`) instead of eps added to its square."""
+        below at its eps (`F.normalize`) instead of eps added to its square. ``param_name``: the gain's name, reused if
+        declared."""
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):
             over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
-        p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
+        p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
         attrs = {"clamp": True} if clamp else {}
         if default_eps:
             attrs["default_eps"] = True
@@ -220,9 +222,12 @@ class Norm(Primitive):
 
     def law(self, op, ins, sweep):
         # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its
-        # statistic a law-of-large-numbers constant)
+        # statistic a law-of-large-numbers constant) unless a gain of unknown value multiplies it (a scale mixture)
         group = _feature_group(op)
-        return None if group is None else "gaussian" if group == "growing" and ins[0] == "gaussian" else "steady"
+        if group is None:
+            return None
+        known = op.param is None or unknown_value(op) is None
+        return "gaussian" if group == "growing" and ins[0] == "gaussian" and known else "steady"
 
     def own_gains(self, op):
         # divides by its input's scale, times its gain's sign; a statistic over a growing count of trailing features
@@ -265,7 +270,7 @@ class Norm(Primitive):
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; gains are deterministic
+        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
     def constants(self, op, step):
         import torch
@@ -343,12 +348,12 @@ class Norm(Primitive):
         return gain, xs[0][1]
 
     def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.ones(shape) * scale        # gains start at their scale
+        return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled
+        refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")

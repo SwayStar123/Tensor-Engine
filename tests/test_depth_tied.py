@@ -15,11 +15,12 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles, rules
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
-from tensor_engine.primitives import of
+from tensor_engine.primitives import differs_at_init, of
+from tensor_engine.primitives.base import IDENTICAL_PART
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
@@ -182,17 +183,19 @@ def test_per_block_writes_of_the_same_input_stay_a_clt_sum(write):
     assert derive_for(_added_every_block(write, HALF), ADAM).issues == []
 
 
-def test_a_pretrained_per_block_gain_differs_across_blocks():
+def test_a_pretrained_per_block_gain_is_read_coherently_as_a_bound():
     """The norm's gain pretrained per block (frozen, `pretrained=True`): no longer its ones in every block, so the writes
-    differ and stay a CLT sum."""
+    are not identical, but their mean over the blocks is not known: the part it carries is read coherently, the upper
+    bound, and stated."""
     g = _added_every_block("gain", Mono.of(depth=-1))
     g.freeze("c_norm", pretrained=True)
     assert roles.identical_writes(g) == []
     d = derive_for(g, ADAM)
     op = g.tensors["res_c"].producer
     share = of(op).depth_share(op, d)
-    assert (d.assumptions.depth_tied, share.init - d.forward["stream"], share.init_reading) == (
-        (), HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+    assert (d.assumptions.depth_tied, share.init - d.forward["stream"]) == ((), Mono())
+    assert "c_norm, whose value differs per block" in roles.unproved_writes(g)["res_c"]
+    assert any(s.name == "writes mean zero over depth" for s in d.stated)
 
 
 @pytest.mark.parametrize("source", ["table", "buffer", "noise"])
@@ -366,3 +369,313 @@ def test_measured_tied_gradient_accumulation_is_coherent(alpha):
     else:
         assert last.rejects(coherent, at=independent), (last, coherent, independent)
         slope_null.expected_miss(missed, "the coherent gain rests on the violated forward bound (`Derivation.unsound`)")
+
+
+def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
+    """A pre-norm stream whose block writes ``kind``'s write: a dense input projected before the stream ("injected", the
+    same vector in every block) or by each block's own matrix ("projected"), each beside the block's W norm(stream);
+    that input under a fresh dropout mask per block ("dropped") or the block's projection under one ("dropped
+    projection"); a gain of the normalised stream ("stream"); a zero-init writer ("zero"); the input shifted by a
+    per-layer buffer ("buffer"); at the fixed multiplier ``scale``."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    c = g.input("c", g.dim("cond"), encoding="dense")
+    before = g.linear(c, d, "W_c") if kind == "injected" else None
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    rest = g.linear(g.norm(h, "ln", gain=False), d, "W")
+    write = {"injected": lambda: g.add(before, rest, "w"),
+             "projected": lambda: g.add(g.linear(c, d, "W_c"), rest, "w"),
+             "dropped": lambda: g.add(g.dropout(g.norm(g.input("e", d, encoding="dense"), "e_norm", gain=False),
+                                                name="e_drop"), rest, "w"),
+             "dropped projection": lambda: g.dropout(rest, name="w"),
+             "stream": lambda: g.gain(g.norm(h, "ln_s", gain=False), "w", dims=()),
+             "zero": lambda: g.linear(g.norm(h, "ln_z", gain=False), d, "W_z", zero_init=True),
+             "buffer": lambda: g.add(rest, g.offset(g.norm(g.input("e", d, encoding="dense"), "e_norm", gain=False),
+                                                   "e_shift", table="shift"), "w")}[kind]()
+    if kind == "buffer":
+        write.producer.inputs[1].producer.attrs.update(buffer="shift", buffer_axis=-1)
+    h = g.residual(h, write, "res", scale=scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("kind, carries, mean_zero, unproved", [
+    ("injected", True, False, None), ("dropped", True, False, None), ("projected", False, True, None),
+    ("dropped projection", False, True, None),
+    ("zero", False, True, None), ("stream", False, False, "the stream evolves with depth"),
+    ("buffer", True, False, "offset e_shift reads a per-layer buffer")])
+def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_rest(kind, carries, mean_zero, unproved):
+    """`roles.write_means`: a tensor computed before the stream is read whole by every block, a dropout mask passes its
+    mean, each block's own sign-symmetric draw (or a zero init) leaves its product mean zero; the stream itself, or a
+    buffer whose per-layer values the graph does not hold, is not shown either, and is stated."""
+    g = _split_write(kind)
+    op = g.tensors["res"].producer
+    mean = roles.write_means(g, op)[id(op.inputs[1])]
+    assert mean.carries == carries
+    assert (op.output.name in roles.mean_zero_writes(g)) == mean_zero
+    assert roles.unproved_writes(g).get("res") == unproved
+    stated = [s.statement for s in derive_for(g, ADAM).stated if s.name == "writes mean zero over depth"]
+    assert bool(stated) == (unproved is not None)
+
+
+@pytest.mark.parametrize("kind", ["injected", "projected"])
+def test_an_injected_input_adds_coherently_its_per_block_projection_does_not(kind):
+    """At the multiplier L^-1/2: the input projected before the stream is written L times coherently, so its init
+    shrinks until the sum attains the stream; each block's own projection is a CLT sum that attains it at unit init."""
+    g = _split_write(kind, HALF)
+    d = derive_for(g, ADAM)
+    depth = g.tensors["res"].producer.attrs["depth"]
+    assert d.forward["W_c"] + HALF + (depth if kind == "injected" else rules.init_gain(depth)) == d.forward["stream"]
+    assert not d.issues
+
+
+def test_a_dropped_out_input_keeps_its_mean_in_every_block():
+    """A unit input under a fresh dropout mask per block keeps its mean: L coherent writes, held within the stream at
+    the multiplier L^-1, refused at L^-1/2."""
+    assert not derive_for(_split_write("dropped"), ADAM).issues
+    with pytest.raises(DerivationError, match="'res' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(_split_write("dropped", HALF), ADAM)
+
+
+@pytest.mark.parametrize("law, differs", [(None, False), ("const", False), ("normal", True), ("rescaled", True)])
+def test_a_traced_init_law_decides_whether_a_gain_differs_across_blocks(law, differs):
+    """A gain starts at its ones unless a traced module drew it otherwise (`Param.init_law`)."""
+    g = Graph()
+    if law is not None:
+        g.init_laws["gate"] = law
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    assert differs_at_init(g.gain(x, "gated", dims=(), param_name="gate").producer) == differs
+
+
+def _reused_draw(kind: str) -> Graph:
+    """A block write of a draw read by more than one op: a lookup of a table also read outside the block ("shared"), a
+    random gain applied twice ("gain twice": g^2 has a mean), a matrix and its transpose ("transpose": E[A^T A c] = c)."""
+    g = Graph()
+    d, vocab = g.dim("d", width=1), g.dim("vocab")
+    tokens = g.input("tokens", vocab)
+    rows = g.linear(tokens, d, "E")
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    rest = g.linear(g.norm(h, "ln", gain=False), d, "W")
+    if kind == "shared":
+        part = g.linear(tokens, d, "E_b", shared="E")
+    elif kind == "gain twice":
+        g.init_laws["gate"] = "normal"
+        part = g.gain(g.gain(g.norm(rows, "e_norm", gain=False), "g1", dims=(), param_name="gate"), "g2", dims=(),
+                      param_name="gate")
+    else:
+        part = g.linear(g.linear(g.norm(rows, "e_norm", gain=False), d, "A"), d, "A_t", shared="A",
+                        parameter_transpose=True)
+    h = g.residual(h, g.add(part, rest, "w"), "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head", shared="E", scale=None))
+    return g
+
+
+@pytest.mark.parametrize("kind", ["shared", "gain twice", "transpose"])
+def test_a_draw_read_by_more_than_one_op_is_not_read_as_mean_zero(kind):
+    """A sign flip of a draw another op also reads need not negate the write: not mean zero, stated."""
+    g = _reused_draw(kind)
+    assert roles.mean_zero_writes(g) == [] and "res" in roles.unproved_writes(g)
+
+
+def test_an_exactly_unit_stream_with_a_repeated_write_derives():
+    """A unit stream (`Graph.require_unit`) whose write has a part identical in every block: one of its forward terms is
+    unit."""
+    g = _split_write("injected")
+    g.require_unit(g.tensors["res"])
+    d = derive_for(g, ADAM)
+    assert d.forward["res"] == Mono() and not d.issues
+
+
+@pytest.mark.parametrize("kind", ["table", "const bias", "kept bias", "tied bias", "tied bias, gain", "zero bias",
+                                  "random bias"])
+def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coherently(kind):
+    """A fixed table, or a bias of constant traced law or tied across depth (also before a gain), added in every block
+    to each block's own projection: the added term is the same vector in every block, read coherently at its op's
+    output scale (an upper bound, stated): held within the stream at L^-1, refused at L^-1/2. A zero or per-block
+    random bias adds no such term; a kept law's (traced "rescaled") is unproved, stated."""
+    def graph(scale):
+        g = Graph()
+        d = g.dim("d", width=1)
+        h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+        rest = g.linear(g.norm(h, "ln", gain=False), d, "W")
+        if kind == "table":
+            w = g.offset(rest, "w", table="shift")
+        else:
+            g.init_laws["b"] = {"const bias": "const", "zero bias": "const", "kept bias": "rescaled"}.get(kind)
+            w = g.bias(rest, "w", zero_init=kind == "zero bias", param_name="b")
+            if kind.startswith("tied bias"):
+                g.tie_depth("b")
+            if kind.endswith("gain"):
+                w = g.gain(w, "w_gain", dims=())
+        g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=scale), "ln_f"), g.dim("out"), "W_out"))
+        return g
+    g = graph(Mono.of(depth=-1))
+    if kind == "kept bias":         # a kept law's per-block values are not known: neither identical nor mean zero
+        assert roles.mean_zero_writes(g) == [] and "whose value differs per block" in roles.unproved_writes(g)["res"]
+        return
+    if kind.endswith(("zero bias", "random bias")):
+        assert roles.mean_zero_writes(g) == ["res"] and not derive_for(graph(HALF), ADAM).issues
+        return
+    assert roles.mean_zero_writes(g) == [] and "adds a term identical in every block" in roles.unproved_writes(g)["res"]
+    assert not derive_for(g, ADAM).issues
+    with pytest.raises(DerivationError, match="'res' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(graph(HALF), ADAM)
+
+
+def test_a_hyper_residual_reads_its_branchs_identical_part_coherently():
+    """A hyper-residual branch adding the stream's input (computed before it) to each block's MLP: its write's identical
+    part is summed coherently in the forward and in the blocks' share, and its per-block write weights are stated."""
+    g = Graph()
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
+    c = g.act(g.bias(g.linear(x, (n,), "W_post"), "S_post", zero_init=True), "sigmoid", name="C")
+    b = g.sinkhorn(g.bias(g.linear(x, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B")
+    branch = g.add(x, g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down"), "w")
+    h = g.hyper_residual(h, b, c, branch, "res", scale=Mono.of(depth=-1))
+    pre = g.act(g.bias(g.linear(g.norm(h, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre", zero_init=True),
+                "sigmoid", name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, h, n, "collapse"), "ln_f"), vocab, "head"))
+    d = derive_for(g, ADAM)
+    op = g.tensors["res"].producer
+    share = of(op).depth_share(op, d)
+    clt = d.forward["W_down"] + Mono.of(depth=-1) + rules.init_gain(op.attrs["depth"])
+    assert share.init_reading == IDENTICAL_PART and not share.init.le(clt)
+    assert "weighs its writes by inputs that differ per block" in roles.unproved_writes(g)["res"]
+
+
+def _drawn_parameters(law, init_law):
+    """The stored gain, norm gain and normalised residual step of a GraphModel built at ``init_law``, their traced law
+    ``law`` (None: none)."""
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    g = Graph()
+    d = g.dim("d", width=1)
+    if law is not None:
+        g.init_laws.update(gate=law, ln=law, step=law)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "st", depth=Mono.of(depth=1))
+    h = g.residual(h, g.gain(g.norm(h, "ln"), "a", dims=(d,), param_name="gate"), "r", normalized="step")
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), g.dim("out"), "W_out"))
+    derivation = derive_for(g, ADAM)
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"in": 4, "d": 16, "out": 4}, AxisRatios({"width": 256}), {"st": 1}), init_law=init_law)
+    return g, {name: model.params[GraphModel.key(name, 0)].detach().flatten() for name in ("gate", "ln", "step")}
+
+
+@pytest.mark.parametrize("law, init_law", [(None, "gaussian"), ("normal", "gaussian"), ("normal", "uniform"),
+                                           ("normal", "orthogonal")])
+def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
+    """Through `GraphModel`: a gain, a norm's gain and a normalised residual's step start at one value, or, under a
+    traced "normal" law, are drawn from the selected init law at that value's RMS (kurtosis 3 Gaussian, 9/5 uniform;
+    an orthogonal draw is a random direction), as `differs_at_init` reads them."""
+    from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
+    g, params = _drawn_parameters(law, init_law)
+    _, constant = _drawn_parameters(None, init_law)
+    for name, p in params.items():
+        op = next(o for o in g.ops if o.param is not None and o.param.name == name)
+        assert differs_at_init(op) == (law == "normal")
+        if law is None:
+            assert (p == p[0]).all()
+            continue
+        assert abs(p.mean()) < 4 * p.std() / len(p) ** 0.5
+        assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < 0.1, name
+        if InitLaw(init_law) == InitLaw.ORTHOGONAL:     # one random direction: its norm is exactly the scale's
+            assert abs(p.norm() / (constant[name][0] * len(p) ** 0.5) - 1) < 1e-4, name
+        else:
+            kurtosis = ((p - p.mean()) ** 4).mean() / p.var(unbiased=False) ** 2
+            assert abs(kurtosis.item() - ENTRY_KURTOSIS[InitLaw(init_law)]) < 0.4, (name, kurtosis)
+
+
+def test_a_drawn_gain_refuses_the_readings_of_a_known_value():
+    """First-step coefficients read a gain as a known value, and a norm with a drawn gain has no Gaussian law (an
+    independent Gaussian gain times a normalised Gaussian has kurtosis 9), only a steady mean square."""
+    g = Graph()
+    g.init_laws.update(gate="normal", ln="normal")
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    for op in (g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer):
+        with pytest.raises(NotImplementedError, match="random draw at init, read as a known value"):
+            of(op).first_step(op, None, None, None)
+    from types import SimpleNamespace
+    norm = g.tensors["ln"].producer
+    assert of(norm).law(norm, ["gaussian"], SimpleNamespace()) == "steady"       # not Gaussian: a scale mixture
+
+
+@pytest.mark.parametrize("again", [True, False])
+def test_a_random_bias_read_again_leaves_no_mean_zero_certificate(again):
+    """(A x + b) * g with b a per-block random bias and g = b read again: its mean given the earlier blocks is E[b^2],
+    not zero, so b is a source of its own (`provenance.reread_params`) and the write is stated; with g a draw of its
+    own the product is odd under A's flip and mean zero."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    t = g.bias(g.linear(g.norm(h, "ln", gain=False), d, "A"), "t", zero_init=False, param_name="b")
+    if not again:
+        g.init_laws["g"] = "normal"
+    w = g.gain(t, "w", dims=(d,), param_name="b" if again else "g")
+    g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=Mono.of(depth=-1)), "ln_f"), g.dim("out"), "W_out"))
+    assert (roles.mean_zero_writes(g) == ["res"]) != again
+    assert ("bias t reads b, whose value differs per block" in roles.unproved_writes(g).get("res", "")) == again
+
+
+def test_a_bias_read_by_two_uses_makes_their_contraction_coherent():
+    """contract(A n + b, C n + b) over a growing dim sums b_i^2: coherent (LLN), not the CLT sum of odd operands."""
+    from tensor_engine.provenance import init_coherence
+    g = Graph()
+    d = g.dim("d", width=1)
+    n = g.input("n", g.dim("in"), encoding="dense")
+    a = g.bias(g.linear(n, d, "A"), "a", zero_init=False, param_name="b")
+    c = g.bias(g.linear(n, d, "C"), "c", zero_init=False, param_name="b")
+    g.loss(g.contract(a, c, (d,), "s"))
+    (found,) = init_coherence(g)
+    assert found.coherent and found.reason == "operands share b"
+    a.producer.param.zero_init = True           # a zero b: the operands are odd under A and C
+    (found,) = init_coherence(g)
+    assert not found.coherent
+
+@pytest.mark.parametrize("law", [None, "normal"])
+def test_own_rows_refuse_a_gain_of_unknown_value_on_their_path(law):
+    """A tied use's own rows read through a gain: a constant gain's ones are a known coefficient; a drawn one's sum over
+    the rows is a CLT sum, not the coherent one, so `own_rows` has no rule there."""
+    from tensor_engine import provenance
+    from tensor_engine.own_rows import own_rows
+    g = Graph()
+    hidden, code = g.dim("hidden", width=1), g.dim("code")
+    if law is not None:
+        g.init_laws["gg"] = law
+    a = g.gain(g.linear(g.linear(g.input("x", g.dim("in")), code, "V1"), hidden, "Wt"), "ga", dims=(hidden,),
+               param_name="gg")
+    g.loss(g.linear(a, code, "Wf", shared="Wt"))
+    missing = own_rows(g, provenance.init_provenance(g))["Wf"].missing
+    assert (missing is not None and "gg is a random draw at init" in missing) == (law == "normal")
+
+
+def test_slices_of_a_reread_bias_are_read_coherently_as_a_bound():
+    """`nn.MultiheadAttention` with a random packed `in_proj_bias`: its q, k and v uses each add all of it before
+    slicing, so its entries are read again and it is a source of its own, and the scores' contraction is read coherent
+    (an upper bound: the slices read apart entries; a joint flip of apart sources is not modelled). PyTorch's zero
+    `in_proj_bias` is untouched. Pins the conservative choice."""
+    import torch
+    from torch import nn
+    from tensor_engine import trace
+    from tensor_engine.provenance import init_coherence, reread_params
+
+    class Net(nn.Module):
+        def __init__(self, w, random):
+            super().__init__()
+            self.inp, self.out = nn.Linear(8, w), nn.Linear(w, 4)
+            self.attn = nn.MultiheadAttention(w, 4, batch_first=True)
+            if random:
+                nn.init.normal_(self.attn.in_proj_bias)
+
+        def forward(self, x):
+            h = self.inp(x)
+            return self.out(self.attn(h, h, h, need_weights=False)[0])
+
+    for random in (False, True):
+        torch.manual_seed(0)
+        g = trace(lambda w: Net(w, random), lambda m: (torch.randn(4, 3, 8),), (16, 32), {"x": "BTF"},
+                  check=False).graph
+        scores = next(c for c in init_coherence(g) if c.op.endswith("scores"))
+        assert "attn.in_proj_bias" in reread_params(g) and scores.coherent == random

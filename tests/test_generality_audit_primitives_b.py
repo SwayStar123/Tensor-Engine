@@ -51,7 +51,7 @@ def _mixed(batch_statistics: bool, doubled: bool) -> Graph:
     g = Graph(seq=Mono.of(seq=1))
     n, d = g.dim("n", base_size=2), g.dim("d", width=1)
     x = g.input("x", g.dim("in"), encoding="dense")
-    m = g.mix(g.linear(x, n, "W_w"), g.expand(g.linear(x, d, "W_v"), (n, d), "copies"), n, "mixed")
+    m = g.mix(g.linear(x, n, "W_w"), g.expand(g.linear(x, d, "W_v"), (n, d), "copies", new=(0,)), n, "mixed")
     if doubled:
         m = g.scale(m, Mono(), "doubled")
     over = (Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))

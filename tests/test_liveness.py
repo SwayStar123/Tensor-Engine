@@ -216,8 +216,9 @@ def grouped_query_graph(sink: bool = False):
     heads, kv, hd = g.dim("heads", width=1), g.dim("kv", width=1), g.dim("head_dim")
     unit = dict(over=(hd,), kind="l2", gain=False)
     q = g.rope(g.norm(g.linear(h, (heads, hd), "W_q"), "q_unit", **unit), "q_rot", hd)
-    k = g.expand(g.rope(g.norm(g.linear(h, (kv, hd), "W_k"), "k_unit", **unit), "k_rot", hd), (heads, hd), "k_all")
-    v = g.expand(g.linear(h, (kv, hd), "W_v"), (heads, hd), "v_all")
+    k = g.expand(g.rope(g.norm(g.linear(h, (kv, hd), "W_k"), "k_unit", **unit), "k_rot", hd), (heads, hd), "k_all",
+                 new=())
+    v = g.expand(g.linear(h, (kv, hd), "W_v"), (heads, hd), "v_all", new=())
     scores = g.keymask(g.contract(q, k, over=hd, name="scores"), "recent", "window", count=2)
     probs = g.sink_softmax(scores, "probs", mask="none") if sink else g.softmax(scores, "probs", mask="none")
     g.loss(g.linear(g.reshape(g.attend(probs, v, "attended"), (d,), "merge"), g.dim("out"), "W_out"))
