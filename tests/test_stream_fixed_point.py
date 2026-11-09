@@ -66,7 +66,7 @@ def _settles_at_the_kleene_limit(g, scales, monkeypatch) -> bool:
     d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)})
     assert d.settled and not d.unsettled
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
-    monkeypatch.setattr(solve, "_ratio", lambda *states: None)      # the plain sweeps run to the cap, not stopped
+    monkeypatch.setattr(solve, "_ratio", lambda *_: None)      # the plain sweeps run to the cap, not stopped
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 60)
     kleene = solve._sweep_changes(g, scales, assumptions, {"res": n(depth=-1)}, None, {})[3]
     rays = [{"width": Fraction(1)}, {"depth": Fraction(1)}, {"experts": Fraction(1)},
