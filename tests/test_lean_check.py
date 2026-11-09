@@ -1,8 +1,11 @@
 """`tools/lean_check.py` on a tiny throwaway Lake project (two modules, no Mathlib), run with the real Lean."""
 import json
+import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -218,26 +221,45 @@ def test_dependency_rebuilt_during_save_publishes_nothing(project, monkeypatch, 
     assert incr_state(project) == before
 
 
-def test_same_size_rewrite_of_a_dependency_olean_makes_snapshot_stale(project, capsys):
+def test_dependency_rebuilt_during_the_first_save_publishes_nothing(project, monkeypatch, capsys):
+    monkeypatch.setattr(lean_check, "lean", racing_lean(project, "def a : Nat := 2\n"))
+    assert check(project, capsys) == (3, "lean_check: saved\n" + RACE_MESSAGE)
+    assert incr_state(project) == {}
+
+
+def keep_creation_time(monkeypatch, path):
+    """Windows semantics for ``path``: st_ctime is the creation time, which an in-place rewrite leaves alone."""
+    real, ctime = os.stat, os.stat(path).st_ctime_ns
+
+    def stat(target, *args, **kwargs):
+        result = real(target, *args, **kwargs)
+        if Path(target) != path:
+            return result
+        return SimpleNamespace(st_ino=result.st_ino, st_size=result.st_size, st_mtime_ns=result.st_mtime_ns,
+                               st_ctime_ns=ctime)
+
+    monkeypatch.setattr(os, "stat", stat)
+
+
+def test_same_size_rewrite_of_a_dependency_olean_makes_snapshot_stale(project, capsys, monkeypatch):
     olean = project / ".lake" / "build" / "lib" / "lean" / "A.olean"
-    rebuild_a(project, "def a : Nat := 2\n")
-    check(project, capsys)
     rebuild_a(project, "def a : Nat := 3\n")
     other = olean.read_bytes()
     rebuild_a(project, "def a : Nat := 2\n")
     assert len(other) == olean.stat().st_size
-    assert check(project, capsys) == (1, "lean_check: loaded\n")
-    inode = olean.stat().st_ino
+    check(project, capsys)
+    keep_creation_time(monkeypatch, olean)
+    time.sleep(0.02)
     with open(olean, "r+b") as file:
         file.write(other)
-    assert olean.stat().st_ino == inode
     assert check(project, capsys) == (1, "lean_check: stale-resaved\n")
 
 
 def test_compiler_content_is_part_of_the_identity(project, capsys, monkeypatch):
     compiler = project / "compiler.bin"
     compiler.write_text("one")
-    monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [compiler])
+    real = lean_identity.compiler_files
+    monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [*real(formal), compiler])
     check(project, capsys)
     assert check(project, capsys) == (0, "lean_check: loaded\n")
     compiler.write_text("two")
@@ -286,3 +308,17 @@ def test_lakefile_lean_is_refused(project, capsys):
     (project / "lakefile.lean").write_text("")
     with pytest.raises(SystemExit, match="lakefile.lean"):
         check(project, capsys)
+
+
+@pytest.mark.parametrize("text", ["[]", "not json", '{"inputs": 1, "args": []}', '{"inputs": []}', "{}", '"x"'])
+def test_unusable_fingerprint_counts_as_no_snapshot(project, capsys, text):
+    check(project, capsys)
+    (project / ".lake" / "incr" / "B.snap.fingerprint").write_text(text)
+    assert check(project, capsys) == (0, "lean_check: saved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+
+
+def test_undecodable_fingerprint_counts_as_no_snapshot(project, capsys):
+    check(project, capsys)
+    (project / ".lake" / "incr" / "B.snap.fingerprint").write_bytes(b"\xff\xfe")
+    assert check(project, capsys) == (0, "lean_check: saved\n")
