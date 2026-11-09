@@ -576,7 +576,11 @@ GRAM_ACROSS_POSITIONS = Stated(
     "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
     "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant), and through a "
     "nonlinear map (rank up to min(T, d)) an assumption on the data and the map's kernel, E[K(x_s, x_r)^2] = Theta(1); "
-    "a vanishing kernel leaves the reading an upper bound")
+    "a vanishing kernel leaves the reading an upper bound. An average whose init moment carries the meeting "
+    "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E m^2), rho the "
+    "values' mean correlation across positions (ids: the chance two positions hold one id, 1/vocab for uniform ids) "
+    "and m the row mass: exact for exchangeable positions and weights independent of the values' Gram (the score rows' "
+    "law, `softmax.SCORE_ROWS`); self-attention over repeated ids also repeats their scores, which that law drops")
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -599,7 +603,8 @@ class Correlated:
     odd under a source flip; an own-value flip is a symmetry of the width limit only), so a sum of their second moments
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
-    (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``."""
+    (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
+    ``across``: a meeting only across positions (not at the same ones)."""
     op: str
     kind: str
     reason: str
@@ -611,6 +616,7 @@ class Correlated:
     repeated_ids: bool = False
     logits: str | None = None
     count: Mono | None = None
+    across: bool = False
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -723,7 +729,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             else:
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                       **across)
+                       across=True, **across)
             gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:

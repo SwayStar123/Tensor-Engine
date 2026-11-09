@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
+
+fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent
+pair, so `GraphModel.unpredicted` refused every attention block over raw ids in the unit gauge and in the predicted-RMS
+check (execution golden: attn_unit, 103 lines; grid: attn_plain / attn_scaled / attn_norm_unit; corpus: 0 of 30 ops).
+attend's and pool's init moment already carries it: E|o|^2 = |v|^2 ((1 - rho) E sum p^2 + rho E m^2), rho the values'
+position correlation (ids: 1/vocab). Unit constant at width x2/x4, 400 seeds: executed 0.9956 +- 0.0024 / 0.9994 +-
+0.0015 against 1; without the rho term 0.9817 (12 SE off). `Dependence.across_moment` (attend, pool) exempts a meeting
+only across positions; the delta rule's moment reads it as 0 and still refuses; first-step constants still refuse
+(`tests/test_attention_block_grid.py`).
+
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
 Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after
