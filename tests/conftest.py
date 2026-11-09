@@ -23,7 +23,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
-work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first,
+work units go out longest first (by file_times.json: per file the seconds of the test classes fast / slow / lean the
+selection collects of it; `--shard` weighs a file by all its classes), so the heavy scope starts first,
 except the files with a test that reads a shared build (it requests the build's fixture, `tests.prebuild`): they go
 last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
@@ -51,11 +52,12 @@ import torch
 from packaging.requirements import Requirement
 
 from tests import cached, disk_cache, prebuild
-from tests.prebuild import READERS, Prebuild, cache_root, file_of, shared_build
+from tests.prebuild import READERS, Prebuild, cache_root, file_of, published, shared_build
 from tests.lean_runner import LEAN_SKIP_REASON
 from tools import test_select
 
 ROOT = Path(__file__).parent.parent
+CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
 CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
@@ -336,7 +338,7 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--write-file-times", action="store_true",
-                     help="merge this run's durations per file into tests/file_times.json (a complete run)")
+                     help="merge this run's durations per file and test class into tests/file_times.json (a complete run)")
     parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
@@ -357,16 +359,18 @@ PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword
 
 
 class FileTimes:
-    """Sums the durations of every test report per file and merges them into the table at session end, provided
-    the run completed, every collected test reported, and the tests that failed (in their call phase) are exactly
-    ``expected``."""
+    """Sums the durations of every test report per file and test class and merges them into the table at session
+    end, provided the run completed, every collected test reported, and the tests that failed (in their call phase)
+    are exactly ``expected``. A class none of whose tests ran (lean tests without `lake` skip in no time) is not a
+    measurement: its recorded value stays."""
 
     def __init__(self, expected):
         self.expected = set(expected)
         self.failed = set()     # (node id, phase)
         self.collected = set()
         self.reported = set()
-        self.seconds = {}
+        self.seconds = {}       # file -> class -> seconds
+        self.ran = set()        # (file, class) with a test that was not skipped
 
     def pytest_collection_finish(self, session):
         self.collected.update(item.nodeid for item in session.items)
@@ -376,8 +380,11 @@ class FileTimes:
         self.collected.update(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
-        file = file_of(report.nodeid)
-        self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
+        classes = self.seconds.setdefault(file_of(report.nodeid), {})
+        kind = time_class(report.keywords)
+        classes[kind] = classes.get(kind, 0.0) + report.duration
+        if report.outcome != "skipped":
+            self.ran.add((file_of(report.nodeid), kind))
         self.reported.add(report.nodeid)
         if report.failed:
             self.failed.add((report.nodeid, report.when))
@@ -411,15 +418,24 @@ class FileTimes:
         if refusal:
             writer.line(f"--write-file-times: {refusal}, tests/file_times.json not written", yellow=True)
             return
-        FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds),
+        FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds, self.ran),
                                          indent=1) + "\n")
         if self.expected:
             writer.line(f"--write-file-times: written, expected failures: {sorted(self.expected)}", yellow=True)
 
 
-def merged_times(table, seconds):
-    """``table`` with the entries of the files that ran (``seconds``) replaced, in path order."""
-    return dict(sorted({**table, **{file: round(value, 1) for file, value in seconds.items()}}.items()))
+def time_class(keywords):
+    """The class of a test, from its marker names: lean, else slow, else fast."""
+    return "lean" if "lean" in keywords else "slow" if "slow" in keywords else "fast"
+
+
+def merged_times(table, seconds, ran):
+    """``table`` with the (file, class) entries of ``ran`` replaced by ``seconds`` (file -> class -> s), in path order."""
+    merged = {file: dict(classes) for file, classes in table.items()}
+    for file, classes in seconds.items():
+        merged.setdefault(file, {}).update({kind: round(value, 1) for kind, value in classes.items()
+                                            if (file, kind) in ran})
+    return dict(sorted(merged.items()))
 
 
 def pytest_configure(config):
@@ -495,12 +511,15 @@ def parse_shard(text):
     return index, count
 
 
-def file_weights(times, files):
-    """Seconds per file; a file missing from the table weighs the median of the table's files (1.0 if none).
-    Table entries without a file are ignored."""
-    known = [times[file] for file in files if file in times]
-    default = statistics.median(known) if known else 1.0
-    return {file: times.get(file, default) for file in files}
+def file_weights(times, files, classes=None):
+    """Seconds per file: the sum over its ``classes`` (file -> class names; default every class the table has of it).
+    A file with none of them in the table weighs the median of the others (1.0 if none). Table entries without a
+    file are ignored."""
+    kept = {file: [seconds for kind, seconds in times[file].items() if classes is None or kind in classes.get(file, ())]
+            for file in files if file in times}
+    known = {file: sum(seconds) for file, seconds in kept.items() if seconds}
+    default = statistics.median(known.values()) if known else 1.0
+    return {file: known.get(file, default) for file in files}
 
 
 def assign_shards(weights, count):
@@ -581,13 +600,20 @@ def scope_of(nodeid):
 
 
 @pytest.hookimpl(optionalhook=True)
+def pytest_xdist_node_collection_finished(node, ids):
+    """Every worker's time classes (they must agree), kept for `LongestScopeFirst`'s first assignment."""
+    found = json.loads(published(node.config, node.workerinput["workerid"], "classes").read_text())
+    assert node.config.stash.setdefault(CLASSES, found) == found, "the workers' collections differ in test classes"
+
+
+@pytest.hookimpl(optionalhook=True)
 def pytest_xdist_make_scheduler(config, log):
     if config.getvalue("dist") != "loadfile":
         return None
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), the scopes
+        """Heavy files share a scope; scopes are handed out longest first (by the classes of the collected tests), the scopes
         reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a crashed test is
         not re-run, so the rest of its scope continues."""
 
@@ -600,7 +626,8 @@ def pytest_xdist_make_scheduler(config, log):
         def _assign_work_unit(self, node):
             if self.weights is None:
                 files = {*suite_files(), *(file_of(nodeid) for nodeid in self.collection)}
-                self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files))
+                self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files),
+                                            self.config.stash[CLASSES])
                 self.last = {scope_of(nodeid) for nodeids in self.config.stash[READERS].values()
                              for nodeid in nodeids}
 
@@ -646,8 +673,21 @@ def missing_corpus_packages():
     return missing
 
 
+def classes_of(items):
+    """File -> the time classes of its items."""
+    found: dict = {}
+    for item in items:
+        found.setdefault(file_of(item.nodeid), set()).add(time_class(item.keywords))
+    return {file: sorted(kinds) for file, kinds in found.items()}
+
+
+@pytest.hookimpl(tryfirst=True)     # a worker publishes before xdist reports its collection
 def pytest_collection_finish(session):
-    """Abort the run (never skip) when a selected ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    """An xdist worker publishes the time classes of its collection; aborts the run (never skips) when a selected
+    ``corpus`` test lacks a package of `requirements-corpus.txt`."""
+    config = session.config
+    if hasattr(config, "workerinput"):
+        published(config, config.workerinput["workerid"], "classes").write_text(json.dumps(classes_of(session.items)))
     if any(item.get_closest_marker("corpus") for item in session.items) and (missing := missing_corpus_packages()):
         raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
                                 "pip install -r tests/requirements-corpus.txt")
