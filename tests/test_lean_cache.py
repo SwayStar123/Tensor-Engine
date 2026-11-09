@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests.lean_runner import requires_lean
-from tools import lean_cache
+from tools import lean_cache, r2
 
 DAY = 86400
 
@@ -122,7 +122,7 @@ def project(tmp_path, monkeypatch):
             (cache / "artifacts" / artifact).write_text(artifact * 5)
     monkeypatch.setattr(lean_cache, "FORMAL", formal)
     monkeypatch.setattr(lean_cache, "BUILD", build)
-    for name in lean_cache.CREDENTIALS:
+    for name in r2.CREDENTIALS:
         monkeypatch.setenv(name, "x")
     fake = FakeLake(cache)
     fake.mappings = "\n".join(['"2026-03-17"', *(json.dumps([h(d), a]) for e in TARGETS.values() for d, a, _ in e),
@@ -150,7 +150,7 @@ def test_signature_matches_the_aws_get_object_example():
     empty = hashlib.sha256(b"").hexdigest()
     headers = {"host": "examplebucket.s3.amazonaws.com", "range": "bytes=0-9", "x-amz-content-sha256": empty,
                "x-amz-date": "20130524T000000Z"}
-    value = lean_cache.authorization("GET", "/test.txt", {}, headers, empty, "AKIAIOSFODNN7EXAMPLE",
+    value = r2.authorization("GET", "/test.txt", {}, headers, empty, "AKIAIOSFODNN7EXAMPLE",
                                      "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1")
     assert value == ("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, "
                      "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, "
