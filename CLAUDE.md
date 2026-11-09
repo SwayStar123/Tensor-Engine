@@ -86,9 +86,10 @@ or stated, never filled in empirically. Results resting on an approximation say 
     formalised and statement-reviewed.
   - Lean in local Codex runs stays thin: `lake env lean <file>` against already-built imports, plus `lake build` of
     only the touched leaf modules. No closure or full builds; those go to a cloud verification lead.
-  - Never Codex Cloud: it ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at
-    light). Code with local Codex, push, and send heavy verification (fast tier, full suites, Lean builds) to a ccpool
-    cloud Claude task on the pushed branch.
+  - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
+    it only to run tests on a pushed branch (fast tier, full suites, Lean builds; raw summary lines in its reply):
+    `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
+    status|diff <id>`. Code and review with local Codex.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
   - Local: `codex exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file> "<prompt>" < /dev/null`
     (without `< /dev/null` a background run waits on stdin forever).
