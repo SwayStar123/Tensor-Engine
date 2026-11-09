@@ -58,6 +58,10 @@ theorem ngpt_mlp_transport_identity_holds : ngpt_mlp_transport_identity := by
   exact DepthRay.ngpt_mlp_transport hstep hstep' hdstep haA haB hdA hdB hA hA' hB' hdA' hdB' heps heps' hepsB hA0 hL
     hd0 hd0' hx0 hS hβ hlam hbf0 hsmall
 
+theorem ngpt_transport_local_identity_holds : ngpt_transport_local_identity := by
+  intro n L eps epsB factor A d0 step F K x0 y0 heps heps' hepsB hA hL hd0 hd hx0 hy0 he hK hF j m hjm hmL
+  exact NormStreamJoint.ngpt_transport_local heps heps' hepsB hA hL hd0 hd hx0 hy0 he hK hF j m hjm hmL
+
 theorem ngpt_mlp_transport_init_identity_holds : ngpt_mlp_transport_init_identity :=
   ⟨fun _ _ _ _ _ _ _ _ _ _ _ hn heps heps' hepsB hA hL hd0 hd0' hx0 hS hlam hstep =>
       DepthRay.ngpt_mlp_transport_init hn heps heps' hepsB hA hL hd0 hd0' hx0 hS hlam hstep,
