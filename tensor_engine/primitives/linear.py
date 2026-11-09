@@ -239,7 +239,7 @@ class Linear(Primitive):
             read = (over, out) if transpose else (out, over)
         else:   # the frontend's tied read, possibly through a parameter view (`ParameterMap`): out / over may be its
             transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
-        p = graph._param(shared, *read, shared=True)     # a single matrix, never a stack (group dims ())
+        p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
                          factor=scale, free_axes=free_axes, positions=positions, uses=uses)
 

@@ -827,29 +827,27 @@ def test_a_grouped_weight_read_twice_is_one_parameter(tied, aliases):
     assert traced.aliases == aliases
 
 
-def _grouped_reuse(second_group: int, reuse: str):
-    """A graph whose grouped weight W (2 members) is read again by ``reuse``: grouped with ``second_group`` members
-    of the same (out, in), or a plain linear of that (out, in)."""
+def _grouped_reuse(second_group: int):
+    """A graph whose grouped weight W (2 members) is read again, grouped with ``second_group`` members of the same
+    (out, in)."""
     g = Graph()
     n, out = g.dim("n", width=1, base_size=4), g.dim("out", base_size=4)
     x = g.input("x", (n,))
     groups = {size: g.dim(f"g{size}", base_size=size) for size in {2, second_group}}
     first = g.grouped(x, groups[2], out, "W")
-    second = (g.grouped(x, groups[second_group], out, "W_again", param_name="W") if reuse == "grouped" else
-              g.linear(x, out, "W_again", shared="W"))
+    second = g.grouped(x, groups[second_group], out, "W_again", param_name="W")
     return g, first, second
 
 
-@pytest.mark.parametrize("second_group, reuse", [(3, "grouped"), (2, "linear")])
-def test_a_reused_grouped_weight_read_with_other_members_is_refused(second_group, reuse):
+def test_a_reused_grouped_weight_read_with_other_members_is_refused():
     """F-7: a reuse agrees on the parameter's whole declared shape, its group dims included (else the IR output and
     the executed stack disagree)."""
     with pytest.raises(ValueError, match=r"shared parameter 'W' is declared with \(group, out, in\)"):
-        _grouped_reuse(second_group, reuse)
+        _grouped_reuse(3)
 
 
 def test_a_reused_grouped_weight_read_with_its_members_is_one_parameter():
-    g, first, second = _grouped_reuse(2, "grouped")
+    g, first, second = _grouped_reuse(2)
     assert first.producer.param is second.producer.param and second.dims == first.dims and first.producer.param.tied
 
 

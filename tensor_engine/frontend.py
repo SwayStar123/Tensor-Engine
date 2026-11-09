@@ -2659,8 +2659,10 @@ def _block_graph(module: nn.Module) -> tuple[tuple, tuple]:
     for node in gm.graph.nodes:
         target = node.target
         if node.op == "get_attr":
+            # a tensor fx made (a traced constant) is not the user's attribute: compared by value, named by none
+            named = target if target in dict(module.named_buffers(remove_duplicate=False)) else None
             target = ("parameter", *bind(target)) if target in parameters else (
-                "tensor", slot(("tensor", target), target), encode(gm.get_buffer(target)))
+                "tensor", slot(("tensor", target), named), encode(gm.get_buffer(target)))
         elif node.op == "call_module":
             child = gm.get_submodule(target)
             buffers = tuple((name, tuple(value.shape), str(value.dtype))
