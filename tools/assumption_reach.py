@@ -16,9 +16,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, derive_for, parameterize  # noqa: E402
+from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize  # noqa: E402
 from tensor_engine.assumptions import Rung, Stated  # noqa: E402
-from tests.derivation_grid import RULE_SETTINGS, derivation_cases  # noqa: E402
+from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
@@ -66,25 +66,29 @@ def _corpus_cases() -> dict:
 
 
 def _derive(model: str):
-    """The model's (derivation, optimizer)."""
+    """The model's (derivation, optimizer, the (gauge, training scale) settings its rules are rendered at), as the
+    derivation golden renders it (rank cases at the defaults only)."""
     kind, name = model.split(":", 1)
     if kind == "grid":
         label, make, optimizer, assumptions = next(c for c in derivation_cases() if c[0] == name)
-        return derive_for(make(), optimizer, assumptions), optimizer
+        return derive_for(make(), optimizer, assumptions), optimizer, RULE_SETTINGS
+    if kind == "rank":
+        label, make, optimizer = next(c for c in rank_cases() if c[0] == name)
+        return derive_for(make(), optimizer), optimizer, ((MultiplierFree(), None),)
     from tests.test_community_model_corpus import require_pinned, traced_case
     require_pinned(_corpus_cases()[name].package)
-    return derive_for(traced_case(name).graph, ADAM), ADAM
+    return derive_for(traced_case(name).graph, ADAM), ADAM, RULE_SETTINGS
 
 
 def analyse(model: str) -> tuple[str, dict | None, list[str]]:
     """(model, what it rests on or None when its derivation raised, error lines)."""
     errors = []
     try:
-        derivation, optimizer = _derive(model)
+        derivation, optimizer, settings = _derive(model)
     except Exception as e:
         return model, None, [f"{model}: derivation {type(e).__name__}: {e}"]
     rules_list = []
-    for gauge, ts in RULE_SETTINGS:
+    for gauge, ts in settings:
         try:
             rules_list.append(parameterize(derivation, optimizer, gauge, ts))
         except Exception as e:
@@ -93,7 +97,7 @@ def analyse(model: str) -> tuple[str, dict | None, list[str]]:
 
 
 def models(golden_only: bool) -> list[str]:
-    grid = [f"grid:{label}" for label, *_ in derivation_cases()]
+    grid = [f"grid:{label}" for label, *_ in derivation_cases()] + [f"rank:{label}" for label, *_ in rank_cases()]
     return grid if golden_only else grid + [f"corpus:{name}" for name in _corpus_cases()]
 
 

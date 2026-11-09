@@ -1,8 +1,8 @@
 """Shared derivation cases used by the behaviour dump and rule differential."""
 from dataclasses import replace
 
-from tensor_engine import Assumptions, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
-from tensor_engine.calculus import ADAM, MUON, SGD, Sphere
+from tensor_engine import Assumptions, Graph, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
+from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Kronecker, Orthogonal, Sphere
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
@@ -72,3 +72,30 @@ def derivation_cases():
                 continue
             for oname, opt in OPTIMIZERS.items():
                 yield f"{gname} / {oname} / {aname}", make, opt, a
+
+
+def _rank_graph(inputs: str, base_uses: int, uses):
+    """input (dense 8, or a one-hot vocab of 16 / 256) -> W_in -> W (64 x 64, width) -> head (8), every use counted
+    ``base_uses`` at the base, growing like ``uses``."""
+    g = Graph(uses=uses)
+    d = g.dim("d", width=1, base_size=64)
+    if inputs == "dense":
+        x = g.input("x", g.dim("in", base_size=8), encoding="dense")
+    else:
+        x = g.input("tokens", g.dim("vocab", base_size=int(inputs.removeprefix("vocab"))))
+    h = g.act(g.linear(x, d, "W_in", base_uses=base_uses), "tanh", name="h0")
+    h = g.act(g.linear(h, d, "W", base_uses=base_uses), "tanh", name="h1")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=base_uses))
+    return g
+
+
+def rank_cases():
+    """(label "rank auto <case> / optimizer", graph factory, optimizer): rank="auto" (`calculus.read_rank`) at declared
+    base counts, for Muon (determined lag lift) and Shampoo (undetermined)."""
+    batch, seq = Mono.of(batch=1), Mono.of(seq=1)
+    cases = {"dense R=16 (batch)": ("dense", 16, batch), "dense R=256 (batch)": ("dense", 256, batch),
+             "dense R=8 (seq)": ("dense", 8, seq), "vocab16 R=1024 (batch)": ("vocab16", 1024, batch),
+             "vocab256 R=1024 (batch)": ("vocab256", 1024, batch)}
+    for label, case in cases.items():
+        for oname, opt in (("muon", Chain(Orthogonal(rank="auto"))), ("shampoo", Chain(Kronecker(rank="auto")))):
+            yield f"rank auto {label} / {oname}", (lambda case=case: _rank_graph(*case)), opt
