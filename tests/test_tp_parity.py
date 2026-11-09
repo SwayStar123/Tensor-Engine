@@ -635,11 +635,58 @@ def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
     overlapping = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
     orthogonal = torch.eye(4, dtype=torch.float64)[None]
     expected = f"kept: {UNTRACKED} p@0" if via == "softmax" else f"kept: {NOISY_GAP}"
-    for x, virtual, reported in ((overlapping, 64, True), (overlapping, 4096, via == "softmax"),
-                                 (orthogonal, 64, via == "softmax")):
+    cases = {"overlapping, 64 particles": (overlapping, 64, True),
+             "overlapping, 4096 particles": (overlapping, 4096, via == "softmax"),
+             "orthogonal, 64 particles": (orthogonal, 64, via == "softmax")}
+    for case, (x, virtual, reported) in cases.items():
         model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
         model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
-        assert [i.startswith(expected) for i in model.issues] == ([True] if reported else []), (virtual, model.issues)
+        assert [i.startswith(expected) for i in model.issues] == ([True] if reported else []), (case, model.issues)
+
+
+def test_a_trained_runs_selection_decided_by_noise_is_reported_where_its_selector_is_tracked():
+    """The same top-2 over h_i . h_j after one SGD step of a readout of h, W frozen: the selector's ancestors are not
+    updated, so its noise is tracked (an updated parameter's is not: its gradient's sampled moments) and the step-1
+    selection's gap is reported at 64 particles, not at 4096 (as at init, `test_a_selection_decided_by_...`)."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import NOISY_GAP
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
+    s = g.contract(h, h, over=d, name="s")
+    g.loss(g.keymask(s, "kept", "topk", selector=s, count=2))
+    g.loss(g.linear(g.act(h, "tanh", name="a"), out, "head"))
+    g.freeze("W")
+    der = derive_for(g, SGD)
+    x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+    tokens = torch.zeros(1, 4, dtype=torch.long)
+    for virtual, reported in ((64, True), (4096, False)):
+        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
+        trace = model.train(tokens, tokens, 1, inputs={"x": x})
+        assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
+        model.issues = []
+        model.forward(tokens, step=1, inputs={"x": x})
+        assert [i.startswith(f"kept: {NOISY_GAP}") for i in model.issues] == ([True] if reported else []), virtual
+
+
+def test_noise_through_a_map_with_a_negative_weight_is_unknown():
+    """A stride-W difference x_i - x_{i+W} (W even: the alternating sign pattern flips both alike) and a bilinear
+    x_0 y_0 - x_1 y_1 can cancel a noise whose map of the magnitudes is positive: neither bounds it (`tape.bounded`), so
+    its noise is unknown; a selection (a regroup) carries it."""
+    from tensor_engine.tp.tape import Unknown, carried
+    n = torch.cat([torch.full((4,), 2.0), torch.ones(4)]).double()
+    noise = Series.of(n)
+    assert isinstance(carried(lambda c: c[:4] - c[4:], noise, (8,), "difference"), Unknown)
+    torch.testing.assert_close(carried(lambda c: c.flip(0)[:4], noise, (8,), "selection").coef(0), n.flip(0)[:4])
+    tape = Tape(Layout(Graph(), {}, 1))
+    a = Node(Series.of(torch.ones(1, 2, dtype=torch.float64)), ("B", "F"), (1, 2), "a")
+    b = Node(Series.of(torch.tensor([[1.0, 0.5]], dtype=torch.float64)), ("B", "F"), (1, 2), "b")
+    a.noise = lambda: Series.of(torch.tensor([[1.0, 0.5]], dtype=torch.float64))
+    b.noise = lambda: Series()
+    weights = torch.tensor([1.0, -1.0], dtype=torch.float64)
+    product = tape.bilinear(lambda x, y: (x * y * weights).sum(-1, keepdim=True), a, b, ("B", "F"), name="cancel")
+    assert isinstance(product.noise(), Unknown)
 
 
 def test_entries_equal_up_to_rounding_tie_in_a_selection():
@@ -648,6 +695,16 @@ def test_entries_equal_up_to_rounding_tie_in_a_selection():
     from tensor_engine.tp.select import topk_mask
     value = Series.of(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64))
     assert topk_mask(value, 1, -1, (1, 3), noise=Series())[1:] == (1, 0)
+
+
+def test_a_selection_its_rounding_decides_is_a_tie():
+    """Two entries tie to rounding at order 0 and the first is larger at r^-1/2; the exact sort ranks the second first
+    (its rounding up): the selection rests on rounding, so it is counted as a tie, not read as decided at r^-1/2."""
+    from tensor_engine.tp.select import topk_mask
+    value = Series({Fraction(0): Term(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64), {}),
+                    Fraction(-1, 2): Term(torch.tensor([[0.2, 0.1, 0.0]], dtype=torch.float64), {})})
+    chosen, ties, unresolved = topk_mask(value, 1, -1, (1, 3), noise=Series())
+    assert chosen.tolist() == [[False, True, False]] and (ties, unresolved) == (1, 0)
 
 
 def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():

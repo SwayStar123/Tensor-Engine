@@ -427,8 +427,8 @@ class Route(Primitive):
         keep, ties, unresolved = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape,
                                            noise=selector_noise(scores, model.issue, op.output.name))
         if ties:
-            model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
-                        "member index)")
+            model.issue(f"{op.output.name}: the selection ties (to rounding) where it decides at {ties} positions "
+                        "(broken by member index or rounding)")
         if unresolved:
             model.issue(f"{op.output.name}: {NOISY_GAP} at {unresolved} positions")
         selected = model.fixed_map(scores, lambda a: a * keep, scores.axes)

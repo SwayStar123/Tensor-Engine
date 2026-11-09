@@ -245,8 +245,8 @@ class Keymask(Primitive):
             chosen, ties, unresolved = topk_mask(selector.value, count, 2, selector.shape, allowed,
                                                  selector_noise(selector, model.issue, op.output.name))
             if ties:
-                model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} rows (broken by key "
-                            "position)")
+                model.issue(f"{op.output.name}: the selection ties (to rounding) where it decides at {ties} rows "
+                            "(broken by key position or rounding)")
             if unresolved:
                 model.issue(f"{op.output.name}: {NOISY_GAP} at {unresolved} rows")
             keep = chosen.reshape(chosen.shape + (1,) * (len(scores.shape) - len(selector.shape)))

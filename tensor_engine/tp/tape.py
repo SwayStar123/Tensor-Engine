@@ -76,15 +76,34 @@ def bound(series: list, shape: tuple) -> Series:
     return Series({e: Term(v, {}) for e, v in total.items()})
 
 
+PROBES = 4      # seeded random sign patterns `bounded` tries besides the alternating one
+
+
+def bounded(fn, v: torch.Tensor) -> torch.Tensor | None:
+    """fn(v) for a linear fn and v >= 0, if fn bounds every sign flip of v's entries, |fn(s v)| <= fn(v), as a map of
+    nonnegative weights does (a selection, a regroup, a sum); else None. Tested on v and on ones, with the alternating
+    and `PROBES` random sign patterns: a negative weight (x_i - x_j, any stride) fails a pattern with probability 1/2
+    per output entry it reaches."""
+    gen = torch.Generator().manual_seed(0)
+    patterns = [1 - 2 * (torch.arange(v.numel()) % 2)] + [1 - 2 * torch.randint(0, 2, (v.numel(),), generator=gen)
+                                                          for _ in range(PROBES)]
+    mapped = fn(v)
+    for x, image in ((v, mapped), (torch.ones_like(v), None)):
+        image = fn(x) if image is None else image
+        if bool((image < 0).any()):
+            return None
+        for signs in patterns:
+            if not bool((fn(x * signs.reshape(v.shape).to(v.dtype)).abs() <= image * (1 + 1e-9) + 1e-300).all()):
+                return None
+    return mapped
+
+
 def carried(fn, noise: Series, shape: tuple, where: str) -> Series | Unknown:
-    """``noise`` through a fixed linear map: fn of it, if fn bounds the map of any signs of it (a selection, a regroup,
-    a sum: |fn(s n)| <= fn(n)); else `Unknown`."""
+    """``noise`` through a fixed linear map fn, if fn bounds it under sign flips (`bounded`); else `Unknown`."""
     out = Series()
     for e, t in noise.terms.items():
-        n = t.coef.expand(shape).contiguous()
-        signs = 1 - 2 * (torch.arange(n.numel()) % 2).reshape(n.shape).to(n.dtype)
-        mapped, flipped = fn(n), fn(n * signs)
-        if bool((mapped < 0).any()) or not bool((flipped.abs() <= mapped * (1 + 1e-9) + 1e-300).all()):
+        mapped = bounded(fn, t.coef.expand(shape).contiguous())
+        if mapped is None:
             return Unknown(where)
         out.add_term(e, mapped, {})
     return out
@@ -701,8 +720,8 @@ class Tape:
     def _bilinear_noise(self, fn, a: Node, b: Node, shift, moment: tuple, axes: tuple, shape: tuple,
                         name: str) -> Series | Unknown:
         """The noise of ``fn(a, b)``: its own sampled means' (`_sampled`), plus each input's noise times the other's
-        magnitude through fn (summed as a mean where fn sums over ``moment``); `Unknown` if an input's is, or if fn of
-        magnitudes can be negative (fn of them then bounds no product)."""
+        magnitude through fn (summed as a mean where fn sums over ``moment``); `Unknown` if an input's is, or if fn with
+        one side's magnitudes fixed does not bound sign flips of the other (`bounded`: a coefficient fn that cancels)."""
         ns = noises((a, b))
         if isinstance(ns, Unknown):
             return ns
@@ -712,8 +731,8 @@ class Tape:
             for en, tn in n.terms.items():
                 for eo, to in other.terms.items():
                     o = to.coef.abs()
-                    pushed = fn(tn.coef, o) if i == 0 else fn(o, tn.coef)
-                    if bool((pushed < 0).any()):
+                    pushed = bounded((lambda u: fn(u, o)) if i == 0 else (lambda u: fn(o, u)), tn.coef)
+                    if pushed is None:
                         return Unknown(name)
                     parts.append(Series.of(pushed * coef, en + eo + Fraction(shift) + power))
         return bound(parts, shape)

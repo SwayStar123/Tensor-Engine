@@ -7,8 +7,8 @@ scores at init are all act(0) to leading order, the logits' r^-1/2 fluctuation b
 the next order kept in the series. This is the limit of the executed selection for any series that carries every order
 that matters, each exactly. Three approximations remain, stated where they bite:
 * an order whose coefficient samples a law-of-large-numbers sum parity cannot prove zero carries Monte Carlo noise
-  (falling like V^-1/2) that can outrank the next order: given the sums' standard errors (`tape.Node.noise`), `topk_mask`
-  counts the rows whose deciding gap between the k-th and (k+1)-th entries is not told from that noise
+  (falling like V^-1/2) that can outrank the next order: given the sums' standard errors (`tape.Node.noise`),
+  `topk_mask` counts the rows whose deciding gap between the k-th and (k+1)-th entries is not told from that noise
   (`nulltest.threshold`), and the model reports them, or reports that the noise is not tracked (`selector_noise`);
 * orders more than `series.WINDOW` below the leading one are not kept, so an entry pair tied through every kept order is
   broken by position (the executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where
@@ -42,7 +42,8 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
               noise: Series | None = None):
     """(mask, ties, unresolved): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
     lexicographic order of its coefficient arrays (highest exponent first), among the ``allowed`` entries (default all);
-    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries tie (`TIE`) in every kept order;
+    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries tie (`TIE`) in every kept order, or
+    whose sort was decided by rounding (an order where they tie but differ exactly, above the first they differ in);
     ``unresolved``: of the others, the rows whose gap at the first order the two differ in is within z standard errors
     (``noise``, per order; none: not tested) of zero, z the threshold of a family of the tested rows."""
     n = shape[dim]
@@ -65,7 +66,11 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
         pairs = [(key.gather(-1, last), key.gather(-1, nxt)) for key in keys[1:]]
         gaps = torch.stack([a - b for a, b in pairs], -1)
         differ = gaps.abs() > TIE * torch.stack([torch.maximum(a.abs(), b.abs()) for a, b in pairs], -1)
-        ties = int((~differ.any(-1) & both).sum())
+        first = torch.where(differ.any(-1, keepdim=True), differ.to(torch.int8).argmax(-1, keepdim=True), len(pairs))
+        exact = gaps != 0
+        rounded = (exact.any(-1, keepdim=True) & (exact.to(torch.int8).argmax(-1, keepdim=True) < first)).squeeze(-1)
+        decided = differ.any(-1) & ~rounded
+        ties = int((~decided & both).sum())
         if noise is not None and orders:
             errors = []
             for e in orders:
@@ -73,9 +78,9 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
                 se = torch.zeros(shape, dtype=gaps.dtype) if t is None else t.coef.expand(shape)
                 se = se.movedim(dim, -1)
                 errors.append((se.gather(-1, last) ** 2 + se.gather(-1, nxt) ** 2).sqrt())
-            first = differ.to(torch.int8).argmax(-1, keepdim=True)
-            gap, error = (x.gather(-1, first).squeeze(-1) for x in (gaps, torch.stack(errors, -1)))
-            tested = both & differ.any(-1)
+            at = first.clamp(max=len(pairs) - 1)
+            gap, error = (x.gather(-1, at).squeeze(-1) for x in (gaps, torch.stack(errors, -1)))
+            tested = both & decided
             z = threshold(max(int(tested.sum()), 1), ALPHA)
             unresolved = int((tested & (gap.abs() <= z * error)).sum())
     return chosen.movedim(-1, dim), ties, unresolved
