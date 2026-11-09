@@ -54,6 +54,7 @@ import TensorEngine.Proofs.RuleCheck.LinkContract
 import TensorEngine.Proofs.RuleCheck.LinkExpSubgaussian
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Param
+import TensorEngine.Proofs.RuleCheck.SplitClaims
 import TensorEngine.Proofs.RuleCheck.SweepConvDepth
 import TensorEngine.Proofs.RuleCheck.SweepSlow
 import TensorEngine.Proofs.RuleCheck.WitnessDropout

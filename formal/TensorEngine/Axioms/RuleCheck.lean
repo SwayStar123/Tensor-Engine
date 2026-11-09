@@ -191,6 +191,8 @@ namespace TensorEngine
 #print axioms Rules.splitForward_sound
 #print axioms Rules.splitHyp_linear_own_of_claim
 #print axioms Rules.splitHyp_residual_means_of_claim
+#print axioms Rules.splitHyp_linear_own_signs
+#print axioms Rules.splitHyp_residual_means_signs
 #print axioms Rules.Exp.sortAxes_eq_merge
 #print axioms Rules.Exp.mem_sortAxes
 #print axioms Rules.eq_pure_of_run
