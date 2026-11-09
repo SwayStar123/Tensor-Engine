@@ -1060,7 +1060,7 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"))
     g.return_inputs.append(g.linear(g.input("x_a", a, "dense"), b, "W.t", shared="W"))
     d = derive(g)
-    assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
+    assert d.unresolved == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
     assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
     assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note]
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]

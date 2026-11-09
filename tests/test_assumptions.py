@@ -157,3 +157,13 @@ def test_stated_evidence_names_registered_claims_and_validate_checks():
 def test_an_irreducible_assumption_is_neither_proved_nor_checked(evidence):
     with pytest.raises(ValueError, match="irreducible"):
         Stated("s", "statement", irreducible="a fact about the data", **evidence)
+
+
+def test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_models():
+    from tensor_engine.assumptions import INDEPENDENT_TOKENS, DataLaw, Rung
+
+    laws, independence = DataLaw.from_counts(tokens=(3, 1)).statements()
+    assert laws.rung is Rung.IRREDUCIBLE and "collision probability" in laws.statement
+    assert independence is INDEPENDENT_TOKENS and independence.rung is Rung.STATED
+    default, _ = DataLaw().statements()
+    assert default.rung is Rung.STATED and "uniform" in default.statement     # the engine's reading, not declared

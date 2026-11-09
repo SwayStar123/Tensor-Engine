@@ -14,12 +14,14 @@ from scipy import stats
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, torch_ops, validate)
-from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
+from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale,
+                                       NotMaximal)
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.contract import Contract
@@ -1119,44 +1121,78 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
     return np.array([trained[..., :n].pow(2).mean().item(), trained[..., n:].pow(2).mean().item()])
 
 
+def _consumer_response(optimizer):
+    """The column response (`Optimizer.column_response`) of the concat graph's consumer W_out under ``optimizer``."""
+    graph = _concat_graph({}, None)
+    return optimizer.column_response(graph.params["W_out"], param_geometry(graph)["W_out"])
+
+
 @pytest.mark.parametrize("frozen", ["W_h", "W_c"], ids=["diluted", "null"])
-@pytest.mark.parametrize("optimizer,proportional", [(SGD, True), (MUON, True), (ADAM, False)],
-                         ids=["sgd", "muon", "adam"])
-def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimizer, proportional):
+@pytest.mark.parametrize("optimizer", [o for o in (SGD, MUON, ADAM) if _consumer_response(o) is not None],
+                         ids=lambda o: o.name)
+def test_concat_training_slice_follows_the_consumers_column_response(frozen, optimizer):
     """The backward's training term reads the trained part dW^T g' of g's slice i at xs_i - x_cat, i.e. slices
-    differing by x_c - x_h: right when the update's input factor is proportional to cat(xs) (SGD: dW = -lr sum g y^T;
-    Muon: dW's row space is the span of the y's), so the slices are in the ratio of y's entries. Adam normalises
-    each input coordinate (dW is invariant to rescaling a column of y), so its slices are alike (slope 0). Exact for
-    one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, Adam measures 0, an over-estimate
-    by n^(1/2); null (W_c frozen, x_h = x_c): engine gap 0, every optimizer measures 0."""
+    differing by x_c - x_h: right when the consumer's update columns respond to its input's with c = 1 (SGD: dW = -lr
+    sum g y^T), so the slices are in the ratio of y's entries; with c = 0 (Adam normalises each input coordinate: dW
+    is invariant to rescaling a column of y) its slices are alike (slope 0). The measured slope is c times the
+    engine's gap. Exact for one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, which a
+    c = 0 consumer's derivation reports as a `NotMaximal` over-read on W_c; null (W_c frozen, x_h = x_c): gap 0,
+    nothing reported. A consumer with no declared response (Muon) is `test_concat_training_backward_states_...`'s."""
+    c = _consumer_response(optimizer)
     graph = _concat_graph({}, frozen)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
     assert gap == (0.5 if frozen == "W_h" else 0.0)
+    reported = [issue for issue in d.issues if isinstance(issue, NotMaximal) and "feature concat" in issue]
+    assert [issue.params for issue in reported] == ([("W_c",)] if gap and c == 0 else [])
+    assert all(f"slice at {d.grad['W_c']}" in issue for issue in reported)
     energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
-    ratios = [math.sqrt(c / h) for h, c in energies]           # rms of c's slice over h's, pooled over seeds
+    ratios = [math.sqrt(on_c / on_h) for on_h, on_c in energies]    # rms of c's slice over h's, pooled over seeds
     measured = log_slope(CONCAT_RATIOS, ratios)
-    assert abs(measured - (gap if proportional else 0.0)) < 0.1, measured
-    if frozen == "W_h" and not proportional:
+    assert abs(measured - c * gap) < 0.1, measured
+    if frozen == "W_h" and c == 0:
         assert measured < gap - 0.3                          # the engine over-estimates the diluted part's slice
 
 
-def test_concat_training_backward_states_the_input_proportional_update():
-    """The training backward's term rests on `INPUT_PROPORTIONAL_UPDATE` (violated under Adam, above): a training
-    derivation of a feature concat states it; the init reading and a positions concat (no column normalisation over
-    the parts) do not."""
+def test_concat_training_backward_states_the_input_proportional_update_only_where_undecided():
+    """The training backward's term reads an input-proportional consumer update: a consumer with a declared column
+    response (`Optimizer.column_response`: SGD 1, attained; Adam 0, below it) decides it, and nothing is stated; one
+    with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated. The init reading
+    and a positions concat (no column normalisation over the parts) state nothing."""
     graph = _concat_graph({}, None)
     g = Graph(positions=Mono.of(positions=1))
     x = g.input("x", g.dim("in"), encoding="dense")
     n = g.dim("h", width=1)
     parts = [g.act(g.linear(x, n, f"W_{i}"), "relu", name=f"h{i}") for i in range(2)]
     g.loss(g.linear(g.concat(parts, (n,), "y", along="positions"), g.dim("out"), "W_out"))
-    for optimizer in (SGD, ADAM):
+    for optimizer in (SGD, ADAM, MUON):
         d = derive_for(graph, optimizer)
-        assert INPUT_PROPORTIONAL_UPDATE in d.stated
+        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == (_consumer_response(optimizer) is None)
         init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
         assert INPUT_PROPORTIONAL_UPDATE not in init.stated
         assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated
+
+
+def test_the_first_matrix_on_each_path_decides_the_concat_reading():
+    """The slices' grown part is the first matrix's (W_mid) acting on cat(xs); a deeper one (W_out) reaches them only
+    through W_mid's transpose. So an SGD W_mid under an Adam W_out attains the reading (nothing stated or reported),
+    and the reverse reports the over-read on the lifted part."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c"), "W_c")
+    mid = g.act(g.linear(g.concat([h, c], (g.dim("cat", width=1),), "y"), g.dim("m", width=1), "W_mid"), "relu")
+    g.loss(g.linear(mid, d_out, "W_out"))
+    g.freeze("W_h")
+    geometry = param_geometry(g)
+    for first, rest in ((SGD, ADAM), (ADAM, SGD)):
+        optimizer = calculus.Assignment([(lambda p, _: p.name == "W_mid", first, None),
+                                         (lambda p, _: True, rest, None)], f"{first.name} first")
+        d = derive_for(g, optimizer, init_independent_of=("depth",))
+        c_mid = optimizer.column_response(g.params["W_mid"], geometry["W_mid"])
+        reported = [i.params for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
+        assert INPUT_PROPORTIONAL_UPDATE not in d.stated
+        assert reported == ([("W_c",)] if c_mid == 0 else []), (first.name, reported)
 
 
 def test_concat_dim_must_carry_the_parts_leading_order():

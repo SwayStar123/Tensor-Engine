@@ -8,13 +8,16 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, para
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
+                                       NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
                                            dropout_stack, mlp, prenorm_mlp_stack)
+
+FROZEN_BY_NORM = (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -90,12 +93,16 @@ def test_a_zero_input_to_a_norm_passes_gradients_but_is_flagged():
 
 
 def test_a_fixed_norm_eps_outgrowing_its_moment_is_reported():
-    """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys), so its fixed eps
-    outgrows the second moment along seq; deep_transformer's norms read order-one inputs."""
-    d = derive_for(attention_block(output="norm", unit=True), ADAM)
+    """The attention output `attn_norm` normalises starts at seq^-1/2 (an average over the keys of values of their own
+    tokens), so its fixed eps outgrows the second moment along seq; over values of the queries' tokens it reads their
+    scale (an upper bound through ids: the issue), so no crossover; deep_transformer's norms read order-one inputs."""
+    d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
     assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}
-    d = derive_for(deep_transformer(), ADAM)
-    assert d.eps_crossovers() == set()
+    shared = derive_for(attention_block(output="norm", unit=True), ADAM)
+    assert shared.forward["attn"] == shared.forward["W_v"] and shared.eps_crossovers() == set()
+    (issue,) = shared.issues
+    assert issue.startswith("attn: ") and "through 'tokens' only: ids" in issue
+    assert derive_for(deep_transformer(), ADAM).eps_crossovers() == set()
 
 
 @pytest.mark.parametrize("kind, clamp, grows, moment, eps", [
@@ -491,7 +498,7 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     rules = parameterize(d, ADAM)
     s = rules["s"]
     coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
-    assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)) is invariant
+    assert (coefficients == (None,) * 5 and s.assumes == FROZEN_BY_NORM) is invariant
     assert all(c is not None for c in coefficients) is not invariant
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape({"vocab": 8, "d": 16}, {"width": 1.0}, {})).double()
@@ -626,7 +633,7 @@ def test_a_gain_frozen_before_a_norm_states_the_norms_eps_dominance():
 
     for eps in (0.0, 100.0):
         d = derive_for(_gain_before_norm(GAIN_PLACEMENTS["direct"], eps)(lambda dim: ()), ADAM)
-        assert parameterize(d, ADAM)["s"].assumes == (LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE)
+        assert parameterize(d, ADAM)["s"].assumes == FROZEN_BY_NORM
 
 
 def distinct_start_mhc(consensus: bool) -> Graph:

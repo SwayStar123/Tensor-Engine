@@ -7,7 +7,8 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
+from ..assumptions import (LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
+                           SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -132,7 +133,8 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         layer = op.attrs.get("norm_kind", "rms") == "layer"
-        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())
+        return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
+                + ((LAYER_NORM_UNCORRELATED,) if layer else ()))
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -180,7 +182,7 @@ class Norm(Primitive):
 
     def rescaling(self, op):
         # degree 0 in x while the normalising moment dominates eps; its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)})
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)})
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
@@ -259,6 +261,12 @@ class Norm(Primitive):
     def eps_dominated(self, op, z):
         return z[0]
 
+    def unit_l2_over(self, op):
+        over = op.attrs["over"]
+        unit = (op.attrs.get("norm_kind", "rms") == "l2" and op.param is None and over.groups == 1
+                and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
+        return over.extents if unit else None
+
     def renormalises_output(self, op):
         fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
         return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh
@@ -277,6 +285,13 @@ class Norm(Primitive):
             return moment, eps
         sizes = [e.base_size if isinstance(e, Dim) else None for e in over.extents]
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
+
+    def eps_statistic(self, op, xs, w, ctx):
+        x, kind, eps = xs[0], op.attrs.get("norm_kind", "rms"), _eps(op, ctx)
+        if kind == "layer":
+            x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
+        moment = _per_statistic(op, x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
+        return moment, eps * eps if op.attrs.get("clamp") else eps    # a clamp compares the root with eps
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x

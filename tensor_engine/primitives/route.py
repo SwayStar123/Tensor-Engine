@@ -38,8 +38,8 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            UNSPLIT_ROUTED_UPDATE, GradientScale, JointLaw, NotDerived, Stated, Structure)
 from ..capture import Law, averaged
@@ -61,8 +61,15 @@ SPREAD_ROUTING = Stated(
     "the selected members' scores are comparable (their ratio bounded, as for positive router scores of O(1) logits "
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
-    "the routed output and its gradients",
+    "the routed output and its gradients. Stated only where the members N grow (`spreads`): over a fixed N the "
+    "weights' RMS (sqrt(sum w^2) in [k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] "
+    "are size-independent",
     consequence=("route_normalizer",))
+
+
+def spreads(over: Dim) -> tuple[Stated, ...]:
+    """`SPREAD_ROUTING` where a route's members ``over`` grow on some axis."""
+    return (SPREAD_ROUTING,) if provenance.count_grows(over.size) else ()
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -225,7 +232,7 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+    assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)
@@ -258,7 +265,7 @@ class Route(Primitive):
         sums = (product_sum("forward", top, term, op, d, (UNCORRELATED_MEMBERS,)),)
         if op.attrs["normalize"]:
             normaliser = semantics.quantity(NORMALIZER, op, [d.forward[scores]])
-            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], (SPREAD_ROUTING,)),)
+            sums += (Accumulation("normaliser", top, normaliser - d.forward[scores], spreads(op.inputs[0].dims[0])),)
         if gradient_formed(op, d, 0):
             sums += (backward_sum("score gradient", op.output.size, d),)
             if op.attrs["normalize"]:
@@ -268,10 +275,12 @@ class Route(Primitive):
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
         split = _weights_split(op, assumptions)
-        # the flip term (`FLIP`) and what it rests on
+        # the flip term (`FLIP`) and what its upper side rests on: its lower side (the crossing, the Gram contrast) is
+        # never read, route_flip being unattained (`Claim.unattained`: its readings read upper_only)
         flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
-        return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
+        return (spreads(op.inputs[0].dims[0]) + self.assumes
+                + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
+                + ((ROUTE_MARGIN,) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE,) if rules.reselects(op) else ())  # the free steps re-select, held or not
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
@@ -572,7 +581,9 @@ def refresh_routed_support(graph: Graph) -> None:
 def support_stated(op: Op) -> tuple[Stated, ...]:
     """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count),
     its members' selection at every step and spread weights."""
-    return (BALANCED_EXPOSURE, ROUTED_SELECTION, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+    if "support_over" not in op.attrs:
+        return ()
+    return (BALANCED_EXPOSURE, ROUTED_SELECTION, *spreads(op.attrs["support_over"]))
 
 
 def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:

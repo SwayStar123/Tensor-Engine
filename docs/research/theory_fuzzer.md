@@ -17,7 +17,7 @@ Open:
   Cauchy-Schwarz and Hölder, with a Hölder claim) and by the loss input's maximal-update desideratum.
 - C1: SGD's batch-mean cross-sample crossover is not recorded.
 - A lookup whose ids and uses grow along different rays is refused (`Graph.along` per ray).
-- `TRAINING_GRADIENT_LR` is read per parameter, not per coupled slice (`parts._slice_gradients`).
+- The peak-sized step's gap (`solve.peak_sized_step`) is read per parameter, not per coupled slice (`parts._slice_gradients`).
 - The router's exposure is the experts' (experts^-1) though it reads every token: unchecked.
 - `experiments/fuzz/clocks.py`'s fixed family is off the iso-horizon family: its rows run at base lr, so the
   2026-11-05 fixed-problem numbers are stale until a rerun.

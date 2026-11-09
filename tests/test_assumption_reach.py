@@ -3,8 +3,8 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import derive_for, parameterize
-from tensor_engine.assumptions import Rung, Stated
+from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Rung, Stated
 from tensor_engine.claims import CLAIMS
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
@@ -19,8 +19,8 @@ def derived(graph, optimizer):
     return d, [parameterize(d, OPTIMIZERS[optimizer], gauge, ts) for gauge, ts in RULE_SETTINGS]
 
 
-def by_rung(data):
-    return {rung: sum(1 for a in data.values() if a["rung"] == rung) for rung in Rung}
+def by_status(data):
+    return {status: sum(1 for a in data.values() if a["status"] == status) for status in reach.STATUSES}
 
 
 @pytest.mark.parametrize("graph, optimizer", MODELS)
@@ -42,7 +42,10 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     stated = {s.name: s for s in (*d.stated, *(s for items in d.param_stated.values() for s in items),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
-    assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
+    run = validate.ShippedModel(d, OPTIMIZERS[optimizer])
+    confirmed = {s.name for s in stated.values() if s.check and getattr(validate, s.check)(run).confirmed}
+    assert reach.unchecked(data) == sum(1 for s in stated.values()
+                                        if s.rung is Rung.STATED or (s.check and s.name not in confirmed))
 
 
 def test_models_are_the_grid_and_rank_labels():
@@ -65,12 +68,17 @@ def test_analyse_of_an_unknown_model_raises():
         reach.analyse("other:x")
 
 
+CONFIRMED = validate.Verdict({"op": (2.0,)}, {})
+
+
 @pytest.mark.parametrize("field, value, rung", [("proved", (next(iter(CLAIMS)),), Rung.PROVED),
                                                 ("check", "conformance", Rung.CHECKED),
                                                 ("irreducible", "a fact about the data", Rung.IRREDUCIBLE)])
 def test_one_discharged_assumption_moves_exactly_that_one(field, value, rung):
     d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list))
+    found = reach.rests_on(d, rules_list)
+    checked = reach.verdicts(found, validate.ShippedModel(d, OPTIMIZERS["adam"]))
+    before = reach.describe(found, checked)
     target = next(s for s in d.stated if s.rung is Rung.STATED)
 
     def move(items):
@@ -78,16 +86,50 @@ def test_one_discharged_assumption_moves_exactly_that_one(field, value, rung):
 
     moved = replace(d, stated=move(d.stated), param_stated={p: move(items) for p, items in d.param_stated.items()})
     moved_rules = [{p: replace(rule, assumes=move(rule.assumes)) for p, rule in rules.items()} for rules in rules_list]
-    after = reach.describe(reach.rests_on(moved, moved_rules))
+    after = reach.describe(reach.rests_on(moved, moved_rules), {**checked, target.name: CONFIRMED})
     assert after.keys() == before.keys()
-    assert after[target.name]["rung"] == rung
+    assert after[target.name]["rung"] == after[target.name]["status"] == rung.value
     changed = {name for name in before if before[name] != after[name]}
     assert changed == {target.name}
-    expected = by_rung(before)
-    expected[Rung.STATED] -= 1
-    expected[rung] += 1
-    assert by_rung(after) == expected
+    expected = by_status(before)
+    expected[Rung.STATED.value] -= 1
+    expected[rung.value] += 1
+    assert by_status(after) == expected
     assert reach.unchecked(after) == reach.unchecked(before) - 1
+
+
+def _norm_mlp(eps: float) -> Graph:
+    """x -> W_in -> rms norm (``eps``) -> W_out, its base build declared."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", width=1, base_size=32), g.dim("out", base_size=8)
+    g.loss(g.linear(g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", eps=eps), d_out, "W_out"))
+    return g
+
+
+def _assessed(eps: float):
+    d = derive_for(_norm_mlp(eps), ADAM)
+    return reach.assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
+
+
+def test_a_check_counts_as_checked_only_where_it_confirms():
+    """The check runs on the model: confirmed at a tiny epsilon; refuted (not checked) at one above every row's moment
+    at init, which the confirmed run measured; unmeasured without a base build. Only the first is off the unchecked
+    count."""
+    confirmed = _assessed(1e-12)
+    eps = confirmed[NORM_EPS_DOMINANCE.name]
+    assert eps["rung"] == Rung.CHECKED.value and eps["status"] == "checked"
+    moment = max(validate.norm_eps_dominance(validate.ShippedModel(derive_for(_norm_mlp(1e-12), ADAM), ADAM)
+                                             ).margins["norm"]) * 1e-12
+    refuted = _assessed(2 * moment)
+    assert refuted[NORM_EPS_DOMINANCE.name]["status"] == "refuted"
+    assert refuted[NORM_EPS_DOMINANCE.name]["refuted"] == ["norm"]
+    assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
+    d = derive_for(GRAPHS["deep"](), ADAM)
+    unbuilt = reach.assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))[NORM_EPS_DOMINANCE.name]
+    assert unbuilt["status"] == "unmeasured" and unbuilt["unmeasured"]
+    assert all("no base build" in reason for reason in unbuilt["unmeasured"].values())
+    report = reach.report({"confirmed": confirmed, "refuted": refuted}, golden_only=True)
+    assert f"| {NORM_EPS_DOMINANCE.name} | refuted | norm | 1 |" in report
 
 
 def test_every_family_reported_is_in_the_inventory():
@@ -98,7 +140,7 @@ def test_every_family_reported_is_in_the_inventory():
 
 def test_an_instance_matching_no_family_raises():
     with pytest.raises(ValueError, match="matches no family"):
-        reach.describe({"no such assumption anywhere": (Stated("no such assumption anywhere", "s"), [])})
+        reach.describe({"no such assumption anywhere": (Stated("no such assumption anywhere", "s"), [])}, {})
 
 
 def test_prefix_instances_resolve_to_their_longest_family():
@@ -111,7 +153,7 @@ def test_prefix_instances_resolve_to_their_longest_family():
 def test_compare_reports_the_difference_of_two_dumps():
     dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
     before = {"m": dumps[0], "gone": dumps[1]}
-    after = {"m": {name: dict(a, rung=Rung.PROVED.value) for name, a in dumps[0].items()}, "new": dumps[1]}
+    after = {"m": {name: dict(a, status=Rung.PROVED.value) for name, a in dumps[0].items()}, "new": dumps[1]}
     text = reach.compare(before, after)
     assert f"| m | {reach.unchecked(before['m'])} | {reach.unchecked(after['m'])} |" in text
     assert f"| gone | {reach.unchecked(before['gone'])} | - |" in text
