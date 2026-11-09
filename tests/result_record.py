@@ -29,6 +29,7 @@ REPO = Path(__file__).resolve().parents[1]
 PREFIX = str(REPO) + os.sep
 SKIP_PARTS = ("__pycache__", ".pytest_cache", ".git")
 OWN = frozenset({"tests/result_cache.py", "tests/result_record.py", "tests/source_index.py"})  # keyed as the environment
+OWN_FILES = frozenset(str(REPO / rel) for rel in OWN)
 EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begin (it imports pytest only)
 TOOL = 3
 EVENTS = sys.monitoring.events
@@ -37,6 +38,7 @@ CONTAINERS = (dict, list, set, collections.deque, weakref.WeakKeyDictionary, wea
 SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
           "pty.spawn"}
 NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.sendmsg"}
+WATCHED = {"os.listdir", "os.scandir", *SPAWNS, *NETWORK}
 CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
 WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 
@@ -396,7 +398,7 @@ class Recorder:
         return DISABLE
 
     def _audit(self, event, args):
-        if not self.stack or self.busy:
+        if not self.stack or self.busy or not (event == "open" or event in WATCHED) or not _caused_by_repo():
             return
         top = self.stack[-1]
         if event == "open":
@@ -411,16 +413,17 @@ class Recorder:
         elif event in ("os.listdir", "os.scandir"):
             if (rel := relative(args[0] if args[0] is not None else ".")) is not None:
                 top.reads.add(("d", rel))
-        elif event in SPAWNS and not self.declared:
-            top.flags.add("runs a subprocess")
-        elif event in NETWORK:
+        elif event in SPAWNS:
+            if not self.declared:
+                top.flags.add("runs a subprocess")
+        else:
             top.flags.add("uses the network")
 
     def _statting(self, stat):
         @functools.wraps(stat)
         def recorded(path, *args, **kwargs):
             if (self.stack and not self.busy and isinstance(path, (str, bytes, os.PathLike))
-                    and (rel := relative(path)) is not None):
+                    and (rel := relative(path)) is not None and _caused_by_repo()):
                 self.stack[-1].reads.add(("s", rel))
             return stat(path, *args, **kwargs)
         return recorded
@@ -428,7 +431,8 @@ class Recorder:
     def _clock(self, clock):
         @functools.wraps(clock)
         def read():
-            if self.stack and not self.busy and sys._getframe(1).f_code.co_filename.startswith(PREFIX):
+            caller = sys._getframe(1).f_code.co_filename      # a library's timeout or log is not a dependency
+            if self.stack and not self.busy and caller.startswith(PREFIX) and caller not in OWN_FILES:
                 self.stack[-1].flags.add("reads the clock")
             return clock()
         return read
@@ -507,6 +511,18 @@ class _Declared:
 
     def __exit__(self, *exc):
         self.recorder.declared -= 1
+
+
+def _caused_by_repo() -> bool:
+    """Whether repository code (not the recorder's) is on the call stack: what pytest, xdist or the import machinery
+    do by themselves is not a test's dependency."""
+    frame = sys._getframe(2)
+    while frame is not None:
+        name = frame.f_code.co_filename
+        if name.startswith(PREFIX) and name not in OWN_FILES:
+            return True
+        frame = frame.f_back
+    return False
 
 
 def _initializing(namespace) -> bool:
