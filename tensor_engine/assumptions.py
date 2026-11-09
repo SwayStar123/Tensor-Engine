@@ -886,12 +886,18 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "at every interpolation point of a fixed number of optimizer steps, initialization included, evaluated at the "
     "streams the training inputs execute (not over the whole sphere, where it fails polynomially in width): the "
-    "operator norm of every stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent "
-    "space at h_m, is at most K for all l < m; the block average (not the minimum) of the inverse branch RMS is at "
-    "most K, where the branch RMS is what the normaliser ending the branch divides by (the branch output's own RMS if "
-    "none ends it); and every pre-normalisation sum has RMS at least 1/K. K is free of depth at each fixed width, "
-    "with high probability over a random initialization and uniformly over a bounded range of the base learning "
-    "rate, and grows at most subpolynomially in width")
+    "operator norm of every stream Jacobian D h_m / D h_l (where it exists, else the Lipschitz constant of the block "
+    "composition: ReLU kinks are crossed along the interpolation), restricted from the tangent space at h_l to the "
+    "tangent space at h_m, "
+    "is at most K for all l < m; the block average (not the minimum) of K_l Lambda_l is at most K, K_l the branch's "
+    "Lipschitz constant and Lambda_l <= min(1 / sqrt(eps_b), 2 / sqrt(ms + eps_b)) the local constant of the floored "
+    "normaliser ending it, ms the mean square it divides by at the realised states (eps_b > 0; the raw branch RMS is "
+    "not bounded below at fixed width in general, findings log 2026-11-07); and every pre-normalisation sum has RMS at "
+    "least 1/K. K is free of depth at each fixed width, with high probability over a random initialization and "
+    "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
+    "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
+    "that average is open",
+    special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "init stream/branch orthogonality",

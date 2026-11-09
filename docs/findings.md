@@ -213,7 +213,8 @@ Axis-dependent op multipliers marked as imposed constrain the maximum over the m
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly. A normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis
-(`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included). Init transport is proved at fixed
+(`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included; its inverse branch RMS is that of the
+floored normaliser ending each branch). Init transport is proved at fixed
 width with numerical constants (width-uniformity up to n^o(1) is asymptotic and numerically useless); the trained case
 is open, its decoupling lemma refuted; the first-step movement's fall in L is a finite-depth correction on a heuristic
 width-first calculation (findings log 2026-10-29: init transport, trained transport, alpha-half drift).
@@ -538,6 +539,7 @@ before they are relied on.
 - [Gate 1a.1's lack of fit is exact only with a normaliser independent of its seeds; its plug-in count moves up to 15×](findings_log.md#2026-11-07--gate-1a1s-lack-of-fit-is-exact-only-with-a-normaliser-independent-of-its-seeds-its-plug-in-count-moves-up-to-15)
 - [The toy's engine optimum drift shrinks with width and decays above 128 at 800 steps; weight decay explains it only partly](findings_log.md#2026-11-07--the-toys-engine-optimum-drift-shrinks-with-width-and-decays-above-128-at-800-steps-weight-decay-explains-it-only-partly)
 - [Conformance's cross-entropy does not execute the engine's loss seed](findings_log.md#2026-11-08--conformances-cross-entropy-does-not-execute-the-engines-loss-seed)
+- [The transport clause's raw branch RMS fails at fixed width; the floored normaliser carries it](findings_log.md#2026-11-07--the-transport-clauses-raw-branch-rms-fails-at-fixed-width-the-floored-normaliser-carries-it)
 - [A write repeated in every block adds coherently; its mean-zero rest does not](findings_log.md#2026-11-08--a-write-repeated-in-every-block-adds-coherently-its-mean-zero-rest-does-not)
 - [A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy](findings_log.md#2026-11-08--a-tied-heads-own-fraction-fixes-gemmas-init-logits-its-embedding-init-is-set-by-non_lazy)
 - [The stream sweep's least fixed point is solved exactly where the threshold rule decides it; DeepSeek-V4.1's unsettled sweeps are jumps](findings_log.md#2026-11-08--the-stream-sweeps-least-fixed-point-is-solved-exactly-where-the-threshold-rule-decides-it-deepseek-v41s-unsettled-sweeps-are-jumps)

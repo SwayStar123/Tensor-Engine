@@ -165,8 +165,14 @@ walk, which no result covers for ReLU factors.
 
 - No n(L) is needed at fixed n. Explicit constants need n ≥ 4, the truncated statement n ≥ 5 (E V^−2 needs n > 4).
 - **Branch RMS (proof).** ρ_u² = (|relu(x)|²/n)(χ²_n/n) is i.i.d. over blocks and 0 with probability 2^−n, so a
-  lower bound with probability 1 − δ needs n ≥ log₂(L/δ'), δ' = −log(1−δ). It fails at fixed n as L → ∞; the
-  assumption therefore asks only for the block average.
+  lower bound with probability 1 − δ needs n ≥ log₂(L/δ'), δ' = −log(1−δ). It fails at fixed n as L → ∞, and so does
+  the raw block average of 1/ρ (infinite with probability 1 − (1 − 2^−n)^L; p27). The floor saves it:
+  1/sqrt(ms + ε_b) ≤ 1/sqrt(ε_b) deterministically. The clause is on the floored normaliser ending each branch
+  (`Residual.issues` reports a branch with none: without one the bound holds only if the branch RMS is bounded below,
+  which the engine does not establish).
+- **Discharge (p27, unverified until formalised).** α = ½ at fixed n needs C³ activations, ε_b > 0, finite-step Adam
+  (Thm 1); α = 1 jointly in (n, L) needs globally Lipschitz activations and ε_b > 0 (Thm 8, generalised Jacobians
+  where ReLU kinks are crossed). Still stated: ReLU at α = ½, attention / GLU branches, SGD, the width part at α = ½.
 - **Degenerate ReLU patterns** (scaling sketch): one active unit gives G_2 ∝ ε^−½, with tails P(‖A_j‖ > t) ~ t^−1/3
   up to ~c/√ε; two give P(‖Db‖ > t) ~ t^−2 and log 1/ε.
 - **Batch:** the MLP Jacobian is block-diagonal over per-sample spheres, so the norm is a max of B single-sample laws
