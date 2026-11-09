@@ -21,7 +21,7 @@ from scipy.stats import t
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.reporting import bootstrap_optimum, drift, quadratic_optimum  # shared release statistics
-from experiments.release.sweep import array_throttles
+from experiments.release.sweep import array_jobs
 
 SEEDS = range(5)
 EXPERIMENTS = ("lora", "hyperp", "rank", "frontier", "mhc")
@@ -143,14 +143,15 @@ def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
     python = release_python()
     tasks = {name: [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
              for name in names}
-    elements = [math.ceil(len(lines) / 4) for lines in tasks.values()]    # pack.sbatch: 4 tasks per one-node element
-    throttles = array_throttles([(1, count) for count in elements])
-    for (name, lines), count, throttle in zip(tasks.items(), elements, throttles):
+    elements = [(1, math.ceil(len(lines) / 4)) for lines in tasks.values()]    # pack.sbatch: 4 tasks per one-node element
+    arrays = array_jobs(elements)
+    for i, (name, lines) in enumerate(tasks.items()):
         path = out_dir / f"p06_{name}.txt"
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
-        print(f'sbatch --account="$ACCOUNT" --array=0-{count - 1}%{throttle} experiments/release/slurm/pack.sbatch {path} 4')
+        for _, _, offset, count, throttle in (array for array in arrays if array[0] == i):
+            print(f'sbatch --account="$ACCOUNT" --array=0-{count - 1}%{throttle} experiments/release/slurm/pack.sbatch {path} 4 {offset}')
     print(f"total: {sum(map(len, tasks.values()))} tasks")
     print("before submitting, on the login node (compute nodes are offline): "
           + _in_release_env(f"{python} -m experiments.p06_jupiter prefetch"))

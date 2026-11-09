@@ -1,4 +1,10 @@
 # Done
+- **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
+  remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
+  `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
+  (per-width argmin reaches, Bonferroni; `verdicts.optimum_drift`, `collect._arm21`), compared seeds on the whole W
+  grid, calibrated through the collector. Counts re-derived (PROTOCOL change
+  log 2026-11-07); the toy optimum drift is a finite-width correction (findings 2026-11-07).
 - **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
   a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
   tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,

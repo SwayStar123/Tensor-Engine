@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 
 from experiments.p06_jupiter import staged_inputs
-from experiments.release import check_env, sweep
+from experiments.release import advance, check_env, sweep
 from experiments.release.pack import commands, outcome
+from tests.release_fixtures import write_planted
 from tests.test_release_train import _records, _tiny_config, _write_data
 
 ROOT = Path(__file__).parents[1]
@@ -210,6 +211,27 @@ def test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code(
     assert not (run / "REQUEUE").exists()
 
 
+def test_run_sbatch_reads_its_line_from_the_arrays_offset(cluster, tmp_path):
+    task_list, run = _run_list(tmp_path)
+    run.mkdir(parents=True)
+    task_list.write_text(f"{tmp_path / 'first.json'}\n{tmp_path / 'second.json'}\n{task_list.read_text()}")    # no such configs
+    result = _run_sbatch(
+        cluster, tmp_path, "run.sbatch", [task_list, 2],
+        SRUN_STUB='touch "$RUN/REQUEUE"; exit 1', RUN=run.as_posix(), SLURM_ARRAY_JOB_ID="81", SLURM_ARRAY_TASK_ID="0",
+    )
+    assert result.returncode == 0, result.stderr
+    assert _calls(cluster) == ["scontrol requeue 81_0"]    # the third line's run, requeued as this array's element 0
+
+
+def test_pack_runs_the_element_at_the_arrays_offset(cluster, tmp_path):
+    markers = [tmp_path / f"ran{i}" for i in range(8)]
+    task_list = tmp_path / "tasks"
+    task_list.write_text("".join(f"bash -c 'touch {marker.as_posix()}'\n" for marker in markers))
+    result = _run_sbatch(cluster, tmp_path, "pack.sbatch", [task_list, 4, 1], SLURM_ARRAY_TASK_ID="0")
+    assert result.returncode == 0, result.stderr
+    assert [marker.exists() for marker in markers] == [False] * 4 + [True] * 4
+
+
 @pytest.mark.parametrize(("restarts", "requeued"), [("0", True), ("4", True), ("5", False), ("9", False)])
 def test_run_sbatch_stops_requeueing_at_the_cap(cluster, tmp_path, restarts, requeued):
     task_list, run = _run_list(tmp_path)
@@ -361,7 +383,7 @@ def test_pack_finishes_quietly_when_every_task_succeeds(cluster, tmp_path):
 def test_pack_errors_on_an_array_element_with_no_tasks(cluster, tmp_path):
     result, _ = _pack(cluster, tmp_path, ["bash -c 'exit 0'"], index=3)
     assert result.returncode == 1
-    assert "no tasks for array index 3" in result.stderr
+    assert "no tasks for element 3" in result.stderr
 
 
 def _sbatch_header(name):
@@ -480,6 +502,13 @@ def _option(call, name, default):
     return next((word.split("=", 1)[1] for word in call.split() if word.startswith(f"--{name}=")), default)
 
 
+def _listed(call):
+    """The run names a run.sbatch array submits: its list's lines from its offset, one per array index."""
+    *_, path, offset = call.split()
+    count = int(_option(call, "array", None).split("%")[0].removeprefix("0-")) + 1
+    return [Path(line).stem for line in Path(path).read_text().split()[int(offset):int(offset) + count]]
+
+
 def _concurrent_nodes(calls):
     """The most nodes one submission's GPU jobs hold at once: the sum of throttle * nodes over its arrays and jobs."""
     total = 0
@@ -504,15 +533,41 @@ def test_array_throttles_share_the_node_cap(jobs, expected, monkeypatch):
     assert sweep.array_throttles(jobs) == expected
 
 
-def test_array_throttles_refuse_jobs_that_cannot_run_at_once():
-    function = (SLURM / "preflight.sh").read_text().split("\narray_throttles() {", 1)[1]
-    result = subprocess.run(
-        [shutil.which("bash"), "-c", f"release_python=({shlex.quote(sys.executable)})\narray_throttles() {{{function}\n"
-         f"array_throttles 4:3 {sweep.MAX_NODES}:1"],
+def _array_jobs(*pairs):
+    function = (SLURM / "preflight.sh").read_text().split("\narray_jobs() {", 1)[1]
+    return subprocess.run(
+        [shutil.which("bash"), "-c", f"release_python=({shlex.quote(sys.executable)})\narray_jobs() {{{function}\n"
+         f"array_jobs {' '.join(pairs)}"],
         cwd=ROOT, text=True, capture_output=True,
     )
+
+
+def test_array_jobs_refuse_jobs_that_cannot_run_at_once():
+    result = _array_jobs("4:3", f"{sweep.MAX_NODES}:1")
     assert result.returncode == 1 and result.stdout == ""
-    assert result.stderr == f"array_throttles: jobs of 4:3 {sweep.MAX_NODES}:1 (nodes:elements) need more than MAX_NODES={sweep.MAX_NODES} nodes at once\n"
+    assert result.stderr == f"array_jobs: jobs of 4:3 {sweep.MAX_NODES}:1 (nodes:elements) need more than MAX_NODES={sweep.MAX_NODES} nodes at once\n"
+
+
+@pytest.mark.parametrize("elements", [1, 999, 1000, 1001, 1002, 2002, 2003, 5000])
+@pytest.mark.parametrize("limit", [1, 7, 1000, 1001])
+def test_an_over_size_array_is_split_into_the_fewest_within_the_limit_covering_each_element_once(elements, limit):
+    chunks = sweep.array_chunks(elements, limit)
+    assert len(chunks) == -(-elements // limit)
+    assert all(1 <= count <= limit for _, count in chunks)
+    assert max(count for _, count in chunks) - min(count for _, count in chunks) <= 1
+    assert [element for offset, count in chunks for element in range(offset, offset + count)] == list(range(elements))
+
+
+def test_array_jobs_split_each_list_within_max_array_size_and_share_the_node_cap():
+    limit = sweep.MAX_ARRAY_SIZE
+    result = _array_jobs(f"1:{2 * limit + 1}", "2:3")
+    assert result.returncode == 0, result.stderr
+    arrays = [line.split() for line in result.stdout.splitlines()]
+    assert [(i, nodes, offset, count) for i, nodes, offset, count, _ in arrays] == [
+        ("0", "1", str(offset), str(count)) for offset, count in sweep.array_chunks(2 * limit + 1)
+    ] + [("1", "2", "0", "3")]
+    assert len(arrays) == 4 and all(int(count) <= limit for _, _, _, count, _ in arrays)
+    assert sum(int(nodes) * int(throttle.removeprefix("%")) for _, nodes, _, _, throttle in arrays) <= sweep.MAX_NODES
 
 
 def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv, tmp_path):
@@ -524,12 +579,34 @@ def test_advance_merges_a_phase_into_one_array_per_node_count(cluster_with_venv,
     assert len(nodes) == len(set(nodes))
     grid = [c for stage in ("W", "L", "D", "P") for c in sweep.generate("small", stage, "grid", Path("/nonexistent"))]
     assert sorted(set(nodes)) == sorted({str(c["nodes"]) for c in grid})
-    listed = [Path(line).stem for call in arrays for line in Path(call.split()[-1]).read_text().split()]
+    listed = [name for call in arrays for name in _listed(call)]
     assert sorted(listed) == sorted(c["name"] for c in grid)    # every run once, in the array of its node count
     for call in arrays:
-        assert _option(call, "array", None).startswith(f"0-{len(Path(call.split()[-1]).read_text().split()) - 1}%")
+        assert len(_listed(call)) == len(Path(call.split()[-2]).read_text().split())    # the whole list: it fits
     assert _concurrent_nodes(calls) <= sweep.MAX_NODES
     assert "--dependency=afterany:" + ":".join(["4242"] * len(arrays)) in calls[-1]    # the follow-up
+
+
+def test_advance_splits_a_phase_beyond_max_array_size_into_arrays_covering_each_run_once(cluster_with_venv, tmp_path):
+    root = tmp_path / "root"
+    _calibrate(root)
+    for key in ("grid", "extend"):    # seed 1's landscapes done: the seeds phase is due
+        (due,) = [due for due in advance.BASE if due.key == key]
+        write_planted(root, advance.expected(due, "small", root))
+    (seeds,) = [due for due in advance.BASE if due.key == "seeds"]
+    expected = advance.expected(seeds, "small", root)
+    assert len([c for c in expected if c["nodes"] == 1]) > sweep.MAX_ARRAY_SIZE    # gate 2.1's compared seeds
+    result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    arrays = [call for call in calls if "--array=" in call]
+    assert all(len(_listed(call)) <= sweep.MAX_ARRAY_SIZE for call in arrays)
+    assert len([call for call in arrays if _option(call, "nodes", "1") == "1"]) == len(sweep.array_chunks(
+        len([c for c in expected if c["nodes"] == 1])
+    ))
+    listed = [name for call in arrays for name in _listed(call)]
+    assert sorted(listed) == sorted(c["name"] for c in expected)    # every run exactly once
+    assert _concurrent_nodes(calls) <= sweep.MAX_NODES
+    assert "--dependency=afterany:" + ":".join(["4242"] * len(arrays)) in calls[-1]    # the follow-up waits on every one
 
 
 def _queue(cluster_with_venv, tmp_path, ids, elements=None):
@@ -576,7 +653,7 @@ def test_advance_retry_clears_stopped_and_resubmits_only_the_missing_runs(cluste
     result, calls = _login(cluster_with_venv, ["advance.sh", "--variant", "small", "--retry"])
     assert result.returncode == 0, result.stderr[-2000:]
     assert not (root / "advance" / "STOPPED").exists()
-    listed = [Path(line).stem for call in calls if "--array=" in call for line in Path(call.split()[-1]).read_text().split()]
+    listed = [name for call in calls if "--array=" in call for name in _listed(call)]
     assert sorted(listed) == sorted(c["name"] for c in grid[1:])
 
 
