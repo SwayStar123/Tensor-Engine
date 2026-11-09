@@ -154,15 +154,21 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
 
-- **Moonshots 4 opens (task 106).** After #147: diffuse-input scans read max(M^1/2, M d^-1/2) (P39), and the trained
-  memory sum per input geometry (P40). tp: a shared-matrix pair's CLT is refused, not computed (P43); noise reaching a
-  selection is reported, not removed (null test in `tape.bilinear`'s LLN path); after an update it is untracked (carry
-  it through `explicit_step`), so trained MoE / keymask limits report UNTRACKED. The state cap is not read by a rule
-  (STATE's aligned reading is another regime). Row exclusion is unformalised (no executed route backward).
-  Per-parameter "undetermined" statements have no channel (use-sum noncancellation states nothing where positions are
-  unknown). Lean: the shared-matrix pair's cross moment and joint CLT (p33 Thm 3) beyond its second moment. The
-  particle-level null's measured level is ~0.09 at 128 particles per unit (nominal 0.05; already above nominal before
-  the task). Erasing-scan change rules: P41. Trained data-stream transport: P42. Exposure: P44, P45.
+- **Moonshots 4 opens (task 106).** Diffuse-input delta rule (p29 B2): #147 reads keys and values of a dense
+  width-growing input coherent (M, an upper bound with an issue; true max(M^1/2, M d^-1/2)). Deriving it is
+  `claims.EQUICORRELATED_SUM` at effective = F, F the rank of the shared input's Gram across positions, but needs (1)
+  a per-primitive rule for which input's Gram an output tracks (linear in a random weight, a per-position norm, exact
+  views; a nonzero-mean φ, bias, stream or position mixer keeps the bound), (2) `INDEPENDENT_DATA` across a dense
+  input's positions with the claim E C_sr^2 = tr(S^2)/d^2, (3) a rule-language quantity for F mirrored in the Lean
+  rule model. The trained memory sum per input geometry: P40. tp: a shared-matrix pair's CLT is refused, not computed
+  (P43); noise reaching a selection is reported, not removed (null test in `tape.bilinear`'s LLN path); after an
+  update it is untracked (carry it through `explicit_step`), so trained MoE / keymask limits report UNTRACKED. The
+  state cap is not read by a rule (STATE's aligned reading is another regime). Row exclusion is unformalised (no
+  executed route backward). Per-parameter "undetermined" statements have no channel (use-sum noncancellation states
+  nothing where positions are unknown). Lean: the shared-matrix pair's cross moment and joint CLT (p33 Thm 3) beyond
+  its second moment. The particle-level null's measured level is ~0.09 at 128 particles per unit (nominal 0.05;
+  already above nominal before the task). Erasing-scan change rules: P41. Trained data-stream transport: P42.
+  Exposure: P44, P45.
 
 ## Verification (Lean)
 
