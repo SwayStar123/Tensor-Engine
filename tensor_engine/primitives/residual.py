@@ -231,7 +231,7 @@ class Residual(Primitive):
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
 
-    def issues(self, op):
+    def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):
             return ()
         return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
