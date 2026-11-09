@@ -11,6 +11,7 @@ from tests.lean_runner import FORMAL, requires_lean
 from tools import lean_check
 
 pytestmark = requires_lean
+MANIFEST = {"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "Toy", "lakeDir": ".lake"}
 GOOD_B = "import A\n\ntheorem t : a = 1 := rfl\n\ntheorem u : a + 1 = 2 := rfl\n"
 
 
@@ -18,6 +19,7 @@ GOOD_B = "import A\n\ntheorem t : a = 1 := rfl\n\ntheorem u : a + 1 = 2 := rfl\n
 def project(tmp_path, monkeypatch):
     shutil.copy(FORMAL / "lean-toolchain", tmp_path / "lean-toolchain")
     (tmp_path / "lakefile.toml").write_text('name = "Toy"\n[[lean_lib]]\nname = "A"\n[[lean_lib]]\nname = "B"\n')
+    (tmp_path / "lake-manifest.json").write_text(json.dumps(MANIFEST))
     (tmp_path / "A.lean").write_text("def a : Nat := 1\n")
     (tmp_path / "B.lean").write_text(GOOD_B)
     subprocess.run(["lake", "build", "A"], cwd=tmp_path, check=True)
@@ -79,9 +81,6 @@ def test_deleted_dependency_makes_snapshot_stale(project, capsys):
     assert incr_state(project) == before
 
 
-MANIFEST = {"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "Toy", "lakeDir": ".lake"}
-
-
 def edit_toolchain_file(project, monkeypatch):
     with (project / "lean-toolchain").open("a") as file:
         file.write("\n")
@@ -89,6 +88,10 @@ def edit_toolchain_file(project, monkeypatch):
 
 def set_elan_toolchain(project, monkeypatch):
     monkeypatch.setenv("ELAN_TOOLCHAIN", (project / "lean-toolchain").read_text().strip())
+
+
+def set_lake_variable(project, monkeypatch):
+    monkeypatch.setenv("LAKE_SOMETHING", "1")
 
 
 def edit_lakefile(project, monkeypatch):
@@ -100,9 +103,19 @@ def reformat_manifest(project, monkeypatch):
     (project / "lake-manifest.json").write_text(json.dumps(MANIFEST, indent=2))
 
 
-@pytest.mark.parametrize("change", [edit_toolchain_file, set_elan_toolchain, edit_lakefile, reformat_manifest])
+def other_lake_version(project, monkeypatch):
+    """A `lake` earlier on PATH that forwards to the real one but reports another version."""
+    bin_dir = project / "fake-bin"
+    bin_dir.mkdir()
+    script = bin_dir / "lake"
+    script.write_text(f'#!/bin/sh\n[ "$1" = --version ] && echo "fake lake"\nexec {shutil.which("lake")} "$@"\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+
+@pytest.mark.parametrize("change", [edit_toolchain_file, set_elan_toolchain, set_lake_variable, edit_lakefile,
+                                    reformat_manifest, other_lake_version])
 def test_changed_config_makes_snapshot_stale(project, capsys, monkeypatch, change):
-    (project / "lake-manifest.json").write_text(json.dumps(MANIFEST))
     check(project, capsys)
     assert check(project, capsys) == (0, "lean_check: loaded\n")
     change(project, monkeypatch)
@@ -110,18 +123,12 @@ def test_changed_config_makes_snapshot_stale(project, capsys, monkeypatch, chang
     assert check(project, capsys) == (0, "lean_check: loaded\n")
 
 
-def test_a_lean_binary_with_another_identity_makes_snapshot_stale(project, capsys, monkeypatch):
+def test_another_lake_binary_identity_makes_snapshot_stale(project, capsys, monkeypatch):
     check(project, capsys)
-    real = lean_check.os.stat
-
-    def stat(path, *args, **kwargs):
-        result = real(path, *args, **kwargs)
-        if Path(path).name.startswith("lean") and Path(path).parent.name == "bin":
-            return os.stat_result((*result[:6], result.st_size + 1, *result[7:]))
-        return result
-
-    monkeypatch.setattr(lean_check.os, "stat", stat)
+    real = lean_check.config_identity()
+    monkeypatch.setattr(lean_check, "config_identity", lambda: [*real[:3], [*real[3][:2], real[3][2] + 1]])
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
 
 
 def test_missing_fingerprint_saves(project, capsys):

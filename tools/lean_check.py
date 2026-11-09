@@ -3,13 +3,13 @@
     python tools/lean_check.py <file.lean> [--save]    # --save rolls the snapshot forward to the file as it is now
 
 Edit loop only: a module counts as checked after `lake build`, never after this. Lean maps whatever dependency files are
-on disk without checking them against the snapshot, so a fingerprint of every file in `<snap>.deps` (path, inode, size,
-ctime_ns), the snapshot's own inode and size, and the config (hashes of lean-toolchain, lakefile.toml and lake-
-manifest.json, ELAN_TOOLCHAIN, identity of the lean binary) is stored at save time; a mismatch or a missing file forces
-a fresh save. A changed header (imports) needs no entry: Lean itself falls back to a full run. ctime moves even when
-Lake hard-links an old cache artifact into place, and a dependency whose ctime is newer than the start of the saving run
-is not recorded at all (the snapshot may hold the old olean). Hashing GBs of oleans per check would cost more than the
-check saves. Concurrent checks of one file are otherwise not coordinated.
+on disk without checking them against the snapshot, so a fingerprint is stored at save time and a mismatch forces a fresh
+save. It covers every file in `<snap>.deps` (path, inode, size, ctime_ns), the snapshot's own inode and size, the hashes
+of lean-toolchain, lakefile.toml and lake-manifest.json, the LEAN_/LAKE_/ELAN_ environment, and `lake --version` with
+the identity of the `lake` binary. A changed header (imports) needs no entry: Lean itself falls back to a full run.
+ctime moves even when Lake hard-links an old cache artifact into place, and a dependency whose ctime is newer than the
+start of the saving run is not recorded at all (the snapshot may hold the old olean). Hashing GBs of oleans per check
+would cost more than the check saves. Concurrent checks of one file are otherwise not coordinated.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -40,16 +41,14 @@ def own_rows(snap: Path) -> list:
 
 
 def config_identity() -> list:
-    """Hashes of the Lake config files, the elan override and the stat identity of the lean binary in use."""
-    manifest = FORMAL / "lake-manifest.json"
-    blobs = [(FORMAL / "lean-toolchain").read_bytes(), (FORMAL / "lakefile.toml").read_bytes(),
-             manifest.read_bytes() if manifest.exists() else b""]
-    files = [hashlib.sha256(blob).hexdigest() for blob in blobs]
-    # elan resolves the toolchain `lake env lean` runs (file and ELAN_TOOLCHAIN) in ms; `lake env` would load Mathlib's
-    # workspace (~0.9 s)
-    lean = subprocess.run(["elan", "which", "lean"], cwd=FORMAL, capture_output=True, text=True, check=True)
-    binary = os.stat(lean.stdout.strip())
-    return [files, os.environ.get("ELAN_TOOLCHAIN"), [binary.st_ino, binary.st_size, binary.st_ctime_ns]]
+    """Config hashes, the Lean/Lake environment variables and the identity of the `lake` that runs Lean."""
+    files = [hashlib.sha256((FORMAL / name).read_bytes()).hexdigest()
+             for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json")]
+    env = sorted([k, v] for k, v in os.environ.items() if k.startswith(("LEAN_", "LAKE_", "ELAN_")))
+    # `lake --version` names Lake, Lean and the toolchain commit without loading the workspace (~60 ms)
+    version = subprocess.run(["lake", "--version"], cwd=FORMAL, capture_output=True, text=True, check=True).stdout
+    binary = os.stat(shutil.which("lake"))
+    return [files, env, version, [binary.st_ino, binary.st_size, binary.st_ctime_ns]]
 
 
 def current(snap: Path, config: list) -> list | None:

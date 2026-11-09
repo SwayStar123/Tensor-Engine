@@ -187,7 +187,7 @@ def signing_proxy(store, prefix: str):
                 try:
                     data = store.get(key)
                 except CacheError as error:
-                    print(f"lean cache: {error}", file=sys.stderr)
+                    print(f"lean cache: {error}", file=sys.stderr, flush=True)
                     self.send_error(502)
                     return
             if data is None:
@@ -249,7 +249,7 @@ def warn(what: str, error: Exception, consequence: str) -> str:
     """Print the warning banner and return it, for `build` to repeat once Lake's output is done."""
     bar = "=" * 78
     banner = f"{bar}\nWARNING: the Lean cache {what} failed: {error}\n{consequence}\n{bar}"
-    print(banner, file=sys.stderr)
+    print(banner, file=sys.stderr, flush=True)
     return banner
 
 
@@ -276,8 +276,8 @@ def artifact_key(prefix: str, name: str) -> str:
     return f"{prefix}/{name.split('.')[0]}.art"
 
 
-def fetch(seen: dict | None = None) -> int:
-    """Download the cached modules (count returned); ``seen`` collects each module object's body (None: absent)."""
+def fetch(seen: dict | None = None) -> None:
+    """Download the cached modules; ``seen`` collects each module object's body (None: absent) for the upload."""
     fetch_mathlib()
     store, prefix, started = Store(), scope(), time.time()
     digests = closure_digests()
@@ -300,17 +300,17 @@ def fetch(seen: dict | None = None) -> int:
         if done.returncode:
             raise CacheError(f"`lake cache get` exited {done.returncode}")
     print(f"lean cache: {len(found)} of {len(digests)} modules found, {len(digests) - len(found)} missed "
-          f"({time.time() - started:.0f}s)")
-    return len(found)
+          f"({time.time() - started:.0f}s)", flush=True)
 
 
-def try_fetch(seen: dict | None = None) -> tuple[int, str | None]:
-    """(modules fetched, the warning banner if the fetch failed)."""
+def try_fetch(seen: dict | None = None) -> str | None:
+    """The warning banner if the fetch failed."""
     try:
-        return fetch(seen), None
+        fetch(seen)
     except FAILURES as error:
-        return 0, warn("fetch", error, "this build did not use the shared cache: every module not already built "
-                                       "locally was elaborated here (hours for a cold project).")
+        return warn("fetch", error, "the shared cache fetch failed: modules it did not deliver were elaborated here "
+                                    "(hours for a cold project).")
+    return None
 
 
 TRACE = re.compile(r"lib/lean/(?P<lib>.+)\.trace|ir/(?P<ir>.+)\.c\.o\.(?:no)?export\.trace|bin/(?P<exe>.+?)(?:\.exe)?\.trace")
@@ -340,25 +340,27 @@ def is_fresh(modified: datetime | None) -> bool:
 
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
-                  artifacts: Path, listing: dict[str, datetime], known: dict[str, bytes]) -> tuple[int, int]:
-    """Put a module's mappings, merged over the stored ones, after their artifacts; (objects, bytes) sent.
+                  artifacts: Path, listing: dict[str, datetime], known: dict[str, bytes]) -> tuple[int, int, str | None]:
+    """Put a module's mappings, merged over the stored ones, after their artifacts: (objects, bytes, replaced).
+
+    ``replaced`` names the key and why when the stored object was unreadable or had another schema, else None.
 
     ``listing`` maps the scope's stored keys to their last-modified times, ``known`` holds the bodies already fetched
     and unchanged since. An entry stays only if its artifact is fresh or was re-put here from the local cache, so the
     object never outlives an artifact; an unchanged fresh object is left.
     """
-    key, sent, old = f"{prefix}/modules/{digest}.jsonl", [0, 0], {}
+    key, sent, old, replaced = f"{prefix}/modules/{digest}.jsonl", [0, 0], {}, None
     old_body = known[key] if key in known else store.get(key) if key in listing else None
     if old_body is not None:
         try:
             old_schema, old_entries = read_object(old_body)
         except CacheError as error:
-            print(f"WARNING: stored module object {key} is {error} and is replaced", file=sys.stderr)
+            replaced = f"{key} ({error})"
         else:
             if old_schema == schema:
                 old = old_entries
             else:
-                print(f"WARNING: stored module object {key} has another schema and is replaced", file=sys.stderr)
+                replaced = f"{key} (another schema)"
     kept = {}
     for input_hash, line in {**old, **entries}.items():
         name = json.loads(line)[1]
@@ -372,9 +374,9 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
             sent[0], sent[1] = sent[0] + 1, sent[1] + len(data)
     body = ("\n".join([schema, *sorted(kept.values())]) + "\n").encode()
     if body == old_body and is_fresh(listing.get(key)):
-        return sent[0], sent[1]
+        return sent[0], sent[1], replaced
     store.put(key, body)
-    return sent[0] + 1, sent[1] + len(body)
+    return sent[0] + 1, sent[1] + len(body), replaced
 
 
 def cache_artifacts() -> Path:
@@ -385,8 +387,9 @@ def cache_artifacts() -> Path:
 
 
 def upload(store, mappings: Path, digests: dict[str, str], seen: dict | None = None,
-           since: datetime | None = None) -> tuple[int, int]:
-    """Upload the build's mappings, (objects, bytes) sent; ``seen`` are the module objects fetched at ``since``."""
+           since: datetime | None = None) -> tuple[int, str | None]:
+    """Upload the build's mappings: (objects sent, warning on replaced stored objects); ``seen`` are the module
+    objects fetched at ``since``."""
     schema, entries = read_object(mappings.read_bytes())
     owners, prefix, started = trace_owners(), scope(), time.time()
     per_module, orphans = {}, []
@@ -397,15 +400,21 @@ def upload(store, mappings: Path, digests: dict[str, str], seen: dict | None = N
             orphans.append(line)
     if orphans:
         print(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}",
-              file=sys.stderr)
+              file=sys.stderr, flush=True)
     artifacts, listing = cache_artifacts(), {key: modified for key, modified, _ in store.list(f"{prefix}/")}
     known = {key: body for key, body in (seen or {}).items() if body is not None and listing.get(key, since) < since}
     with ThreadPoolExecutor(WORKERS) as pool:
         sent = list(pool.map(lambda module: upload_module(store, prefix, digests[module], schema, per_module[module],
                                                           artifacts, listing, known), per_module))
-    objects, size = sum(n for n, _ in sent), sum(b for _, b in sent)
-    print(f"lean cache: uploaded {objects} objects, {size} bytes ({time.time() - started:.0f}s)")
-    return objects, size
+    objects, size = sum(n for n, _, _ in sent), sum(b for _, b, _ in sent)
+    print(f"lean cache: uploaded {objects} objects, {size} bytes ({time.time() - started:.0f}s)", flush=True)
+    replaced = [why for _, _, why in sent if why]
+    if not replaced:
+        return objects, None
+    note = (f"WARNING: {len(replaced)} stored module objects were unusable and are replaced: "
+            f"{', '.join(replaced[:3])}{', ...' if len(replaced) > 3 else ''}")
+    print(note, file=sys.stderr, flush=True)
+    return objects, note
 
 
 def expire(store, key: str, cutoff: datetime) -> bool:
@@ -429,7 +438,7 @@ def gc(store) -> None:
     gone = {key for key, _ in deleted}
     kept = [size for key, _, size in listing if key not in gone]
     print(f"lean cache gc: kept {len(kept)} objects ({sum(kept)} bytes), "
-          f"deleted {len(deleted)} objects ({sum(size for _, size in deleted)} bytes)")
+          f"deleted {len(deleted)} objects ({sum(size for _, size in deleted)} bytes)", flush=True)
 
 
 def gc_if_due(store) -> None:
@@ -440,23 +449,24 @@ def gc_if_due(store) -> None:
 
 
 def share(mappings: Path, digests: dict[str, str], seen: dict, since: datetime) -> tuple[int, list[str]]:
-    """Upload what a build touched, then gc if due: (objects uploaded, banners of the failed steps)."""
+    """Upload what a build touched, then gc if due: (objects uploaded, warnings and banners to repeat)."""
     try:
         store = Store()
-        objects, _ = upload(store, mappings, digests, seen, since)
+        objects, note = upload(store, mappings, digests, seen, since)
     except FAILURES as error:
         return 0, [warn("upload", error, "this build is not shared: other machines will rebuild it.")]
+    notes = [note] if note else []
     try:
         gc_if_due(store)
     except FAILURES as error:
-        return objects, [warn("gc", error, "expired objects stay until a later gc succeeds.")]
-    return objects, []
+        notes.append(warn("gc", error, "expired objects stay until a later gc succeeds."))
+    return objects, notes
 
 
 def build(targets: list[str], no_cache: bool) -> int:
     """`lake build` (exit status returned) with a fetch before and an upload of what it touched after.
 
-    The cache's failure banners are repeated after Lake's output, so the last lines never read as a cached build.
+    The cache's warnings are repeated after Lake's output, so the last lines never read as a cached build.
     """
     if no_cache:
         with contextlib.suppress(FileNotFoundError):
@@ -464,24 +474,25 @@ def build(targets: list[str], no_cache: bool) -> int:
         with tempfile.TemporaryDirectory() as cache:
             return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
     seen, since = {}, datetime.now(timezone.utc)
-    fetched, banner = try_fetch(seen)
-    banners, uploaded = [banner] if banner else [], 0
+    banner = try_fetch(seen)
+    notes, uploaded = [banner] if banner else [], 0
     try:
         digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
     except FAILURES as error:
-        banners.append(warn("upload", error, "this build is not shared: other machines will rebuild it."))
+        notes.append(warn("upload", error, "this build is not shared: other machines will rebuild it."))
         digests = {}
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
         status = lake("build", "-o", str(mappings), *targets).returncode
         if digests and mappings.exists():
             uploaded, failed = share(mappings, digests, seen, since)
-            banners += failed
-    sys.stdout.flush()
-    for banner in banners:
-        print(banner, file=sys.stderr, flush=True)
-    if not banners:
-        print(f"lean cache: {fetched} modules fetched, {uploaded} objects uploaded", flush=True)
+            notes += failed
+    if status or not notes:
+        fetched = sum(body is not None for body in seen.values())
+        outcome = f"lake build failed (exit {status}); " if status else ""
+        print(f"lean cache: {outcome}{fetched} modules fetched, {uploaded} objects uploaded", flush=True)
+    for note in notes:
+        print(note, file=sys.stderr, flush=True)
     return status
 
 
@@ -495,7 +506,7 @@ def main() -> int:
     if args.command == "build":
         return build(args.targets, args.no_cache)
     if args.command == "fetch":
-        return 1 if try_fetch()[1] else 0
+        return 1 if try_fetch() else 0
     try:
         gc(Store())
     except FAILURES as error:
