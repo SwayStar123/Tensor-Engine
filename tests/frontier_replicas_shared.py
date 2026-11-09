@@ -50,7 +50,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
-from tensor_engine.solve import PRODUCT_KEPT, upstream_ops, upstream_params
+from tensor_engine.solve import PRODUCT_KEPT, upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
@@ -304,9 +304,11 @@ def define_tests(namespace):
             row_coupled = row_coupled[len(capped):]
             shares = d.assumptions.propagation
             assert capped and all(shares.share(use) == ONE for use in capped)
-            # beside the pinned ones, exact shares kept: None for the uses reading a stop-gradient's output (the indexers)
+            # beside the pinned ones, exact shares kept: None for the uses whose input reaches parameters only through a
+            # stop-gradient (the indexers)
+            carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
             detached = {use.output.name for use in contractions(d.graph)
-                        if any(op.kind == "stop_gradient" for op in upstream_ops(use.inputs))}
+                        if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
             assert detached and {use for use, share in shares.shares if share is None} == detached
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
