@@ -1,15 +1,17 @@
 """`tools/lean_cache.py` against a directory-backed fake store (never the real bucket); `lake` is replaced except in
 the `lean` tests, which run the real one on a tiny throwaway Lake project."""
+import hashlib
 import http.client
 import http.server
 import json
 import os
 import re
-import hashlib
+import ssl
 import subprocess
 import tempfile
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,11 +24,15 @@ from tools import lean_cache
 DAY = 86400
 
 
+def read_object(data: bytes):
+    return lean_cache.read_object(data)
+
+
 class FakeStore:
     """The store's interface over a directory, recording every put."""
 
     def __init__(self, root: Path):
-        self.root, self.scratch, self.puts = root, root.parent / f"{root.name}-scratch", []
+        self.root, self.scratch, self.puts, self.deletes = root, root.parent / f"{root.name}-scratch", [], []
         self.scratch.mkdir(parents=True)
 
     def path(self, key: str) -> Path:
@@ -40,6 +46,10 @@ class FakeStore:
         return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) if path.is_file() else None
 
     def put(self, key, data):
+        if "/modules/" in key:      # a visible module object implies its artifacts
+            prefix = key.split("/modules/")[0]
+            for line in read_object(data)[1].values():
+                assert self.path(lean_cache.artifact_key(prefix, json.loads(line)[1])).is_file(), line
         self.puts.append(key)
         fd, tmp = tempfile.mkstemp(dir=self.scratch)
         os.write(fd, data)
@@ -54,6 +64,7 @@ class FakeStore:
                 yield key, self.head(key), path.stat().st_size
 
     def delete(self, key):
+        self.deletes.append(key)
         self.path(key).unlink()
 
     def age(self, key, days):
@@ -68,7 +79,7 @@ class FakeStore:
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     fake = FakeStore(tmp_path / "bucket")
-    monkeypatch.setattr(lean_cache, "make_store", lambda: fake)
+    monkeypatch.setattr(lean_cache, "Store", lambda: fake)
     return fake
 
 
@@ -85,7 +96,7 @@ class FakeLake:
     def __call__(self, *args, env=None, **kwargs):
         self.calls.append((args, env))
         if args[:3] == ("env", "printenv", "LAKE_CACHE_DIR"):
-            return subprocess.CompletedProcess(args, 0, stdout=f"{self.cache}\n")
+            return subprocess.CompletedProcess(args, self.status.get("env", 0), stdout=f"{self.cache}\n")
         if args[0] == "build" and "-o" in args and self.mappings is not None:
             Path(args[args.index("-o") + 1]).write_text(self.mappings)
         if args[:2] == ("cache", "get"):
@@ -157,6 +168,72 @@ def test_signature_matches_the_aws_get_object_example():
                      "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41")
 
 
+def test_signature_matches_the_aws_list_and_put_examples():
+    """The documented SigV4 examples: GET /?max-keys=2&prefix=J, and a PUT whose key has a `$` and extra headers."""
+    empty, access, secret = hashlib.sha256(b"").hexdigest(), "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    host = "examplebucket.s3.amazonaws.com"
+    listing = {"host": host, "x-amz-content-sha256": empty, "x-amz-date": "20130524T000000Z"}
+    value = lean_cache.authorization("GET", "/", {"max-keys": "2", "prefix": "J"}, listing, empty, access, secret, "us-east-1")
+    assert value.endswith("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7")
+    payload = hashlib.sha256(b"Welcome to Amazon S3.").hexdigest()
+    put = {"date": "Fri, 24 May 2013 00:00:00 GMT", "host": host, "x-amz-content-sha256": payload,
+           "x-amz-date": "20130524T000000Z", "x-amz-storage-class": "REDUCED_REDUNDANCY"}
+    value = lean_cache.authorization("PUT", "/test$file.text", {}, put, payload, access, secret, "us-east-1")
+    assert value.endswith("Signature=98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd")
+
+
+def test_artifact_keys_use_the_hash_before_the_first_dot():
+    assert lean_cache.artifact_key("lake/s", "0a38.tar.gz") == "lake/s/0a38.art"
+    assert lean_cache.artifact_key("lake/s", "e5627408ebad59af") == "lake/s/e5627408ebad59af.art"
+
+
+def test_bin_traces_of_windows_executables_and_srcdir_lakefiles(project):
+    assert lean_cache.trace_module("bin/tool.exe.trace", {"tool": "Main"}) == "Main"
+    assert lean_cache.trace_module("bin/other.trace", {"tool": "Main"}) is None
+    lakefile = lean_cache.FORMAL / "lakefile.toml"
+    lakefile.write_text(lakefile.read_text() + 'srcDir = "src"\n')
+    with pytest.raises(lean_cache.CacheError, match="srcDir"):
+        lean_cache.closure_digests()
+
+
+def test_lake_runs_without_the_store_credentials(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(subprocess, "run", lambda args, **kwargs: seen.update(kwargs))
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "SECRETVALUE")
+    monkeypatch.setenv("KEEP_ME", "1")
+    lean_cache.lake("build", env={"LAKE_CACHE_DIR": "/c"})
+    assert not [name for name in seen["env"] if name.startswith("R2_")]
+    assert seen["env"]["KEEP_ME"] == "1" and seen["env"]["LAKE_CACHE_DIR"] == "/c"
+
+
+def test_connections_tunnel_through_https_proxy_only_when_it_is_set(monkeypatch):
+    made = []
+
+    class Stub:
+        def __init__(self, *args, **kwargs):
+            made.append(["connect", *args[:2]])
+
+        def set_tunnel(self, host, port, headers):
+            made[-1] += ["tunnel", host, port, headers]
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", Stub)
+    for name, value in (("R2_ENDPOINT", "https://acct.r2.example"), ("R2_BUCKET", "b"), ("R2_ACCESS_KEY_ID", "a"),
+                        ("R2_SECRET_ACCESS_KEY", "s")):
+        monkeypatch.setenv(name, value)
+    for name in ("HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    lean_cache.Store().connect()
+    assert made == [["connect", "acct.r2.example", None]]
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:p%40ss@proxy.example:3128")
+    made.clear()
+    lean_cache.Store().connect()
+    assert made[0][:5] == ["connect", "proxy.example", 3128, "tunnel", "acct.r2.example"]
+    assert made[0][6]["Proxy-Authorization"].startswith("Basic ")
+    monkeypatch.setenv("R2_ENDPOINT", "http://acct.r2.example")
+    with pytest.raises(lean_cache.CacheError, match="https"):
+        lean_cache.Store()
+
+
 def test_scope_is_the_key_safe_toolchain_and_platform(project):
     assert lean_cache.scope().startswith("lake/leanprover-lean4-v4.34.1/")
     assert lean_cache.scope().endswith(f"{os.uname().sysname}-{os.uname().machine}".lower())
@@ -205,19 +282,63 @@ def test_an_identical_fresh_module_is_left_a_changed_or_stale_one_is_put_again(p
     uploaded(store, tmp_path)
     assert store.puts == [art, key]
     assert store.head(key) > datetime.now(timezone.utc) - timedelta(days=1)
-    store.put(key, b"other")
+    store.path(key).write_bytes(b"garbled")
     store.puts.clear()
     uploaded(store, tmp_path)
     assert store.puts == [key] and store.get(key).startswith(b'"2026-03-17"')     # fresh artifact is not re-put
 
 
-def test_gc_deletes_only_objects_older_than_thirty_days(store, capsys):
-    for key, days in (("lake/old", 31), ("lake/new", 29), ("lake/x/older", 90), ("other/ancient", 99)):
+def test_a_partial_build_keeps_the_entries_of_a_full_one_and_a_lost_artifact_is_put_back(project, store, tmp_path):
+    uploaded(store, tmp_path)
+    full = store.get(module_key("Fake.A"))
+    project.mappings = '"2026-03-17"\n' + json.dumps([h("a1"), "a1.ltar"]) + "\n"        # only A's .ltar was touched
+    store.puts.clear()
+    uploaded(store, tmp_path)
+    assert store.get(module_key("Fake.A")) == full and store.puts == []
+    art = f"{lean_cache.scope()}/a1.art"
+    store.delete(art)
+    uploaded(store, tmp_path)
+    assert store.puts == [art]                                  # the identical fresh object itself is left
+    store.delete(f"{lean_cache.scope()}/a2.art")                # lost, and no local file to put it back from
+    (project.cache / "artifacts" / "a2.o").unlink()
+    uploaded(store, tmp_path)
+    assert store.get(module_key("Fake.A")).decode().splitlines()[1:] == [json.dumps([h("a1"), "a1.ltar"])]
+
+
+def test_gc_deletes_module_objects_after_30_days_and_artifacts_after_31(store, capsys):
+    for key, days in (("lake/old", 31), ("lake/new", 29), ("lake/x/older", 90), ("other/ancient", 99),
+                      ("lake/a.art", 30.5), ("lake/b.art", 32)):
         store.put(key, b"12345")
         store.age(key, days)
     lean_cache.gc(store)
-    assert sorted(k for k, _, _ in store.list("")) == ["lake/new", "other/ancient"]
-    assert "kept 1 objects (5 bytes), deleted 2 objects (10 bytes)" in capsys.readouterr().out
+    assert sorted(k for k, _, _ in store.list("")) == ["lake/a.art", "lake/new", "other/ancient"]
+    assert "kept 2 objects (10 bytes), deleted 3 objects (15 bytes)" in capsys.readouterr().out
+
+
+def test_gc_deletes_every_module_object_before_any_artifact(store):
+    names = ["lake/m/1.jsonl", "lake/a.art", "lake/m/2.jsonl", "lake/b.art", lean_cache.STAMP]
+    for key in names:
+        store.put(key, b"x")
+    store.age_all(40)
+    lean_cache.gc(store)
+    assert sorted(store.deletes[:3]) == sorted(k for k in names if not k.endswith(".art"))
+    assert sorted(store.deletes[3:]) == ["lake/a.art", "lake/b.art"]
+
+
+def test_gc_spares_an_object_refreshed_after_the_listing(store, monkeypatch):
+    for key in ("lake/old", "lake/gone"):
+        store.put(key, b"x")
+        store.age(key, 40)
+    real = store.list
+
+    def listing(prefix):
+        items = list(real(prefix))
+        store.age("lake/old", 0)                                # another machine re-puts it meanwhile
+        return iter(items)
+
+    monkeypatch.setattr(store, "list", listing)
+    lean_cache.gc(store)
+    assert [k for k, _, _ in real("")] == ["lake/old"]
 
 
 def test_a_refreshed_entry_survives_the_gc_that_deletes_its_unused_neighbour(project, store, tmp_path):
@@ -248,7 +369,7 @@ def test_concurrent_uploads_leave_every_module_object_pointing_at_existing_artif
     [t.join() for t in threads]
     for module in TARGETS:
         for line in store.get(module_key(module)).decode().splitlines()[1:]:
-            assert store.get(f"{lean_cache.scope()}/{Path(json.loads(line)[1]).stem}.art") is not None
+            assert store.get(lean_cache.artifact_key(lean_cache.scope(), json.loads(line)[1])) is not None
 
 
 def test_fetch_combines_the_found_mappings_and_gets_them_for_the_scope(project, store, tmp_path, capsys, monkeypatch):
@@ -267,6 +388,8 @@ def test_fetch_combines_the_found_mappings_and_gets_them_for_the_scope(project, 
 
 def test_the_signing_proxy_serves_store_objects_and_reports_missing_and_failing_ones(store):
     store.put("lake/x/obj.art", b"payload")
+    store.put("other/secret.art", b"no")
+    store.put("lake/x/modules.jsonl", b"no")
 
     class Failing:
         def get(self, key):
@@ -274,7 +397,11 @@ def test_the_signing_proxy_serves_store_objects_and_reports_missing_and_failing_
 
     with lean_cache.SigningProxy(store) as proxy:
         url = f"http://127.0.0.1:{proxy.port}"
-        assert urllib.request.urlopen(f"{url}/lake/x/obj.art").read() == b"payload"
+        assert urllib.request.urlopen(f"{url}/lake/x/obj.art?q=1").read() == b"payload"
+        for refused in ("other/secret.art", "lake/x/modules.jsonl"):       # only lake/**.art keys are served
+            with pytest.raises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(f"{url}/{refused}")
+            assert error.value.code == 404
         with pytest.raises(urllib.error.HTTPError) as missing:
             urllib.request.urlopen(f"{url}/lake/x/none.art")
         assert missing.value.code == 404
@@ -286,7 +413,6 @@ def test_the_signing_proxy_serves_store_objects_and_reports_missing_and_failing_
 
 def test_fetch_without_credentials_warns_loudly_makes_no_request_and_fails(project, monkeypatch, capsys):
     monkeypatch.delenv("R2_SECRET_ACCESS_KEY")
-    monkeypatch.setattr(lean_cache, "make_store", lean_cache.Store)
 
     def no_request(*args, **kwargs):
         raise AssertionError("a request was made")
@@ -326,7 +452,7 @@ def test_build_continues_when_the_fetch_fails_and_warns_when_the_upload_fails(pr
 
 
 def test_build_without_cache_uses_a_fresh_lake_cache_and_no_build_dir_and_no_store(project, monkeypatch):
-    monkeypatch.setattr(lean_cache, "make_store", lambda: pytest.fail("the store was used"))
+    monkeypatch.setattr(lean_cache, "Store", lambda: pytest.fail("the store was used"))
     lean_cache.BUILD.mkdir(parents=True, exist_ok=True)
     assert lean_cache.build(["Fake"], True) == 0
     [(args, env)] = project.calls
@@ -334,7 +460,8 @@ def test_build_without_cache_uses_a_fresh_lake_cache_and_no_build_dir_and_no_sto
 
 
 class FakeS3(http.server.BaseHTTPRequestHandler):
-    """Path-style S3 over HTTP: checks the payload hash and the signature header, lists in pages of two."""
+    """Path-style S3 over https that verifies the payload hash and the full SigV4 signature, lists in pages of two."""
+    protocol_version = "HTTP/1.1"
     objects: dict = {}
     fail = False
 
@@ -346,15 +473,25 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def signature_ok(self, path, query, body):
+        authorization = self.headers["Authorization"]
+        signed = authorization.split("SignedHeaders=")[1].split(",")[0].split(";")
+        expected = lean_cache.authorization(
+            self.command, urllib.parse.unquote(path), dict(urllib.parse.parse_qsl(query, keep_blank_values=True)),
+            {name: self.headers[name] for name in signed}, hashlib.sha256(body).hexdigest(), "ACCESS", "SECRETVALUE",
+            "auto")
+        return authorization == expected and self.headers["x-amz-content-sha256"] == hashlib.sha256(body).hexdigest()
+
     def handle_request(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        assert self.headers["x-amz-content-sha256"] == hashlib.sha256(body).hexdigest()
-        assert self.headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=ACCESS/")
         path, _, query = self.path.partition("?")
-        assert path.startswith("/bucket/")
-        key = urllib.request.unquote(path[len("/bucket/"):])
+        if not self.signature_ok(path, query, body):
+            return self.respond(403, b"<Code>SignatureDoesNotMatch</Code>")
         if self.fail:
             return self.respond(500)
+        if not path.startswith("/bucket/"):
+            return self.respond(404, b"<Error><Code>NoSuchBucket</Code></Error>")
+        key = urllib.parse.unquote(path[len("/bucket/"):])
         if self.command == "PUT":
             self.objects[key] = body
             return self.respond(200)
@@ -362,18 +499,16 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
             self.objects.pop(key, None)
             return self.respond(204)
         if query:
-            params = dict(p.split("=") for p in query.split("&"))
-            keys = sorted(k for k in self.objects if k.startswith(urllib.request.unquote(params["prefix"])))
-            token = params.get("continuation-token")
-            start = keys.index(urllib.request.unquote(token)) if token else 0
-            page = keys[start:start + 2]
+            params = dict(urllib.parse.parse_qsl(query))
+            keys = sorted(k for k in self.objects if k.startswith(params["prefix"]))
+            start = keys.index(params["continuation-token"]) if "continuation-token" in params else 0
             more = f"<NextContinuationToken>{keys[start + 2]}</NextContinuationToken>" if start + 2 < len(keys) else ""
             items = "".join(f"<Contents><Key>{k}</Key><LastModified>2026-01-02T03:04:05.000Z</LastModified>"
-                            f"<Size>{len(self.objects[k])}</Size></Contents>" for k in page)
+                            f"<Size>{len(self.objects[k])}</Size></Contents>" for k in keys[start:start + 2])
             xml = f'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">{items}{more}</ListBucketResult>'
             return self.respond(200, xml.encode())
         if key not in self.objects:
-            return self.respond(404)
+            return self.respond(404, b"" if self.command == "HEAD" else b"<Error><Code>NoSuchKey</Code></Error>")
         modified = [("Last-Modified", "Fri, 02 Jan 2026 03:04:05 GMT")]
         self.respond(200, b"" if self.command == "HEAD" else self.objects[key], modified)
 
@@ -383,29 +518,93 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def test_the_store_client_round_trips_against_an_s3_server_and_never_leaks_credentials(monkeypatch):
+@pytest.fixture
+def s3(tmp_path, monkeypatch):
+    """An https S3 endpoint with a throwaway certificate (trusted through SSL_CERT_FILE); yields a `Store` on it."""
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True)
     FakeS3.objects, FakeS3.fail = {}, False
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeS3)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    for name, value in (("R2_ENDPOINT", f"http://127.0.0.1:{server.server_address[1]}"), ("R2_BUCKET", "bucket"),
+    for name in ("HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    for name, value in (("R2_ENDPOINT", f"https://localhost:{server.server_address[1]}"), ("R2_BUCKET", "bucket"),
                         ("R2_ACCESS_KEY_ID", "ACCESS"), ("R2_SECRET_ACCESS_KEY", "SECRETVALUE")):
         monkeypatch.setenv(name, value)
-    client = lean_cache.Store()
-    try:
-        assert client.get("a/b c.art") is None and client.head("a/b c.art") is None
-        for key in ("p/1", "p/2", "p/3", "q/1", "p/4"):
-            client.put(key, key.encode())
-        assert client.get("p/1") == b"p/1"
-        assert client.head("p/1") == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-        assert [(k, size) for k, _, size in client.list("p/")] == [(f"p/{i}", 3) for i in (1, 2, 3, 4)]
-        client.delete("p/1")
-        assert client.get("p/1") is None
-        FakeS3.fail = True
-        with pytest.raises(lean_cache.CacheError, match="GET p/2: HTTP 500") as error:
-            client.get("p/2")
-        assert "SECRETVALUE" not in str(error.value)
-    finally:
-        server.shutdown()
+    yield lean_cache.Store()
+    server.shutdown()
+
+
+def test_the_store_client_round_trips_against_a_signature_checking_s3_server(s3):
+    odd = "s/a b+c$d.art"                                       # a space, a plus and a dollar need encoding
+    assert s3.get(odd) is None and s3.head(odd) is None
+    s3.put(odd, b"odd")
+    assert s3.get(odd) == b"odd"
+    for key in ("p/1", "p/2", "p/3", "q/1", "p/4"):
+        s3.put(key, key.encode())
+    assert s3.head("p/1") == datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    assert [(k, size) for k, _, size in s3.list("p/")] == [(f"p/{i}", 3) for i in (1, 2, 3, 4)]
+    s3.delete("p/1")
+    s3.delete("p/1")                                            # an absent key is fine
+    assert s3.get("p/1") is None
+    assert s3.idle.qsize() == 1                                 # one connection served them all
+
+
+def test_the_store_client_raises_on_any_other_failure_without_leaking_credentials(s3, monkeypatch):
+    FakeS3.fail = True
+    with pytest.raises(lean_cache.CacheError, match="GET p/2: HTTP 500") as error:
+        s3.get("p/2")
+    assert "SECRETVALUE" not in str(error.value)
+    FakeS3.fail = False
+    monkeypatch.setenv("R2_BUCKET", "missing")
+    wrong = lean_cache.Store()                                  # a 404 NoSuchBucket is never "absent"
+    for call in (lambda: wrong.get("k"), lambda: wrong.put("k", b"x"), lambda: wrong.delete("k"),
+                 lambda: list(wrong.list("k"))):
+        with pytest.raises(lean_cache.CacheError, match="HTTP 404"):
+            call()
+
+
+def test_garbled_list_and_head_responses_are_cache_errors():
+    client = lean_cache.Store.__new__(lean_cache.Store)
+    client.request = lambda *args, **kwargs: (200, {}, b"<not xml")
+    with pytest.raises(lean_cache.CacheError, match="unreadable"):
+        list(client.list("lake/"))
+    client.request = lambda *args, **kwargs: (200, {}, b'<ListBucketResult xmlns="urn:s3"><Contents><Key>k</Key></Contents></ListBucketResult>')
+    with pytest.raises(lean_cache.CacheError, match="unreadable"):
+        list(client.list("lake/"))
+    client.request = lambda *args, **kwargs: (200, {}, b"")
+    with pytest.raises(lean_cache.CacheError, match="Last-Modified"):
+        client.head("k")
+
+
+def test_garbled_module_objects_are_skipped_and_disagreeing_schemas_fail_the_fetch(project, store, tmp_path, capsys):
+    uploaded(store, tmp_path)
+    store.path(module_key("Main")).write_bytes(b"")
+    store.path(module_key("Fake.B")).write_bytes(b'"2026-03-17"\n{"not": "a mapping"}\n')
+    assert lean_cache.try_fetch() == 0
+    captured = capsys.readouterr()
+    assert captured.err.count("skipped module object") == 2 and "1 of 4 modules found, 3 missed" in captured.out
+    store.path(module_key("Fake.A")).write_bytes(b'"2026-03-17"\n')
+    store.path(module_key("Main")).write_bytes(b'"2099-01-01"\n')
+    assert lean_cache.try_fetch() == 1
+    assert "disagree" in capsys.readouterr().err
+
+
+def test_build_returns_lakes_status_whatever_the_upload_hits(project, store, capsys):
+    project.status["build"] = 3
+    project.mappings = '"2026-03-17"\nnot json\n'
+    assert lean_cache.build([], False) == 3
+    assert "WARNING: the Lean cache upload failed" in capsys.readouterr().err
+    project.mappings = None
+    project.status["env"] = 1
+    project.mappings = '"2026-03-17"\n' + json.dumps([h("a1"), "a1.ltar"]) + "\n"
+    assert lean_cache.build([], False) == 3
+    assert "no cache directory" in capsys.readouterr().err
 
 
 # the real Lake on a toy project: no Mathlib, three modules and an executable
@@ -454,7 +653,7 @@ def test_a_second_checkout_fetches_every_module_and_rebuilds_nothing(toy, store)
     toy("B")
     assert lean_cache.try_fetch() == 0
     log = build_log()
-    assert built(log) == [] and "Unpacked Toy.A" in log
+    assert built(log) == []
 
 
 @requires_lean

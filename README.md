@@ -504,13 +504,15 @@ wrong result:
 
 ```bash
 python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, `lake build`, upload what was built
-python tools/lean_cache.py build --no-cache     # release verification: every module elaborated locally
+python tools/lean_cache.py build --no-cache     # release verification: every project module elaborated locally
 python tools/lean_cache.py fetch                # only the download
 python tools/lean_cache.py gc                   # delete objects not written for 30 days
 ```
 
 Entries are scoped by toolchain and platform (native objects are only trusted on their own platform); an upload
-refreshes the entries it reuses, and runs the gc at most once a day.
+refreshes the entries it reuses, and runs the gc at most once a day. `enableArtifactCache` makes Lake store build
+outputs in `LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own
+cache, whose trust is Mathlib's CI.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
