@@ -728,3 +728,56 @@ def test_a_region_on_a_boundary_ray_of_the_cone_has_a_representative_point():
     region = ParameterRegion(nonnegative=((F(0), (F(-1), F(0))), (F(0), (F(-1), F(1))), (F(0), (F(0), F(1)))))
     point = _relative_interior(region, 2)
     assert point is not None and point[0] == 0 and point[1] > 0
+
+
+def _plain_family():
+    return ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(1)}, affine(0, 1)),), (), (0,))
+
+
+def _direct_disjunctive_family():
+    return ParametricFamily(
+        ("x",), ("u",), (ParametricRow({0: Fraction(1)}, affine(0, 1)),), (), (0,),
+        ((ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, affine(0, -1)),)),
+          ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, affine(-1, -1)),))),),
+    )
+
+
+def _branched_disjunctive_family():
+    return ParametricFamily(
+        ("x",), ("u", "v"), (), (), (0,),
+        ((ParametricBranch(rows=(
+            ParametricRow({0: Fraction(1)}, affine(0, 1, Fraction(-1499, 1000))),
+            ParametricRow({0: Fraction(1)}, affine(0, -1, Fraction(1501, 1000))),
+        )), ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0, 0)),))),),
+    )
+
+
+def _symbolic_family():
+    return ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(1)}, Mono.of(u=1)),), (), (0,))
+
+
+@pytest.mark.parametrize("build, path", [
+    (_plain_family, "_explore"),
+    (_direct_disjunctive_family, "_explore_disjunction"),
+    (_branched_disjunctive_family, "_explore_branched_relaxation"),
+    (_symbolic_family, "_explore_symbolic"),
+])
+def test_explore_verifies_its_atlas_on_every_path(monkeypatch, build, path):
+    """`explore` returns only an atlas `verify_atlas` passes, on each family kind (solve relies on it)."""
+    import tensor_engine.parametric_explore as parametric
+
+    family = build()
+    reached = []
+    original = getattr(parametric, path)
+
+    def spy(candidate):
+        reached.append(candidate is family)
+        return original(candidate)
+
+    monkeypatch.setattr(parametric, path, spy)
+    # Only the top-level family is rejected: its internal sub-explorations must pass, so the final check is what raises.
+    monkeypatch.setattr(parametric, "verify_atlas",
+                        lambda candidate, atlas: ["probe"] if candidate is family else [])
+    with pytest.raises(parametric.AtlasUncertified, match="probe"):
+        explore(family)
+    assert True in reached
