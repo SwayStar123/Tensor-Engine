@@ -18,8 +18,8 @@ from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
-                   Sums, backward_sum, constant_start, derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums,
-                   undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
+                   Sums, backward_sum, constant_start, derived_factor, equal, identical_share, mix, passes, rescaled,
+                   stream_depth_sums, undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 UNCORRELATED_WRITES = Stated(
@@ -357,7 +357,7 @@ class Residual(Primitive):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
-        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale)
+        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

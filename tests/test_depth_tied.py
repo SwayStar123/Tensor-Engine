@@ -20,7 +20,7 @@ from tensor_engine.assumptions import GradientScale
 from tensor_engine.solve import DerivationError, evaluate
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
-from tensor_engine.primitives.base import IDENTICAL_PART, constant_start
+from tensor_engine.primitives.base import IDENTICAL_PART
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
 from tests import slope_null
@@ -488,8 +488,8 @@ def test_an_exactly_unit_stream_with_a_repeated_write_derives():
 def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coherently(kind):
     """A fixed table, or a bias of constant traced law or tied across depth (also before a gain), added in every block
     to each block's own projection: the added term is the same vector in every block, read coherently at its op's
-    output scale (an upper bound, stated): held within the stream at L^-1, refused at L^-1/2. A zero or per-block random bias adds no such term; a kept
-    law's (traced "rescaled") is unproved, stated."""
+    output scale (an upper bound, stated): held within the stream at L^-1, refused at L^-1/2. A zero or per-block
+    random bias adds no such term; a kept law's (traced "rescaled") is unproved, stated."""
     def graph(scale):
         g = Graph()
         d = g.dim("d", width=1)
@@ -541,23 +541,68 @@ def test_a_hyper_residual_reads_its_branchs_identical_part_coherently():
     assert "weighs its writes by inputs that differ per block" in roles.unproved_writes(g)["res"]
 
 
-@pytest.mark.parametrize("law", [None, "normal"])
-def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law):
-    """A gain, a norm's gain and a normalised residual's step start at their scale, or, under a traced "normal" law,
-    are drawn at that std (`constant_start`), as `differs_at_init` reads them."""
+def _drawn_parameters(law, init_law):
+    """The stored gain, norm gain and normalised residual step of a GraphModel built at ``init_law``, their traced law
+    ``law`` (None: none)."""
     import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     g = Graph()
     d = g.dim("d", width=1)
     if law is not None:
         g.init_laws.update(gate=law, ln=law, step=law)
-    x = g.input("x", d, encoding="dense")
-    s = g.stream(x, "st", depth=Mono.of(depth=1))
-    ops = [g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer,
-           g.residual(s, x, "r", normalized="step").producer]
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "st", depth=Mono.of(depth=1))
+    h = g.residual(h, g.gain(g.norm(h, "ln"), "a", dims=(d,), param_name="gate"), "r", normalized="step")
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), g.dim("out"), "W_out"))
+    derivation = derive_for(g, ADAM)
     torch.manual_seed(0)
-    for op in ops:
-        drawn = (of(op).init(op, (4096,), 2.0, None) if op.kind != "residual" else
-                 constant_start(op, (4096,), 2.0))
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape({"in": 4, "d": 16, "out": 4}, AxisRatios({"width": 256}), {"st": 1}), init_law=init_law)
+    return g, {name: model.params[GraphModel.key(name, 0)].detach().flatten() for name in ("gate", "ln", "step")}
+
+
+@pytest.mark.parametrize("law, init_law", [(None, "gaussian"), ("normal", "gaussian"), ("normal", "uniform")])
+def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
+    """Through `GraphModel`: a gain, a norm's gain and a normalised residual's step start at one value, or, under a
+    traced "normal" law, are drawn from the selected init law (kurtosis 3 Gaussian, 9/5 uniform), as `differs_at_init`
+    reads them."""
+    from tensor_engine.init_law import ENTRY_KURTOSIS, InitLaw
+    g, params = _drawn_parameters(law, init_law)
+    for name, p in params.items():
+        op = next(o for o in g.ops if o.param is not None and o.param.name == name)
         assert differs_at_init(op) == (law == "normal")
-        assert (abs(drawn.std().item() - 2.0) < 0.1 and abs(drawn.mean().item()) < 0.1 if law == "normal"
-                else torch.equal(drawn, torch.full((4096,), 2.0)))
+        if law is None:
+            assert (p == p[0]).all()
+            continue
+        kurtosis = ((p - p.mean()) ** 4).mean() / p.var(unbiased=False) ** 2
+        assert abs(p.mean()) < 4 * p.std() / len(p) ** 0.5
+        assert abs(kurtosis.item() - ENTRY_KURTOSIS[InitLaw(init_law)]) < 0.4, (name, kurtosis)
+
+
+def test_a_drawn_constant_parameter_refuses_an_orthogonal_law_and_its_known_value_readings():
+    """An orthogonal draw of a vector is not defined; first-step coefficients read a gain as a known value, and a norm
+    with a drawn gain has no Gaussian law (an independent Gaussian gain times a normalised Gaussian has kurtosis 9)."""
+    with pytest.raises(NotImplementedError, match="orthogonal draw"):
+        _drawn_parameters("normal", "orthogonal")
+    g = Graph()
+    g.init_laws.update(gate="normal", ln="normal")
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    for op in (g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer):
+        with pytest.raises(NotImplementedError, match="drawn at init"):
+            of(op).first_step(op, None, None, None)
+    from types import SimpleNamespace
+    norm = g.tensors["ln"].producer
+    assert of(norm).law(norm, ["gaussian"], SimpleNamespace()) is None
+
+
+def test_a_random_bias_read_again_leaves_no_mean_zero_certificate():
+    """c + (A x + b) * b with b a per-block random bias: odd under A's flip in provenance's parity (which does not track
+    b), but its mean given the earlier blocks is E[b^2]: not certified, stated."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    before = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c")
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    t = g.bias(g.linear(g.norm(h, "ln", gain=False), d, "A"), "t", zero_init=False, param_name="b")
+    w = g.add(before, g.gain(t, "u", dims=(d,), param_name="b"), "w")
+    g.loss(g.linear(g.norm(g.residual(h, w, "res", scale=Mono.of(depth=-1)), "ln_f"), g.dim("out"), "W_out"))
+    assert roles.mean_zero_writes(g) == [] and "res" in roles.unproved_writes(g)

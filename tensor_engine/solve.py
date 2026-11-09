@@ -681,7 +681,7 @@ def _symbolic_forward(op: Op, concrete: ParamScales | None, a: Assumptions, ctx)
 
 
 def _symbolic_readings(op: Op, concrete: ParamScales | None, a: Assumptions, ctx, own: Own | None,
-                       means: list | None = None) -> list:
+                       means: dict | None = None) -> list:
     """`_symbolic_forward`'s (values, attributed terms) of each rule call `_forward` makes: the coherent reading at each
     own scale (input 0's value), the remainder's under the incoherent reading; the writes' identical parts' coherent
     readings (``means``)."""
@@ -706,7 +706,7 @@ def _readings_of(role: Affine, readings: list) -> list:
 
 
 def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int,
-                own: Own | None, means: list | None) -> list[Affine]:
+                own: Own | None, means: dict | None) -> list[Affine]:
     """The op's forward terms over symbolic inputs and parameter scales (``own``, ``means``: `_forward`'s), to name
     each term's role."""
     name = op.param.name if op.param else None
@@ -1042,7 +1042,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
     forward_metadata: dict[Tensor, tuple[Op, list[Affine], bool]] = {}
     own_of: dict[Tensor, Own | None] = {}       # a use's own component (`_own_scales`), read by `_forward`
-    means_of: dict[Tensor, list | None] = {}    # an update's writes' identical parts (`_write_means`), likewise
+    means_of: dict[Tensor, dict | None] = {}    # an update's writes' identical parts (`_write_means`), likewise
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
@@ -5249,7 +5249,7 @@ def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -
     blocks (the uses one copy reads, as a lower bound), no carrier, or blocks feeding their own writes back without
     settling."""
     from .provenance import OWN, init_provenance      # cycle: provenance imports solve
-    from .roles import blocks, mean_zero_writes, per_block_copy     # (roles imports the primitives, as this module does)
+    from .roles import blocks, mean_zero_writes, per_block_copy     # (roles imports the primitives, as this does)
     key, stream_blocks = target.param.name + OWN, blocks(graph)
     algebra = replace(algebra, mean_zero=frozenset(name for name in mean_zero_writes(graph)
                                                    if name not in (algebra.ctx.assumptions.depth_tied or ())))
@@ -5334,12 +5334,12 @@ def _unknown_value(op: Op) -> str | None:
     return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
 
 
-def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, means: list | None = None) -> list:
+def _forward(op: Op, xs: list, p: ParamScales | None, ctx, own: Own | None, means: dict | None = None) -> list:
     """`rules.forward`, with a use reading its weight's own rows split as `claims.LINEAR_INIT_COHERENT` decomposes its
     input: the coherent reading at each of the own component's scales (`_own_scales`) and the incoherent one (the
     remainder's CLT sum) at the input's. None: the coherent reading at the input's full scale, an upper bound. A stream
-    update's writes with a part identical in every block (``means``: its scales per write, `_write_means`) add that
-    part coherently over depth: its rule read as for writes that are one vector (`Assumptions.depth_tied`) at those
+    update's writes with a part identical in every block (``means``: by write input, its scales, `_write_means`) add
+    that part coherently over depth: its rule read as for writes that are one vector (`Assumptions.depth_tied`) at those
     scales, beside the CLT reading of the whole writes (claims.SUM_OF_MEAN_PLUS_NOISE: the rest is mean zero)."""
     if means is not None:
         a = ctx.assumptions

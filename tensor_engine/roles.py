@@ -191,8 +191,9 @@ def _worst(rests) -> str | None:
 def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], zero: frozenset,
              buffers_differ: bool) -> _Mean:
     """`_block_means` of one op, from its inputs' (``xs``); ``odd``: its output is odd under a sign flip of one of the
-    block's own symmetric draws (provenance's parity); ``draws``: the block's own symmetric draws no other op reads,
-    whose sign flip negates an output linear in them; ``zero``: the parameters zero at init."""
+    block's own symmetric draws (provenance's parity, where no untracked per-block value is read: `_hides`);
+    ``draws``: the block's own symmetric draws no other op reads, whose sign flip negates an output linear in them;
+    ``zero``: the parameters zero at init."""
     if of(op).stream_role is not None:
         return _Mean(False, f"{op.kind} {op.output.name} is a stream, which evolves with depth")
     per_block, param = _per_block(op, graph, buffers_differ), _per_block_param(op, graph)
@@ -237,11 +238,22 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
         graph, block)
     draws = {name for name in local if reads[name] == 1}
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
+    hidden: set[int] = set()        # tensors reading a per-block random value parity does not track (`_hides`)
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
-        odd = any(found.parity[op.output.name].get(k) == -1 for k in local)
+        if _hides(op, graph, found, buffers_differ) or any(id(t) in hidden for t in op.inputs):
+            hidden.add(id(op.output))
+        odd = id(op.output) not in hidden and any(found.parity[op.output.name].get(k) == -1 for k in local)
         means[id(op.output)] = _op_mean(op, xs, graph, odd, draws, found.zero, buffers_differ)
     return means
+
+
+def _hides(op: Op, graph: Graph, found, buffers_differ: bool) -> bool:
+    """Whether ``op`` reads a value that differs per block and that provenance's parity does not track as a source (a
+    random bias or gain, a pretrained value, a noise draw, a per-layer buffer): a sign flip of a tracked draw then need
+    not negate the output (in (A x + b) b the flip of A leaves b^2), so oddness under it certifies no zero mean."""
+    tracked = op.param is not None and op.param.name in found.parity[op.output.name]
+    return _per_block(op, graph, buffers_differ) and not tracked
 
 
 def summed_writes(op: Op) -> tuple[int, ...]:

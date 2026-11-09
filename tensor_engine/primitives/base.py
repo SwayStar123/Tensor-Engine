@@ -1136,7 +1136,8 @@ IDENTICAL_PART = ("the writes' part identical in every block coherently, the mea
 
 def identical_share(op: Op, d: Derivation) -> Mono | None:
     """At init, the depth sum of the stream update's writes' part identical in every block (`Derivation.write_means`):
-    its forward rule's depth bound read as for one vector, at that part's scale, plus the stream (None: no such part)."""
+    its forward rule's depth bound read as for one vector, at that part's scale, plus the stream (None: no such
+    part)."""
     from .. import roles
     from . import of
     mean = d.write_means.get(op.output.name)
@@ -1192,11 +1193,30 @@ def init_value(op: Op, ctx) -> float:
     return 0.0 if value is None else value
 
 
-def constant_start(op: Op, shape, scale):
-    """A constant-param primitive's start: ones times ``scale``, or a traced "normal" law's draw at that std
-    (`Param.init_law`)."""
+def drawn(op: Op) -> bool:
+    """Whether a constant-param primitive's parameter is drawn at init (a traced "normal" law, `constant_start`)."""
+    return op.param is not None and op.param.init_law == "normal"
+
+
+def refuse_drawn(op: Op) -> None:
+    """Refuse first-step coefficients through a `drawn` gain: they read it as a known value (an independent random gain
+    times a normalised Gaussian has kurtosis 9, not 3)."""
+    if drawn(op):
+        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is drawn at "
+                                  "init (a traced normal law), which they read as a known value")
+
+
+def constant_start(op: Op, shape, scale, ctx):
+    """A constant-param primitive's start: ones times ``scale``, or, `drawn`, entries of RMS ``scale`` from the
+    selected ``ctx.init_law`` (Gaussian or uniform; an orthogonal draw of a vector is refused)."""
     import torch
-    return (torch.randn(shape) if op.param.init_law == "normal" else torch.ones(shape)) * scale
+    from ..init_law import InitLaw, uniform_
+    if not drawn(op):
+        return torch.ones(shape) * scale
+    if ctx.init_law == InitLaw.ORTHOGONAL:
+        raise NotImplementedError(f"{op.output.name}: {op.param.name} is drawn at init (a traced normal law), and an "
+                                  "orthogonal draw of its entries is not defined")
+    return uniform_(torch.empty(shape), scale) if ctx.init_law == InitLaw.UNIFORM else torch.randn(shape) * scale
 
 
 def base_std(op: Op, ctx) -> float:

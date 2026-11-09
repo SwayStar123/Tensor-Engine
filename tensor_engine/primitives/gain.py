@@ -8,7 +8,7 @@ from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums, Tail,
                    bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along, passes,
-                   rescaled, weight_gradient, same_axes)
+                   refuse_drawn, rescaled, weight_gradient, same_axes)
 from .dependence import param_copies, pointwise
 
 
@@ -154,11 +154,12 @@ class Gain(Primitive):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
-        return constant_start(op, shape, scale)
+        return constant_start(op, shape, scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
+        refuse_drawn(op)
         ctx, x = sc.ctx, xs[0]
         w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
 
