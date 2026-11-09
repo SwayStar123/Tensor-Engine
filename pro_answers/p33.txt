@@ -1,0 +1,1693 @@
+## Verdict
+
+**Proved — the calculator’s universal post-training statement is false.** Oddness of the limiting coordinate product does not determine the readout’s fluctuation law. It does not, by itself, eliminate a readout-scale bias, the response to fluctuating global scalars, or covariances between different coordinates.
+
+There are three distinct possibilities:
+
+1. **A Gaussian limit with a corrected covariance.** This occurs in an elementary shared-matrix example where the calculator predicts variance \(1\), but the correct variance is \(2\).
+2. **Cancellation of the purported leading fluctuation.** An odd global can make a readout with predicted variance \(1\) identically zero.
+3. **A non-Gaussian limit.** This occurs after one actual Adam step training both the reader and the feature, even when the executed readout is exactly odd.
+
+The appropriate replacement is a theorem about the **joint fluctuations of frozen row sums and global statistics**, supplemented by a second-order certificate for shared matrices. First-order TP coordinate laws—including their \(Z\)-dot corrections—do not supply that certificate. The TP and NEXORT master theorems remain the first-order inputs; matrix-valued Adam updates require the nonlinear outer-product extension used in TP IVb. [arxiv.org](https://arxiv.org/pdf/2009.10685?utm_source=chatgpt.com)
+
+I take your listed proved results as given. All new mathematical results below are labelled **proved**, with their additional hypotheses stated. The final proposed research direction is labelled **heuristic**. No numerical evidence is used.
+
+---
+
+# 1. Iid rows and fluctuating globals
+
+The important distinction is between:
+
+- a representation using **iid underlying row seeds**, with globals computed from those same seeds; and
+- rows that are **conditionally iid given an external global**.
+
+Conditioning on a sample average generally destroys independence of the original rows. The first formulation is therefore the useful one for training.
+
+## Theorem 1 — Iid-seed readout expansion  
+**Proved**
+
+Let \(V_1,V_2,\ldots\) be iid with law \(\nu\). Fix a deterministic \(\theta\in\mathbb R^p\), and write
+
+\[
+H_d=\sqrt d(\Xi_d-\theta).
+\]
+
+The globals \(\Xi_d\) may depend on every \(V_i\).
+
+For \(R\) readouts, suppose, in vector notation,
+
+\[
+P_{d,i}(v)
+=
+\phi(V_i;v)
++d^{-1/2}\psi(V_i;v)
++d^{-1}R_{d,i}(v),
+\qquad
+Y_d=\frac1{\sqrt d}\sum_{i=1}^dP_{d,i}(\Xi_d).
+\]
+
+Assume:
+
+1. **Centering and second moments**
+   \[
+   \mathbb E\phi(V;\theta)=0,
+   \qquad
+   \mathbb E\|\phi(V;\theta)\|^2<\infty.
+   \]
+
+2. **A local linear expansion.** For some \(\delta>0\), measurable matrix \(A(V)\), and nonnegative \(L(V)\),
+   \[
+   \|\phi(V;v)-\phi(V;\theta)-A(V)(v-\theta)\|
+   \le L(V)\|v-\theta\|^2
+   \]
+   whenever \(\|v-\theta\|\le\delta\), with
+   \[
+   \mathbb E\|A(V)\|+\mathbb EL(V)<\infty.
+   \]
+
+3. **Regularity of the subleading term**
+   \[
+   \|\psi(V;v)-\psi(V;\theta)\|
+   \le M(V)\|v-\theta\|,
+   \]
+   with
+   \[
+   \mathbb EM(V)+\mathbb E\|\psi(V;\theta)\|<\infty.
+   \]
+
+4. **Readout-scale remainder control**
+   \[
+   d^{-3/2}\sum_i\|R_{d,i}(\Xi_d)\|\xrightarrow{p}0.
+   \]
+   A sufficient condition, on the above neighborhood, is
+   \[
+   \sup_d\frac1d\sum_i
+   \mathbb E\sup_{\|v-\theta\|\le\delta}\|R_{d,i}(v)\|<\infty.
+   \]
+
+5. **Joint convergence with the frozen sum**
+   \[
+   (Z_d,H_d)
+   :=
+   \left(
+   \frac1{\sqrt d}\sum_i\phi(V_i;\theta),\,
+   H_d
+   \right)
+   \Rightarrow(Z,H).
+   \]
+
+Define
+
+\[
+J=\mathbb EA(V),
+\qquad
+b=\mathbb E\psi(V;\theta).
+\]
+
+Then
+
+\[
+\boxed{
+Y_d=Z_d+b+JH_d+o_p(1)
+\Rightarrow Z+b+JH.
+}
+\tag{1}
+\]
+
+If \((Z,H)\) is jointly Gaussian, with
+
+\[
+\mathbb EZ=0,\quad \mathbb EH=a,
+\]
+
+and covariance blocks
+
+\[
+\operatorname{Cov}(Z)=\mathsf K,\qquad
+\operatorname{Cov}(Z,H)=C,\qquad
+\operatorname{Cov}(H)=\Sigma,
+\]
+
+then
+
+\[
+\boxed{
+Y_d\Rightarrow
+N\!\left(
+b+Ja,\;
+\mathsf K+CJ^\top+JC^\top+J\Sigma J^\top
+\right).
+}
+\tag{2}
+\]
+
+Here
+
+\[
+\mathsf K_{rq}
+=
+\mathbb E[\phi_r(V;\theta)\phi_q(V;\theta)].
+\]
+
+### Proof
+
+Tightness of \(H_d\) implies that \(\Xi_d\) belongs to the specified neighborhood with probability tending to one. Taylor expansion gives
+
+\[
+\frac1{\sqrt d}\sum_i\phi(V_i;\Xi_d)
+=
+Z_d+
+\left(\frac1d\sum_iA(V_i)\right)H_d+E_d,
+\]
+
+where
+
+\[
+\|E_d\|
+\le
+\frac{\|H_d\|^2}{\sqrt d}
+\left(\frac1d\sum_iL(V_i)\right)
+=o_p(1).
+\]
+
+The LLN replaces the matrix average by \(J\). Similarly,
+
+\[
+\left\|
+\frac1d\sum_i
+[\psi(V_i;\Xi_d)-\psi(V_i;\theta)]
+\right\|
+\le
+\frac{\|H_d\|}{\sqrt d}\frac1d\sum_iM(V_i)
+=o_p(1),
+\]
+
+and the LLN gives \(d^{-1}\sum_i\psi(V_i;\theta)\to_p b\). The remainder hypothesis proves (1). Taking the mean and covariance of the Gaussian affine image proves (2). ∎
+
+The covariance correction is **not just** \(J\Sigma J^\top\). The two cross terms are essential because the globals and readouts commonly use the same rows.
+
+Also, \(J\) differentiates the **entire mean functional**:
+
+\[
+J=D_v\mathbb E[\phi(V;v)]\big|_{v=\theta}.
+\]
+
+If the coordinate distribution depends on \(v\), that dependence must be included through the common-seed representation. Holding its Gaussian covariance artificially fixed gives the wrong derivative.
+
+## Corollary 1.1 — An explicit, noncircular joint CLT  
+**Proved**
+
+A sufficient hypothesis for the joint convergence in Theorem 1 is
+
+\[
+H_d
+=
+a+\frac1{\sqrt d}\sum_i h(V_i)+BE_d+o_p(1),
+\tag{3}
+\]
+
+where
+
+\[
+\mathbb Eh(V)=0,\qquad \mathbb E\|h(V)\|^2<\infty,
+\]
+
+and \(E_d\Rightarrow N(0,I_s)\), independently of the row seeds.
+
+Then
+
+\[
+\boxed{
+Y_d\Rightarrow N(b+Ja,\Omega),
+\qquad
+\Omega
+=
+\mathbb E[(\phi+Jh)(\phi+Jh)^\top]
++JBB^\top J^\top.
+}
+\tag{4}
+\]
+
+### Proof
+
+Apply the joint iid CLT to \((\phi(V_i;\theta),h(V_i))\), combine it with the independent limit of \(E_d\), and use Theorem 1. ∎
+
+Thus the corrected particle contraction uses the **influence function**
+
+\[
+\phi+Jh,
+\]
+
+rather than \(\phi\) alone. No affine approximation in the initial reader is required.
+
+For deterministic TP empirical limits, joint convergence with those limits follows immediately by Slutsky. Additional fluctuating quantities must be included in the joint vector; their cross-covariances cannot be reconstructed from separate marginal CLTs.
+
+---
+
+# 2. Precisely what parity proves
+
+## Lemma 2 — Parity with a scalar transformation law  
+**Proved**
+
+Let \(\tau\) preserve the row-seed law. Let \(T:\mathbb R^p\to\mathbb R^p\) be a linear involution, \(T^2=I\). Suppose throughout a neighborhood of \(\theta\),
+
+\[
+\phi(\tau V;\theta+T\delta)
+=
+-\phi(V;\theta+\delta),
+\tag{5}
+\]
+
+and at the expansion point,
+
+\[
+\psi(\tau V;\theta)=-\psi(V;\theta).
+\tag{6}
+\]
+
+Under Theorem 1’s regularity assumptions,
+
+\[
+\boxed{JT=-J,\qquad b=0.}
+\tag{7}
+\]
+
+Consequently, \(J\) annihilates every **even scalar direction** \(v\) satisfying \(Tv=v\).
+
+In particular, if every global is even under this source transformation, so that \(T=I\), then
+
+\[
+J=0,\qquad b=0.
+\]
+
+### Proof
+
+Let \(\mu(v)=\mathbb E\phi(V;v)\). Changing variables by \(\tau\) in (5) gives
+
+\[
+\mu(\theta+T\delta)=-\mu(\theta+\delta).
+\]
+
+Differentiation at zero, justified by the integrable expansion envelope, gives \(JT=-J\). Equation (6) gives \(b=-b\). If \(Tv=v\), then \(Jv=-Jv\), so \(Jv=0\). ∎
+
+This is the valid form of “globals are even.” Being a scalar, or being held fixed while evaluating an expectation, does not establish that transformation law.
+
+## Lemma 2.1 — Exact executed parity also gives cancellation  
+**Proved**
+
+Suppose a measure-preserving involution on the full probability space satisfies
+
+\[
+Y_d\circ\tau=-Y_d,\qquad
+Z_d\circ\tau=-Z_d,\qquad
+H_d\circ\tau=H_d,
+\]
+
+and the expansion (1) has been proved. Then
+
+\[
+b+JH_d\xrightarrow{p}0.
+\tag{8}
+\]
+
+### Proof
+
+Write \(R_d=Y_d-Z_d-b-JH_d=o_p(1)\). Measure preservation gives \(R_d\circ\tau=o_p(1)\), while
+
+\[
+R_d+R_d\circ\tau=-2(b+JH_d).
+\]
+
+This proves (8). ∎
+
+This conclusion concerns the realized fluctuation directions. It need not imply that \(J\) vanishes in parameter directions never explored by \(H_d\).
+
+## Counterexamples 2.2 — Limiting oddness is insufficient  
+**Proved**
+
+Let \(U_i\) be iid \(N(0,1)\).
+
+**A subleading drift.** Set
+
+\[
+P_{d,i}=U_i+\frac c{\sqrt d}.
+\]
+
+The limiting product is the odd variable \(U\), but
+
+\[
+Y_d\sim N(c,1)
+\]
+
+exactly. Leading-coordinate oddness says nothing about \(\mathbb E\psi=c\).
+
+**An even global.** Set
+
+\[
+Q_d=\frac1d\sum_i(U_i^2-1),
+\qquad
+P_{d,i}=U_i+Q_d.
+\]
+
+The global is exactly even, and the limiting product is \(U\). Nevertheless,
+
+\[
+Y_d
+=
+\frac1{\sqrt d}\sum_iU_i+
+\frac1{\sqrt d}\sum_i(U_i^2-1)
+\Rightarrow N(0,3).
+\]
+
+The joint iid CLT gives independent limiting components of variances \(1\) and \(2\). Here the frozen family \(u+q\) is not odd for nonzero \(q\).
+
+**An odd global, with exact executed oddness.** Set
+
+\[
+\overline U_d=\frac1d\sum_iU_i,
+\qquad
+P_{d,i}=U_i+a\overline U_d.
+\]
+
+Then
+
+\[
+\boxed{
+Y_d=(1+a)\frac1{\sqrt d}\sum_iU_i
+\sim N(0,(1+a)^2)
+}
+\tag{9}
+\]
+
+exactly. Every executed product is odd. For \(a=-1\), the readout vanishes identically although the limiting coordinate product has variance \(1\).
+
+**Pseudo-Lipschitz regularity without linearization.** Taking instead
+
+\[
+P_{d,i}=U_i+|Q_d|
+\]
+
+gives
+
+\[
+Y_d\Rightarrow G+|H|,
+\qquad
+G\sim N(0,1),\ H\sim N(0,2),
+\]
+
+independently. All operations are pseudo-Lipschitz, but the mean functional is not differentiable at the limiting global. Thus pseudo-Lipschitz assumptions alone do not imply the Gaussian delta-method conclusion. ∎
+
+---
+
+# 3. Shared matrices: an explicit missing covariance
+
+## Theorem 3 — A shared-matrix readout has variance \(2\), not \(1\)  
+**Proved**
+
+Let
+
+\[
+W_{ij}\overset{\mathrm{iid}}{\sim}N(0,1/d),
+\qquad
+u,v\overset{\mathrm{ind}}{\sim}N(0,I_d),
+\]
+
+with all three objects independent. Define
+
+\[
+x=Wu,\qquad y=Wv,
+\]
+
+and
+
+\[
+R_{0,d}=\frac{u^\top v}{\sqrt d},
+\qquad
+R_{1,d}=\frac{x^\top y}{\sqrt d}.
+\]
+
+The limiting coordinate tuple \((U,V,X,Y)\) consists of independent standard Gaussians. Therefore the calculator’s shared-particle kernel for these two contractions is
+
+\[
+\mathsf K_{\rm particle}=I_2.
+\]
+
+The actual joint limit is
+
+\[
+\boxed{
+(R_{0,d},R_{1,d})\Rightarrow(H,H+G),
+\qquad H,G\overset{\mathrm{ind}}{\sim}N(0,1),
+}
+\tag{10}
+\]
+
+with covariance
+
+\[
+\boxed{
+\begin{pmatrix}
+1&1\\
+1&2
+\end{pmatrix}.
+}
+\tag{11}
+\]
+
+Both products are exactly odd under \(u\mapsto-u\).
+
+### Proof
+
+Write
+
+\[
+a_d=\frac{\|u\|^2}{d},\quad
+b_d=\frac{\|v\|^2}{d},\quad
+c_d=\frac{u^\top v}{d}.
+\]
+
+Conditional on \(u,v\), the pairs \((x_i,y_i)\) are iid Gaussian with covariance
+
+\[
+\begin{pmatrix}a_d&c_d\\c_d&b_d\end{pmatrix}.
+\]
+
+Consequently, using iid standard Gaussian pairs \((A_i,B_i)\) independent of \(u,v\), we can represent their conditional law as
+
+\[
+x_i=\sqrt{a_d}A_i,\qquad
+y_i=\frac{c_d}{\sqrt{a_d}}A_i+
+\sqrt{b_d-\frac{c_d^2}{a_d}}B_i.
+\]
+
+Thus
+
+\[
+R_{1,d}
+=
+\sqrt d\,c_d\,\frac1d\sum_iA_i^2+
+\sqrt{a_db_d-c_d^2}\,
+\frac1{\sqrt d}\sum_iA_iB_i.
+\]
+
+The LLN gives \(a_d,b_d\to1\), \(c_d\to0\), and \(d^{-1}\sum_iA_i^2\to1\). The iid CLT gives
+
+\[
+\sqrt d\,c_d\Rightarrow H,
+\qquad
+d^{-1/2}\sum_iA_iB_i\Rightarrow G.
+\]
+
+Their independence follows from the construction. Slutsky proves (10). The fixed-coordinate limiting law follows from the same conditional Gaussian representation, since its limiting covariance is deterministic. ∎
+
+### Exact covariance accounting
+
+For \(P_i=x_iy_i\),
+
+\[
+\mathbb EP_i=0,\qquad
+\mathbb EP_i^2=1+\frac2d,
+\]
+
+and, for \(i\ne j\),
+
+\[
+\mathbb E[P_iP_j]
+=
+\mathbb E[c_d^2]
+=
+\frac1d.
+\]
+
+Hence
+
+\[
+\boxed{\operatorname{Var}(R_{1,d})=2+\frac1d.}
+\tag{12}
+\]
+
+The missing contribution is an \(O(d^{-1})\) covariance between different rows. Oddness does not kill it: \(P_iP_j\) is even.
+
+### Relation to \(Z\)-dot
+
+The same executed scalar is
+
+\[
+R_{1,d}=\frac1{\sqrt d}u^\top(W^\top Wv).
+\]
+
+Here \(u\) is fresh relative to \(W,v\). The TP coordinate law of \(W^\top Wv\) is \(V+Z\), with independent standard Gaussians \(V,Z\); the \(V\) term is the transpose-reuse correction. Your given fresh-reader CLT therefore gives variance \(2\).
+
+Thus the proposed contraction rule is not invariant under an exact algebraic regrouping.
+
+Using independent matrices in \(x=W_1u,\ y=W_2v\) gives the same limiting coordinate tuple but readout variance \(1\). Therefore **the first-order coordinate law alone cannot determine the required covariance correction**.
+
+## Theorem 3.1 — A nonlinear shared-matrix class with an explicit correction  
+**Proved**
+
+In the same setup, let \(f_r,g_r\) be bounded odd functions, continuous almost everywhere, and define
+
+\[
+Y_{d,r}
+=
+\frac1{\sqrt d}\sum_i f_r((Wu)_i)g_r((Wv)_i).
+\]
+
+For \(Z\sim N(0,1)\), set
+
+\[
+\kappa_r
+=
+\mathbb E[Zf_r(Z)]\,\mathbb E[Zg_r(Z)],
+\]
+
+\[
+\mathsf K_{rq}
+=
+\mathbb E[f_r(Z)f_q(Z)]\,
+\mathbb E[g_r(Z)g_q(Z)].
+\]
+
+Then
+
+\[
+\boxed{
+(R_{0,d},Y_d)\Rightarrow(H,G+\kappa H),
+\qquad
+G\sim N(0,\mathsf K),\quad G\perp H.
+}
+\tag{13}
+\]
+
+In particular,
+
+\[
+\boxed{\operatorname{Cov}(Y_\infty)=\mathsf K+\kappa\kappa^\top.}
+\tag{14}
+\]
+
+The correction vanishes exactly when \(\kappa=0\).
+
+### Proof
+
+For standard correlated Gaussians \(A,B\) with correlation \(\rho\), the Hermite expansion gives, for odd \(f,g\in L^2(\gamma)\),
+
+\[
+\mathbb E[f(A)g(B)]
+=
+\rho\,\mathbb E[Zf(Z)]\mathbb E[Zg(Z)]+\mathcal R,
+\]
+
+where
+
+\[
+|\mathcal R|
+\le |\rho|^3\|f\|_2\|g\|_2.
+\tag{15}
+\]
+
+Indeed, the Gaussian generating function gives
+\(\mathbb E[h_j(A)h_k(B)]=\mathbf1_{j=k}\rho^k\)
+for normalized Hermite polynomials. Oddness leaves only odd indices; Cauchy–Schwarz bounds the terms of degree at least three.
+
+Apply (15) conditionally, with
+
+\[
+\rho_d=\frac{c_d}{\sqrt{a_db_d}},
+\]
+
+and functions \(f_r(\sqrt{a_d}\,\cdot)\), \(g_r(\sqrt{b_d}\,\cdot)\). If \(\mu_{r,d}\) is the conditional row mean, dominated convergence yields
+
+\[
+\sqrt d\,\mu_{r,d}
+=
+\kappa_rR_{0,d}+o_p(1).
+\]
+
+The remainder is \(O_p(\sqrt d\,|c_d|^3)=o_p(1)\).
+
+The conditional covariance of the centered row products tends to \(\mathsf K\). Their boundedness gives a uniform conditional characteristic-function expansion
+
+\[
+\mathbb E[e^{it^\top(P_i-\mu_d)/\sqrt d}\mid u,v]
+=
+1-\frac{t^\top\mathsf K_dt}{2d}+O(d^{-3/2}).
+\]
+
+Taking the \(d\)-th power proves a conditional Gaussian limit with deterministic covariance. Its conditional characteristic function converges in \(L^1\), which also proves asymptotic independence from \(R_{0,d}\). Add the conditional means. ∎
+
+This is a genuine nonlinear covariance formula, not an affine-reader argument.
+
+---
+
+# 4. A general shared-matrix replacement theorem
+
+There are two separate obligations: compute the covariance and prove Gaussianity.
+
+## Lemma 4 — Exact between-row covariance  
+**Proved**
+
+For any square-integrable row array \(P_{d,i}\in\mathbb R^R\),
+
+\[
+\operatorname{Cov}\left(\frac1{\sqrt d}\sum_iP_{d,i}\right)
+=
+\frac1d\sum_i\operatorname{Cov}(P_{d,i})
++
+\frac1d\sum_{i\ne j}\operatorname{Cov}(P_{d,i},P_{d,j}).
+\tag{16}
+\]
+
+For an exchangeable array this becomes
+
+\[
+\operatorname{Cov}(P_{d,1})
++(d-1)\operatorname{Cov}(P_{d,1},P_{d,2}).
+\tag{17}
+\]
+
+Both identities follow by expanding the covariance of the sum. ∎
+
+If the first term tends to the correctly computed TP row kernel \(\mathsf K\), define
+
+\[
+\Delta
+=
+\lim_{d\to\infty}
+\frac1d\sum_{i\ne j}
+\operatorname{Cov}(P_{d,i},P_{d,j}),
+\tag{18}
+\]
+
+when the limit exists. This supplies the covariance correction, but not a CLT.
+
+A useful sufficient condition for \(\Delta=0\) is
+
+\[
+\frac1d\sum_{i\ne j}
+\left\|\operatorname{Cov}(P_{d,i},P_{d,j})\right\|\longrightarrow0.
+\]
+
+For exchangeable rows, it suffices that
+\(d\,\operatorname{Cov}(P_{d,1},P_{d,2})\to0\).
+
+## Lemma 4.1 — Projection corrections can be negative  
+**Proved**
+
+Let \(W\) have iid \(N(0,\sigma^2/d)\) entries. For deterministic full-column-rank \(X,U\), condition on compatible linear observations
+
+\[
+WX=Y,\qquad W^\top U=V.
+\]
+
+Write
+
+\[
+X^+=(X^\top X)^{-1}X^\top,\quad
+U^+=(U^\top U)^{-1}U^\top,
+\quad P_X=XX^+,\quad P_U=UU^+.
+\]
+
+Then the Gaussian conditional law is
+
+\[
+W=M+P_U^\perp\widetilde W P_X^\perp,
+\]
+
+where \(\widetilde W\) is an independent copy and
+
+\[
+M=YX^++(U^+)^\top V^\top P_X^\perp.
+\tag{19}
+\]
+
+For fixed \(a,h\), put
+\(\tau_d^2=\sigma^2\|P_X^\perp h\|^2/d\). Then
+
+\[
+\operatorname{Var}\left(
+\frac{a^\top(Wh-Mh)}{\sqrt d}
+\,\middle|\,WX,Y;\ W^\top U,V
+\right)
+=
+\frac{\tau_d^2}{d}\|P_U^\perp a\|^2.
+\tag{20}
+\]
+
+In particular, if
+
+\[
+U^\top U/d\to Q>0,\quad U^\top a/d\to m,\quad \tau_d^2\to\tau^2,
+\]
+
+the projection contributes the correction
+
+\[
+-\tau^2m^\top Q^{-1}m
+\]
+
+relative to retaining only \(\tau_d^2\|a\|^2/d\).
+
+### Proof
+
+The kernel of the observation map is
+
+\[
+\{\Delta:\Delta X=0,\ \Delta^\top U=0\}
+=
+\{P_U^\perp A P_X^\perp:A\}.
+\]
+
+The displayed projection is its orthogonal projection in Frobenius inner product. Direct substitution verifies that \(M\) satisfies the observations and is orthogonal to this kernel. Independent orthogonal components of an isotropic Gaussian give (19). Applying the residual matrix to \(h\), and then contracting with \(a/\sqrt d\), gives (20). The stated limit follows by substituting the normalized Gram matrix. ∎
+
+This lemma conditions on specified linear observations. It does **not** justify Gaussian conditioning on an arbitrary trained transcript.
+
+## Theorem 4.2 — An executed Gaussian-program CLT certificate  
+**Proved**
+
+Represent every initial Gaussian entry using a standard Gaussian vector \(G_d\in\mathbb R^{M_d}\). Thus, for example, \(W_{ij}=\sigma G_{ij}/\sqrt d\). All derivatives below are with respect to these **standardized initial seeds**.
+
+Let
+
+\[
+F_d=f_d(G_d)\in\mathbb R^s,\qquad \mathbb EF_d=0,
+\]
+
+with \(f_d\) continuously differentiable and with sufficient integrability for the following expressions. Smooth functions with polynomial growth of their derivatives suffice; the identities also extend by approximation in Gaussian Sobolev spaces.
+
+Define the Ornstein–Uhlenbeck averaging operator
+
+\[
+\mathcal P_tq(g)
+=
+\mathbb E_{\widetilde G}
+q(e^{-t}g+\sqrt{1-e^{-2t}}\widetilde G)
+\]
+
+and the matrix
+
+\[
+\Gamma_{rq,d}
+=
+\int_0^\infty e^{-t}
+\left\langle
+\mathcal P_t\nabla f_{r,d}(G_d),
+\nabla f_{q,d}(G_d)
+\right\rangle\,dt.
+\tag{21}
+\]
+
+Then
+
+\[
+\boxed{\mathbb E\Gamma_d=\operatorname{Cov}(F_d).}
+\tag{22}
+\]
+
+If a deterministic positive semidefinite matrix \(\Omega\) satisfies
+
+\[
+\mathbb E\|\Gamma_d-\Omega\|_{\mathrm{op}}\longrightarrow0,
+\tag{23}
+\]
+
+then
+
+\[
+\boxed{F_d\Rightarrow N(0,\Omega).}
+\tag{24}
+\]
+
+More explicitly, for every \(t\in\mathbb R^s\),
+
+\[
+\left|
+\mathbb Ee^{it^\top F_d}
+-e^{-t^\top\Omega t/2}
+\right|
+\le
+\frac{\|t\|^2}{2}
+\mathbb E\|\Gamma_d-\Omega\|_{\mathrm{op}}.
+\tag{25}
+\]
+
+This is a finite-dimensional Gaussian integration-by-parts certificate, related to the Stein–Malliavin normal-approximation method. It does not assume reader independence or an affine reader representation. [arxiv.org](https://arxiv.org/abs/0804.1889?utm_source=chatgpt.com)
+
+### Proof
+
+Gaussian integration by parts and differentiation of \(\mathcal P_t\) give, for centered \(f\),
+
+\[
+\mathbb E[f(G)q(G)]
+=
+\int_0^\infty e^{-t}
+\mathbb E\langle\mathcal P_t\nabla f(G),\nabla q(G)\rangle\,dt.
+\tag{26}
+\]
+
+To verify it, differentiate \(\mathbb E[(\mathcal P_tf)(G)q(G)]\), use the Gaussian generator
+\(\mathcal L=\Delta-g\cdot\nabla\), integrate from \(0\) to \(\infty\), and use
+\(\nabla\mathcal P_tf=e^{-t}\mathcal P_t\nabla f\).
+
+Taking \(q=f_q\) proves (22). Taking \(q=h(F)\) gives
+
+\[
+\mathbb E[F_rh(F)]
+=
+\sum_q\mathbb E[\Gamma_{rq}\partial_qh(F)].
+\tag{27}
+\]
+
+Fix \(t\), set \(u(s)=\mathbb Ee^{is t^\top F_d}\), and let \(c=t^\top\Omega t\ge0\). Equation (27) implies
+
+\[
+u'(s)
+=
+-sc\,u(s)
+-s\mathbb E[
+t^\top(\Gamma_d-\Omega)t\,e^{is t^\top F_d}
+].
+\]
+
+Variation of constants, using \(u(0)=1\), gives
+
+\[
+|u(1)-e^{-c/2}|
+\le
+\int_0^1s\|t\|^2
+\mathbb E\|\Gamma_d-\Omega\|_{\mathrm{op}}\,ds.
+\]
+
+This is (25); convergence of characteristic functions proves (24). ∎
+
+For a polynomial executed program, \(\Gamma_d\) and its moments are computable by finite Gaussian moment expansions. For Adam and other nonpolynomial programs, (21) remains an exact formula, but its concentration requires analytic bounds. **The first-order TP theorem does not establish (23).**
+
+## Corollary 4.3 — The corrected shared-matrix/global formula  
+**Proved**
+
+The algebraic proof of Theorem 1 does not require iid rows once its empirical derivative and remainder bounds have been established.
+
+Suppose those bounds hold for a genuine executed program, and its frozen centered sum \(Z_d\) and centered global fluctuation \(H_d-a_d\) satisfy Theorem 4.2 with covariance blocks
+
+\[
+\begin{pmatrix}
+\mathsf K+\Delta&C\\
+C^\top&\Sigma
+\end{pmatrix},
+\qquad a_d\to a.
+\]
+
+Assume also that the frozen sum’s mean tends to zero. Then
+
+\[
+\boxed{
+Y_d\Rightarrow
+N\!\left(
+b+Ja,\;
+\mathsf K+\Delta+CJ^\top+JC^\top+J\Sigma J^\top
+\right).
+}
+\tag{28}
+\]
+
+If the frozen sum has a nonzero limiting mean, add it to the displayed drift.
+
+### Proof
+
+Apply Theorem 4.2 to the joint frozen-sum/global vector, then apply the expansion (1). ∎
+
+Equation (28) is the Gaussian replacement for the calculator’s assertion. Its hypotheses are substantive second-order conditions, rather than consequences of first-order TP convergence.
+
+---
+
+# 5. Adam: what is covered, and what fails
+
+## Lemma 5 — Fixed-\(\varepsilon\) Adam is regular in its gradient history  
+**Proved**
+
+For a fixed finite history, write
+
+\[
+m=\sum_j a_jg_j,\qquad
+v=\sum_j b_jg_j^2,
+\]
+
+where \(b_j\ge0\) and \(a_j=0\) whenever \(b_j=0\). Define
+
+\[
+z_j=\sqrt{b_j}g_j,\qquad
+\ell_j=\frac{a_j}{\sqrt{b_j}},\qquad
+A=\|\ell\|.
+\]
+
+Then
+
+\[
+F_\varepsilon(z)
+=
+\frac{\ell^\top z}{\|z\|+\varepsilon}
+\]
+
+satisfies, for \(\varepsilon>0\),
+
+\[
+\boxed{
+|F_\varepsilon|\le A,\quad
+\|DF_\varepsilon\|\le A/\varepsilon,\quad
+\operatorname{Lip}(DF_\varepsilon)\le6A/\varepsilon^2.
+}
+\tag{29}
+\]
+
+### Proof
+
+For \(T_\varepsilon(z)=z/(\|z\|+\varepsilon)\), \(r=\|z\|>0\),
+
+\[
+DT_\varepsilon
+=
+\frac I{r+\varepsilon}
+-\frac{zz^\top}{r(r+\varepsilon)^2}.
+\]
+
+Its tangential and radial eigenvalues are respectively
+\(1/(r+\varepsilon)\) and \(\varepsilon/(r+\varepsilon)^2\), proving the derivative bound. At zero its derivative is \(I/\varepsilon\), continuously.
+
+Differentiating \(T(z)=f(r)z\), with \(f(r)=(r+\varepsilon)^{-1}\), gives four terms bounded by
+\(\|h\|\|k\|/(r+\varepsilon)^2\) each and one bounded by
+\(2r\|h\|\|k\|/(r+\varepsilon)^3\). Thus
+
+\[
+\|D^2T_\varepsilon[h,k]\|
+\le6\varepsilon^{-2}\|h\|\|k\|.
+\]
+
+Integrating along segments gives the Lipschitz derivative bound, including across zero. Multiply by \(\ell^\top\). The value bound is Cauchy–Schwarz. ∎
+
+Therefore fixed effective epsilon supports Theorem 1’s Taylor hypotheses when the gradient-history maps also have suitable envelopes. Nonlinear dependence of reader and feature on the same row seed is allowed.
+
+For shared matrices, this regularity supports the Gaussian-program certificate; it does not automatically prove its concentration.
+
+If \(g_{d,j}=s_dG_{d,j}\), with a common \(s_d>0\), and \(\varepsilon_d=s_d\varepsilon_0\), then exactly
+
+\[
+\frac{m_d}{\sqrt{v_d}+\varepsilon_d}
+=
+\frac{M_d}{\sqrt{V_d}+\varepsilon_0}.
+\tag{30}
+\]
+
+Thus the relevant quantity is epsilon relative to the gradient scale.
+
+## Theorem 5.1 — Shrinking epsilon can have a valid iid CLT  
+**Proved**
+
+Suppose iid row products \(\phi_d(V_i)\) satisfy
+
+\[
+\mathbb E\phi_d(V)=0,
+\qquad
+\mathbb E\|\phi_d(V)-\phi(V)\|^2\to0.
+\]
+
+Then
+
+\[
+\frac1{\sqrt d}\sum_i\phi_d(V_i)
+\Rightarrow N(0,\mathbb E[\phi\phi^\top]).
+\tag{31}
+\]
+
+### Proof
+
+Centering and independence give
+
+\[
+\mathbb E\left\|
+\frac1{\sqrt d}\sum_i[\phi_d(V_i)-\phi(V_i)]
+\right\|^2
+=
+\mathbb E\|\phi_d(V)-\phi(V)\|^2\to0.
+\]
+
+Apply the iid CLT to \(\phi\). ∎
+
+The bound in Lemma 5 supplies dominated convergence for many valid Adam-history products as \(\varepsilon_d\downarrow0\). Exact parity supplies centering.
+
+There is also a shared-matrix positive result: in Theorem 3.1 take
+
+\[
+f_d(t)=g_d(t)=\frac{t}{|t|+\varepsilon_d},
+\qquad \varepsilon_d\downarrow0.
+\]
+
+The Hermite proof remains valid uniformly because these functions are bounded by one. Since they converge to \(\operatorname{sign}\),
+
+\[
+\mathsf K\to1,\qquad
+\kappa\to(\mathbb E|Z|)^2=\frac2\pi.
+\]
+
+Consequently,
+
+\[
+\boxed{
+Y_d\Rightarrow N\!\left(0,1+\frac4{\pi^2}\right),
+}
+\tag{32}
+\]
+
+including when \(\varepsilon_d=c/\sqrt d\). Shrinking epsilon is compatible with a CLT here, but the calculator’s variance \(1\) is still incorrect.
+
+## Theorem 5.2 — One Adam step, both vectors trained, non-Gaussian limit  
+**Proved**
+
+Initialize
+
+\[
+u_i=U_i\overset{\mathrm{iid}}{\sim}N(0,1),
+\qquad x_i=1,
+\qquad
+f_d=\frac1{\sqrt d}\sum_i u_ix_i=:G_d.
+\]
+
+Use loss \(f_d^2/2\), first bias-corrected Adam, and
+
+\[
+\varepsilon_d=c/\sqrt d,\qquad
+\eta_u=\lambda_u/\sqrt d,\qquad
+\eta_x=\lambda_x/\sqrt d,
+\]
+
+where
+
+\[
+\lambda_u,\lambda_x>0,\qquad
+\lambda_u+\lambda_x<c.
+\]
+
+Let \(a_c(t)=t/(|t|+c)\). The exact updates are
+
+\[
+u_i'=U_i-\frac{\lambda_u}{\sqrt d}a_c(G_d),
+\]
+
+\[
+x_i'=1-\frac{\lambda_x}{\sqrt d}a_c(G_dU_i).
+\]
+
+Define
+
+\[
+h_c(g)
+=
+\mathbb E[U a_c(gU)]
+=
+\mathbb E\frac{gU^2}{|g||U|+c}.
+\]
+
+Then
+
+\[
+\boxed{
+f_d'
+\Rightarrow
+T(G):=G-\lambda_ua_c(G)-\lambda_xh_c(G),
+\qquad G\sim N(0,1),
+}
+\tag{33}
+\]
+
+and \(T(G)\) is not Gaussian.
+
+### Proof
+
+The gradients are \(G_d/\sqrt d\) and \(G_dU_i/\sqrt d\), giving the stated updates. Multiplying them gives
+
+\[
+f_d'
+=
+G_d-\lambda_ua_c(G_d)
+-\lambda_x\frac1d\sum_iU_i a_c(G_dU_i)+E_d,
+\]
+
+with \(|E_d|\le\lambda_u\lambda_x/\sqrt d\).
+
+As functions of \(g\), the summands \(u a_c(gu)\) have envelope \(|u|\) and Lipschitz envelope \(u^2/c\). A finite-grid LLN, followed by the Lipschitz bound, gives uniform convergence on each compact \(g\)-interval. Since \(G_d\) is exactly standard Gaussian and hence tight, substitution of \(G_d\) is valid. This proves (33).
+
+Both \(a_c\) and \(h_c\) are odd. Their derivatives are bounded between \(0\) and \(1/c\), so
+
+\[
+T'(g)\ge1-\frac{\lambda_u+\lambda_x}{c}>0.
+\]
+
+Moreover,
+
+\[
+T(g)=g-\lambda_u-\lambda_x\mathbb E|U|+o(1)
+\qquad(g\to+\infty),
+\]
+
+so \(T\) is not linear. If a strictly increasing odd transform of a standard Gaussian were Gaussian, comparison of distribution functions would force \(T(g)=\sigma g\). Contradiction. ∎
+
+Under \(U\mapsto-U\), \(u'\) changes sign and \(x'\) remains unchanged. Thus the executed readout is exactly odd. The limiting coordinate pair is \((U,1)\), giving the calculator kernel \(1\). Also,
+
+\[
+\Xi_d=\overline U_d,\qquad \sqrt d\,\Xi_d=G_d
+\]
+
+has an exact Gaussian fluctuation.
+
+The failure is a nonuniform dependence on \(\Xi_d\) at the epsilon scale. **No covariance-only repair can produce the correct limit (33).**
+
+---
+
+# 6. A stronger replacement when linearization fails
+
+## Theorem 6 — Nonlinear response to a global fluctuation  
+**Proved**
+
+For iid rows define
+
+\[
+\mu_d(v)=\mathbb E\phi_d(V;v),
+\]
+
+\[
+\mathbb G_d(v)
+=
+\frac1{\sqrt d}\sum_i[\phi_d(V_i;v)-\mu_d(v)].
+\]
+
+Suppose
+
+\[
+H_d=\sqrt d(\Xi_d-\theta),
+\qquad
+(\mathbb G_d(\theta),H_d)\Rightarrow(Z,H),
+\]
+
+and:
+
+1. **Local stochastic equicontinuity**
+   \[
+   \mathbb G_d(\Xi_d)-\mathbb G_d(\theta)\to_p0.
+   \]
+
+2. **A scaled mean limit**
+   \[
+   B_d(h):=\sqrt d\,\mu_d(\theta+h/\sqrt d)
+   \longrightarrow B(h)
+   \]
+   locally uniformly, where \(B\) is continuous.
+
+3. Any additional subleading terms sum to \(b+o_p(1)\).
+
+Then
+
+\[
+\boxed{Y_d\Rightarrow Z+B(H)+b.}
+\tag{34}
+\]
+
+### Proof
+
+Use the exact decomposition
+
+\[
+Y_d
+=
+\mathbb G_d(\Xi_d)+B_d(H_d)+b+o_p(1).
+\]
+
+Stochastic equicontinuity, tightness of \(H_d\), local uniform convergence of \(B_d\), and the continuous mapping theorem prove (34). ∎
+
+The ordinary theorem has \(B(h)=Jh\). Scaled Adam can instead produce the nonlinear \(B\) in (33).
+
+If the leading globals themselves remain random at order one, the appropriate object can be a Gaussian **field** evaluated at a dependent random input. It need not be Gaussian after evaluation. For example, with \(G_d=d^{-1/2}\sum_iU_i\),
+
+\[
+\frac1{\sqrt d}\sum_i U_iG_d^2=G_d^3.
+\]
+
+The scalar \(G_d^2\) is even, and the executed readout is odd, but its law is not Gaussian.
+
+---
+
+# 7. Your one-step two-layer formula
+
+## Proposition 7 — The supplied variance formula under explicit row hypotheses  
+**Proved**
+
+Assume
+
+\[
+v_i\overset{\mathrm{iid}}{\sim}N(0,1),
+\qquad
+h_i\overset{\mathrm{iid}}{\sim}N(0,g),
+\]
+
+independently, with fixed \(g\ge0\). Define
+
+\[
+f_0=\frac1n\sum_i v_ih_i,\quad
+Q(v)=\frac1n\sum_iv_i^2,\quad
+Q(h)=\frac1n\sum_ih_i^2.
+\]
+
+Take your executed identity as given:
+
+\[
+f_1=f_0-\eta_u\chi gQ(v)-\eta_v\chi Q(h)
++\eta_u\eta_v\chi^2gf_0,
+\qquad \chi=\ell'(f_0).
+\]
+
+If \(\ell'\) is differentiable at zero, put \(c_0=\ell'(0)\), \(c_1=\ell''(0)\). Then
+
+\[
+\boxed{
+\sqrt n[f_1+(\eta_u+\eta_v)gc_0]
+\Rightarrow N(0,\mathcal V),
+}
+\]
+
+where
+
+\[
+\boxed{
+\mathcal V
+=
+g[1-(\eta_u+\eta_v)gc_1+\eta_u\eta_vgc_0^2]^2
++
+2(\eta_u^2+\eta_v^2)g^2c_0^2.
+}
+\tag{35}
+\]
+
+### Proof
+
+The joint iid CLT gives
+
+\[
+\sqrt n(f_0,Q(v)-1,Q(h)-g)\Rightarrow(Z,A,B),
+\]
+
+with independent Gaussian components of variances \(g,2,2g^2\). The cross-covariances vanish by Gaussian oddness and independence.
+
+Also,
+
+\[
+\chi=c_0+c_1f_0+o_p(n^{-1/2}).
+\]
+
+Substitute into the given identity. Products of two \(O_p(n^{-1/2})\) fluctuations vanish after multiplying by \(\sqrt n\). The limit is
+
+\[
+[1-(\eta_u+\eta_v)gc_1+\eta_u\eta_vgc_0^2]Z
+-\eta_ugc_0A-\eta_vc_0B.
+\]
+
+Its variance is (35). ∎
+
+The even globals \(Q(v),Q(h)\) survive because, when \(c_0\ne0\), the trained expansion contains even terms proportional to \(v_i^2\) and \(h_i^2\). The full trained centered integrand does not have the frozen-family oddness of Lemma 2.
+
+If \(g=g_d\) fluctuates, centering at a deterministic \(g\) additionally introduces
+
+\[
+-(\eta_u+\eta_v)c_0\sqrt n(g_d-g),
+\]
+
+with its joint covariances.
+
+---
+
+# 8. Exact calculator verdict
+
+## Corollary 8 — When the particle kernel is correct  
+**Proved**
+
+Within Corollary 4.3’s Gaussian regime, the claimed marginal law \(N(0,\mathsf K)\) is correct exactly when
+
+\[
+\boxed{
+b+Ja=0,
+\qquad
+\Delta+CJ^\top+JC^\top+J\Sigma J^\top=0.
+}
+\tag{36}
+\]
+
+A convenient sufficient set of conditions is:
+
+- the executed readout-scale expansion holds;
+- a Gaussian certificate holds for the full frozen/global vector;
+- valid parity or another argument proves \(b=0\) and \(JH=0\) almost surely;
+- the between-row correction \(\Delta\) vanishes.
+
+### Proof
+
+Compare the mean and covariance in (28). Gaussian distributions are determined by these quantities. ∎
+
+Separate vanishing of every covariance correction is sufficient, not necessary: cross terms can cancel. Equation (9) shows why their signs matter.
+
+For use in later computation, the calculator must also retain
+
+\[
+\operatorname{Cov}(Y_\infty,H)=C+J\Sigma.
+\tag{37}
+\]
+
+Matching a readout’s marginal covariance is insufficient when that readout feeds back into subsequent operations.
+
+The minimal correction is therefore:
+
+- **Iid influence regime:** contract \(\phi+Jh\) on shared particles, add the drift, and retain its covariance with other fluctuations.
+- **Shared-matrix Gaussian regime:** compute the full joint innovation covariance, including \(\Delta\) and cross-covariances, then propagate it.
+- **Nonlinear fluctuation regime:** propagate \(Z+B(H)\), or the corresponding jointly coupled random field, without replacing it by a Gaussian.
+
+An independent Gaussian “extra noise” term is generally inadequate: corrections can be negative, and the missing fluctuation can be correlated with existing readouts.
+
+---
+
+# 9. Rates and growing training time
+
+## Theorem 9 — A quantitative Gaussian-program bound  
+**Proved**
+
+Let \(F=f(G)\) be centered and scalar, with variance \(\sigma^2>0\). Assume \(f\) has two weak derivatives and define
+
+\[
+B_1=(\mathbb E\|\nabla f\|^4)^{1/4},
+\qquad
+B_2=(\mathbb E\|\nabla^2f\|_{\mathrm{op}}^4)^{1/4}.
+\]
+
+Then
+
+\[
+\boxed{
+d_{\mathrm K}(F,N(0,\sigma^2))
+\le
+\frac{3B_1B_2}{\sigma^2}.
+}
+\tag{38}
+\]
+
+### Proof
+
+For the scalar \(\Gamma\) in (21), differentiation gives
+
+\[
+\nabla\Gamma
+=
+\int_0^\infty e^{-t}
+\left[
+\nabla^2f\,\mathcal P_t\nabla f
++
+e^{-t}(\mathcal P_t\nabla^2f)\nabla f
+\right]dt.
+\]
+
+The \(L^4\) contraction of \(\mathcal P_t\), Hölder, and Minkowski give
+
+\[
+\|\nabla\Gamma\|_{L^2}
+\le
+B_1B_2\int_0^\infty(e^{-t}+e^{-2t})dt
+=
+\frac32B_1B_2.
+\]
+
+Gaussian Poincaré—also obtained from (26) and Cauchy–Schwarz—therefore yields
+
+\[
+\mathbb E|\Gamma-\sigma^2|
+\le\sqrt{\operatorname{Var}\Gamma}
+\le\frac32B_1B_2.
+\]
+
+For an indicator test, the scalar Gaussian Stein equation
+
+\[
+\sigma^2q'(x)-xq(x)
+=
+\mathbf1_{\{x\le z\}}-\mathbb P(\sigma Z\le z)
+\]
+
+has a solution with \(\|q'\|_\infty\le2/\sigma^2\). This follows from its integrating-factor formula and the Gaussian tail bound
+\(x e^{x^2/2}\int_x^\infty e^{-t^2/2}dt\le1\).
+Using (27),
+
+\[
+|\mathbb P(F\le z)-\mathbb P(\sigma Z\le z)|
+=
+|\mathbb E[(\sigma^2-\Gamma)q'(F)]|
+\le\frac2{\sigma^2}\mathbb E|\Gamma-\sigma^2|.
+\]
+
+Take the supremum over \(z\). ∎
+
+Consequently, if for every \(k\le K(d)\),
+
+\[
+\operatorname{Var}(F_{d,k})\ge v_0>0,
+\qquad
+B_{1,d,k}B_{2,d,k}
+\le \frac{C\Lambda^k}{\sqrt d},
+\]
+
+then
+
+\[
+\boxed{
+\max_{k\le K(d)}
+d_{\mathrm K}(F_{d,k},N(0,\operatorname{Var}F_{d,k}))
+\le
+\frac{3C\Lambda^{K(d)}}{v_0\sqrt d}.
+}
+\tag{39}
+\]
+
+For \(\Lambda>1\), the explicit condition
+
+\[
+K(d)\le
+\frac{(1/2-\delta)\log d}{\log\Lambda}
+\]
+
+gives a bound \(3C d^{-\delta}/v_0\).
+
+These are uniform **marginal** bounds. A joint approximation of an entire growing trajectory needs a growing-dimensional metric and additional control. For example, the same Stein identity gives, for smooth tests with Hessian operator norm at most one,
+
+\[
+|\mathbb Eh(F_d)-\mathbb Eh(N(0,\Omega_d))|
+\le\frac12\mathbb E\|\Gamma_d-\Omega_d\|_*,
+\tag{40}
+\]
+
+where \(\|\cdot\|_*\) is nuclear norm. To prove it, use the multivariate Gaussian Stein solution obtained by integrating its Ornstein–Uhlenbeck semigroup; its Hessian norm is at most \(\int_0^\infty e^{-2t}dt=1/2\), then apply (27).
+
+Neither derivative bound in (39), nor the discrepancy bound in (40), follows from qualitative fixed-\(K\) TP convergence.
+
+## Lemma 9.1 — Iid Berry–Esseen with a dependent remainder  
+**Proved**
+
+If
+
+\[
+Y_d=b+\frac1{\sqrt d}\sum_i H_i+R_d,
+\]
+
+where the \(H_i\) are iid, centered, with variance \(\sigma^2>0\) and third absolute moment \(\rho\), then for every \(\delta>0\),
+
+\[
+\boxed{
+d_{\mathrm K}((Y_d-b)/\sigma,N(0,1))
+\le
+\frac{0.4748\,\rho}{\sigma^3\sqrt d}
++\mathbb P(|R_d|>\delta)
++\frac{\delta}{\sigma\sqrt{2\pi}}.
+}
+\tag{41}
+\]
+
+### Proof
+
+On \(\{|R_d|\le\delta\}\), sandwich the event \(Y_d-b\le x\) between the events for the iid sum at \(x-\delta\) and \(x+\delta\). Apply the classical iid Berry–Esseen inequality and the Gaussian density bound. The constant \(0.4748\) is a valid published universal iid constant. [arxiv.org](https://arxiv.org/abs/1111.6554?utm_source=chatgpt.com) ∎
+
+A mere \(o_p(1)\) remainder gives no rate.
+
+## Counterexample 9.2 — No polynomial rate follows from pseudo-Lipschitz assumptions  
+**Proved**
+
+Let \(G_d=d^{-1/2}\sum_iU_i\), exactly standard Gaussian, and define the fixed odd, globally \(2\)-Lipschitz function
+
+\[
+h(t)=
+\begin{cases}
+t/\log(e/|t|),&0<|t|\le1,\\
+0,&t=0,\\
+t,&|t|>1.
+\end{cases}
+\]
+
+It is differentiable at zero with \(h'(0)=0\). Set
+
+\[
+P_{d,i}=U_i+h(\overline U_d).
+\]
+
+Then
+
+\[
+Y_d=G_d+\sqrt d\,h(G_d/\sqrt d)\Rightarrow N(0,1),
+\]
+
+but
+
+\[
+\boxed{
+d_{\mathrm K}(Y_d,N(0,1))
+\ge
+\frac{\varphi(1)}{2\log(2e\sqrt d)}.
+}
+\tag{42}
+\]
+
+### Proof
+
+The function \(F_d(g)=g+\sqrt d\,h(g/\sqrt d)\) is strictly increasing. Its inverse at \(1\), denoted \(r_d\), lies in \([1/2,1]\) and satisfies
+
+\[
+1-r_d
+=
+\frac{r_d}{\log(e\sqrt d/r_d)}
+\ge\frac1{2\log(2e\sqrt d)}.
+\]
+
+Therefore
+
+\[
+\Phi(1)-\mathbb P(Y_d\le1)
+=
+\Phi(1)-\Phi(r_d)
+\ge\varphi(1)(1-r_d).
+\]
+
+Convergence follows from \(h(t)=o(t)\). ∎
+
+## Counterexample 9.3 — Even smooth globals break uniformity at logarithmic time  
+**Proved**
+
+Let
+
+\[
+G_d=\frac1{\sqrt d}\sum_iU_i,\qquad
+q_d=\frac1d\sum_i(U_i^2-1).
+\]
+
+Define
+
+\[
+a_{d,0}=\tanh q_d,\qquad
+a_{d,k+1}=\frac{2a_{d,k}}{1+a_{d,k}^2}.
+\]
+
+The doubling identity gives
+
+\[
+a_{d,k}=\tanh(2^kq_d).
+\]
+
+Every \(a_{d,k}\) is even under \(U\mapsto-U\). Let
+
+\[
+Y_{d,k}=(1+a_{d,k})G_d.
+\]
+
+For every fixed \(k\), \(Y_{d,k}\Rightarrow N(0,1)\). But along \(d_j=4^j,\ K_j=j\),
+
+\[
+\boxed{
+Y_{d_j,K_j}\Rightarrow(1+\tanh H)G,
+}
+\tag{43}
+\]
+
+where \(G\sim N(0,1)\), \(H\sim N(0,2)\), independently.
+
+### Proof
+
+The joint iid CLT gives
+
+\[
+(G_d,\sqrt d\,q_d)\Rightarrow(G,H),
+\]
+
+with zero covariance because \(\mathbb E[U(U^2-1)]=0\). At \(d=4^j\), \(2^j=\sqrt d\), so continuous mapping gives (43). The limit is non-Gaussian since its fourth cumulant is
+
+\[
+3\operatorname{Var}((1+\tanh H)^2)>0.
+\]
+
+The update is smooth and globally Lipschitz. It is also literally unit-step SGD on
+
+\[
+V(a)=a^2/2-\log(1+a^2).
+\]
+
+Thus fixed-step validity, exact oddness, and even bounded globals do not imply growing-step validity. ∎
+
+---
+
+# 10. The next result to formalize
+
+## Lemma 10 — Finite fluctuation recursions close exactly  
+**Proved**
+
+Suppose all scalar fluctuation expansions in a fixed unrolled computation have been established in the form
+
+\[
+H_j=G_j+\sum_{\ell<j}A_{j\ell}H_\ell.
+\]
+
+Let \(A\) be the resulting strictly lower-triangular block matrix. Then
+
+\[
+\boxed{
+H=(I-A)^{-1}G,
+\qquad
+(I-A)^{-1}=I+A+\cdots+A^{s-1},
+}
+\tag{44}
+\]
+
+and
+
+\[
+\boxed{
+\operatorname{Cov}(H)
+=
+(I-A)^{-1}\operatorname{Cov}(G)(I-A)^{-\top}.
+}
+\tag{45}
+\]
+
+### Proof
+
+Strict lower triangularity gives \(A^s=0\). Multiplying the finite geometric series by \(I-A\) gives the inverse. The covariance identity follows by linearity. ∎
+
+This gives a concrete formalization path:
+
+1. Formalize the local readout-scale expansion and parity lemma.
+2. Track global influence functions and their complete joint covariance.
+3. Supply shared-matrix innovations using a second-order certificate.
+4. Close the finite scalar recursion by (44).
+5. When the scaled response is nonlinear, use Theorem 6 instead.
+
+**Heuristic — the most valuable remaining general theorem** is a quantitative second-order detransposition/NEXORT theorem that proves these expansion and innovation certificates from structural program assumptions, with constants controlled through training time.
+
+Its error criterion must control the executed readout scale. An error invisible to averaged coordinate norms can still contribute at order one to \(d^{-1/2}\sum_iP_i\).
+
+**Proved — final implication for the scaling engine:** the current post-step-0 Gaussian terms are justified only for programs passing such a fluctuation certificate. Parity alone cannot certify them. The shared-matrix example proves a covariance error; the odd-global cancellation proves that even a reported leading order can disappear; and the one-step Adam example proves that some valid corrections require a non-Gaussian limiting computation.

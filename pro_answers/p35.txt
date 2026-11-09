@@ -1,0 +1,1993 @@
+# Result
+
+**Proved: the stated assumptions do not imply the requested fluctuation theorem or balanced exposure after a fixed number of training steps.** There are three separate obstructions:
+
+1. The population load of a realized random router need not equal \(k/E\), even at initialization with iid tokens and a nondegenerate Gaussian score field.
+2. At a genuinely balanced population state, a constant sign step converts a vanishing sampling error into a nonvanishing bias update. This can create persistent load oscillations.
+3. A first-order width limit, and even a \(d^{-1/2}\) expansion, need not determine the sign when \(T\gg d\). Smaller width corrections can dominate sampling noise.
+
+The correct replacement consists of a conditional sampling theorem, an explicitly conditional theorem for the joint width and token fluctuations, and separate balancing results.
+
+| Question | Proved conclusion |
+|---|---|
+| What should the load CLT be centered at? | The population load conditional on the realized router and training history. |
+| When does \(T/d\) matter? | When that population load has a nonzero \(d^{-1/2}\) correction. |
+| Which sign step produces an order-one routing change? | \(\gamma=\Theta(1)\) in score units, under a nondegenerate boundary-density condition. |
+| Does that step enforce \(k/E+o(1)\) exposure? | No, even for an initially exactly balanced Gaussian router. |
+| Which sign step preserves balance at the fluctuation scale? | \(\gamma=O(d^{-1/2}+T^{-1/2})\), provided the corresponding width bound and a nearly stationary balancing point have been established. |
+| Which modifications remove the additional sign obstruction? | A proportional rule, a fixed-temperature smooth rule, or a dead zone larger than the total load approximation error. |
+| Can quantile balancing derive balanced exposure? | Exact population calibration can. A single update using frozen token cutoffs generally cannot. For a fixed positive-density score law, repeated population quantile updates do converge. |
+
+The published auxiliary-loss-free rule uses precisely the distinction in your setting: biases affect selection, while mixture weights use the original scores. The original work and DeepSeek-V3 describe the bias step as a tunable update speed; their empirical balancing results do not establish the joint asymptotic claim posed here. [arxiv.org](https://arxiv.org/html/2408.15664v1?utm_source=chatgpt.com)
+
+All mathematical results below are **proved under their stated hypotheses**. The additional hypotheses on trained width fluctuations are identified explicitly; they are not asserted to follow from the supplied Tensor Programs results. These are mathematical proofs, not a claim of completed Lean verification.
+
+---
+
+# 1. Notation and the theorem being extended
+
+Write
+
+\[
+q=\frac{k}{E},\qquad
+\mathbf q=q\mathbf 1,\qquad
+H=\mathbf1^\perp,\qquad
+P=I-\frac1E\mathbf1\mathbf1^\top.
+\]
+
+I use \(\beta\) for the balancing bias, reserving \(b\) for the exponent in \(d^{-b}Wh\).
+
+For a realized model at step \(n\), define
+
+\[
+I_{n,d}(x,\beta)_e
+=
+\mathbf1\{e\in\operatorname{top}_k(s_{n,d}(x)+\beta)\},
+\]
+
+and its conditional population load
+
+\[
+p_{n,d}(\beta)
+=
+\mathbb E[I_{n,d}(X,\beta)\mid\mathcal F_{n,d}],
+\]
+
+where \(\mathcal F_{n,d}\) contains the model and all information available before the current batch.
+
+The effective bias update is
+
+\[
+P\beta_{n+1,d}
+=
+P\beta_{n,d}
+-\gamma_{d,T}P\operatorname{sign}(\ell_{n,d}-\mathbf q).
+\tag{1}
+\]
+
+Common bias shifts do not affect selection.
+
+I use your supplied fixed-\(T\) result exactly as given:
+
+> “For fixed T, the sign-based balancing rule fits the finite-history theorem exactly. For growing T, concentration of loads is insufficient when their limit equals the balancing target; a fluctuation theorem or a modification of the rule is needed.”
+
+I do not use the unverified Theorem 13.
+
+---
+
+# 2. Counterexamples within the stated score parametrizations
+
+## Theorem 1 — Shared-router randomness prevents population balance  
+**Proved.**
+
+There is a row-1 router, with iid tokens from a fixed input law and a nondegenerate limiting Gaussian score field, for which
+
+\[
+\ell_{1,d}\Rightarrow P_1,\qquad
+\Pr(P_1=q)=0.
+\]
+
+Consequently, for every \(T(d)\to\infty\),
+
+\[
+\sqrt{T(d)}\,|\ell_{1,d}-q|
+\longrightarrow\infty
+\quad\text{in probability}.
+\]
+
+### Construction and proof
+
+Take \(E=2,k=1\), fix \(0<\rho<1\), and let the input law be the fixed product Gaussian law
+
+\[
+X=(X_i)_{i\ge1},\qquad X_i\stackrel{\mathrm{iid}}{\sim}N(0,1).
+\]
+
+Set
+
+\[
+h_i(X)=\sqrt\rho+\sqrt{1-\rho}\,X_i,
+\qquad
+s_{e,d}(X)=\frac1{\sqrt d}\sum_{i=1}^d W_{ei}h_i(X),
+\]
+
+with \(W_{ei}\stackrel{\mathrm{iid}}{\sim}N(0,1)\).
+
+The coordinates of \(h\) are order one, and \(d^{-1}\|h\|^2\to1\). Define
+
+\[
+Z_d=\frac1{\sqrt d}W\mathbf1,
+\qquad
+Q_d=\frac1d WW^\top.
+\]
+
+Conditional on \(W\),
+
+\[
+s_d(X)\sim N\!\left(\sqrt\rho\,Z_d,(1-\rho)Q_d\right).
+\]
+
+Here \(Z_d\sim N(0,I_2)\) for every \(d\), and \(Q_d\to I_2\) in probability. At zero bias,
+
+\[
+p_{1,d}
+=
+\Phi\!\left(
+\frac{\sqrt\rho(Z_{1,d}-Z_{2,d})}
+{\sqrt{(1-\rho)(Q_{11,d}+Q_{22,d}-2Q_{12,d})}}
+\right).
+\]
+
+Therefore
+
+\[
+p_{1,d}\Rightarrow
+P_1=
+\Phi\!\left(
+\sqrt{\frac{\rho}{2(1-\rho)}}(Z_1-Z_2)
+\right).
+\tag{2}
+\]
+
+This is a nonconstant continuous random variable, with
+
+\[
+\Pr(P_1=1/2)=0,
+\qquad
+\mathbb E P_1=1/2.
+\]
+
+Conditional on \(W\), the current load count is binomial, so
+
+\[
+\mathbb E[(\ell_{1,d}-p_{1,d})^2]\le\frac1{4T}.
+\]
+
+Thus \(\ell_{1,d}\Rightarrow P_1\). For every fixed \(M\), convergence in law and \(\Pr(P_1=1/2)=0\) imply
+
+\[
+\Pr\!\left(\sqrt T|\ell_{1,d}-1/2|\le M\right)\to0.
+\]
+
+Finally, for any fixed number \(m\) of independently sampled tokens, the limiting within-expert score covariance is
+
+\[
+(1-\rho)I_m+\rho\mathbf1\mathbf1^\top\succ0.
+\]
+
+This follows by applying the law of large numbers to the feature Gram matrix. Different experts are independent. Hence the limiting score field is nondegenerate, and every fixed collection of cutoff margins is positive almost surely. ∎
+
+The same example applies to row 3 by writing its initial weight matrix as \(\sqrt d\) times a standard Gaussian matrix.
+
+### Consequence — What expert symmetry actually proves  
+**Proved.**
+
+If initialization, training, tie resolution and balancing are equivariant under expert permutations, then
+
+\[
+\mathbb E\ell_{n,e}=q
+\]
+
+at every step.
+
+**Proof.** Equivariance preserves exchangeability by induction. Since \(\sum_e\ell_{n,e}=k\) identically, all \(E\) expectations equal \(k/E\). ∎
+
+This expectation is insufficient for realized balanced exposure. Equation (2) supplies an explicit counterexample.
+
+---
+
+## Theorem 2 — A constant sign step creates a random two-cycle  
+**Proved.**
+
+Even when the population loads are exactly balanced at every finite width before the first update, a constant \(\gamma>0\) can create a nonvanishing imbalance.
+
+### Construction
+
+Again take \(E=2,k=1\), but use \(h_i(X)=X_i\). Conditional on \(W\),
+
+\[
+D_d=s_{1,d}(X)-s_{2,d}(X)
+\sim N(0,v_d),
+\qquad
+v_d=\frac{\|W_1-W_2\|^2}{d}\to2.
+\]
+
+Let
+
+\[
+a_n=\frac{\beta_{n,1}-\beta_{n,2}}2.
+\]
+
+The population load is
+
+\[
+p_d(a)=\Phi\!\left(\frac{2a}{\sqrt{v_d}}\right),
+\]
+
+and the controller is exactly
+
+\[
+a_{n+1}
+=
+a_n-\gamma\operatorname{sign}(\ell_{n,1}-1/2).
+\tag{3}
+\]
+
+Start at \(a_0=0\), and use fresh iid batches.
+
+### Proof of the limiting path
+
+At \(a=0\), the load count is exactly \(\operatorname{Bin}(T,1/2)\). Its two nonzero signs have equal probabilities, and its probability of an exact tie tends to zero. Thus
+
+\[
+a_1\Rightarrow \gamma C_0,
+\]
+
+where \(C_0\) is a fair sign.
+
+At \(a=\gamma\), the limiting population load is \(\Phi(\sqrt2\gamma)>1/2\); at \(a=-\gamma\), it is \(\Phi(-\sqrt2\gamma)<1/2\). Concentration therefore makes the next update return to zero with probability tending to one.
+
+Inductively, for every fixed number of steps,
+
+\[
+a_{2j}=0,\qquad
+a_{2j+1}=\gamma C_j
+\tag{4}
+\]
+
+in the limit, with independent fair \(C_j\) for fresh batches. At odd steps,
+
+\[
+p(a_{2j+1})
+=
+\Phi(\sqrt2\gamma C_j).
+\tag{5}
+\]
+
+These loads stay a fixed distance from \(1/2\). ∎
+
+This example is compatible with specifying a maximal-update router learning rate. Take top-1 gates and constant expert outputs \(1\) and \(0\): the within-selection-cell router gradient is zero, regardless of the learning-rate exponent.
+
+With squared loss to target zero, the empirical loss equals the load of expert 1. Its odd-step limit is
+
+\[
+\frac12\delta_{\Phi(\sqrt2\gamma)}
++
+\frac12\delta_{\Phi(-\sqrt2\gamma)}.
+\tag{6}
+\]
+
+Thus the loss can converge in law to a nontrivial mixture.
+
+If the same batch is reused, the same empirical imbalance is encountered whenever the bias returns to zero. The resulting limit is one randomly chosen persistent two-cycle.
+
+---
+
+## Corollary 3 — No generic fixed-\(N\) balancing guarantee  
+**Proved.**
+
+In Theorem 1, put
+
+\[
+M=\sqrt\rho(Z_1-Z_2),
+\qquad
+a_*=-M/2.
+\]
+
+The population-balanced bias contrast is \(a_*\), which has a continuous distribution. After \(N\) sign updates of a fixed size \(\gamma>0\),
+
+\[
+a_N\in\gamma\{-N,-N+1,\ldots,N\}.
+\]
+
+This finite set contains \(a_*\) with probability zero. Therefore every fixed \(N\) leaves a nonzero population load error almost surely.
+
+If instead \(\gamma_{d,T}\to0\), then
+
+\[
+|a_N-a_0|\le N\gamma_{d,T}\to0,
+\]
+
+so an order-one initial imbalance remains.
+
+These two facts rule out a universal choice of \(\gamma(d,T)\) that both corrects arbitrary order-one imbalance in fixed \(N\) and guarantees \(q+o(1)\) exposure.
+
+---
+
+# 3. The sampling fluctuation theorem that does hold
+
+## Lemma 4 — Conditional load concentration and CLT  
+**Proved.**
+
+Let \(\mathcal F_d\) be the pre-batch information. Assume that, conditional on \(\mathcal F_d\),
+
+\[
+I_{d,t}\in\{0,1\}^E,\qquad \mathbf1^\top I_{d,t}=k,
+\]
+
+are iid for \(t=1,\ldots,T\). Define
+
+\[
+p_d=\mathbb E[I_{d,1}\mid\mathcal F_d],
+\qquad
+\Sigma_d=\operatorname{Cov}(I_{d,1}\mid\mathcal F_d),
+\qquad
+G_d=\sqrt T(\ell_d-p_d).
+\]
+
+Then, for \(u>0\),
+
+\[
+\Pr(\|\ell_d-p_d\|_\infty>u\mid\mathcal F_d)
+\le 2E e^{-2Tu^2}.
+\tag{7}
+\]
+
+For every \(t\in\mathbb R^E\), with \(B=\sqrt E\|t\|_2\),
+
+\[
+\left|
+\mathbb E[e^{it^\top G_d}\mid\mathcal F_d]
+-
+e^{-t^\top\Sigma_dt/2}
+\right|
+\le
+\frac{B^3}{6\sqrt T}+\frac{B^4}{8T}.
+\tag{8}
+\]
+
+Consequently, if predictable variables \((R_d,A_d,\Sigma_d)\) converge jointly, then
+
+\[
+(G_d,R_d,A_d,\Sigma_d)
+\Rightarrow
+(G,R,A,\Sigma),
+\]
+
+where, conditional on the limiting predictable variables,
+
+\[
+G\sim N(0,\Sigma).
+\tag{9}
+\]
+
+### Proof
+
+For concentration, a bounded scalar \(Y\in[0,1]\) satisfies
+
+\[
+\log\mathbb E e^{\lambda(Y-\mathbb EY)}\le\lambda^2/8.
+\]
+
+Indeed, the second derivative of this log moment-generating function is a variance under an exponentially tilted law supported on \([0,1]\), hence is at most \(1/4\); integrate twice from zero. Conditional independence and Chernoff optimization give \(e^{-2Tu^2}\) for each one-sided deviation. Union-bound the \(2E\) events.
+
+For (8), put \(Y=I_{d,1}-p_d\), \(v=t^\top\Sigma_dt\), and
+
+\[
+a=\mathbb E[e^{it^\top Y/\sqrt T}\mid\mathcal F_d].
+\]
+
+Since \(|t^\top Y|\le B\), Taylor expansion gives
+
+\[
+\left|a-\left(1-\frac v{2T}\right)\right|
+\le\frac{B^3}{6T^{3/2}}.
+\]
+
+Also,
+
+\[
+\left|e^{-v/(2T)}-\left(1-\frac v{2T}\right)\right|
+\le\frac{B^4}{8T^2}.
+\]
+
+Both \(a\) and \(e^{-v/(2T)}\) have modulus at most one, so
+
+\[
+|a^T-e^{-v/2}|
+\le T|a-e^{-v/(2T)}|.
+\]
+
+This proves (8). Multiplying the conditional characteristic function by bounded predictable characteristic factors proves the joint convergence in (9). ∎
+
+### Scope of the hypothesis
+
+Iid input tokens imply this conditional iid property when the router applies a fixed tokenwise score function to them. For contextual features, recurrent states, reused training data, or a router already fitted to the current batch, the indicator process needs its own dependence theorem.
+
+At trained steps, load and gradient noise from the same batch must enter a **joint** CLT. Appending per-token gradient statistics to \(I_t\) gives such a CLT by the same Taylor proof under a uniform conditional third-moment bound and covariance convergence. Its cross-covariance includes
+
+\[
+\operatorname{Cov}(I_t,\text{gradient statistic}_t\mid\mathcal F_d),
+\]
+
+which generally is nonzero.
+
+---
+
+## Lemma 5 — An explicit mixing replacement  
+**Proved.**
+
+The sampling CLT remains valid with a long-run covariance if, conditional on the pre-batch environment, the indicator sequence is stationary and has uniformly bounded strong-mixing coefficients
+
+\[
+\alpha_d(r)\le C e^{-cr},
+\qquad C<\infty,\quad c>0,
+\tag{10}
+\]
+
+and
+
+\[
+\Sigma_{\mathrm{LR},d}
+=
+\sum_{r\in\mathbb Z}
+\operatorname{Cov}(I_{d,0},I_{d,r}\mid\mathcal F_d)
+\]
+
+converges jointly with the predictable variables. The limit in (9) is then conditionally \(N(0,\Sigma_{\mathrm{LR}})\).
+
+Moreover, coordinatewise,
+
+\[
+\operatorname{Var}(\ell_{d,e}\mid\mathcal F_d)
+\le
+\frac{K_{\mathrm{mix}}}{T},
+\qquad
+K_{\mathrm{mix}}
+=
+\frac14+\frac{8C}{e^c-1}.
+\tag{11}
+\]
+
+### Proof
+
+For bounded variables, the mixing covariance inequality gives
+
+\[
+|\operatorname{Cov}(I_{0,e},I_{r,e}\mid\mathcal F_d)|
+\le4Ce^{-cr}.
+\]
+
+Summing the covariance expansion of the sample mean proves (11) and absolute convergence of the long-run covariance.
+
+For the CLT, fix a scalar linear combination of the centered indicators. Split the sample into blocks of length \(\lfloor T^{1/3}\rfloor\), separated by gaps of length \(\lceil 3c^{-1}\log T\rceil\). The number of deleted observations is \(o(T)\), and covariance summability makes their normalized sum negligible in \(L^2\).
+
+The characteristic function of the retained block sums differs from the product of their characteristic functions by at most a constant times the number of blocks times \(\alpha_d(\text{gap})\), which tends to zero. Replace the blocks by independent copies. Their maximum absolute size divided by \(\sqrt T\) is \(O(T^{-1/6})\); Taylor expansion therefore proves the independent triangular-array CLT. Their normalized total variance converges to the long-run variance, since the omitted terms and cross-block covariances vanish. Apply this argument to every scalar linear combination and include predictable characteristic factors. ∎
+
+A sign limit under mixing additionally requires the relevant limiting fluctuation coordinates to have no atom at zero. Positive one-token variance alone does not establish positive long-run variance.
+
+---
+
+# 4. The correct joint width–token fluctuation theorem
+
+## Theorem 6 — Two-scale load and score limit  
+**Proved, conditional on the stated second-order expansions.**
+
+Consider one visited training state or one frozen controller history. Suppose the current population loads and any desired finite collection of score probes admit the joint expansions
+
+\[
+p_{d,T}
+=
+p+d^{-1/2}A_{d,T}+T^{-1/2}C_{d,T}
++o_P(d^{-1/2}+T^{-1/2}),
+\tag{12}
+\]
+
+\[
+s_{d,T}
+=
+s+d^{-1/2}U_{d,T}+T^{-1/2}V_{d,T}
++o_P(d^{-1/2}+T^{-1/2}),
+\tag{13}
+\]
+
+with joint convergence of the coefficients and conditional covariance.
+
+These expansions must be defined on a specified coupling, or through an equivalent expansion of conditional kernels. Convergence in law of an order-one random score alone does not define \(s_{d,T}-s\).
+
+Assume Lemma 4 or Lemma 5 applies, and write \(G\) for the current sampling innovation.
+
+### Finite ratio: \(T/d\to\tau<\infty\)
+
+Then
+
+\[
+\boxed{
+\sqrt T(\ell_{d,T}-p)
+\Rightarrow
+\sqrt\tau A+C+G,
+}
+\tag{14}
+\]
+
+jointly with
+
+\[
+\boxed{
+\sqrt T(s_{d,T}-s)
+\Rightarrow
+\sqrt\tau U+V.
+}
+\tag{15}
+\]
+
+At a balanced coordinate \(p_e=q\), provided the right side of (14) has no atom at zero,
+
+\[
+\operatorname{sign}(q-\ell_{d,T,e})
+\Rightarrow
+-\operatorname{sign}(\sqrt\tau A_e+C_e+G_e).
+\tag{16}
+\]
+
+For fresh iid indicators, that non-atomicity follows automatically at a balanced coordinate: conditionally,
+
+\[
+\operatorname{Var}(G_e)=q(1-q)>0.
+\]
+
+### Infinite ratio: \(T/d\to\infty\)
+
+Then
+
+\[
+\boxed{
+\sqrt d(\ell_{d,T}-p)\Rightarrow A,
+\qquad
+\sqrt d(s_{d,T}-s)\Rightarrow U.
+}
+\tag{17}
+\]
+
+At a balanced coordinate, if \(\Pr(A_e=0)=0\),
+
+\[
+\operatorname{sign}(q-\ell_{d,T,e})
+\Rightarrow-\operatorname{sign}(A_e).
+\tag{18}
+\]
+
+The target-centered \(\sqrt T\) loads are not tight whenever \(A\) is nonzero with positive probability.
+
+If \(A_e=0\) with positive probability, (12) does not determine the sign on that event. One needs a finer expansion, an error \(o_P(T^{-1/2})\), or an exact identity such as \(p_{d,T,e}=q\).
+
+### Away from balance
+
+If \(p_e\ne q\) almost surely, then
+
+\[
+\operatorname{sign}(q-\ell_{d,T,e})
+\Rightarrow\operatorname{sign}(q-p_e).
+\tag{19}
+\]
+
+A target-centered root-\(T\) CLT is then inappropriate.
+
+### Proof
+
+Use the exact decomposition
+
+\[
+\ell_{d,T}-p
+=
+(\ell_{d,T}-p_{d,T})+(p_{d,T}-p).
+\]
+
+The first term is \(T^{-1/2}G_{d,T}\). Substitute (12), multiply by \(\sqrt T\) or \(\sqrt d\), and apply the conditional CLT and Slutsky’s theorem. Equation (13) is handled identically. The sign statements follow from continuity away from zero.
+
+For non-tightness when \(T/d\to\infty\), choose a coordinate and \(\varepsilon>0\) with \(\Pr(|A_e|>\varepsilon)>0\). On an event with asymptotically positive probability, \(\sqrt d|\ell_e-p_e|>\varepsilon/2\); multiplying by \(\sqrt{T/d}\to\infty\) prevents tightness. ∎
+
+### What this says about trained scores
+
+**Proved limitation.** The supplied first-order Tensor Programs results do not, by themselves, establish hypotheses (12)–(13).
+
+In particular:
+
+- Training can contribute \(T^{-1/2}\) score noise as well as \(d^{-1/2}\) width noise.
+- At \(T\ll d\), the former can dominate.
+- The load fluctuation and the score fluctuation after the update can be correlated through the batch gradient.
+- Hard selection requires control of the empirical routing boundaries in any derivation of these expansions.
+
+The missing theorem is therefore a joint second-order theorem for the **trained growing-batch program**, including its empirical routing process.
+
+---
+
+## Counterexample 7 — A smaller width scale can determine the sign  
+**Proved, when vanishing width-dependent initial biases are permitted.**
+
+The question does not specify the initialization of the balancing bias. In the symmetric Gaussian model of Theorem 2, initialize
+
+\[
+\beta_{0,d}
+=
+(\delta_d/2,-\delta_d/2),
+\qquad
+\delta_d=\frac{(-1)^d}{d},
+\qquad
+T=d^3.
+\]
+
+Then
+
+\[
+\beta_{0,d}\to0,
+\qquad
+\sqrt d(p_{1,d}-1/2)\to0,
+\]
+
+but
+
+\[
+p_{1,d}-1/2
+=
+\frac{(-1)^d}{2\sqrt\pi\,d}+o_P(d^{-1}).
+\]
+
+Sampling noise is \(O_P(d^{-3/2})\), so
+
+\[
+\operatorname{sign}(\ell_{1,d}-1/2)=(-1)^d
+\]
+
+with probability tending to one. A constant sign step therefore produces different even- and odd-width bias and loss limits.
+
+**Proof.** Taylor-expand \(\Phi(\delta_d/\sqrt{v_d})\) at zero, use \(v_d\to2\), and apply (7). ∎
+
+If \(\beta_0=0\) is imposed exactly, this particular example is excluded. Its mathematical point remains: a vanishing first width coefficient does not resolve the \(T\gg d\) case without information about the remainder.
+
+---
+
+## Theorem 8 — Finite-step transfer with a fluctuation-resolved controller  
+**Proved, conditional on growing-batch branch limits.**
+
+For fixed \(E,N\), freeze every possible history of controller signs. There are at most \(3^{EN}\) such histories.
+
+For every history, assume joint convergence of:
+
+1. The growing-batch trained state and the loss.
+2. The population-load quantities.
+3. The fluctuation variables used to resolve balanced coordinates.
+4. Any score and gradient statistics needed by subsequent steps.
+
+Assume every limiting sign argument used on a visited branch is nonzero almost surely. Then the controller history, bias path, trained state and loss converge jointly in law.
+
+The limiting bias recursion is
+
+\[
+\beta_{n+1}
+=
+\beta_n-\gamma P\sigma_n,
+\tag{20}
+\]
+
+where coordinatewise
+
+\[
+\sigma_{n,e}
+=
+\begin{cases}
+\operatorname{sign}(p_{n,e}-q),&p_{n,e}\ne q,\\[2mm]
+\operatorname{sign}(\sqrt\tau A_{n,e}+C_{n,e}+G_{n,e}),
+&p_{n,e}=q,\ \tau<\infty,\\[2mm]
+\operatorname{sign}(A_{n,e}),
+&p_{n,e}=q,\ \tau=\infty,
+\end{cases}
+\tag{21}
+\]
+
+with the last line requiring its stated non-atomicity.
+
+The loss limit is the limiting loss on the history selected by this recursion. A uniform \(p>1\) moment bound yields convergence of expectations.
+
+### Proof
+
+Put all frozen-history variables into one finite-dimensional random object. The algorithm that reads its sign arguments, chooses a history, and returns that history’s loss is continuous whenever none of the sign arguments it visits is zero. The continuous mapping theorem gives joint convergence. Uniform integrability gives expectation convergence. ∎
+
+This theorem has a finite number of **controller** histories. It still requires a growing-\(T\) theorem for the programs obtained after freezing those histories; the fixed-\(T\) theorem does not supply that premise.
+
+The resulting bias can be deterministic, random, or unresolved by the available expansion. It is a random walk only under additional independence and negligible-feedback conditions. Theorem 2 demonstrates the feedback that prevents the usual random-walk interpretation.
+
+---
+
+# 5. A concrete Gaussian model exhibiting the \(T/d\) transition
+
+The next example gives an actual nonzero width correction, rather than assuming one.
+
+## Theorem 9 — Three-expert Gaussian fluctuation theorem  
+**Proved.**
+
+Take \(E=3,k=1\), \(h_i(X)=X_i\), and
+
+\[
+Q_d=\frac1dWW^\top,\qquad K_d=\sqrt d(Q_d-I_3).
+\]
+
+Let \(P=I_3-\mathbf1\mathbf1^\top/3\). Then
+
+\[
+\left(
+K_d,\,
+\sqrt T(\ell-p(Q_d)),\,
+\sqrt d(p(Q_d)-\tfrac13\mathbf1)
+\right)
+\Rightarrow(K,G,A),
+\tag{22}
+\]
+
+where:
+
+- \(K\) is symmetric with independent upper-triangular entries,
+  \[
+  K_{ee}\sim N(0,2),\qquad K_{ef}\sim N(0,1),\quad e<f;
+  \]
+- \(G\sim N(0,\frac13P)\), independently of \(K\);
+- \(A\) is a linear function of \(K\), with
+  \[
+  A_1=
+  \frac{
+  K_{11}/4-(K_{22}+K_{33})/8
+  -(K_{12}+K_{13})/4+K_{23}/2
+  }{\pi\sqrt3},
+  \tag{23}
+  \]
+  and the other coordinates obtained by permutation.
+
+Its covariance is
+
+\[
+\operatorname{Cov}(A)=\frac9{32\pi^2}P.
+\tag{24}
+\]
+
+Thus, if \(T/d\to\tau<\infty\),
+
+\[
+\boxed{
+\sqrt T(\ell-\tfrac13\mathbf1)
+\Rightarrow
+N\!\left(
+0,\left[\frac13+\frac{9\tau}{32\pi^2}\right]P
+\right).
+}
+\tag{25}
+\]
+
+If \(T/d\to\infty\),
+
+\[
+\sqrt d(\ell-\tfrac13\mathbf1)\Rightarrow A,
+\qquad
+\operatorname{sign}(\tfrac13\mathbf1-\ell)
+\Rightarrow-\operatorname{sign}(A).
+\tag{26}
+\]
+
+### Proof
+
+Write the columns of \(W\) as \(w_i\). Then
+
+\[
+K_d=d^{-1/2}\sum_i(w_iw_i^\top-I).
+\]
+
+The ordinary characteristic-function Taylor proof of the iid vector CLT applies because all third moments are finite. Gaussian moments give diagonal variances \(2\), off-diagonal variances \(1\), and zero covariance between distinct upper-triangular entries.
+
+Given \(Q\), expert 1 wins when both \(s_1-s_2>0\) and \(s_1-s_3>0\). Their correlation is
+
+\[
+r(Q)=
+\frac{Q_{11}-Q_{12}-Q_{13}+Q_{23}}
+{\sqrt{(Q_{11}+Q_{22}-2Q_{12})(Q_{11}+Q_{33}-2Q_{13})}}.
+\]
+
+A centered bivariate normal with correlation \(r\) has positive-orthant probability
+
+\[
+\frac14+\frac{\arcsin r}{2\pi}.
+\]
+
+To see this, represent the pair as \(U,rU+\sqrt{1-r^2}V\). The direction of \((U,V)\) is uniform on the circle; the two positive half-planes intersect in a wedge of angle \(\pi/2+\arcsin r\).
+
+At \(Q=I\), \(r=1/2\), so \(p_1=1/3\). Differentiation gives
+
+\[
+Dr_I[K]
+=
+K_{11}/4-(K_{22}+K_{33})/8
+-(K_{12}+K_{13})/4+K_{23}/2,
+\]
+
+while the derivative of \(\arcsin(r)/(2\pi)\) at \(r=1/2\) is \(1/(\pi\sqrt3)\). Taylor’s theorem proves (23).
+
+The numerator in (23) has variance
+
+\[
+2\left(\frac1{16}+\frac1{64}+\frac1{64}\right)
++
+\left(\frac1{16}+\frac1{16}+\frac14\right)
+=\frac9{16}.
+\]
+
+Hence \(\operatorname{Var}(A_1)=3/(16\pi^2)\). Symmetry and \(\sum_eA_e=0\) give (24).
+
+Finally apply Lemma 4 conditional on \(Q_d\). Its conditional covariance tends to \(\frac13P\), so its limiting innovation is independent of \(K\). The two-scale decomposition proves (25)–(26). ∎
+
+### Explicit score correction in this example  
+**Proved.**
+
+For fresh probes, choose the exact conditional representation
+
+\[
+S_{d,j}=Q_d^{1/2}Z_j,
+\qquad Z_j\stackrel{\mathrm{iid}}{\sim}N(0,I_3),
+\]
+
+independently of \(Q_d\). Then
+
+\[
+\sqrt d(S_{d,j}-Z_j)\Rightarrow \frac12KZ_j.
+\tag{27}
+\]
+
+**Proof.** If \(A=Q^{1/2}-I\), then \(Q-I=2A+A^2\), so
+
+\[
+Q^{1/2}-I-\tfrac12(Q-I)=-\tfrac12A^2.
+\]
+
+Since \(Q_d-I=O_P(d^{-1/2})\), the remainder is \(O_P(d^{-1})\). ∎
+
+The correction in (27) is generally non-Gaussian and is correlated with the width-induced load correction in (23).
+
+---
+
+# 6. The bias-step exponent
+
+## Lemma 10 — The sign rule removes the magnitude of the load error  
+**Proved.**
+
+If \(\ell\ne\mathbf q\), then the sign vector
+
+\[
+v=\operatorname{sign}(\mathbf q-\ell)
+\]
+
+contains both \(+1\) and \(-1\), because \(\sum_e(\ell_e-q)=0\). Therefore
+
+\[
+\operatorname{osc}(\gamma v)=2\gamma.
+\tag{28}
+\]
+
+A \(T^{-1/2}\) load error thus produces a score-contrast update of size \(\gamma\).
+
+---
+
+## Lemma 11 — Gaussian bias-flip bounds  
+**Proved.**
+
+Suppose a fresh token’s biased score satisfies
+
+\[
+R\sim N(\mu,\Sigma),\qquad
+\|\mu\|_\infty\le B,\qquad
+\lambda I\preceq\Sigma\preceq\Lambda I,
+\]
+
+with \(0<\lambda\le\Lambda\). Let \(v\in\{-1,0,1\}^E\) contain both signs, and \(0<\gamma\le1/4\). Then
+
+\[
+c_G\gamma
+\le
+\Pr\{\operatorname{top}_k(R+\gamma v)\ne\operatorname{top}_k(R)\}
+\le
+\min\!\left\{1,\frac{E(E-1)}{\sqrt{\pi\lambda}}\gamma\right\},
+\tag{29}
+\]
+
+where
+
+\[
+c_G=(2\pi\Lambda)^{-E/2}
+\exp\!\left[-\frac{E(3+B)^2}{2\lambda}\right].
+\]
+
+### Proof
+
+For the upper bound, your flip geometry implies that some pair difference has absolute value at most \(2\gamma\). Each difference has variance at least \(2\lambda\), hence density at most \(1/\sqrt{4\pi\lambda}\). Union-bound the \(\binom E2\) intervals of length \(4\gamma\).
+
+For the lower bound, choose \(i,j\) with \(v_i=1,v_j=-1\). Place \(k-1\) other coordinates in \([2,3]\), the remaining coordinates in \([-3,-2]\), and require
+
+\[
+R_j\in[-1/4,1/4],
+\qquad
+0<R_j-R_i<2\gamma.
+\]
+
+Expert \(j\) is selected before the update and expert \(i\) afterward. This region has volume \(\gamma\), lies in \([-3,3]^E\), and has density at least \(c_G\). ∎
+
+If the direction is chosen using the same batch, apply simultaneous concentration to the at most \(3^E\) possible directions. Relative empirical control for a vanishing step requires \(T\gamma\to\infty\). The supplied independent-Gaussian-step lower bound cannot simply be applied to a data-dependent sign direction.
+
+Combining (29) with your given conditional jump bounds gives
+
+\[
+p_{\mathrm{flip}}=\Theta(\gamma),
+\qquad
+\|J\|_{L^2}=\Theta(\gamma^{1/2}).
+\tag{30}
+\]
+
+Because the gates use \(s\), a **bias-only** update has zero within-selection-cell effect. Its output change comes entirely from changed selections.
+
+### Scaling conclusion  
+**Proved under the boundary and jump hypotheses above.**
+
+For order-one scores:
+
+\[
+\boxed{\gamma_{\mathrm{macro}}\asymp d^0T^0.}
+\tag{31}
+\]
+
+More generally, if \(\gamma=d^{-a}T^{-c}\to0\),
+
+\[
+p_{\mathrm{flip}}=\Theta(d^{-a}T^{-c}),
+\qquad
+\|J\|_{L^2}
+=\Theta(d^{-a/2}T^{-c/2}).
+\tag{32}
+\]
+
+Thus:
+
+- \(\gamma=\Theta(1)\) is a maximal bounded step in score units.
+- \(\gamma\to0\) changes a vanishing fraction of routes.
+- \(\gamma\to\infty\) can overwhelm the order-one scores and is outside a tight bias parametrization.
+- \(T\gamma\asymp1\) concerns seeing individual flips; it does not describe an order-one fraction.
+
+A maximal-update learning-rate exponent does not force the router’s realized contrast update to be \(\Theta(1)\): its gradient can vanish or its update can be common mode. If its actual contrast step is \(r_{\mathrm{router}}\), matching the routing effect requires
+
+\[
+\gamma\asymp r_{\mathrm{router}}
+\]
+
+under comparable boundary conditions.
+
+A \(T\)-free \(\gamma\) is therefore maximal in score units and can simultaneously cause persistent balancing oscillations.
+
+---
+
+# 7. Exactly what can be proved about balanced exposure
+
+## Theorem 12 — Population balance is necessary and sufficient  
+**Proved.**
+
+Under Lemma 4, with \(T\to\infty\),
+
+\[
+\ell_{n,d}-\mathbf q\to0\quad\text{in probability}
+\]
+
+if and only if
+
+\[
+p_{n,d}(\beta_{n,d})-\mathbf q\to0\quad\text{in probability}.
+\tag{33}
+\]
+
+If
+
+\[
+\|p_{n,d}(\beta_{n,d})-\mathbf q\|=O_P(a_d),
+\]
+
+then
+
+\[
+\|\ell_{n,d}-\mathbf q\|
+=
+O_P(a_d+T^{-1/2}).
+\tag{34}
+\]
+
+### Proof
+
+Equation (7) gives \(\ell-p\to0\) and the \(T^{-1/2}\) rate. Apply the triangle inequality in both directions. ∎
+
+For \(N\) fixed, a simultaneous iid bound is
+
+\[
+\Pr\!\left(
+\max_{n\le N,e}|\ell_{n,e}-p_{n,d,e}|>u
+\right)
+\le2E(N+1)e^{-2Tu^2}.
+\tag{35}
+\]
+
+---
+
+## Corollary 13 — Preservation of an already balanced state  
+**Proved.**
+
+Suppose there is a reference bias \(\beta_*\) such that
+
+\[
+\max_{n\le N}\|p_{n,d}(\beta_*)-\mathbf q\|_\infty\le a_d,
+\]
+
+and the population load maps are \(L\)-Lipschitz in bias on the visited neighborhood. Start at \(\beta_*\).
+
+Using the original uncentered update, \(\|\beta_n-\beta_*\|_\infty\le N\gamma\). Therefore, with probability at least \(1-\delta\),
+
+\[
+\max_{n\le N}\|\ell_n-\mathbf q\|_\infty
+\le
+a_d+LN\gamma+
+\sqrt{\frac{\log(2E(N+1)/\delta)}{2T}}.
+\tag{36}
+\]
+
+**Proof.** Bound the population-load displacement by Lipschitz continuity and add (35). ∎
+
+If a justified width bound is \(a_d=O_P(d^{-1/2})\), then
+
+\[
+\boxed{\gamma=O(d^{-1/2}+T^{-1/2})}
+\tag{37}
+\]
+
+preserves that accuracy scale for fixed \(N\).
+
+The hypothesis that the reference bias stays approximately balanced is substantive. An order-one task-training update can move the balancing point by order one.
+
+---
+
+## Theorem 14 — The local sign process at the fluctuation scale  
+**Proved, under a uniform local population expansion.**
+
+Let
+
+\[
+a_{d,T}=\sqrt{d^{-1}+T^{-1}},
+\qquad
+\lambda_{d,T}=\frac{d^{-1/2}}{a_{d,T}},
+\qquad
+\nu_{d,T}=\frac{T^{-1/2}}{a_{d,T}}.
+\]
+
+Suppose a fixed or equilibrium-preserving router has a balanced bias \(\beta_*\in H\), and, uniformly for bounded \(u\),
+
+\[
+p_{d,T}(\beta_*+a_{d,T}u)
+=
+\mathbf q+
+a_{d,T}(Ju+\lambda_{d,T}A_{d,T})
++o_P(a_{d,T}).
+\tag{38}
+\]
+
+Assume fresh iid batches, convergence of the local covariance to \(\Sigma\), and joint convergence of \(A_{d,T}\). Take
+
+\[
+\gamma_{d,T}=c\,a_{d,T},
+\qquad
+P\beta_{0,d,T}=\beta_*+a_{d,T}u_0.
+\]
+
+Then, for fixed \(N\),
+
+\[
+u_{n,d,T}
+=
+\frac{P\beta_{n,d,T}-\beta_*}{a_{d,T}}
+\]
+
+converges to
+
+\[
+\boxed{
+u_{n+1}
+=
+u_n-cP\operatorname{sign}(Ju_n+\lambda A+\nu G_n).
+}
+\tag{39}
+\]
+
+Here \(G_n\) are fresh conditional Gaussian load innovations. If \(\nu=0\), assume every visited sign argument is nonzero almost surely.
+
+### Proof
+
+The update gives
+
+\[
+\|u_{n,d,T}\|_2\le\|u_0\|_2+nc\sqrt E,
+\]
+
+so the uniform expansion applies at every visited state. Lemma 4 identifies the next load fluctuation. The sign map is almost surely continuous under the stated condition. Induction through fixed \(N\) proves the joint recursion. ∎
+
+For \(T/d\to\tau<\infty\),
+
+\[
+\lambda=\sqrt{\frac{\tau}{1+\tau}},
+\qquad
+\nu=\frac1{\sqrt{1+\tau}};
+\]
+
+for \(T/d\to\infty\), \((\lambda,\nu)=(1,0)\).
+
+This theorem gives
+
+\[
+\ell_n-\mathbf q=O_P(d^{-1/2}+T^{-1/2}),
+\]
+
+while the flip fraction is of that order and the RMS jump is its square root.
+
+---
+
+# 8. Modified controllers
+
+## Theorem 15 — A Lipschitz controller removes the sign obstruction  
+**Proved, conditional on population-program approximation.**
+
+Suppose \(p_n\) is \(L\)-Lipschitz and the total approximation error satisfies
+
+\[
+\|\ell_{n,d,T}-p_n(\beta_{n,d,T})\|_2
+\le\varepsilon_{d,T}
+\]
+
+simultaneously on a high-probability event. Let \(f\) be coordinatewise \(K\)-Lipschitz, and consider
+
+\[
+\beta_{n+1,d,T}
+=
+\beta_{n,d,T}
++\gamma_{d,T}P f(\mathbf q-\ell_{n,d,T}).
+\]
+
+Compare it with the population recursion
+
+\[
+\beta_{n+1}
+=
+\beta_n+\gamma P f(\mathbf q-p_n(\beta_n)).
+\]
+
+For bounded step sizes,
+
+\[
+D_{n+1}
+\le
+(1+\bar\gamma KL)D_n
++\bar\gamma K\varepsilon_{d,T}
++M_f|\gamma_{d,T}-\gamma|,
+\tag{40}
+\]
+
+where \(D_n=\|\beta_{n,d,T}-\beta_n\|_2\) and \(M_f\) bounds \(\|f\|\) on the load-error domain.
+
+Thus fixed-\(N\) path convergence follows when the initial error, approximation error and step-size error vanish.
+
+### Proof
+
+Subtract the two updates, use \(\|P\|_{\mathrm{op}}=1\), and apply the two Lipschitz bounds. Iterate the resulting scalar inequality. ∎
+
+This covers:
+
+| Rule | Conditions | Step near a balanced state with load error \(O_P(a)\) |
+|---|---|---|
+| Proportional: \(f(x)=x\) | Bounded coefficient | \(O_P(\gamma a)\) |
+| Smooth sign: \(f(x)=\tanh(\kappa x)\) | Fixed bounded \(\kappa\) | \(O_P(\gamma\kappa a)\) |
+| Original sign | Requires fluctuation resolution | Generally order \(\gamma\) |
+
+For the proportional rule, a coefficient \(\gamma=\Theta(1)\) is the natural score-unit scale. Choosing \(\gamma\asymp a^{-1}\) amplifies balanced noise to order one and generally violates local feedback stability.
+
+These modifications remove the additional controller discontinuity. Growing-token training transfer remains a separate premise.
+
+---
+
+## Lemma 16 — Proportional balancing has a finite-iteration residual  
+**Proved.**
+
+Let \(F(\beta)=p(\beta)-\mathbf q\) on \(H\), with root \(\beta_*\). Assume
+
+\[
+\langle F(\beta)-F(\beta'),\beta-\beta'\rangle
+\ge\mu\|\beta-\beta'\|_2^2,
+\]
+
+\[
+\|F(\beta)-F(\beta')\|_2
+\le L\|\beta-\beta'\|_2
+\]
+
+on a convex region containing the iterates. Suppose the empirical error has norm at most \(\varepsilon\). For
+
+\[
+0<\gamma<2\mu/L^2,\qquad
+r=\sqrt{1-2\gamma\mu+\gamma^2L^2}<1,
+\]
+
+the proportional update satisfies
+
+\[
+\|\beta_N-\beta_*\|_2
+\le
+r^N\|\beta_0-\beta_*\|_2+
+\frac{\gamma(1-r^N)}{1-r}\varepsilon.
+\tag{41}
+\]
+
+For moving roots \(\beta_{*,n}\), the one-step bound gains
+
+\[
+\|\beta_{*,n+1}-\beta_{*,n}\|_2.
+\]
+
+**Proof.** Expand the squared norm of
+\(\beta-\gamma F(\beta)-\beta_*\), use strong monotonicity and Lipschitz continuity, then add the noise and sum the geometric recurrence. ∎
+
+Fixed \(N\) therefore leaves an initial-condition residual even for a stable smooth controller.
+
+---
+
+## Counterexample 17 — \(\kappa_T a_{d,T}\to0\) is insufficient across steps  
+**Proved.**
+
+In Theorem 2’s balanced Gaussian model, write \(p(a)=\Phi(2a/\sigma)\) and \(c_0=p'(0)>0\). Use fixed \(\gamma>0\), \(\kappa_T=T^{1/4}\), and
+
+\[
+a_{n+1}
+=
+a_n-\gamma\tanh(\kappa_T(\ell_{n,1}-1/2)).
+\]
+
+Let
+
+\[
+Z_T=\sqrt T(\ell_{0,1}-1/2)\Rightarrow Z\sim N(0,1/4).
+\]
+
+Then
+
+\[
+T^{1/4}a_1\Rightarrow-\gamma Z,
+\]
+
+but
+
+\[
+a_2\Rightarrow\gamma\tanh(c_0\gamma Z),
+\tag{42}
+\]
+
+a nondegenerate order-one random variable.
+
+### Proof
+
+The first update is
+
+\[
+a_1=-\gamma\tanh(T^{-1/4}Z_T).
+\]
+
+Linearize \(\tanh\) at zero. At the next step,
+
+\[
+\kappa_T(\ell_{1,1}-1/2)
+=
+\kappa_Tc_0a_1+o_P(1)
+\Rightarrow-c_0\gamma Z,
+\]
+
+because fresh sampling noise multiplied by \(\kappa_T\) vanishes. Substitute into the second update. ∎
+
+A safe sufficient condition from (40), for fixed \(N\), is
+
+\[
+(1+\bar\gamma L\kappa_{d,T})^N
+\varepsilon_{d,T}\to0.
+\tag{43}
+\]
+
+With \(\varepsilon_{d,T}\asymp\min(d,T)^{-1/2}\) and fixed positive \(\gamma\), the convenient condition
+
+\[
+\kappa_{d,T}
+=o\!\left(\min(d,T)^{1/(2N)}\right)
+\]
+
+controls propagation. Bounded \(\kappa\) is the simpler theorem.
+
+---
+
+## Theorem 18 — A vanishing dead zone resolves exact population balance  
+**Proved.**
+
+Define
+
+\[
+f_h(x)=\operatorname{sign}(x)\mathbf1_{\{|x|>h\}}.
+\]
+
+Suppose the frozen-controller programs approximate their limiting loads with error \(O_P(\varepsilon_{d,T})\), jointly over their finite set of histories. Choose
+
+\[
+h_{d,T}\to0,
+\qquad
+\varepsilon_{d,T}=o(h_{d,T}).
+\tag{44}
+\]
+
+Then a coordinate with limiting load \(q\) makes zero update with probability tending to one. A coordinate with limiting load different from \(q\) makes the corresponding sign update with probability tending to one. The fixed-\(N\) controller path therefore converges.
+
+### Proof
+
+At a balanced coordinate, the empirical error lies inside the dead zone with probability tending to one. At an unbalanced coordinate, localize to an event where its nonzero limiting error is bounded away from zero; on that event the empirical sign is eventually correct and outside the shrinking dead zone. The probability excluded by localization tends to zero. Induct over the finite history tree. ∎
+
+For a justified error scale \(a=d^{-1/2}+T^{-1/2}\), one possible choice is \(h=\sqrt a\). A threshold based only on \(T^{-1/2}\) does not cover width error when \(T\gg d\).
+
+The dead zone prevents noise-triggered macroscopic updates at an exactly balanced population state. It does not eliminate the fixed-\(N\) optimization residual from an initially unbalanced state.
+
+---
+
+# 9. Quantile balancing: exact calibration
+
+There are two distinct algorithms:
+
+1. Solve for biases whose **actual population top-\(k\) loads** equal the targets.
+2. Perform one quantile update against the **previous token cutoffs**.
+
+The second is the update described in Kimi K3. Its next biases are computed from column quantiles of scores minus the old \((k+1)\)-st cutoff, then centered and applied at the next step. [arxiv.org](https://arxiv.org/html/2607.24653v2?utm_source=chatgpt.com)
+
+## Theorem 19 — Existence and uniqueness of a population-balanced bias  
+**Proved.**
+
+Allow general target fractions \(q_e\in(0,1)\), with \(\sum_e q_e=k\). Define
+
+\[
+M_k(z)=\max_{|A|=k}\sum_{e\in A}z_e,
+\]
+
+\[
+\mathcal V(\beta)
+=
+\mathbb E M_k(S+\beta)-q^\top\beta,
+\qquad \beta\in H.
+\tag{45}
+\]
+
+Assume \(\mathbb E\|S\|_\infty<\infty\).
+
+Then \(\mathcal V\) is continuous, convex and coercive. If every score difference \(S_i-S_j\) is atomless, every minimizer satisfies
+
+\[
+p(\beta_*)=q.
+\tag{46}
+\]
+
+If \(S\) has an everywhere positive joint density, the minimizer in \(H\) is unique.
+
+### Proof
+
+Let
+
+\[
+K=\{a\in[0,1]^E:\mathbf1^\top a=k\},
+\qquad
+\delta=\min_e\{q_e,1-q_e\}>0.
+\]
+
+The support function of \(K\) is \(M_k\). For \(\beta\in H\setminus\{0\}\),
+
+\[
+q+\delta\frac{\beta}{\|\beta\|_2}\in K.
+\]
+
+Hence
+
+\[
+M_k(\beta)-q^\top\beta\ge\delta\|\beta\|_2.
+\]
+
+Also,
+
+\[
+M_k(S+\beta)\ge M_k(\beta)-k\|S\|_\infty.
+\]
+
+Thus
+
+\[
+\mathcal V(\beta)
+\ge
+\delta\|\beta\|_2-k\mathbb E\|S\|_\infty,
+\tag{47}
+\]
+
+which proves coercivity and existence. Every minimizer obeys
+
+\[
+\|\beta_*\|_2
+\le
+\frac{2k\mathbb E\|S\|_\infty}{\delta}.
+\]
+
+Under atomless pairwise differences, the top-\(k\) set at each fixed bias is unique almost surely. The directional derivative of \(M_k(S+\beta)\) is its selection indicator dotted with the direction. Difference quotients are bounded by \(\sqrt k\) times the direction norm, so dominated convergence gives
+
+\[
+\nabla\mathcal V(\beta)=p(\beta)-q.
+\tag{48}
+\]
+
+This gradient lies in \(H\). Stationarity on \(H\) therefore gives (46).
+
+For uniqueness, take distinct \(\beta,\beta'\in H\). Some pair has different relative bias changes. There is an open set of scores where \(k-1\) experts stay above the cutoff, the others stay below, and the final selected expert changes between that pair. Positive density gives this event positive probability. On it the two endpoint maximizers are unique and different, so the convexity inequality is strict at every interior interpolation. Taking expectations proves strict convexity on \(H\). ∎
+
+The law in this theorem is the score law **conditional on the realized trained router**. The conditional atomlessness hypothesis is additional: a Gaussian field over random initialization does not imply that a realized router’s scores over its input law have no atoms.
+
+The convex assignment formulation also appears in existing theory of auxiliary-loss-free balancing. [arxiv.org](https://arxiv.org/abs/2512.03915?utm_source=chatgpt.com)
+
+---
+
+## Lemma 20 — Gaussian load Jacobian  
+**Proved.**
+
+For nonsingular Gaussian \(S\), the load Jacobian is a weighted graph Laplacian:
+
+\[
+J_{ij}(\beta)=-c_{ij}(\beta)\quad(i\ne j),
+\qquad
+J_{ii}(\beta)=\sum_{j\ne i}c_{ij}(\beta),
+\tag{49}
+\]
+
+where
+
+\[
+c_{ij}(\beta)
+=
+\int
+\mathbf1\{\text{exactly }k-1\text{ other coordinates exceed }u\}
+\,f(z-\beta)\,dz_{-ij}\,du,
+\tag{50}
+\]
+
+with \(z_i=z_j=u\).
+
+Every \(c_{ij}\) is positive and continuous, and
+
+\[
+v^\top J(\beta)v
+=
+\sum_{i<j}c_{ij}(\beta)(v_i-v_j)^2.
+\tag{51}
+\]
+
+Therefore \(J\) is uniformly positive definite on \(H\) over every compact bias set.
+
+### Proof
+
+Condition on all scores except \(S_i\). Expert \(i\) is selected when its biased score exceeds the \(k\)-th largest other biased score. Differentiating with respect to \(\beta_j\) contributes exactly when \(j\) is that cutoff, giving (50). Translation invariance supplies the diagonal. Gaussian domination justifies differentiation and continuity.
+
+Positivity follows by integrating over an open region with exactly \(k-1\) other coordinates above the tied pair. The quadratic identity follows by expansion. Finally,
+
+\[
+\sum_{i<j}(v_i-v_j)^2=E\|v\|_2^2
+\quad\text{for }v\in H.
+\]
+
+Compactness and positivity give the uniform lower bound. ∎
+
+For explicit constants, if covariance eigenvalues lie in \([\lambda,\Lambda]\) and the biased mean has sup norm at most \(B\), then
+
+\[
+c_{ij}\ge
+2(2\pi\Lambda)^{-E/2}
+\exp\!\left[-\frac{E(3+B)^2}{2\lambda}\right],
+\]
+
+by restricting \(u\in[-1,1]\) and the other coordinates to the boxes \([2,3]\) or \([-3,-2]\). Also,
+
+\[
+c_{ij}\le
+\frac1{\sqrt{2\pi\operatorname{Var}(S_i-S_j)}}.
+\]
+
+These give explicit local conditioning constants for proportional and quantile calibration.
+
+---
+
+# 10. Exact finite-batch balancing is possible
+
+## Theorem 21 — Balanced assignments can be realized by biases  
+**Proved.**
+
+Fix any score matrix \(s_{te}\). Let integers \(n_e\in[0,T]\) satisfy
+
+\[
+\sum_e n_e=kT.
+\]
+
+There is a maximum-score assignment with \(k\) experts per token and exactly \(n_e\) tokens per expert. Every maximum-score assignment is realizable by biased top-\(k\), allowing suitable tie choices.
+
+If the optimum is unique, biases can realize it with a strictly positive cutoff margin on every token.
+
+### Proof
+
+**Feasibility.** Induct on \(T\). Choose the \(k\) largest positive capacities for the first token and decrement them. There are at least \(k\) positive capacities because the total is \(kT\), and this choice includes every capacity equal to \(T\). The remaining capacities lie in \([0,T-1]\) and sum to \(k(T-1)\). Apply induction.
+
+A maximizing assignment exists because the feasible set is finite.
+
+**Bias realization.** For a fixed optimal assignment, create an edge
+
+\[
+e\longrightarrow f,\qquad
+w=s_{te}-s_{tf}
+\]
+
+whenever token \(t\) selects \(e\) and does not select \(f\).
+
+Every simple directed cycle has nonnegative weight: otherwise simultaneously replacing each source by its following target would preserve all capacities and improve the score. Even if a token labels several cycle edges, its removed experts are distinct, its added experts are distinct, and no removed expert is added for that same token, because it would have to be both originally selected and unselected.
+
+A graph with no negative cycles has feasible difference constraints
+
+\[
+\beta_f-\beta_e\le w.
+\]
+
+Add a source with zero edges and take shortest-path distances to obtain such biases. These inequalities are exactly
+
+\[
+s_{te}+\beta_e\ge s_{tf}+\beta_f.
+\]
+
+If the optimum is unique, all simple cycle weights are strictly positive. Choose \(\varepsilon>0\) below every cycle’s mean weight, and subtract \(\varepsilon\) from every edge. The graph still has no negative cycle. Its shortest-path biases satisfy all the selection inequalities with margin at least \(\varepsilon\). ∎
+
+If the score matrix has a joint density, uniqueness holds almost surely: equality of the scores of two distinct assignments is a nontrivial linear equation, and there are finitely many pairs.
+
+Choosing floor/ceiling capacities summing to \(kT\) gives
+
+\[
+\boxed{
+|\ell_e-k/E|\le1/T
+}
+\tag{52}
+\]
+
+on that batch, with no iid or width assumption.
+
+This is a different controller from an update applied only to the next batch: it uses the batch’s scores to calibrate its own assignment.
+
+---
+
+# 11. Population accuracy of empirical quantile calibration
+
+## Theorem 22 — An explicit root-\(T\) calibration bound  
+**Proved.**
+
+Let \(S_1,\ldots,S_T\) be fresh iid calibration scores. Let \(\widehat\beta\) minimize
+
+\[
+\widehat{\mathcal V}_T(\beta)
+=
+\frac1T\sum_{t=1}^T M_k(S_t+\beta)-q_T^\top\beta
+\]
+
+on \(H\).
+
+Assume the population potential is \(\mu\)-strongly convex on the radius-\(R_0\) ball around \(\beta_*\). Put \(h=E-1\) and
+
+\[
+C_\delta
+=
+3\sqrt{2k}\left[
+\sqrt{2h\log3+\log(2/\delta)}
++
+\sqrt{2(2h+1)\log2}
+\right],
+\]
+
+\[
+R_T=
+\frac4\mu
+\left(\frac{C_\delta}{\sqrt T}+\|q_T-q\|_2\right).
+\tag{53}
+\]
+
+If \(R_T\le R_0\), then with probability at least \(1-\delta\), every empirical minimizer satisfies
+
+\[
+\|\widehat\beta-\beta_*\|_2<R_T.
+\tag{54}
+\]
+
+If \(p\) is \(L\)-Lipschitz there,
+
+\[
+\|p(\widehat\beta)-q\|_2\le LR_T.
+\tag{55}
+\]
+
+For rounded equal capacities, \(\|q_T-q\|_2\le\sqrt E/T\).
+
+### Proof
+
+Define the centered empirical increment
+
+\[
+Z(\beta)
+=
+(P_T-P)
+\big[M_k(S+\beta)-M_k(S+\beta_*)\big].
+\]
+
+Since \(M_k\) is \(\sqrt k\)-Lipschitz,
+
+\[
+\Pr(|Z(u)-Z(v)|>t)
+\le
+2\exp\!\left(-\frac{Tt^2}{2k\|u-v\|_2^2}\right).
+\]
+
+On a radius-\(R\) ball in the \(h\)-dimensional space \(H\), choose \(R2^{-j}\)-nets of size at most \((3\cdot2^j)^h\). Consecutive nearest approximations differ by at most \(3R2^{-j}\).
+
+Allocate failure probability \(\delta2^{-j}\) across all net pairs at level \(j\). With
+
+\[
+A=2h\log3+\log(2/\delta),
+\qquad
+B=(2h+1)\log2,
+\]
+
+the corresponding increment is at most
+
+\[
+3R2^{-j}\sqrt{\frac{2k}{T}(A+Bj)}.
+\]
+
+Sum over \(j\), using
+
+\[
+\sum_{j\ge1}2^{-j}=1,
+\qquad
+\sum_{j\ge1}2^{-j}\sqrt j\le\sqrt2.
+\]
+
+Continuity gives
+
+\[
+\sup_{\|\beta-\beta_*\|\le R}|Z(\beta)|
+\le C_\delta R/\sqrt T.
+\]
+
+On the sphere of radius \(R_T\), the empirical objective increment is at least
+
+\[
+\frac{\mu R_T^2}{2}
+-
+\left(\frac{C_\delta}{\sqrt T}+\|q_T-q\|_2\right)R_T
+>0.
+\]
+
+Convexity excludes every empirical minimizer on or outside that sphere. The load bound follows by Lipschitz continuity. ∎
+
+This proof handles the dependence of the calibrated bias on its calibration sample. If the router itself was trained on that sample, a separate uniformity or stability argument is required.
+
+**Proved consequence.** Calibrating the actual finite-width router can remove its population load error directly; there is then no necessary \(d^{-1/2}\) load-error floor. A width error appears when calibration uses an approximate or limiting router law instead.
+
+---
+
+# 12. Frozen-cutoff quantile balancing
+
+Define the population update
+
+\[
+\alpha_\beta(S)=(S+\beta)_{(k+1)},
+\]
+
+\[
+F_e(\beta)
+=
+-Q_{1-q}\big(S_e-\alpha_\beta(S)\big),
+\qquad
+\beta^+=PF(\beta).
+\tag{56}
+\]
+
+Under the regular laws below, \(F_e(\beta)\) is equivalently the \(q\)-quantile of \(\alpha_\beta(S)-S_e\).
+
+## Counterexample 23 — One quantile sweep does not balance actual top-\(k\)  
+**Proved.**
+
+Take \(E=3,k=1,\beta=0\). Let \(U,V\) be independent uniform \((0,1)\), and add an independent continuous common offset \(C\). Choose token types as follows:
+
+| Type | Probability | \(S-C\mathbf1\) |
+|---|---:|---|
+| A | \(1/4\) | \((10+U,-10+V,0)\) |
+| B | \(1/4\) | \((1+U,0,-1-V)\) |
+| C | \(1/2\) | \((0,5+U,-5-V)\) |
+
+The old second-largest cutoff is \(C\). The column \(2/3\)-quantiles of \(S-\alpha\) are
+
+\[
+(5/3,\ 16/3,\ -4/3).
+\]
+
+Thus the new uncentered bias is
+
+\[
+(-5/3,\ -16/3,\ 4/3).
+\]
+
+Every frozen-cutoff proxy has exceedance probability exactly \(1/3\). Actual top-1 routing sends:
+
+- Every A token to expert 1.
+- Every C token to expert 2.
+- A B token to expert 1 iff \(U+V>1\), and otherwise to expert 3.
+
+Therefore the actual loads are
+
+\[
+\boxed{(3/8,\ 1/2,\ 1/8).}
+\tag{57}
+\]
+
+All actual selections are strict almost surely. This proves the claim directly.
+
+The score law has a joint density. Adding sufficiently small independent Gaussian noise yields a smooth everywhere-positive density while preserving a nonzero imbalance, by continuity of the regular quantiles and selection probabilities. ∎
+
+The missing condition is the per-token row constraint. Equal column exceedance probabilities against old cutoffs do not ensure exactly \(k\) exceedances on each token.
+
+More precisely, if the proxy mask is \(A(S)\), with \(\mathbb E A_e=q\), and \(n(S)=\sum_eA_e(S)\), then
+
+\[
+\sum_e|p_e(F(\beta))-q|
+\le\mathbb E|n(S)-k|.
+\tag{58}
+\]
+
+**Proof.** True top-\(k\) deletes exactly \(n-k\) proxy entries when \(n>k\), and adds exactly \(k-n\) when \(n<k\). Average the pointwise mask distance. ∎
+
+---
+
+## Theorem 24 — Population quantile iteration converges for a fixed router  
+**Proved.**
+
+Suppose \(S\) is integrable and has an everywhere positive joint density. Let \(\beta_*\in H\) be its unique balanced bias. Then
+
+\[
+\beta_{n+1}=PF(\beta_n)
+\]
+
+converges to \(\beta_*\) from every initial bias.
+
+### Proof
+
+Order statistics and quantiles are monotone, so
+
+\[
+\beta\le\beta'\Longrightarrow F(\beta)\le F(\beta').
+\]
+
+Also,
+
+\[
+F(\beta+c\mathbf1)=F(\beta)+c\mathbf1.
+\]
+
+Therefore
+
+\[
+\operatorname{osc}(F(\beta)-F(\beta'))
+\le
+\operatorname{osc}(\beta-\beta').
+\tag{59}
+\]
+
+These properties also imply continuity. At a balanced bias, the required-bias distribution has
+
+\[
+\Pr(\alpha_{\beta_*}(S)-S_e<\beta_{*,e})=q,
+\]
+
+and a positive atom at \(\beta_{*,e}\), corresponding to rank \(k+1\). Positive density on the adjacent interval gives \(F(\beta_*)=\beta_*\).
+
+Now set \(v=\beta-\beta_*\), \(m=\min v_i<M=\max v_i\). Monotonicity gives
+
+\[
+F_i(\beta)-\beta_{*,i}\ge m.
+\]
+
+Every coordinate is in fact strictly below \(M\).
+
+If \(v_i=M\), expert \(i\) has improved relative to every competitor and strictly relative to at least one. Positive density makes its load strictly greater than \(q\), so its required-bias quantile lies strictly below its current bias.
+
+If \(v_i<M\), compare with \(\beta_*+M\mathbf1\). At \(a=\beta_{*,i}+M>\beta_i\), the reference required-bias CDF exceeds \(q\) by the positive rank-\((k+1)\) probability. The actual required bias is pointwise no larger, so its CDF also exceeds \(q\) at \(a\). This CDF is continuous there: under a joint density its only possible atom is at its own current bias \(\beta_i\). Its quantile is therefore strictly below \(a\).
+
+Hence oscillation distance to \(\beta_*\) strictly decreases away from \(\beta_*\). Centering preserves oscillation. The centered orbit is bounded. If its distance had a positive limit, a convergent subsequence and continuity would contradict strict decrease at the subsequential limit. ∎
+
+This is a convergence theorem for repeated calibration of a **fixed** score law. Fixed \(N\) leaves a residual, and a changing trained router adds tracking error.
+
+For Gaussian scores, the convergence is eventually geometric. With \(J=D-C\) from Lemma 20,
+
+\[
+F(\beta_*+v)-\beta_*
+=
+v-D^{-1}(Jv)_++o(\|v\|).
+\tag{60}
+\]
+
+Put \(a=\min_{i\ne j}c_{ij}/D_{ii}>0\). The first-order map is
+
+\[
+H_i(v)=
+\min\!\left(v_i,\sum_{j\ne i}\frac{c_{ij}}{D_{ii}}v_j\right).
+\]
+
+If \(m=\min v\) is attained at \(i_*\), then \(\min H=m\), and every other coordinate is at most \(\max v-a\,\operatorname{osc}(v)\). Thus
+
+\[
+\operatorname{osc}(H(v))
+\le(1-a)\operatorname{osc}(v).
+\]
+
+Absorbing the remainder gives a local factor \(1-a/2<1\). Equation (60) follows because an underloaded coordinate’s quantile stays in its rank-\((k+1)\) atom, while an overloaded coordinate lowers its bias by its excess load divided by \(D_{ii}\), to first order.
+
+---
+
+# 13. The quantile fluctuation at balance is generally non-Gaussian
+
+## Theorem 25 — Positive-part fluctuation law for frozen-cutoff quantiles  
+**Proved.**
+
+Freeze a population-balanced bias \(\beta\), and define
+
+\[
+M_e=S_e-\alpha_\beta(S),
+\qquad a_e=-\beta_e.
+\]
+
+Assume
+
+\[
+F_e^M(a_e)=1-q,
+\qquad
+F_e^M(a_e-)<1-q,
+\]
+
+and, for \(x\downarrow0\),
+
+\[
+F_e^M(a_e+x)=1-q+f_e^+x+o(x),
+\qquad f_e^+>0,
+\tag{61}
+\]
+
+with no atoms immediately to the right. Let
+
+\[
+G_T=\sqrt T(\ell-\mathbf q)\Rightarrow G.
+\]
+
+Then, jointly over experts,
+
+\[
+\sqrt T\big(\widehat Q_{1-q}(M_e)-a_e\big)
+=
+\frac{(G_{T,e})_+}{f_e^+}+o_P(1),
+\tag{62}
+\]
+
+and therefore
+
+\[
+\boxed{
+\sqrt T(P\beta_{\mathrm{new}}-\beta)
+\Rightarrow
+-PD^{-1}G_+,
+\qquad
+D=\operatorname{diag}(f_e^+).
+}
+\tag{63}
+\]
+
+For Gaussian scores, \(f_e^+=J_{ee}\).
+
+### Proof
+
+At the atom,
+
+\[
+\widehat F_e^M(a_e)
+=
+1-\ell_e
+=
+1-q-\frac{G_{T,e}}{\sqrt T}.
+\]
+
+The empirical left limit stays strictly below \(1-q\) with probability tending to one because the atom has fixed positive mass. Thus the empirical quantile equals \(a_e\) when \(G_{T,e}\le0\), and lies above \(a_e\) when \(G_{T,e}>0\).
+
+For fixed \(x\ge0\), the centered empirical count in
+
+\[
+(a_e,a_e+x/\sqrt T]
+\]
+
+multiplied by \(\sqrt T\) has variance \(O(T^{-1/2})\). A finite grid and monotonicity make this convergence uniform over bounded \(x\). Substitute the right-CDF expansion (61) and invert it. The quantile’s jump error to the right is \(1/T=o(T^{-1/2})\). This proves (62), then centering gives (63).
+
+For Gaussian scores, condition on all other experts. A positive margin is the expert’s biased score minus the \(k\)-th largest other score. Its density at zero is exactly the diagonal load derivative from Lemma 20. ∎
+
+For \(E=2\), centering turns this into a Gaussian law. For \(E\ge3\), when \(G\) is nondegenerate Gaussian on \(H\), the result is non-Gaussian: the positive-probability event that exactly one coordinate of \(G\) is positive maps to a one-dimensional ray. The rays from the different coordinates span \(H\), which is incompatible with a Gaussian distribution.
+
+With fresh batches and a fixed smooth score law, the corresponding local finite-step recursion is
+
+\[
+v_{n+1}
+=
+P\left[v_n-D^{-1}(Jv_n+Z_n)_+\right],
+\qquad
+v_n=\sqrt T(\beta_n-\beta_*),
+\tag{64}
+\]
+
+with fresh Gaussian load innovations \(Z_n\). A jointly derived width correction enters inside the positive part in the same way as in Theorem 14.
+
+This is a useful distinction for the engine: quantile balancing can preserve a balanced leading-order state with root-\(T\) corrections while its fluctuation law is nonlinear.
+
+---
+
+# 14. What the scaling engine may certify
+
+**Proved consequences of the preceding results:**
+
+### It may derive
+
+- The bias’s score-unit exponent \(\gamma\asymp d^0T^0\) for a maximal bounded update.
+- The flip fraction \(\Theta(\gamma)\) and RMS jump \(\Theta(\sqrt\gamma)\) when its boundary-density and conditional jump obligations are discharged.
+- Conditional sampling fluctuations centered at the realized population load.
+- The \(T/d\) transition when a joint population-load and trained-score expansion has separately been proved.
+- Balanced exposure from exact population calibration, or the stated finite-sample calibration guarantees.
+- Leading controller transfer for proportional, fixed-temperature smooth, or suitably sized dead-zone updates, conditional on the underlying growing-batch program limit.
+
+### It must retain as explicit proof obligations
+
+- Conditional population balance; expert exchangeability alone supplies only balance in expectation.
+- The joint growing-token training theorem.
+- The trained width correction and its correlation with sampling and gradient noise.
+- Resolution of every visited balanced-coordinate sign.
+- Conditional boundary regularity after training.
+- Tracking of a balancing point that moves under task training.
+
+### It must refuse an unconditional certificate for
+
+\[
+\ell_{n,e}=k/E+o_P(1)
+\quad\text{“because a sign balancing bias is present.”}
+\]
+
+Theorems 1–3 directly refute that assertion.
+
+The most valuable next formal result is a **growing-batch empirical-process theorem for each frozen controller history**, strong enough to establish (12)–(13) jointly with the task-gradient statistics. Once that is available, Theorem 8 gives the finite-step limit mechanically. For deriving balanced exposure itself, exact quantile calibration offers a separate route with explicit feasibility, conditioning and sampling guarantees.

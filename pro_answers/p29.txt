@@ -1,0 +1,2037 @@
+## Verdict
+
+**Proved — the requested theorem is false under the stated hypotheses.** The obstruction is already present at initialization, and training adds two further obstructions:
+
+1. **\(T/d\) does not determine the limiting read law.** The normalized spectrum of the weighted input covariance matters. At \(T/d=1\), admissible inputs give either a Gaussian limit or a product of two Gaussians.
+2. **Forward variance does not determine an averaged-loss learning rate.** Position gradients can reinforce, cancel by a factor \(T\), or cancel exactly, while every position’s forward variance remains unchanged.
+3. **Position Gram kernels do not close coordinatewise Adam.** Orthogonal changes of input coordinates preserve those kernels but can change first-step Adam susceptibility by a factor \(\sqrt d\).
+
+There are, however, substantial positive results:
+
+| Setting | Result proved below |
+|---|---|
+| Arbitrary deterministic inputs, frozen deterministic decay | Exact initialization law, its complete spectral limit classification, and a quantitative Gaussian criterion |
+| IID spherical inputs | Explicit initialization bound \(O(\sqrt{N_{\rm eff}/d}+n^{-1/2})\) to the appropriate fixed-length reference law |
+| Fixed input rank, averaged loss, all query/key/value maps, gate and \(\beta\) trained by SGD | Exact state of dimension independent of \(d,T\), and a joint finite-step limit under an explicit convergence condition on the sequence |
+| IID spherical inputs, terminal scalar loss, query/key/value maps all trained by SGD | Joint limit for **every** \(T(d)\to\infty\), with an explicit error \(O_K(n^{-1/2}+d^{-1/2}+H_2^{-1/2})\) for the usual decay weights |
+| Adam | Exact first-step susceptibility; counterexamples to Gram closure and automatic second-step alignment |
+| Decay and gate logits | Exact effective-memory crossover, quantitative gate tangent bounds, and a counterexample to uniform finite-step gate rates |
+
+I take your six supplied results as **proved inputs**, with their stated scopes. I do not re-prove them. The additional statements below have mathematical proofs; I am not claiming a Lean-checked development.
+
+The standard Tensor Programs master theorem is stated for a fixed program. A program whose number of sequence operations grows with width requires an additional argument; it is not a direct substitution into that theorem. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c-supp.pdf?utm_source=chatgpt.com)
+
+---
+
+# 1. Conventions and the exact initialization state
+
+Throughout, assume \(S_0=0\), \(\sigma_q,\sigma_k,\sigma_v>0\), and a nonzero initial write coefficient \(\beta_0\).
+
+For a scalar read, fix \(u\in\mathbb R^m\) with \(\|u\|_2=1\), and observe \(u^\top y_t\). Taking \(u=e_j\) gives one output coordinate. A fixed number of such probes is handled similarly.
+
+This convention matters: an arbitrary loss of all \(m\) output coordinates needs its own normalization as \(m\) grows.
+
+Learning rates below refer to the **physical matrices** having entries \(N(0,\sigma_p^2/d)\). The read multiplier is held fixed during differentiation.
+
+At a particular read position, define
+
+\[
+B=\sum_{s\le t}w_s\frac{x_sx_s^\top}{d},
+\qquad
+M=\operatorname{tr}(B^2)>0,
+\]
+
+and
+
+\[
+D=\frac{B}{\sqrt M},
+\qquad
+\delta_B=\|D\|_{\mathrm{op}},
+\qquad
+\rho_B=\operatorname{tr}(D^4).
+\]
+
+Thus
+
+\[
+\operatorname{tr}(D^2)=1,
+\qquad
+\delta_B^4\le \rho_B\le\delta_B^2.
+\]
+
+Two different effective ranks are useful:
+
+\[
+r_{\mathrm{eff}}(B)
+=\frac{(\operatorname{tr}B)^2}{\operatorname{tr}(B^2)}
+=\frac{H_1^2}{M},
+\]
+
+and
+
+\[
+r_{\mathrm{Gauss}}(B)
+=\frac{\operatorname{tr}(B^2)^2}{\operatorname{tr}(B^4)}
+=\rho_B^{-1}.
+\]
+
+The first determines the variance scale. The second determines whether the normalized scalar read becomes Gaussian.
+
+## Lemma 1 — Exact spectral read law  
+**Proved**
+
+Assume the inputs and weights are deterministic and the three projection matrices are independent Gaussian matrices as in the question. Normalize by
+
+\[
+g=\frac{1}
+{|\beta_0|\sigma_q\sigma_k\sigma_v\sqrt{nM}}.
+\]
+
+Let \(\lambda_i\) be the eigenvalues of \(B\), including zeros, and set
+
+\[
+p_i=\frac{\lambda_i^2}{M},
+\qquad \sum_i p_i=1.
+\]
+
+Then the normalized scalar initialization read has the exact distribution
+
+\[
+\boxed{
+F_0\ \stackrel d=\ R_n Z
+\sqrt{\sum_i p_i H_i^2},
+\qquad
+R_n^2\sim\frac{\chi_n^2}{n},
+}
+\]
+
+where \(R_n,Z,H_1,H_2,\ldots\) are independent and \(Z,H_i\sim N(0,1)\).
+
+Equivalently,
+
+\[
+F_0\stackrel d=
+R_n\sum_i\frac{\lambda_i}{\sqrt M}G_iH_i.
+\]
+
+### Proof
+
+Write
+
+\[
+q_t=\sigma_q a,\qquad
+W_k=\frac{\sigma_k}{\sqrt d}G,\qquad
+W_v^\top u=\frac{\sigma_v}{\sqrt d}c,
+\]
+
+where \(a,G,c\) are independent standard Gaussian objects. Unrolling the recurrence gives
+
+\[
+u^\top o_t
+=\beta_0d\,q_t^\top W_kB W_v^\top u.
+\]
+
+Consequently,
+
+\[
+F_0=\frac{a^\top GDc}{\sqrt n}.
+\]
+
+Conditionally on \(a\), \(G^\top a/\sqrt n\) is a standard Gaussian vector multiplied by \(\|a\|/\sqrt n\). Rotating into an eigenbasis of \(B\) gives the bilinear representation. Conditioning once more on the \(H_i\) gives the scale-mixture representation. ∎
+
+## Theorem 2 — Complete spectral initialization limit  
+**Proved**
+
+Suppose \(n\to\infty\). Sort the \(p_i\) in decreasing order and pad them with zeros.
+
+If, for every fixed \(i\),
+
+\[
+p_i\longrightarrow p_i^\star,
+\]
+
+then
+
+\[
+\boxed{
+F_0\Rightarrow
+Z\sqrt{
+1-\sum_i p_i^\star+\sum_i p_i^\star H_i^2
+}.
+}
+\]
+
+In particular,
+
+\[
+\boxed{
+F_0\Rightarrow N(0,1)
+\quad\Longleftrightarrow\quad
+\rho_B\to0
+\quad\Longleftrightarrow\quad
+\delta_B\to0.
+}
+\]
+
+A quantitative bound is
+
+\[
+\boxed{
+d_{\mathrm{BL}}\bigl(F_0,N(0,1)\bigr)
+\le
+\frac{2}{\sqrt\pi}
+\left(n^{-1/2}+\sqrt{\rho_B}\right).
+}
+\tag{1}
+\]
+
+Here \(d_{\mathrm{BL}}\) uses test functions bounded by \(1\) and with Lipschitz constant at most \(1\).
+
+### Proof
+
+Put \(Q=\sum_i p_iH_i^2\). Then
+
+\[
+EQ=1,\qquad \operatorname{Var}(Q)=2\rho_B.
+\]
+
+Couple \(F_0=R_n\sqrt Q\,Z\) and \(Z\). Since
+
+\[
+|\sqrt x-1|\le |x-1|,\qquad x\ge0,
+\]
+
+and \(E\sqrt Q\le1\),
+
+\[
+\begin{aligned}
+E|F_0-Z|
+&\le E|Z|
+\left(E|R_n-1|+E|\sqrt Q-1|\right)\\
+&\le \sqrt{\frac2\pi}
+\left(\sqrt{\frac2n}+\sqrt{2\rho_B}\right).
+\end{aligned}
+\]
+
+This proves (1) and Gaussian sufficiency.
+
+For necessity, the exact fourth moment is
+
+\[
+EF_0^4
+=
+3\left(1+\frac2n\right)(1+2\rho_B).
+\tag{2}
+\]
+
+The eighth moments are uniformly bounded: Jensen gives \(EQ^4\le105\), and \(ER_n^8\le105\), hence \(EF_0^8\le105^3\). Therefore convergence to \(N(0,1)\) forces convergence of fourth moments, and (2) forces \(\rho_B\to0\).
+
+For the general limit, couple all \(H_i\). Write
+
+\[
+Q_d=1+\sum_i p_i^{(d)}(H_i^2-1).
+\]
+
+For a cutoff \(J\),
+
+\[
+\sum_{i>J}(p_i^{(d)})^2\le p_{J+1}^{(d)}\le\frac1{J+1}.
+\]
+
+Coordinatewise convergence followed by \(J\to\infty\) therefore gives \(L^2\) convergence to
+
+\[
+1-\sum_i p_i^\star+\sum_i p_i^\star H_i^2.
+\]
+
+Taking square roots and using \(R_n\to1\) proves the asserted distributional limit. ∎
+
+### Counterexample 2A — A \(\tau\)-only law is impossible  
+**Proved**
+
+Take \(n=d\), \(T=d\), and no decay.
+
+* **Orthogonal inputs:** \(x_s=\sqrt d\,e_s\). Then \(B=I_d\), \(p_i=1/d\), and \(F_0\Rightarrow N(0,1)\).
+* **Repeated inputs:** \(x_s=\sqrt d\,e_1\). Then \(B=d\,e_1e_1^\top\), \(p_1=1\), and \(F_0\Rightarrow ZH\).
+
+Both have \(T/d=1\). Their limits differ: the characteristic functions at \(1\) are
+
+\[
+e^{-1/2}
+\quad\text{and}\quad
+\frac1{\sqrt2}.
+\]
+
+Alternating these two input constructions with \(d\) gives an admissible sequence with \(T/d=1\) and **no limiting normalized read law**.
+
+This refutes Target 1 as stated, already at \(K=0\).
+
+---
+
+# 2. What initialization rates can actually be proved?
+
+## Theorem 3 — Quantitative passage to the fixed-length reference law  
+**Proved**
+
+Suppose the inputs are IID uniform on the radius-\(\sqrt d\) sphere, and \(w_s\ge0\) are deterministic. Define
+
+\[
+N_{\mathrm{eff}}=\frac{H_1^2}{H_2},
+\qquad
+F^{\mathrm{ref}}_T
+=\frac{\sum_s w_s Z_sV_s}{\sqrt{H_2}},
+\]
+
+with independent standard Gaussian \(Z_s,V_s\).
+
+Using the fixed-\(T\) normalization
+
+\[
+g_{\mathrm{fixed}}
+=
+\frac1{|\beta_0|\sigma_q\sigma_k\sigma_v\sqrt{nH_2}},
+\]
+
+we have
+
+\[
+\boxed{
+d_{\mathrm{BL}}(F_{d,T},F_T^{\mathrm{ref}})
+\le
+\sqrt{\frac{N_{\mathrm{eff}}-1}{d}}
++\sqrt{\frac2n}.
+}
+\tag{3}
+\]
+
+For unit weights,
+
+\[
+\epsilon_0(d,T)
+\le
+\sqrt{\frac{T-1}{d}}+\sqrt{\frac2n}.
+\]
+
+Thus \(a=b=1/2\) is an explicit initialization bound to this fixed-length reference, and it tends to zero whenever \(T=o(d)\).
+
+### Proof
+
+Let \(W=\operatorname{diag}(w_s)\) and
+
+\[
+A=W^{1/2}CW^{1/2}.
+\]
+
+The nonzero eigenvalues of \(A\) and \(B\) agree. Lemma 1 therefore permits the coupling
+
+\[
+F_{d,T}
+=
+R_n\frac{Z^\top AV}{\sqrt{H_2}},
+\qquad
+F_T^{\mathrm{ref}}
+=
+\frac{Z^\top WV}{\sqrt{H_2}}.
+\]
+
+For independent standard Gaussian vectors,
+
+\[
+E(Z^\top MV)^2=\|M\|_F^2.
+\]
+
+Also,
+
+\[
+E\|A-W\|_F^2
+=
+\sum_{s\ne r}w_sw_r E C_{sr}^2
+=
+\frac{H_1^2-H_2}{d}.
+\]
+
+Split the coupling difference into the \(A-W\) term and the \(R_n-1\) term, and apply Cauchy–Schwarz. ∎
+
+The reference law in (3) need not be Gaussian. A further position-averaging limit requires
+
+\[
+\frac{\sum_s w_s^4}{H_2^2}\to0.
+\]
+
+That requirement fails for a fixed contraction gap.
+
+## Counterexample 3A — No universal polynomial width rate for deterministic inputs  
+**Proved**
+
+Even imposing convergence of the deterministic input geometry does not supply a polynomial rate.
+
+For large \(d\), let
+
+\[
+c_d=\frac12+\frac1{\log d},
+\]
+
+and choose two unit vectors with inner product \(c_d\). Repeat each equally often, with
+
+\[
+T(d)=2\lceil\log d\rceil,\qquad n=d.
+\]
+
+The normalized nonzero eigenvalues of \(B\) are proportional to \(1+c_d\) and \(1-c_d\). After removing the factor \(R_n\), the characteristic function at \(1\) is
+
+\[
+\phi(c)
+=
+\left[
+2+\frac{(1-c^2)^2}{4(1+c^2)^2}
+\right]^{-1/2}.
+\]
+
+Differentiation gives
+
+\[
+\phi'(c)
+=
+\frac{c(1-c^2)}
+{(1+c^2)^3
+\left[2+\frac{(1-c^2)^2}{4(1+c^2)^2}\right]^{3/2}}
+\ge\frac1{100}
+\]
+
+for \(c\in[1/2,3/4]\).
+
+The finite-\(n\) factor changes the expectation of the test function \(\cos\) by at most \(\sqrt{2/n}\). Consequently, for \(d\ge\lceil e^{20}\rceil\),
+
+\[
+\boxed{
+d_{\mathrm{BL}}(F_{d,T},F_{\infty,T})
+\ge \frac1{200\log d}.
+}
+\]
+
+This is larger eventually than \(C T^a d^{-b}\) for every fixed \(a\), \(b>0\), and \(C<\infty\).
+
+Therefore Target 2 cannot hold uniformly over the stated deterministic input class. One needs a quantitative hypothesis on convergence of the input geometry.
+
+---
+
+# 3. The exact read multiplier and the role of \(T/d\)
+
+## Corollary 4 — Initialization exponents  
+**Proved**
+
+For arbitrary deterministic inputs, the exact unit-variance multiplier is
+
+\[
+\boxed{
+g_{\mathrm{init}}
+=
+\frac1{
+|\beta_0|\sigma_q\sigma_k\sigma_v
+\sqrt{n\,\operatorname{tr}(B^2)}
+}.
+}
+\tag{4}
+\]
+
+For IID spherical inputs and deterministic weights, define
+
+\[
+\overline M
+=
+\left(1-\frac1d\right)H_2+\frac{H_1^2}{d}.
+\]
+
+The deterministic mean-square normalization replaces \(M\) by \(\overline M\).
+
+With no decay, \(n\asymp d\), and fixed nonzero variance factors:
+
+| Input geometry | Regime | \(g_{\mathrm{init}}\), up to constant factors |
+|---|---|---:|
+| IID spherical | \(T\ll d\) | \(d^{-1/2}T^{-1/2}\) |
+| IID spherical | \(T\asymp d\) | \(d^{-1}\) |
+| IID spherical | \(T\gg d\) | \(T^{-1}\) |
+| Rank at most fixed \(r\) | Any \(T/d\) | \(d^{-1/2}T^{-1}\), with constants depending on \(r\) |
+
+For \(T/d\to\tau\in(0,\infty)\),
+
+\[
+g_{\mathrm{init}}
+\sim
+\frac1{
+|\beta_0|\sigma_q\sigma_k\sigma_v
+\,d\sqrt{(n/d)\tau(1+\tau)}
+}.
+\]
+
+### Proof
+
+Use the supplied shared-projection result:
+
+\[
+\overline M=T+\frac{T(T-1)}d.
+\]
+
+For rank at most \(r\),
+
+\[
+T^2/r\le M\le T^2.
+\]
+
+Substitution in (4) proves the table. ∎
+
+These are initialization normalization statements. They do not, by themselves, determine training rates.
+
+---
+
+# 4. Exact SGD closure, followed by a genuine all-block joint theorem
+
+There are two useful levels of closure.
+
+## Lemma 5 — Exact position-kernel closure for SGD  
+**Proved**
+
+Fix a unit output probe \(u\), and define
+
+\[
+Q=W_qX,\qquad K=W_kX,\qquad b=X^\top W_v^\top u,
+\]
+
+\[
+h=X^\top a+c\mathbf1,\qquad
+W_{ts}=\mathbf1_{\{s\le t\}}\prod_{s<j\le t}\sigma(h_j).
+\]
+
+Let
+
+\[
+A=Q^\top K,\qquad
+f=g\beta(W\odot A)b,\qquad
+L=\frac1T\sum_t\ell_t(f_t).
+\]
+
+Write
+
+\[
+l_t=\ell_t'(f_t)/T,
+\qquad
+D_{ts}=g\beta l_tW_{ts}b_s,
+\]
+
+\[
+p=g\beta(W\odot A)^\top l,\qquad e=\nabla_hL.
+\]
+
+One simultaneous physical SGD step is exactly
+
+\[
+\begin{aligned}
+Q^+&=Q-\eta_qd\,KD^\top C,\\
+K^+&=K-\eta_kd\,QD C,\\
+b^+&=b-\eta_vd\,Cp,\\
+h^+&=h-\eta_ad\,Ce-\eta_c\mathbf1\mathbf1^\top e,\\
+\beta^+&=\beta-\eta_\beta g\sum_{t,s}l_tW_{ts}A_{ts}b_s.
+\end{aligned}
+\tag{5}
+\]
+
+Moreover, if
+
+\[
+U=[Q\ K],\qquad \mathcal G=U^\top U,
+\]
+
+and
+
+\[
+R=
+\begin{pmatrix}
+I&-\eta_kd\,DC\\
+-\eta_qd\,D^\top C&I
+\end{pmatrix},
+\]
+
+then
+
+\[
+\boxed{\mathcal G^+=R^\top\mathcal G R.}
+\]
+
+Thus
+
+\[
+\boxed{(C,\mathcal G,b,h,\beta)}
+\]
+
+is an exact \(O(T^2)\)-dimensional closed state, independent of the ambient widths.
+
+### Proof
+
+Differentiate:
+
+\[
+\nabla_QL=KD^\top,\qquad
+\nabla_KL=QD,\qquad
+\nabla_bL=p.
+\]
+
+For example,
+
+\[
+Q^+
+=(W_q-\eta_q\nabla_QL\,X^\top)X
+=Q-\eta_qd\,\nabla_QL\,C.
+\]
+
+The other updates follow identically. The two block columns of \(UR\) are \(Q^+\) and \(K^+\); taking their Gram matrix proves the final identity. ∎
+
+For a fixed number of output probes, replace \(b\) by a fixed-row-count matrix.
+
+For an arbitrary loss of the full growing-dimensional output, the projected arrays still close, but compression to these few Gram kernels requires additional structure on the loss.
+
+## Theorem 6 — Fixed-feature-rank joint SGD theorem, with all blocks trained  
+**Proved**
+
+This addresses the engine’s usual fixed-feature input case.
+
+### Hypotheses
+
+Fix input rank \(r\) and number of observed output coordinates \(p\). Let
+
+\[
+U_d^\top U_d=I_r,\qquad
+P_d^\top P_d=I_p,
+\]
+
+and
+
+\[
+x_t=\sqrt d\,U_dz_{t,T},
+\qquad \|z_{t,T}\|_2=1.
+\]
+
+Define
+
+\[
+A=\frac{\sqrt d}{\sigma_q}W_qU_d,\qquad
+G=\frac{\sqrt d}{\sigma_k}W_kU_d,
+\]
+
+\[
+V=\frac{\sqrt d}{\sigma_v}U_d^\top W_v^\top P_d.
+\]
+
+At initialization these have independent standard Gaussian entries.
+
+Set
+
+\[
+H=\frac{A^\top G}{\sqrt n},\qquad
+U_q=\frac{A^\top A}{n},\qquad
+U_k=\frac{G^\top G}{n}.
+\]
+
+Let \(\theta\) collect a fixed number of gate parameters, and define
+
+\[
+B_t(\theta)=\sum_{s\le t}w_{t,s}(\theta)z_{s,T}z_{s,T}^\top.
+\]
+
+Write \(b_\beta=\beta/\beta_0\), choose a deterministic scale \(s_T>0\), and use
+
+\[
+g_{d,T}
+=
+\frac1{\beta_0\sigma_q\sigma_k\sigma_v\sqrt n\,s_T}.
+\]
+
+The observed reads are exactly
+
+\[
+f_t=b_\beta z_{t,T}^\top H\frac{B_t(\theta)}{s_T}V.
+\]
+
+Define the actual averaged loss
+
+\[
+\mathcal L_T(H,V,\theta,b_\beta)
+=\frac1T\sum_t\ell(f_t).
+\]
+
+Use physical SGD rates
+
+\[
+\eta_q^{\mathrm{phys}}=\frac{\sigma_q^2\eta_q}{d},
+\quad
+\eta_k^{\mathrm{phys}}=\frac{\sigma_k^2\eta_k}{d},
+\quad
+\eta_v^{\mathrm{phys}}=\frac{\sigma_v^2\eta_v}{d}.
+\tag{6}
+\]
+
+For a gate \(a^\top x+c\), write \(b=\sqrt d\,U_d^\top a\). Its physical vector rate is \(\eta_b/d\), its bias rate is \(\eta_c\), and the physical \(\beta\) rate is \(\beta_0^2\eta_\beta\).
+
+### Exact finite-width recursion
+
+Let \(D_H=\nabla_H\mathcal L_T\). Then
+
+\[
+\boxed{
+H^+
+=
+H-\eta_kU_qD_H-\eta_qD_HU_k
++\frac{\eta_q\eta_k}{n}D_HH^\top D_H,
+}
+\tag{7}
+\]
+
+\[
+\boxed{
+U_q^+
+=
+U_q-\frac{\eta_q}{n}(HD_H^\top+D_HH^\top)
++\frac{\eta_q^2}{n}D_HU_kD_H^\top,
+}
+\tag{8}
+\]
+
+\[
+\boxed{
+U_k^+
+=
+U_k-\frac{\eta_k}{n}(H^\top D_H+D_H^\top H)
++\frac{\eta_k^2}{n}D_H^\top U_qD_H.
+}
+\tag{9}
+\]
+
+The variables \(V,\theta,b_\beta\) undergo ordinary SGD on \(\mathcal L_T\) with their effective rates.
+
+The state dimension is independent of \(d,n,T\).
+
+### Joint-limit assertion
+
+Assume
+
+\[
+\nabla\mathcal L_T\longrightarrow\nabla\mathcal L_\infty
+\]
+
+locally uniformly, where \(\mathcal L_\infty\) has locally Lipschitz gradient. Assume also convergence of the initial finite gate and \(\beta\) state.
+
+Then, for every fixed \(K\), along **every** joint sequence \(n,d,T\to\infty\), the reduced trajectory converges in law to
+
+\[
+\boxed{
+H_{j+1}
+=
+H_j-(\eta_q+\eta_k)
+\nabla_H\mathcal L_\infty(H_j,V_j,\theta_j,b_{\beta,j}),
+}
+\tag{10}
+\]
+
+with ordinary SGD on \(V,\theta,b_\beta\), initialized by independent standard Gaussian \(H_0,V_0\) and the prescribed gate/\(\beta\) law.
+
+Furthermore,
+
+\[
+U_{q,j},U_{k,j}\to I_r,\qquad 0\le j\le K.
+\]
+
+This trains all three maps, the gate, and \(\beta\). A dense \(P_d\) allows every row of \(W_v\) to update.
+
+### Proof
+
+The projected updates implied by (6) are
+
+\[
+A^+=A-\frac{\eta_q}{\sqrt n}GD_H^\top,
+\qquad
+G^+=G-\frac{\eta_k}{\sqrt n}AD_H.
+\]
+
+Expanding the three Gram products proves (7)–(9). Orthogonality of \(U_d,P_d\) gives the ordinary projected updates for the other variables.
+
+For initialization, conditionally on \(A\), the columns of \(H\) are independent \(N(0,U_q)\). Hence one can couple
+
+\[
+H_0=U_{q,0}^{1/2}Z,
+\]
+
+where \(Z\) has IID standard Gaussian entries. Gaussian fourth moments give
+
+\[
+E\|U_{q,0}-I\|_F^2
+=
+E\|U_{k,0}-I\|_F^2
+=\frac{r(r+1)}n.
+\]
+
+Since \((\sqrt\lambda-1)^2\le(\lambda-1)^2\),
+
+\[
+E\|H_0-Z\|_F^2
+\le\frac{r^2(r+1)}n.
+\]
+
+Thus the concatenated initial coupling has mean error at most
+
+\[
+\boxed{
+C_r n^{-1/2},
+\qquad
+C_r=\sqrt{r(r+1)(r+2)}.
+}
+\tag{11}
+\]
+
+On compact sets, the exact update maps converge uniformly to (10): the gradients converge uniformly and the \(1/n\) terms vanish. Induction gives convergence for finitely many steps on compact sets. Tightness of each finite limiting trajectory removes the compact restriction. ∎
+
+### An explicit trained marginal-gate instance
+
+**Proved**
+
+Let \(z:[0,1]\to S^{r-1}\) be Lipschitz, and take \(z_{t,T}=z(t/T)\). Parameterize
+
+\[
+\alpha_t
+=
+\sigma\!\left(\log T+b^\top z(t/T)+c\right)
+=
+\left(1+\frac{\lambda_\theta(t/T)}T\right)^{-1},
+\]
+
+where
+
+\[
+\lambda_\theta(u)=e^{-b^\top z(u)-c}.
+\]
+
+Take \(s_T=T\). Then
+
+\[
+\frac{B_t(\theta)}T
+\longrightarrow
+\mathcal A_\theta(t/T)
+\]
+
+locally uniformly together with gate derivatives, where
+
+\[
+\mathcal A_\theta(u)
+=
+\int_0^u
+\exp\!\left[-\int_v^u\lambda_\theta(a)\,da\right]
+z(v)z(v)^\top\,dv.
+\]
+
+The limiting loss is therefore explicitly
+
+\[
+\boxed{
+\mathcal L_\infty
+=
+\int_0^1
+\ell\!\left(
+b_\beta z(u)^\top H\mathcal A_\theta(u)V
+\right)\,du.
+}
+\tag{12}
+\]
+
+Thus this model has a joint, all-position, all-block SGD limit for arbitrary \(T(d)\), with
+
+\[
+g\asymp d^{-1/2}T^{-1},
+\]
+
+\[
+\eta_{q,k,v}^{\mathrm{phys}}\asymp d^{-1},
+\qquad
+\eta_a^{\mathrm{phys}}\asymp d^{-1},
+\qquad
+\eta_c^{\mathrm{phys}}\asymp1,
+\qquad
+\eta_\beta^{\mathrm{phys}}\asymp1.
+\]
+
+These rates specify a nontrivial limiting recursion. Nonzero motion of an individual block still requires its limiting gradient to be nonzero.
+
+### Proof of the functional convergence, with constants
+
+Suppose \(\|\theta\|_2\le R\), and \(z\) is \(L_z\)-Lipschitz. Put
+
+\[
+\Lambda=e^{\sqrt2R},
+\quad
+L_\lambda=\Lambda R L_z,
+\quad
+L_{\lambda,1}=\Lambda L_z(\sqrt2R+1),
+\]
+
+\[
+D_0=\frac{\Lambda^2+L_\lambda}{2},
+\qquad
+D_1=\sqrt2\Lambda^2+\frac{L_{\lambda,1}}2,
+\]
+
+\[
+C_0=D_0+\frac{\Lambda+2L_z}{2},
+\]
+
+\[
+C_1=D_1+\sqrt2\Lambda D_0
++\frac{\sqrt2}{2}(\Lambda^2+\Lambda+2\Lambda L_z).
+\]
+
+Then, uniformly over grid points and these parameters,
+
+\[
+\left\|\frac{B_t}T-\mathcal A_\theta(t/T)\right\|_F
+\le\frac{C_0}{T},
+\]
+
+\[
+\left\|\partial_\theta(B_t/T)
+-\partial_\theta\mathcal A_\theta(t/T)\right\|
+\le\frac{C_1}{T}.
+\tag{13}
+\]
+
+Indeed,
+
+\[
+\log w_{t,s}
+=-\sum_{j=s+1}^t\log(1+\lambda_\theta(j/T)/T).
+\]
+
+Use \(0\le x-\log(1+x)\le x^2/2\) and the Lipschitz right-Riemann-sum error. This bounds the logarithm error by \(D_0/T\). Both logarithms are nonpositive, so exponentiation is \(1\)-Lipschitz.
+
+Differentiating the logarithms gives an error at most \(D_1/T\). Multiplication by the weights adds at most \(\sqrt2\Lambda D_0/T\). A final Riemann-sum estimate for \(zz^\top\), whose Lipschitz constant is at most \(2L_z\), proves (13). Smoothness of the fixed loss then gives locally uniform convergence of the averaged-loss gradients. ∎
+
+This marginal sigmoid example is an additional constructive model; the gate need not be stationary.
+
+A stationary fixed-gap example is obtained by taking a fixed periodic sequence of feature vectors and randomizing its phase. On every certified parameter set with \(\alpha_j\le\rho<1\), its infinite-past feature covariance is the unique periodic solution
+
+\[
+\overline B_j=\alpha_j\overline B_{j-1}+z_jz_j^\top.
+\]
+
+The executed covariance differs by at most \(\rho^t/(1-\rho)\). Its gate derivative differs by a constant times \(t\rho^t\). Averaging therefore gives local \(C^1\) convergence at rate \(O(1/T)\) to the phase-averaged loss, with \(s_T=1\). Theorem 6 applies, giving \(g\asymp d^{-1/2}\) and the same physical SGD width rates.
+
+## Lemma 7 — Explicit finite-step error for the reduced state  
+**Proved**
+
+Let \(X=(H,U_q,U_k,V,\theta,b_\beta)\). On a convex radius-\(R\) region assume
+
+\[
+\|\nabla\mathcal L_T\|,\|\nabla\mathcal L_\infty\|\le G,
+\]
+
+both gradients are \(L\)-Lipschitz, and
+
+\[
+\sup\|\nabla\mathcal L_T-\nabla\mathcal L_\infty\|
+\le\delta_T.
+\]
+
+Let \(\eta_*\) be the largest effective rate, and define
+
+\[
+A_R=1+\eta_*[(2R+1)L+2G],
+\qquad
+D_{K,R}=\sum_{j=0}^{K-1}A_R^j,
+\]
+
+\[
+e_{n,T,R}
+=
+\eta_*(2R+1)\delta_T
++
+\frac{4\eta_*RG+3\eta_*^2RG^2}{n}.
+\]
+
+Before either coupled trajectory exits the region,
+
+\[
+\boxed{
+\|X_K-X_{\infty,K}\|
+\le
+A_R^K\|X_0-X_{\infty,0}\|
++D_{K,R}e_{n,T,R}.
+}
+\tag{14}
+\]
+
+An unconditional bound is
+
+\[
+\boxed{
+\begin{aligned}
+d_{\mathrm{BL}}(X_K,X_{\infty,K})
+\le&
+\left(1+\frac4R\right)
+\left[
+A_R^K\frac{C_r}{\sqrt n}
++D_{K,R}e_{n,T,R}
+\right]\\
+&+
+2\Pr\!\left(\max_{j\le K}\|X_{\infty,j}\|>R/2\right).
+\end{aligned}
+}
+\tag{15}
+\]
+
+### Proof
+
+The update-map Lipschitz constant is at most \(A_R\). Directly bounding the three \(1/n\) terms in (7)–(9) gives the displayed one-step discrepancy. Iterating proves (14).
+
+If the limiting path stays within radius \(R/2\), and the right side of (14) is less than \(R/2\), the finite path cannot exit. Markov’s inequality bounds failure of the second condition by \(2/R\) times its expected right side. Using the bound \(2\) on differences of bounded-Lipschitz tests proves (15). ∎
+
+For the explicit gate-path model, \(\delta_T=O_R(T^{-1})\), so the compact bound has exponents
+
+\[
+n^{-1/2}+T^{-1}.
+\]
+
+For unprojected Gaussian initialization, the tail term in (15) must be retained.
+
+---
+
+# 5. A quantitative all-query/key/value theorem for diffuse inputs
+
+The preceding theorem covers fixed-rank inputs and the averaged loss. The following complementary theorem covers diffuse inputs, but uses a terminal scalar loss and frozen gate and \(\beta\).
+
+## Theorem 8 — Diffuse terminal-read joint SGD limit  
+**Proved**
+
+Let \(D\) be deterministic symmetric with \(\|D\|_F=1\), and let
+
+\[
+F(a,G,c)=\frac{a^\top GDc}{\sqrt n},
+\]
+
+where \(a,G,c\) are independent standard Gaussian objects. Let \(d/n\le\Gamma\).
+
+Train **all three** blocks by simultaneous SGD with nonnegative effective rates \(\eta_q,\eta_k,\eta_v\). Assume
+
+\[
+|\ell'|\le L_0,\qquad |\ell''|\le L_1
+\]
+
+globally, and \(K\) is fixed.
+
+Define
+
+\[
+h=\eta_q+\eta_k+\eta_v,
+\qquad
+\Psi(z)=z-h\ell'(z).
+\]
+
+Then
+
+\[
+\boxed{
+d_{\mathrm{BL}}\bigl(F_K,\Psi^{\circ K}(Z)\bigr)
+\le
+C_K\left(n^{-1/2}+\|D\|_{\mathrm{op}}\right),
+\qquad Z\sim N(0,1).
+}
+\tag{16}
+\]
+
+The physical rates are exactly those in (6).
+
+One explicit constant is the following. Put
+
+\[
+\eta_*=\max(\eta_q,\eta_k,\eta_v),\qquad A=\eta_*L_0,
+\]
+
+\[
+G_*=\sqrt{144(1+\Gamma)+20},
+\]
+
+\[
+R=G_*[(1+A)^K-1],
+\qquad
+\overline G=G_*(1+A)^K,
+\]
+
+\[
+C_H=4+6\sqrt{1+\Gamma}+3R,
+\qquad
+L=1+hL_1,
+\qquad
+D_K=\sum_{j=0}^{K-1}L^j,
+\]
+
+\[
+C_{\mathrm{rem}}
+=
+L_0\eta_*R(\overline G+G_*)
++\frac12\eta_*^2L_0^2\overline G^2.
+\]
+
+Then
+
+\[
+\boxed{
+C_K=
+2C_H+\frac2{\sqrt\pi}L^K
++D_K\left(\sqrt6L_0h+C_HC_{\mathrm{rem}}\right)+3
+}
+\tag{17}
+\]
+
+works.
+
+### Proof
+
+Write \(\delta=\|D\|_{\mathrm{op}}\). Consider the event
+
+\[
+\|a\|\le2\sqrt n,\quad
+\|Dc\|\le2,\quad
+\|DG^\top a\|/\sqrt n\le2,\quad
+\|G\|_{\mathrm{op}}\le6\sqrt{n+d}.
+\]
+
+Gaussian conditional laws and Chebyshev give failure probability at most
+
+\[
+\frac4{9n}+\frac{8\delta^2}{9}+2e^{-2(n+d)}.
+\tag{18}
+\]
+
+For the matrix term, take \(1/4\)-nets of the two unit spheres, of sizes at most \(9^n,9^d\), and apply the Gaussian tail bound to each bilinear form.
+
+On this event \(\|\nabla F_0\|\le G_*\). The only nonzero Hessian block norms are bounded by
+
+\[
+\frac{\|Dc\|}{\sqrt n},\qquad
+\frac{\|GD\|_{\mathrm{op}}}{\sqrt n},\qquad
+\frac{\|a\|\delta}{\sqrt n}.
+\]
+
+Throughout the parameter ball of radius \(R\),
+
+\[
+\|\nabla^2F\|_{\mathrm{op}}
+\le C_H(n^{-1/2}+\delta).
+\]
+
+If this upper bound is at most \(1\), induction bounds the entire training path by radius \(R\), and its gradient by \(\overline G\).
+
+Each initial block-gradient squared norm has mean \(1\) and variance
+
+\[
+\frac2n+2\operatorname{tr}(D^4)
++\frac{4\operatorname{tr}(D^4)}n
+\le \frac2n+6\delta^2.
+\]
+
+Thus, with
+
+\[
+\Theta_j=\sum_{p=q,k,v}\eta_p\|\nabla_pF_j\|^2,
+\]
+
+\[
+E|\Theta_0-h|
+\le h\sqrt{2/n+6\delta^2},
+\]
+
+and
+
+\[
+|\Theta_j-\Theta_0|
+\le
+\eta_*C_H(n^{-1/2}+\delta)
+R(\overline G+G_*).
+\]
+
+Taylor’s theorem now bounds the one-step discrepancy from
+
+\[
+F_{j+1}=F_j-h\ell'(F_j)
+\]
+
+by
+
+\[
+L_0|\Theta_0-h|
++C_H(n^{-1/2}+\delta)C_{\mathrm{rem}}.
+\]
+
+Iterate with Lipschitz constant \(L\), use the initialization coupling from Theorem 2, and add twice (18). This gives (17). If the Hessian threshold fails, the trivial bound \(d_{\mathrm{BL}}\le2\) is absorbed by \(2C_H(n^{-1/2}+\delta)\). ∎
+
+For a general \(C^2\) loss, including squared loss, finite-step localization proves the same qualitative limit. The explicit global constant above is asserted only under its stated derivative bounds.
+
+The limit is a scalar gradient-descent recursion. This theorem establishes nontrivial read changes from all three trained maps; it does not establish a general feature-learning master theorem for an averaged full-sequence loss.
+
+## Lemma 9 — Uniform spherical spectral estimates  
+**Proved**
+
+For IID spherical inputs and deterministic nonnegative weights, let \(w_*=\max_s w_s\). Then
+
+\[
+\Pr\!\left(
+\|B\|_{\mathrm{op}}>4H_1/d+32w_*
+\right)
+\le e^{-(4-\log9)d},
+\tag{19}
+\]
+
+and
+
+\[
+\boxed{
+E\delta_B
+\le
+4d^{-1/2}
++32\frac{w_*}{\sqrt{H_2}}
++e^{-(4-\log9)d}.
+}
+\tag{20}
+\]
+
+Moreover,
+
+\[
+\boxed{
+\operatorname{Var}(M)
+=
+\frac{4(H_2^2-H_4)(d-1)}{d^2(d+2)}.
+}
+\tag{21}
+\]
+
+Hence, for \(\overline M=EM\),
+
+\[
+E|M/\overline M-1|\le2/d.
+\tag{22}
+\]
+
+### Proof
+
+For a unit spherical vector \(u\) and fixed unit \(v\),
+
+\[
+E[d(v^\top u)^2]^k\le(2k-1)!!.
+\]
+
+Expanding the exponential yields
+
+\[
+Ee^{t d(v^\top u)^2}\le(1-2t)^{-1/2},
+\qquad 0\le t<1/2.
+\]
+
+Independence, Chernoff with parameter \(d/(4w_*)\), and a \(1/4\)-net of size at most \(9^d\) prove (19). Divide by
+
+\[
+\sqrt M\ge\max(\sqrt{H_2},H_1/\sqrt d)
+\]
+
+and use \(\delta_B\le1\) to obtain (20).
+
+For (21), expand
+
+\[
+M=H_2+2\sum_{s<r}w_sw_r(u_s^\top u_r)^2.
+\]
+
+Distinct unordered pairs have covariance zero, including pairs sharing one index, because their conditional means equal \(1/d\). Finally,
+
+\[
+\operatorname{Var}((u_s^\top u_r)^2)
+=\frac{2(d-1)}{d^2(d+2)}.
+\]
+
+Summing gives (21); \(\overline M\ge H_2\) gives (22). ∎
+
+### Consequence for every joint \(T(d)\)
+
+**Proved**
+
+Combining Theorem 8 and Lemma 9 gives, for frozen deterministic weights,
+
+\[
+\boxed{
+d_{\mathrm{BL}}(F_K,\Psi^{\circ K}(Z))
+\le
+C_K\left[
+n^{-1/2}+4d^{-1/2}
++32w_*/\sqrt{H_2}
++e^{-(4-\log9)d}
+\right].
+}
+\tag{23}
+\]
+
+For unit weights this tends to zero along **every** \(n,d,T\to\infty\), including superpolynomial \(T\).
+
+With \(n\asymp d\):
+
+* If \(T\asymp d\) or \(T\gg d\), the rate is \(O_K(d^{-1/2})\).
+* If \(T=d^\zeta\), \(0<\zeta<1\), the rate to the joint Gaussian-driven limit is \(O_K(d^{-\zeta/2})\).
+
+The \(T^{-1/2}\) part is the remaining length-limit error; it is not a failure of width convergence.
+
+The same conclusion holds with the deterministic normalization \(\overline M\). For completeness, put \(z=\sqrt{M/\overline M}\), apply Theorem 8 to the loss \(\ell_z(r)=\ell(zr)\) on \(z\le2\), and compare the scalar recursions
+
+\[
+f^+=f-hz^2\ell'(f),
+\qquad
+f^+=f-h\ell'(f).
+\]
+
+Using (22), the additional bound is
+
+\[
+\frac2d
+\left[
+(1+4hL_1)^K
++3hL_0\sum_{j<K}(1+4hL_1)^j
+\right]
++\frac8{9d^2},
+\]
+
+while the term in (23) is multiplied by \(2\) and uses \(C_K\) evaluated at \(2L_0,4L_1\).
+
+Thus this restricted all-block theorem bypasses the triangular fixed-\(T\) passage completely.
+
+---
+
+# 6. Learning-rate exponents: what is proved and what fails
+
+## Lemma 10 — Exact initial Jacobian scales  
+**Proved**
+
+For a normalized terminal scalar read, set
+
+\[
+q=W_qx_t,\qquad v=W_v^\top u,
+\qquad
+F=g\beta_0d\,q^\top W_kBv,
+\]
+
+with \(g\) from (4). Then
+
+\[
+\begin{aligned}
+J_q&=g\beta_0d\,(W_kBv)x_t^\top,\\
+J_k&=g\beta_0d\,q(Bv)^\top,\\
+J_{W_v}&=g\beta_0d\,u(BW_k^\top q)^\top.
+\end{aligned}
+\]
+
+Exactly,
+
+\[
+\boxed{
+E\|J_q\|_F^2=d/\sigma_q^2,\quad
+E\|J_k\|_F^2=d/\sigma_k^2,\quad
+E\|J_{W_v}\|_F^2=d/\sigma_v^2.
+}
+\tag{24}
+\]
+
+Each normalized squared norm \(\sigma_p^2\|J_p\|^2/d\) has the same marginal law as
+
+\[
+UV,\qquad
+U\sim\chi_n^2/n,\qquad
+V=\sum_i p_iZ_i^2,
+\]
+
+with \(U,V\) independent. Therefore its variance is
+
+\[
+\frac2n+2\rho_B+\frac{4\rho_B}{n}.
+\tag{25}
+\]
+
+### Proof
+
+Differentiate the trilinear form. Then use
+
+\[
+E\|Bv\|^2=\sigma_v^2M/d
+\]
+
+and condition successively on the Gaussian vector entering each Gaussian matrix. This gives (24) and the stated product law. Multiplying the second moments of \(U,V\) gives (25). ∎
+
+Under the supplied nonvanishing-loss-derivative and remainder hypotheses, these identities give the terminal scalar-read SGD rates
+
+\[
+\boxed{
+\eta_q^{\mathrm{phys}}\asymp d^{-1},\quad
+\eta_k^{\mathrm{phys}}\asymp d^{-1},\quad
+\eta_v^{\mathrm{phys}}\asymp d^{-1}.
+}
+\]
+
+There is no extra \(T\) power after using the correct forward normalization. Theorem 8 proves persistence for finitely many steps in its diffuse setting.
+
+For \(\beta\),
+
+\[
+J_\beta=F/\beta_0.
+\]
+
+Its scalar rate is order one when this derivative is nondegenerate. It is not bounded away from zero uniformly over random initializations or losses.
+
+## Lemma 11 — The full positional kernel already matters at initialization  
+**Proved**
+
+For reads at \(t,r\), let
+
+\[
+B_t=\sum_{s\le t}w_{t,s}x_sx_s^\top/d.
+\]
+
+Then
+
+\[
+\Sigma_{tr}:=E[F_tF_r]
+=
+g_tg_r\beta_0^2n\sigma_q^2\sigma_k^2\sigma_v^2
+C_{tr}\operatorname{tr}(B_tB_r),
+\]
+
+and
+
+\[
+\boxed{
+E\langle J_{p,t},J_{p,r}\rangle
+=\frac d{\sigma_p^2}\Sigma_{tr},
+\qquad p=q,k,v.
+}
+\tag{26}
+\]
+
+### Proof
+
+Insert the Jacobians from Lemma 10 and use the independent Gaussian second moments. For the query block, the factor \(x_t^\top x_r=dC_{tr}\) appears directly. For the key and value blocks, it appears through \(E[q_t^\top q_r]=n\sigma_q^2C_{tr}\). ∎
+
+Thus even the expected initial tangent state needs signed off-diagonal information. The terminal spectrum or diagonal read variances do not suffice for an averaged loss.
+
+## Counterexample 11A — Every averaged gradient can cancel  
+**Proved**
+
+Take no decay and
+
+\[
+x_t=\varepsilon_t x,\qquad \|x\|^2=d,\qquad \varepsilon_t\in\{-1,1\}.
+\]
+
+Because \(k_tv_t^\top\) is independent of \(\varepsilon_t\),
+
+\[
+F_t=\varepsilon_t tZ
+\]
+
+for a single parameter-dependent scalar \(Z\).
+
+Use the fixed smooth loss \(\ell(F)=F\). Then
+
+\[
+L=\left(\frac1T\sum_t\varepsilon_tt\right)Z.
+\]
+
+The coefficient is:
+
+| Signs | Coefficient |
+|---|---:|
+| All positive | \((T+1)/2\) |
+| Alternating \((-1,+1)\), even \(T\) | \(1/2\) |
+| Repeating \((+1,-1,-1,+1)\), \(4\mid T\) | \(0\) |
+
+For the last row, every block of four contributes
+
+\[
+(4j+1)-(4j+2)-(4j+3)+(4j+4)=0.
+\]
+
+Hence every query, key, value and \(\beta\) gradient is identically zero at every parameter state, despite \(\ell'\equiv1\).
+
+All three sign choices satisfy
+
+\[
+C\circ C=\mathbf1\mathbf1^\top
+\]
+
+and have identical pointwise read variances.
+
+Therefore no universal averaged-loss learning-rate table follows from \(H_1,H_2,d,T\), even with a nonzero derivative at every position.
+
+## Counterexample 11B — Key and value position tangents need never align  
+**Proved**
+
+If \(T\le d\) and the inputs are orthogonal, the terminal position-wise key and value Jacobians are
+
+\[
+J_{k,s}=g\beta w_sb_s\,q x_s^\top,
+\]
+
+\[
+J_{v,s}=g\beta w_s(q^\top k_s)x_s.
+\]
+
+For \(s\ne r\),
+
+\[
+\langle J_{k,s},J_{k,r}\rangle_F
+=
+\langle J_{v,s},J_{v,r}\rangle=0
+\]
+
+at **every trained state**, because each inner product contains \(x_s^\top x_r=0\).
+
+This refutes “aligned once trained” as a claim about positional tangent coherence for these blocks.
+
+The identity
+
+\[
+\Delta F_{\mathrm{linear}}
+=-\eta\ell'(F)\|J\|^2
+\]
+
+is optimizer alignment with the total gradient. It does not imply coherent summation of position contributions.
+
+---
+
+## Lemma 12 — Adam susceptibility and epsilon  
+**Proved**
+
+For a scalar read with \(J=\nabla_pF\) and \(h=\ell'(F)\ne0\), the first bias-corrected Adam step is
+
+\[
+\Delta p_i=-\eta\frac{hJ_i}{|hJ_i|+\epsilon}.
+\]
+
+Therefore
+
+\[
+\boxed{
+|J^\top\Delta p|/\eta
+=A_{\epsilon/|h|}(J),
+\qquad
+A_a(J)=\sum_i\frac{J_i^2}{|J_i|+a}.
+}
+\tag{27}
+\]
+
+For \(a>0\),
+
+\[
+\frac{\|J\|_2^2}{\|J\|_\infty+a}
+\le A_a(J)
+\le
+\min\{\|J\|_1,\|J\|_2^2/a\}.
+\tag{28}
+\]
+
+If \(\|J\|_\infty\le ca\), then
+
+\[
+\frac{\|J\|_2^2}{(1+c)a}
+\le A_a(J)\le\frac{\|J\|_2^2}{a}.
+\]
+
+These inequalities follow term by term.
+
+Thus fixed positive epsilon can change a width exponent. It cannot be discarded merely because the optimizer is called Adam.
+
+### Exact coordinate-geometry dependence
+
+**Proved**
+
+Define
+
+\[
+\chi(B)=
+\frac{\sum_i\sqrt{(B^2)_{ii}}}{\sqrt M},
+\qquad 1\le\chi(B)\le\sqrt d.
+\]
+
+For the same scalar normalization,
+
+\[
+\frac2\pi\frac{\sqrt n}{\sigma_q}\|x_t\|_1
+\le E\|J_q\|_1
+\le
+\sqrt{\frac2\pi}\frac{\sqrt n}{\sigma_q}\|x_t\|_1,
+\]
+
+\[
+E\|J_k\|_1
+=
+\frac2\pi\frac{\sqrt{nd}}{\sigma_k}\chi(B),
+\]
+
+\[
+\frac2\pi\frac{\sqrt d}{\sigma_v}\chi(B)\|u\|_1
+\le E\|J_{W_v}\|_1
+\le
+\sqrt{\frac2\pi}\frac{\sqrt d}{\sigma_v}\chi(B)\|u\|_1.
+\tag{29}
+\]
+
+To prove these, use the outer-product Jacobian formulas, \(E|Z|=\sqrt{2/\pi}\), and
+
+\[
+\sqrt{\frac2\pi}\sqrt M
+\le E\|BZ\|_2\le\sqrt M.
+\]
+
+The lower bound follows pointwise from
+
+\[
+\sqrt{\sum_i p_iZ_i^2}\ge\sum_i p_i|Z_i|.
+\]
+
+For dense geometry, (29) gives query/key \(L^1\) scale \(d^{3/2}\). A single observed value row has \(L^1\) scale \(d\); a dense unit output probe introduces a further \(\|u\|_1\) factor.
+
+These are expectation identities and bounds. A high-probability learning-rate claim additionally needs concentration and nondegeneracy.
+
+## Counterexample 12A — Gram and spectral states do not close Adam  
+**Proved**
+
+Compare repeated inputs
+
+\[
+x_s=\sqrt d\,e_1
+\qquad\text{and}\qquad
+\widetilde x_s=(1,\ldots,1).
+\]
+
+An orthogonal rotation maps one problem to the other. Coupling the weight matrices by the inverse rotation preserves exactly:
+
+\[
+Q,\ K,\ V,\ h,\ C,
+\]
+
+all Euclidean tangent Gram kernels, and the spectrum of \(B\).
+
+But a query Jacobian \(J_q=rx^\top\) satisfies
+
+\[
+\|\widetilde J_q\|_1=\sqrt d\,\|J_q\|_1.
+\]
+
+At \(\epsilon=0\), the projected query updates are proportional to
+
+\[
+-\eta\sqrt d\,\operatorname{sgn}(r)
+\quad\text{and}\quad
+-\eta d\,\operatorname{sgn}(r),
+\]
+
+respectively.
+
+The next Adam state is therefore not determined by the proposed Gram/spectral state. It needs coordinate information, such as the empirical law of input-coordinate rows, together with optimizer history.
+
+## Counterexample 12B — Second-step Adam alignment can vanish  
+**Proved**
+
+At the optimizer level, take
+
+\[
+F(p)=p,\qquad L(p)=p^2/2,\qquad p_0=1.
+\]
+
+Let first-moment coefficient \(\rho\in(0,1)\), second-moment coefficient \(\nu\in[0,1)\), epsilon \(\epsilon\ge0\), and use bias correction.
+
+Choose
+
+\[
+\eta=(1+\rho)(1+\epsilon).
+\]
+
+Then \(p_1=-\rho\). The first two gradients are \(1,-\rho\), so
+
+\[
+m_2=\rho(1-\rho)+(1-\rho)(-\rho)=0,
+\]
+
+while
+
+\[
+v_2=(1-\nu)(\nu+\rho^2)>0.
+\]
+
+Hence the second-step alignment is zero despite \(J_1=1\), a smooth strongly convex loss, and an order-one first update.
+
+This is an optimizer-level counterexample. The full recurrence-setting cancellation counterexample above independently disproves universal training exponents in the requested class.
+
+---
+
+# 7. Decay, crossovers, and gate-logit rates
+
+## Lemma 13 — Exact effective memory for marginal decay  
+**Proved**
+
+Let
+
+\[
+\alpha=1-\delta,\qquad 0<\delta<1,
+\qquad w_l=\alpha^l,\quad 0\le l<T.
+\]
+
+Then
+
+\[
+H_1=\frac{1-\alpha^T}{\delta},
+\qquad
+H_2=\frac{1-\alpha^{2T}}{\delta(2-\delta)},
+\]
+
+and
+
+\[
+\boxed{
+N_{\mathrm{eff}}
+=\frac{H_1^2}{H_2}
+=
+\frac{2-\delta}{\delta}
+\frac{1-\alpha^T}{1+\alpha^T}.
+}
+\tag{30}
+\]
+
+Writing \(M_{\mathrm{mem}}=\min(T,\delta^{-1})\),
+
+\[
+\boxed{
+(1-e^{-1})M_{\mathrm{mem}}
+\le N_{\mathrm{eff}}\le2M_{\mathrm{mem}}.
+}
+\tag{31}
+\]
+
+### Proof
+
+The identities are geometric sums. Also,
+
+\[
+(1-e^{-1})\min(T,\delta^{-1})
+\le H_1\le\min(T,\delta^{-1}),
+\]
+
+using \((1-\delta)^T\le e^{-\delta T}\). Finally,
+
+\[
+N_{\mathrm{eff}}
+=H_1\frac{1+\alpha}{1+\alpha^T},
+\]
+
+and the last factor lies in \([1,2]\). ∎
+
+For \(\delta=\lambda T^{-\kappa}\):
+
+| Regime | \(H_1\) | \(H_2\) | \(N_{\mathrm{eff}}\) |
+|---|---:|---:|---:|
+| \(\kappa=0,\ 0<\lambda<1\) | \(\lambda^{-1}\) | \([\lambda(2-\lambda)]^{-1}\) | \((2-\lambda)/\lambda\) |
+| \(0<\kappa<1\) | \(T^\kappa/\lambda\) | \(T^\kappa/(2\lambda)\) | \(2T^\kappa/\lambda\) |
+| \(\kappa=1\) | \(T(1-e^{-\lambda})/\lambda\) | \(T(1-e^{-2\lambda})/(2\lambda)\) | \(2T\tanh(\lambda/2)/\lambda\) |
+| \(\kappa>1\) | \(T\) | \(T\) | \(T\) |
+
+Every entry is an asymptotic equivalence.
+
+## Corollary 14 — The precise scope of the crossover claim  
+**Proved**
+
+For IID spherical inputs and deterministic weights,
+
+\[
+\overline M
+=
+H_2\left(1+\frac{N_{\mathrm{eff}}-1}{d}\right).
+\]
+
+Therefore the crossover is at
+
+\[
+\boxed{N_{\mathrm{eff}}\asymp d.}
+\]
+
+For IID inputs uniform in an \(r\)-dimensional subspace, the same formula holds with \(r\), giving \(N_{\mathrm{eff}}\asymp r\).
+
+For arbitrary rank-\(r\) inputs, an exact crossover at \(r\) is false. The correct deterministic identity is
+
+\[
+M=H_1^2/r_{\mathrm{eff}}(B).
+\]
+
+Rank only gives \(r_{\mathrm{eff}}(B)\le r\). Inputs can span \(r\) dimensions while being arbitrarily concentrated near one direction, making \(M\) arbitrarily close to \(H_1^2\).
+
+For IID spherical inputs, marginal decay with \(\kappa>0\) has \(H_2\to\infty\). Hence the frozen-gate terminal SGD theorem applies for every joint sequence \(d,T\to\infty\). A fixed contraction gap does not make \(H_2\) diverge.
+
+## Lemma 15 — Exact common-logit tangent  
+**Proved**
+
+Parameterize the constant gate by \(\alpha=\sigma(\theta)\), and let \(\delta=1-\alpha\). Holding \(g\) fixed,
+
+\[
+\partial_\theta w_l=\delta l\alpha^l=:a_l.
+\]
+
+Define
+
+\[
+A_1=\sum_l a_l,\qquad A_2=\sum_l a_l^2.
+\]
+
+Then
+
+\[
+A_1=\alpha H_1-T\alpha^T.
+\]
+
+At initialization, for IID spherical inputs,
+
+\[
+\boxed{
+\frac{E(\partial_\theta o_j)^2}{Eo_j^2}
+=
+\frac{(1-1/d)A_2+A_1^2/d}
+{(1-1/d)H_2+H_1^2/d}.
+}
+\tag{32}
+\]
+
+This is the supplied shared-projection theorem applied to the derivative weights \(a_l\).
+
+If \(T\ge8\), \(0<\delta\le1/8\), and \(u=\min(\delta T,1)\), then
+
+\[
+\boxed{
+\frac{u^2}{1024e^2}
+\le
+\frac{E(\partial_\theta o_j)^2}{Eo_j^2}
+\le u^2.
+}
+\tag{33}
+\]
+
+### Proof of the bounds
+
+Let \(M_0=\min(T,\delta^{-1})\ge8\). There are at least \(M_0/8\) integers in \([M_0/4,M_0/2]\), and for those integers
+
+\[
+\alpha^l\ge e^{-2\delta l}\ge e^{-1}.
+\]
+
+Hence
+
+\[
+A_1\ge\frac{\delta M_0^2}{32e},
+\qquad
+A_2\ge\frac{\delta^2M_0^3}{128e^2}.
+\]
+
+Since \(H_1,H_2\le M_0\), these give the lower bound.
+
+For the upper bound,
+
+\[
+A_1/H_1\le\min(\delta T,1).
+\]
+
+Also \(A_2/H_2\le(\delta T)^2\). Comparison with an untruncated geometric distribution gives
+
+\[
+A_2/H_2
+\le
+\frac{\alpha^2(1+\alpha^2)}{(1+\alpha)^2}\le1.
+\]
+
+The ratio in (32) is a nonnegative weighted average of \(A_2/H_2\) and \((A_1/H_1)^2\). ∎
+
+Thus the normalized common-logit tangent RMS is
+
+\[
+\Theta(1)\quad(\kappa\le1),
+\]
+
+and
+
+\[
+\Theta(T^{1-\kappa})\quad(\kappa>1).
+\]
+
+### Conditional inverse-tangent rates
+
+**Proved, conditional on nondegeneracy and the supplied remainder hypothesis**
+
+If a realized scalar gate derivative satisfies \(|J_\theta|\asymp u\) and \(|\ell'|\asymp1\), then the first-order unit-change rates are
+
+\[
+\eta_{\mathrm{SGD}}\asymp u^{-2},
+\]
+
+\[
+\eta_{\mathrm{Adam},\epsilon=0}\asymp u^{-1},
+\]
+
+\[
+\eta_{\mathrm{Adam},\epsilon>0}
+\asymp u^{-1}+\epsilon u^{-2}.
+\tag{34}
+\]
+
+Equation (34) follows directly from the scalar update formulas. Equation (33), which is a second-moment statement, does not establish its realized lower bound or its finite-step remainder condition.
+
+## Counterexample 15A — A uniform maximal gate update may be impossible  
+**Proved**
+
+Take repeated inputs. With the natural coherent normalization, the gate-dependent factor is
+
+\[
+F_T(\theta)=\frac{H_1(\sigma\theta)}T\le1.
+\]
+
+Bernoulli’s inequality gives
+
+\[
+1-F_T(\theta)\le\frac{\delta(T-1)}2.
+\]
+
+When \(\kappa>1\), this tends to zero. Therefore **any update increasing \(\theta\), of any size**, can increase this factor by at most \(O(\delta T)\).
+
+In the Gaussian recurrence, the scalar read is a random coefficient \(A\) times \(F_T(\theta)\). With squared loss toward a fixed positive target \(b\), on an event \(0<a\le A<b\), descent increases \(\theta\), while the maximum possible gate-induced read increase tends to zero.
+
+Thus no choice of gate learning-rate exponent can produce an order-one positive gate contribution on that event. Inverting a vanishing tangent does not overcome the finite distance to the sigmoid boundary.
+
+## Lemma 16 — What a certified contraction gap gives  
+**Proved**
+
+Suppose, at the parameter state under consideration,
+
+\[
+0<\alpha_j\le\rho<1.
+\]
+
+Then, without stationarity or independence,
+
+\[
+\boxed{
+1\le\frac{H_1^2}{H_2}\le\frac{1+\rho}{1-\rho}.
+}
+\tag{35}
+\]
+
+For \(\alpha_j=\sigma(a^\top x_j+c)\),
+
+\[
+\nabla_aw_s
+=w_s\sum_{j=s+1}^t(1-\alpha_j)x_j,
+\]
+
+\[
+\partial_cw_s
+=w_s\sum_{j=s+1}^t(1-\alpha_j).
+\]
+
+Consequently,
+
+\[
+\boxed{
+\sum_s\|\nabla_aw_s\|
+\le\sqrt d\,\frac{\rho}{(1-\rho)^2},
+\qquad
+\sum_s|\partial_cw_s|
+\le\frac{\rho}{(1-\rho)^2}.
+}
+\tag{36}
+\]
+
+### Proof
+
+Writing lag weights as \(v_l\), one has \(v_{l+h}\le\rho^h v_l\). Therefore
+
+\[
+H_1^2
+\le H_2\left(1+2\sum_{h\ge1}\rho^h\right),
+\]
+
+which proves (35). Differentiate the product defining \(w_s\), use \(\|x_j\|=\sqrt d\), and sum \(\sum_l l\rho^l\) to prove (36). ∎
+
+These are uniform upper bounds. They give no lower bound on the averaged-loss gate gradient.
+
+For example, with \(x_t=\varepsilon_t x\), constant \(\alpha\in(0,1)\), and linear averaged loss, all-positive signs give a limiting loss-gradient factor \(1/(1-\alpha)\), while alternating signs give a factor of order \(1/T\). The same distinction holds for the common-logit derivative. Randomizing the sign phase makes this a stationary example.
+
+A contraction gap therefore supplies bounded memory and truncation control, not a universal learning-rate exponent.
+
+---
+
+# 8. Several heads, diagonal decay, and the next theorem to formalize
+
+## Proposition 17 — Several heads  
+**Proved**
+
+For finitely many heads, the exact covariance identity must include cross-head blocks:
+
+\[
+E\left\|\sum_h y^{(h)}\right\|^2
+=
+\sum_{h,h'}E\langle y^{(h)},y^{(h')}\rangle.
+\]
+
+At initialization, independent centered heads have zero cross-head covariances conditional on the inputs. Joint training does not preserve this independence automatically.
+
+The fixed-rank SGD theorem extends by giving each head its own \(H,U_q,U_k,V,\theta\), and differentiating the common limiting loss. The state dimension remains finite for a fixed number of heads.
+
+**Proof.** The covariance assertion is expansion of the square. The reduced update identities apply separately to each parameter block; coupling enters only through the derivatives of the common loss. ∎
+
+## Proposition 18 — Deterministic diagonal decay at initialization  
+**Proved**
+
+Suppose key channel \(i\) has deterministic decay weights \(w_{s,i}\), independent of the Gaussian projections. Then
+
+\[
+\boxed{
+Eo_j^2
+=
+\beta_0^2\sigma_q^2\sigma_k^2\sigma_v^2
+\sum_{i=1}^n
+w_i^\top(C\circ C)w_i.
+}
+\tag{37}
+\]
+
+**Proof.** Expand the read by key channel. Cross-channel terms vanish through the independent centered query/key rows. Each diagonal term is the supplied shared-projection calculation. ∎
+
+Thus diagonal decay requires the collection of channel-weighted quadratic forms. A single \(H_1,H_2\) pair is generally insufficient.
+
+If the channel gates are learned and differ by channel, the fixed-rank matrix \(H\) alone no longer closes the scan. A channel-indexed state or a limiting empirical distribution of channel states is needed.
+
+## The most valuable next result
+
+**Heuristic — proposed research target, not a theorem established here**
+
+For the remaining IID-spherical, averaged-position, all-block problem, the useful next theorem should be formulated in terms of:
+
+1. The joint family of prefix covariance operators \(B_t\), not only the terminal spectral law.
+2. The signed positional tangent kernels governing the actual averaged loss.
+3. For Adam, coordinate empirical laws and moment histories.
+4. Uniform finite-step stability and, where needed, an explicit lower bound on optimizer susceptibility.
+5. A topology for the growing collection of reads: finitely many probes, an empirical read distribution, or a process topology.
+
+A terminal Marchenko–Pastur law alone cannot supply these objects. Even at initialization, equation (26) depends on
+
+\[
+C_{tr}\operatorname{tr}(B_tB_r),
+\]
+
+which is not determined by the terminal eigenvalue distribution.
+
+For a release-gate implementation, the defensible rule is therefore:
+
+**Proved consequence.** Use \(M=\operatorname{tr}(B^2)\) for forward normalization; use the actual tangent or optimizer susceptibility for learning rates; require a separate stability certificate to propagate those scales through training. The fixed-rank theorem above supplies such a propagation theorem for an explicit, useful class. The diffuse terminal theorem supplies another. The blanket rule “memory\(^{1/2}\) at initialization, aligned once trained” is not valid for the stated model class.s

@@ -1,0 +1,1784 @@
+# The unconditional target is false
+
+**Proved below:** finite-step maximal-update training does not, by itself, imply a finite-rank spiked key law, preserve conditional coverage, determine key/query learning-rate exponents, or preserve the \(e^{-h\tau}\) profile.
+
+There is also a more specific obstruction:
+
+> **A covariance spike does not determine an energy-memory horizon. Two iid key laws can have exactly the same spiked covariance, while the spike direction has \(O(1)\) energy memory under one law and \(\Theta(n)\) energy memory under the other.**
+
+The correct replacement consists of three separate objects:
+
+1. **A propagation operator**, involving fourth moments and temporal dependence of the trained keys.
+2. **A write/read Gram matrix**, involving temporal correlations of the values and the query’s relation to the keys.
+3. **A tangent Gram matrix**, involving the input Gram matrix, normalization derivatives, loss reduction, and optimizer.
+
+I give exact formulas for these objects, a quantitative growing-memory theorem, and explicit learning-rate certificates. The growing-memory theorem permits arbitrary sequence lengths and remains useful as \(\theta\to2\).
+
+I take your supplied isotropic, tied-query, conditional-coverage, and fixed-\(T\) Tensor Programs results as given. The finite-program feature-learning and adaptive-optimizer frameworks are the relevant Tensor Programs background; the uniform estimates needed below are additional results. [arxiv.org](https://arxiv.org/abs/2011.14522?utm_source=chatgpt.com)
+
+All results labeled **proved** below have mathematical proofs here; this is not a claim that they have already been checked in Lean. There are no numerical claims.
+
+---
+
+## 1. What finite-step training actually implies
+
+Throughout, use \(S_0=0\), and define
+
+\[
+P_{t:s}=B_tB_{t-1}\cdots B_s,\qquad P_{t:t+1}=I.
+\]
+
+A nonzero initial state adds the separate term \(\alpha^tP_{t:1}S_0\).
+
+### Lemma 1 — SGD update rank accounting  
+**Proved.**
+
+Suppose all inputs used during the \(K\) training steps span a subspace \(E\subseteq\mathbb R^d\), with \(\dim E=p_x\). Assume the loss depends on \(W_k\) through preactivations \(W_kx\), with no direct parameter regularizer. Then
+
+\[
+\operatorname{rank}(W_k^{(K)}-W_k^{(0)})
+\le \min(n,p_x).
+\]
+
+If the same \(T\) inputs are reused, \(p_x\le T\). If step \(j\) uses \(T_j\) inputs,
+
+\[
+p_x\le \min\!\left(d,\sum_{j<K}T_j\right).
+\]
+
+**Proof.** The chain rule gives
+
+\[
+\nabla_{W_k}L_j=\sum_s a_{j,s}x_{j,s}^{\mathsf T}.
+\]
+
+Every gradient has row space contained in \(E\). The SGD update is a linear combination of these gradients, so its row space remains contained in \(E\). ∎
+
+Thus:
+
+- Fixed \(T,K\) gives a finite-rank **parameter perturbation**.
+- \(T\asymp n\) permits rank \(\Theta(n)\), even with \(K=1\).
+- Rank does not determine singular values, covariance spikes, or normalization denominators.
+
+The rank-\(\Theta(n)\) possibility is real. For example, take \(n=d=m=T\), \(x_t=\sqrt d\,e_t\), and a parameter configuration with
+
+\[
+W_kx_t=e_t,\quad v_t=e_t,\quad q_t=e_{t+1},
+\]
+
+where indices are cyclic. For
+
+\[
+L=\frac12\sum_t(o_t[t]+1)^2,
+\]
+
+the state’s column \(t\) is zero before time \(t\), so \(o_t[t]=\beta k_t^\top q_t=0\), and
+
+\[
+\nabla_{W_k}L=\beta r\sqrt d\,C,
+\]
+
+where \(C\) is the cyclic permutation matrix. This gradient has rank \(n\). Full rank persists on an open neighborhood, which has positive probability under Gaussian initialization. A random cyclic starting phase makes the basis input stream stationary.
+
+### Lemma 2 — Adam does not preserve this rank bound  
+**Proved.**
+
+At the first bias-corrected Adam step, let
+
+\[
+G_{ij}=a_i b_j,\qquad a_i,b_j>0,
+\]
+
+with distinct \(a_i\)’s and distinct \(b_j\)’s. Although \(G\) has rank one, for \(\epsilon>0\),
+
+\[
+U_{ij}
+=\frac{a_i b_j}{a_i b_j+\epsilon}
+=a_i\frac1{a_i+\epsilon/b_j}
+\]
+
+has full rank on every square submatrix using distinct parameters.
+
+**Proof.** After dividing row \(i\) by \(a_i\), the matrix is a Cauchy matrix. Its determinant is a nonzero product of pairwise differences divided by \(\prod_{ij}(a_i+\epsilon/b_j)\). ∎
+
+Even with \(\epsilon=0\), rank preservation fails: \(G_{ij}=i-j+\tfrac12\) has rank at most two, whereas \(\operatorname{sign}(G)\) has determinant \(2^{n-1}\).
+
+Consequently, **there is no general spike count \(p=O(K)\)** for Adam, nor for SGD when the training input span grows with width.
+
+### Lemma 3 — What low rank says about unnormalized covariance  
+**Proved.**
+
+For fresh inputs with covariance \(\Sigma_x\), put
+
+\[
+A_0=W_0\Sigma_xW_0^\top,\qquad
+A=(W_0+\Delta)\Sigma_x(W_0+\Delta)^\top.
+\]
+
+If \(\operatorname{rank}\Delta\le p\), then
+
+\[
+\operatorname{rank}(A-A_0)\le 2p,
+\]
+
+and, writing \(M_0=W_0\Sigma_x^{1/2}\), \(D=\Delta\Sigma_x^{1/2}\),
+
+\[
+\|A-A_0\|_{\mathrm{op}}
+\le 2\|M_0\|_{\mathrm{op}}\|D\|_{\mathrm{op}}
++\|D\|_{\mathrm{op}}^2.
+\]
+
+**Proof.** Expand
+
+\[
+A-A_0=M_0D^\top+DM_0^\top+DD^\top.
+\]
+
+Its range is contained in \(\operatorname{col}D+\operatorname{col}(M_0D^\top)\), of dimension at most \(2p\). The norm bound follows from submultiplicativity. ∎
+
+This is an unnormalized covariance statement. Normalizing each sample introduces a random denominator. Moreover, conditional on a shared Gaussian \(W_0\), \(W_0W_0^\top\) is generally not a scalar matrix. Therefore this lemma does **not** establish “isotropic bulk plus \(p\) learned spikes.”
+
+### Lemma 4 — A usable trained-coverage certificate  
+**Proved.**
+
+Condition on a trained matrix \(W\). Assume future inputs are fresh \(x\sim N(0,I_d)\), independent across time and independent of the training environment. Suppose \(n\le d\) and
+
+\[
+\sigma_{\min}(W)\ge a>0,\qquad \|W\|_{\mathrm{op}}\le b.
+\]
+
+Then, for \(u=Wx/\|Wx\|\),
+
+\[
+\boxed{
+\frac{a^2}{nb^2}I
+\preceq C:=\mathbb E[uu^\top\mid W]
+\preceq \frac{b^2}{na^2}I.
+}
+\tag{1}
+\]
+
+**Proof.** Write \(\Sigma=WW^\top\) and \(Wx\overset d=\Sigma^{1/2}g\), with \(g\sim N(0,I_n)\). Since
+
+\[
+a^2\|g\|^2\le g^\top\Sigma g\le b^2\|g\|^2,
+\]
+
+and \(\mathbb E[gg^\top/\|g\|^2]=I/n\), sandwiching the denominator proves (1). ∎
+
+Your conditional-coverage theorem now applies with
+
+\[
+\gamma=(a/b)^2.
+\]
+
+In particular, if
+
+\[
+\|\Delta\|_{\mathrm{op}}\le e<\sigma_{\min}(W_0),
+\]
+
+one may certify
+
+\[
+\boxed{
+\gamma=
+\left(
+\frac{\sigma_{\min}(W_0)-e}
+{\|W_0\|_{\mathrm{op}}+e}
+\right)^2.
+}
+\tag{2}
+\]
+
+This gives a genuine post-training theorem, provided the displayed hypotheses are verified.
+
+It also constrains spike strength. If \(C\) has an eigenvalue at least \(s>0\), then
+
+\[
+(b/a)^2\ge ns.
+\]
+
+Thus constant-strength normalized covariance spikes require a growing condition number. If the smallest singular value stays bounded below and \(\|W_0\|_{\mathrm{op}}=O(1)\), a constant-strength spike requires \(\|\Delta\|_{\mathrm{op}}=\Omega(\sqrt n)\).
+
+### Lemma 5 — Restrict coverage to the reachable subspace  
+**Proved.**
+
+If every key lies in a fixed subspace \(E\), then the state columns remain in \(E\), and
+
+\[
+o_t=S_t^\top \Pi_Eq_t.
+\]
+
+On \(E^\perp\), every \(B_t\) is the identity. Full-space coverage is therefore impossible, but irrelevant directions need not be included in the state-memory certificate.
+
+**Proof.** Each write lies in \(E\), each \(B_t\) preserves \(E\), and \(B_tz=z\) for \(z\perp E\). Induct on \(t\). ∎
+
+For example, uniform keys in a \(p\)-dimensional reachable subspace have the supplied isotropic horizon \(p/h\), using your theorem with dimension \(p\). This matters for fixed-dimensional inputs and for \(n>d\).
+
+---
+
+## 2. The exact trained-key memory operator
+
+Here, “iid trained keys” means iid **conditional on the trained environment**. Marginal isotropy after averaging over that environment is insufficient.
+
+### Theorem 6 — Exact second-moment and mean operators  
+**Proved.**
+
+Let iid unit keys have
+
+\[
+C=\mathbb E[uu^\top],\qquad
+\mathcal F(X)=\mathbb E[(u^\top Xu)uu^\top].
+\]
+
+Define
+
+\[
+\boxed{
+\mathcal L(X)
+=X-\theta(CX+XC)+\theta^2\mathcal F(X).
+}
+\tag{3}
+\]
+
+Then
+
+\[
+\mathbb E[BXB]=\mathcal L(X).
+\]
+
+For centered value innovations independent across time and independent of the keys, with variance \(\nu^2\) per coordinate, let
+
+\[
+a_v=\beta^2r^2\nu^2.
+\]
+
+The covariance of a state column is
+
+\[
+\boxed{
+Q_t=a_v\sum_{j=0}^{t-1}\alpha^{2j}\mathcal L^j(C).
+}
+\tag{4}
+\]
+
+Mean propagation is instead
+
+\[
+\boxed{
+\mathbb E[P_{t:1}]=(I-\theta C)^t.
+}
+\tag{5}
+\]
+
+**Proof.** Expanding \(BXB\) gives (3), using
+
+\[
+uu^\top Xuu^\top=(u^\top Xu)uu^\top.
+\]
+
+Independence and centering remove the cross terms in the state covariance recursion:
+
+\[
+Q_t=\alpha^2\mathcal L(Q_{t-1})+a_vC.
+\]
+
+Iterating gives (4). Independence of successive matrices gives (5). ∎
+
+For fixed \(\alpha\), the exact infinite-horizon covariance, when convergent, is
+
+\[
+\boxed{
+Q_\infty=a_v(I-\alpha^2\mathcal L)^{-1}C.
+}
+\tag{6}
+\]
+
+The relevant modes are modes of \(\mathcal L\), not merely eigenvectors of \(C\).
+
+### Lemma 7 — Explicit energy-memory bounds  
+**Proved.**
+
+For \(X\succeq0\),
+
+\[
+\operatorname{tr}\mathcal L(X)
+=\operatorname{tr}X-h\operatorname{tr}(CX).
+\tag{7}
+\]
+
+Let \(c_-=\lambda_{\min}C\), \(c_+=\lambda_{\max}C\). Then
+
+\[
+(1-hc_+)^\ell\operatorname{tr}X
+\le \operatorname{tr}\mathcal L^\ell(X)
+\le (1-hc_-)^\ell\operatorname{tr}X.
+\]
+
+With scalar decay, multiply both bounds by \(\alpha^{2\ell}\). The integrated energy horizon lies between
+
+\[
+\boxed{
+\frac1{1-\alpha^2(1-hc_+)}
+\quad\text{and}\quad
+\frac1{1-\alpha^2(1-hc_-)}.
+}
+\tag{8}
+\]
+
+**Proof.** Since \(B^2=I-huu^\top\),
+
+\[
+\operatorname{tr}(BXB)=\operatorname{tr}X-hu^\top Xu.
+\]
+
+Average, apply the eigenvalue bounds to \(\operatorname{tr}(CX)\), iterate, and sum the geometric series. ∎
+
+Mean and energy memory must be distinguished. A covariance eigenvalue \(\lambda\) gives mean factor \(1-\theta\lambda\). Its absolute mean envelope has horizon
+
+\[
+\frac1{1-\alpha|1-\theta\lambda|},
+\]
+
+when the denominator is positive. It does not determine the energy horizon.
+
+For completeness, under the same independence assumptions, cross-time state covariance satisfies
+
+\[
+\mathbb E[S_{t+\ell}[:,j]S_t[:,j]^\top]
+=
+[\alpha(I-\theta C)]^\ell Q_t.
+\tag{9}
+\]
+
+This follows by conditioning on the state at time \(t\), then using the mean propagation formula. Thus autocovariance and energy retention can have different time scales.
+
+---
+
+## 3. An exact write–erasure identity
+
+### Theorem 8 — Arbitrary-key conditional read law  
+**Proved.**
+
+Assume \(\alpha=1\), fixed \(\theta\in(0,2)\), and arbitrary unit keys. Conditional on all keys and the query, suppose the values are independent \(N(0,\nu^2)\) per coordinate. The query may depend on the keys.
+
+Then
+
+\[
+\boxed{
+\operatorname{Cov}(S_T[:,j]\mid\text{keys})
+=
+\frac{a_v}{h}(I-P_{T:1}P_{T:1}^\top).
+}
+\tag{10}
+\]
+
+Consequently,
+
+\[
+\boxed{
+o_T[j]\mid\text{keys},q
+\sim
+N\!\left(
+0,\frac{a_v}{h}
+\bigl(\|q\|^2-\|P_{T:1}^\top q\|^2\bigr)
+\right).
+}
+\tag{11}
+\]
+
+**Proof.** Unrolling gives
+
+\[
+S_T[:,j]=\beta r\sum_{s=1}^T P_{T:s+1}u_s\,v_s[j].
+\]
+
+The conditional covariance is \(a_v\) times the sum of the corresponding outer products. But
+
+\[
+\begin{aligned}
+I-P_{T:1}P_{T:1}^\top
+&=\sum_{s=1}^T
+P_{T:s+1}(I-B_s^2)P_{T:s+1}^\top\\
+&=h\sum_{s=1}^T
+P_{T:s+1}u_su_s^\top P_{T:s+1}^\top.
+\end{aligned}
+\]
+
+This proves (10); applying \(q\) proves (11). ∎
+
+A central consequence is
+
+\[
+Q_\infty=\frac{a_v}{h}I
+\tag{12}
+\]
+
+whenever the full-space residual product vanishes. **The stationary covariance is independent of key anisotropy.** Increased writing into a direction and increased erasure from that direction compensate.
+
+For a covered reachable subspace \(E\), the corresponding limit is
+
+\[
+Q_\infty=\frac{a_v}{h}\Pi_E.
+\]
+
+Hence a radius-\(R\) isotropic query has stationary variance
+
+\[
+\frac{a_vR^2}{h}\frac{\dim E}{n},
+\]
+
+whereas a radius-\(R\) query contained in \(E\) has variance \(a_vR^2/h\).
+
+This already rules out a universal rule of the form “shorter trained memory means proportionally smaller read RMS.”
+
+### Lemma 9 — The literal value map requires an input Gram matrix  
+**Proved.**
+
+Suppose instead \(v_s=W_vx_s\), with a fresh independent Gaussian \(W_v\) having entry variance \(\sigma_v^2/d\). Define
+
+\[
+a_s=\beta\alpha^{T-s}q^\top P_{T:s+1}k_s.
+\]
+
+Conditional on inputs, keys, and query,
+
+\[
+\boxed{
+\operatorname{Var}(o_T[j])
+=
+\frac{\sigma_v^2}{d}
+\left\|\sum_s a_sx_s\right\|^2
+=
+\sigma_v^2\,a^\top G a,
+\qquad
+G_{st}=\frac{x_s^\top x_t}{d}.
+}
+\tag{13}
+\]
+
+**Proof.** The read is \(W_v[j,:](\sum_s a_sx_s)\), a Gaussian linear functional with the stated variance. ∎
+
+Thus even an untrained shared value map does not automatically produce independent value innovations. After training \(W_v\) on the same sequence, conditional Gaussianity also requires a separate argument.
+
+---
+
+## 4. Same spiked covariance, different memory
+
+The following model gives an exact counterexample and an analytically solvable replacement.
+
+### Theorem 10 — Axially symmetric trained-key model  
+**Proved.**
+
+Let \(n=N+1\), let \(a\) be a unit vector, and put \(\Pi=I-aa^\top\). Generate iid keys by
+
+\[
+u=\varepsilon\sqrt w\,a+\sqrt{1-w}\,v,
+\]
+
+where \(v\) is uniform on the sphere in \(a^\perp\), \(\varepsilon\) is a Rademacher sign, and \(w,\varepsilon,v\) are independent. Write
+
+\[
+s=\mathbb Ew\in(0,1),\qquad b_2=\mathbb Ew^2.
+\]
+
+The covariance is
+
+\[
+C=s\,aa^\top+\frac{1-s}{N}\Pi.
+\tag{14}
+\]
+
+On matrices \(X=xaa^\top+y\Pi\), the exact operator is
+
+\[
+\begin{pmatrix}x'\\y'\end{pmatrix}
+=
+\underbrace{
+\begin{pmatrix}
+1-\Delta&B\\
+B/N&1-D/N
+\end{pmatrix}}_{M_N}
+\begin{pmatrix}x\\y\end{pmatrix},
+\tag{15}
+\]
+
+where
+
+\[
+\Delta=2\theta s-\theta^2b_2,\qquad
+B=\theta^2(s-b_2),
+\]
+
+\[
+D=2\theta(1-s)-\theta^2(1-2s+b_2).
+\]
+
+Define
+
+\[
+\omega=\frac B\Delta,\qquad
+\kappa=D-\frac{B^2}{\Delta}.
+\]
+
+Then
+
+\[
+\boxed{
+0\le\omega<1,\qquad
+\kappa=h[(1-s)+s\omega]>0.
+}
+\tag{16}
+\]
+
+**Proof.** For this \(X\),
+
+\[
+u^\top Xu=wx+(1-w)y.
+\]
+
+Averaging eliminates the mixed \(a,v\) terms and gives
+
+\[
+\mathcal F(X)
+=[b_2x+(s-b_2)y]aa^\top
++\frac{(s-b_2)x+(1-2s+b_2)y}{N}\Pi.
+\]
+
+Substitution into (3) gives (15). Finally,
+
+\[
+\Delta=B+hs,\qquad D=B+h(1-s),
+\]
+
+which proves (16). ∎
+
+### Corollary 10a — Exact integrated directional memories  
+**Proved.**
+
+Write
+
+\[
+\mathcal L^t(I)=x_taa^\top+y_t\Pi.
+\]
+
+For \(\alpha=1\),
+
+\[
+\boxed{
+\sum_{t\ge0}x_t
+=\frac{\omega N}{\kappa}+\frac{D}{\Delta\kappa},
+\qquad
+\sum_{t\ge0}y_t
+=\frac{N}{\kappa}+\frac{B}{\Delta\kappa}.
+}
+\tag{17}
+\]
+
+**Proof.** Sum the matrix geometric series starting from \((1,1)\). Since
+
+\[
+I-M_N=
+\begin{pmatrix}
+\Delta&-B\\
+-B/N&D/N
+\end{pmatrix},
+\]
+
+its determinant is \(\Delta\kappa/N>0\). Inverting and applying to \((1,1)\) gives (17). Convergence also follows from the coverage bound, since \(C\succ0\). ∎
+
+Therefore a constant-strength spike has **\(\Theta(n)\) energy memory whenever \(B>0\)**. Energy initially in the spike direction is transferred into the slowly erasing bulk.
+
+### Corollary 10b — Growing-length profile  
+**Proved.**
+
+For \(t/N\to\tau\in(0,\infty)\),
+
+\[
+\boxed{
+x_t\longrightarrow \omega e^{-\kappa\tau},
+\qquad
+y_t\longrightarrow e^{-\kappa\tau}.
+}
+\tag{18}
+\]
+
+For \(t/N\to\infty\), both limits are zero.
+
+**Proof.** The eigenvalues of \(M_N\) are
+
+\[
+\lambda_\pm
+=\frac{2-\Delta-D/N
+\pm\sqrt{(\Delta-D/N)^2+4B^2/N}}2.
+\]
+
+Direct rationalization gives
+
+\[
+N(1-\lambda_+)\longrightarrow\kappa,\qquad
+\lambda_-\longrightarrow1-\Delta,
+\]
+
+and the slow spectral projector applied to \((1,1)\) converges to \((\omega,1)\). Here \(0<\Delta\le1\), so the fast term vanishes.
+
+For the slow term, use
+
+\[
+0\le-\log(1-z)-z\le z^2,\qquad 0\le z\le\tfrac12,
+\]
+
+to obtain \(\lambda_+^t\to e^{-\kappa\tau}\). For \(\tau=\infty\), the coverage upper bound gives convergence to zero. ∎
+
+Two special cases have **identical covariance (14)**:
+
+| Key law | \(\omega\) | \(\kappa\) | Spike energy memory |
+|---|---:|---:|---:|
+| \(w\in\{0,1\}\), \(\Pr(w=1)=s\) | \(0\) | \(h(1-s)\) | \(1/(hs)\) |
+| \(w=s\) deterministically | \(\displaystyle\frac{\theta(1-s)}{2-\theta s}\) | \(\displaystyle\frac{2h(1-s)}{2-\theta s}\) | \(\Theta(n)\) |
+
+This proves that covariance spikes alone cannot determine energy-memory exponents.
+
+### Corollary 10c — Bulk, spike, and tied read RMS  
+**Proved.**
+
+Assume the independent value innovations of Theorem 8. Define
+
+\[
+V_*=\frac{a_vR^2}{h}.
+\]
+
+For \(\alpha=1\), a radius-\(R\) query in the bulk has
+
+\[
+\mathbb E[o_t[j]^2]\longrightarrow
+V_*(1-e^{-\kappa\tau}),
+\tag{19}
+\]
+
+while a radius-\(R\) query along the spike has
+
+\[
+\mathbb E[o_t[j]^2]\longrightarrow
+V_*(1-\omega e^{-\kappa\tau}).
+\tag{20}
+\]
+
+For the tied current-key query,
+
+\[
+\boxed{
+\mathbb E[o_t[j]^2]\longrightarrow
+\nu^2\frac{\theta}{2-\theta}
+\left[
+1-(1-\theta)^2\frac{\kappa}{h}e^{-\kappa\tau}
+\right].
+}
+\tag{21}
+\]
+
+**Proof.** Equations (19)–(20) follow from (10) and (18). For the tied query, your identity and independence give
+
+\[
+\mathbb E[o_t[j]^2]
+=
+\nu^2\frac{\theta}{2-\theta}
+\left[
+1-(1-\theta)^2
+\operatorname{tr}\!\left(C\mathcal L^{t-1}(I)\right)
+\right].
+\]
+
+Now
+
+\[
+\operatorname{tr}(C\mathcal L^{t-1}I)
+=sx_{t-1}+(1-s)y_{t-1}
+\longrightarrow
+[(1-s)+s\omega]e^{-\kappa\tau}
+=\frac{\kappa}{h}e^{-\kappa\tau}.
+\]
+
+∎
+
+These are RMS results. A Gaussian distributional limit additionally needs concentration of the conditional variance.
+
+---
+
+## 5. What the initialization horizon over- or underestimates
+
+### Proposition 11 — There is no universal signed error  
+**Proved.**
+
+Even under independent value innovations, the following different behaviors occur.
+
+1. **Fast disjoint spike.** Its pulse-energy horizon is \(O(1)\), so \(n/h\) overstates that horizon by a factor \(\Theta(n)\). Its saturated aligned-query RMS nevertheless has the same order as the full-rank isotropic model.
+
+2. **Mixed spike.** It has a \(\Theta(n)\) energy tail despite a constant-strength covariance spike. The initialization horizon has the correct power but generally the wrong profile and coefficient.
+
+3. **Collapsed reachable space of dimension \(p\).** An independent isotropic query’s stationary RMS is smaller by \(\sqrt{p/n}\). Using the full-dimensional formula overstates it by \(\sqrt{n/p}\).
+
+4. **An aligned query at short length \(T=o(n)\).** A constant-strength disjoint spike can already give order-one variance, while the isotropic formula is order \(T/n\). Initialization therefore understates RMS by \(\Theta(\sqrt{n/T})\).
+
+Each statement follows directly from Theorems 8 and 10 and the supplied isotropic formula.
+
+A further example shows that the memory can grow **faster** than \(n\).
+
+### Lemma 12 — A weakly visited bulk  
+**Proved.**
+
+Let \(p\) fixed spike axes receive total probability \(1-b_n\), and let a key be uniform in their \(N=n-p\) dimensional orthogonal bulk with probability \(b_n\).
+
+For a bulk query, the surviving direction stays in the bulk, and its directional overlap has
+
+\[
+\mu_n=\frac{b_n}{N},\qquad
+\mathbb EX^2=\frac{3b_n}{N(N+2)}.
+\]
+
+Its exact mean energy horizon is
+
+\[
+\boxed{\frac{N}{h b_n}.}
+\tag{22}
+\]
+
+At \(\alpha=1\), its read variance is
+
+\[
+\boxed{
+\theta^2\nu^2\frac{R^2}{r^2}\,
+\frac{b_n}{N}
+M_T(1-hb_n/N).
+}
+\tag{23}
+\]
+
+**Proof.** A spike-axis key acts as the identity on the bulk. Conditional on a bulk key, use the supplied spherical propagation law in dimension \(N\). Averaging over the Bernoulli choice gives the displayed overlap moments and geometric recursion. ∎
+
+If \(b_n=n^{-a}\), the horizon is \(\Theta(n^{1+a})\), while at \(T\sim\tau n\) the bulk read RMS is \(\Theta(n^{-a/2})\), with other radii and variances fixed.
+
+Thus a longer erasure horizon can coexist with a smaller read because that subspace is written into less frequently.
+
+Sensitivities have no universal error factor either: the derivative formulas in Section 8 contain quantities absent from the energy horizon.
+
+---
+
+## 6. A quantitative theorem that permits growing erasing memory
+
+This theorem gives a rigorous replacement for refusing the scan.
+
+The filtration below is the filtration of the **reverse scan**, because a read contains \(P_T^\top q\). Forward conditional coverage alone does not establish these reverse conditional assertions. Conditional iid keys and an independent query are one sufficient setup.
+
+### Theorem 13 — Uniform scalar-decay read approximation  
+**Proved.**
+
+Let
+
+\[
+Z_j=(I-\theta U_jU_j^\top)Z_{j-1},\qquad \|Z_0\|=1,
+\]
+
+and set
+
+\[
+R_j=\|Z_j\|^2,\qquad
+X_j=\left\langle U_j,\frac{Z_{j-1}}{\|Z_{j-1}\|}\right\rangle^2.
+\]
+
+After extinction, define \(X_j=\mu\); its value then has no effect.
+
+Assume, with deterministic constants \(0<\mu\le1\) and \(\mu^2\le L\le\mu\),
+
+\[
+\mathbb E[X_j\mid\mathcal F_{j-1}]=\mu,\qquad
+\mathbb E[X_j^2\mid\mathcal F_{j-1}]\le L.
+\tag{24}
+\]
+
+Put
+
+\[
+b=\alpha^2,\qquad \rho=b(1-h\mu),\qquad
+Q_T=\sum_{j=1}^T b^{j-1}R_{j-1}X_j.
+\]
+
+For a radius-\(R\) query and fresh independent Gaussian values, define
+
+\[
+A=\theta^2\nu^2\frac{R^2}{r^2}.
+\]
+
+Then
+
+\[
+o_T[j]\mid\text{keys,query}\sim N(0,AQ_T),
+\]
+
+\[
+\boxed{
+\mathbb E Q_T=\mu M_T(\rho),\qquad
+\operatorname{Var}(Q_T)\le (L-\mu^2)M_T(\rho).
+}
+\tag{25}
+\]
+
+Moreover,
+
+\[
+\boxed{
+W_2\!\left(
+\mathcal L(o_T[j]),
+N(0,A\mu M_T(\rho))
+\right)^2
+\le A\frac{L-\mu^2}{\mu}.
+}
+\tag{26}
+\]
+
+The bound is uniform in \(T\), \(\alpha\), and \(\theta\in(0,2)\).
+
+**Proof.**
+
+The squared coefficient of the \(j\)-th innovation in reverse order is
+
+\[
+\theta^2\frac{R^2}{r^2}\,
+b^{j-1}R_{j-1}X_j.
+\]
+
+This proves the conditional Gaussian variance formula.
+
+The exact energy recurrence is
+
+\[
+R_j=R_{j-1}(1-hX_j).
+\]
+
+Conditional expectation gives \(\mathbb ER_j=(1-h\mu)^j\), which proves the expectation in (25).
+
+For the variance, the Doob martingale of \(Q_T\) satisfies
+
+\[
+\mathbb E[Q_T\mid\mathcal F_j]
+=
+Q_j+b^jR_j\mu M_{T-j}(\rho).
+\]
+
+Its increment is
+
+\[
+D_j=w_jR_{j-1}(X_j-\mu),
+\]
+
+where
+
+\[
+w_j=b^{j-1}[1-bh\mu M_{T-j}(\rho)].
+\]
+
+Because \(bh\mu\le1-\rho\), the bracket lies in \([0,1]\). Thus \(0\le w_j\le1\). The finite geometric identity
+
+\[
+M_T(b)-M_T(\rho)
+=(b-\rho)\sum_{j=1}^T b^{j-1}M_{T-j}(\rho)
+\]
+
+gives
+
+\[
+\sum_{j=1}^T w_j=M_T(\rho).
+\]
+
+Since \(0\le R_{j-1}\le1\),
+
+\[
+\mathbb ED_j^2\le(L-\mu^2)w_j.
+\]
+
+Orthogonality of martingale differences proves the variance bound.
+
+Finally let \(q_*=\mathbb EQ_T>0\), and couple the read and its Gaussian approximation through one independent \(Z\sim N(0,1)\):
+
+\[
+\widetilde o=\sqrt{AQ_T}\,Z,\qquad
+\widetilde g=\sqrt{Aq_*}\,Z.
+\]
+
+Then
+
+\[
+\begin{aligned}
+W_2^2
+&\le A\mathbb E(\sqrt{Q_T}-\sqrt{q_*})^2\\
+&\le A\,\frac{\operatorname{Var}(Q_T)}{q_*}\\
+&\le A\frac{L-\mu^2}{\mu}.
+\end{aligned}
+\]
+
+∎
+
+For conditional isotropy and delocalization,
+
+\[
+\mu=\frac1n,\qquad L\le\frac C{n^2},
+\]
+
+this becomes
+
+\[
+\boxed{
+W_2\le
+\theta\nu\frac Rr\sqrt{\frac{C-1}{n}}.
+}
+\tag{27}
+\]
+
+This is a genuine uniform growing-length theorem.
+
+A nondegenerate Gaussian limit **after RMS normalization** requires the relative error to vanish. The sufficient condition supplied by the proof is
+
+\[
+\boxed{
+\frac{L-\mu^2}{\mu^2M_T(\rho)}\longrightarrow0.
+}
+\tag{28}
+\]
+
+This distinction matters for rare writes. In Lemma 12, it requires an increasing effective number of bulk arrivals. For instance, if \(b_n=n^{-2}\) and \(T=n\), no bulk key occurs with probability tending to one. Multiplication by \(n\) makes the second moment order one, but the normalized read still converges to zero in probability.
+
+### Corollary 13a — Aspect-ratio limit with scalar decay  
+**Proved.**
+
+Assume the hypotheses of Theorem 13 with
+
+\[
+\mu_n=1/n,\qquad L_n\le C/n^2,
+\]
+
+and
+
+\[
+n(1-\alpha_n^2)\to a\ge0,\qquad
+\theta_n\to\theta_*\in[0,2],
+\]
+
+\[
+T_n/n\to\tau\in(0,\infty),\qquad R_n/r_n\to s_R,
+\qquad \nu_n\to\nu.
+\]
+
+Define
+
+\[
+h_*=\theta_*(2-\theta_*),
+\]
+
+\[
+F(g,\tau)=
+\begin{cases}
+(1-e^{-g\tau})/g,&g>0,\\
+\tau,&g=0.
+\end{cases}
+\]
+
+Then
+
+\[
+\boxed{
+o_{T_n}[j]\Rightarrow
+N\!\left(
+0,\nu^2s_R^2\theta_*^2F(a+h_*,\tau)
+\right).
+}
+\tag{29}
+\]
+
+For \(\tau=\infty\), the same statement holds with \(F(g,\infty)=1/g\), provided \(a+h_*>0\).
+
+**Proof.** We have
+
+\[
+n[1-\alpha_n^2(1-h_n/n)]\to a+h_*.
+\]
+
+The geometric-sum limit gives
+
+\[
+\frac1nM_{T_n}(\alpha_n^2(1-h_n/n))
+\to F(a+h_*,\tau).
+\]
+
+Apply (27). For \(\tau=\infty\) and \(a+h_*>0\), the terminal geometric power tends to zero and the same calculation applies. ∎
+
+### Corollary 13b — Tied current-key limit  
+**Proved.**
+
+Suppose the past reverse scan, initialized at \(u_T\), satisfies the same moment conditions. In particular, this holds for conditional iid isotropic delocalized keys. Then
+
+\[
+\boxed{
+o_{T_n}[j]\Rightarrow
+N\!\left(
+0,\theta_*^2\nu^2
+\left[1+(1-\theta_*)^2F(a+h_*,\tau)\right]
+\right).
+}
+\tag{30}
+\]
+
+**Proof.** Apply Theorem 13 to \(S_{T-1}^\top k_T\), then use your exact identity
+
+\[
+o_T=\theta v_T+\alpha(1-\theta)S_{T-1}^\top k_T.
+\]
+
+The current value innovation is independent of the past contribution. ∎
+
+### The corresponding read multipliers
+
+**Proved, under the preceding hypotheses.** To normalize one coordinate to unit RMS, the independent-query multiplier is asymptotically
+
+\[
+\boxed{
+\lambda_{\mathrm{read}}(\tau)
+=
+\frac{r}
+{\nu\theta R\sqrt{F(a+h,\tau)}}.
+}
+\tag{31}
+\]
+
+For the tied query it is
+
+\[
+\boxed{
+\lambda_{\mathrm{tied}}(\tau)
+=
+\frac1{
+\nu\theta
+\sqrt{1+(1-\theta)^2F(a+h,\tau)}
+}.
+}
+\tag{32}
+\]
+
+These formulas retain query radius explicitly. If \(r,\nu,\theta=\Theta(1)\) and \(R=\Theta(\sqrt n)\), (31) contains \(n^{-1/2}\). For \(q=k\), \(R=r\), and the tied read is already \(\Theta(1)\).
+
+These are RMS normalizers for the certified stochastic model. A maximal-update parametrization must additionally satisfy the tangent conditions below.
+
+---
+
+## 7. Why neither covariance nor fixed-\(T\) training proves the limit
+
+### Counterexample 14 — Isotropic covariance with a non-Gaussian limit  
+**Proved.**
+
+Take iid keys uniformly among \(\{\pm e_i:1\le i\le n\}\), and query \(q=re_1\). Then \(C=I/n\), but
+
+\[
+\|P_T^\top e_1\|^2=(1-\theta)^{2N_T},
+\qquad
+N_T\sim\operatorname{Binomial}(T,1/n).
+\]
+
+If \(T/n\to\tau\), then \(N_T\Rightarrow N\sim\operatorname{Poisson}(\tau)\), and the read converges to the Gaussian scale mixture with random variance
+
+\[
+\boxed{
+\nu^2\frac{\theta}{2-\theta}
+[1-(1-\theta)^{2N}].
+}
+\tag{33}
+\]
+
+At \(\theta=1\), the limit has an atom \(e^{-\tau}\) at zero and otherwise an \(N(0,\nu^2)\) component.
+
+**Proof.** Each visit to coordinate one multiplies its residual by \(1-\theta\); other keys leave it unchanged. Apply Theorem 8 and the elementary binomial-to-Poisson limit. ∎
+
+Its expected variance is nevertheless exactly the familiar \(1-e^{-h\tau}\) expression. Thus even the correct RMS profile does not identify the limiting law. Here the directional fourth moment is \(1/n\), rather than \(O(n^{-2})\).
+
+### Counterexample 15 — Failure inside the stated shared-map setting  
+**Proved.**
+
+Take the stationary constant stream \(x_t=x\), with \(\|x\|^2=d\), independent Gaussian \(W_k,W_q,W_v\), and a zero loss for any fixed number of training steps.
+
+All keys equal \(ru\), all values equal \(v\), and all queries equal \(q\). For \(\alpha=1\),
+
+\[
+S_T=\frac{1-(1-\theta)^T}{r}\,uv^\top,
+\]
+
+\[
+\boxed{
+o_T=\frac{q^\top u}{r}[1-(1-\theta)^T]v.
+}
+\tag{34}
+\]
+
+**Proof.** The state remains proportional to \(u\), and the scalar recurrence has ratio \(1-\theta\). Sum the geometric series. ∎
+
+Here \(q^\top u\sim N(0,\sigma_q^2)\), independently of \(v_j\sim N(0,\sigma_v^2)\). The limiting read is a product of Gaussians. At \(T\asymp n\), its RMS is \(O(1/r)\), while substituting the independent-key/value formula with \(R^2\asymp n\) gives \(O(\sqrt n/r)\).
+
+For the tied query,
+
+\[
+o_T=[1-(1-\theta)^T]v.
+\]
+
+This counterexample obeys the stated stationary-stream and shared-Gaussian-map assumptions.
+
+### Theorem 16 — What is sufficient for a joint finite-\(K\) limit  
+**Proved.**
+
+Index finitely many reads or trained snapshots by \(a\). Suppose that, conditional on an environment containing their key/query/gate schedules, they have a representation
+
+\[
+Y_a[j]=\sum_s A_{a,s}v_s[j]
+\]
+
+with shared fresh independent Gaussian innovations. Then
+
+\[
+Y[:,j]\mid\mathcal H_n\sim N(0,\Gamma_n),
+\qquad
+\Gamma_n=\nu^2AA^\top.
+\]
+
+If \(\Gamma_n\to\Gamma\) deterministic in probability, then
+
+\[
+Y[:,j]\Rightarrow N(0,\Gamma).
+\]
+
+If \(\Gamma_n\) converges to a random matrix, the limit is the corresponding Gaussian mixture.
+
+**Proof.** For every finite vector \(t\),
+
+\[
+\mathbb E[e^{it^\top Y}\mid\mathcal H_n]
+=e^{-\frac12t^\top\Gamma_nt}.
+\]
+
+The function on the right is bounded and continuous in \(\Gamma_n\). Taking expectations proves the assertion. ∎
+
+For a shared fresh Gaussian value map, replace \(\Gamma_n\) by
+
+\[
+\Gamma_n=\sigma_v^2 AGA^\top
+\]
+
+using Lemma 9.
+
+This identifies the actual missing joint theorem: one must establish the **cross-snapshot Gramians**, not only individual read variances. Training \(W_v\) on these same values does not automatically satisfy the fresh-innovation hypothesis.
+
+---
+
+## 8. Exact key paths and learning-rate certificates
+
+A memory horizon alone cannot determine these derivatives.
+
+### Lemma 17 — Exact key-path derivative  
+**Proved.**
+
+Treat positional keys as separate variables and hold queries and values fixed. Define
+
+\[
+\widetilde P_{t,s}=\alpha^{t-s}P_{t:s+1},
+\]
+
+\[
+w_s=v_s-\alpha S_{s-1}^\top k_s,\qquad
+b_{t,s}=\widetilde P_{t,s}^\top q_t.
+\]
+
+Then, for \(s\le t\),
+
+\[
+\boxed{
+D_{k_s}o_t[z]
+=
+\beta w_s(b_{t,s}^\top z)
+-\alpha\beta(k_s^\top b_{t,s})S_{s-1}^\top z.
+}
+\tag{35}
+\]
+
+**Proof.** Differentiate the update at \(s\):
+
+\[
+\delta S_s
+=\beta z w_s^\top-\alpha\beta k_s z^\top S_{s-1}.
+\]
+
+Propagate by \(\widetilde P_{t,s}\), transpose, and apply \(q_t\). ∎
+
+There are both write and erasure contributions. Their cancellation or alignment is not determined by forward RMS.
+
+For \(a_s=W_kx_s\ne0\), define
+
+\[
+A_s=\|a_s\|,\qquad \Pi_s=I-u_su_s^\top.
+\]
+
+The normalization derivative is
+
+\[
+D_{a_s}k_s=\frac r{A_s}\Pi_s.
+\]
+
+If \(g_s\) is the full positional key adjoint, including the direct query contribution when tied, then
+
+\[
+\boxed{
+\nabla_{W_k}L
+=\sum_s d_sx_s^\top,
+\qquad
+d_s=\frac r{A_s}\Pi_sg_s.
+}
+\tag{36}
+\]
+
+For untied queries, with \(\lambda_t=\partial L/\partial o_t\),
+
+\[
+\boxed{
+\nabla_{W_q}L
+=\sum_t(S_t\lambda_t)x_t^\top.
+}
+\tag{37}
+\]
+
+These follow directly from the chain rule.
+
+### Lemma 18 — The exact alignment quantity is a Gram form  
+**Proved.**
+
+For \(H=\sum_s a_sx_s^\top\), with \(G_{st}=x_s^\top x_t\),
+
+\[
+\boxed{
+\|H\|_F^2
+=\sum_{s,t}G_{st}\langle a_s,a_t\rangle.
+}
+\tag{38}
+\]
+
+Moreover,
+
+\[
+\lambda_{\min}(G)\sum_s\|a_s\|^2
+\le\|H\|_F^2
+\le\lambda_{\max}(G)\sum_s\|a_s\|^2.
+\]
+
+**Proof.** Expand the Frobenius square, then apply the spectral bounds on \(G\) to each coordinate row of the matrix with columns \(a_s\). ∎
+
+For \(\|x_s\|^2=d\) and \(a_s=a\),
+
+| Inputs | Squared gradient norm |
+|---|---:|
+| Orthogonal inputs | \(dT\|a\|^2\) |
+| Repeated identical input | \(dT^2\|a\|^2\) |
+
+Thus treating all positions as aligned can overstate the squared gradient by \(T\). With repeated inputs but \(\sum_s a_s=0\), the gradient is zero.
+
+Fixed-dimensional inputs permit persistent correlations; they do not by themselves prove non-cancellation. Growing-dimensional inputs do not by themselves imply orthogonality. The exact object is (38).
+
+### Theorem 19 — Exact finite-step key-angle certificate  
+**Proved.**
+
+For SGD, define
+
+\[
+b_s=\sum_tG_{st}d_t.
+\]
+
+Then the updated preactivation is exactly
+
+\[
+a_s'=a_s-\eta b_s.
+\]
+
+Write \(b_s=b_s^\parallel u_s+b_s^\perp\), with \(b_s^\perp\perp u_s\). If
+
+\[
+\eta|b_s^\parallel|\le A_s/2,
+\]
+
+then
+
+\[
+\boxed{
+\tan\angle(u_s,u_s')
+=
+\frac{\eta\|b_s^\perp\|}
+{A_s-\eta b_s^\parallel}.
+}
+\tag{39}
+\]
+
+In particular, also imposing \(\eta\|b_s^\perp\|\le cA_s\) bounds the angle by \(\arctan(2c)\).
+
+**Proof.** Normalize
+
+\[
+a_s'=(A_s-\eta b_s^\parallel)u_s-\eta b_s^\perp.
+\]
+
+The two displayed components are orthogonal, and the parallel coefficient is positive. ∎
+
+For orthogonal inputs, \(G=dI\), this simplifies to
+
+\[
+\boxed{
+\tan\angle(u_s,u_s')
+=
+\eta\,\frac{dr\|\Pi_sg_s\|}{A_s^2}.
+}
+\tag{40}
+\]
+
+For repeated inputs, replace the positional adjoint by its sum.
+
+For Adam, the same geometric certificate applies with \(b_s=Ux_s\), where \(U=\widehat m/(\sqrt{\widehat v}+\epsilon)\). Its coordinatewise transformation generally prevents replacing \(U\) by the SGD Gram formula.
+
+### Theorem 20 — Exact query learning-rate rule for a specified objective  
+**Proved.**
+
+Freeze keys and values. Let
+
+\[
+f(W_q)=\sum_t\lambda_t^\top o_t
+\]
+
+for fixed \(\lambda_t\), and train the query block on \(L=\tfrac12(f-y)^2\). Let \(J=\nabla_{W_q}f\). Since \(f\) is affine in \(W_q\),
+
+\[
+\boxed{
+f(W_q')-y
+=(1-\eta\|J\|_F^2)(f(W_q)-y)
+}
+\tag{41}
+\]
+
+for SGD.
+
+Thus the exact contraction interval is
+
+\[
+0<\eta\|J\|_F^2<2.
+\]
+
+At the first bias-corrected Adam step,
+
+\[
+\boxed{
+f(W_q')-y
+=
+\left[
+1-\eta
+\sum_{ij}
+\frac{J_{ij}^2}{|f-y||J_{ij}|+\epsilon}
+\right](f-y).
+}
+\tag{42}
+\]
+
+**Proof.** Substitute the respective update directions into the affine map \(f\). ∎
+
+These are concrete engine rules. They depend on \(\tau\) through the states and adjoints, but cannot be reduced to functions of \(\tau\) alone.
+
+### Corollary 20a — Conditional exponent conversion  
+**Proved.**
+
+Suppose a scalar observable has \(\Theta(n^p)\) active Jacobian entries, each of magnitude \(\Theta(n^g)\), with uniform upper and lower constants; assume \(|f-y|=\Theta(1)\) and \(\epsilon=\Theta(n^e)\). Then the response-preserving learning-rate powers are
+
+\[
+\boxed{
+\eta_{\mathrm{SGD}}=\Theta(n^{-p-2g}),
+}
+\]
+
+\[
+\boxed{
+\eta_{\mathrm{Adam}}
+=\Theta(n^{-p-2g+\max(g,e)}).
+}
+\tag{43}
+\]
+
+**Proof.** Sum the terms in (41) and (42), bounding every numerator and denominator by their stated powers and constants. ∎
+
+For the key map this is a first-order observable rule; the finite-angle certificate is additionally needed. For the affine query block, (41)–(42) are exact.
+
+There is no universal numerical \(g\) under the question’s hypotheses. Sum versus mean loss over \(T\asymp n\) already changes SGD exponents by one. Input Gram geometry, cancellation, normalization denominators, and output reduction over \(m\) introduce further choices.
+
+All formulas above use the effective \(W\) coordinates. If the engine stores \(W=c_nA\), then chain rule and moment scaling give
+
+\[
+\eta^{\mathrm{SGD}}_{\mathrm{eff}}=c_n^2\eta_A,
+\]
+
+\[
+\eta^{\mathrm{Adam}}_{\mathrm{eff}}=c_n\eta_A,\qquad
+\epsilon_{\mathrm{eff}}=\epsilon_A/c_n.
+\tag{44}
+\]
+
+---
+
+## 9. The tied degeneracy and the exponent near \(\theta=1\)
+
+### Theorem 21 — Exact tied key-gradient factor  
+**Proved.**
+
+Hold \(r,\beta,\alpha\) fixed, and assume \(W_k\) influences the loss only through the tied reads. Put \(\delta=1-\theta\). Then
+
+\[
+o_t=\theta v_t+\alpha\delta F_t(W_k),
+\qquad F_t=S_{t-1}^\top k_t,
+\]
+
+so
+
+\[
+\boxed{
+D_{W_k}o_t=\alpha\delta\,D_{W_k}F_t.
+}
+\tag{45}
+\]
+
+At \(\theta=1\), the raw key gradient is exactly zero for every width, length, and parameter configuration.
+
+**Proof.** Differentiate your supplied tied-read identity. ∎
+
+This cancellation requires actual parameter tying. Evaluating two independent maps at equal numerical outputs does not make their separate gradients vanish.
+
+If Adam carries momentum from earlier steps with \(\theta\ne1\), the parameter update need not vanish at the crossing. The read remains independent of \(W_k\) while \(\theta=1\).
+
+If \(\beta\) is trained, its derivative generally does not vanish:
+
+\[
+\boxed{
+\left.\partial_\beta o_t\right|_{\theta=1}
+=r^2\bigl(v_t-\alpha S_{t-1}^\top k_t\bigr).
+}
+\tag{46}
+\]
+
+This follows by differentiating the tied identity and observing that the term differentiating \(F_t\) is multiplied by \(1-\theta\).
+
+A lower bound is essential for any nearby exponent. With identical inputs, all keys share one direction and the tied read is independent of that direction for **every** \(\theta\), so the key gradient can vanish throughout \((0,2)\).
+
+### Theorem 22 — SGD/Adam crossover near the degeneracy  
+**Proved.**
+
+Suppose \(\delta\) is fixed throughout the optimizer history, moments start at zero, and
+
+\[
+g_j=\delta\,\bar g_j.
+\]
+
+Then Adam’s direction is exactly
+
+\[
+\boxed{
+U_j=
+\frac{\delta\,\widehat{\bar m}_j}
+{|\delta|\sqrt{\widehat{\bar v}_j}+\epsilon}.
+}
+\tag{47}
+\]
+
+**Proof.** The first moment is linear in gradients and the second moment is quadratic:
+
+\[
+\widehat m_j=\delta\widehat{\bar m}_j,\qquad
+\widehat v_j=\delta^2\widehat{\bar v}_j.
+\]
+
+Substitute. ∎
+
+Assuming the residual Jacobians and optimizer moments are nondegenerate and introduce no additional powers, the extra gap dependence is:
+
+| Regime | Key/parameter movement | Linearized read movement | LR compensation for fixed key movement |
+|---|---:|---:|---:|
+| SGD | \(\eta|\delta|\) | \(\eta\delta^2\) | \(|\delta|^{-1}\) |
+| Adam, \(\epsilon\ll|\delta|\sqrt{\bar v}\) | \(\eta\) | \(\eta|\delta|\) | \(1\) |
+| Adam, \(\epsilon\gg|\delta|\sqrt{\bar v}\) | \(\eta|\delta|/\epsilon\) | \(\eta\delta^2/\epsilon\) | \(\epsilon/|\delta|\) |
+
+Thus if \(|1-\theta_n|\asymp n^{-\zeta}\), SGD needs an additional \(+\zeta\) learning-rate exponent to maintain key movement. Adam needs no additional exponent in its normalized regime.
+
+Maintaining a linearized read change would instead suggest \(\delta^{-2}\) for SGD and \(|\delta|^{-1}\) for normalized Adam. Those are not automatically valid finite-step scalings.
+
+For example, if \(f=c+\delta F\) and \(\|\nabla^2F\|_{\mathrm{op}}\le H\) along the SGD segment, Taylor’s theorem gives
+
+\[
+f(W-\eta\nabla f)-f(W)
+=-\eta\delta^2\|\nabla F\|^2+R,
+\]
+
+\[
+|R|\le\frac H2\eta^2|\delta|^3\|\nabla F\|^2.
+\]
+
+The relative error is at most \(H\eta|\delta|/2\). Hence \(\eta\asymp\delta^{-2}\) is not uniformly justified as \(\delta\to0\).
+
+---
+
+## 10. Per-channel decay and the contraction boundary
+
+### Theorem 23 — Exact per-channel operator  
+**Proved.**
+
+For the executed order
+
+\[
+A_t=B_tD,
+\]
+
+with deterministic diagonal \(D\), the covariance operator is
+
+\[
+\boxed{
+\Phi_D(X)=\mathcal L(DXD).
+}
+\tag{48}
+\]
+
+For \(X\succeq0\),
+
+\[
+\operatorname{tr}\Phi_D(X)
+=\operatorname{tr}[D(I-hC)DX].
+\]
+
+Consequently,
+
+\[
+\sigma_{\min}(D)^2(1-hc_+)\operatorname{tr}X
+\le\operatorname{tr}\Phi_D(X)
+\le\|D\|_{\mathrm{op}}^2(1-hc_-)\operatorname{tr}X.
+\tag{49}
+\]
+
+**Proof.** Substitute \(DXD\) into (3), then use the trace identity (7). ∎
+
+For the opposite order \(A=DB\), the operator is \(D\mathcal L(X)D\). These generally differ.
+
+For jointly random or adapted gates and keys, the exact forward contraction matrix is
+
+\[
+\boxed{
+\mathbb E[
+D_t(I-h_tu_tu_t^\top)D_t
+\mid\mathcal F_{t-1}
+].
+}
+\tag{50}
+\]
+
+No factorization into separate gate and key expectations is justified without an additional hypothesis.
+
+### Corollary 23a — A robust covariance ceiling  
+**Proved.**
+
+For \(A_t=B_tD_t\), assume \(\|D_t\|_{\mathrm{op}}\le1\), constant \(\theta\in(0,2)\), and fresh Gaussian values conditional on the full schedule. Then
+
+\[
+\boxed{
+\operatorname{Cov}(S_T[:,j]\mid\text{schedule})
+\preceq
+\frac{a_v}{h}(I-A_{T:1}A_{T:1}^\top)
+\preceq\frac{a_v}{h}I.
+}
+\tag{51}
+\]
+
+**Proof.**
+
+\[
+I-A_tA_t^\top
+=h u_tu_t^\top+B_t(I-D_tD_t^\top)B_t
+\succeq h u_tu_t^\top.
+\]
+
+Insert this inequality into the same telescoping sum used in Theorem 8. ∎
+
+The tied cancellation at \(\theta=1\) survives the order \(BD_t\), since
+
+\[
+k_t^\top B_tD_t=0.
+\]
+
+It need not survive the order \(D_tB_t\).
+
+### Theorem 24 — Behavior near \(\theta=2\)  
+**Proved.**
+
+At \(\theta=2\), every \(B_t\) is an orthogonal reflection, so there is no ungated energy erasure for any key sequence.
+
+For isotropic delocalized keys with
+
+\[
+\theta_n=2-c_0n^{-a},\qquad c_0>0,\ a>0,
+\]
+
+\[
+h_n\sim2c_0n^{-a},
+\qquad
+\boxed{
+\frac n{h_n}\sim\frac{n^{1+a}}{2c_0}.
+}
+\tag{52}
+\]
+
+At fixed \(T/n\to\tau<\infty\), the independent-query variance tends to
+
+\[
+\boxed{
+4\nu^2(R/r)^2\tau.
+}
+\tag{53}
+\]
+
+At the longer scale \(Th_n/n\to s>0\),
+
+\[
+\boxed{
+\operatorname{Var}(o_T[j])
+\sim
+\frac{2\nu^2}{c_0}(R/r)^2
+n^a(1-e^{-s}).
+}
+\tag{54}
+\]
+
+**Proof.** The reflection statement follows from \(B_t^2=I\). The expansion of \(h_n\) is elementary. Equations (53)–(54) follow from the supplied finite-\(n\) variance formula, or from Theorem 13 and the corresponding geometric-sum limits. ∎
+
+Thus the horizon-matched read multiplier contains \(n^{-a/2}\), in addition to the query-radius factor.
+
+For a directly trained \(\theta\), a concrete sufficient condition to remain in the contraction interval is
+
+\[
+|\Delta\theta|
+\le c\min(\theta,2-\theta),\qquad 0<c<1.
+\tag{55}
+\]
+
+A learning-rate exponent for this condition still depends on the actual \(\theta\)-update direction.
+
+For time-varying \(\theta_t\in(0,2)\), write \(h_t=\theta_t(2-\theta_t)\). If
+
+\[
+c_-\le\frac{\beta_t^2r_t^2\nu_t^2}{h_t}\le c_+,
+\]
+
+then the same telescoping identity gives
+
+\[
+c_-(I-P_TP_T^\top)
+\preceq Q_T^{\mathrm{cond}}
+\preceq c_+(I-P_TP_T^\top).
+\tag{56}
+\]
+
+This remains valid without an iid key law.
+
+---
+
+## 11. A stronger generalization: the trained directional exposure clock
+
+The most useful replacement for a scalar \(n/h\) horizon is a quantity that follows the direction of surviving energy.
+
+### Theorem 25 — Predictable exposure approximation  
+**Proved.**
+
+For an adapted product, write
+
+\[
+R_T=\prod_{j=1}^T(1-Y_j),\qquad 0\le Y_j\le1.
+\]
+
+For delta erasure, \(Y_j=hX_j\). Define
+
+\[
+\mathcal A_T=\sum_{j=1}^T
+\mathbb E[Y_j\mid\mathcal F_{j-1}],
+\qquad
+\mathcal E_T=\sum_{j=1}^T\mathbb EY_j^2.
+\]
+
+Then
+
+\[
+\boxed{
+\mathbb E|R_T-e^{-\mathcal A_T}|
+\le \frac12\mathcal E_T+\sqrt{\mathcal E_T}.
+}
+\tag{57}
+\]
+
+**Proof.** For \(0\le y\le1\),
+
+\[
+0\le e^{-y}-(1-y)\le y^2/2.
+\]
+
+Telescoping products, whose factors lie in \([0,1]\), gives
+
+\[
+\left|\prod_j(1-Y_j)-e^{-\sum_jY_j}\right|
+\le\frac12\sum_jY_j^2.
+\]
+
+The difference \(\sum_jY_j-\mathcal A_T\) is a martingale sum with second moment at most \(\mathcal E_T\). Since \(e^{-x}\) is 1-Lipschitz on \([0,\infty)\), Cauchy–Schwarz gives the remaining \(\sqrt{\mathcal E_T}\) term. ∎
+
+Here the exposure clock is
+
+\[
+\boxed{
+\mathcal A_T
+=
+h\sum_j
+\widehat Z_{j-1}^{\top}
+\mathbb E[U_jU_j^\top\mid\mathcal F_{j-1}]
+\widehat Z_{j-1}.
+}
+\tag{58}
+\]
+
+If \(\mathcal E_T\to0\) and \(\mathcal A_T\to\Lambda\), then
+
+\[
+R_T\to e^{-\Lambda}.
+\]
+
+Under Theorem 8, a deterministic \(\Lambda\) gives a Gaussian read limit; a random \(\Lambda\) gives a Gaussian scale mixture.
+
+This result accommodates trained anisotropy without assuming that a covariance eigenvector remains the direction carrying surviving energy. The mixed-spike calculation shows precisely why that assumption can fail.
+
+---
+
+## 12. What the engine can soundly emit
+
+**Proved consequences of the results above:**
+
+| Quantity | Sound rule |
+|---|---|
+| Trained coverage | Certify it on the reachable subspace; use (1)–(2) when fresh Gaussian inputs and singular-value bounds apply. |
+| Energy memory | Use \(\mathcal L\), a conditional contraction bound, or the directional exposure clock. Covariance eigenvalues alone are insufficient. |
+| Read RMS | Use the actual write/value Gram matrix. Under independent innovations, use the exact product identity or \(\mu M_T(\alpha^2(1-h\mu))\). |
+| Growing \(T\) | Permit it when the quantitative moment/Gram conditions are certified. Theorem 13 is uniform in \(T\). |
+| Gaussian limit | Check conditional-variance concentration, including the relative condition (28) when normalizing RMS. |
+| Query learning rate | Use the tangent Gram coefficient; (41)–(42) are exact for the specified affine query-block objective. |
+| Key learning rate | Use the write-plus-erasure derivative, normalization Jacobian, input Gram form, and finite-angle certificate. |
+| Tied \(\theta=1\) | Emit an exact zero key derivative, while preserving the value path and generally nonzero \(\beta\) derivative. |
+| \(\theta\to2\) | Track the clock \(Th_n/n\) and gate decay jointly; do not substitute a width-independent \(h\). |
+
+**What remains unproved for the full trained network is not the algebra of the erasing scan.** It is the training-specific assertion that, after each of the \(K\) updates, the actual key/query/value process satisfies the reverse directional moment bounds, value-Gram limits, and tangent non-cancellation conditions.
+
+Those conditions cannot be inferred from “maximal update” and fixed \(K\) alone. Once they are established for a specified input process, loss, and optimizer parametrization, the results above supply the growing-memory read limit and the corresponding scaling rules without treating \(n/h\), positional alignment, or a Gaussian limit as defaults.

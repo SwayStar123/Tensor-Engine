@@ -1,0 +1,1507 @@
+## 1. Result and scope
+
+**Proved.** The joint width–depth claim is **false under the stated assumptions**.
+
+There are two distinct obstructions:
+
+1. At initialization, the supremum over the sphere can select inputs at which a permitted smooth activation has a polynomially large derivative.
+2. After one admissible Adam step, even a fixed training input can be steered into such a region. The dependence on other layers’ noise is essential to this example.
+
+There is also a substantial positive result:
+
+> **Proved.** At initialization, along any fixed finite collection of input trajectories, the requested high-Schatten certificate holds uniformly in width and sufficiently large depth. In the iterated limit \(L\to\infty\) followed by \(n\to\infty\), initial data transport is actually bounded in probability.
+
+Here is the distinction precisely.
+
+| Quantity and limit | Result |
+|---|---|
+| Initial \(Z^{\mathrm{data}}\), uniformly in sufficiently large \(L\) | **Proved:** subpolynomial in \(n\), with the requested high-Schatten certificate |
+| Initial \(Z^{\mathrm{data}}\), \(L\to\infty\) first | **Proved:** bounded in probability, with an explicit tail bound |
+| Initial \(Z^{\mathrm{sph}}\), uniformly in \(L\) | **Proved false:** a single block can have polynomial amplification |
+| Trained \(Z^{\mathrm{data}}\), uniformly in \(L\) | **Proved false:** one Adam step gives a polynomial counterexample |
+| Trained \(Z^{\mathrm{sph}}\), uniformly in \(L\) | **Proved false:** it dominates \(Z^{\mathrm{data}}\) |
+| Initial \(Z^{\mathrm{data}}\), \(1/2<\alpha<1\) | **Proved:** tends to \(1\) at each fixed width; an explicit sufficient joint regime is given below |
+| Trained or spherical transport, \(L\to\infty\) first | **Not settled by these counterexamples.** I do not claim a general width bound for these iterated limits |
+
+The trained counterexample uses a deterministic, smooth, bounded auxiliary parameter loss. Your assumptions do not restrict the loss to a prescribed function of the final network output. If that restriction is intended, it is an additional hypothesis, and the counterexample should not be represented as a counterexample to that narrower problem.
+
+I take the fixed-width theorem, its pullback bound, the high-Schatten certificate, and the moving-frame/interval-Doob statements in your question as given.
+
+### Quantifiers
+
+For uniform subpolynomiality, I use
+\[
+\forall \varepsilon>0,\qquad
+\lim_{n\to\infty}\sup_{L\ge L_*}
+\mathbb P(Z_{n,L}>n^\varepsilon)=0,
+\tag{1.1}
+\]
+with \(L_*\) independent of \(n\).
+
+This differs from
+\[
+\forall \varepsilon>0,\qquad
+\lim_{n\to\infty}\limsup_{L\to\infty}
+\mathbb P(Z_{n,L}>n^\varepsilon)=0.
+\tag{1.2}
+\]
+
+For data transport, the evaluation points are the executed streams:
+\[
+T_{m\leftarrow\ell}^u\bigl(h_\ell^u(x_i)\bigr),
+\qquad i=1,\dots,N,
+\]
+where the initial streams are deterministic, or independent of initialization, and \(N\) is fixed.
+
+---
+
+# 2. Initial data transport: a uniform high-Schatten theorem
+
+This part does not require a stochastic-flow limit.
+
+## Theorem 2.1 — Initial data high-Schatten certificate
+
+**Proved.** Assume the initialization in the question, \(n\ge4\), and \(\alpha\ge1/2\). Define
+\[
+d=n-1,\qquad c=L^{-\alpha},\qquad s=\frac{c}{1-c}.
+\]
+
+For \(G\sim N(0,1)\), put
+\[
+\mu_p=\mathbb E|\phi'(G)|^p,
+\qquad
+b_0=10\left(1+\frac{\sqrt{\mu_2}}{\rho}\right).
+\]
+All \(\mu_p\) are finite by polynomial growth.
+
+The following explicit constants will suffice:
+\[
+M_p=9^p+p\,4^p\Gamma(p/2),
+\]
+\[
+K_p=\frac43\,\rho^{-p}M_{2p}\sqrt{\mu_{2p}},
+\qquad
+E_p=10^p(1+K_p).
+\]
+For a dyadic integer \(q=2^j\ge1\), define
+\[
+C_q
+=
+2qb_0+
+\sum_{k=2}^{2q}\binom{2q}{k}E_k,
+\tag{2.1}
+\]
+\[
+B_q=
+\left(\frac{2q}{2q-1}\right)^{4q}
+\exp(2C_q+8qb_0).
+\tag{2.2}
+\]
+Let
+\[
+L_*=\left\lceil\max\{16,4b_0\}\right\rceil.
+\]
+
+Then, for \(N\) initial input streams,
+\[
+\boxed{
+\frac1{n-1}\,
+\mathbb E\!
+\left[
+\max_{i\le N}\sup_{\ell<m}
+\left\|
+T_{m\leftarrow\ell}\bigl(h_\ell(x_i)\bigr)
+\right\|_{S_{2q}}^{2q}
+\right]
+\le N B_q
+}
+\tag{2.3}
+\]
+uniformly over \(n\ge4\) and \(L\ge L_*\).
+
+Consequently,
+\[
+\boxed{
+\sup_{L\ge L_*}
+\mathbb P\!\left(
+Z^{\mathrm{data}}_{n,L}>n^\varepsilon
+\right)
+\le
+NB_q\,n^{1-2q\varepsilon}.
+}
+\tag{2.4}
+\]
+
+For nondyadic \(q\), a constant follows by interpolation from the next dyadic integer. Thus this proves the certificate for every fixed integer \(q\).
+
+The constants are deliberately conservative.
+
+## Lemma 2.2 — Gaussian branch derivative moments
+
+**Proved.** Fix deterministic \(h\in S_{\sqrt n}\), and let
+\(E:\mathbb R^d\to T_hS_{\sqrt n}\) be an isometric embedding. Set
+\[
+D_p=d^{-1/p}\|DB(h)E\|_{S_p}.
+\]
+Then
+\[
+\mathbb E D_p^p\le K_p.
+\tag{2.5}
+\]
+
+For every unit tangent vector \(v\), the sharper directional estimate
+\[
+\mathbb E\|DB(h)v\|^{2k}\le U_{2k},
+\qquad
+U_{2k}:=
+\rho^{-2k}\bigl((2k-1)!!\bigr)^2\mu_{2k}
+\tag{2.6}
+\]
+also holds.
+
+### Proof
+
+First, for an \(n\times n\) Gaussian matrix \(W\) with entry variance \(1/n\), a \(1/4\)-net of the unit sphere has at most \(9^n\) points. Approximating both arguments of the bilinear form gives
+\[
+\mathbb P(\|W\|_{\mathrm{op}}>t)
+\le
+2\exp\!\left(n\left(2\log9-\frac{t^2}{8}\right)\right).
+\]
+For \(t\ge9\), this is at most \(2e^{-t^2/16}\). Integrating the tail yields
+\[
+\mathbb E\|W\|_{\mathrm{op}}^p\le M_p.
+\tag{2.7}
+\]
+
+Write
+\[
+\mathcal N_\rho(F)
+=\frac{F}{\sqrt{\rho^2+\|F\|^2/n}}.
+\]
+Its derivative satisfies
+\[
+\|D\mathcal N_\rho(F)\|_{\mathrm{op}}\le\rho^{-1}.
+\]
+Therefore
+\[
+\|DB(h)E\|_{S_p}
+\le
+\rho^{-1}\|W_b\|_{\mathrm{op}}\|W_a\|_{\mathrm{op}}
+\left(\sum_i|\phi'((W_ah)_i)|^p\right)^{1/p}.
+\]
+Each \((W_ah)_i\) is standard normal. Independence of \(W_b\), Cauchy–Schwarz, and \(n/(n-1)\le4/3\) give (2.5).
+
+For (2.6), \(W_ah\) and \(\sqrt n\,W_av\) are independent standard Gaussian vectors because \(h\perp v\). Conditional on
+\[
+z=W_ah,\qquad \xi=\sqrt n\,W_av,
+\]
+the vector
+\[
+W_b\operatorname{diag}(\phi'(z))\,\frac{\xi}{\sqrt n}
+\]
+is isotropic Gaussian. Also,
+\[
+\mathbb E(\chi_n^2/n)^k
+=\prod_{j=0}^{k-1}(1+2j/n)
+\le(2k-1)!!.
+\]
+Jensen’s inequality gives
+\[
+\mathbb E\left(
+\frac1n\sum_i\phi'(z_i)^2\xi_i^2
+\right)^k
+\le
+\mu_{2k}(2k-1)!!.
+\]
+Multiplying these bounds and using the branch-normalizer derivative bound proves (2.6). ∎
+
+## Lemma 2.3 — Moving-frame expansion
+
+**Proved.** Suppose \(c\le1/4\), hence \(s\le1/3\). Let \(A\) denote the initial block derivative in its minimal-rotation frame. Then
+\[
+A=I+sH+s^2R,
+\tag{2.8}
+\]
+where
+\[
+\mathbb EH=0,
+\]
+and
+\[
+d^{-1/p}\|R\|_{S_p}\le10(1+D_p).
+\tag{2.9}
+\]
+For each fixed unit vector \(v\in\mathbb R^d\),
+\[
+\|Rv\|\le10(1+\|DB(h)Ev\|).
+\tag{2.10}
+\]
+
+In particular,
+\[
+\mathbb EA=\lambda I,\qquad
+|\lambda-1|\le b_0s^2,
+\tag{2.11}
+\]
+and
+\[
+\frac1d\mathbb E\|A-I\|_{S_p}^p\le E_p s^p.
+\tag{2.12}
+\]
+
+### Proof
+
+The initial block can be written exactly as
+\[
+f(h)=N_r(h+sB(h)).
+\]
+Set
+\[
+x=h/r,\quad \zeta=B(h)/r,\quad b=\langle x,\zeta\rangle,
+\quad d_0=\|x+s\zeta\|.
+\]
+We have \(\|\zeta\|\le1\), so
+\[
+1-s\le d_0\le1+s.
+\]
+
+Write the new unit point as
+\[
+y=\frac{x+s\zeta}{d_0}=a x+w,
+\qquad w\perp x.
+\]
+Then \(a>0\) and \(\|w\|\le3s/2\). Identify \(w\) with its coordinates in the tangent frame, and put
+\[
+X=E^*DB(h)E,\qquad z^*=x^*DB(h)E.
+\]
+The elementary formula for the rotation taking \(x\) to \(y\) gives
+\[
+A=d_0^{-1}
+\left[
+I+sX-\frac{ww^*}{1+a}(I+sX)-s wz^*
+\right].
+\tag{2.13}
+\]
+
+The scalar estimates
+\[
+|d_0^{-1}-1|\le\frac32s,
+\qquad
+|d_0^{-1}-1+sb|\le4s^2
+\tag{2.14}
+\]
+follow from Taylor’s theorem for \(u\mapsto\|x+u\zeta\|^{-1}\); its second derivative has absolute value at most \(2(1-u)^{-3}\).
+
+Substitute (2.14) into (2.13). The first-order term is
+\[
+H=X-bI.
+\]
+The remaining terms, using \(\|w\|\le3s/2\), \(d_0^{-1}\le3/2\), and \(1+a\ge1\), satisfy (2.9) and (2.10). These bounds use only Schatten ideal inequalities and the corresponding vector inequalities.
+
+The transformation \(W_b\mapsto-W_b\) sends \((B,DB)\) to \((-B,-DB)\). Thus \(\mathbb EH=0\). Conjugation invariance gives \(\mathbb EA=\lambda I\), and (2.10), followed by (2.6) with \(k=1\), proves (2.11).
+
+Finally,
+\[
+d^{-1/p}\|A-I\|_{S_p}
+\le s(1+D_p)+10s^2(1+D_p)
+\le5s(1+D_p).
+\]
+Taking \(p\)-th moments proves (2.12). ∎
+
+## Lemma 2.4 — One-step trace moment
+
+**Proved.** For every integer \(q\ge1\),
+\[
+\frac1d\mathbb E\operatorname{tr}(A^*A)^q
+\le1+C_qs^2.
+\tag{2.15}
+\]
+
+### Proof
+
+Put \(V=A-I\), and expand
+\[
+(A^*A)^q
+=\bigl((I+V^*)(I+V)\bigr)^q.
+\]
+There are \(2q\) factors. The linear terms contribute
+\[
+q\,\operatorname{tr}(V+V^*),
+\]
+whose normalized expectation is at most \(2qb_0s^2\).
+
+A term containing \(k\ge2\) occurrences of \(V\) or \(V^*\) has normalized trace bounded in absolute value by
+\[
+\frac1d\|V\|_{S_k}^k
+\]
+by Schatten Hölder. There are \(\binom{2q}{k}\) such terms. Equation (2.12) and \(s^k\le s^2\) prove (2.15). ∎
+
+## Lemma 2.5 — Isotropic product trace inequality
+
+**Proved.** Let \(A\) have a conjugation-invariant law, and let \(P\) be deterministic. For dyadic \(q\),
+\[
+\mathbb E\|AP\|_{S_{2q}}^{2q}
+\le
+\left(\frac1d\mathbb E\|A\|_{S_{2q}}^{2q}\right)
+\|P\|_{S_{2q}}^{2q}.
+\tag{2.16}
+\]
+
+### Proof
+
+We need the dyadic case of
+\[
+\operatorname{tr}(M^{1/2}XM^{1/2})^q
+\le \operatorname{tr}(M^qX^q),
+\qquad M,X\succeq0.
+\tag{2.17}
+\]
+This is a case of the Araki–Lieb–Thirring inequality; the following argument supplies the particular version needed here. [arxiv.org](https://arxiv.org/abs/1204.3418?utm_source=chatgpt.com)
+
+For positive definite \(X,Y\),
+\[
+\operatorname{spr}(XY)^2
+\le\|XY\|_{\mathrm{op}}^2
+=\operatorname{spr}(X^2Y^2),
+\]
+where \(\operatorname{spr}\) is spectral radius. Iteration proves the corresponding inequality for powers \(q=2^j\).
+
+Apply the same argument to each exterior power \(\bigwedge^kX,\bigwedge^kY\). This shows that the eigenvalues of \((XY)^q\) are log-majorized by those of \(X^qY^q\), with equality of the total products.
+
+For completeness, log-majorization implies the required sum inequality as follows. For sorted lists \(a\prec b\),
+\[
+\sum_i(a_i-t)_+
+=
+\max_k\left(\sum_{i\le k}a_i-kt\right)
+\le
+\max_k\left(\sum_{i\le k}b_i-kt\right).
+\]
+Integrate against \(e^t\,dt\), using equality of the total sums of \(a_i,b_i\), to get
+\[
+\sum_i e^{a_i}\le\sum_i e^{b_i}.
+\]
+Regularization by adding \(\varepsilon I\), followed by continuity, handles semidefinite matrices. This proves (2.17).
+
+Apply (2.17) with \(X=A^*A\) and \(M=PP^*\). Conjugation invariance gives
+\[
+\mathbb E(A^*A)^q
+=
+\left(\frac1d\mathbb E\operatorname{tr}(A^*A)^q\right)I.
+\]
+Taking expectations proves (2.16). ∎
+
+## Proof of Theorem 2.1
+
+Along one input trajectory, use the given iid moving-frame representation and put
+\[
+P_j=A_{j-1}\cdots A_0.
+\]
+Lemmas 2.4–2.5 imply
+\[
+\mathbb E\|P_L\|_{S_{2q}}^{2q}
+\le d(1+C_qs^2)^L
+\le d e^{C_qLs^2}.
+\tag{2.18}
+\]
+
+For \(L\ge L_*\),
+\[
+s^2\le2L^{-2\alpha},\qquad
+Ls^2\le2,\qquad
+\lambda\ge\frac12.
+\]
+Apply the given interval Doob inequality. Removing its \(\lambda\)-normalization costs at most
+\[
+\max(1,\lambda^{-2qL})
+\le e^{4qb_0Ls^2}.
+\]
+Hence
+\[
+\frac1d\mathbb E\sup_{\ell<m}
+\|P_{m\leftarrow\ell}\|_{S_{2q}}^{2q}
+\le
+\left(\frac{2q}{2q-1}\right)^{4q}
+e^{(C_q+4qb_0)Ls^2}.
+\tag{2.19}
+\]
+This is bounded by \(B_q\).
+
+For \(N\) inputs, bound the maximum by the sum. No independence between input trajectories is required.
+
+For a nondyadic \(q\), choose the next dyadic \(Q\ge q\). Normalized Schatten monotonicity and Jensen give
+\[
+\mathbb E\sup
+\frac{\|P\|_{S_{2q}}^{2q}}d
+\le
+\left(
+\mathbb E\sup
+\frac{\|P\|_{S_{2Q}}^{2Q}}d
+\right)^{q/Q}.
+\]
+Finally apply your high-Schatten certificate. ∎
+
+---
+
+# 3. Initial data transport is bounded in the depth-first limit
+
+The preceding theorem uses fixed moments. To obtain boundedness, retain the \(1/n\) variance of a directional first-order increment.
+
+## Lemma 3.1 — Directional moment growth
+
+**Proved.** Put
+\[
+V_0=1+\frac{\mu_2}{\rho^2}.
+\]
+For an integer \(q\ge1\), define
+\[
+J_q=
+1000\binom q2(1+U_4)
++
+\sum_{k=3}^q\binom qk24^k(1+U_{2k}),
+\tag{3.1}
+\]
+with empty sums equal to zero.
+
+For any fixed unit tangent vector \(v\),
+\[
+\mathbb E\|Av\|^{2q}
+\le
+1+s^2\left(
+24qV_0+\frac{4q(q-1)V_0}{n}
+\right)+s^3J_q.
+\tag{3.2}
+\]
+
+### Proof
+
+Write \(D=DB(h)v\), and retain the notation \(b,d_0\) from Lemma 2.3. Dropping the final orthogonal projection gives
+\[
+\|Av\|^2
+\le
+Q_v:=
+d_0^{-2}\bigl(1+2s\langle v,D\rangle+s^2\|D\|^2\bigr).
+\]
+Expansion of \(d_0^{-2}\) gives
+\[
+Q_v=1+sH_v+s^2R_v,
+\]
+where
+\[
+H_v=2(\langle v,D\rangle-b),\qquad
+\mathbb EH_v=0,
+\]
+and
+\[
+|R_v|\le24(1+\|D\|^2),\qquad
+|Q_v-1|\le12s(1+\|D\|^2).
+\tag{3.3}
+\]
+For example, the scalar estimates needed here are
+\[
+|d_0^{-2}-1+2sb|\le16s^2,\quad
+|d_0^{-2}-1|\le21s/4,\quad d_0^{-2}\le9/4.
+\]
+
+Conditional on \(W_a\), the output law of \(D\) is rotationally invariant: rotating \(W_b\) rotates \(F\) and the normalized derivative together. Therefore
+\[
+\mathbb E\langle v,D\rangle^2
+=\frac1n\mathbb E\|D\|^2
+\le\frac{\mu_2}{\rho^2n}.
+\]
+Similarly, isotropy and \(\|B\|\le\sqrt n\) give
+\[
+\mathbb Eb^2\le\frac1n.
+\]
+Consequently,
+\[
+\mathbb EH_v^2\le\frac{8V_0}{n}.
+\tag{3.4}
+\]
+
+Expand \(Q_v^q\). Its linear contribution is at most \(24qV_0s^2\); the quadratic first-order contribution is at most
+\[
+\binom q2s^2\frac{8V_0}{n}.
+\]
+For the remaining terms,
+\[
+2|H_vR_v|+sR_v^2
+\le1000(1+\|D\|^4),
+\]
+and, for \(k\ge3\),
+\[
+|Q_v-1|^k
+\le24^ks^3(1+\|D\|^{2k}).
+\]
+Use Lemma 2.2 to obtain (3.2). ∎
+
+## Theorem 3.2 — Bounded initial data transport after taking depth first
+
+**Proved.** At \(\alpha=1/2\), define
+\[
+K_0=2\sqrt5\,\exp(14V_0+2b_0).
+\]
+Then, for every \(z>0\),
+\[
+\boxed{
+\limsup_{L\to\infty}
+\mathbb P\!\left(
+Z^{\mathrm{data}}_{n,L}>K_0e^z
+\right)
+\le16N e^{-2nz}.
+}
+\tag{3.5}
+\]
+
+In particular, initial data transport is bounded in probability in the iterated limit.
+
+### Proof
+
+Conjugation invariance implies that
+\[
+m_q:=\mathbb E\|Av\|^{2q}
+\]
+does not depend on the unit vector \(v\). Independence therefore gives the exact directional product identity
+\[
+\mathbb E\|P_Lv\|^{2q}=m_q^L.
+\tag{3.6}
+\]
+
+Use interval Doob and a \(1/2\)-net \(\mathcal N\) of the tangent unit sphere, with
+\[
+|\mathcal N|\le5^d,\qquad
+\|P\|_{\mathrm{op}}\le2\max_{v\in\mathcal N}\|Pv\|.
+\]
+The Doob constant is at most \(16\) for \(2q\ge2\). Taking \(q=n\) in Lemma 3.1 yields, at finite depth,
+\[
+\mathbb P(Z^{\mathrm{data}}_{n,L}>2R)
+\le
+16N5^{n-1}
+\exp\!\left(
+(28nV_0+4nb_0)Ls^2
++J_nLs^3-2n\log R
+\right).
+\tag{3.7}
+\]
+
+At \(\alpha=1/2\),
+\[
+Ls^2\longrightarrow1,\qquad Ls^3\longrightarrow0.
+\]
+Set
+\[
+R=\sqrt5\,e^{14V_0+2b_0+z}
+\]
+in (3.7). This gives (3.5). ∎
+
+**Proved interpretation.** The relevant upper directional moment-growth rate has the form
+\[
+O(q)+O(q^2/n).
+\tag{3.8}
+\]
+The \(q^2/n\) term is what allows an exponentially large tangent-direction net to be absorbed at constant cost. A normalized Frobenius estimate alone misses this.
+
+**Proved joint replacement.** Equation (3.7) also gives a concrete sufficiently deep joint regime. For example, if
+\[
+L\ge \max\left\{L_*,\,64(J_n/n)^2\right\},
+\tag{3.9}
+\]
+then \(J_nLs^3\le n\). A width-independent upper quantile follows with
+\[
+K_1=2\sqrt5\,e^{28V_0+4b_0+1/2}.
+\]
+This sufficient depth threshold is generally very large; no optimality is claimed.
+
+---
+
+# 4. The whole-sphere assertion fails already at initialization
+
+## Theorem 4.1 — Polynomial spherical spike
+
+**Proved.** Choose the admissible activation
+\[
+\phi(x)=\sin(x^k),\qquad k\in\{2,3,\ldots\},
+\]
+and set \(a=(k-1)/2\). This activation is bounded and \(C^\infty\), and its first three derivatives have polynomial growth.
+
+For one initial block, define
+\[
+Y_{n,c}:=
+\sup_{h\in S_{\sqrt n}}
+\|Df(h)|_{T_hS_{\sqrt n}}\|_{\mathrm{op}}.
+\]
+
+Let
+\[
+K=8,\qquad S=\sqrt{\rho^2+K^2},
+\]
+\[
+A_k=\frac{k\sqrt5}{4\,3^{k-1}},\quad
+b_k=\frac{A_k}{4S},\quad
+C_k'=\frac{kK^{k+1}}{\rho},
+\]
+\[
+m_k=k^2(2k-3)!!,\qquad
+\Delta_k=m_k\left(\frac{8KS}{\rho A_k}\right)^2.
+\]
+If
+\[
+n\ge\max\{4,4(4\pi)^{2/k}\},\quad
+c\le1/4,\quad
+cn^a\ge8S/A_k,
+\]
+then
+\[
+\boxed{
+b_kcn^a\le Y_{n,c}\le2(1+C_k')cn^a
+}
+\tag{4.1}
+\]
+with probability at least
+\[
+1-6e^{-n/32}-\Delta_kn^{-(k-1)}.
+\tag{4.2}
+\]
+
+### Proof
+
+Let \(w\) be the first row of \(W_a\), and define
+\[
+z_n=
+\left(
+2\pi\left\lfloor
+\frac{(\sqrt n/2)^k}{2\pi}
+\right\rfloor
+\right)^{1/k}.
+\]
+The width threshold ensures
+\[
+\sqrt n/3\le z_n\le\sqrt n/2,
+\qquad
+\phi(z_n)=0,\quad \phi'(z_n)=kz_n^{k-1}.
+\]
+
+On \(\|w\|\ge3/4\), choose \(h\in S_{\sqrt n}\), depending only on \(w\), such that \(w\cdot h=z_n\). Such a choice can be made measurably by completing \(w/\|w\|\) to an orthonormal pair. Put
+\[
+e=\frac{P_hw}{\|P_hw\|}.
+\]
+Then
+\[
+\|P_hw\|^2
+=\|w\|^2-z_n^2/n
+\ge5/16.
+\]
+
+Define
+\[
+d_i=\phi'((W_ah)_i)(W_ae)_i.
+\]
+Its first entry satisfies
+\[
+d_1\ge A_kn^a.
+\tag{4.3}
+\]
+Conditional on \(w\), for \(i\ge2\),
+\[
+((W_ah)_i,\sqrt n(W_ae)_i)
+\]
+is a pair of independent standard normals. Thus, writing \(d_-\) for the vector with its first entry removed,
+\[
+\mathbb E\|d_-\|^2\le m_k.
+\]
+Markov gives
+\[
+\mathbb P\!\left(
+\|d_-\|>\frac{\rho A_k}{8KS}n^a
+\right)
+\le\Delta_kn^{-(k-1)}.
+\tag{4.4}
+\]
+
+Let \(b_1\) be the first column of \(W_b\). Since \(\phi(z_n)=0\), \(F(h)\) does not involve \(b_1\). Hence
+\[
+Q=P_{\operatorname{span}(h,F(h))^\perp}
+\]
+is independent of \(b_1\), conditional on the other variables. Its rank is at least \(n-2\), so a chi-square lower-tail bound gives
+\[
+\mathbb P(\|Qb_1\|<1/2)\le e^{-n/32}.
+\tag{4.5}
+\]
+
+Write
+\[
+s_F=\sqrt{\rho^2+\|F(h)\|^2/n},
+\qquad y=(1-c)h+cB(h).
+\]
+On \(\|W_b\|\le K\),
+\[
+\rho\le s_F\le S,\qquad
+(1-2c)\sqrt n\le\|y\|\le\sqrt n.
+\]
+Since \(Q\) annihilates \(h,F(h)\), and \(y\),
+\[
+QDf(h)e
+=
+\frac{\sqrt n}{\|y\|}
+\left((1-c)Qe+\frac c{s_F}QW_bd\right).
+\]
+Equations (4.3)–(4.5) imply
+\[
+\begin{aligned}
+\|Df(h)e\|
+&\ge
+\frac{cA_k}{2S}n^a
+-\frac{cK}{\rho}\|d_-\|-1\\
+&\ge \frac{3cA_k}{8S}n^a-1\\
+&\ge \frac{cA_k}{4S}n^a.
+\end{aligned}
+\]
+
+For the upper bound, uniformly over \(h\in S_{\sqrt n}\),
+\[
+\|DB(h)\|
+\le
+\rho^{-1}\|W_b\|\|W_a\|
+\,k(\sqrt n\|W_a\|)^{k-1}.
+\]
+On the matrix-norm event this gives
+\[
+Y_{n,c}
+\le\frac{1+C_k'cn^a}{1-2c}
+\le2(1+C_k')cn^a.
+\]
+The Gaussian matrix-net bound from Lemma 2.2, the row-norm chi-square bound, (4.4), and (4.5) give (4.2). ∎
+
+## Corollary 4.2 — Failure in joint limits
+
+**Proved.** For any \(\alpha>0\), let
+\[
+L(n)=\lceil n^\beta\rceil,
+\qquad
+0<\beta<\frac{k-1}{2\alpha}.
+\]
+Then
+\[
+\boxed{
+Y_{n,L(n)^{-\alpha}}
+=
+\Theta_{\mathbb P}
+\left(n^{(k-1)/2-\alpha\beta}\right).
+}
+\tag{4.6}
+\]
+Since a single block is included in the transport supremum,
+\[
+Z^{\mathrm{sph}}_{n,L(n)}\ge Y_{n,L(n)^{-\alpha}}.
+\]
+
+Thus the spherical uniform-width clause fails even along sequences with \(L(n)\to\infty\). At \(\alpha=1/2\), any \(0<\beta<k-1\) is allowed.
+
+The spherical high-Schatten certificate fails as well:
+\[
+\frac1n\mathbb E\sup_h\|Df(h)\|_{S_{2q}}^{2q}
+\ge
+(1-o(1))b_k^{2q}c^{2q}n^{q(k-1)-1}.
+\tag{4.7}
+\]
+
+The matching rate in (4.6) is for the **single-block supremum**. It is a lower bound for the full many-block \(Z^{\mathrm{sph}}\), not an asserted exact rate for that larger quantity.
+
+### Why this is a sphere/data distinction
+
+**Proved.** At a deterministic input,
+\[
+\max_i|(W_ah)_i|=O_{\mathbb P}(\sqrt{\log n}),
+\]
+so, for the same activation,
+\[
+\|DB(h)\|_{\mathrm{op}}
+=O_{\mathbb P}((\log n)^{(k-1)/2}).
+\]
+Consequently, when \(L=n^\beta\), \(\beta>0\), the one-block tangent in its moving frame converges to \(I\). The spherical supremum instead selects a preactivation of order \(\sqrt n\).
+
+### What a spatial net costs
+
+**Proved.** A \(\delta\)-net in the normalized sphere metric
+\[
+d_r(h,h')=\|h-h'\|/\sqrt n
+\]
+can be chosen with cardinality at most
+\[
+(1+2/\delta)^n.
+\tag{4.8}
+\]
+If a random scalar field \(X(h)\) has Lipschitz constant at most \(M\), then
+\[
+\sup_hX(h)\le\max_{h\in\mathcal N_\delta}X(h)+M\delta.
+\]
+Thus a pointwise moment bound produces a union-bound factor exponential in \(n\), or \(\exp(O(n\log n))\) when polynomially fine resolution is needed.
+
+This does **not** prove an unavoidable exponential amplification of transport. It identifies the cost of that argument. The actual counterexample above has a polynomial cost. Nor does it refute bounded spherical transport in a depth-first Gaussian-flow limit: that would require a separate spatial regularity and concentration estimate.
+
+---
+
+# 5. One Adam step can make data transport polynomial
+
+## Theorem 5.1 — Trained data counterexample
+
+**Proved.** Fix \(k\ge2\), \(\rho>0\), \(\kappa_a>0\), and any fixed Adam denominator \(\epsilon_A>0\). Use
+\[
+\phi(x)=\sin(x^k),\qquad a=\frac{k-1}{2}.
+\]
+
+For every fixed sufficiently large depth \(L\), there is a deterministic smooth bounded positive objective, a single fixed input, and one ordinary bias-corrected Adam step satisfying the stated learning-rate scales such that
+\[
+\boxed{
+\frac{\log Z^{\mathrm{data}}_{n,L}}{\log n}
+\xrightarrow{\mathbb P}a.
+}
+\tag{5.1}
+\]
+
+More generally, for \(\alpha\in[1/2,1)\) and
+\[
+L(n)=\lceil n^\beta\rceil,
+\qquad
+0<\beta<\frac{a}{k-1+\alpha},
+\]
+a single block along the interpolated training input has gain
+\[
+\boxed{
+\Theta_{\mathbb P}
+\left(n^{a-\beta(k-1+\alpha)}\right).
+}
+\tag{5.2}
+\]
+
+For \(k=3\), this gives \(Z^{\mathrm{data}}=n^{1+o_{\mathbb P}(1)}\) at fixed depth, and a joint-limit lower bound of order
+\[
+nL^{-(2+\alpha)}.
+\]
+
+## Construction and exact Adam update
+
+Take \(h_0=\mathbf1\), and write
+\[
+q=B_0(h_0)-h_0,\qquad
+w=(W_{a,1})_{1,:},\qquad \xi_i=\sqrt n\,w_i.
+\]
+Set
+\[
+b=\min(\kappa_a,1),\qquad
+\eta_a=bL^{\alpha-1}.
+\]
+
+Use the objective
+\[
+\boxed{
+\mathcal L_n(a,W)
+=
+2-\arctan\left(
+\sqrt n\sum_i(a_{0,i}-1)w_iq_i
+\right).
+}
+\tag{5.3}
+\]
+It is smooth and lies strictly between \(2-\pi/2\) and \(2+\pi/2\).
+
+At initialization,
+\[
+\partial_{a_{0,i}}\mathcal L_n=-\xi_iq_i.
+\]
+Every weight gradient is zero, because every weight derivative is multiplied by \(a_{0,i}-1=0\). Every other gate gradient is zero too.
+
+Thus weights remain unchanged even if their learning rate is positive and has exactly the stipulated scale. With zero initial Adam buffers, its bias-corrected first update is
+\[
+\Delta a_{0,i}
+=bL^{\alpha-1}f(\xi_iq_i),
+\qquad
+f(x)=\frac{x}{|x|+\epsilon_A}.
+\tag{5.4}
+\]
+
+Define \(d_i=q_if(\xi_iq_i)\). Along the parameter interpolation,
+\[
+\boxed{
+h_1(u)=
+N_r\left(x_0+\frac{ub}{L}d\right),
+\qquad
+x_0=(1-c)h_0+cB_0(h_0).
+}
+\tag{5.5}
+\]
+The factor \(1/L\) follows from \(cL^{\alpha-1}=1/L\).
+
+## Lemma 5.2 — Quantitative steering
+
+**Proved.** Define
+\[
+p_0=\mathbb P(1\le|G|\le2),\qquad
+m_A=\frac{p_0}{4(1+4\epsilon_A)},\qquad
+\gamma=\frac{m_A}{128}.
+\]
+Then
+\[
+\mathbb P(w\cdot d<\gamma\sqrt n)
+\le \frac4n+\frac4{\gamma^2n}.
+\tag{5.6}
+\]
+Also
+\[
+\|q\|\le2\sqrt n,\qquad
+\|d\|\le2\sqrt n.
+\tag{5.7}
+\]
+
+### Proof
+
+The law of \(B_0(h_0)\) is rotationally invariant, and its norm is at most \(\sqrt n\). Hence its covariance is at most \(I\), giving
+\[
+\mathbb E\langle\mathbf1,B_0(h_0)\rangle^2\le n.
+\]
+Except with probability \(4/n\),
+\[
+\sum_i|q_i|\ge n/2.
+\]
+Since \(\sum_iq_i^2\le4n\), at least \(n/64\) indices have \(|q_i|\ge1/4\). Indeed, the smaller coordinates contribute at most \(n/4\) to the absolute sum; Cauchy–Schwarz applied to the remaining coordinates gives that count.
+
+Conditional on \(q\), the \(\xi_i\) are independent standard normals and
+\[
+w\cdot d=\frac1{\sqrt n}\sum_iY_i,
+\qquad
+Y_i=\frac{(\xi_iq_i)^2}{|\xi_iq_i|+\epsilon_A}.
+\]
+For \(|q_i|\ge1/4\),
+\[
+\mathbb EY_i\ge m_A.
+\]
+Therefore
+\[
+\mathbb E\sum_iY_i\ge2\gamma n.
+\]
+Moreover \(Y_i^2\le\xi_i^2q_i^2\), so the conditional variance of the sum is at most \(4n\). Chebyshev proves (5.6). Equation (5.7) follows from \(|f|\le1\). ∎
+
+## Lemma 5.3 — The interpolation crosses a large derivative
+
+**Proved.** Let
+\[
+a_*=\frac{b\gamma}{2},\qquad
+b_*=\frac{2b\gamma}{3}.
+\]
+Suppose \(L\ge16\), \(L=o(\sqrt n)\), and
+\[
+(b_*^k-a_*^k)\frac{n^{k/2}}{L^k}\ge2\pi.
+\tag{5.8}
+\]
+With probability tending to one, there is \(u_*\in[0,1]\) for which
+\[
+z_*:=w\cdot h_1(u_*)
+\in
+\left[a_*\frac{\sqrt n}{L},
+      b_*\frac{\sqrt n}{L}\right],
+\]
+\[
+z_*^k\in2\pi\mathbb Z,\qquad
+\phi(z_*)=0,\qquad \phi'(z_*)=kz_*^{k-1},
+\tag{5.9}
+\]
+and
+\[
+\|P_{h_1(u_*)}w\|\ge1/3.
+\tag{5.10}
+\]
+
+### Proof
+
+Conditional on \(q\), \(A:=w\cdot x_0\) is centered Gaussian with variance at most one. Thus
+\[
+\mathbb P\left(
+|A|>\frac{b\gamma\sqrt n}{8L}
+\right)
+\le
+2e^{-b^2\gamma^2n/(128L^2)}.
+\tag{5.11}
+\]
+On this event’s complement, the steering event, and
+\(\|w\|\in[1/2,2]\), equation (5.5) has denominator satisfying
+\[
+3/8\le\|x_0+ubd/L\|/r\le9/8.
+\tag{5.12}
+\]
+Therefore, for \(z(u)=w\cdot h_1(u)\),
+\[
+z(0)\le\frac{b\gamma\sqrt n}{4L},
+\qquad
+z(1)\ge\frac{7b\gamma\sqrt n}{9L}.
+\]
+Condition (5.8) places a phase point satisfying (5.9) between these values. Continuity supplies \(u_*\).
+
+Also \(w\cdot d\le2\|w\|\sqrt n\). Using (5.11)–(5.12) gives, uniformly in \(u\),
+\[
+|z(u)|/r\le(3/8)\|w\|.
+\]
+Together with \(\|w\|\ge1/2\), this proves (5.10). ∎
+
+## Lemma 5.4 — Tangent amplification at the selected input
+
+**Proved.** Put
+\[
+D_{n,L}=n^aL^{-(k-1+\alpha)}.
+\]
+At the input selected in Lemma 5.3, the target block has norm bounded above and below by constant multiples of \(D_{n,L}\), up to additive terms of order
+\[
+1+L^{-\alpha}(\log n)^a.
+\tag{5.13}
+\]
+
+### Proof
+
+Let \(h=h_1(u_*)\), and let \(v\) be the first column of \(W_{b,1}\). Then
+\[
+DF_1(h)=v\,kz_*^{k-1}w^*+R.
+\tag{5.14}
+\]
+The other rows of \(W_{a,1}\) are independent of the entire curve \(h_1(u)\). Their preactivations at \(h\) are therefore standard normal, conditionally on the selected curve and phase. Except with probability \(2n^{-3}\),
+\[
+\max_{i\ge2}|(W_{a,1}h)_i|\le\sqrt{8\log n}.
+\]
+On matrix-norm bounds with \(K=8\),
+\[
+\|R\|\le K^2k(8\log n)^a.
+\tag{5.15}
+\]
+
+Crucially, \(\phi(z_*)=0\). Hence \(F_1(h)\), \(B_1(h)\), and
+\[
+x=(1-c)h+cB_1(h)
+\]
+do not involve \(v\). Conditional on all other quantities, \(v\sim N(0,I/n)\).
+
+Write
+\[
+M=
+\frac1{s_F}
+\left(I-\frac{F_1(h)F_1(h)^*}{ns_F^2}\right),
+\qquad
+s_F^2=\rho^2+\|F_1(h)\|^2/n.
+\]
+Then
+\[
+\|M\|\le\rho^{-1},
+\qquad
+\lambda_{\min}(M)\ge
+m_\rho:=\frac{\rho^2}{(\rho^2+K^2)^{3/2}}.
+\]
+The nonzero singular values of \(P_xM\) are at least \(m_\rho\), so
+\[
+\mathbb P(\|P_xMv\|<m_\rho/2)
+\le e^{-(n-1)/16}.
+\]
+
+The tangent map is
+\[
+J=
+\frac r{\|x\|}
+P_x\bigl((1-c)I+cMDF_1(h)\bigr)P_h.
+\]
+Use \(\|P_hw\|\ge1/3\), \(1\le r/\|x\|\le2\), and (5.14)–(5.15). This gives the explicit bounds
+\[
+\boxed{
+\|J\|
+\ge
+\frac{m_\rho k a_*^{k-1}}6D_{n,L}
+-2-\frac{2K^2k}{\rho}L^{-\alpha}(8\log n)^a,
+}
+\tag{5.16}
+\]
+and, on \(\|v\|,\|w\|\le2\),
+\[
+\boxed{
+\|J\|
+\le
+2+\frac{8kb_*^{k-1}}{\rho}D_{n,L}
++\frac{2K^2k}{\rho}L^{-\alpha}(8\log n)^a.
+}
+\tag{5.17}
+\]
+These prove the lemma. ∎
+
+For the joint regime in Theorem 5.1, \(D_{n,L}\) diverges polynomially and dominates (5.13). The condition on \(\beta\) implies \(\beta<1/2\), so the steering and phase events have probability tending to one. This proves (5.2).
+
+## Exact exponent for the full data supremum at fixed depth
+
+**Proved.** For fixed \(L\),
+\[
+c_Ln^a
+\le Z^{\mathrm{data}}_{n,L}
+\le C_Ln^a(\log n)^{a(L-1)}
+\tag{5.18}
+\]
+with probability tending to one.
+
+The lower bound is (5.16). Here is the upper-bound proof.
+
+On a uniform matrix-norm event, every block derivative on the sphere is at most \(Cn^a\). Only \(a_0\) varies with \(u\), so
+\[
+\sup_u\|\partial_u h_j(u)\|
+\le C^L n^{a(L-1)+1/2}.
+\tag{5.19}
+\]
+Take a uniform \(u\)-grid of size \(\lceil n^M\rceil\), where \(M=aL+2\).
+
+At every grid point, each nonexceptional preactivation is standard normal:
+
+- the layer-zero input is deterministic;
+- the other rows at layer one are independent of \(h_1(u)\);
+- each later \(W_{a,j}\) is independent of its complete input curve.
+
+A union bound at threshold \(\sqrt{2(M+4)\log n}\) fails with probability at most \(4Ln^{-3}\). Equation (5.19) and the row-norm bound make the off-grid error at most one for sufficiently large \(n\).
+
+Thus all nonexceptional blocks have norm at most \(C(\log n)^a\), uniformly in \(u\). The exceptional block has norm at most \(Cn^a\). Multiplying along any interval gives (5.18), and therefore (5.1). ∎
+
+**Proved consequence.** The initial data certificate cannot be extended to training merely by invoking Adam’s movement cap. The example respects that cap exactly. Its trained input depends on the next layer’s Gaussian row, so the conditioning that proved Lemma 2.2 along initial trajectories is no longer available.
+
+---
+
+# 6. What changes for \(1/2<\alpha<1\)?
+
+There are two different accumulated scales:
+\[
+\underbrace{Lc^2}_{\text{initial noise}}
+=L^{1-2\alpha},
+\qquad
+\underbrace{Lc\,L^{\alpha-1}}_{\text{training perturbation}}
+=1.
+\tag{6.1}
+\]
+
+**Proved.** Initial noise vanishes, but the allowed training perturbation remains order one.
+
+## Theorem 6.1 — Initial data transport approaches identity
+
+**Proved.** There is an explicit constant \(K\), depending on \(\phi,\rho\) but not on \(n,L\), such that
+\[
+\boxed{
+\mathbb P\left(
+|Z^{\mathrm{data}}_{n,L}-1|>\varepsilon
+\right)
+\le
+\frac{2KNn}{\varepsilon^2}L^{1-2\alpha}.
+}
+\tag{6.2}
+\]
+
+Thus \(Z^{\mathrm{data}}\to1\) at each fixed \(n\). A sufficient joint condition is
+\[
+nL^{1-2\alpha}\to0.
+\tag{6.3}
+\]
+
+### Proof
+
+Let
+\[
+\mu=d^{-1}\mathbb E\|A\|_F^2,\qquad
+\nu=\mu/\lambda^2.
+\]
+From Section 2,
+\[
+0\le\nu-1\le C_\nu s^2,
+\qquad
+C_\nu=4(C_1+2b_0).
+\]
+The given moving-frame second-moment identity gives
+\[
+\mathbb E\|\lambda^{-L}P_L-I\|_F^2
+=d(\nu^L-1).
+\tag{6.4}
+\]
+
+The centered version of interval Doob gives
+\[
+\mathbb E\sup_{\ell<m}
+\|\lambda^{-(m-\ell)}P_{m\leftarrow\ell}-I\|_F^2
+\le16d(\nu^L-1).
+\tag{6.5}
+\]
+This is the same conditional-expectation argument applied to the full normalized product minus \(I\); centering commutes with every conditional expectation.
+
+Put \(\tau=Ls^2\le2\). Removing the scalar normalization in (6.5) gives
+\[
+\mathbb E\sup_{\ell<m}\|P_{m\leftarrow\ell}-I\|_F^2
+\le Kd\tau,
+\]
+where, for example,
+\[
+K=
+32C_\nu e^{2C_\nu+4b_0}
++16b_0^2e^{8b_0}.
+\]
+Use \(\tau\le2L^{1-2\alpha}\), a union bound over inputs, and Markov. ∎
+
+**Proved limitation.** Theorem 5.1 applies throughout \(1/2<\alpha<1\). Therefore vanishing initial noise does not establish trained transport uniformly over joint width–depth regimes.
+
+It also does not establish whole-sphere transport: Theorem 4.1 applies for every \(\alpha>0\).
+
+---
+
+# 7. A valid trained replacement that handles arbitrary dependence
+
+The following certificate is pathwise. Learned controls may depend on every layer’s noise.
+
+## Lemma 7.1 — Trajectorywise conjugated-error certificate
+
+**Proved.** Work in orthonormal frames along the actual data trajectories. Let \(B_j\) be their trained tangent matrices. Suppose there is an invertible comparison cocycle
+\[
+P_0=I,\qquad P_{j+1}=A_jP_j.
+\]
+Define
+\[
+H=\max_j\{1,\|P_j\|,\|P_j^{-1}\|\},
+\]
+\[
+\mathcal B=
+\sum_j
+\left\|
+P_{j+1}^{-1}(B_j-A_j)P_j
+\right\|.
+\]
+Then
+\[
+\boxed{
+\sup_{\ell<m}\|B_{m-1}\cdots B_\ell\|
+\le H^2e^{\mathcal B}.
+}
+\tag{7.1}
+\]
+
+The same inequality holds after taking suprema over the interpolation and data inputs.
+
+### Proof
+
+Set
+\[
+E_j=P_{j+1}^{-1}(B_j-A_j)P_j.
+\]
+Then
+\[
+B_j=P_{j+1}(I+E_j)P_j^{-1}.
+\]
+The product telescopes:
+\[
+B_{m-1}\cdots B_\ell
+=
+P_m
+\left(\prod_{j=\ell}^{m-1}(I+E_j)\right)
+P_\ell^{-1}.
+\]
+Use \(\|I+E_j\|\le1+\|E_j\|\le e^{\|E_j\|}\). ∎
+
+**Proved sufficient trained certificate.**
+\[
+\boxed{
+\log H=o_{\mathbb P}(\log n),
+\qquad
+\mathcal B=o_{\mathbb P}(\log n)
+}
+\tag{7.2}
+\]
+implies subpolynomial data transport, with whichever uniformity in \(L\) is established for these two quantities.
+
+The requirement is along the actual trained trajectories. Substituting the initial-input moment theorem for this requirement is invalid. The comparison error includes changes caused by evaluating derivatives at trained states.
+
+## Lemma 7.2 — A dimension-free perturbation envelope under bounded derivatives
+
+**Proved.** A useful strengthened activation hypothesis is
+\[
+M_1:=\|\phi'\|_\infty<\infty,
+\qquad
+M_2:=\|\phi''\|_\infty<\infty.
+\]
+Let \(M_0=|\phi(0)|\). Suppose the actual entrywise Adam movement bounds are
+\[
+|\Delta W_{a,ij}|,|\Delta W_{b,ij}|
+\le d_Ws_0/n,\qquad
+\|\Delta a\|_\infty\le d_as_0,
+\qquad s_0\le1.
+\]
+If \(c\le[4(1+d_a)]^{-1}\), then
+\[
+\max\left\{
+\sup_h\frac{\|G^u(h)-f(h)\|}{\sqrt n},
+\sup_h\|DG^u(h)-Df(h)\|
+\right\}
+\le cs_0R,
+\tag{7.3}
+\]
+where \(R\) has bounded expectation uniformly in \(n\).
+
+### Proof with an explicit envelope
+
+Set
+\[
+A=\|W_a^0\|+d_W,\qquad B=\|W_b^0\|+d_W,\qquad J_*=BM_1A,
+\]
+\[
+P_F=d_W(M_0+M_1A+BM_1),
+\]
+\[
+P_D=d_W(M_1A+BM_2A+BM_1).
+\]
+The entrywise cap gives the crucial estimate
+\[
+\|\Delta W_a h\|_\infty
+\le(d_Ws_0/n)\|h\|_1
+\le d_Ws_0.
+\tag{7.4}
+\]
+Direct differentiation and the mean-value theorem therefore give
+\[
+\|\Delta F\|/\sqrt n\le s_0P_F,\qquad
+\|\Delta DF\|\le s_0P_D.
+\]
+
+The branch normalizer obeys
+\[
+\|D\mathcal N_\rho\|\le\rho^{-1},
+\qquad
+\|D^2\mathcal N_\rho\|\le\frac6{\sqrt n\,\rho^2}.
+\]
+Hence define
+\[
+D_*=\frac{J_*}{\rho},\qquad
+P_B=\frac{P_D}{\rho}+\frac{6P_FJ_*}{\rho^2},
+\]
+to obtain
+\[
+\|\Delta B\|/\sqrt n\le s_0P_F/\rho,\qquad
+\|\Delta DB\|\le s_0P_B.
+\]
+
+For the pre-normalization stream map, put
+\[
+P_X=2d_a+P_F/\rho,\qquad
+P_{DX}=d_a(1+D_*)+P_B.
+\]
+Its change and derivative change are bounded by \(cs_0P_X\sqrt n\) and \(cs_0P_{DX}\). All relevant pre-normalization points, including their connecting segments, have norm at least \(\sqrt n/2\). On this region,
+\[
+\|DN_r\|\le2,\qquad
+\|D^2N_r\|\le24/\sqrt n.
+\]
+Thus (7.3) holds with
+\[
+R=
+2P_X+2P_{DX}+24P_X(2+D_*).
+\]
+This is a fixed polynomial in initial matrix operator norms and fixed constants. Lemma 2.2’s Gaussian norm estimates give \(\sup_n\mathbb ER<\infty\). ∎
+
+Both schedules satisfy \(cs_0=1/L\):
+\[
+s_0=L^{-1/2}\quad(\alpha=1/2),\qquad
+s_0=L^{\alpha-1}\quad(1/2<\alpha<1).
+\]
+
+This repairs the perturbation-envelope part under stronger activation assumptions. It does not supply the missing width estimate for the comparison flow or its inverse derivatives.
+
+---
+
+# 8. What the engine actually needs
+
+## Lemma 8.1 — Exact transported-source identity
+
+**Proved.** Let
+\[
+b_j^u=\partial_uG_j^u(h_j^u),
+\]
+where the derivative holds the input to the block fixed. Then
+\[
+\boxed{
+\partial_u h_m^u
+=
+\sum_{j<m}
+T^u_{m\leftarrow j+1}(h_{j+1}^u)b_j^u.
+}
+\tag{8.1}
+\]
+
+### Proof
+
+Differentiate
+\[
+h_{j+1}^u=G_j^u(h_j^u):
+\qquad
+\partial_uh_{j+1}^u
+=DG_j^u(h_j^u)\partial_uh_j^u+b_j^u.
+\]
+Induction unrolls the recursion into (8.1). ∎
+
+Therefore
+\[
+\frac{\|h_m^1-h_m^0\|}{\sqrt n}
+\le
+Z^{\mathrm{data}}_{n,L}
+\sum_{j<m}\int_0^1\frac{\|b_j^u\|}{\sqrt n}\,du.
+\tag{8.2}
+\]
+
+**Proved engine reading.** The whole-sphere quantity is unnecessary for this argument. The relevant operator certificate is along the training inputs and the entire parameter interpolation.
+
+Even \(Z^{\mathrm{data}}\) is stronger than needed for the actual forward changes. A sufficient directional certificate controls
+\[
+\frac{\|T^u_{m\leftarrow j+1}b_j^u\|}{\|b_j^u\|}
+\tag{8.3}
+\]
+for the actual source directions. Backpropagation additionally requires the corresponding adjoint gains along the actual loss covectors.
+
+If the pre-normalization stream norm is at least \(r/2\), then
+\[
+\frac{\|b_j^u\|}{\sqrt n}
+\le
+2c\left(
+2\|\partial_ua_j^u\|_\infty
++
+\frac{\|a_j^u\|_\infty}{\rho}
+\frac{\|\partial_uF_j^u\|}{\sqrt n}
+\right).
+\tag{8.4}
+\]
+Thus, conditional on a local update estimate of scale \(n\eta_W\), the transported upper bound has scale
+\[
+K_{\mathrm{data}}\,Lc(\eta_a+n\eta_W).
+\tag{8.5}
+\]
+Your schedules make \(Lc\eta_a\) and \(Lcn\eta_W\) order one.
+
+### What transport does not certify
+
+**Proved.** An upper transport bound does not establish a \(\Theta\)-law such as
+\(\delta_F\asymp n\eta_W\). That also requires nondegenerate gradients and appropriate control of cancellations and alignment.
+
+It does not determine an Adam-\(\epsilon\) exponent by itself either:
+
+- a constant loss makes every gradient zero while leaving transport unchanged;
+- multiplying a loss by \(n^\zeta\) changes the gradient scale, and therefore the relevant \(\epsilon\) scale, without changing the forward tangent maps at that parameter point.
+
+For exponent preservation rather than an upper safety bound, the engine needs suitable two-sided directional or gradient-statistic certificates in addition to transport.
+
+---
+
+# 9. The remaining theorem worth targeting
+
+**Heuristic / unproved extension.** For a conventional final-output loss and activations with bounded first few derivatives, a bounded or subpolynomial trained depth-first transport theorem remains plausible. It is not established above.
+
+The most useful next target is one of these:
+
+1. A direct moment theorem for first tangent maps along actual trained data, with the learned dependence handled explicitly.
+2. A depth-first, width-uniform estimate for the initial flow and inverse derivatives in dimensionless sphere coordinates, combined with Lemma 7.2 and your supplied pullback theorem.
+
+The second route must keep the exponential budget intact. Your sufficient condition
+\[
+\log H=o_{\mathbb P}(\log n),
+\qquad
+H^2\,L^{-1}\sum_\ell R_\ell=o_{\mathbb P}(\log n)
+\]
+remains the relevant condition.
+
+There is an additional reason to avoid demanding more global regularity than necessary: even when \(\phi''\) is bounded, a finite-depth layer can have a large dimensionless second derivative \(\sqrt n\,\|D^2f\|\), because two differentiated directions can align with a single hidden row. A uniform first-tangent theorem need not require a uniform bound on that stronger quantity.
+
+The engine can promote **initial finite-data transport** to a theorem using Sections 2–3. Under the assumptions currently stated, it must retain a separate trained transport certificate. The explicit Adam construction shows that the fixed-width theorem and movement cap alone cannot justify the joint width–depth clause.

@@ -1,0 +1,1209 @@
+**I can prove the whole-sphere initialization result for ReLU. I cannot complete the corresponding theorem for arbitrary Adam training from the hypotheses given.** In particular, initialization tightness plus the Adam movement cap does not provide a valid nonsmooth pullback proof: the natural replacement lemma is false, even when the additive perturbations have Lipschitz constant zero.
+
+The distinction matters here:
+
+| Claim | Status |
+|---|---|
+| ReLU initialization: all depth intervals, supremum over the sphere | **Proved below** |
+| General pullback using only initial bi-Lipschitz bounds and summable \(C^0+\operatorname{Lip}(g-f)\) defects | **Proved false**, by an explicit counterexample |
+| Actual Gaussian stack after the stated Adam steps, uniformly over the interpolation | **Heuristic / unproved here**; I give neither a proof nor a counterexample satisfying those hypotheses |
+| Local estimates retaining the realized \(\min(1/\rho,2/\operatorname{RMS}(F))\) | **Proved below** |
+| A precise sufficient replacement for the trained transport clause | **Proved below**, with its remaining probabilistic hypothesis identified |
+| Positive stream epsilon: unrestricted transport on a ball containing zero | **Proved false**, even at Gaussian initialization |
+| Initialization extension to leaky ReLU and hard-tanh | **Proved below** |
+
+Thus this is a complete proof of target 2 and several useful replacements and obstructions, **not a complete solution of target 1**. I will not label the trained claim proved by silently assuming the uniform estimate that it needs.
+
+I take your smooth theorem, Adam movement cap, smooth pullback lemma, and \(\alpha=1\) theorem as given. The numerical initialization result you supplied is not used in the initialization proof below.
+
+---
+
+# 1. Normalization estimates with the realized denominator
+
+Write
+\[
+k=n_{\mathrm{ff}},\qquad r=\sqrt n,\qquad
+Q_\rho(z)=\frac{z}{\sqrt{\rho^2+\|z\|^2/r^2}},
+\]
+and define
+\[
+\lambda(z)=\frac1{\sqrt{\rho^2+\operatorname{RMS}(z)^2}},
+\qquad
+\Lambda(z)=\min\left\{\frac1\rho,\frac2{\operatorname{RMS}(z)}\right\},
+\]
+with \(2/0=+\infty\).
+
+## Lemma 1 — Realized normalization bounds. **Proved**
+
+For every \(z,z'\in\mathbb R^n\),
+\[
+DQ_\rho(z)
+=\lambda(z)I-\frac{\lambda(z)^3}{r^2}zz^\top,
+\qquad
+\|DQ_\rho(z)\|=\lambda(z).
+\tag{1.1}
+\]
+
+Moreover,
+\[
+\boxed{
+\|Q_\rho(z')-Q_\rho(z)\|
+\le
+\min\{\rho^{-1},\,2\lambda(z),\,2\lambda(z')\}\|z'-z\|
+\le \Lambda(z)\|z'-z\|.
+}
+\tag{1.2}
+\]
+
+The derivative difference satisfies
+\[
+\boxed{
+\|DQ_\rho(z')-DQ_\rho(z)\|
+\le \frac5r\|z'-z\|\lambda(z)\lambda(z').
+}
+\tag{1.3}
+\]
+
+These are endpoint estimates; they require no assumption that \(z'\) remains within a fixed relative distance of \(z\).
+
+### Proof
+
+Differentiation gives (1.1). Its tangential eigenvalues are \(\lambda(z)\), and its radial eigenvalue is
+\[
+\frac{\rho^2}{(\rho^2+\|z\|^2/r^2)^{3/2}}.
+\]
+
+Put \(s=1/\lambda(z)\), \(s'=1/\lambda(z')\), and \(\delta=\|z'-z\|\). Since
+\[
+|s'-s|\le\delta/r,\qquad \|z\|\le rs,
+\]
+we have
+\[
+\left\|\frac{z'}{s'}-\frac z s\right\|
+\le\frac{\delta}{s'}
++\|z\|\frac{|s'-s|}{ss'}
+\le 2\delta\lambda(z').
+\]
+Interchange \(z,z'\). The global derivative bound \(\|DQ_\rho\|\le1/\rho\) supplies the other term in (1.2).
+
+For (1.3), let
+\[
+u=\frac{\lambda(z)z}{r},\qquad
+u'=\frac{\lambda(z')z'}r.
+\]
+Then \(\|u\|,\|u'\|\le1\), and
+\[
+DQ_\rho(z)=\lambda(z)(I-uu^\top).
+\]
+Also,
+\[
+|\lambda(z')-\lambda(z)|
+\le\frac{\delta}{r}\lambda(z)\lambda(z'),
+\]
+and (1.2) gives
+\[
+\|u'-u\|
+\le\frac{2\delta}{r}\min\{\lambda(z),\lambda(z')\}.
+\]
+Using \(\|u'u'^\top-uu^\top\|\le2\|u'-u\|\) proves (1.3). ∎
+
+For an allowable ReLU slope matrix \(D\)—entries \(0\) or \(1\) away from zero preactivations, entries in \([0,1]\) at zero—
+\[
+J_B(h)=DQ_\rho(F(h))W_bDW_a.
+\]
+Consequently,
+\[
+\boxed{
+\|J_B(h)\|
+\le \lambda(F(h))\,\|W_bDW_a\|.
+}
+\tag{1.4}
+\]
+
+Keeping the **masked matrix** in (1.4), rather than replacing it by \(\|W_b\|\|W_a\|\), is useful: in a dead-cone interior the masked matrix is zero.
+
+## Lemma 2 — Uniform pre-normalization lower bound. **Proved**
+
+If \(\|h\|=r\), \(\|a\|_\infty\le A\), and \(cA\le1/4\), then
+\[
+\operatorname{RMS}\bigl(h+c\,a\odot(B(h)-h)\bigr)
+\ge1-2cA\ge\frac12.
+\tag{1.5}
+\]
+
+### Proof
+
+Since \(\|B(h)\|\le r\),
+\[
+\|h+c\,a\odot(B(h)-h)\|
+\ge r-cA(\|B(h)\|+\|h\|)
+\ge r(1-2cA).
+\]
+∎
+
+Let
+\[
+D_a=\kappa_a\Gamma_t,\qquad D_W=\kappa_W\Gamma_t.
+\]
+Your given Adam cap implies \(\|a^u-\mathbf1\|_\infty\le D_ac\), simultaneously for all layers and \(u\). Thus, for example,
+\[
+c\le\frac1{4(1+D_a)}
+\tag{1.6}
+\]
+makes (1.5) valid throughout the interpolation. No smoothness of ReLU is needed.
+
+---
+
+# 2. Whole-sphere ReLU initialization
+
+## Theorem 3 — Initial whole-sphere transport. **Proved**
+
+Fix \(n\ge4\), \(k\ge1\), and \(\rho>0\). Let the layers have the independent Gaussian initialization in the question, let \(a_\ell=\mathbf1\), and let \(c=L^{-1/2}\).
+
+Then
+\[
+\boxed{
+\left\{
+Z^{\mathrm{init}}_{n,L}
+:=
+\sup_{0\le\ell<m\le L}
+\operatorname{Lip}\!\left(
+G_{m-1}\circ\cdots\circ G_\ell\bigm|S_r
+\right)
+:L\ge16
+\right\}
+\text{ is bounded in probability.}
+}
+\tag{2.1}
+\]
+
+More explicitly, with \(p=16n\), there is a finite
+\(C=C(n,k,\rho,p)\) such that, for every integer \(Q\ge1\),
+\[
+\boxed{
+\limsup_{L\to\infty}
+\Pr\!\left(Z^{\mathrm{init}}_{n,L}>4^{Q+1}\right)
+\le C Q^{1-p/2}.
+}
+\tag{2.2}
+\]
+
+The proof also gives, with arbitrarily high probability for sufficiently large \(L\), bi-Lipschitz initial prefix flows with a common bound. It does **not** assert uniform \(C^2\) regularity or a uniform second moment of \(Z^{\mathrm{init}}_{n,L}\).
+
+The key step is a microscopic completion of a finite spatial chaining argument. Ordinary Kolmogorov continuity applied directly to the discontinuous derivative field would not suffice.
+
+## 2.1 A radial extension and its one-block expansion
+
+Rescale \(h=rx\), \(\|x\|=1\). ReLU homogeneity gives
+\[
+f_W(x)=W_b\operatorname{ReLU}(W_ax),\qquad
+b_W(x)=\frac{f_W(x)}{\sqrt{\rho^2+\|f_W(x)\|^2}},
+\qquad \|b_W(x)\|\le1.
+\]
+The sphere block is
+\[
+F_c(x)=
+\frac{(1-c)x+cb_W(x)}
+{\|(1-c)x+cb_W(x)\|}.
+\]
+
+Extend this map radially to \(\mathbb R^n\):
+\[
+\widehat F_c(x)
+=
+\|x\|F_c(x/\|x\|),\quad x\ne0,
+\qquad
+\widehat F_c(0)=0.
+\tag{2.3}
+\]
+It preserves every radius.
+
+## Lemma 4 — Piecewise-smooth centered expansion. **Proved**
+
+On each ReLU mask region,
+\[
+\widehat F_c=\mathrm{id}+cV+c^2Q_c,
+\qquad
+D\widehat F_c=I+cU+c^2R_c,
+\tag{2.4}
+\]
+where
+\[
+V(x)=\|x\|P_{x/\|x\|}b_W(x/\|x\|),\qquad U=DV.
+\]
+
+For \(0\le c\le1/4\), a common envelope is
+\[
+\boxed{
+\mathcal R(W)
+=
+2^{30}(1+n)^2(1+\rho^{-1})^2
+(1+\|W_a\|_F+\|W_b\|_F)^4.
+}
+\tag{2.5}
+\]
+
+It bounds, on the unit sphere:
+
+- \(\|U\|_F\), \(\|R_c\|_F\);
+- their Lipschitz constants when the two points have the same mask;
+- \(c^{-1}\|D\widehat F_c-I\|\).
+
+Every moment of \(\mathcal R\) is finite, and
+\[
+\mathbb E\,U(x)=0
+\tag{2.6}
+\]
+for each deterministic \(x\).
+
+### Proof
+
+On a fixed mask, write \(M=W_bDW_a\), so \(b(q)=Mq/\sqrt{\rho^2+\|Mq\|^2}\). On the annulus \(1/2\le\|x\|\le3/2\), put
+\[
+q=\frac{x}{\|x\|},\quad d=b(q)-q,\quad y=q+cd,\quad
+H=1+\frac{\|M\|}{\rho}.
+\]
+We have \(\|d\|\le2\) and \(\|y\|\ge1/2\).
+
+For \(N(z)=z/\|z\|\), direct differentiation gives
+\[
+\|D^jN(z)\|\le C_j\|z\|^{-j},
+\qquad
+(C_1,C_2,C_3,C_4)=(1,6,36,396).
+\tag{2.7}
+\]
+For example,
+\[
+D^2N(z)[v,w]
+=
+-\frac{v\langle z,w\rangle+w\langle z,v\rangle+z\langle v,w\rangle}{\|z\|^3}
++\frac{3z\langle z,v\rangle\langle z,w\rangle}{\|z\|^5},
+\]
+which gives \(C_2=6\); differentiating its terms gives the displayed bounds for \(C_3,C_4\).
+
+The branch normalization is the first \(n\) coordinates of
+\[
+(Mq,\rho)/\|(Mq,\rho)\|.
+\]
+Hence the required first and second spatial derivatives are bounded by polynomials in \(H\).
+
+For explicit bookkeeping, the product rule gives
+\[
+\|Dd\|\le2H,\quad \|D^2d\|\le72H^2,\quad
+\|Dy\|\le3H,\quad\|D^2y\|\le42H^2.
+\]
+If
+\[
+T=\partial_c^2N(y)=D^2N(y)[d,d],
+\]
+then
+\[
+\|T\|\le96,\qquad
+\|DT\|\le3648H,\qquad
+\|D^2T\|\le297408H^2.
+\]
+Taylor’s integral formula gives
+\[
+Q_c(x)=\|x\|\int_0^1(1-s)T(sc,x)\,ds.
+\]
+It follows that
+\[
+\|DQ_c\|\le2784H,\qquad
+\|D^2Q_c\|\le226800H^2.
+\]
+Likewise,
+\[
+\|DV\|\le41H,\qquad \|D^2V\|\le1100H^2.
+\]
+
+Since
+\[
+H^2\le
+(1+\rho^{-1})^2
+(1+\|W_a\|_F+\|W_b\|_F)^4,
+\]
+(2.5) dominates these bounds, including Frobenius-norm and same-mask chord-distance conversion factors.
+
+Finally, \(W_b\mapsto-W_b\) sends \(b,V,U\) to their negatives and preserves the Gaussian law. This proves (2.6). ∎
+
+## Lemma 5 — Weighted mask-crossing estimate. **Proved**
+
+For deterministic \(x,y\in S^{n-1}\), any row \(w_i\) of \(W_a\), and \(q\ge1\),
+\[
+\mathbb E\!\left[
+\mathcal R^q
+\mathbf1_{\{\operatorname{sign}(w_i\cdot x)\ne
+\operatorname{sign}(w_i\cdot y)\}}
+\right]
+=
+\frac{\angle(x,y)}{\pi}\,\mathbb E\mathcal R^q
+\le\frac{\|x-y\|}{2}\,\mathbb E\mathcal R^q.
+\tag{2.8}
+\]
+
+Consequently, for finite constants depending only on \(n,k,\rho,q\),
+\[
+\begin{aligned}
+\mathbb E\|U(x)-U(y)\|_F^q&\le C_q\|x-y\|,\\
+\mathbb E\|R_c(x)-R_c(y)\|_F^q&\le C_q\|x-y\|.
+\end{aligned}
+\tag{2.9}
+\]
+In particular,
+\[
+\mathbb E\|R_c(x)-R_c(y)\|_F\le C_1\|x-y\|.
+\tag{2.10}
+\]
+
+### Proof
+
+A Gaussian row’s radius and direction are independent. The envelope \(\mathcal R\) depends on the rows only through their radii, and a uniform direction separates \(x,y\) with probability \(\angle(x,y)/\pi\). Also,
+\[
+\angle(x,y)\le\frac{\pi}{2}\|x-y\|.
+\]
+
+On the event that all masks agree, Lemma 4 bounds the derivative difference by \(\mathcal R\|x-y\|\). Otherwise it is bounded by \(2\mathcal R\). Sum the crossing probabilities over the \(k\) rows and use (2.8). This proves all three estimates. ∎
+
+Notice the distinction between (2.9) and the stronger first-moment statement (2.10). Taking a root of a high-moment estimate would not yield (2.10); the direct weighted crossing argument does.
+
+## 2.2 The martingale estimate used below
+
+## Lemma 6 — Finite-dimensional martingale maximal bound. **Proved**
+
+Let \(M_j=\sum_{i\le j}\xi_i\) be a finite-dimensional Hilbert-space martingale with \(M_0=0\), \(p\ge2\), and finite \(p\)-moments. Put
+\[
+V_N=\sum_{i\le N}\mathbb E_{i-1}\|\xi_i\|^2.
+\]
+Then
+\[
+\mathbb E\max_{j\le N}\|M_j\|^p
+\le B_p\left(
+\mathbb E V_N^{p/2}
++\sum_{i\le N}\mathbb E\|\xi_i\|^p
+\right)
+\tag{2.11}
+\]
+for a finite constant depending only on \(p\).
+
+This is the finite-dimensional maximal inequality of Burkholder–Rosenthal type; general versions are treated by Pinelis. The elementary version needed here has the following proof. [arxiv.org](https://arxiv.org/abs/1212.1912?utm_source=chatgpt.com)
+
+### Proof
+
+Taylor’s formula for \(\|x\|^p\), with \(K_p=2^pp^2\), gives
+\[
+\|x+y\|^p
+\le
+\|x\|^p
++p\|x\|^{p-2}\langle x,y\rangle
++K_p\bigl(\|x\|^{p-2}\|y\|^2+\|y\|^p\bigr).
+\]
+Sum conditional expectations. Writing \(M^*=\max_j\|M_j\|\),
+\[
+\mathbb E\|M_N\|^p
+\le K_p\mathbb E[(M^*)^{p-2}V_N]
++K_p\sum_i\mathbb E\|\xi_i\|^p.
+\]
+Doob’s inequality gives
+\[
+\mathbb E(M^*)^p
+\le \left(\frac p{p-1}\right)^p\mathbb E\|M_N\|^p
+\le4\mathbb E\|M_N\|^p.
+\]
+Hölder’s inequality and absorption now prove (2.11). For example, one may take
+\[
+B_p=(8K_p)^{p/2}+8K_p.
+\]
+∎
+
+## 2.3 Clipping and stopping
+
+For the proof only, replace a block by the identity on
+\[
+\{c\mathcal R>1/100\}.
+\]
+For every \(q>2\),
+\[
+\Pr(\text{some block is replaced})
+\le100^q\mathbb E\mathcal R^q\,L^{1-q/2}
+\longrightarrow0.
+\tag{2.12}
+\]
+Thus proving the result for these auxiliary maps proves it for the original maps.
+
+The clipping event is unchanged by \(W_b\mapsto-W_b\), so first-order centering survives.
+
+Consider \(N\le\tau L\) consecutive clipped blocks, \(0<\tau\le1\). Let \(\Psi_j\) be their radially extended prefix flow and \(J_j=D\Psi_j\). Stop at the first index \(\sigma\) for which
+\[
+\operatorname*{ess\,sup}_{x\in S^{n-1}}\|J_\sigma(x)-I\|\ge\frac14.
+\tag{2.13}
+\]
+**Retain that crossing update**, then freeze all later updates. This is important: rejecting the crossing update would use current-layer randomness and would invalidate centering.
+
+Before the crossing, \(\|J_j\|\le5/4\). Clipping makes the crossing-step overshoot at most \((5/4)/100\). Therefore every stopped prefix satisfies
+\[
+\operatorname*{ess\,sup}\|J_j-I\|<\frac12.
+\tag{2.14}
+\]
+
+Because the maps are radially extended, (2.14) implies
+\[
+\operatorname{Lip}(\Psi_j-\mathrm{id})<\frac12
+\]
+on \(\mathbb R^n\). The contraction mapping theorem applied to
+\(x\mapsto y-(\Psi_j(x)-x)\) gives
+\[
+\operatorname{Lip}(\Psi_j)\le2,\qquad
+\operatorname{Lip}(\Psi_j^{-1})\le2.
+\tag{2.15}
+\]
+Hence every stopped segment has derivative norm at most \(4\).
+
+There is no inverse-flow assumption here: (2.15) is derived inside the stopped argument.
+
+Each clipped block is globally bi-Lipschitz and piecewise smooth. Its kink preimages have measure zero. Fixed countable spatial nets avoid all these kinks almost surely, by conditioning on the preceding layers. This also makes the stopping rule measurable.
+
+## Lemma 7 — Stopped derivative pair estimate. **Proved**
+
+For deterministic \(x,y\in S^{n-1}\), put \(a=\|x-y\|\). For every \(p\ge2\),
+\[
+\boxed{
+\mathbb E\max_{j\le N}
+\|J_{j\wedge\sigma}(x)-J_{j\wedge\sigma}(y)\|_F^p
+\le
+C_p\left[
+\tau^{p/2}a^{p/2}+\tau c^{p-2}a
+\right].
+}
+\tag{2.16}
+\]
+For every fixed \(x_0\),
+\[
+\boxed{
+\mathbb E\max_{j\le N}
+\|J_{j\wedge\sigma}(x_0)-I\|_F^p
+\le C_p[\tau^{p/2}+\tau c^{p-2}].
+}
+\tag{2.17}
+\]
+
+All constants are independent of \(L,N,\tau,x,y\).
+
+### Proof
+
+Write \(\Delta_j=J_j(x)-J_j(y)\) for the stopped process. The next layer is independent of the past, and
+\[
+\|\Psi_j(x)-\Psi_j(y)\|\le2a.
+\]
+Subtract the conditional mean of the increment of \(\Delta_j\). Lemmas 4–5, the bound \(\|J_j\|\le2\), and centering of \(U\) give
+\[
+\begin{aligned}
+\|\mathbb E_j(\Delta_{j+1}-\Delta_j)\|_F
+&\le Cc^2(\|\Delta_j\|_F+a),\\
+\mathbb E_j\|\xi_{j+1}\|_F^2
+&\le Cc^2(\|\Delta_j\|_F^2+a),\\
+\mathbb E_j\|\xi_{j+1}\|_F^p
+&\le C_pc^p(\|\Delta_j\|_F^p+a).
+\end{aligned}
+\tag{2.18}
+\]
+The \(c^2R_c\) fluctuation has still smaller powers of \(c\) and is absorbed in these bounds. Its mean difference uses (2.10).
+
+Apply Lemma 6 to the centered increments. If
+\[
+H_j=\mathbb E\max_{i\le j}\|\Delta_i\|_F^p,
+\]
+the quadratic-variation contribution is at most
+\[
+C_p\left[
+\tau^{p/2-1}c^2\sum_{j<N}H_j
++(\tau a)^{p/2}
+\right].
+\]
+The jump contribution is at most
+\[
+C_p\left[
+c^{p-2}c^2\sum_{j<N}H_j
++\tau c^{p-2}a
+\right].
+\]
+The predictable drift contributes at most
+\[
+C_p\left[
+\tau^{p-1}c^2\sum_{j<N}H_j
++\tau^pa^p
+\right].
+\]
+Since \(\tau\le1\), \(a\le2\), discrete Gronwall proves (2.16). The same argument without a spatial difference proves (2.17). ∎
+
+## 2.4 Chaining only down to a finite scale
+
+Use the elementary ambient-dimensional covering bound
+\[
+|\mathcal N_j|\le5^n2^{jn}
+\]
+for \(2^{-j}\)-nets of the unit sphere. Link each point to a nearest point in the preceding net.
+
+Set
+\[
+p=16n,\qquad \gamma=\frac18,\qquad
+\eta=2^{-K}\asymp L^{-2}.
+\tag{2.19}
+\]
+Apply (2.16) to every net edge, with threshold
+\(\varepsilon2^{-j\gamma}\), and sum Markov bounds. The total failure probability is at most
+\[
+C\varepsilon^{-p}
+\left[
+\tau^{p/2}\sum_{j\le K}2^{j(n+p\gamma-p/2)}
++
+\tau L^{1-p/2}\sum_{j\le K}2^{j(n+p\gamma-1)}
+\right].
+\]
+The first series is bounded because
+\[
+p/2-n-p\gamma=5n>0.
+\]
+The second term is bounded by
+\[
+C\tau L^{1-p/2}\eta^{1-n-p\gamma}
+\le C\tau L^{-2n-1}.
+\]
+Together with (2.17) at the finitely many coarsest-net points, choosing a fixed sufficiently small \(\varepsilon\) gives
+\[
+\max_{z\in\mathcal N_K}\max_{j\le N}
+\|J_{j\wedge\sigma}(z)-I\|<\frac1{16}
+\tag{2.20}
+\]
+except with probability
+\[
+C\tau^{p/2}+o_L(1).
+\tag{2.21}
+\]
+
+We have not passed to an infinite chain. The discrete derivative jumps prevent doing so by this estimate alone.
+
+## Lemma 8 — Microscopic completion by hyperplane counting. **Proved**
+
+With probability tending to one, every point within distance \(\eta\) of a finest-net point has a different mask from that net point at at most
+\[
+M=2n+2
+\tag{2.22}
+\]
+row-layer incidences along the stopped flow.
+
+### Proof
+
+Fix a finest-net point \(z\). The center \(\Psi_j(z)\) is measurable with respect to preceding layers. If \(\|x-z\|\le\eta\), then
+\[
+\|\Psi_j(x)-\Psi_j(z)\|\le2\eta.
+\]
+A mask disagreement for a current Gaussian row \(w\) therefore requires
+\[
+|w\cdot\Psi_j(z)|\le2\eta\|w\|.
+\tag{2.23}
+\]
+
+For a uniform direction in \(S^{n-1}\), the first coordinate has density
+\[
+\frac{\Gamma(n/2)}{\sqrt\pi\,\Gamma((n-1)/2)}
+(1-s^2)^{(n-3)/2}.
+\]
+For \(n\ge4\), this density is bounded. Thus the conditional probability of (2.23) is at most \(C_n\eta\).
+
+Exposing rows successively, the factorial-moment bound gives
+\[
+\Pr(\text{at least \(M\) incidences for this center})
+\le\frac{(C_nNk\eta)^M}{M!}.
+\]
+Union over at most \(C_n\eta^{-n}\) centers:
+\[
+\Pr(\text{failure})
+\le C\eta^{-n}(L\eta)^M
+=O(L^{2n-M})=O(L^{-2}).
+\]
+∎
+
+On this event, compare derivative products at \(x\) and its net point \(z\). The exact product-difference identity, together with the stopped prefix and inverse bounds, yields
+\[
+\boxed{
+\sup_{j\le N}\|J_j(x)-J_j(z)\|
+\le
+C c\eta\sum_{i<N}\mathcal R_i
++C cM\max_{i<N}\mathcal R_i.
+}
+\tag{2.24}
+\]
+
+Indeed, each product-difference summand has a suffix bounded by \(4\) and a prefix bounded by \(2\). For matching masks its one-block difference is at most \(Cc\mathcal R_i\eta\); for different masks it is at most \(Cc\mathcal R_i\). There are at most \(M\) exceptions.
+
+Finally,
+\[
+\Pr\!\left(\max_{i<L}\mathcal R_i>L^{1/8}\right)
+\le \mathbb E\mathcal R^p\,L^{1-p/8}
+=\mathbb E\mathcal R^p\,L^{1-2n}\longrightarrow0.
+\tag{2.25}
+\]
+On the complementary event, the right side of (2.24) is \(O(L^{-3/8})\).
+
+Combining (2.20) and (2.24), the entire stopped derivative field stays strictly below the stopping threshold. Therefore the stopping time is not reached, except with probability
+\[
+C\tau^{p/2}+o_L(1).
+\tag{2.26}
+\]
+
+## 2.5 Concatenation
+
+Partition the depth into \(Q\) deterministic intervals of length at most \(L/Q+1\). Apply (2.26) separately to each interval and use a union bound.
+
+On the resulting event, every partial interval inside one partition block has Lipschitz constant at most \(4\). Every arbitrary depth interval crosses at most \(Q+1\) such pieces. Hence
+\[
+Z^{\mathrm{init}}_{n,L}\le4^{Q+1},
+\]
+with limiting failure probability at most \(CQ^{1-p/2}\). This proves (2.2).
+
+For the finitely many remaining depths, the denominator lower bound and finite matrix norms give an almost surely finite global Lipschitz constant. Their quantiles can be absorbed into the tightness bound. This completes the proof of Theorem 3. ∎
+
+### Quantitative limitation
+
+**Proved scope:** this establishes qualitative tightness for each fixed \(\rho>0\).
+
+It does not provide a useful numerical transport quantile at \(\rho=10^{-6}\). The probability proof uses moments of a floor-dependent envelope. The realized estimates in Section 1 and the certificate below avoid replacing every local denominator by \(1/\rho\), but an informative probabilistic bound for that realized certificate is an additional task.
+
+---
+
+# 3. Why a direct Lipschitz pullback replacement fails
+
+## Theorem 9 — Small additive Lipschitz defects do not suffice. **Proved counterexample**
+
+There are piecewise-linear initial maps whose every subflow and inverse subflow have Lipschitz constant at most \(2\), and perturbations satisfying
+\[
+\|g_j-f_j\|_\infty\le L^{-1},
+\qquad
+\operatorname{Lip}(g_j-f_j)=0,
+\]
+whose full composition has Lipschitz constant at least \(e^{\sqrt L}\).
+
+### Proof
+
+Let \(L\) be even and \(c=L^{-1/2}\le1/2\). Define
+\[
+F_c(x)=
+\begin{cases}
+(1+c)x,&x\ge0,\\
+(1-c)x,&x<0.
+\end{cases}
+\]
+Alternate
+\[
+f_{2j}=F_c,\qquad f_{2j+1}=F_c^{-1}.
+\]
+Every initial interval composition is \(\mathrm{id}\), \(F_c\), or \(F_c^{-1}\), so its forward and inverse Lipschitz constants are at most \(2\).
+
+Put
+\[
+p=\frac{c^2}{4},\qquad q=-p,
+\]
+and define
+\[
+g_{2j}(x)=F_c(x)+q-(1+c)p,
+\]
+\[
+g_{2j+1}(x)=F_c^{-1}(x)+p-\frac{q}{1-c}.
+\]
+Each perturbation is constant, of magnitude at most \(c^2\). Thus
+\[
+\sum_j\|g_j-f_j\|_\infty\le1,
+\qquad
+\operatorname{Lip}(g_j-f_j)=0.
+\]
+
+But
+\[
+g_{2j}(p)=q,\qquad g_{2j+1}(q)=p.
+\]
+The two-block map fixes \(p\), with derivative
+\[
+\frac{1+c}{1-c}.
+\]
+Therefore
+\[
+\operatorname{Lip}(g_{L-1}\circ\cdots\circ g_0)
+\ge
+\left(\frac{1+c}{1-c}\right)^{L/2}
+\ge e^{Lc}=e^{\sqrt L}.
+\]
+∎
+
+This example does not even move the maps’ kink locations. It moves the trajectory across existing kinks so that successive inverse cancellations fail.
+
+**Scope:** it refutes the proposed general nonsmooth pullback shortcut. It is not a counterexample to the independent Gaussian nGPT architecture.
+
+## Lemma 10 — The exact nonsmooth pullback statement. **Proved**
+
+Let
+\[
+\Phi_j=f_{j-1}\circ\cdots\circ f_0
+\]
+be bi-Lipschitz, with
+\[
+\max_j\{\operatorname{Lip}(\Phi_j),\operatorname{Lip}(\Phi_j^{-1})\}\le H.
+\]
+Define
+\[
+Q_j^u=\Phi_{j+1}^{-1}\circ g_j^u\circ\Phi_j.
+\]
+If
+\[
+\operatorname{Lip}(Q_j^u)\le1+e_j^u,\qquad e_j^u\ge0,
+\]
+then
+\[
+\boxed{
+\operatorname{Lip}(g_{m\leftarrow\ell}^u)
+\le H^2\exp\!\left(\sum_{j=\ell}^{m-1}e_j^u\right).
+}
+\tag{3.1}
+\]
+
+### Proof
+
+Use the exact cancellation identity
+\[
+g_{m\leftarrow\ell}^u
+=
+\Phi_m\circ Q_{m-1}^u\circ\cdots\circ Q_\ell^u
+\circ\Phi_\ell^{-1},
+\]
+multiplicativity of Lipschitz constants, and \(1+x\le e^x\). ∎
+
+The hard quantity is therefore the Lipschitz distortion of the **conjugated** perturbation. Theorem 9 shows why small \(\operatorname{Lip}(g_j-f_j)\) cannot replace it.
+
+---
+
+# 4. An explicit trained transport certificate
+
+The next result works for ReLU, includes the whole interpolation, and retains realized branch denominators. Its probabilistic hypothesis is the part not established for general Adam training.
+
+## Lemma 11 — Signed one-block stretch. **Proved**
+
+Assume
+\[
+\|a-\mathbf1\|_\infty\le D_ac,\qquad
+c\le\frac1{4(1+D_a)}.
+\]
+Let \(h\in S_r\), let \(v\) be a unit tangent vector at \(h\), and choose an allowable branch derivative \(J_B\). Put
+\[
+q=h/r,\qquad b=B(h)/r,\qquad M=\|J_B\|,
+\]
+and
+\[
+\xi(h,v,J_B)
+=\langle v,J_Bv\rangle-\langle q,b\rangle.
+\tag{4.1}
+\]
+Then
+\[
+\boxed{
+\log\|J_Gv\|
+\le
+c\,\xi(h,v,J_B)
++8(1+D_a)^2c^2(1+M)^2.
+}
+\tag{4.2}
+\]
+
+### Proof
+
+Write \(a=\mathbf1+ce\), \(\|e\|_\infty\le D_a\). The normalized input and pre-projection tangent image are
+\[
+z=q+c(b-q)+c^2e\odot(b-q),
+\]
+\[
+w=v+c(J_B-I)v+c^2\operatorname{diag}(e)(J_B-I)v.
+\]
+Outer normalization gives \(\|J_Gv\|\le\|w\|/\|z\|\).
+
+For unit \(v\),
+\[
+\log\|v+x\|\le\langle v,x\rangle+\frac12\|x\|^2.
+\]
+Consequently, with \(A=1+cD_a\),
+\[
+\log\|w\|
+\le c(\langle v,J_Bv\rangle-1)
++c^2D_a(M+1)
++\frac{c^2A^2}{2}(M+1)^2.
+\]
+
+Write
+\[
+t=\langle q,b\rangle-1\in[-2,0],\qquad |k|\le2D_a.
+\]
+Then \(\|z\|\ge1+ct+c^2k\), and the step-size condition ensures
+\(|ct+c^2k|\le1/2\). Using
+\(-\log(1+s)\le-s+s^2\),
+\[
+-\log\|z\|
+\le-ct+2D_ac^2+4A^2c^2.
+\]
+Adding and enlarging the quadratic coefficient gives (4.2). A zero tangent image satisfies the inequality with logarithm \(-\infty\). ∎
+
+## Theorem 12 — Realized whole-sphere transport certificate. **Proved**
+
+Consider all interpolation values, depth intervals, initial points, and allowable normalized tangent paths. Along such a path use
+\[
+M_j=
+\lambda(F_j^u(h_j))
+\|W_{b,j}^uD_jW_{a,j}^u\|,
+\tag{4.3}
+\]
+which upper-bounds the actual branch derivative norm.
+
+Define
+\[
+\mathcal S_L=
+\sup_{u,\ell,m,\text{ paths}}
+\frac1{\sqrt L}\sum_{j=\ell}^{m-1}\xi_j,
+\]
+and
+\[
+\mathcal V_L=
+\sup_{u,\ell,m,\text{ paths}}
+\frac1L\sum_{j=\ell}^{m-1}(1+M_j)^2.
+\]
+Then, for ambient chordal distance on the sphere,
+\[
+\boxed{
+Z_{n,L}
+\le
+\frac{\pi}{2}
+\exp\!\left[
+\mathcal S_L+
+8(1+D_a)^2\mathcal V_L
+\right].
+}
+\tag{4.4}
+\]
+
+Thus tightness of \(\mathcal S_L\) and \(\mathcal V_L\) implies the requested trained transport tightness.
+
+### Proof
+
+Sum (4.2) along each nonzero tangent path. ReLU composed with an absolutely continuous curve is absolutely continuous; at a zero preactivation an allowable slope choice gives its almost-everywhere derivative. Therefore the resulting derivative-product bound controls lengths of images of curves.
+
+Integrate along a shortest sphere geodesic. Its length is at most \(\pi/2\) times the endpoint chord length, giving the single factor \(\pi/2\). It is not incurred once per layer. ∎
+
+Under your cap, a coarse bound proves
+\[
+\mathcal V_L=O_{\mathbb P}(1)
+\tag{4.5}
+\]
+at fixed \(\rho\): replace each \(M_j\) by
+\[
+\rho^{-1}
+(\|W_{b,j}^0\|+D_W)
+(\|W_{a,j}^0\|+D_W),
+\]
+then use finite Gaussian polynomial moments and Markov’s inequality.
+
+For practical certification, retain (4.3), or its upper bound using \(\Lambda(F)\), instead. Equation (4.5) is only a qualitative fallback.
+
+**The remaining trained probabilistic problem is principally the uniform signed sum \(\mathcal S_L\), not the existence of a floored quadratic envelope.**
+
+---
+
+# 5. What mask anti-concentration proves—and what it does not
+
+## Lemma 13 — Parameter-induced mask discrepancy. **Proved**
+
+Fix \(h\in S_r\). Suppose
+\[
+\|W_a'-W_a\|,\ \|W_b'-W_b\|\le d.
+\]
+Write
+\[
+A=\|W_a\|,\quad B=\|W_b\|,\quad E=d(A+B+d).
+\]
+Then
+\[
+\|F'(h)-F(h)\|\le rE.
+\tag{5.1}
+\]
+Every mask change is contained in
+\[
+I_{\rm band}(h)
+=
+\mathbf1_{\{\min_i|(W_ah)_i|\le rd\}}.
+\tag{5.2}
+\]
+
+At differentiability points, with \(\lambda=\lambda(F(h))\) and
+\(\lambda'=\lambda(F'(h))\),
+\[
+\boxed{
+\|J_B'-J_B\|
+\le
+E\lambda'(1+5\lambda AB)
++\lambda'AB\,I_{\rm band}(h).
+}
+\tag{5.3}
+\]
+Also,
+\[
+\|B'(h)-B(h)\|\le rE\Lambda(F(h)).
+\tag{5.4}
+\]
+
+### Proof
+
+ReLU is 1-Lipschitz and fixes zero, so expanding the two matrix changes gives (5.1).
+
+A sign change requires the original preactivation to lie within
+\(\|(W_a'-W_a)h\|\le rd\) of zero, proving (5.2).
+
+For the raw Jacobians,
+\[
+\|W_b'D'W_a'-W_bDW_a\|
+\le E+AB\,I_{\rm band}(h).
+\]
+Apply (1.3) to the normalization derivative and (1.2) to the branch values. ∎
+
+If \(h\) is independent of the current Gaussian \(W_a\), then
+\[
+(W_ah)_i\sim N(0,1).
+\]
+For \(d=D_Wc\),
+\[
+\boxed{
+\Pr(I_{\rm band}(h)=1)
+\le \sqrt{\frac2\pi}\,kD_Wr\,c.
+}
+\tag{5.5}
+\]
+Polynomially weighted versions also have order \(c\): rotate \(h\) to a coordinate axis, integrate the corresponding Gaussian coordinate over its short interval, and integrate the independent remaining coordinates using their finite polynomial moments.
+
+Consequently, at such a prescribed or layer-predictable state, the expected one-block derivative perturbation is \(O(c^2)\): a branch derivative jump of order one occurs only in an \(O(c)\) band, and the residual multiplier contributes another \(c\).
+
+### Why this does not finish Adam training
+
+**Proved obstruction to that argument:** after backpropagation, an early trained state generally depends on the current layer’s initial weights and on later layers. The conditioning used in (5.5) and in Lemma 7 is then unavailable.
+
+The movement cap controls how far parameters move. It does not restore layerwise independence.
+
+There are also two distinct crossing mechanisms:
+
+1. **Parameter crossings:** \(W_a^u\) changes the mask at a fixed \(h\). Lemma 13 isolates these.
+2. **Trajectory crossings:** training changes \(h_j^u\), so it encounters different kinks of the original \(W_{a,j}^0\). Theorem 9 shows that controlling only the first mechanism would be insufficient.
+
+For layer-causal perturbations, where the input and tangent entering layer \(j\) depend only on preceding layers, the preceding estimates yield the conditional tangent-moment bound
+\[
+\mathbb E_j\|J_{G_j^u}v_j\|^p
+\le(1+C_pc^2)\|v_j\|^p.
+\tag{5.6}
+\]
+Its proof expands the \(p\)-th power to first order, uses \(W_b\)-sign symmetry for the original block, and bounds the perturbation term by (5.3)–(5.5); the remainder is a Gaussian-integrable polynomial times \(c^2\). Iteration and the nonnegative-supermartingale maximal inequality give bounded finite-trajectory tangent moments. This is a **proved conditional replacement**, but ordinary Adam backpropagation does not satisfy its freshness hypothesis.
+
+### Smoothing is not an automatic alternative
+
+**Proved:** tightness for every fixed smoothing scale, together with convergence at each fixed depth, does not imply uniform-depth tightness of the nonsmooth limit. The deterministic example
+\[
+X_{L,\delta}=\min\{\sqrt L,\delta^{-1}\}
+\]
+already has those two properties while its \(\delta\to0\) limit is unbounded in \(L\).
+
+Applying your smooth theorem to a smoothed ReLU therefore needs an additional estimate uniform in the smoothing scale. The supplied theorem does not provide one.
+
+### An \(L^2\) sphere bound is also insufficient by itself
+
+**Proved:** an averaged derivative bound does not control a fixed or training-selected input. For a smooth increasing transition \(\psi\) with \(\psi'(0)=1\), set
+\[
+f_M(x)=x+M^{-2}\psi(M^3x).
+\]
+Then
+\[
+f_M'(0)=1+M,\qquad
+\int|f_M'(x)-1|^2dx
+=M^{-1}\int|\psi'(x)|^2dx.
+\]
+Thus the averaged derivative perturbation tends to zero while the derivative at one fixed input diverges.
+
+An averaged theorem can support an engine only with an additional sampling-density or trajectory-distribution bound, or when its derivation genuinely uses the corresponding average.
+
+---
+
+# 6. Zero-branch atoms and other piecewise-linear activations
+
+## Lemma 14 — A dead-cone interior is benign for transport. **Proved**
+
+Inside a dead ReLU cone, \(F=B=0\). At initialization,
+\[
+G(h)=N_r((1-c)h)=h.
+\tag{6.1}
+\]
+
+Under \(\|a-\mathbf1\|_\infty\le D_ac\), remove the positive scalar \(1-c\) to write
+\[
+G(h)=N_r((I+E)h),\qquad
+E=-\frac c{1-c}\operatorname{diag}(a-\mathbf1).
+\]
+For \(c\le1/2\),
+\[
+\|E\|\le2D_ac^2.
+\]
+If this is at most \(1/2\), the local distortion is bounded by
+\[
+\frac{1+\|E\|}{1-\|E\|}
+\le e^{8D_ac^2}.
+\tag{6.2}
+\]
+
+Thus your given zero-branch atom invalidates raw inverse-RMS formulas, but it does not itself cause transport divergence. The neighboring kink layers, where a unit turns on and normalization can have a large derivative, are a separate issue.
+
+## Corollary 15 — Initialization for finite piecewise-affine activations. **Proved**
+
+Theorem 3 extends, at fixed \(n\ge4\), to every continuous scalar activation with finitely many affine pieces and bounded slopes, with constants depending on that activation.
+
+### Proof
+
+Within every activation region, the branch is affine before normalization, so the one-block derivative and remainder bounds remain polynomial envelopes. The transformation \(W_b\mapsto-W_b\) still centers \(U\).
+
+For a breakpoint \(b\), a crossing between nearby inputs implies a slab event of the form
+\[
+\left|
+\frac{w}{\|w\|}\cdot x-\frac b{\|w\|}
+\right|\le C\|x-y\|.
+\]
+Condition on the row radius. The bounded density of a uniform sphere direction gives an \(O(\|x-y\|)\) estimate, uniformly in the slab center. The same argument gives the \(O(\eta)\) microscopic occupancy estimate. Sum over the fixed finite number of breakpoints and repeat the proof. ∎
+
+In particular:
+
+- **Leaky ReLU:** the initialization theorem holds. For a nonzero negative-side slope, the all-inactive zero-branch atom disappears at a fixed nonzero input, but the kink remains unless the slopes coincide.
+- **Hard-tanh:** the initialization theorem holds with slab counting at both breakpoints. Fully saturated regions have zero branch derivative, but generally nonzero branch output.
+- **Trained transport:** these extensions do not remove the anticipative-trajectory difficulty.
+
+Your \(\alpha=1\) deterministic theorem also extends from \(C^1\) to these activations. The needed chain rule can be taken along absolutely continuous curves, and the global branch Lipschitz bound is
+\[
+\operatorname{Lip}(B)
+\le \frac{M_\phi}{\rho}\|W_b\|\|W_a\|.
+\]
+Thus the quoted \(\alpha=1\) bound remains a valid fallback for ReLU.
+
+---
+
+# 7. Positive stream epsilon
+
+Specify the convention as
+\[
+N_{\varepsilon_s}(x)
+=
+\frac{x}{\sqrt{\varepsilon_s+\|x\|^2/n}}.
+\tag{7.1}
+\]
+This no longer maps into a fixed sphere.
+
+## Theorem 16 — Whole-ball transport can grow exponentially. **Proved counterexample**
+
+Suppose \(0<\varepsilon_s<1\). At Gaussian ReLU initialization, the Lipschitz constant of the full stack on a ball containing zero diverges at least exponentially in \(L\), in probability.
+
+### Proof
+
+The directional derivative of one initial block at zero is
+\[
+H_j(v)=\varepsilon_s^{-1/2}
+\left[
+(1-c)v+\frac c\rho
+W_{b,j}\operatorname{ReLU}(W_{a,j}v)
+\right].
+\]
+Hence
+\[
+\|H_j(v)\|
+\ge
+\varepsilon_s^{-1/2}
+\left[
+1-c\left(1+\frac{\|W_{b,j}\|\|W_{a,j}\|}{\rho}\right)
+\right]\|v\|.
+\]
+At fixed width and fixed \(\rho>0\), finite Gaussian moments imply
+\[
+c\max_{j<L}
+\left(1+\frac{\|W_{b,j}\|\|W_{a,j}\|}{\rho}\right)
+\longrightarrow0
+\quad\text{in probability}.
+\]
+Choose \(1<\lambda<\varepsilon_s^{-1/2}\). With probability tending to one, every directional block map expands every vector by at least \(\lambda\).
+
+The directional derivative of the finite composition at zero is the composition of these positively homogeneous directional maps. Therefore its norm is at least \(\lambda^L\), which lower-bounds the ball Lipschitz constant. ∎
+
+This does **not** refute a sphere-input result.
+
+## Lemma 17 — An invariant annulus for sphere inputs. **Proved**
+
+Assume \(0<\varepsilon_s<1\), \(\|a_j^u\|_\infty\le A\), and choose
+\[
+0<q<\sqrt{1-\varepsilon_s},\qquad
+\theta=\sqrt{\frac{\varepsilon_s}{1-q^2}}<1.
+\]
+If
+\[
+cA\le\frac{q(1-\theta)}{q+1},
+\tag{7.2}
+\]
+then every trajectory starting on \(S_r\) remains in
+\[
+qr\le\|h_j^u\|\le r,
+\tag{7.3}
+\]
+uniformly in depth and interpolation.
+
+### Proof
+
+For a point in the annulus,
+\[
+\|h+c\,a\odot(B(h)-h)\|
+\ge r[q-cA(q+1)]\ge rq\theta.
+\]
+The output radius is an increasing function of the input radius, and
+\[
+\frac{q\theta}{\sqrt{\varepsilon_s+q^2\theta^2}}=q.
+\]
+The upper radius is at most \(r\). Induction proves (7.3). ∎
+
+A positive-stream-epsilon extension should therefore be formulated on this annulus, with angular and radial derivatives. Replacing the sphere by the whole ball would be incorrect.
+
+---
+
+# 8. Exactly what the hypotheses control
+
+| Hypothesis or estimate | Mechanism it controls | What it leaves unresolved |
+|---|---|---|
+| Fixed \(\rho>0\) | Singular branch normalization at \(F=0\) | ReLU derivative jumps; useful constants at tiny \(\rho\) |
+| Realized \(\lambda(F)\) and masked matrix norm | Local normalization amplification, without charging inactive units | Uniform probabilistic control along trained paths |
+| Independent Gaussian initial layers | Predictable-center anti-concentration and centered first-order increments | Globally backpropagated parameter dependence |
+| \(W_b\)-sign symmetry | Mean-zero first-order initial stretch | Cancellation after anticipative path selection |
+| Fixed width | Finite-dimensional spatial nets with manageable cardinality | Width-uniform estimates |
+| Microscopic hyperplane counting | Small cells missed by ordinary derivative chaining | Training-selected trajectories using future layers |
+| Adam movement cap | Order-one parameter changes; gives \(O(c^2)\) block displacement | Coherent crossings of inverse-flow kinks |
+| Exact conjugated-defect bound in Lemma 10 | Accumulated distortion after pullback | Deriving that bound for actual Adam updates |
+| Layer-causal freshness | Finite-trajectory martingale conditioning | Ordinary backpropagation |
+| Positive stream epsilon plus invariant annulus | Approach to the normalization singular region | Angular transport on the annulus |
+
+## The most valuable next theorem
+
+**Heuristic / unproved:** after pulling trained trajectories back by the initial bi-Lipschitz flow, the cap gives small increments
+\[
+\|z_{j+1}-z_j\|
+\le C H c^2\mathcal R_j.
+\tag{8.1}
+\]
+What is needed is a uniform signed-stretch theorem over the particular paths that training can select, together with weighted kink occupation along those paths.
+
+The difficulty is not captured by counting direct mask flips alone. ReLU derivative noise has mean-square spatial increments of order distance, hence a canonical metric of order the square root of distance. Uniformity over an anticipatively chosen bounded-speed path class is substantially stronger than uniformity over the finite-dimensional initial-point class used in Theorem 3. Entropy considerations put a general control-class argument at a critical threshold; that is a warning about a proposed proof, **not a proof of divergence**.
+
+For the scaling engine, the rigorous position supported here is:
+
+- The fixed-width **initialization** transport clause at \(\alpha=\tfrac12\) can be certified by Theorem 3.
+- The **trained** \(\alpha=\tfrac12\) clause remains conditional on a bound such as Lemma 10 or Theorem 12.
+- The realized denominator should enter through (1.2), (1.4), and (5.3), not through an unfloored inverse-RMS average.
+- The quoted **\(\alpha=1\)** fallback extends to ReLU.
+- A claimed proof of the full trained result must address both parameter-induced mask changes and training-induced traversal of the original kink surfaces. The movement cap, initial tightness, and a small kink-set measure do not complete that argument.

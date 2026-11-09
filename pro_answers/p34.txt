@@ -1,0 +1,1292 @@
+## Verdict
+
+**Proved. The unrestricted target is false.** There are three separate obstructions:
+
+1. Convergent Gram statistics do not imply a \(d^{-1/2}\) expansion. An intermediate \(d^{-1/4}\) correction can dominate the initial router fluctuation and can even destroy the width limit.
+2. Even with width-independent statistics, analytic softmax, ordinary squared loss, and nonzero order-one training updates, a visited cutoff can tie at **both** the coarse and \(d^{-1/2}\) scales. A \(d^{-1}\) term can be necessary.
+3. Fine boundary avoidance at a fixed learning rate does **not** imply continuity in the learning rate. Below is an explicit squared-loss example with a jump of \(1/54\) at \(\eta=\log 2>0\).
+
+There is, however, a useful positive result for the particular mechanism you observed:
+
+> **Proved. If an entire leading-order cutoff tie class consists of never-selected rows, ordinary frozen-program convergence plus joint convergence of their fresh Gaussian readouts suffices for selection and loss transfer. A \(d^{-1/2}\) expansion of every trained score is unnecessary.**
+
+For fixed streams, this fresh field follows directly from ordinary Gram convergence. For trained streams, it follows from a row-exclusion property and the appropriate joint trained-stream Gram convergence. A positive limiting stream norm proves non-identity; a quantitative norm bound gives a margin modulus.
+
+I use your finite-step transfer theorem, analytic certificate, and rows 1/3 theorem as **proved inputs**, without re-deriving them. I do not use the unverified p25 Theorem 13. All new results below are labelled **proved** and have mathematical proofs; no numerical evidence is used as a proof.
+
+---
+
+# 1. Exact fixed-stream reduction and the missing hypothesis
+
+Write
+\[
+\delta_d=d^{-1/2},\qquad
+K_{d,tu}=\frac{h_t^\top h_u}{d}.
+\]
+
+A frozen selection configuration \(A=(A_t)_{t=1}^T\) replaces every top-\(k\) operation by its prescribed set. Let
+\[
+\ell_{A,d}(s)
+\]
+be the resulting loss as a function of all \(TE\) scores, and let
+\[
+q_{A,d}(s)=\nabla_s\ell_{A,d}(s).
+\]
+Multiplication by \(K_d\) acts on the token index, separately for each expert.
+
+### Lemma 1 — Exact score dynamics and untouched rows **[proved]**
+
+Assume fixed streams, ordinary differentiation through the frozen restricted softmax, no score regularizer, and router SGD learning rate \(d\eta\). Then
+\[
+\boxed{s_{n+1,d}=s_{n,d}-\eta K_dq_{A_n,d}(s_{n,d}).}
+\tag{1}
+\]
+
+The initialization satisfies
+\[
+s_{0,d}=\delta_dG_d,\qquad
+G_{d,\cdot,e}\stackrel{\mathrm{iid}}{\sim}N(0,K_d).
+\tag{2}
+\]
+
+If expert \(e\) has never been selected at any token in the preceding updates, then
+\[
+\boxed{s_{n,t,e}=\delta_dG_{d,t,e}}
+\tag{3}
+\]
+exactly.
+
+**Proof.**
+\[
+\frac{\partial L}{\partial W_{ei}}
+=\frac1d\sum_u q_{u,e}h_{u,i}.
+\]
+Consequently,
+\[
+W_{ei}^{+}=W_{ei}-\eta\sum_u q_{u,e}h_{u,i},
+\]
+and multiplying by \(h_t/d\) gives (1). Equation (2) is the exact Gaussian covariance calculation.
+
+A frozen restricted softmax contains no excluded score, so \(q_{u,e}=0\) whenever \(e\notin A_u\). A row excluded from every preceding update therefore remains unchanged. ∎
+
+### Counterexample 1 — Gram convergence does not imply a first fluctuation expansion **[proved]**
+
+Take \(T=1\) and
+\[
+h_i=\sqrt{1+d^{-1/4}},\qquad K_d=1+d^{-1/4}.
+\]
+Freeze a selected pair whose scalar expert outputs are \(1,0\), and use the smooth loss \(L(y)=y\). The score gradient of the first expert at zero scores is \(1/4\). Hence, after one update,
+\[
+s_{1,1}
+=-\frac{\eta}{4}
+-\frac{\eta}{4}d^{-1/4}
++O_P(d^{-1/2}).
+\]
+Therefore
+\[
+\sqrt d\left(s_{1,1}+\frac{\eta}{4}\right)
+=-\frac{\eta}{4}d^{1/4}+O_P(1),
+\]
+which is not tight.
+
+Thus the requested expansion cannot follow from convergent Gram statistics.
+
+This is also the distinction relevant to Tensor Programs: the usual master theorem supplies convergence of empirical averages and program scalars; its stated conclusion is not a \(d^{-1/2}\)-accurate expansion of those quantities. [arxiv.org](https://arxiv.org/pdf/2011.14522?utm_source=chatgpt.com)
+
+---
+
+# 2. A complete two-scale theorem for regular fixed-stream SGD
+
+The following explicitly states the additional hypotheses required.
+
+### Theorem 2 — Frozen SGD first-order expansion **[proved]**
+
+Assume:
+
+1. \(E,T,N\) are fixed.
+2. Streams and expert/loss statistics are deterministic.
+3. For a deterministic matrix \(K^{[1]}\),
+   \[
+   K_d=K+\delta_dK^{[1]}+o(\delta_d).
+   \tag{4}
+   \]
+4. For every frozen configuration \(A\), locally uniformly in \(s\),
+   \[
+   q_{A,d}(s)
+   =q_A(s)+\delta_dq_A^{[1]}(s)+o(\delta_d),
+   \tag{5}
+   \]
+   where \(q_A\) is \(C^1\) and \(q_A^{[1]}\) is continuous.
+5. The frozen losses themselves converge locally uniformly:
+   \[
+   \ell_{A,d}\longrightarrow\ell_A.
+   \tag{6}
+   \]
+
+Use the Gaussian coupling
+\[
+G_{d,\cdot,e}=K_d^{1/2}Z_e,\qquad
+G_{\cdot,e}=K^{1/2}Z_e,
+\]
+with independent standard Gaussian \(Z_e\).
+
+Then, jointly over every frozen history \(\alpha\) and every \(n\le N\),
+\[
+\boxed{
+s_{n,d}^{\alpha}
+=a_n^\alpha+\delta_db_n^\alpha+o_P(\delta_d).
+}
+\tag{7}
+\]
+
+The coefficients are determined by
+\[
+a_0=0,\qquad b_0=G,
+\tag{8}
+\]
+and
+\[
+\boxed{
+a_{n+1}=a_n-\eta Kq_{A_n}(a_n),
+}
+\tag{9}
+\]
+\[
+\boxed{
+b_{n+1}
+=b_n-\eta\left[
+K\,Dq_{A_n}(a_n)[b_n]
++K^{[1]}q_{A_n}(a_n)
++Kq_{A_n}^{[1]}(a_n)
+\right].
+}
+\tag{10}
+\]
+
+For each frozen history, \(a_n\) is deterministic and \(b_n\) is affine Gaussian.
+
+**Proof.** At initialization, continuity of the matrix square root gives \(G_d\to G\) almost surely under the displayed coupling, proving (7).
+
+Suppose (7) holds at step \(n\). Localize to an event where \(b_n\) and the scaled remainder are bounded. By differentiability,
+\[
+q_{A_n}(s_{n,d})
+=q_{A_n}(a_n)
++\delta_dDq_{A_n}(a_n)[b_n]
++o_P(\delta_d).
+\]
+Local uniformity of (5) and continuity of \(q^{[1]}\) give
+\[
+q_{A_n,d}(s_{n,d})
+=q_{A_n}(a_n)
++\delta_d\left(
+Dq_{A_n}(a_n)[b_n]+q_{A_n}^{[1]}(a_n)
+\right)
++o_P(\delta_d).
+\]
+Substitute this and (4) into (1), then collect the constant and \(\delta_d\) coefficients. This gives (9)–(10). Tightness removes the localization.
+
+The history tree is finite, so the argument is joint over all its nodes. Finally, (10) is an affine deterministic recursion in \(G\). ∎
+
+**Proved qualification.** “Affine Gaussian on each frozen history” does not mean that the actual history-conditioned field is Gaussian. After history selection, it is generally a restricted or mixed Gaussian law.
+
+---
+
+# 3. The correct lexicographic transfer theorem
+
+For \(a,b\in\mathbb R^E\), define \(\operatorname{LexTop}_k(a,b)\) as follows. Let \(c=a_{(k)}\), and put
+\[
+U=\{e:a_e>c\},\qquad C=\{e:a_e=c\},\qquad r=k-|U|.
+\]
+Select every member of \(U\), then select the top \(r\) entries of \(b|_C\).
+
+A fine cutoff condition is needed only when \(r<|C|\).
+
+### Lemma 3 — Deterministic two-scale stability **[proved]**
+
+Suppose
+\[
+s_d=a+\delta_d(b+R_d)
+\]
+and the lexicographic selected set \(S\) has a strict fine cutoff.
+
+Define
+\[
+\gamma_0=
+\min_{\substack{e\in S,\ f\notin S\\a_e>a_f}}
+(a_e-a_f),
+\qquad
+\gamma_1=
+\min_{\substack{e\in S,\ f\notin S\\a_e=a_f}}
+(b_e-b_f),
+\]
+with the minimum of an empty set interpreted as \(+\infty\).
+
+If
+\[
+\|b\|_\infty\le B,\qquad \|R_d\|_\infty\le u,
+\]
+\[
+\gamma_0>2\delta_d(B+u),\qquad \gamma_1>2u,
+\tag{11}
+\]
+then \(\operatorname{Top}_k(s_d)=S\).
+
+**Proof.** For a selected–excluded pair with \(a_e>a_f\),
+\[
+s_{d,e}-s_{d,f}
+\ge \gamma_0-2\delta_d(B+u)>0.
+\]
+For a pair with \(a_e=a_f\),
+\[
+s_{d,e}-s_{d,f}
+\ge\delta_d(\gamma_1-2u)>0.
+\]
+Every selected entry therefore exceeds every excluded entry. ∎
+
+### Theorem 4 — Two-scale finite-history transfer **[proved]**
+
+Assume jointly over the finite frozen-history tree:
+
+- genuine expansions (7), under a common coupling;
+- convergence of the frozen loss observables;
+- at every decision visited by the recursively defined lexicographic limit, the required fine cutoff is positive almost surely.
+
+Then the selection history and loss converge jointly in law.
+
+The limiting gate is
+\[
+\boxed{
+p_{n,t,e}^{*}
+=
+1_{\{e\in S_{n,t}^{*}\}}
+\frac{e^{a_{n,t,e}}}
+{\sum_{j\in S_{n,t}^{*}}e^{a_{n,t,j}}},
+\qquad
+S_{n,t}^{*}=\operatorname{LexTop}_k(a_{n,t},b_{n,t}).
+}
+\tag{12}
+\]
+
+Thus the fine field decides membership, while the coarse field determines the limiting softmax weights.
+
+If
+\[
+\sup_d\mathbb E|L_d|^p<\infty
+\quad\text{for some }p>1,
+\tag{13}
+\]
+then expectations converge.
+
+**Proof.** Apply Lemma 3 at the initial decision. Once the finite-width and limiting selections agree, both follow the same frozen branch, so the lemma applies at the next decision. Induction handles all finitely many decisions. The positive random margins and finite random coefficients allow \(B\uparrow\infty\), then \(u\downarrow0\).
+
+On matching histories, frozen loss convergence and continuity of the restricted softmax give (12) and loss convergence. For expectations, truncate the losses and use
+\[
+\mathbb E\!\left[|L_d|1_{\{|L_d|>M\}}\right]
+\le M^{1-p}\sup_d\mathbb E|L_d|^p.
+\]
+The tail tends uniformly to zero. ∎
+
+**Proved quantitative form.** Lemma 3 gives a bound consisting of:
+
+- the probability that the normalized expansion remainder exceeds \(u\);
+- a tail probability for \(\max_\alpha\|b^\alpha\|_\infty>B\);
+- coarse-gap probabilities at threshold \(2\delta_d(B+u)\);
+- fine-gap probabilities at threshold \(2u\);
+- the frozen-loss approximation error.
+
+In particular, a fine modulus \(Mu^\beta\) contributes at most \(M(2u)^\beta\), without requiring any conditioning denominator.
+
+**Proved warning.** Joint weak convergence of some arrays called “coarse” and “fine” is insufficient. If a supposedly tied coarse difference still contains a \(d^{-1/4}\) error, it overrides the fine field. The rate in (7), or an exact structural tie, is essential.
+
+---
+
+# 4. The strongest certificate for never-selected ties
+
+## 4.1 Exact fresh-reader structure, including trained streams
+
+### Lemma 5 — Frozen row exclusion **[proved]**
+
+Fix a frozen history prefix \(\alpha\), and two rows \(e,f\). Assume:
+
+1. Their initial Gaussian rows \(U_e,U_f\) are independent of all other initial tensors.
+2. Neither row has been selected at any token before the readout under consideration.
+3. Router rows affect the remaining computation only through selected scores and gates.
+4. There is no parameter sharing, score regularizer, or cross-row optimizer operation involving these rows.
+5. Optimizer state starts at zero, and zero gradients preserve zero state and zero updates.
+
+Then both rows remain equal to their initial values. The frozen trained stream \(h_{n,t,d}^\alpha\) is measurable with respect to a sigma-field \(\mathcal B_d^\alpha\) independent of \(U_e,U_f\).
+
+Consequently,
+\[
+D_d^\alpha
+:=\sqrt d\,(s_{n,t,e}^\alpha-s_{n,t,f}^\alpha)
+=\frac{(U_e-U_f)^\top h_{n,t,d}^\alpha}{\sqrt d},
+\]
+and exactly at finite width,
+\[
+\boxed{
+D_d^\alpha\mid\mathcal B_d^\alpha
+\sim N\!\left(0,2q_d^\alpha\right),
+\qquad
+q_d^\alpha=\frac{\|h_{n,t,d}^\alpha\|^2}{d}.
+}
+\tag{14}
+\]
+
+**Proof.** Once selections are frozen, excluded scores disappear from every selected gate. Thus excluded rows occur in neither the frozen loss nor any derivative used to update the remaining parameters. Induction over updates proves both the independence statement and the unchanged-row statement. Equation (14) is then the Gaussian linear-functional formula. ∎
+
+This proves your “never-selected rows are fresh readers” assertion under explicit graph conditions.
+
+### Lemma 6 — Fresh-field convergence and non-identity **[proved]**
+
+Under Lemma 5, suppose the finite Gram matrix of the relevant row-free streams, jointly with the other required frozen summaries, converges.
+
+Then their fresh readouts converge jointly to the conditional Gaussian kernel with that limiting Gram matrix.
+
+If
+\[
+q^\alpha>0\quad\text{almost surely},
+\tag{15}
+\]
+then the limiting contrast satisfies
+\[
+\mathbb P(D^\alpha=0)=0.
+\]
+
+**Proof.** Conditional on the row-free environment, the vector of fresh readouts has characteristic function
+\[
+\exp\!\left(-\frac12v^\top Q_d^\alpha v\right).
+\]
+Multiplying by the characteristic function of any finite environment summary and passing to the limit proves the joint kernel convergence. Under (15), every conditional one-dimensional contrast law is a nondegenerate Gaussian, hence assigns zero mass to zero. Integrating proves the assertion. ∎
+
+This requires ordinary Gram convergence, rather than a CLT for a trained reader.
+
+## 4.2 Conditioning on the history
+
+### Lemma 7 — History restriction preserves null sets and intersection bounds **[proved]**
+
+Let \(H_\alpha\) be the event that history \(\alpha\) occurs. For any frozen contrast \(D^\alpha\),
+\[
+\mathbb P(H_\alpha\cap\{D^\alpha=0\})
+\le \mathbb P(D^\alpha=0),
+\tag{16}
+\]
+and
+\[
+\mathbb P(H_\alpha\cap\{|D^\alpha|\le u\})
+\le \mathbb P(|D^\alpha|\le u).
+\tag{17}
+\]
+
+If \(\mathbb P(H_\alpha)>0\), the corresponding conditional bound divides the right-hand side by \(\mathbb P(H_\alpha)\).
+
+**Proof.** Both inequalities are event inclusions. ∎
+
+The posterior given the history is generally truncated; it need not be Gaussian. Equations (16)–(17), followed by a finite union over histories, are the appropriate proof.
+
+## 4.3 A theorem that avoids a global fluctuation expansion
+
+### Theorem 8 — Protected unused-block transfer **[proved]**
+
+Assume:
+
+1. Ordinary frozen-program convergence F1.
+2. Joint convergence, together with F1, of all required fresh fields
+   \[
+   G_{d,n,t,e}^\alpha
+   =\frac{U_e^\top h_{n,t,d}^\alpha}{\sqrt d}
+   \]
+   for rows unused before the corresponding decision.
+3. At every visited decision, either the coarse cutoff is strict, or the **entire coarse cutoff equality class** consists of unused rows.
+4. Every relevant limiting unused-row contrast is nonzero almost surely.
+
+Then selection history and leading loss converge jointly. Under (13), expectations converge.
+
+No \(d^{-1/2}\) approximation rate is required for previously trained scores.
+
+**Proof.** Couple the finite collection of leading variables and fresh fields so that they converge almost surely.
+
+At a strict coarse cutoff, ordinary convergence stabilizes selection. Otherwise let \(C\) be the cutoff equality class. Its members are unused, so
+\[
+s_{d,e}^\alpha=\delta_dG_{d,e}^\alpha,\qquad e\in C,
+\]
+and their common coarse score is zero.
+
+Every outside row has a nonzero limiting score. Let
+\[
+\gamma=\min_{e\notin C}|a_e^\alpha|>0,
+\]
+or \(\gamma=\infty\) if there are no outside rows. Eventually every outside approximation error is less than \(\gamma/3\), and every unused score has magnitude below \(\gamma/3\).
+
+Thus positive coarse scores rank above \(C\), negative coarse scores rank below \(C\), and the remaining slots are exactly the top entries of \(G_d^\alpha|_C\). Assumption 4 makes that ordinary top-\(r\) selection stable. Induction over the history completes the proof. ∎
+
+**Proved consequence for your engine.** For fixed deterministic streams, the fresh field is the same initial Gaussian array at every step, so ordinary Gram convergence supplies its joint limit. Provided the frozen leading SGD programs converge, this theorem can certify the persistent unused-row ties you described without proving Theorem 2.
+
+The word **entire** matters. If a previously updated row also belongs to the zero-score cutoff class, its intermediate-scale error or degenerate fine coefficient can affect selection.
+
+---
+
+# 5. Fine margin moduli and sufficient nondegeneracy conditions
+
+### Lemma 9 — Conditional Gaussian small-ball bound **[proved]**
+
+If
+\[
+X\mid\mathcal B\sim N(m,\sigma^2),\qquad \sigma\ge\sigma_*>0,
+\]
+then
+\[
+\boxed{
+\mathbb P(|X|\le u)
+\le \sqrt{\frac2\pi}\frac{u}{\sigma_*}.
+}
+\tag{18}
+\]
+
+For two unused rows with \(q\ge q_*>0\),
+\[
+\boxed{
+\mathbb P(|D|\le u)\le \frac{u}{\sqrt{\pi q_*}}.
+}
+\tag{19}
+\]
+
+More generally, for \(0<\beta\le1\),
+\[
+\boxed{
+\mathbb P(|X|\le u)
+\le
+\left(\sqrt{\frac2\pi}\,u\right)^\beta
+\mathbb E[\sigma^{-\beta}],
+}
+\tag{20}
+\]
+provided the negative moment is finite.
+
+**Proof.** A Gaussian density is bounded by \(1/(\sqrt{2\pi}\sigma)\); integrate over an interval of length \(2u\). For (20), use the conditional bound capped at one and \(\min(1,x)\le x^\beta\). ∎
+
+For several experts tied at the coarse cutoff, apply this pairwise and take a union. Nothing requires the tie group to contain only two experts.
+
+A tie group containing one unused row is not automatically certified: it may also contain two previously trained rows whose mutual fine contrast degenerates.
+
+### Theorem 10 — Explicit small-learning-rate certificate for fixed SGD **[proved]**
+
+Assume Theorem 2, with deterministic first-order corrections, and
+\[
+K\succeq\kappa I_T,\qquad \kappa>0.
+\tag{21}
+\]
+Suppose
+\[
+\|Dq_A(s)\|_{\mathrm{op}}\le H
+\tag{22}
+\]
+for all relevant configurations and score states. Put
+\[
+B=\|K\|_{\mathrm{op}}H,\qquad
+\rho=1-\eta B.
+\]
+If
+\[
+\boxed{\eta B<1,}
+\tag{23}
+\]
+then every frozen fine pair contrast at every step \(n\le N\) has variance at least
+\[
+\boxed{2\kappa\rho^{2n}.}
+\tag{24}
+\]
+
+Consequently all required fine cutoffs are positive almost surely, and a valid fine-gap union bound is
+\[
+\boxed{
+\mathbb P(\Gamma_{\rm fine}\le u)
+\le
+\frac{J}{\sqrt{\pi\kappa}\,\rho^N}u,
+}
+\tag{25}
+\]
+where one possible history-count bound is
+\[
+J=
+T\binom E2
+\sum_{n=0}^N\binom Ek^{Tn}.
+\tag{26}
+\]
+
+**Proof.** The linear part of (10) is
+\[
+b_n=M_nG+c_n,\qquad
+M_n=\prod_{j<n}\left(I-\eta\mathcal K Dq_{A_j}(a_j)\right),
+\]
+where \(\mathcal K=K\otimes I_E\). Each factor has least singular value at least \(\rho\), because
+\[
+\|(I-\eta\mathcal K Dq)v\|
+\ge(1-\eta B)\|v\|.
+\]
+Thus \(\sigma_{\min}(M_n)\ge\rho^n\).
+
+A same-token expert contrast has coefficient vector \(v\) of norm \(\sqrt2\). Since \(\operatorname{Cov}(G)\succeq\kappa I\),
+\[
+\operatorname{Var}(v^\top b_n)
+\ge\kappa\|M_n^\top v\|^2
+\ge2\kappa\rho^{2n}.
+\]
+Apply Lemma 9 and union over the finite tree. ∎
+
+This is a concrete derived precondition. Its constants depend on feature and loss bounds; exponents alone do not determine them.
+
+### Corollary 11 — Generic learning rates for analytic fixed SGD **[proved]**
+
+Assume the hypotheses of Theorem 2 are analytic in \(\eta\) on a connected interval containing zero, and \(K\) is positive definite.
+
+There is a relatively closed, locally finite exceptional set \(D_{\rm fine}\) such that, for
+\[
+\eta\notin D_{\rm fine},
+\]
+every frozen fine pair contrast is nondegenerate Gaussian.
+
+**Proof.** The linear coefficient matrix \(M_n^\alpha(\eta)\) is analytic. At \(\eta=0\), it is the identity, so every pair contrast has a nonzero Gaussian coefficient. Apply the supplied analytic certificate to the finitely many contrasts, or to their analytic variance functions. ∎
+
+This is a generic-\(\eta\) result, not an all-\(\eta\) result.
+
+### Lemma 12 — A derivative certificate **[proved]**
+
+Let \(Z\sim N(0,1)\) be independent of \(B\), and \(X=f(B,Z)\). If each section is \(C^1\) and
+\[
+|\partial_zf(B,z)|\ge c>0
+\quad\text{for all }B,z,
+\]
+then
+\[
+\boxed{
+\mathbb P(|X|\le u)\le \frac{2u}{c\sqrt{2\pi}}.
+}
+\tag{27}
+\]
+
+**Proof.** The continuous derivative has constant sign on each real section. The inverse image of \([-u,u]\) is an interval of length at most \(2u/c\). Bound its Gaussian measure by length times maximum density. ∎
+
+With at most \(K_0\) certified monotone inverse branches, multiply the bound by \(K_0\).
+
+### Counterexample 2 — Analytic non-identity does not imply a power modulus **[proved]**
+
+Let \(Z,U\) be independent standard Gaussians and
+\[
+X=e^{-Z^4}U.
+\]
+This is a nonzero analytic function and is conditionally nondegenerate Gaussian given \(Z\). Nevertheless, no \(M<\infty,\beta>0\) satisfy
+\[
+\mathbb P(|X|\le u)\le Mu^\beta
+\]
+for all small \(u\).
+
+**Proof.** Set \(u=e^{-R^4}\). On \(\{|Z|\ge R,\ |U|\le1\}\), \(|X|\le u\). For \(R\ge1\),
+\[
+\mathbb P(|Z|\ge R)
+\ge
+\frac{2e^{-3/2}}{\sqrt{2\pi}R}e^{-R^2/2},
+\]
+obtained by integrating the Gaussian density over
+\([R,R+1/R]\) and its negative counterpart. This lower bound decays more slowly than \(Me^{-\beta R^4}\). ∎
+
+A variance lower bound is useful here only with distributional structure, such as conditional Gaussianity. Positive variance alone does not exclude an atom at zero.
+
+---
+
+# 6. Two scales can fail at an actual cutoff, with order-one updates
+
+The next example uses \(k=2,E=4\), satisfies your expert-count restriction, and has ordinary squared loss.
+
+### Counterexample 3 — A necessary \(d^{-1}\) selection scale **[proved]**
+
+Take \(T=1\), \(h=\mathbf1_d\), \(\eta=1\), and three updates. Define
+\[
+a=\log2,\qquad A=\frac{27a}{2},\qquad b=4(a-1),
+\]
+\[
+z=\frac{\sqrt{25+250a}-5}{2}.
+\]
+Use fixed expert outputs
+\[
+v_3=(1,0,0),\qquad
+v_1=(1,\sqrt A,0),
+\]
+\[
+v_2=(1+b,\sqrt A,\sqrt{8-b^2}),\qquad
+v_4=(1+z,0,0),
+\]
+and
+\[
+L(y)=\frac12\|y\|^2.
+\]
+These constant outputs can be realized by MLPs of arbitrary hidden width.
+
+Let \(s_{0,e}=\delta G_e\), where \(\delta=d^{-1/2}\), and consider
+\[
+H=\{G_1,G_2>G_3>G_4\},\qquad \mathbb P(H)=\frac1{12}.
+\tag{28}
+\]
+
+For a selected pair \(i,j\), put \(x=s_i-s_j\), \(p=\operatorname{logistic}(x)\). Its score gradient is
+\[
+q_i(x)=\bigl[B_{ij}+A_{ij}p\bigr]p(1-p),
+\]
+where
+\[
+A_{ij}=\|v_i-v_j\|^2,\qquad
+B_{ij}=v_j^\top(v_i-v_j).
+\tag{29}
+\]
+
+For pair \(1,2\), direct substitution gives
+\[
+q_{12}(0)=-a,\qquad
+q'_{12}(0)=\frac12,\qquad
+q''_{12}(0)=\frac a2.
+\]
+Writing \(m=(G_1+G_2)/2\), \(D=G_1-G_2\), the first update gives
+\[
+s_{1,1}
+=a+\delta m-\frac a4\delta^2D^2+O_G(\delta^3),
+\]
+\[
+s_{1,2}
+=-a+\delta m+\frac a4\delta^2D^2+O_G(\delta^3).
+\tag{30}
+\]
+The next pair on \(H\) is \(1,3\).
+
+For pair \(1,3\),
+\[
+q_{13}(x)=Ap^2(1-p),
+\]
+and at \(x=a\),
+\[
+q_{13}(a)=2a,\qquad
+q'_{13}(a)=0,\qquad
+q''_{13}(a)=-\frac{4a}{3}.
+\]
+Hence after step two,
+\[
+s_2^{(0)}=(-a,-a,2a,0),
+\]
+and
+\[
+s_{2,1}-s_{2,2}
+=
+\delta^2a\left[
+\frac23(m-G_3)^2-\frac12D^2
+\right]+O_G(\delta^3).
+\tag{31}
+\]
+The next pair is \(3,4\).
+
+For pair \(3,4\), at contrast \(2a\),
+\[
+q_{34}(2a)
+=-\frac4{25}z\left(1+\frac z5\right)
+=-2a.
+\]
+Thus the third update yields
+\[
+\boxed{s_3^{(0)}=(-a,-a,4a,-2a),}
+\]
+while
+\[
+\boxed{s_{3,1}^{(1)}=s_{3,2}^{(1)}=m.}
+\tag{32}
+\]
+
+The final cutoff is between experts \(1,2\), tied at both requested scales. Their actual ordering is determined by (31).
+
+The quadratic in (31) has both signs on open subsets of \(H\): it is positive when \(G_1,G_2\) are close and \(G_3\) is far below them, and negative when \(G_3\) is just below their minimum and \(G_1-G_2\) is appreciable. Therefore any fixed tie-break applied to the two-scale limit is wrong on a positive-probability event.
+
+The two resulting limiting losses also differ. Their gate weights are \(32/33\) on expert \(3\) and \(1/33\) on the contested expert, and
+\[
+L_{\{3,2\}}-L_{\{3,1\}}
+=\frac{132\log2-128}{1089}\ne0.
+\tag{33}
+\]
+
+All displayed expansions follow by Taylor expansion of (29); the nonzero gradients \(-a,2a,-2a\) show that the three relevant updates have order-one coarse effects. ∎
+
+This rules out a universal all-learning-rate two-scale certificate even in a regular, analytic, fixed-stream SGD model.
+
+---
+
+# 7. Adam: the exact requirements differ from SGD
+
+## 7.1 Epsilon scaling
+
+### Lemma 13 — Dimensionless Adam scaling **[proved]**
+
+For row 2, write
+\[
+g_{n,e,i}
+=\frac1d\,a_{n,e,i},
+\qquad
+a_{n,e,i}=\sum_tq_{n,t,e}h_{t,i}.
+\]
+Define dimensionless moments
+\[
+M=dm,\qquad V=d^2v.
+\]
+
+Then:
+
+| Executed denominator | Dimensionless epsilon |
+|---|---:|
+| \(\sqrt{\widehat v}+\epsilon_d\) | \(d\epsilon_d\) |
+| \(\sqrt{\widehat v+\epsilon_d}\) | \(d^2\epsilon_d\) |
+
+Thus a fixed positive raw epsilon, with router learning rate \(\eta\), generally gives an \(O(d^{-1})\) score update rather than an order-one update, under bounded coordinate-moment assumptions. An order-one normalized update requires the corresponding epsilon scaling, or an optimizer explicitly applied to \(dg\).
+
+**Proof.** Substitute \(m=M/d\), \(v=V/d^2\) into the update. Fixed-step bias correction contributes only width-independent constants. ∎
+
+The usual Adam algorithm places epsilon outside the square root; the placement and its scaling therefore belong in the optimizer descriptor. [arxiv.org](https://arxiv.org/pdf/1412.6980?utm_source=chatgpt.com)
+
+Positive effective epsilon **inside** the square root gives an analytic update in the gradient history. Positive epsilon outside gives, already at the first step, a map proportional to
+\[
+g\mapsto\frac{g}{|g|+\epsilon},
+\]
+which is not analytic at zero.
+
+## 7.2 Gram statistics are insufficient even for the coarse limit
+
+Let
+\[
+x_i=(h_{1i},\ldots,h_{Ti}),\qquad
+\mu_d=\frac1d\sum_i\delta_{x_i}.
+\]
+
+### Lemma 14 — Exact fixed-stream Adam score map **[proved]**
+
+For fixed decay coefficients and bias correction, there is a coordinate update function \(\mathcal A_n\) such that
+\[
+\boxed{
+s_{n+1,t,e}
+=
+s_{n,t,e}
+-\eta\int x_t\,
+\mathcal A_n(q_{0,\cdot,e}^\top x,\ldots,q_{n,\cdot,e}^\top x)
+\,d\mu_d(x).
+}
+\tag{34}
+\]
+
+**Proof.** Each coordinate’s moment recursion depends only on its gradient history. Multiply its weight update by \(h_{t,i}/d\) and sum over coordinates. ∎
+
+Unlike SGD, (34) depends on more than \(\int xx^\top\,d\mu_d\).
+
+### Counterexample 4 — Equal Grams, different Adam limits **[proved]**
+
+Take \(T=1\), \(K_d=1\), and alternate between:
+
+- every coordinate \(h_i=1\);
+- half the coordinates \(h_i=\sqrt2\), half \(h_i=0\).
+
+For a nonzero limiting score gradient \(q\), the first normalized Adam score changes with effective outside epsilon \(\bar\epsilon>0\) converge respectively to
+\[
+-\eta\frac{q}{|q|+\bar\epsilon},
+\qquad
+-\eta\frac{q}{\sqrt2|q|+\bar\epsilon}.
+\tag{35}
+\]
+They differ, although the Grams are identical.
+
+**Proof.** Evaluate the empirical average
+\[
+-\eta\,\frac1d\sum_i
+\frac{q h_i^2}{|qh_i|+\bar\epsilon}.
+\]
+∎
+
+## 7.3 A valid Adam first-order theorem
+
+### Theorem 15 — Regular Adam expansion **[proved]**
+
+Write the empirical integral in (34) as
+\[
+U_{n,d}(q_0,\ldots,q_n).
+\]
+Assume, locally uniformly on the relevant gradient histories,
+\[
+U_{n,d}=U_n+\delta_dU_n^{[1]}+o(\delta_d),
+\tag{36}
+\]
+where \(U_n\) is \(C^1\), together with the frozen loss-gradient expansion (5).
+
+Then the frozen two-scale expansion holds, with
+\[
+q_n^{(0)}=q_{A_n}(a_n),\qquad
+q_n^{(1)}=Dq_{A_n}(a_n)[b_n]+q_{A_n}^{[1]}(a_n),
+\]
+\[
+a_{n+1}=a_n-\eta U_n(q_0^{(0)},\ldots,q_n^{(0)}),
+\]
+\[
+b_{n+1}
+=b_n-\eta\left[
+DU_n(q^{(0)})[q^{(1)}]+U_n^{[1]}(q^{(0)})
+\right].
+\tag{37}
+\]
+
+**Proof.** Apply the same finite-step Taylor induction as in Theorem 2 to the augmented score-history state. ∎
+
+With deterministic first-order empirical corrections, the frozen fine field is again affine Gaussian. With random corrections, their joint fluctuation law must be supplied; it need not be Gaussian.
+
+**Proved obstruction for zero-epsilon Adam/sign.** A coarse zero gradient can have a fine value \(\delta Z\), which sign normalization turns into an order-one update \(\operatorname{sign}(Z)\). For selected experts \(+1,-1\) with squared loss, the zero-score gradient vanishes but its first perturbation is proportional to the score contrast. The first zero-epsilon Adam step therefore depends on the sign of that fine contrast. A frozen selection history alone does not freeze this optimizer discontinuity. One must also resolve its sign/zero strata.
+
+---
+
+# 8. Continuity in \(\eta\), including a positive-\(\eta\) jump
+
+### Theorem 16 — Continuity under a locally persistent coarse tie pattern **[proved]**
+
+At \(\eta_0>0\), assume:
+
+1. Every relevant frozen coarse contrast is, in a neighborhood of \(\eta_0\), either identically zero or has a fixed nonzero sign.
+2. Fine fields and frozen losses are continuous in \(\eta\).
+3. Required fine cutoffs are positive almost surely at \(\eta_0\).
+4. The losses are locally uniformly integrable.
+
+Then the limiting expected loss is continuous at \(\eta_0\).
+
+**Proof.** For a realization avoiding the finite collection of fine boundaries, strict coarse comparisons persist locally. Inside persistent coarse tie classes, strict fine comparisons persist by continuity. Induct over the finite history. The resulting loss converges almost surely as \(\eta\to\eta_0\), and uniform integrability gives expectation convergence. ∎
+
+For deterministic analytic frozen SGD, nonidentical coarse contrasts have locally isolated zeros. Together with Corollary 11, this gives continuity away from a locally finite exceptional set. At the exceptional points, continuity can fail.
+
+### Counterexample 5 — A squared-loss jump of \(1/54\) at \(\eta=\log2\) **[proved]**
+
+Take \(T=1,K=1,E=4,k=2\), two updates, scalar expert outputs
+\[
+(-1,3,2,0),
+\qquad L(y)=\frac12y^2.
+\]
+Let \(r=\log2\).
+
+Consider the event \(H\) that the initial selected pair is \(\{-1,3\}\) and the unused expert \(2\) has a larger Gaussian score than unused expert \(0\). Then
+\[
+\mathbb P(H)=\frac1{12}.
+\]
+
+After one update, the coarse scores are
+\[
+(\eta,-\eta,0,0).
+\]
+The second selected pair on \(H\) is \(\{-1,2\}\). Put
+\[
+p=\operatorname{logistic}(\eta),\qquad
+q(\eta)=3p(1-p)(3p-2).
+\]
+After the second update, the relevant coarse scores are
+\[
+a_{-1}=\eta(1-q),\qquad a_2=\eta q,\qquad a_0=0.
+\tag{38}
+\]
+At \(r\),
+\[
+p=\frac23,\qquad q(r)=0,\qquad q'(r)=\frac49.
+\]
+
+For \(\eta<r\) close to \(r\), the final pair is \(\{-1,0\}\), and its loss tends to \(2/9\). For \(\eta>r\), the final pair is \(\{-1,2\}\), and its loss tends to zero.
+
+At \(\eta=r\), define
+\[
+b_f=(1-r)G_{-1}+rG_3.
+\]
+On \(H\),
+\[
+b_f>G_2>G_0.
+\]
+The fine score of expert \(2\) after the second update is
+\[
+G_2+\frac{4r}{9}(b_f-G_2)>G_0.
+\]
+Thus fine resolution selects \(\{-1,2\}\), and the value at \(r\) agrees with the right limit.
+
+To verify that other histories do not cancel this jump, let \(v\) be the initially favored expert, \(u\) the newly selected expert, and \(c>0\) its first coarse-score increment. With \(p=\operatorname{logistic}(c\eta)\),
+\[
+q=p(1-p)(v-u)\bigl(pv+(1-p)u\bigr).
+\]
+The final cutoff can change only when \(q=0\) or \(q=c\). At \(r\), the remaining cases satisfy:
+
+| Initial favored case | Bound excluding a cutoff crossing |
+|---|---|
+| \(v=0\) | \(q=-u^2p(1-p)^2<0\) |
+| Initial pair \((-1,2)\), new \(0\) | \(0<q\le4/27<3/8=c\) |
+| Initial pair \((-1,2)\), new \(3\) | \(q<0\) |
+| Initial pair \((-1,3)\), new \(0\) | \(0<q\le4/27<1=c\) |
+| Initial pair \((2,3)\), new \(0\) | \(0<q\le16/27<5/8=c\) |
+| Initial pair \((2,3)\), new \(-1\) | \(0<q<315/512<5/8=c\) |
+
+For the last bound, \(p<5/8\) follows from \(2^{5/8}<5/3\), and \(3p(1-p)(3p-1)\) is increasing between \(1/2\) and \(5/8\).
+
+All other history contributions are therefore continuous. Hence
+\[
+\boxed{
+R(r^-)-R(r)=R(r^-)-R(r^+)=\frac1{12}\frac29=\frac1{54}.
+}
+\tag{39}
+\]
+The loss is bounded, so passing to expectations is justified. ∎
+
+### Counterexample 6 — The width limit itself can fail under convergent Grams **[proved]**
+
+Use the same model, fix \(\eta=r\), and take
+\[
+K_d=1+(-1)^d d^{-1/4},\qquad h_i=\sqrt{K_d}.
+\tag{40}
+\]
+
+The effective score learning rate is \(rK_d\). It approaches \(r\) from alternating sides, with displacement much larger than \(d^{-1/2}\). Therefore the two width subsequences approach the two risks in (39), differing by \(1/54\).
+
+**Proof.** In (1), replacing \(K=1\) by scalar \(K_d\) replaces \(\eta\) by \(\eta K_d\). Near the crossing, the coarse score difference is a nonzero constant times \(K_d-1\), while initialization and its propagated error are \(O_P(d^{-1/2})\). The former determines the sign. Other histories remain separated. Boundedness of the losses gives the two expectation limits. ∎
+
+## The limit as \(\eta\downarrow0\)
+
+### Proposition 17 — Right-limit characterization **[proved]**
+
+For exact analytic fixed-stream dynamics, the small-positive-\(\eta\) limiting history is obtained by comparing the complete Taylor series in \(\eta\) of the frozen coarse contrasts. Use their first nonzero coefficient; if a coarse contrast is identically zero in \(\eta\), resolve it using the initial Gaussian contrast, because
+\[
+b_n^\alpha(0)=G.
+\]
+
+The right-limit gates are uniform on the resulting terminal selected sets. Thus
+\[
+R(0+)
+=
+\mathbb E\!\left[
+\ell\!\left(
+\text{uniform mixtures on the small-positive-\(\eta\) terminal sets}
+\right)
+\right],
+\tag{41}
+\]
+whereas
+\[
+R(0)
+=
+\mathbb E\!\left[
+\ell\!\left(
+\text{uniform mixtures on the initial Gaussian top-\(k\) sets}
+\right)
+\right].
+\tag{42}
+\]
+
+**Proof.** A nonzero analytic scalar germ has a first nonzero Taylor coefficient, whose sign determines its sign for sufficiently small positive \(\eta\). There are finitely many frozen contrasts. Persistent coarse identities use fine contrasts tending to \(G_e-G_f\), which are nonzero almost surely. Induct over the history and pass to the loss limit. ∎
+
+For one update, the rule simplifies to
+\[
+A_0=\operatorname{Top}_k(G),\qquad
+A_1^{+}
+=\operatorname{LexTop}_k\!\left(-Kq_{A_0}(0),G\right).
+\tag{43}
+\]
+Your supplied \(17/12\) versus \(25/12\) example is an instance of the difference between (41) and (42).
+
+### Proposition 18 — Row 2 generally differs from rows 1/3 **[proved]**
+
+For fixed streams and SGD, rows 1 and 3 have the same score recursion as (1), but start at \(G\), whereas row 2 starts at \(\delta_dG\).
+
+In particular, for \(k>1\), row 2 has uniform selected gates at initialization, while rows 1/3 generally do not. With orthonormal expert outputs and squared loss, row 2’s initial squared output norm is \(1/k\), while rows 1/3 have
+\[
+\sum_{e\in S}p_e^2>\frac1k
+\]
+almost surely.
+
+**Proof.** Substitute the listed multipliers and learning rates into the gradient calculation. The gate comparison follows from strict Cauchy–Schwarz unless all selected scores are equal, an event of probability zero. ∎
+
+---
+
+# 9. Trained streams: non-identity and the precise collapse mechanism
+
+**Proved answer to target 4.** Under Lemma 5, if the trained-stream assumption means
+\[
+\frac{\|h_{n,t,d}^\alpha\|^2}{d}\longrightarrow q_{n,t}^\alpha>0
+\quad\text{almost surely}
+\tag{44}
+\]
+at every relevant frozen state, then two never-selected members have a nonzero fine contrast almost surely, including after restriction to their realized history.
+
+No additional trained-reader CLT is needed for this particular contrast.
+
+If the \(\Theta(d)\) norm assumption is only an initialization statement, collapse is possible.
+
+### Counterexample 7 — Trained-stream collapse pushes an unused-row tie to \(d^{-1}\) **[proved]**
+
+Let \(d\) be even. Choose
+\[
+x=\mathbf1_d,\qquad v_i=(-1)^i,
+\]
+so \(x^\top v=0\) and both vectors have squared norm \(d\).
+
+Use a trainable scalar \(a\), initially \(a_0=1\), with
+\[
+h=ax,\qquad F_e(h)=h+c_ev.
+\]
+For
+\[
+L=\frac{\|y\|^2}{2d},
+\]
+write
+\[
+\bar c(s)=\sum_{e\in S}p_e(s)c_e,\qquad
+q_e(s)=\bar c(s)p_e(s)(c_e-\bar c(s)).
+\]
+At initialization \(s_0=\delta G\).
+
+Simultaneous SGD with scalar learning rate one and router learning rate \(d\eta\) gives
+\[
+a_1
+=-\delta\sum_eq_e(\delta G)G_e,
+\tag{45}
+\]
+\[
+W_{1,e}=U_e-\eta q_e(\delta G)x.
+\tag{46}
+\]
+
+Take \(E=4,k=2,c_1=1,c_2=3\), and the positive-probability event
+\[
+G_1>G_2>\max(G_3,G_4).
+\]
+Then \(q_1\to-1,q_2\to1\), so
+\[
+a_1/\delta\longrightarrow D:=G_1-G_2>0.
+\]
+The new coarse scores are all zero, and their fine coefficients are
+\[
+(\eta D,-\eta D,0,0).
+\tag{47}
+\]
+The second slot is tied between unused experts \(3,4\) at both proposed scales. Their actual contrast is
+\[
+s_{1,3}-s_{1,4}
+=a_1\delta(G_3-G_4)
+=\delta^2D(G_3-G_4)+o_P(\delta^2).
+\tag{48}
+\]
+
+**Proof.** Differentiate the loss with respect to \(a\), including the dependence \(s=a\delta G\):
+\[
+\partial_aL=a+\delta\sum_eq_eG_e.
+\]
+This gives (45); Lemma 1 gives (46). Substitution into \(s_1=d^{-1}W_1(a_1x)\) gives (47)–(48). ∎
+
+The collapse occurs because \(q_{1,d}=a_1^2\to0\). It is excluded by (44).
+
+If row exclusion fails, positive stream norm alone is insufficient: a stream deliberately projected orthogonally to \(U_e-U_f\) can retain order-\(d\) squared norm while making the contrast exactly zero. Thus both **independence** and **positive norm** are substantive hypotheses.
+
+For the complete trained model, the fresh-row argument does not supply a fluctuation theorem for all previously trained readers, experts, and empirical optimizer statistics. Those remain separate joint-expansion obligations.
+
+---
+
+# 10. A stronger end result: finite analytic hierarchies
+
+The two-scale failure does not force refusal of every exceptional learning rate.
+
+### Theorem 19 — Finite analytic hierarchy at every fixed learning rate **[proved]**
+
+Assume an exact fixed-data reduction:
+
+1. \(s_0=\delta BZ\), with fixed \(B\) and standard Gaussian \(Z\in\mathbb R^m\).
+2. Every frozen score map is analytic in its initial scores near zero.
+3. Width enters this reduced model only through \(\delta=d^{-1/2}\).
+4. Exact score ties use a prescribed deterministic tie-break.
+5. Frozen loss observables converge continuously.
+
+Then, for each fixed \(\eta\), there is a finite order \(J(\eta)\) such that the selection history and loss converge under a lexicographic rule using coefficients through \(\delta^{J(\eta)}\), together with the exact tie-break for analytic identities.
+
+Under uniform integrability, expected losses converge.
+
+**Proof.** For each frozen history and pair contrast,
+\[
+f_\alpha(\delta BZ;\eta)
+=\sum_{j\ge0}\delta^jP_{\alpha,j}(Z;\eta),
+\tag{49}
+\]
+where \(P_{\alpha,j}\) is a homogeneous polynomial of degree \(j\).
+
+Either every coefficient vanishes identically on the Gaussian seed space, in which case analyticity makes the contrast an exact identity for sufficiently small initial scores, or there is a finite first nonzero polynomial \(P_{\alpha,j}\).
+
+A nonzero polynomial has a Gaussian-null zero set; an elementary quantitative proof is given next. Outside the union of finitely many such null sets, every nonidentity contrast eventually has the sign of its first nonzero coefficient. There are finitely many histories and pairs, so their necessary orders have a finite maximum. Induct over selections. ∎
+
+### Lemma 20 — Explicit polynomial margin modulus **[proved]**
+
+Let \(P\) be a nonzero polynomial of degree \(j\ge1\) on a standard Gaussian vector \(Z\). Choose a unit vector \(v\) such that its top homogeneous part satisfies
+\[
+P_j(v)=c\ne0.
+\]
+Then
+\[
+\boxed{
+\mathbb P(|P(Z)|\le u)
+\le
+\sqrt{\frac2\pi}\,
+j\left(\frac{u}{|c|}\right)^{1/j}.
+}
+\tag{50}
+\]
+
+**Proof.** Decompose \(Z=Z_\perp+Xv\), where \(X\sim N(0,1)\) is independent of \(Z_\perp\). Conditional on \(Z_\perp\), the polynomial in \(X\) has degree \(j\) and leading coefficient \(c\).
+
+Factor over \(\mathbb C\). If its modulus is at most \(u\), one factor must have modulus at most \((u/|c|)^{1/j}\). The real \(X\) therefore lies in at most \(j\) intervals of total length at most
+\[
+2j(u/|c|)^{1/j}.
+\]
+Multiply by the maximum standard Gaussian density. ∎
+
+This also proves the null-set assertion used in Theorem 19. A finite-history union yields a power modulus with exponent \(1/J\), after adjusting constants for coefficients of lower degree.
+
+**Proved scope.** Theorem 19 applies to exact analytic fixed-stream SGD reductions, and to regular Adam reductions when their empirical update maps have such an exact analytic representation. It does not follow from ordinary Gram convergence or from arbitrary \(C^\infty\) primitives.
+
+The result is stronger than a generic-\(\eta\) theorem: at an exceptional learning rate it permits higher scales, as Counterexample 3 requires.
+
+---
+
+# 11. What is decidable from graph, exponents, and optimizer metadata?
+
+## 11.1 A complete answer is impossible from those inputs alone
+
+### Proposition 21 — Metadata do not determine the certificates **[proved]**
+
+Without data or numerical invariants, the specified inputs do not determine:
+
+1. analytic fine-contrast non-identity;
+2. positive conditional Gaussian variance;
+3. a quantitative margin constant.
+
+**Proof by indistinguishable inputs.**
+
+For non-identity, use a fixed stream and selected experts \(+c,-c\) with squared loss. If \(\Delta=s_1-s_2\), then
+\[
+\Delta^+
+=
+\Delta-\eta c^2\tanh(\Delta/2)\operatorname{sech}^2(\Delta/2).
+\]
+Hence
+\[
+\sqrt d\,\Delta^+
+\Longrightarrow
+\left(1-\frac{\eta c^2}{2}\right)(G_1-G_2).
+\tag{51}
+\]
+The same graph and exponents yield a zero fine contrast when \(c^2=2/\eta\), and a nondegenerate one otherwise. The expert gain can be a data input to the same graph. Counterexample 3 shows the corresponding degeneracy can occur at an actual cutoff.
+
+For trained-stream variance, replacing the scalar loss term \(a^2/2\) in Counterexample 7 by \((a-b)^2/2\) gives
+\[
+a_1=b+O_P(\delta).
+\]
+Changing the target \(b\) from zero to one changes the limiting fresh variance from zero to positive, with the same graph, exponent table, and optimizer.
+
+For a quantitative constant, even \(h=c\mathbf1_d\), with any fixed \(c>0\), satisfies \(\|h\|^2=\Theta(d)\), but the fresh contrast standard deviation is \(\sqrt2c\). No uniform numerical margin constant follows from the exponent statement alone. ∎
+
+This is an information obstruction; no claim about general symbolic undecidability is needed.
+
+## 11.2 Sound procedures that can return certificates
+
+The following are **proved sufficient certificate procedures**. They are intentionally incomplete.
+
+| Certificate | Finite checks that can establish it | What may remain a precondition |
+|---|---|---|
+| **(i) Analytic non-identity** | Propagate analytic primitives and domain proofs; verify a protected affine Gaussian term; use your globally bounded perturbation certificate; check a supplied nonzero witness; perform exact polynomial/rational identity checking in a restricted grammar. | Data-dependent coefficients, domain positivity, non-cancellation. |
+| **(ii) Conditional Gaussian nondegeneracy** | Frozen-history row-exclusion analysis; independent Gaussian provenance; zero-update preservation; compute the conditional covariance formula. | Positive limiting stream norm or positive covariance on the relevant contrast. |
+| **(iii) Quantitative modulus** | Verify a conditional Gaussian variance lower bound, a negative-moment bound, a derivative certificate such as Lemma 12, or a polynomial coefficient certificate such as Lemma 20. | Numerical norm, curvature, derivative, or coefficient bounds. |
+
+**Proof of soundness.** Each accepted proof object matches the hypotheses of the corresponding lemma above or of your supplied analytic certificate. Exact polynomial/rational equality reduces to exact coefficient arithmetic. For a semialgebraic restricted language, positivity assertions can additionally be reduced to real quantifier elimination. These procedures do not automatically extend to arbitrary softmax-containing analytic expressions. ∎
+
+Useful graph-level norm invariants include:
+
+- exact normalization to a nonzero radius, with a proof that normalization is defined;
+- a protected concatenated block occupying a positive fraction of coordinates with known nonzero RMS;
+- an independently certified positive-variance component.
+
+A single ordinary-sized protected coordinate does not give a width-independent RMS lower bound.
+
+### Proposition 22 — Static checker for row 2 **[proved sufficient procedure]**
+
+A sound finite checker can:
+
+1. Enumerate frozen selection prefixes.
+2. Verify the optimizer’s executed scaling, epsilon placement, and zero-state behavior.
+3. Propagate row-exclusion and Gaussian-independence annotations.
+4. Derive fresh-field covariance formulas.
+5. Check whether each cutoff is strict, an entirely protected unused block, or needs a fuller fluctuation certificate.
+6. For the remaining tied comparisons, require a verified first-order expansion and a non-identity/variance/derivative certificate.
+7. If two scales fail, invoke an available higher-order certificate.
+8. Otherwise return the missing predicates explicitly.
+
+Its soundness follows from Theorems 4, 8, 10, 15, and 19.
+
+Failure to find a certificate is not proof that transfer fails.
+
+### Lemma 23 — Observable confluence can replace boundary avoidance **[proved]**
+
+If every possible unresolved tied continuation has the same limiting observable \(L\), and its frozen observable converges to \(L\), then the actual loss converges even if the selection history does not.
+
+**Proof.** There are finitely many continuations:
+\[
+|L_d-L|
+\le\max_\alpha|L_d^\alpha-L|
+\longrightarrow0.
+\]
+∎
+
+Thus an engine claiming only loss transfer should also allow a confluence certificate. Counterexample 3 deliberately has different branch losses, so confluence does not rescue it.
+
+---
+
+# 12. Two corrections to the premises
+
+### Proposition 24 — Top-1 has zero router gradient **[proved]**
+
+For \(k=1\), the restricted normalized softmax gate is identically one. Therefore the task-loss router gradient is zero.
+
+With fixed streams and zero-initialized optimizer state, the router does not train at any learning rate. With trained streams, routing can change through the stream, but the router rows remain unchanged.
+
+**Proof.** Differentiate the constant singleton gate. ∎
+
+Thus the table describes a possible maximal-update scale; it cannot imply a nonzero \(\Theta(1)\) update for every instance.
+
+### Proposition 25 — The unused-pair expression is not a probability lower bound **[proved]**
+
+Under independent uniform initial top-\(k\) sets across tokens,
+\[
+\binom E2
+\left(\frac{\binom{E-2}k}{\binom Ek}\right)^T
+\tag{52}
+\]
+is the expected number of pairs unseen by all \(T\) tokens. It is an **upper bound** on the probability that at least one such pair exists.
+
+**Proof.** Sum the indicators of the pair-unseen events and apply
+\[
+1_{\{X\ge1\}}\le X.
+\]
+∎
+
+Without independent token rankings, the power \(T\) is not justified. Identical streams, for example, give identical initial selections. Training and the event that a cutoff reaches the unused block require additional analysis.
+
+---
+
+# 13. What the engine should certify, state, or refuse
+
+**Proved consequence of the preceding results:**
+
+| Situation | Appropriate engine result |
+|---|---|
+| F1 holds; every non-strict cutoff class is entirely unused; joint fresh fields converge; trained RMS is positive | **Certify selection and leading loss transfer using Theorem 8.** A global trained-score CLT is unnecessary. |
+| A full frozen two-scale expansion and complete fine-cutoff certificates are proved | **Certify two-scale transfer.** |
+| Fixed regular SGD with verified \(\kappa,H\) and \(\eta\|K\|H<1\) | **Derive a quantitative fine-margin certificate.** |
+| Exact analytic finite-dimensional reduction | **Certify a finite-hierarchy width limit at each fixed \(\eta\); two scales generically.** |
+| Missing trained norm, joint fresh-field convergence, empirical Adam fluctuation, or selected-row nondegeneracy | **State that specific precondition.** |
+| Reachable cutoff tied at both scales with different continuation losses | **Refuse the two-scale certificate; require a higher scale or another proof.** |
+| Only graph, exponents, optimizer name, and ordinary first-order convergence are available | **Refuse an unconditional row-2 guarantee.** |
+| Fixed raw Adam epsilon is used while claiming the listed order-one normalized update | **Reject that scaling claim and analyze the executed epsilon regime.** |
+
+For Lean, the most useful decomposition is to formalize the deterministic order-stability lemma first, then finite-history induction, history-intersection bounds, the conditional Gaussian kernel lemma, and the optimizer-specific expansion theorems separately. That keeps the genuinely missing trained fluctuation hypotheses visible.
+
+**The practical result is that row 2 should not be refused categorically. Its never-selected cutoff blocks have a direct derived certificate. What must be refused is the blanket inference that the exponent table and first-order Tensor Programs convergence automatically provide a valid, nondegenerate two-scale limit after training.**

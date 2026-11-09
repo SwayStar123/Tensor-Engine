@@ -1,0 +1,1566 @@
+## Result
+
+**PROVED — the engine can use a score-dependent rule, but algebraic rank alone is insufficient.**
+
+For the normalized-input model in your question, define
+\[
+x_s=\frac{h_s}{\sqrt n},\qquad
+\mu=\sum_s w_sx_s,\qquad
+Q=\sum_s w_sx_sx_s^\top,
+\]
+and
+\[
+m=\|\mu\|^2=w^\top Cw,\qquad
+P=\operatorname{tr}(Q^2)=w^\top(C\circ C)w.
+\]
+Here and below, every trace and matrix product is a finite sum.
+
+Write
+\[
+\lambda=\sigma_z^2=c^2n\sigma_q^2\sigma_k^2.
+\]
+The central result is
+\[
+\boxed{
+\frac{\mathbb E[o_j^2]}{\sigma_v^2}
+\asymp m+\lambda P,
+}
+\tag{1}
+\]
+with explicit comparison constants uniform in \(n,T\) and the inputs whenever \(\lambda\) is bounded.
+
+For shrinking scores, there is a stronger statement. If \(0\le\lambda\le1/128\), then
+\[
+\boxed{
+\left|
+\frac{\mathbb E[o_j^2]}{\sigma_v^2}
+-\bigl(m+\lambda P\bigr)
+\right|
+\le 4\lambda m+256\lambda^2P.
+}
+\tag{2}
+\]
+Consequently,
+\[
+\boxed{
+\frac{\mathbb E[o_j^2]}{\sigma_v^2}
+=(m+\lambda P)(1+\varepsilon),
+\qquad |\varepsilon|\le256\lambda,
+}
+\tag{3}
+\]
+whenever the denominator is nonzero. This is a **relative error bound uniform in width, sequence length, and input geometry**.
+
+Thus your uncentered prediction is asymptotically correct when the scores shrink. However:
+
+- A is exactly correct for the **linearized output**.
+- The true output has an additional second-order mean correction.
+- The relevant general input statistic is \(P\), or effective rank \(r_{\rm eff}=1/P\).
+- Your exponent follows under an explicit condition on the input spectrum, including after averaging over iid spherical inputs.
+- The Gaussian-input plateau in D is exact at every score scale. Its conditional \(1/T\) correction cannot generally be averaged over the unbounded Gaussian maps.
+
+For isotropic rank-\(r\) inputs, unit initialization variances, and \(c=1/n\), the resulting scale is
+\[
+\boxed{
+\frac{\operatorname{RMS}(o_j)}{\operatorname{RMS}(v_s[j])}
+\asymp
+\max\left(T^{-1/2},(nr)^{-1/2}\right),
+}
+\]
+with crossover \(T\asymp nr\).
+
+The proofs and qualifications follow.
+
+---
+
+# 1. Exact reduction to a finite Gaussian integral
+
+## Lemma 1 — Gaussian-mixture representation: **PROVED**
+
+Assume \(n\ge1\), \(\|u\|^2=\|h_s\|^2=n\), and the three Gaussian matrices are independent as stated. For ratios, assume \(\sigma_v>0\).
+
+Let \(G,H,g\) be independent \(N(0,I_n)\) vectors and set
+\[
+U=\frac1n\sum_{i=1}^n H_i^2,\qquad
+V=\lambda U,\qquad b=\sqrt V\,G.
+\]
+Then the scores and one coordinate of the values have the joint representation
+\[
+z_s=b^\top x_s,\qquad
+v_s[j]=\sigma_v g^\top x_s.
+\tag{4}
+\]
+
+Define the finite softmax average
+\[
+f(b)=
+\frac{\sum_s w_se^{b^\top x_s}x_s}
+     {\sum_s w_se^{b^\top x_s}}.
+\tag{5}
+\]
+For \(w_s=1/T\), this is the ordinary softmax in the question. Then
+\[
+o_j=\sigma_v g^\top f(b),
+\qquad
+\boxed{
+F:=\frac{\mathbb E[o_j^2]}{\sigma_v^2}
+=\mathbb E_{G,H}\|f(\sqrt{\lambda U}\,G)\|^2.
+}
+\tag{6}
+\]
+In particular, \(0\le F\le1\).
+
+### Proof
+
+Put \(q=W_qu\). Its coordinates are independent \(N(0,\sigma_q^2)\). Conditional on \(q\),
+\[
+c\sqrt n\,W_k^\top q
+\sim N\!\left(0,c^2\sigma_k^2\|q\|^2I_n\right).
+\]
+Since \(\|q\|^2/\sigma_q^2\) has the law of \(\sum_iH_i^2\), this gives (4), with
+\[
+\lambda=c^2n\sigma_q^2\sigma_k^2.
+\]
+The value representation follows from the law of row \(j\) of \(W_v\), independently of the scores.
+
+Conditional on \(b\),
+\[
+\mathbb E_g(g^\top f(b))^2=\|f(b)\|^2.
+\]
+Finally, \(f(b)\) is a convex combination of unit vectors, so its norm is at most one. ∎
+
+All subsequent normalized-input results also hold for arbitrary nonnegative \(w_s\) summing to one, with the weighted softmax (5).
+
+---
+
+# A. Exact second moment of the linearized output
+
+## Theorem A — Linearized moment: **PROVED**
+
+Define the empirical covariance
+\[
+S=Q-\mu\mu^\top,
+\]
+and
+\[
+A=\operatorname{tr}(S^2).
+\]
+Then
+\[
+\boxed{
+\mathbb E\left[
+\left(
+\bar v_j+\sum_s w_s(z_s-\bar z)v_s[j]
+\right)^2
+\right]
+=
+\sigma_v^2(m+\lambda A).
+}
+\tag{7}
+\]
+Moreover,
+\[
+\boxed{
+A=\sum_{s,r}w_sw_r\,\widetilde C_{sr}C_{sr},
+\qquad
+\widetilde C_{sr}=(x_s-\mu)^\top(x_r-\mu).
+}
+\tag{8}
+\]
+
+### Proof
+
+By (4),
+\[
+\bar v_j=\sigma_v g^\top\mu,
+\]
+and
+\[
+\begin{aligned}
+\sum_s w_s(z_s-\bar z)v_s[j]
+&=\sigma_v\sum_s w_s
+\bigl(b^\top(x_s-\mu)\bigr)(g^\top x_s)\\
+&=\sigma_v g^\top Sb.
+\end{aligned}
+\]
+Therefore, integrating first over \(g\),
+\[
+\frac1{\sigma_v^2}\mathbb E(\text{linearized output})^2
+=\mathbb E\|\mu+Sb\|^2.
+\]
+Since \(\mathbb Eb=0\) and \(\mathbb Ebb^\top=\lambda I_n\),
+\[
+\mathbb E\|\mu+Sb\|^2=m+\lambda\operatorname{tr}(S^2).
+\]
+The cross term vanishes, equivalently by \(W_k\mapsto-W_k\).
+
+To verify (8), expand
+\[
+\widetilde C_{sr}
+=C_{sr}-x_s^\top\mu-x_r^\top\mu+m.
+\]
+Summing gives
+\[
+A=P-2\mu^\top Q\mu+m^2
+=\operatorname{tr}(Q-\mu\mu^\top)^2.
+\]
+∎
+
+---
+
+# B. Remainder, parity, and the true second-order coefficient
+
+## B1. Pointwise and \(L^4\) bounds: **PROVED**
+
+Let
+\[
+R_j=o_j-\bar v_j-\sum_s w_s(z_s-\bar z)v_s[j].
+\]
+For arbitrary deterministic logits and values, if
+\[
+M=\max_s|z_s|,
+\]
+then
+\[
+\boxed{
+|R_j|
+\le 2e^{2M}M^2\sum_s w_s|v_s[j]|.
+}
+\tag{9}
+\]
+Thus \(K=2e^{2M_0}\) works under the additional hypothesis \(M\le M_0\).
+
+For the Gaussian value map in this problem, a separate estimate gives
+\[
+\boxed{
+\mathbb E R_j^2\le \sigma_v^2\,\mathbb E M^4.
+}
+\tag{10}
+\]
+Accordingly, an explicitly assumed bound
+\[
+\mathbb E M^4\le K_4\lambda^2
+\]
+implies a uniform \(O(\sigma_v^2\lambda^2)\) remainder.
+
+### Proof
+
+Along the path
+\[
+p_s(t)=\frac{w_se^{tz_s}}{\sum_rw_re^{tz_r}},
+\]
+write \(\mu_t=\sum_sp_s(t)z_s\). Direct differentiation gives
+\[
+p_s''(t)
+=p_s(t)\left[(z_s-\mu_t)^2-\operatorname{Var}_{p(t)}(z)\right].
+\tag{11}
+\]
+The bracket has absolute value at most \(4M^2\), while
+\(p_s(t)\le w_se^{2M}\). Taylor’s integral remainder,
+\[
+p_s(1)-p_s(0)-p_s'(0)
+=\int_0^1(1-t)p_s''(t)\,dt,
+\]
+proves (9).
+
+Also,
+\[
+\sum_s|p_s''(t)|
+\le2\operatorname{Var}_{p(t)}(z)\le2M^2.
+\]
+Thus the probability-vector remainder \(\delta p\) satisfies
+\[
+\sum_s|\delta p_s|\le M^2.
+\]
+Conditional on the scores,
+\[
+\mathbb E_{W_v}R_j^2
+=\sigma_v^2\,\delta p^\top C\delta p
+\le\sigma_v^2\left(\sum_s|\delta p_s|\right)^2,
+\]
+because \(|C_{sr}|\le1\). This proves (10). ∎
+
+### A universal \(K\) independent of both \(M\) and \(T\): **REFUTED**
+
+Take
+\[
+z_1=M,\quad z_2=\cdots=z_T=-M,\qquad
+v_1[j]=1,\quad v_s[j]=0\ (s>1),
+\]
+and \(M=\log T\). Then \(p_1\to1\), whereas its linearization is
+\(O((\log T)/T)\). Hence \(R_j\to1\), but
+\[
+KM^2\sum_sw_s|v_s[j]|
+=\frac{K(\log T)^2}{T}\to0.
+\]
+Orthogonal inputs with \(n=T\) realize these configurations; nearby configurations have positive probability under the Gaussian maps.
+
+A fourth-moment bound on each individual logit also does not by itself bound the fourth moment of their maximum. The next theorem avoids that maximum entirely.
+
+---
+
+## B2. Uniform remainder and complete second-order expansion: **PROVED**
+
+Define
+\[
+J=\mu^\top S\mu,\qquad
+H_0=A-2J.
+\]
+Equivalently,
+\[
+\boxed{
+H_0=P-4\mu^\top Q\mu+3m^2.
+}
+\tag{12}
+\]
+
+For \(0\le\lambda\le1/128\),
+\[
+\boxed{
+|F-m-\lambda H_0|\le256\lambda^2P,
+}
+\tag{13}
+\]
+and
+\[
+\boxed{
+\mathbb E R_j^2\le256\sigma_v^2\lambda^2P.
+}
+\tag{14}
+\]
+Both bounds are uniform in \(n,T\) and all normalized input collections.
+
+More explicitly, whenever \(\lambda<n/16\), define
+\[
+J_k(\lambda)=
+\lambda^k
+\prod_{a=0}^{k-1}\left(1+\frac{2a}{n}\right)
+\left(1-\frac{16\lambda}{n}\right)^{-n/2-k}.
+\]
+Then
+\[
+\boxed{|F-m-\lambda H_0|\le47P\,J_2(\lambda),}
+\tag{15}
+\]
+\[
+\boxed{
+\mathbb E R_j^2
+\le\sigma_v^2P\left[37J_2(\lambda)+49J_3(\lambda)\right].
+}
+\tag{16}
+\]
+
+### Proof
+
+The following finite-dimensional derivative estimates supply all constants.
+
+For deterministic \(b\), let
+\[
+p_s=p_s(b),\quad f=f(b),\quad
+Q_b=\sum_sp_sx_sx_s^\top,\quad
+S_b=Q_b-ff^\top,\quad
+P_b=\operatorname{tr}(Q_b^2).
+\]
+Let \(\mathcal T_b=\nabla S_b\), viewed as a three-index tensor with the Euclidean norm of its coefficients.
+
+#### Lemma B2.1 — Derivatives and bounds: **PROVED**
+
+Direct differentiation yields
+\[
+\nabla f=S_b,\qquad
+\mathcal T_b=\sum_sp_s(x_s-f)^{\otimes3}.
+\]
+The unit-norm hypothesis gives
+\[
+\boxed{
+\Delta f=-2S_bf,\qquad
+\Delta S_b=-2\bigl(\mathcal T_b[f]+S_b^2\bigr).
+}
+\tag{17}
+\]
+
+For example,
+\[
+\Delta f
+=\sum_sp_s(x_s-f)\|x_s-f\|^2.
+\]
+Using
+\(\|x_s-f\|^2=1+\|f\|^2-2x_s^\top f\)
+reduces this to \(-2S_bf\). Differentiating gives the second identity.
+
+The following bounds hold pointwise:
+\[
+\|f\|\le1,\quad 0\preceq S_b\preceq Q_b,\quad
+\|S_b\|_{\rm HS}\le\sqrt{P_b},\quad
+\|f\|^2\le\sqrt{P_b},
+\]
+\[
+\boxed{
+\|\mathcal T_b\|_{\rm HS}\le6\sqrt{P_b},
+\qquad
+\|\Delta S_b\|_{\rm HS}\le14\sqrt{P_b}.
+}
+\tag{18}
+\]
+To prove the tensor bound, expand the centered third moment:
+\[
+\mathcal T_b
+=\sum_sp_sx_s^{\otimes3}
+-\operatorname{Sym}(Q_b\otimes f)+2f^{\otimes3}.
+\]
+The first term has squared norm
+\[
+\sum_{s,r}p_sp_r(x_s^\top x_r)^3
+\le\sum_{s,r}p_sp_r(x_s^\top x_r)^2=P_b.
+\]
+The three middle terms each have norm at most \(\sqrt{P_b}\), and the last has norm at most \(2\sqrt{P_b}\). Equation (17) then proves the bound on \(\Delta S_b\).
+
+#### Lemma B2.2 — Tilted second-moment bound: **PROVED**
+
+For \(b\sim N(0,vI_n)\),
+\[
+\boxed{\mathbb E P_b\le e^{8v}P.}
+\tag{19}
+\]
+Indeed, Jensen gives
+\[
+\sum_sw_se^{b^\top x_s}\ge e^{b^\top\mu}.
+\]
+Hence
+\[
+p_sp_r\le w_sw_r
+e^{b^\top(x_s+x_r-2\mu)}.
+\]
+The vector in the exponent has norm at most four. Its Gaussian exponential moment is therefore at most \(e^{8v}\). Multiply by \(C_{sr}^2\) and sum.
+
+#### Lemma B2.3 — Gaussian differentiation: **PROVED**
+
+For the smooth functions used here,
+\[
+\frac{d}{dv}\mathbb E[\phi(\sqrt v\,G)]
+=\frac12\mathbb E[\Delta\phi(\sqrt v\,G)].
+\tag{20}
+\]
+This follows by differentiating for \(v>0\) and applying, coordinatewise,
+\[
+\mathbb E[G_i\psi(G)]=\mathbb E[\partial_i\psi(G)].
+\]
+That identity is one-dimensional integration by parts against the standard Gaussian density, followed by finite Fubini. Bounded derivatives justify the operations and extension to \(v=0\).
+
+Set
+\[
+F_0(v)=\mathbb E_G\|f(\sqrt vG)\|^2,
+\qquad
+H(b)=\operatorname{tr}(S_b^2)-2f^\top S_bf.
+\]
+Equations (17) and (20) give
+\[
+F_0'(v)=\mathbb EH(\sqrt vG).
+\tag{21}
+\]
+
+Using (18),
+\[
+\left|\Delta\operatorname{tr}(S_b^2)\right|
+\le2\|\mathcal T_b\|_{\rm HS}^2
++2\|S_b\|_{\rm HS}\|\Delta S_b\|_{\rm HS}
+\le100P_b.
+\]
+For \(K(b)=f^\top S_bf\), product differentiation gives
+\[
+\begin{aligned}
+\Delta K={}&
+2(\Delta f)^\top S_bf
++2\sum_i(\partial_if)^\top S_b(\partial_if)\\
+&+4\sum_i(\partial_if)^\top(\partial_iS_b)f
++f^\top(\Delta S_b)f.
+\end{aligned}
+\]
+The four terms have absolute values at most
+\(4P_b,2P_b,24P_b,14P_b\), respectively. Therefore
+\[
+|\Delta H|\le188P_b.
+\]
+Combining with (19)–(21),
+\[
+|F_0''(v)|\le94e^{8v}P.
+\]
+Since \(F_0(0)=m\) and \(F_0'(0)=H_0\),
+\[
+\boxed{
+|F_0(v)-m-vH_0|\le47v^2e^{8v}P.
+}
+\tag{22}
+\]
+
+#### Lemma B2.4 — Output remainder: **PROVED**
+
+For a smooth finite-dimensional vector-valued function \(\phi\), Gaussian Poincaré gives
+\[
+\mathbb E\|\phi(\sqrt vG)-\mathbb E\phi(\sqrt vG)\|^2
+\le v\,\mathbb E\|\nabla\phi(\sqrt vG)\|_{\rm HS}^2.
+\tag{23}
+\]
+A finite-Gaussian-integral proof is as follows. Take independent standard \(G,G'\), put
+\(G_t=\sqrt tG+\sqrt{1-t}G'\), and differentiate
+\[
+I(t)=\mathbb E\langle\phi(G),\phi(G_t)\rangle.
+\]
+Gaussian integration by parts gives
+\[
+I'(t)=\frac1{2\sqrt t}
+\mathbb E\langle\nabla\phi(G),\nabla\phi(G_t)\rangle_{\rm HS}.
+\]
+Cauchy–Schwarz and integration over \(t\in[0,1]\) prove (23), with scaling supplying \(v\).
+
+Apply (23), (18), and the heat identity to obtain
+\[
+\mathbb E\|S_b-S\|_{\rm HS}^2
+\le(36v+49v^2)e^{8v}P,
+\]
+and
+\[
+\|\mathbb Ef(b)-\mu\|\le ve^{4v}\sqrt P.
+\]
+For
+\[
+r(b)=f(b)-\mu-Sb,
+\]
+we have \(\nabla r=S_b-S\). Thus
+\[
+\boxed{
+\mathbb E\|r(b)\|^2
+\le(37v^2+49v^3)e^{8v}P.
+}
+\tag{24}
+\]
+
+Finally, integrate (22) and (24) over \(V=\lambda U\). Direct product-Gaussian integration gives
+\[
+\mathbb E[V^ke^{8V}]=J_k(\lambda),
+\]
+proving (15)–(16).
+
+For \(\lambda\le1/128\), Bernoulli’s inequality gives
+\[
+J_2(\lambda)\le\frac92\lambda^2,
+\qquad
+J_3(\lambda)\le26\lambda^3.
+\]
+For example,
+\[
+\left(1-\frac{16\lambda}{n}\right)^{-n/2-k}
+\le(1-16\lambda)^{-1/2-k}
+\le(8/7)^{1/2+k},
+\]
+and the remaining product is at most \((2k-1)!!\).
+Therefore
+\[
+47J_2\le256\lambda^2,\qquad
+37J_2+49J_3\le256\lambda^2.
+\]
+This completes the proof. ∎
+
+---
+
+## B3. Parity and the missing mean correction
+
+### Odd Taylor coefficients: **PROVED**
+
+The full expected squared output is an even function of the signed score multiplier \(c\), because \(W_k\) and \(-W_k\) have the same law. Thus its cubic Taylor coefficient is zero.
+
+However, this does **not** eliminate the quadratic cross term between the mean output and the quadratic output remainder:
+\[
+2\mathbb E[\bar v_jR_j]
+=-2\sigma_v^2\lambda\,\mu^\top S\mu+O(\lambda^2).
+\]
+The complete coefficient is \(H_0=A-2\mu^\top S\mu\), rather than \(A\).
+
+### “The actual moment equals A’s expression plus \(O(\sigma_z^4)\)” for arbitrary inputs: **REFUTED**
+
+Take \(T=5\), with four \(x_s=e_1\) and one \(x_s=-e_1\). Then
+\[
+m=\frac9{25},\qquad A=\frac{256}{625},
+\qquad H_0=-\frac{32}{625}.
+\]
+Thus the linearized moment is
+\[
+\sigma_v^2\left(\frac9{25}+\frac{256}{625}\lambda\right),
+\]
+while the true moment is
+\[
+\boxed{
+\mathbb E[o_j^2]
+=\sigma_v^2\left(\frac9{25}-\frac{32}{625}\lambda+O(\lambda^2)\right).
+}
+\]
+Here \(f(b)=e_1\tanh(b_1+\log2)\), so the sign change can also be checked directly.
+
+### Your uncentered prediction at shrinking scores: **PROVED**
+
+Since
+\[
+m^2\le\mu^\top Q\mu\le m,
+\]
+we have
+\[
+0\le4\mu^\top Q\mu-3m^2\le4m.
+\]
+Combining this with (13) proves (2)–(3).
+
+The distinction is therefore precise: A is an exact linearization identity; the uncentered predictor \(m+\lambda P\) has a uniform relative error tending to zero.
+
+---
+
+# C. Rank floors and spherical inputs
+
+## C1. Centering correction: **PROVED**
+
+If the inputs lie in a subspace of dimension at most \(r\), then
+\[
+\boxed{
+A\ge\frac{(1-m)^2}{r}
+=\frac{1-E_c}{r},
+\qquad E_c=2m-m^2.
+}
+\tag{25}
+\]
+The exact subtraction from the uncentered quantity is
+\[
+\boxed{
+P-A=D_{\rm cent}
+=2\mu^\top Q\mu-m^2\ge0.
+}
+\tag{26}
+\]
+
+### Proof
+
+\(S\) is positive semidefinite, has rank at most \(r\), and
+\[
+\operatorname{tr}S=1-m.
+\]
+Cauchy–Schwarz on its eigenvalues gives
+\[
+\operatorname{tr}(S^2)\ge(\operatorname{tr}S)^2/r.
+\]
+Equation (26) follows by expansion; its nonnegativity follows from
+\(\mu^\top Q\mu\ge m^2\). ∎
+
+### “The centering correction is \(O(1/T)\) for arbitrary uniform-weight inputs”: **REFUTED**
+
+Fix \(r\). Use \(T-r+1\) copies of \(e_1\), and one copy each of \(e_2,\ldots,e_r\). The input rank is exactly \(r\), but
+\[
+m=1-\frac{2(r-1)}T+\frac{r(r-1)}{T^2}\longrightarrow1.
+\]
+Consequently \(E_c\to1\), and
+\[
+A\le(\operatorname{tr}S)^2\le\frac{4(r-1)^2}{T^2}.
+\]
+The bilinear term itself can vanish with \(T\). In this example, the mean output remains large.
+
+---
+
+## C2. A stronger floor for the actual output: **PROVED**
+
+For every normalized input collection in an \(r\)-dimensional subspace, every \(T\), and every score variance \(\lambda\ge0\),
+\[
+\boxed{
+F\ge
+\frac{\lambda}{r+2\lambda(1+2/n)}
+\ge
+\frac{\lambda}{r}
+-\frac{2(1+2/n)\lambda^2}{r^2}.
+}
+\tag{27}
+\]
+There is no \(T^{-1}\) subtraction and no centering assumption.
+
+### Proof
+
+First condition on \(V=v\), and work in an orthonormal basis of the input subspace. Gaussian integration by parts gives
+\[
+\mathbb E[b^\top f(b)]
+=v\,\mathbb E\operatorname{tr}S_b
+=v(1-F_0(v)).
+\]
+Cauchy–Schwarz gives
+\[
+v^2(1-F_0(v))^2
+\le \mathbb E\|b\|^2\,\mathbb E\|f(b)\|^2
+=vrF_0(v).
+\]
+Dropping the nonnegative \(vF_0(v)^2\) after expansion yields
+\[
+F_0(v)\ge\frac{v}{r+2v}.
+\]
+A second Cauchy–Schwarz inequality gives
+\[
+\mathbb E\frac{V}{r+2V}
+\ge
+\frac{(\mathbb EV)^2}{\mathbb E[V(r+2V)]}.
+\]
+Use
+\[
+\mathbb EV=\lambda,\qquad
+\mathbb EV^2=\lambda^2(1+2/n).
+\]
+The final inequality in (27) follows from \((1+x)^{-1}\ge1-x\). ∎
+
+---
+
+## C3. Exact finite-\(T\) spherical averages: **PROVED**
+
+Now additionally assume \(x_1,\ldots,x_T\) are independent and uniform on the unit sphere in an \(r\)-dimensional subspace. Expectations in this subsection also average over these inputs.
+
+Then
+\[
+\boxed{
+\mathbb Em=\frac1T,\qquad
+\mathbb EP=\frac1T+\frac{T-1}{rT}.
+}
+\tag{28}
+\]
+More precisely,
+\[
+\mathbb E[\mu^\top Q\mu]
+=\frac1{T^2}+\frac{T-1}{rT^2},
+\qquad
+\mathbb E[m^2]
+=\frac1{T^2}+\frac{2(T-1)}{rT^3}.
+\]
+Consequently,
+\[
+\boxed{
+\mathbb EA=
+\frac{T-1}{T^2}
++\frac{(T-1)(T^2-2T+2)}{rT^3},
+}
+\tag{29}
+\]
+\[
+\boxed{
+\mathbb EH_0=
+\frac{T-1}{T^2}
++\frac{(T-1)(T^2-4T+6)}{rT^3}.
+}
+\tag{30}
+\]
+In particular, for \(T\ge2\),
+\[
+\frac1{2T}+\frac1{4r}
+\le\mathbb EA\le\frac1T+\frac1r.
+\tag{31}
+\]
+
+### Proof
+
+Rotational invariance gives
+\[
+\mathbb Ex_s=0,\qquad
+\mathbb Ex_sx_s^\top=I_r/r,
+\]
+so \(\mathbb E(x_s^\top x_t)^2=1/r\) for \(s\ne t\). This proves (28).
+
+Expand
+\[
+\mu^\top Q\mu
+=T^{-3}\sum_{i,j,k}(x_i^\top x_j)(x_i^\top x_k).
+\]
+Only \(i=j=k\) and \(j=k\ne i\) have nonzero expectation, giving the stated formula.
+
+Also,
+\[
+m=\frac1T+\frac2{T^2}\sum_{i<j}x_i^\top x_j.
+\]
+Distinct unordered pairs have zero cross expectation, including pairs sharing one index, by conditioning on that shared vector. This proves the formula for \(\mathbb Em^2\). Substitution into the formulas for \(A,H_0\) proves (29)–(30), and elementary bounds give (31). ∎
+
+Thus the statement about the bilinear term for iid spherical inputs is correct:
+\[
+\sigma_v^2\lambda\,\mathbb EA
+\asymp \sigma_v^2\lambda(1/T+1/r).
+\]
+Set \(r=n\) for the full-dimensional sphere.
+
+---
+
+## C4. The normalized-sphere plateau at arbitrary score scale: **PROVED**
+
+The Gaussian-input identity in D does not transfer unchanged to normalized spherical inputs.
+
+Let \(\nu_r\) be the first-coordinate law of the uniform unit sphere. For \(r=1\), it assigns probability \(1/2\) to each of \(\{-1,1\}\). For \(r\ge2\), its density is
+\[
+\frac{\Gamma(r/2)}
+{\sqrt\pi\,\Gamma((r-1)/2)}
+(1-t^2)^{(r-3)/2}\mathbf1_{\{-1<t<1\}}.
+\]
+Define
+\[
+L_r(\kappa)=
+\frac{\int t e^{\kappa t}\,d\nu_r(t)}
+     {\int e^{\kappa t}\,d\nu_r(t)}.
+\]
+This is the mean of the spherical exponential tilt, commonly called the von Mises–Fisher distribution. [pmc.ncbi.nlm.nih.gov](https://pmc.ncbi.nlm.nih.gov/articles/PMC8123154/?utm_source=chatgpt.com)
+
+For iid spherical inputs,
+\[
+\boxed{
+F_\infty=
+\mathbb E_{H\sim N(0,I_n),\,G\sim N(0,I_r)}
+L_r\!\left(
+\sqrt\lambda\,\frac{\|H\|\|G\|}{\sqrt n}
+\right)^2.
+}
+\tag{32}
+\]
+For \(\lambda>0\),
+\[
+\boxed{
+\frac{\lambda}{r+2\lambda(1+2/n)}
+\le F_\infty<\frac{\lambda}{r}.
+}
+\tag{33}
+\]
+
+### Proof
+
+For fixed \(b\), the numerator and denominator sample averages in (5) converge to their spherical integrals. Rotational invariance makes their ratio
+\[
+L_r(\|b\|)\frac b{\|b\|}.
+\]
+Since \(\|f\|\le1\), dominated convergence proves (32).
+
+For \(r\ge2\), integration by parts against the displayed density gives
+\[
+(r-1)L_r(\kappa)
+=\kappa\bigl(1-\mathbb E_\kappa t^2\bigr).
+\]
+By symmetry, the tilted second moment uses the weight \(\cosh(\kappa t)\). Both \(t^2\) and \(\cosh(\kappa t)\) increase with \(|t|\), so
+\[
+\mathbb E_\kappa t^2\ge\mathbb E_{\nu_r}t^2=1/r.
+\]
+The covariance inequality here follows directly from
+\[
+2\operatorname{Cov}(a(X),b(X))
+=\mathbb E[(a(X)-a(X'))(b(X)-b(X'))]\ge0
+\]
+for independent \(X,X'\). Thus \(L_r(\kappa)\le\kappa/r\), strictly for \(\kappa>0\). For \(r=1\), use \(L_1(\kappa)=\tanh\kappa<\kappa\).
+
+Taking expectations proves the upper bound; (27) proves the lower one. ∎
+
+This gives a precise explanation for attenuation below the linear prediction at fixed small rank and order-one scores.
+
+---
+
+# D. Gaussian inputs: exact plateau and finite-\(T\) correction
+
+This section changes the input law: \(h_s\) are iid \(N(0,\Sigma)\), independent of the maps, and are not individually normalized. The query remains fixed with \(\|u\|^2=n\).
+
+Put
+\[
+s_\Sigma=\operatorname{tr}\Sigma>0,\qquad
+a=cW_k^\top W_qu,\qquad
+b_\Sigma=\Sigma a,
+\]
+\[
+v=a^\top\Sigma a,\qquad
+A_\Sigma=\|\Sigma a\|^2,\qquad
+\gamma=c\sigma_q\sigma_k.
+\]
+Here \(v\) is the conditional score variance.
+
+## D1. Gaussian exponential tilt: **PROVED**
+
+For each fixed realization of the maps,
+\[
+\boxed{
+o_T\longrightarrow W_v\Sigma a
+=\operatorname{Cov}_h(a^\top h,W_vh)
+\quad\text{almost surely}.
+}
+\tag{34}
+\]
+This holds for every finite score scale.
+
+### Proof
+
+Completing the square in the finite Gaussian integral gives
+\[
+\mathbb E_he^{a^\top h}=e^{v/2},
+\qquad
+\mathbb E_h[e^{a^\top h}h]=\Sigma a\,e^{v/2}.
+\]
+Both denominator and numerator coordinates have finite fourth moments. Their sample averages converge almost surely, and the denominator limit is positive.
+
+For completeness, the required sample-average result follows from the finite identity
+\[
+\mathbb E\left|\frac1T\sum_{i=1}^T Y_i\right|^4
+=
+\frac{T\mathbb EY_1^4+
+3T(T-1)(\mathbb EY_1^2)^2}{T^4}
+\]
+for iid centered \(Y_i\). Markov’s inequality and
+\(\sum_TT^{-2}<\infty\) imply almost-sure convergence to zero. Apply this to the finitely many numerator coordinates and the denominator. ∎
+
+The ratio is a self-normalized importance-sampling estimator. Distinguishing a fixed tilt from a joint sample-size/tilt limit is also central in the general importance-sampling literature. [arxiv.org](https://arxiv.org/abs/1511.01437?utm_source=chatgpt.com)
+
+---
+
+## D2. Exact finite-\(T\) identities: **PROVED**
+
+For \(Z_1,\ldots,Z_T\) iid \(N(0,v)\), define
+\[
+p_i=\frac{e^{Z_i}}{\sum_je^{Z_j}},\qquad
+S_k=\sum_ip_i^k,
+\]
+and the explicit Gaussian integrals
+\[
+\alpha(v,T)=\mathbb ES_2,\qquad
+\beta(v,T)=\mathbb E(S_3-S_2^2).
+\]
+For example,
+\[
+\alpha(v,T)=
+\int_{\mathbb R^T}
+\frac{\sum_i e^{2z_i}}{(\sum_i e^{z_i})^2}
+\,dN(0,vI_T)(z).
+\]
+
+Let \(m_T=\sum_ip_ih_i\). Conditional on \(a\),
+\[
+\boxed{\mathbb E_hm_T=b_\Sigma(1-\alpha),}
+\tag{35}
+\]
+\[
+\boxed{
+\mathbb E_h[m_Tm_T^\top]
+=\Sigma\alpha+
+b_\Sigma b_\Sigma^\top(1-\alpha-6\beta).
+}
+\tag{36}
+\]
+Therefore
+\[
+\boxed{
+\mathbb E_h\|m_T\|^2
+=A_\Sigma+(s_\Sigma-A_\Sigma)\alpha-6A_\Sigma\beta,
+}
+\tag{37}
+\]
+\[
+\boxed{
+\mathbb E_h\|m_T-b_\Sigma\|^2
+=(s_\Sigma+A_\Sigma)\alpha-6A_\Sigma\beta.
+}
+\tag{38}
+\]
+
+### Proof
+
+Gaussian integration by parts, valid also for singular \(\Sigma\), gives
+\[
+\mathbb E[h_i f(Z)]=b_\Sigma\,\mathbb E[\partial_if(Z)],
+\]
+\[
+\mathbb E[h_ih_j^\top f(Z)]
+=\mathbf1_{\{i=j\}}\Sigma\,\mathbb Ef(Z)
++b_\Sigma b_\Sigma^\top
+\mathbb E[\partial_i\partial_jf(Z)].
+\]
+One can verify these by writing \(h_i=\Sigma^{1/2}g_i\) and integrating standard Gaussian coordinates.
+
+Softmax differentiation gives
+\[
+\sum_i\partial_ip_i=1-S_2.
+\]
+Also,
+\[
+\sum_j\partial_j(p_ip_j)=p_i(1+p_i-2S_2),
+\]
+and a second differentiation and summation gives
+\[
+\sum_{i,j}\partial_i\partial_j(p_ip_j)
+=1-S_2-6S_3+6S_2^2.
+\]
+Apply the integration-by-parts identities and sum. Taking traces and expanding the squared error proves (37)–(38). ∎
+
+---
+
+## D3. Explicit correction bounds: **PROVED**
+
+For every \(v\ge0,T\ge1\),
+\[
+\boxed{
+\frac1T\le\alpha(v,T)\le
+\min\left(1,\frac{e^{2v}}T\right),
+\qquad
+0\le\beta(v,T)\le\frac{e^{9v/2}}{T^2}.
+}
+\tag{39}
+\]
+A sharper leading term is
+\[
+\boxed{
+\left|\alpha(v,T)-\frac{e^v}{T}\right|
+\le\frac{8e^{19v}}{T^2}.
+}
+\tag{40}
+\]
+Consequently,
+\[
+\boxed{
+\mathbb E_h\|m_T\|^2
+=A_\Sigma+\frac{(s_\Sigma-A_\Sigma)e^v}{T}+R_T(a),
+}
+\tag{41}
+\]
+where
+\[
+\boxed{
+|R_T(a)|
+\le\frac{(8s_\Sigma+14A_\Sigma)e^{19v}}{T^2}.
+}
+\tag{42}
+\]
+
+### Proof
+
+Cauchy–Schwarz gives \(S_2\ge1/T\) and \(S_2^2\le S_3\). Writing
+\(\bar Z=T^{-1}\sum_iZ_i\), arithmetic–geometric mean gives
+\[
+S_k\le T^{-k}\sum_i e^{k(Z_i-\bar Z)}.
+\]
+Each \(Z_i-\bar Z\) has variance \(v(1-1/T)\), so
+\[
+\mathbb ES_k\le
+T^{1-k}\exp\!\left(\frac{k^2v}{2}(1-1/T)\right).
+\]
+This proves (39).
+
+For (40), set
+\[
+X_i=e^{Z_i-v/2},\quad
+D=T^{-1}\sum_iX_i,\quad
+U_2=T^{-1}\sum_iX_i^2,\quad d=D-1.
+\]
+Then
+\[
+\mathbb EX_i^q=e^{q(q-1)v/2},\qquad
+S_2=T^{-1}U_2D^{-2}.
+\]
+Use the exact identity
+\[
+D^{-2}=1-2d+d^2(2D^{-1}+D^{-2}).
+\]
+We have
+\[
+\mathbb EU_2=e^v,\qquad
+\mathbb E[U_2d]=(e^{3v}-e^v)/T,
+\]
+and
+\[
+\mathbb Ed^4
+\le
+\frac{e^{6v}-4e^{3v}+3e^{2v}}{T^2}
+\le\frac{4e^{6v}}{T^2}.
+\]
+Hölder and Jensen give
+\[
+\mathbb EU_2^4\le e^{28v},\quad
+\mathbb ED^{-4}\le e^{10v},\quad
+\mathbb ED^{-8}\le e^{36v}.
+\]
+Thus
+\[
+\mathbb E[U_2d^2D^{-1}]\le2e^{25v/2}/T,
+\quad
+\mathbb E[U_2d^2D^{-2}]\le2e^{19v}/T.
+\]
+Substitute into the exact identity and divide by \(T\). The total is bounded by \(8e^{19v}/T^2\). Equations (37), (39), and (40) prove (41)–(42). ∎
+
+---
+
+## D4. Averaging over the maps and normalization: **PROVED**
+
+The score direction has the finite-dimensional law
+\[
+a\overset{\rm law}=
+\gamma\frac{\|G\|}{\sqrt n}H,
+\qquad G,H\ \text{independent }N(0,I_n).
+\tag{43}
+\]
+Hence
+\[
+\mathbb Eaa^\top=\gamma^2I_n,\qquad
+\mathbb EA_\Sigma=\gamma^2\operatorname{tr}(\Sigma^2).
+\]
+
+The unconditional one-coordinate value variance and score variance are
+\[
+\nu_v^2=\frac{\sigma_v^2s_\Sigma}{n},
+\qquad
+\sigma_z^2=\gamma^2s_\Sigma.
+\]
+The plateau is
+\[
+\boxed{
+\lim_{T\to\infty}\frac1n\mathbb E_{W,h}\|o_T\|^2
+=
+\nu_v^2\,\sigma_z^2
+\frac{\operatorname{tr}(\Sigma^2)}
+     {(\operatorname{tr}\Sigma)^2}.
+}
+\tag{44}
+\]
+Under \(\operatorname{tr}\Sigma=n\), this is exactly your stated normalization.
+
+### Proof of the expectation limit
+
+Since \(\beta\ge0\), (37)–(39) imply
+\[
+\mathbb E_h\|m_T\|^2\le\max(s_\Sigma,A_\Sigma),
+\]
+\[
+\mathbb E_h\|m_T-\Sigma a\|^2
+\le(s_\Sigma+A_\Sigma)\min(1,e^{2v}/T).
+\tag{45}
+\]
+The right side tends to zero for every fixed \(a\) and is dominated by the integrable quantity \(s_\Sigma+A_\Sigma\). Thus convergence holds jointly in \(L^2\).
+
+Finally, independence of \(W_v\) gives
+\[
+\frac1n\mathbb E_{W_v}\|W_vx\|^2
+=\frac{\sigma_v^2}{n}\|x\|^2.
+\]
+This proves (44). ∎
+
+### The literal map-only expectation, for almost every input sequence: **PROVED**
+
+Your notation \(\mathbb E_W\) can also be retained: (44) holds with expectation only over the maps, for almost every infinite iid Gaussian input sequence.
+
+Here is the domination needed to justify that stronger assertion. Choose
+\(\epsilon=1/(16s_\Sigma)\). Almost surely,
+\[
+K=\sup_T T^{-1}\sum_{i=1}^T e^{\epsilon\|h_i\|^2}<\infty.
+\]
+This follows from the preceding fourth-moment sample-average argument.
+
+Put
+\[
+B=\sqrt{\log K/\epsilon},\qquad
+\ell_T(a)=\log\left(T^{-1}\sum_i e^{a^\top h_i}\right).
+\]
+Young’s inequality and Jensen give
+\[
+\ell_T(a)\le\log K+\frac{\|a\|^2}{4\epsilon},
+\qquad
+\ell_T(a)\ge-B\|a\|.
+\]
+Since \(\nabla\ell_T(a)=m_T(a)\), convexity, applied in the unit direction of \(m_T(a)\), yields
+\[
+\|m_T(a)\|
+\le
+\log K+\frac{(\|a\|+1)^2}{4\epsilon}+B\|a\|.
+\]
+Its square is bounded by an input-sequence-dependent constant times
+\(1+\|a\|^4\), integrable under (43). Fubini and dominated convergence now justify the map-only expectation limit.
+
+---
+
+## D5. An unconditional \(O(1/T)\) correction: **REFUTED**
+
+Assume \(\gamma>0\) and \(\Sigma\ne0\). Then
+\[
+\boxed{
+\mathbb E_a e^{qv}=\infty\quad\text{for every }q>0.
+}
+\tag{46}
+\]
+Moreover,
+\[
+\boxed{
+T\,\mathbb E_{a,h}\|m_T-\Sigma a\|^2\longrightarrow+\infty,
+}
+\tag{47}
+\]
+and even
+\[
+\boxed{
+T\left(\mathbb E_{a,h}\|m_T\|^2-\mathbb EA_\Sigma\right)
+\longrightarrow-\infty.
+}
+\tag{48}
+\]
+
+Thus the conditional \(1/T\) expansion is valid, while its coefficient has no finite average over the Gaussian maps.
+
+### Proof
+
+Choose a positive eigenvalue \(\eta\) of \(\Sigma\). From (43),
+\[
+v\ge\eta\gamma^2\frac{\|G\|^2}{n}H_1^2.
+\]
+For a positive-probability set of \(G\), the conditional Gaussian integral of \(e^{qv}\) diverges. This proves (46).
+
+For every fixed \(a\), (38)–(42) imply
+\[
+T\,\mathbb E_h\|m_T-\Sigma a\|^2
+\longrightarrow(s_\Sigma+A_\Sigma)e^v.
+\]
+Fatou’s lemma and (46) prove (47).
+
+For (48), let \(\eta_+\) be the smallest positive eigenvalue of \(\Sigma\). Then \(A_\Sigma\ge\eta_+v\). On \(A_\Sigma<s_\Sigma\), the positive contribution satisfies
+\[
+T(s_\Sigma-A_\Sigma)_+\alpha
+\le s_\Sigma e^{2s_\Sigma/\eta_+}.
+\]
+On \(A_\Sigma>s_\Sigma\), Fatou gives
+\[
+\mathbb E[T(A_\Sigma-s_\Sigma)_+\alpha]
+\longrightarrow+\infty,
+\]
+because its pointwise limit has infinite expectation. The remaining term in (37) is nonpositive. This proves (48). ∎
+
+A valid unconditional finite-\(T\) answer is the exact integral obtained by averaging (37) over (43), together with the bound (45). For any cutoff \(R>0\), for example,
+\[
+\mathbb E\|m_T-\Sigma a\|^2
+\le
+\frac{e^{2R}}T(s_\Sigma+\mathbb EA_\Sigma)
++\mathbb E[(s_\Sigma+A_\Sigma)\mathbf1_{\{v>R\}}].
+\tag{49}
+\]
+
+---
+
+# E. Exponents, masks, and pooling
+
+## E1. A uniform bounded-score comparison: **PROVED**
+
+Fix \(s_0<\infty\). For every normalized input collection and
+\(0\le\lambda\le s_0\),
+\[
+\boxed{
+c_-(s_0)(m+\lambda P)
+\le F\le
+c_+(s_0)(m+\lambda P),
+}
+\tag{50}
+\]
+where one explicit choice is
+\[
+\boxed{
+c_-(s_0)=
+\frac1{(1+2s_0)e^{s_0}+e^{6s_0}},
+\qquad
+c_+(s_0)=\max(32,2e^{16s_0}).
+}
+\tag{51}
+\]
+These constants are uniform in \(n,T\), including at nonvanishing score scale.
+
+### Proof
+
+First condition on \(V=v\). Let
+\[
+D(b)=\sum_sw_se^{b^\top x_s}.
+\]
+Because all inputs have unit norm,
+\[
+\mathbb E[D(b)f(b)]=e^{v/2}\mu,
+\qquad
+\mathbb ED(b)^2\le e^{2v}.
+\]
+Cauchy–Schwarz gives
+\[
+F_0(v)\ge e^{-v}m.
+\tag{52}
+\]
+
+Gaussian integration by parts gives
+\[
+\mathbb E[f(b)b^\top]=v\,\mathbb ES_b.
+\]
+Expanding the nonnegative quantity
+\(\mathbb E\|f(b)-(\mathbb ES_b)b\|^2\) gives
+\[
+F_0(v)\ge v\|\mathbb ES_b\|_{\rm HS}^2.
+\]
+Also,
+\[
+S_b=\frac12\sum_{s,r}p_sp_r(x_s-x_r)(x_s-x_r)^\top.
+\]
+Jensen twice gives
+\[
+\mathbb E\frac{p_sp_r}{w_sw_r}
+\ge
+\exp(-2\mathbb E\log D)
+\ge
+\exp(-2\log\mathbb ED)=e^{-v}.
+\]
+Thus \(\mathbb ES_b\succeq e^{-v}S\), and
+\[
+F_0(v)\ge ve^{-2v}A.
+\tag{53}
+\]
+
+For the upper bound, the heat identity and (19) give
+\[
+F_0'(v)
+=\mathbb E[\operatorname{tr}(S_b^2)-2f^\top S_bf]
+\le e^{8v}P.
+\]
+Therefore
+\[
+F_0(v)\le m+\frac{e^{8v}-1}{8}P.
+\tag{54}
+\]
+
+Mixing (52)–(53) over \(V=\lambda U\) gives
+\[
+F\ge(1+2\lambda/n)^{-n/2}m\ge e^{-s_0}m,
+\]
+\[
+F\ge\lambda(1+4\lambda/n)^{-n/2-1}A
+\ge\lambda e^{-6s_0}A.
+\]
+Since \(P\le A+2m\),
+\[
+m+\lambda P\le(1+2s_0)m+\lambda A,
+\]
+which proves the lower constant.
+
+If \(n\ge32\lambda\), mixing (54) gives
+\[
+F\le m+\frac P8
+\left[(1-16\lambda/n)^{-n/2}-1\right]
+\le m+2\lambda e^{16s_0}P.
+\]
+The last bound follows by integrating the derivative of
+\((1-16y/n)^{-n/2}\) over \(0\le y\le\lambda\).
+
+If \(n<32\lambda\), then \(P\ge1/n\), so
+\(m+\lambda P>1/32\), while \(F\le1\). This proves the remaining upper-bound case. ∎
+
+---
+
+## E2. Your exponent under explicit input hypotheses: **PROVED**
+
+For arbitrary conditioned inputs, the general rule is
+\[
+\boxed{
+\operatorname{RMS}(o_j)/\operatorname{RMS}(v_s[j])
+\asymp\sqrt{m+\lambda P}.
+}
+\tag{55}
+\]
+
+For iid spherical inputs, (28) and (50) give
+\[
+\boxed{
+\frac{\mathbb E_{x,W}o_j^2}{\sigma_v^2}
+\asymp_{s_0}\frac1T+\frac{\lambda}{r}.
+}
+\tag{56}
+\]
+Indeed,
+\[
+\mathbb E(m+\lambda P)
+=\frac1T+\lambda\left(\frac1T+\frac{T-1}{rT}\right),
+\]
+which is comparable to \(1/T+\lambda/r\) for \(T\ge2\) and bounded \(\lambda\).
+
+Therefore, for
+\[
+T\asymp N^t,\quad n=N,\quad r\asymp N^\rho,
+\quad \sigma_z\asymp N^\zeta,\quad \zeta\le0,
+\]
+the RMS exponent is
+\[
+\boxed{\max(-t/2,\ \zeta-\rho/2).}
+\tag{57}
+\]
+
+For a deterministic mean-decay version, sufficient explicit hypotheses are:
+
+1. The inputs lie in a subspace of dimension at most \(r\).
+2. For constants \(a_-,a_+>0\),
+   \[
+   a_-T^{-\beta}\le m\le a_+T^{-\beta}.
+   \]
+3. For a constant \(K\),
+   \[
+   P\le K(m+1/r).
+   \]
+4. \(\lambda\) is bounded independently of \(N\).
+
+Then \(P\ge1/r\), so (50) gives
+\[
+F\asymp m+\lambda/r.
+\]
+The exponent is consequently
+\[
+\boxed{\max(-\beta t/2,\ \zeta-\rho/2).}
+\tag{58}
+\]
+
+The same argument works with the hypotheses imposed on input expectations. Conditioning on a particular dataset retains its actual \(m,P\); replacing them by spherical averages requires an additional concentration statement if a probabilistic guarantee for individual datasets is wanted.
+
+---
+
+## E3. Rank alone determines the exponent: **REFUTED**
+
+This fails even when \(m\asymp1/T\).
+
+Let
+\[
+T=4r-2,\qquad d=\lfloor\sqrt r\rfloor,
+\]
+and use:
+
+- \(r+d\) copies of \(+e_1\);
+- \(r-d\) copies of \(-e_1\);
+- one copy each of \(+e_i,-e_i\), for \(i=2,\ldots,r\).
+
+The rank is exactly \(r\), and
+\[
+m=\frac{4d^2}{T^2}\asymp\frac1T.
+\]
+But
+\[
+Q=\operatorname{diag}
+\left(\frac r{2r-1},
+\frac1{2r-1},\ldots,\frac1{2r-1}\right),
+\]
+so
+\[
+P=\frac{r^2+r-1}{(2r-1)^2}\longrightarrow\frac14.
+\]
+By (50), the actual output energy scales as
+\[
+T^{-1}+\lambda,
+\]
+rather than \(T^{-1}+\lambda/r\). At fixed positive score variance, the proposed rank-based expression tends to zero while the actual energy stays bounded below.
+
+Thus the engine should carry \(P\), or certify a spectral-spread hypothesis before replacing \(P\) by a rank formula.
+
+---
+
+## E4. Causal masks: **PROVED row by row**
+
+For a row with \(k\) visible keys, all results hold with \(T\) replaced by \(k\) and with that row’s empirical \(m_k,P_k\).
+
+For iid spherical keys,
+\[
+\mathbb E o_{k,j}^2/\sigma_v^2\asymp k^{-1}+\lambda/r.
+\]
+Therefore:
+
+- The last row, and rows with \(k\asymp T\), have exponent (57).
+- Averaging squared outputs over all causal rows gives
+  \[
+  \frac1T\sum_{k=1}^T\mathbb E o_{k,j}^2/\sigma_v^2
+  \asymp\frac{H_T}{T}+\frac{\lambda}{r},
+  \qquad H_T=\sum_{k=1}^T\frac1k.
+  \]
+  The logarithm does not change the polynomial exponent.
+- A worst-row bound has no \(T^{-1/2}\) decay: the first row has \(o=v_1\) exactly.
+
+Shared matrices across rows do not affect these marginal second-moment statements.
+
+---
+
+## E5. Per-channel softmax pooling
+
+### Independent Gaussian logit and value maps of the same input: **PROVED**
+
+If a channel has
+\[
+z_s=a^\top x_s,\qquad a\sim N(0,\lambda I),
+\]
+and its values are an independent Gaussian linear map of the same inputs, the preceding conditional-Gaussian proofs apply directly. There is no query-induced \(U\) mixture. The rule remains
+\[
+\sqrt{m+\lambda P},
+\]
+and the rank exponent follows under the same input hypotheses.
+
+### Arbitrary input logits of a specified scale: **REFUTED**
+
+Logit scale alone does not determine the score–value correlation.
+
+An exact normalized finite example can even have a well-spread spectrum. Let \(r=2^k\), and index coordinates by \(b\in\{0,1\}^k\). Use the \(T=2r\) unit vectors
+\[
+x_{a,\epsilon,b}
+=\frac{\epsilon(-1)^{a\cdot b}}{\sqrt r},
+\qquad a\in\{0,1\}^k,\quad \epsilon\in\{-1,1\}.
+\]
+Finite character orthogonality gives
+\[
+\mu=0,\qquad Q=I_r/r.
+\]
+Choose the value from the coordinate \(b=0\):
+\[
+v_{a,\epsilon}=\sqrt r\,x_{a,\epsilon,0}=\epsilon,
+\qquad
+z_{a,\epsilon}=\tau v_{a,\epsilon}.
+\]
+Then the pooled output is exactly
+\[
+\boxed{o=\tanh\tau.}
+\]
+Its small-score scale is \(\tau\), with no \(r^{-1/2}\) factor.
+
+If one also wants \(m=1/T\), replace each input by
+\[
+x'_{a,\epsilon}
+=\left(T^{-1/2},\sqrt{1-1/T}\,x_{a,\epsilon}\right).
+\]
+These remain unit vectors, have rank \(r+1\),
+\[
+m=1/T,\qquad
+P=T^{-2}+(1-1/T)^2/r,
+\]
+and a rescaled value coordinate still gives \(v=\epsilon\) and \(o=\tanh\tau\).
+
+The independent value-map hypothesis is therefore substantive.
+
+For a general centered jointly Gaussian scalar pair \((Z,V)\), the population pooling limit is
+\[
+\frac{\mathbb E[e^ZV]}{\mathbb E[e^Z]}
+=\operatorname{Cov}(Z,V).
+\]
+Its squared scale relative to the values is
+\[
+\operatorname{Var}(Z)\operatorname{Corr}(Z,V)^2.
+\]
+The factor \(1/r\) arises when the random maps and input geometry make that squared correlation of order \(1/r\).
+
+---
+
+## The rule justified for the engine
+
+**PROVED.** For the normalized shared-input attention model, the finite statistics to carry are
+\[
+\boxed{
+\lambda=\sigma_z^2,\qquad
+m=w^\top Cw,\qquad
+P=w^\top(C\circ C)w.
+}
+\]
+The output RMS rule is
+\[
+\boxed{
+\operatorname{RMS}(o)
+\asymp
+\sqrt{m+\lambda P}\,\operatorname{RMS}(v).
+}
+\]
+
+For shrinking scores, (2) gives an explicit uniform relative error. For bounded scores, (50) supplies a uniform comparison. When a spherical-input or spectral-spread hypothesis is certified, this reduces to your requested
+\[
+\boxed{
+\max\left(T^{-\beta/2},\ \sigma_z r^{-1/2}\right)
+}
+\]
+and hence to exponent \(\max(-\beta t/2,\zeta-\rho/2)\).
+
+A fully coherent read is justified only on rays where the mean term or the score–input term actually has exponent zero.

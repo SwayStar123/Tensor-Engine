@@ -1,0 +1,1319 @@
+## Result
+
+**Proved.** You can obtain a finite-sample equivalence gate that remains level \(0.05\) under **arbitrary informative divergence**, including divergence depending on all the realised losses. The useful construction is:
+
+1. Represent each missing loss by a set of possible latent values.
+2. Use Gaussian **linear loss contrasts**, retaining all \(n\) seed positions.
+3. Count only signs that are certified for every allowed completion.
+4. Invert exact binomial tests to obtain a confidence set for the mean curve.
+5. Declare “fixed” only if every mean curve in that confidence set has drift strictly inside \((-\tau,\tau)\).
+
+A joint whole-seed sign-flip refinement avoids Bonferroni across widths. It has exact finite-sample validity under arbitrary covariance and **weakly dominates the corresponding Bonferroni sign gate at the same \(n\)**.
+
+**Proved counterexample.** The requested power guarantee based only on divergence being “far from the optimum” is false—even if every diverged loss exceeds every observed loss. A distant, high grid value can change a not-a-knot spline’s interior minimum through overshoot. Below is an exact seven-point counterexample with indistinguishable observed data, one model having \(D=0\) and another having \(D>0.05\).
+
+The distinction is therefore:
+
+- **Validity:** arbitrary MNAR is manageable.
+- **Power:** it requires a quantitative information condition, not merely distance from the optimum.
+
+All mathematical results and exact arithmetic identities below are **proved**. Your supplied toy calibration is treated separately as **numerical**. No heuristic power claim is used.
+
+---
+
+# 1. Model and target
+
+Let
+
+\[
+Y_s=(L_{s,w,g})_{w,g}\in\mathbb R^{VG},
+\qquad
+Y_1,\ldots,Y_n\overset{\mathrm{iid}}{\sim}N_{VG}(\mu,\Sigma),
+\qquad \Sigma\succeq0.
+\]
+
+The Gaussian assumption is on the **full latent finite loss vector**, before reporting or censoring.
+
+This interpretation matters: if a diverged run has no defined finite potential loss, or its actual loss is \(+\infty\), then the finite Gaussian mean \(\mu\) and its cubic interpolant are not the stated estimand. A \(+\infty\) report must be a missingness marker for this model.
+
+Write
+
+\[
+a_w=\frac{z_w-\bar z}{\sum_v(z_v-\bar z)^2}.
+\]
+
+Then
+
+\[
+\sum_w a_w=0,\qquad D(\mu)=\sum_w a_w x_w^*(\mu).
+\]
+
+Minimisation is over the fixed interval
+
+\[
+I=[x_1,x_G].
+\]
+
+The prescribed tie convention is part of \(D\). When convenient, I will use all global minimisers to obtain a conservative outer set; I will identify that conservatism explicitly.
+
+Let \(b_g(x)\) be the cardinal not-a-knot spline basis, so that
+
+\[
+S_w(x;\mu)=\sum_{g=1}^G b_g(x)\mu_{w,g}.
+\]
+
+The not-a-knot convention makes the first two and last two polynomial pieces coincide, respectively; it does not make interpolation local. [SciPy v1.18.0 Manual](https://docs.scipy.org/doc/scipy/reference/generated/scipy.interpolate.CubicSpline.html?utm_source=chatgpt.com)
+
+## Lemma 1 — Remove irrelevant loss offsets **proved**
+
+Define the \(p=V(G-1)\) contrasts
+
+\[
+H_{s,w,g}=L_{s,w,g}-L_{s,w,1},
+\qquad g=2,\ldots,G,
+\]
+
+and their means
+
+\[
+\theta_{w,g}=\mu_{w,g}-\mu_{w,1}.
+\]
+
+The target depends only on \(\theta\), through
+
+\[
+S_w(x;\mu)-\mu_{w,1}
+=
+\sum_{g=2}^G b_g(x)\theta_{w,g}.
+\]
+
+**Proof.** Cubic spline interpolation reproduces constants, so \(\sum_g b_g(x)=1\). Subtracting a constant does not change an argmin. ∎
+
+Thus, for \(G=7\), the effective mean dimension is \(18,24,30\), rather than \(21,28,35\).
+
+---
+
+# 2. Why “far away and censored high” is insufficient
+
+## Lemma 2 — Observational indistinguishability **proved**
+
+Suppose two allowed models have identical reported-data distributions, but
+
+\[
+|D(P_0)|<\tau,\qquad |D(P_1)|\ge\tau.
+\]
+
+Every uniformly level-\(\alpha\) gate has power at most \(\alpha\) under \(P_0\).
+
+More generally, if their reported-data distributions have total variation distance at most \(\varepsilon\), its power under \(P_0\) is at most \(\alpha+\varepsilon\).
+
+**Proof.** For a possibly randomised gate \(\varphi\in[0,1]\),
+
+\[
+E_{P_0}\varphi
+\le E_{P_1}\varphi+\operatorname{TV}(P_0,P_1)
+\le\alpha+\varepsilon.
+\]
+
+Take \(\varepsilon=0\) for identical laws. ∎
+
+## Counterexample 1 — A distant high endpoint changes the optimum **proved**
+
+Use seven half-octave grid points
+
+\[
+x_j=j/2,\qquad j=0,\ldots,6,
+\]
+
+and put \(t=2x\).
+
+The last-knot cardinal not-a-knot spline is
+
+\[
+B(t)=
+\begin{cases}
+-\dfrac{t(t-1)(t-2)}{336},
+&0\le t\le2,\\[5pt]
+\dfrac{r(r-1)(5r+2)}{336},\quad r=t-2,
+&2\le t\le3,\\[5pt]
+-\dfrac{r(r-1)(19r+7)}{336},\quad r=t-3,
+&3\le t\le4,\\[5pt]
+\dfrac{r(r-1)(71r+26)}{336},\quad r=t-4,
+&4\le t\le6.
+\end{cases}
+\]
+
+It has grid values
+
+\[
+B(0)=\cdots=B(5)=0,\qquad B(6)=1.
+\]
+
+Direct differentiation verifies matching first and second derivatives at \(2,3,4\). The first two and last two grid intervals already share one cubic. These identities verify the claimed cardinal spline.
+
+Consider
+
+\[
+q(t)=t^3,\qquad
+f(t)=t^3+\frac{9072}{11}B(t).
+\]
+
+They agree at every grid point except the last. Their unique global minimisers are
+
+\[
+t_q^*=0,\qquad t_f^*=\frac38,
+\]
+
+or, on the actual log-learning-rate scale,
+
+\[
+x_q^*=0,\qquad x_f^*=\frac3{16}.
+\]
+
+### Proof of the global minimisers
+
+For \(q\), the assertion is immediate.
+
+On \([0,2]\),
+
+\[
+f(t)=\frac{-16t^3+81t^2-54t}{11},
+\]
+
+and
+
+\[
+f'(t)=-\frac{48}{11}
+\left(t-\frac38\right)(t-3).
+\]
+
+Thus the unique minimum on this interval is at \(3/8\), with
+
+\[
+f(3/8)=-\frac{621}{704}<0.
+\]
+
+On the other intervals:
+
+- For \(2\le t\le3\), using \(r(1-r)\le1/4\),
+
+  \[
+  f(t)\ge8-\frac{27}{11}\frac74
+  =\frac{163}{44}>0.
+  \]
+
+- For \(3\le t\le4\), \(B(t)\ge0\), so \(f(t)\ge27\).
+
+- For \(4\le t\le5\),
+
+  \[
+  -336B(t)=r(1-r)(71r+26)
+  \le71\frac4{27}+26\frac14
+  =\frac{919}{54}.
+  \]
+
+  Consequently,
+
+  \[
+  f(t)\ge64-\frac{27}{11}\frac{919}{54}
+  =\frac{489}{22}>0.
+  \]
+
+- For \(5\le t\le6\), \(B(t)\ge0\), so \(f(t)\ge125\).
+
+This proves the global assertion. ∎
+
+### The censoring model
+
+The first six grid means are
+
+\[
+0,1,8,27,64,125.
+\]
+
+The hidden final mean is either
+
+\[
+216
+\quad\text{or}\quad
+216+\frac{9072}{11}.
+\]
+
+Both exceed every observed grid mean.
+
+Construct:
+
+- \(P_0\): every width uses \(q\).
+- \(P_1\): widths with \(a_w>0\) use \(f\); the others use \(q\).
+- Always hide only the final grid point.
+
+Take \(\Sigma=0\), which is allowed by arbitrary covariance. The latent seed vectors are then deterministic Gaussian vectors.
+
+The reported data are identical under both models, for every \(n\). The missingness pattern is a monotone suffix in learning rate. Every missing loss exceeds every observed loss, even across seeds. Every missing point is at least
+
+\[
+3-\frac3{16}=\frac{45}{16}
+\]
+
+octaves from the true optimum.
+
+Nevertheless,
+
+\[
+D(P_0)=0,\qquad
+D(P_1)=\frac3{16}\sum_{a_w>0}a_w.
+\]
+
+For unit spacing in \(z_w\):
+
+| Widths \(V\) | Drift under \(P_1\) |
+|---:|---:|
+| 3 | \(3/32=0.09375\) |
+| 4 | \(3/40=0.075\) |
+| 5 | \(9/160=0.05625\) |
+
+Therefore, for example, with \(\tau=0.05\), **every uniformly valid gate has power at most \(0.05\) under this drift-zero model, at every sample size**.
+
+Adding a sufficiently large common constant to the curves makes all spline values positive without changing any conclusion.
+
+## Corollary 2.1 — Positive definite covariance does not restore a uniform power guarantee **proved**
+
+For the within-seed interpretation of high-loss censoring, replace the deterministic losses by
+
+\[
+L_{s,w,j}=\mu_{w,j}+Z_{s,w}+\varepsilon E_{s,w,j},
+\]
+
+where all \(Z,E\) are independent standard Gaussians.
+
+Observe the first six knots. Hide the last knot exactly when
+
+\[
+L_{s,w,6}>\max_{j\le5}L_{s,w,j}.
+\]
+
+The covariance is positive definite. The smallest last-versus-observed mean gap is \(91\). Thus, in either model,
+
+\[
+\Pr(\text{last knot is revealed})
+\le6\exp\!\left(-\frac{8281}{4\varepsilon^2}\right).
+\]
+
+**Proof.** Each comparison has variance \(2\varepsilon^2\). The Gaussian Chernoff bound gives the displayed exponential for one comparison; union-bound over six comparisons. ∎
+
+Coupling both reported-data laws to the common law that always hides the last knot gives
+
+\[
+\operatorname{TV}(P_0^{\rm obs},P_1^{\rm obs})
+\le
+12nV\exp\!\left(-\frac{8281}{4\varepsilon^2}\right).
+\]
+
+Hence every level-\(\alpha\) gate satisfies
+
+\[
+\boxed{
+\Pr_{P_0}(\text{fixed})
+\le
+\alpha+
+12nV\exp\!\left(-\frac{8281}{4\varepsilon^2}\right).
+}
+\]
+
+Power \(1-\beta>\alpha\) therefore requires
+
+\[
+\boxed{
+n\ge
+\frac{1-\beta-\alpha}{12V}
+\exp\!\left(\frac{8281}{4\varepsilon^2}\right).
+}
+\]
+
+Meanwhile, full-data within-width differences have noise proportional to \(\varepsilon\). Thus there is no uniform finite efficiency factor for informative censoring versus complete data.
+
+---
+
+# 3. The weakest missingness condition needed for validity
+
+Let \(O\) denote all reported values and divergence flags. Construct a completion set
+
+\[
+\mathcal K(O)\subseteq(\mathbb R^{VG})^n.
+\]
+
+The required condition is simply
+
+\[
+\boxed{Y\in\mathcal K(O)\quad\text{almost surely}.}
+\tag{C}
+\]
+
+Examples:
+
+| Information available | Constraint on a missing latent loss |
+|---|---|
+| No justified information | \(L\in\mathbb R\) |
+| Certified lower censoring threshold \(c\) | \(L\ge c\) |
+| Certified interval | \(L\in[\ell,u]\) |
+| Certified domination of specified observed losses | \(L\ge\max(\text{those losses})\) |
+
+A \(+\infty\) marker alone justifies the first row, not the second.
+
+The mask may depend arbitrarily on the latent losses, trajectories, auxiliary variables, or even other seeds. No independence assumption on the mask is required.
+
+Assertions about hidden final losses cannot generally be checked from the reported values. A monotone suffix pattern is observable; a lower bound on an unobserved potential final loss needs a guarantee from the measurement protocol or a stated model.
+
+## Theorem 3 — Completion lifting **proved**
+
+Let \(\phi_n(Y)\) be any valid full-data gate:
+
+\[
+\sup_{|D(\mu)|\ge\tau,\;\Sigma\succeq0}
+E_{\mu,\Sigma}\phi_n(Y)\le\alpha.
+\]
+
+Define
+
+\[
+\phi_n^{\rm rob}(O)=1
+\quad\Longleftrightarrow\quad
+\phi_n(y)=1\ \text{for every }y\in\mathcal K(O).
+\]
+
+For an empty completion set, return “not certified.”
+
+Under (C), \(\phi_n^{\rm rob}\) has level at most \(\alpha\), for every \(n\).
+
+**Proof.** The true \(Y\) is a permitted completion, so
+
+\[
+\phi_n^{\rm rob}(O)\le\phi_n(Y)
+\]
+
+almost surely. Take expectations under the null. ∎
+
+This applies directly to your **given, proved no-divergence reach gate**, without re-deriving it.
+
+It is also the largest observed-data gate satisfying the pointwise requirement “a pass implies that this particular full-data gate passes for every compatible completion.”
+
+Its power is exactly
+
+\[
+\Pr(\phi_n^{\rm rob}=1)
+=
+\Pr(\phi_n=1)
+-
+\Pr\bigl(\phi_n=1,\ \exists y\in\mathcal K(O):\phi_n(y)=0\bigr).
+\]
+
+Thus it recovers the original gate exactly with complete observations, but it can lose substantial power with unbounded missing values.
+
+## Lemma 3.1 — Why completion of t-tests is often unhelpful **proved**
+
+Hold \(n-1\) scalar contrast values fixed and let the remaining one tend to \(M\to+\infty\). Then
+
+\[
+\bar H\sim M/n,\qquad s_H\sim M/\sqrt n,
+\]
+
+so
+
+\[
+\frac{\sqrt n\,\bar H}{s_H}\longrightarrow1.
+\]
+
+A one-sided level-\(0.05\) Student test requires a critical value greater than \(1\). Consequently, even a missing value that is known only to be very high can prevent a t-rejection from holding for every completion.
+
+This is the reason to use bounded sign information for the robust gate.
+
+---
+
+# 4. A directly implementable robust sign gate
+
+Index the \(p=V(G-1)\) contrasts by \(j\).
+
+For every seed and contrast, compute bounds
+
+\[
+\ell_{sj}\le H_{sj}\le u_{sj}
+\tag{1}
+\]
+
+that hold for every permitted completion.
+
+For unrestricted missing entries, these bounds can be infinite. If the completion constraints are coupled, use the infimum and supremum of the contrast over the coupled set; a conservative outer bound also works.
+
+For example, if
+
+\[
+L_{s,w,g}\in[\ell_g,u_g],\qquad
+L_{s,w,1}\in[\ell_1,u_1],
+\]
+
+then
+
+\[
+H_{s,w,g}\in[\ell_g-u_1,\;u_g-\ell_1].
+\]
+
+These intervals may depend on the entire observed dataset. Their honesty, rather than their independence, is what matters.
+
+## Lemma 4 — Certified-sign test **proved**
+
+For a scalar Gaussian contrast with mean \(\theta\), consider \(H_0:\theta\le c\). Let
+
+\[
+K_+(c)=\#\{s:\ell_s>c\}.
+\]
+
+Define the binomial upper tail
+
+\[
+b_n(k)=2^{-n}\sum_{r=k}^{n}\binom nr.
+\]
+
+Then rejecting when
+
+\[
+b_n(K_+(c))\le\eta
+\]
+
+has level at most \(\eta\), under arbitrary missingness satisfying (1).
+
+**Proof.** Pathwise,
+
+\[
+K_+(c)\le\sum_s1\{H_s>c\}.
+\]
+
+If the contrast variance is positive and \(\theta\le c\),
+
+\[
+\Pr(H_s>c)\le\tfrac12.
+\]
+
+The independent full-data indicators are therefore stochastically dominated by \(n\) independent fair Bernoulli variables. If the variance is zero, \(H_s=\theta\le c\), so the count is zero. ∎
+
+The corresponding test of \(\theta\ge c\) counts seeds with \(u_s<c\).
+
+**Crucially, the binomial denominator is the original \(n\), not the number of surviving runs.**
+
+## Lemma 5 — Exact robust mean interval **proved**
+
+Choose
+
+\[
+k=k(n,\eta)
+=
+\min\{r\in\{1,\ldots,n+1\}:b_n(r)\le\eta\}.
+\]
+
+Let
+
+\[
+A_j=\text{\(k\)-th largest of }(\ell_{1j},\ldots,\ell_{nj}),
+\]
+
+\[
+B_j=\text{\(k\)-th smallest of }(u_{1j},\ldots,u_{nj}).
+\]
+
+If \(k=n+1\), set \(A_j=-\infty\), \(B_j=+\infty\).
+
+Then
+
+\[
+\Pr(A_j>\theta_j)\le\eta,\qquad
+\Pr(B_j<\theta_j)\le\eta.
+\]
+
+**Proof.** If \(A_j>\theta_j\), at least \(k\) lower endpoints exceed \(\theta_j\), hence at least \(k\) latent values do. Apply Lemma 4 at \(c=\theta_j\). The upper endpoint is analogous. ∎
+
+Set
+
+\[
+\eta=\frac{\alpha}{2p},
+\qquad
+\mathcal B(O)=\prod_{j=1}^p[A_j,B_j].
+\]
+
+Then
+
+\[
+\boxed{\Pr\{\theta\in\mathcal B(O)\}\ge1-\alpha.}
+\tag{2}
+\]
+
+No assumption on cross-width or cross-grid covariance was used.
+
+## Theorem 6 — Bonferroni sign equivalence gate **proved**
+
+For each width, form the set
+
+\[
+\mathcal X_w
+=
+\bigcup_{\vartheta_w\in\mathcal B_w}
+\operatorname*{argmin}_{x\in I}
+\sum_{g=2}^G b_g(x)\vartheta_{w,g}.
+\]
+
+This definition includes all tied minimisers. Let
+
+\[
+l_w=\inf\mathcal X_w,\qquad u_w=\sup\mathcal X_w.
+\]
+
+Define
+
+\[
+D_-=
+\sum_{a_w\ge0}a_wl_w+
+\sum_{a_w<0}a_wu_w,
+\]
+
+\[
+D_+=
+\sum_{a_w\ge0}a_wu_w+
+\sum_{a_w<0}a_wl_w.
+\]
+
+Declare fixed only if
+
+\[
+\boxed{-\tau<D_-\quad\text{and}\quad D_+<\tau.}
+\tag{3}
+\]
+
+This gate has level at most \(\alpha\), for every \(n\ge2\), every covariance, every mean-curve shape, and every divergence mechanism satisfying (C).
+
+**Proof.** On the event \(\theta\in\mathcal B\), the prescribed true minimiser belongs to \(\mathcal X_w\), regardless of its tie convention. Therefore
+
+\[
+D_-\le D(\theta)\le D_+.
+\]
+
+A false declaration of equivalence implies \(\theta\notin\mathcal B\), whose probability is at most \(\alpha\). ∎
+
+Including all tied minimisers is conservative relative to a specified tie convention. Exact convention-specific optimisation can replace it without changing the proof.
+
+## Exact example: 16 seeds and one missing seed **proved**
+
+For \(G=7\), \(V=3,4,5\), \(\alpha=1/20\):
+
+| \(V\) | \(p\) | Per-tail budget \(\eta\) | \(k(16,\eta)\) |
+|---:|---:|---:|---:|
+| 3 | 18 | \(1/720\) | 15 |
+| 4 | 24 | \(1/960\) | 15 |
+| 5 | 30 | \(1/1200\) | 15 |
+
+The exact relevant tails are
+
+\[
+b_{16}(15)=\frac{17}{65536},
+\qquad
+b_{16}(14)=\frac{137}{65536}.
+\]
+
+Thus the interval uses the **second-smallest lower endpoint** and **second-largest upper endpoint**.
+
+One completely unknown seed contributes \(-\infty,+\infty\), but those values need not determine either endpoint. If the other 15 seed contrasts are sufficiently concentrated, the gate can pass.
+
+In particular, if those 15 contrasts equal a common vector \(\theta\), the confidence box is the singleton \(\{\theta\}\), and the gate passes whenever its drift bounds are strictly equivalent.
+
+This is a concrete nontrivial answer to “do not fail merely because a run diverged.” It does not promise to ignore a grid coordinate missing in every seed.
+
+---
+
+# 5. Exact spline computation
+
+## Lemma 7 — A simple certificate for an optimiser interval **proved**
+
+Suppose a proposed optimiser interval is \(J_w\subseteq I\), and choose an anchor \(t_0\in J_w\).
+
+Put
+
+\[
+q_g(x)=b_g(x)-b_g(t_0).
+\]
+
+For a mean box \(\mathcal B_w=\prod_g[A_{wg},B_{wg}]\), define
+
+\[
+F_w(x)
+=
+\sum_{g=2}^G
+\min\{q_g(x)A_{wg},\;q_g(x)B_{wg}\}.
+\]
+
+If
+
+\[
+F_w(x)>0\qquad\text{for all }x\in I\setminus J_w,
+\tag{4}
+\]
+
+then every compatible spline has every global minimiser in \(J_w\).
+
+**Proof.** For every compatible mean vector,
+
+\[
+S_w(x)-S_w(t_0)
+=
+\sum_gq_g(x)\vartheta_{wg}
+\ge F_w(x).
+\]
+
+Thus every point outside \(J_w\) has larger value than the anchor. ∎
+
+This gives an exact one-dimensional checker:
+
+1. Split at spline knots and roots of the cubic polynomials \(q_g\).
+2. On each resulting interval, the selected endpoint in each minimum is fixed.
+3. The resulting \(F_w\) is cubic.
+4. Check its endpoints and quadratic derivative roots.
+
+With rational inputs, these checks use rational arithmetic and isolated algebraic roots. Unbounded box endpoints may make this sufficient certificate fail; that means “not certified,” rather than permission to substitute a convenient value.
+
+For a complete decision procedure, the assertion that a mean vector has a global minimiser at \(x\) is
+
+\[
+x\in I,\qquad
+\forall t\in I,\ S_w(x)\le S_w(t),
+\]
+
+with a finite case split over spline pieces. A leftmost-minimiser convention adds
+
+\[
+\forall t<x,\quad S_w(t)>S_w(x).
+\]
+
+These are real-algebraic formulas. Exact real-algebraic decision procedures can therefore implement the full optimisation in principle. The simpler certificate above avoids that cost on easy cases.
+
+A common translation \(x\mapsto x-x_1\) does not change \(D\), so the half-octave grid can be represented by rational coordinates \(0,\frac12,\ldots\).
+
+For rounded loss reports, use intervals enclosing the latent values; treating rounded numbers as exact Gaussian observations would introduce an extra modelling approximation.
+
+---
+
+# 6. A quantitative power theorem
+
+Distance of a missing grid point from the optimum is insufficient. Here is a usable replacement based on how many relevant signs can be lost.
+
+## Theorem 8 — Exact sign-loss power bound **proved**
+
+Suppose, for each contrast \(j\):
+
+- \(H_{sj}\sim N(\theta_j,\sigma_j^2)\);
+- at most \(m_j\) seed values are not known exactly;
+- the other values are observed exactly;
+- the missingness mechanism is otherwise arbitrary.
+
+Choose radii \(r_j>0\). Put
+
+\[
+p_j^*=
+\begin{cases}
+\Phi(r_j/\sigma_j),&\sigma_j>0,\\
+1,&\sigma_j=0.
+\end{cases}
+\]
+
+Let \(k_j\) be the critical count used for that coordinate. Then
+
+\[
+\Pr\!\left\{
+\mathcal B(O)\not\subseteq
+\prod_j[\theta_j-r_j,\theta_j+r_j]
+\right\}
+\le
+2\sum_{j=1}^p
+\Pr\{\operatorname{Bin}(n,p_j^*)<k_j+m_j\}.
+\tag{5}
+\]
+
+If the deterministic box on the right forces all compatible drifts inside \((-\tau,\tau)\), then
+
+\[
+\boxed{
+\Pr(\text{fixed})
+\ge
+1-
+2\sum_{j=1}^p
+\Pr\{\operatorname{Bin}(n,p_j^*)<k_j+m_j\}.
+}
+\tag{6}
+\]
+
+A negative lower bound is replaced by zero.
+
+**Proof.** Consider the lower endpoint. The full-data number of values exceeding \(\theta_j-r_j\) is binomial with success probability \(p_j^*\). Missingness can destroy at most \(m_j\) of those certified signs. Hence at least \(k_j+m_j\) full-data successes guarantee
+
+\[
+A_j>\theta_j-r_j.
+\]
+
+The upper endpoint is identical after reversing signs. Union-bound over both tails and coordinates. ∎
+
+This gives an exact comparison with the no-divergence sign procedure:
+
+\[
+\boxed{\text{critical favourable-sign count }k_j
+\quad\longrightarrow\quad k_j+m_j.}
+\]
+
+It remains valid when the erased signs are selected adversarially from the losses.
+
+If the bound \(m_j\) holds only with probability \(1-\varepsilon\), add \(\varepsilon\) to the failure bound.
+
+## Lemma 9 — An explicit curvature condition translating mean error to drift error **proved**
+
+Assume the true mean spline at width \(w\) satisfies
+
+\[
+S_w''(x)\ge\kappa_w>0
+\qquad (x\in I).
+\]
+
+Define the design constant
+
+\[
+C_w=\sup_{x\in I}\sum_{g=2}^G|b_g'(x)|.
+\]
+
+If every contrast mean is perturbed by at most \(r\), every minimiser \(y_w\) of the perturbed spline satisfies
+
+\[
+|y_w-x_w^*|\le\frac{C_wr}{\kappa_w}.
+\]
+
+Consequently,
+
+\[
+|D(\vartheta)-D(\theta)|
+\le
+rK,
+\qquad
+K=\sum_w|a_w|\frac{C_w}{\kappa_w}.
+\tag{7}
+\]
+
+**Proof.** The derivative perturbation is bounded by \(C_wr\). Let \(f\) be the true spline, \(g\) the perturbed one, \(x\) a minimiser of \(f\), and \(y\) a minimiser of \(g\). The constrained first-order conditions give
+
+\[
+f'(x)(y-x)\ge0,\qquad
+g'(y)(x-y)\ge0.
+\]
+
+Strong convexity gives
+
+\[
+\kappa_w(y-x)^2
+\le(f'(y)-f'(x))(y-x)
+\le(f'(y)-g'(y))(y-x)
+\le C_wr|y-x|.
+\]
+
+Cancel \(|y-x|\) when nonzero, then sum with coefficients \(|a_w|\). ∎
+
+The constants \(C_w\) are computable from the fixed grid alone. An explicit rational upper bound is obtained by writing each cardinal spline on a unit local interval as
+
+\[
+b_g=c_{0g}+c_{1g}u+c_{2g}u^2+c_{3g}u^3
+\]
+
+and using
+
+\[
+C_w\le
+\max_{\text{intervals}}
+\frac1h\sum_{g=2}^G
+\bigl(|c_{1g}|+2|c_{2g}|+3|c_{3g}|\bigr),
+\]
+
+where \(h\) is the interval length.
+
+Let
+
+\[
+h_D=\tau-|D(\theta)|>0.
+\]
+
+Any \(r\) satisfying \(rK<h_D\) makes (6) a power guarantee for the release gate.
+
+This curvature assumption is used **only for power**, not level. For several wells or flat minima, use the deterministic gap certificate (4) instead.
+
+### Seed planning **proved**
+
+Given \(\sigma_j,r_j,m_j(n)\), an exact sufficient seed count is the smallest \(n\) for which
+
+\[
+2\sum_j
+\Pr\{\operatorname{Bin}(n,\Phi(r_j/\sigma_j))
+<k(n,\alpha/(2p))+m_j(n)\}
+\le\beta.
+\tag{8}
+\]
+
+This is the appropriate replacement for a universal “16 seeds suffice” claim.
+
+---
+
+# 7. Joint inference without Bonferroni
+
+Here is a joint construction that retains arbitrary covariance and admits an exact dominance proof.
+
+For a complete contrast array \(H\) and candidate mean \(\vartheta\), define
+
+\[
+q_{sj}=\operatorname{sign}(H_{sj}-\vartheta_j)
+\in\{-1,0,1\}.
+\]
+
+Let \(N_j^+\) and \(N_j^-\) count positive and negative signs. Define the marginal two-sided sign p-value
+
+\[
+p_j(q)=
+\min\left\{
+1,\;
+2\min\{b_n(N_j^+),b_n(N_j^-)\}
+\right\}.
+\]
+
+Set
+
+\[
+T(q)=\min_j p_j(q).
+\]
+
+For a sign vector \(\epsilon\in\{-1,1\}^n\), multiply **the entire seed row** by \(\epsilon_s\). Define
+
+\[
+\boxed{
+p_J(q)
+=
+2^{-n}
+\#\{\epsilon:T(\epsilon q)\le T(q)\}.
+}
+\tag{9}
+\]
+
+## Lemma 10 — Finite-group calibration **proved**
+
+Suppose the null distribution of \(Q\) is invariant under every element of a finite group \(\mathcal G\). For any score \(T\), its group-rank p-value is superuniform.
+
+**Proof.** For a fixed array \(q\), order the multiset \(\{T(gq):g\in\mathcal G\}\). At most an \(\alpha\) fraction of its entries can have lower-tail rank at most \(\alpha|\mathcal G|\). Ties only reduce that fraction. Average this statement over the invariant null distribution. ∎
+
+## Lemma 11 — Whole-seed symmetry **proved**
+
+At \(\vartheta=\theta\), the distribution of \(q\) is invariant under every whole-seed sign flip.
+
+**Proof.** Each centred Gaussian seed vector is centrally symmetric, including when its covariance is singular. The seed vectors are independent. Taking coordinatewise signs preserves this symmetry. ∎
+
+Therefore,
+
+\[
+\Pr\{p_J(q(H-\theta))\le\alpha\}\le\alpha.
+\tag{10}
+\]
+
+Individual widths or coordinates must **not** be flipped independently: arbitrary covariance does not permit that symmetry.
+
+## Theorem 12 — Joint MNAR equivalence gate **proved**
+
+Let \(\mathcal K_H(O)\) be the allowed full contrast completions. Define
+
+\[
+p_R(\vartheta;O)
+=
+\sup_{H\in\mathcal K_H(O)}
+p_J(\operatorname{sign}(H-\vartheta)).
+\]
+
+The joint confidence set is
+
+\[
+\mathcal C_J(O)=
+\{\vartheta:p_R(\vartheta;O)>\alpha\}.
+\]
+
+Declare fixed iff
+
+\[
+\boxed{
+\mathcal C_J(O)\cap
+\{\vartheta:|D(\vartheta)|\ge\tau\}
+=\varnothing.
+}
+\tag{11}
+\]
+
+This gate has level at most \(\alpha\), for every \(n\ge2\), arbitrary covariance, and arbitrary MNAR satisfying (C).
+
+**Proof.** At the true mean, the true full contrast array is an admissible completion, so
+
+\[
+p_R(\theta;O)
+\ge p_J(\operatorname{sign}(H^{\rm true}-\theta)).
+\]
+
+Thus
+
+\[
+\Pr\{\theta\notin\mathcal C_J(O)\}\le\alpha.
+\]
+
+Under a non-equivalent true drift, a pass implies that exclusion event. ∎
+
+There is one joint test, so no extra correction across widths or across the two equivalence boundaries is needed.
+
+## Theorem 13 — Joint sign inference weakly dominates Bonferroni sign inference **proved**
+
+Using the same completion information and equal marginal budgets,
+
+\[
+\boxed{\mathcal C_J(O)\subseteq\mathcal B(O).}
+\tag{12}
+\]
+
+Therefore every dataset passing the Bonferroni sign gate also passes the ideal joint gate.
+
+### Proof
+
+Fix any sign matrix \(q\). Under uniformly random whole-row flips, if column \(j\) has \(d_j\) nonzero entries,
+
+\[
+N_j^+\sim\operatorname{Bin}(d_j,1/2).
+\]
+
+Since \(d_j\le n\), each tail is bounded by the corresponding \(\operatorname{Bin}(n,1/2)\) tail. Consequently,
+
+\[
+\Pr_\epsilon\{p_j(\epsilon q)\le t\}\le t.
+\]
+
+A union bound **inside the randomisation distribution** gives the deterministic inequality
+
+\[
+p_J(q)
+\le
+\min\{1,\;p\,T(q)\}.
+\tag{13}
+\]
+
+Now suppose \(\vartheta_j<A_j\). Every completion has at least \(k\) positive residuals in coordinate \(j\), so
+
+\[
+p_j\le2b_n(k)\le\alpha/p.
+\]
+
+By (13), every completion has joint p-value at most \(\alpha\). Hence \(\vartheta\notin\mathcal C_J\). The case \(\vartheta_j>B_j\) is analogous. ∎
+
+This gives a practical workflow: run the cheap Bonferroni certificate first; if it fails, attempt the joint refinement at the **same** \(\alpha\). No extra error budget is needed because the refinement is nested in the proved direction.
+
+This dominance is over the **corresponding sign gate**, not over your t-based reach gate.
+
+---
+
+# 8. Exact implementation of the joint test
+
+**Proved.** Equation (11) has a finite exact formulation.
+
+For a candidate \(\vartheta\), the joint p-value depends only on the residual sign matrix. Thus one can enumerate feasible sign matrices consistent with:
+
+\[
+H\in\mathcal K_H(O),
+\qquad
+q_{sj}=\operatorname{sign}(H_{sj}-\vartheta_j).
+\]
+
+With linear censoring constraints, feasibility of each specified sign pattern is described by linear equalities and strict inequalities in \(H,\vartheta\).
+
+The spline null \(|D(\vartheta)|\ge\tau\) is real-algebraic using the minimiser formula from Section 5. Hence the release decision reduces to proving the absence of:
+
+\[
+\exists \vartheta,H:
+\quad
+|D(\vartheta)|\ge\tau,\quad
+H\in\mathcal K_H(O),\quad
+p_J(\operatorname{sign}(H-\vartheta))>\alpha.
+\tag{14}
+\]
+
+The p-value is a rational multiple of \(2^{-n}\). At \(\alpha=1/20\), all critical comparisons are integer comparisons.
+
+For \(n=16\), global sign reversal leaves the statistic unchanged, so only \(2^{15}=32768\) flip patterns need be enumerated per sign matrix.
+
+The difficult part is the joint feasibility search over means and missing signs, not the 32768-count calculation. A failed numerical search for a counterexample is insufficient; passing requires a sound exclusion certificate. Conservative interval bounds are acceptable.
+
+**Implementation rule:** all full-data sign flips enter the reference distribution, even if a flipped completion would not have produced the observed missingness pattern. Conditioning the flip distribution on the observed mask would invalidate the proof.
+
+---
+
+# 9. Seed counts: what can and cannot be said
+
+## Lemma 14 — Discreteness thresholds **proved**
+
+For the two-sided joint statistic,
+
+\[
+p_J(q)\ge2^{1-n},
+\]
+
+because a sign pattern and its global negative have the same score.
+
+Thus a nonrandomised joint sign test cannot reject at \(0.05\) for \(n=2,\ldots,5\). Its level is still valid there; it is simply uninformative.
+
+For the Bonferroni sign test, any coordinate rejection requires
+
+\[
+2^{-n}\le\frac{\alpha}{2p}.
+\]
+
+Therefore:
+
+| \(V\), \(G=7\) | \(p\) | Smallest possible Bonferroni sign rejection | Smallest possible joint sign rejection |
+|---:|---:|---:|---:|
+| 3 | 18 | 10 seeds | 6 seeds |
+| 4 | 24 | 10 seeds | 6 seeds |
+| 5 | 30 | 11 seeds | 6 seeds |
+
+These are **discreteness thresholds**, not seed counts for \(95\%\) power.
+
+If all coordinate sign vectors are duplicates up to reversal, the joint test reduces to one two-sided sign test. At \(n=16\), it can reject with 13 favourable signs, since
+
+\[
+2b_{16}(13)=\frac{697}{32768}<0.05.
+\]
+
+The Bonferroni versions above require 15.
+
+At the other extreme, distinct coordinate sign patterns can have disjoint extreme flip events. Then the joint p-value equals the Bonferroni bound. There is no guaranteed strict saving.
+
+## Theorem 15 — No universal power-based seed count, even without divergence **proved**
+
+Let \(c_w=z_w-\bar z\). Choose \(a\) and a parameter interval such that \(a+\lambda c_w\in I^\circ\). Define
+
+\[
+\mu_{w,g}(\lambda)
+=
+x_g^2-2(a+\lambda c_w)x_g.
+\]
+
+Cubic spline interpolation reproduces this quadratic, so
+
+\[
+x_w^*=a+\lambda c_w,\qquad D=\lambda.
+\]
+
+Let
+
+\[
+v_{w,g}=-2c_wx_g,
+\qquad
+Y_s=\mu(0)+(\lambda+\sigma Z_s)v.
+\]
+
+The entire loss experiment is equivalent to \(n\) scalar observations from \(N(\lambda,\sigma^2)\).
+
+For null \(\lambda=\tau\) and alternative \(\lambda=\tau-\delta\), every level-\(\alpha\) gate has power at most
+
+\[
+\Phi\!\left(
+\frac{\sqrt n\,\delta}{\sigma}-z_{1-\alpha}
+\right).
+\]
+
+Therefore power \(1-\beta\) requires
+
+\[
+\boxed{
+n\ge
+\frac{\sigma^2}{\delta^2}
+\left(z_{1-\alpha}+z_{1-\beta}\right)^2.
+}
+\tag{15}
+\]
+
+**Proof.** The likelihood ratio of the alternative against the null decreases with the sample mean. The most powerful size-\(\alpha\) test rejects for
+
+\[
+\bar X<\tau-z_{1-\alpha}\sigma/\sqrt n.
+\]
+
+Its power is the displayed expression, which bounds that of every equivalence gate. The quadratic reproduction establishes the embedding in the spline problem. ∎
+
+Thus numerical seed planning needs a noise scale and distance to the equivalence boundary. For the nonlinear spline problem it also needs a stability condition, such as Lemma 9 or a verified gap.
+
+---
+
+# 10. Other exact options
+
+## A. Signed ranks **proved**
+
+For one scalar contrast, define
+
+\[
+W^+(c)
+=
+\#\{s:H_s>c\}
++
+\#\{s<t:H_s+H_t>2c\}.
+\]
+
+At the true Gaussian mean, with positive variance,
+
+\[
+W^+\overset d=\sum_{r=1}^n rB_r,
+\qquad B_r\overset{\mathrm{iid}}{\sim}\operatorname{Bernoulli}(1/2).
+\]
+
+**Proof.** Order residuals by absolute magnitude. For each pair, the sum is positive exactly when its larger-magnitude residual is positive. A positive residual of absolute rank \(r\) contributes \(r\), including its singleton. Conditional on absolute magnitudes, Gaussian symmetry makes the signs independent fair coins. ∎
+
+The exact null probabilities are coefficients of
+
+\[
+2^{-n}\prod_{r=1}^n(1+z^r).
+\]
+
+Replace the seed values by the Walsh averages
+
+\[
+H_s,\qquad \frac{H_s+H_t}{2},
+\]
+
+and use their certified lower and upper bounds in the same order-statistic construction.
+
+This is a valid optional rank gate. It is **not uniformly better under missingness**: one unknown seed makes \(n\) Walsh averages unknown. For your \(n=16\) regime, the sign gate can be substantially more robust to an unbounded missing value.
+
+Choosing between separately calibrated sign, rank, and t gates after seeing which passes requires a joint calibration or allocated error budgets.
+
+## B. Joint Gaussian rotation tests for \(n<6\) **proved**
+
+The \(n=6\) limitation belongs to sign-flip discreteness, not to Gaussian inference itself.
+
+For centred Gaussian residual matrix \(R\),
+
+\[
+QR\overset d=R
+\]
+
+for every deterministic orthogonal \(n\times n\) matrix \(Q\).
+
+**Proof.** Write \(R=ZA^\top\), where \(Z\) has independent standard Gaussian entries. Orthogonal multiplication preserves the distribution of each independent column of \(Z\). ∎
+
+For any \(n\ge2\), choose a fixed two-dimensional seed-space plane and the cyclic group of 21 rotations by multiples of \(2\pi/21\). Lemma 10 gives an exact joint p-value with possible minimum \(1/21<0.05\). Completion lifting gives the same MNAR guarantee.
+
+The rotation constants are algebraic and can be handled by certified algebraic arithmetic. This removes the sign test’s discreteness obstruction, but does not imply a universal power improvement.
+
+## C. Hotelling inference **proved**
+
+For \(p=V(G-1)\), positive definite contrast covariance, and \(n>p\),
+
+\[
+\frac{n-p}{p(n-1)}
+n(\bar H-\theta)^\top S^{-1}(\bar H-\theta)
+\sim F_{p,n-p}.
+\]
+
+This gives a joint confidence ellipsoid; union it over compatible completions and apply the same equivalence containment rule. The standard finite-sample scaling is documented by NIST. [itl.nist.gov](https://www.itl.nist.gov/div898/handbook/pmc/section5/pmc543.htm?utm_source=chatgpt.com)
+
+**Proof sketch of the distribution, with its essential steps.** Whiten the covariance and orthogonally separate the sample mean from residual rows. Then \(Z=\sqrt n(\bar H-\theta)\sim N_p(0,I)\) independently of \((n-1)S=A^\top A\). Rotating \(Z\) to the first coordinate and applying the block inverse formula gives
+
+\[
+Z^\top(A^\top A)^{-1}Z
+\overset d=
+\frac{\chi_p^2}{\chi_{n-p}^2},
+\]
+
+with independent numerator and denominator: the denominator is the squared projection of the first column of \(A\) off the other \(p-1\) columns, leaving \(n-p\) Gaussian degrees of freedom. This yields the formula.
+
+For \(G=7\), it requires at least \(19,25,31\) seeds for \(V=3,4,5\). It therefore does not directly solve the full-rank \(n=16\) problem. Replacing the inverse by a pseudoinverse and treating sample rank as population rank is not generally valid.
+
+---
+
+# 11. Boundaries of the guarantee and release protocol
+
+## Counterexample 2 — Mean-zero alone is insufficient **proved**
+
+The sign gate needs the tested mean to be a median; the joint sign-flip gate needs central symmetry.
+
+Use the quadratic embedding from Theorem 15. Let
+
+\[
+T_s=
+\begin{cases}
+0,&\text{with probability }1-\varepsilon,\\
+\tau/\varepsilon,&\text{with probability }\varepsilon,
+\end{cases}
+\]
+
+and set
+
+\[
+Y_s=\mu(0)+T_sv.
+\]
+
+Then \(E[T_s]=\tau\), so the true mean curve has \(D=\tau\), a null value.
+
+But with probability \((1-\varepsilon)^n\), every observed seed equals the drift-zero curve. At \(n=16\), the sign confidence box is then a singleton and the gate passes. As \(\varepsilon\downarrow0\), its false-pass probability tends to one.
+
+This is an iid finite-variance counterexample immediately outside the symmetry assumption, with no missingness at all.
+
+Conversely, the sign gate generalises beyond Gaussian data whenever each tested contrast has its mean as a median. The joint sign-flip gate generalises to independent centrally symmetric seed vectors with finite means. The same proofs apply.
+
+## Lemma 16 — Imperfect completion guarantees **proved**
+
+If the completion set contains the true latent data with probability at least \(1-\varepsilon\), rather than almost surely, the level bound becomes
+
+\[
+\alpha+\varepsilon.
+\]
+
+**Proof.** Separate the event of honest coverage from its complement and use Theorem 3 on the former. ∎
+
+This lets you explicitly budget failures of numerical enclosures or auxiliary censoring certificates.
+
+## Lemma 17 — “Every fixed \(n\)” does not automatically permit optional stopping **proved**
+
+If the release process may keep adding seeds until the gate passes, allocate levels \(\alpha_n\) satisfying
+
+\[
+\sum_{n=2}^{\infty}\alpha_n\le0.05.
+\]
+
+For example,
+
+\[
+\alpha_n=\frac{0.05}{n(n-1)}.
+\]
+
+Running the proved gate at level \(\alpha_n\) at look \(n\) controls the probability of ever falsely passing by \(0.05\).
+
+**Proof.** Union-bound over looks and use
+
+\[
+\sum_{n=2}^{\infty}\frac1{n(n-1)}=1.
+\]
+
+No independence between looks is needed. ∎
+
+## Recommended implementation
+
+The following is the concrete gate supported by the proofs above:
+
+1. **Keep the target grid fixed.** Preserve all seed IDs and every divergence flag.
+2. **Encode honest loss intervals.** Use \((-\infty,\infty)\) unless a stronger bound on the target latent loss is justified.
+3. **Form linear within-width contrasts.** Do not t-test per-seed fitted argmins.
+4. **Compute the exact sign confidence box at \(\alpha=0.05\).**
+5. **Certify spline optimiser bounds and apply (3).**
+6. **If that fails, optionally run the joint refinement (11) at the same level.**
+7. **Pass only on a certified exclusion of every non-equivalent mean.** Solver uncertainty returns “not certified.”
+8. **Plan seeds using (8), with explicit noise, stability, and information-loss assumptions.** Use an error-spending schedule if the number of looks is adaptive.
+
+**Numerical — your current calibration.** The reported \(0.95\) power with 16 compared seeds is evidence about those measured toy curves and divergence rules. It does not establish level for the larger MNAR class.
+
+**Proved caveat about seed 1’s finite block.** If the interim rule discards points outside seed 1’s finite block and refits the spline on that smaller grid, it changes the estimand. Your fixed-grid no-divergence theorem does not by itself certify the original full-grid drift. The distant-endpoint counterexample demonstrates precisely why that distinction matters.
+
+The strongest usable replacement is therefore an **honest-completion sign gate, with a joint sign-flip refinement and an explicit power condition on lost contrast information**. It permits some informative divergences without automatic failure, preserves the original spline target, and makes the cases where the data cannot certify equivalence mathematically explicit.
