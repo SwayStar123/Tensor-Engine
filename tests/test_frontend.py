@@ -4678,21 +4678,21 @@ def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
 
 
 def test_projected_causal_constants_refuse_values_of_the_keys_input():
-    """The switch above: values of the keys' memory meet them across the keys, which neither the init moment nor the
-    first-step constant reads, so both refuse; values of an input of their own proceed."""
+    """The switch above: values of the keys' memory meet them across the keys. attend's init moment carries that through
+    the values' position correlation (`Dependence.across_moment`), so it predicts as for values of their own; the
+    first-step constant does not read it, so it refuses; values of an input of their own proceed."""
     from tensor_engine.step_constants import step_constants
 
     meeting = ("scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and v.bias as "
                "uncorrelated across positions at init, but both read 'memory': the products of their covariances "
                "across positions do not cancel, averaged over a count growing along length: read as a coherent (LLN) "
-               "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its {} has no "
-               "rule for correlated operands")
+               "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its first-step "
+               "constant has no rule for correlated operands")
     shared, own = _projected_causal_model(3, 5, own_values=False), _projected_causal_model(3, 5)
-    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting.format('init moment'))}$"):
-        shared.predicted_rms(3, with_rho=True)
-    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting.format('first-step constant'))}$"):
+    attend = next(op.output.name for op in shared.graph.ops if op.kind == "attend")
+    assert shared.predicted_rms(3)[attend] == pytest.approx(own.predicted_rms(3)[attend])
+    with pytest.raises(NotImplementedError, match=f"^{re.escape(meeting)}$"):
         step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
-    assert own.predicted_rms(3, with_rho=True)
     assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
 
 

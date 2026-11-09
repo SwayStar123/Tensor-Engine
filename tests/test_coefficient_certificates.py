@@ -9,7 +9,6 @@ their reasons are the expected ones, and (validation, never an input) the coeffi
 executed model does at step 1."""
 import math
 import random
-import re
 from fractions import Fraction
 
 import pytest
@@ -554,9 +553,11 @@ def _attention_graph(probabilities, own_values=True):
     return g
 
 
-def test_attention_moments_refuse_values_of_the_queries_tokens():
-    """The switch `_attention_graph` makes: values of the queries' and keys' tokens meet them across the keys, which no
-    init moment reads, so the prediction refuses; values of tokens of their own proceed."""
+def test_attention_moments_read_values_of_the_queries_tokens():
+    """The switch `_attention_graph` makes: values of the queries' and keys' tokens meet them across the keys through
+    the tokens' Gram, which attend's init moment carries through the values' position correlation
+    (`Dependence.across_moment`): under the score rows' law (`softmax.SCORE_ROWS`) it predicts as for tokens of their
+    own."""
     from tensor_engine import ADAM, derive_for
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -566,13 +567,7 @@ def test_attention_moments_refuse_values_of_the_queries_tokens():
         base = {"vocab": 11, "d_model": 16, "heads": 2, "head_dim": 8}
         return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
 
-    refusal = ("attn: attend reads probs and W_v as uncorrelated across positions at init, but both read 'tokens': the "
-               "products of their covariances across positions do not cancel, averaged over a count growing along "
-               "seq: read as a coherent (LLN) sum whose size, the operands' cross moment, is a statistic of the data "
-               "and init laws: its init moment has no rule for correlated operands")
-    with pytest.raises(NotImplementedError, match=f"^{re.escape(refusal)}$"):
-        model(False).predicted_rms(8)
-    assert model(True).predicted_rms(8)
+    assert model(False).predicted_rms(8)["attn"] == pytest.approx(model(True).predicted_rms(8)["attn"])
 
 
 def test_only_ops_with_weights_summing_to_one_answer_averaging():
