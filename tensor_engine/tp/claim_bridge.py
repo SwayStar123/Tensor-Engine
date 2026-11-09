@@ -19,13 +19,14 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
     return Fraction(power) * MLP_GAUSSIAN_PROCESS_LIMIT.coef(0, "fan_in")
 
 
-TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True), but its "
-                       "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0 only; trained readers are "
-                       "open (p24; claims.TRAINED_READER_TRANSCRIPT, phi = id: one step makes the reader norm "
-                       "observable from the transcript when eta_u chi |xi|^2/d != 0 (a sufficient condition), and "
-                       "under the Gaussian init law with l' continuous and differentiable at 0 the centred, "
-                       "sqrt(n)-scaled training-input output converges to a Gaussian; general trained readers stay "
-                       "open)")
+TRAINED_READER_OPEN = ("trained readers (the fresh-reader CLT, claims.NETWORK_JOINT_READOUT_CLT, covers step 0): "
+                       "claim-backed only for phi = id, one SGD step, Gaussian init "
+                       "(claims.TRAINED_READER_TRANSCRIPT); paper results without a claim: iid rows with differentiable "
+                       "responses (p33 Thm 1), "
+                       "damping-free or shrinking-eps Adam (Thm 5.1), the non-Gaussian law at Adam eps of the "
+                       "gradient's order (Thm 5.2), shared-matrix pairs (Thm 3), step counts growing with width "
+                       "(Counterexample 9.3); the limit carries the Adam cases pathwise, checked against execution "
+                       "only")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (

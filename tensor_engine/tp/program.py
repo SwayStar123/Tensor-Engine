@@ -63,7 +63,7 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import Saturated, Scalar, Series, Term, par_generic, par_mul
+from .series import Saturated, Scalar, Series, Term, par_generic, par_mul, smooth as series_smooth
 from .spaces import split
 from .tape import Layout, Node, Tape, regroup
 from .updates import Hyper, take_unreached
@@ -707,16 +707,17 @@ class LimitModel:
     # ----- loss, backward, update ----------------------------------------------------------------
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
                  loss_grads: dict[str, torch.Tensor] | None = None) -> None:
-        """Seed every loss input and differentiate the tape once. Explicit ``loss_grads`` (fixed cotangents per loss
-        input, the same at every step) replace the cross-entropy seed; otherwise a loss input is the cross-entropy over
-        its classes against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise
-        (batch, queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`),
-        the cross-entropy over its visible keys against a uniformly random visible key per row; the loss is their sum
-        divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
-        `validate._mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the
-        loss is instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target
-        distributions (batch, positions, classes): a batch of repeated examples given by their counts, at the cost of
-        its distinct ones."""
+        """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
+        its full logits series (`series.smooth`), so the logits' fluctuations reach the backward. Explicit
+        ``loss_grads`` (fixed cotangents per loss input, the same at every step) replace the cross-entropy seed;
+        otherwise a loss input is the cross-entropy over its classes against ``targets`` (the first positions if it has
+        fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary objective
+        such as a top-k selector's, `keymask.objective`), the cross-entropy over its visible keys against a uniformly
+        random visible key per row; the loss is their sum divided by B T, T the loss inputs' common position count (a
+        pairwise input's: its queries), as `validate._mean_loss` (different counts raise, as there). ``weights`` (batch,
+        positions), summing to 1: the loss is instead the weighted sum of the positions' cross-entropies, and
+        ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated examples given by
+        their counts, at the cost of its distinct ones."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
@@ -726,47 +727,22 @@ class LimitModel:
             lead = node.value.lead
             if lead is not None and lead > 0:
                 raise RuntimeError(f"logits {t.name} grow like r^{lead}")
-            base = node.value.coef(0)
-            base = node.zeros(self.dtype) if base is None else base
-            par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
+            base = node.zeros(self.dtype)
             if loss_grads is not None:
                 grad = loss_grads[t.name].to(self.dtype)
                 if grad.shape != base.shape:
                     raise ValueError(f"loss gradient for {t.name!r} has shape {tuple(grad.shape)}, expected {tuple(base.shape)}")
-            elif "K" in node.axes:
+                par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
+                seeds.append((node, Series.of(grad, 0, par_generic(par))))
+                continue
+            if "K" in node.axes:
                 batch, positions = self._loss_rows(node)
                 counts.add(positions)
-                grad = self._objective_seed(node, base) / (batch * positions)
+                fn = self._objective_seed(node, batch * positions)
             else:
-                if len(t.dims) != 1 or t.dims[0] not in node.axes:
-                    raise NotImplementedError(f"cross-entropy over {t.name!r} requires one traced class axis")
-                class_axis = node.axes.index(t.dims[0])
-                logits = base.movedim(class_axis, -1)
-                expected = logits.shape[:-1]
-                distributions = targets.is_floating_point()
-                target_prefix = targets.shape[:-1] if distributions else targets.shape
-                target_rank = len(expected) + int(distributions)
-                classes_match = not distributions or targets.shape[-1] == logits.shape[-1]
-                if (targets.ndim != target_rank or not classes_match
-                        or any(have < want for have, want in zip(target_prefix, expected))):
-                    raise ValueError(f"logits {t.name!r}: targets shape {tuple(targets.shape)} cannot label "
-                                     f"physical axes {tuple(axis for index, axis in enumerate(node.axes) if index != class_axis)} "
-                                     f"with shape {tuple(expected)}")
-                slices = tuple(slice(0, size) for size in expected)
-                goal = targets[(*slices, slice(None))] if distributions else targets[slices]
-                probabilities = torch.softmax(logits, -1)
-                dist = goal.to(self.dtype) if distributions else F.one_hot(goal, logits.shape[-1]).to(self.dtype)
-                if weights is not None:
-                    if weights.ndim != len(expected) or any(have < want for have, want in zip(weights.shape, expected)):
-                        raise ValueError(f"logits {t.name!r}: weights shape {tuple(weights.shape)} cannot weight "
-                                         f"physical target shape {tuple(expected)}")
-                    grad = (probabilities - dist) * weights[slices].to(self.dtype).unsqueeze(-1)
-                else:
-                    batch, positions = self._loss_rows(node)
-                    counts.add(positions)
-                    grad = (probabilities - dist) / (batch * positions)
-                grad = grad.movedim(-1, class_axis)
-            seeds.append((node, Series.of(grad, 0, par_generic(par))))
+                fn = self._cross_entropy_seed(t, node, base, targets, weights, counts)
+            seeds.append((node, series_smooth(fn, [node.value], [None], like=[base], all_orders=True,
+                                              name=f"{t.name} loss gradient")))
         if len(counts) > 1:
             raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
         self.tape.backward(seeds)
@@ -779,17 +755,58 @@ class LimitModel:
                               if axis == "P" or isinstance(axis, tuple) and axis[0] == "P")
         return node.shape[node.axes.index("B")], positions
 
-    def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
-        """The summed gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
+    def _cross_entropy_seed(self, t: Tensor, node: Node, base: torch.Tensor, targets: torch.Tensor,
+                            weights: torch.Tensor | None, counts: set):
+        """The cross-entropy gradient of loss input ``t`` as a function of its logits (see `backward`)."""
+        if len(t.dims) != 1 or t.dims[0] not in node.axes:
+            raise NotImplementedError(f"cross-entropy over {t.name!r} requires one traced class axis")
+        class_axis = node.axes.index(t.dims[0])
+        classes = base.shape[class_axis]
+        expected = base.movedim(class_axis, -1).shape[:-1]
+        distributions = targets.is_floating_point()
+        target_prefix = targets.shape[:-1] if distributions else targets.shape
+        target_rank = len(expected) + int(distributions)
+        classes_match = not distributions or targets.shape[-1] == classes
+        if (targets.ndim != target_rank or not classes_match
+                or any(have < want for have, want in zip(target_prefix, expected))):
+            raise ValueError(f"logits {t.name!r}: targets shape {tuple(targets.shape)} cannot label "
+                             f"physical axes {tuple(axis for index, axis in enumerate(node.axes) if index != class_axis)} "
+                             f"with shape {tuple(expected)}")
+        slices = tuple(slice(0, size) for size in expected)
+        goal = targets[(*slices, slice(None))] if distributions else targets[slices]
+        dist = goal.to(self.dtype) if distributions else F.one_hot(goal, classes).to(self.dtype)
+        if weights is not None:
+            if weights.ndim != len(expected) or any(have < want for have, want in zip(weights.shape, expected)):
+                raise ValueError(f"logits {t.name!r}: weights shape {tuple(weights.shape)} cannot weight "
+                                 f"physical target shape {tuple(expected)}")
+            weight = weights[slices].to(self.dtype).unsqueeze(-1)
+        else:
+            batch, positions = self._loss_rows(node)
+            counts.add(positions)
+
+        def gradient(logits: torch.Tensor) -> torch.Tensor:
+            residual = torch.softmax(logits.movedim(class_axis, -1), -1) - dist
+            residual = residual * weight if weights is not None else residual / (batch * positions)
+            return residual.movedim(-1, class_axis)
+        return gradient
+
+    def _objective_seed(self, node: Node, rows: int):
+        """The mean gradient of a pairwise objective (see `backward`) as a function of its scores, its random target
+        keys drawn once per backward pass. Its expansion over a fluctuating score series is tested only end to end
+        (the compressed-attention limit test)."""
         visible = torch.ones(node.shape, dtype=torch.bool) if node.mask is None else ~node.mask
-        rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
-        live = rows.any(1, keepdim=True)
-        logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
-        p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
-        chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.gen)
-        grad = p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live
+        visible_rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
+        live = visible_rows.any(1, keepdim=True)
+        chosen = torch.multinomial(torch.where(live, visible_rows, torch.ones_like(visible_rows)).to(self.dtype), 1,
+                                   generator=self.gen)
+        target = F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live
         shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
-        return grad.reshape(shape).movedim(-1, 2)
+
+        def gradient(scores: torch.Tensor) -> torch.Tensor:
+            logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
+            p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
+            return ((p - target) / rows).reshape(shape).movedim(-1, 2)
+        return gradient
 
     def _final_layer(self, t: Tensor) -> int:
         return self._key(t, 0, None)[1]

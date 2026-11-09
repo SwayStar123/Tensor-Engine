@@ -1,0 +1,171 @@
+"""The trained reader's first step in the limit when the loss derivative vanishes at the LLN logits (balanced targets:
+one token twice with opposite targets), so the step is driven by the logits' r^-1/2 fluctuation."""
+import dataclasses
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.tp.program import LimitModel
+from tensor_engine.validate import _mean_loss
+
+BASE = {"vocab": 4, "d": 1, "classes": 2}
+TOKENS, TARGETS = torch.tensor([[0], [0]]), torch.tensor([[0], [1]])
+DIRECTION = torch.tensor([-1.0, 1.0], dtype=torch.float64) / 2 ** 0.5     # the logit the loss depends on
+FLUCTUATION = Fraction(-1, 2)
+
+
+def _graph() -> Graph:
+    """phi = id two-layer network, TRAINED_READER_TRANSCRIPT's (the input one-hot)."""
+    g = Graph()
+    vocab, d, classes = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
+    g.loss(g.linear(g.linear(g.input("tok", vocab), d, "E"), classes, "head"))
+    return g
+
+
+def _logit(x: torch.Tensor) -> float:
+    return float(x.reshape(2, -1)[0].double() @ DIRECTION)
+
+
+def _limit_logits(optimizer, base_lr: float, base_eps, seeds: int) -> list[tuple[dict, dict]]:
+    """(step-0, step-1) logit series per seed, as {order: coefficient}."""
+    g = _graph()
+    derivation = derive_for(g, optimizer)
+    rules = parameterize(derivation, optimizer)
+    out = []
+    for seed in range(seeds):
+        model = LimitModel(g, derivation, rules, optimizer, BASE, base_lr=base_lr, base_eps=base_eps, virtual=256,
+                           sample=256, seed=seed)
+        trace = model.train(TOKENS, TARGETS, 1)
+        out.append(tuple({e: _logit(t.coef) for e, t in trace.values[step][("head", 0)].terms.items()}
+                         for step in (0, 1)))
+    return out
+
+
+def _executed_step(model: GraphModel, opt: EngineOptimizer, g: Graph) -> tuple[float, float]:
+    logits, rec = model(TOKENS, record=True)
+    before = _logit(rec["head"][0].detach())
+    opt.zero_grad()
+    _mean_loss(g, logits, TARGETS, 2).backward()
+    opt.step()
+    with torch.no_grad():
+        _, rec = model(TOKENS, record=True)
+    return before, _logit(rec["head"][0])
+
+
+def _transcript_terms(g: Graph, derivation, base_lr: float, width: float) -> tuple[dict, dict]:
+    """Per parameter of the executed SGD network at ``width``: its transcript term, effective lr times the LLN squared
+    norm its update meets (the other factor's n sigma^2; |xi|^2 = 1 for the one-hot), and (that factor's actual squared
+    norm at init, the LLN value, n)."""
+    torch.manual_seed(0)
+    model = GraphModel(g, derivation, parameterize(derivation, SGD), Shape(BASE, AxisRatios({"width": width}), {}))
+    lrs = {group["name"]: group["lr"] for group in param_groups(model, base_lr, optimizer=SGD, base_betas=(0.9, 0.99))}
+    n = model.shape.size(g, "d")
+    ops = {op.param.name: op for op in g.ops if op.param is not None}
+    lln = {name: n * model.weight_std(ops[other]) ** 2 for name, other in (("E", "head"), ("head", "E"))}
+    terms = {name: lrs[f"{name}__0"] * model.multiplier(name) ** 2 * lln[name] for name in ops}
+    effective = {name: model.params[f"{name}__0"].detach().double() * model.multiplier(name) for name in ops}
+    actual = {"E": float((DIRECTION @ effective["head"]).pow(2).sum()),
+              "head": float(effective["E"][:, 0].pow(2).sum())}
+    return terms, {name: (actual[name], lln[name], n) for name in ops}
+
+
+def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuation():
+    """`claims.TRAINED_READER_TRANSCRIPT` at c = l'(0) = 0: sqrt(n) f_1 = (1 - (eta_u + eta_v) g c2) sqrt(n) f_0 + o(1).
+    In the executed network's effective units the claim's eta_u g Q(v) + eta_v Q(h) (Q(v) -> 1, Q(h) -> g) is
+    lr_E |head row|^2 |xi|^2 + lr_head |h|^2, read from the rules; c2 is the mean loss's curvature along the logit."""
+    g = _graph()
+    derivation = derive_for(g, SGD)
+    base_lr = 2.0
+    terms, _ = _transcript_terms(g, derivation, base_lr, 1.0)
+    wide, norms = _transcript_terms(g, derivation, base_lr, 2.0 ** 16)
+    for name in terms:      # the mapping is width-free, and the executed init's squared norms are its LLN values
+        assert wide[name] == pytest.approx(terms[name], rel=1e-12)
+        actual, lln, n = norms[name]
+        assert abs(actual / lln - 1) < 4 * (2 / n) ** 0.5      # a chi-square mean: relative sd sqrt(2 / n)
+    curvature = torch.func.hessian(lambda f: _mean_loss(g, [(f * DIRECTION).expand(2, 1, 2)], TARGETS, 2))(
+        torch.zeros((), dtype=torch.float64))
+    expected = 1 - sum(terms.values()) * float(curvature)
+
+    # Each seed's ratio is 1 - c2 (lr_E |a|^2 + lr_head |h|^2) with the particles' empirical norms (relative sd
+    # sqrt(2 / V) each at V = 256): the regression's standard error is that noise's.
+    pairs = _limit_logits(SGD, base_lr, 1e-2, 40)
+    x = torch.tensor([before[FLUCTUATION] for before, _ in pairs])
+    y = torch.tensor([after.get(FLUCTUATION, 0.0) for _, after in pairs])
+    xc = x - x.mean()
+    slope = float((xc * (y - y.mean())).sum() / (xc ** 2).sum())
+    residual = y - y.mean() - slope * xc
+    standard_error = float((residual.pow(2).sum() / (len(x) - 2) / (xc ** 2).sum()).sqrt())
+    assert standard_error > 0
+    assert abs(slope - expected) < 4 * standard_error, (slope, expected, standard_error)
+
+
+def test_adam_balanced_step_moves_the_logits_at_order_one_as_executed():
+    """Damping-free Adam normalises the fluctuation-driven gradient: the step moves the logits by an r^0 two-point law
+    (the sign of the init fluctuation), as the executed network does at large width."""
+    g = _graph()
+    derivation = derive_for(g, ADAM)
+    rules = parameterize(derivation, ADAM)
+    base_lr, width = 0.05, 16384
+    pairs = _limit_logits(ADAM, base_lr, None, 40)
+    assert all(Fraction(0) in after for _, after in pairs)
+    limit = torch.tensor([abs(sum(c * width ** float(e) for e, c in after.items())) for _, after in pairs])
+
+    executed = []
+    for seed in range(40):
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, rules, Shape(BASE, AxisRatios({"width": float(width)}), {})).double()
+        # eps far below the gradient at this width (the limit's eps -> 0 regime)
+        opt = EngineOptimizer(param_groups(model, base_lr, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.99)))
+        executed.append(abs(_executed_step(model, opt, g)[1]))
+    executed = torch.tensor(executed)
+    standard_error = float((limit.var() / len(limit) + executed.var() / len(executed)).sqrt())
+    assert abs(float(limit.mean() - executed.mean())) < 4 * standard_error, (limit.mean(), executed.mean())
+
+
+def _cubic_fit(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Least squares y ~ b1 x + b3 x^3: coefficients and their standard errors."""
+    design = torch.stack([x, x ** 3], 1)
+    beta = torch.linalg.lstsq(design, y[:, None]).solution[:, 0]
+    residual = y - design @ beta
+    covariance = torch.linalg.inv(design.T @ design) * residual.pow(2).sum() / (len(y) - 2)
+    return beta, covariance.diagonal().sqrt()
+
+
+def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_executed():
+    """p33 Thm 5.2: eps at the balanced gradient's own order (the rules' eps, which tracks an O(1) loss derivative,
+    times the fluctuation's r^-1/2) makes the step a nonlinear odd function of the init fluctuation G, so the stepped
+    logit is not Gaussian. The limit carries G through Adam's normalisation: the cubic part of its response to G is
+    nonzero and matches the executed network's (r = 2^18, where the finite-width transient has died out)."""
+    g = _graph()
+    derivation = derive_for(g, ADAM)
+    rules = parameterize(derivation, ADAM)
+    base_lr, width, seeds = 0.05, 2 ** 18, 150
+    x, y = [], []
+    for seed in range(seeds):
+        model = LimitModel(g, derivation, rules, ADAM, BASE, base_lr=base_lr, base_eps=1.0, virtual=256, sample=256,
+                           seed=seed)
+        for name, h in model.hyper.items():
+            model.hyper[name] = dataclasses.replace(h, eps=dataclasses.replace(h.eps, exp=h.eps.exp + FLUCTUATION))
+        trace = model.train(TOKENS, TARGETS, 1)
+        x.append(_logit(trace.values[0][("head", 0)].terms[FLUCTUATION].coef))
+        y.append(sum(_logit(t.coef) * width ** float(e) for e, t in trace.values[1][("head", 0)].terms.items()))
+    limit, limit_error = _cubic_fit(torch.tensor(x), torch.tensor(y))
+
+    x, y = [], []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, rules, Shape(BASE, AxisRatios({"width": float(width)}), {})).double()
+        groups = param_groups(model, base_lr, 1.0, optimizer=ADAM, base_betas=(0.9, 0.99))
+        for group in groups:
+            group["eps"] *= width ** float(FLUCTUATION)
+        before, after = _executed_step(model, EngineOptimizer(groups), g)
+        x.append(before * width ** 0.5)
+        y.append(after)
+    executed, executed_error = _cubic_fit(torch.tensor(x), torch.tensor(y))
+    band = 4 * (limit_error ** 2 + executed_error ** 2).sqrt()
+    assert abs(limit[1]) > band[1]          # nonlinear in G at the comparison's resolution
+    assert ((limit - executed).abs() < band).all(), (limit, executed)
