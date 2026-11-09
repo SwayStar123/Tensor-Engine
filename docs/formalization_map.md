@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 9%** (29541 of 330620 lines); **claim-count share: 21%** (213 of 1034 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46339 of 330620 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37344 lines, of which 19828 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37537 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -119,7 +119,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | StreamMix | 1925 | 85% | rule | 11 / 11 | primitives | 229 (0) |
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | ProgramsAS | 1889 | 0% | research | 0 / 16 | - | 336 (0) |
-| Solver | 1867 | 0% | extra | 0 / 3 | - | 18971 (18955) |
+| Solver | 1867 | 0% | extra | 0 / 3 | - | 19164 (19148) |
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | UpdateActions | 1611 | 57% | rule model | 0 / 10 | - | 66 (0) |
@@ -279,7 +279,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (225):
+*(c) Explicit assumption, nothing proved* (227):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
