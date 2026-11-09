@@ -55,6 +55,7 @@ CACHE = pytest.StashKey["Cache"]()
 FRESH_SEED: list = []     # torch's global seed before the first test
 REASON = pytest.StashKey[str]()
 EARLIER = pytest.StashKey[str]()     # digest of the node ids before the test in its file, in this run
+FIRST = result_record.source_index.digest("")     # that digest for a file's first test
 
 
 def environment(config) -> dict:
@@ -488,11 +489,15 @@ class Recording:
 
 
 def start_digest(item, state) -> str:
-    """What a test starts from besides its recorded pieces: the process-wide settings, its markers (hooks may add
-    them), and the earlier tests of its file in this run."""
+    """What a test starts from besides its recorded pieces: its markers (hooks may add them), the earlier tests of its
+    file in this run, and, for a file's first test, the process-wide settings. A later test is reused only after every
+    earlier one of its file was (the same ones as recorded), so it starts from the state those leave from that start;
+    its own settings then differ only by what the file's fixtures, set up in the recorded run, still hold."""
     marks = [(mark.name, [a if isinstance(a, (str, int, float, bool, type(None))) else type(a).__name__
                           for a in (*mark.args, *sorted(mark.kwargs.items()))]) for mark in item.iter_markers()]
-    return result_record.source_index.digest(repr((state.settings_digest(), marks, item.stash[EARLIER])))
+    first = item.stash[EARLIER] == FIRST
+    return result_record.source_index.digest(repr((state.settings_digest() if first else None, marks,
+                                                   item.stash[EARLIER])))
 
 
 def outcome_of(phases: dict) -> str | None:

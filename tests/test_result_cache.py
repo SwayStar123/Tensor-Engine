@@ -906,3 +906,32 @@ def test_a_function_fixtures_seed_reaches_the_test_in_plain_and_recorded_runs(tm
     project = fresh(tmp_path, SEEDED_TORCH)
     assert run(project).status == {"test_t.py::test_draw": "PASSED"}
     assert run(project, "--no-result-cache", plain=True).status == {"test_t.py::test_draw": "PASSED"}
+
+
+MODULE_SETTING = {"pytest.ini": "[pytest]\n", "sample_tests/test_d.py": '''\
+import pytest
+import torch
+
+
+@pytest.fixture(scope="module", autouse=True)
+def double():
+    torch.set_default_dtype(torch.float64)
+    yield
+    torch.set_default_dtype(torch.float32)
+
+
+def test_first():
+    assert torch.zeros(1).dtype == torch.float64
+
+
+def test_second():
+    assert torch.zeros(1).dtype == torch.float64
+'''}
+
+
+def test_a_setting_a_module_fixture_holds_does_not_unsettle_its_files_later_tests(tmp_path):
+    # settings are compared at a file's first test only: the later ones start from what the file's fixtures hold
+    project = fresh(tmp_path, MODULE_SETTING)
+    assert run(project).why == "2 no record"
+    again = run(project)
+    assert (again.ran, again.cached, again.why) == (0, 2, "no misses")
