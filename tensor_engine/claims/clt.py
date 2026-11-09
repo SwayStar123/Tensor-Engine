@@ -1018,15 +1018,17 @@ TRAINED_READER_TRANSCRIPT = Claim(
 SHARED_MATRIX_READOUT_SECOND_MOMENT = Claim(
     name="shared_matrix_readout_second_moment",
     used_by=("prose only, not read by a rule: tp/tape.py UNREPRESENTED (the limit reports a contraction of two reads "
-             "of one init matrix rather than give it the independent-read variance 1; this closed form, 1 + (d_out + "
-             "1)/d_in, is the value it would need), cited by tests/test_tp_parity.py::"
+             "of one init matrix rather than give it the independent-read variance 1; this moment's limit, "
+             "1 + lim d_out/d_in, is the variance it would need, the limit's Gaussianity is not proved), cited by "
+             "tests/test_tp_parity.py::"
              "test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_clt_is_reported"),
-    statement=("W the engine's iid init array (`Limits.weightLaw m n`, entries scaled by the executed `Ops.linear` "
-               "factor 1/sqrt(n)), u, v ~ N(0, I_n) independent of it, F = (1/sqrt(m)) sum_i (Wu)_i (Wv)_i, "
-               "m, n > 0: E F = 0 and E F^2 = 1 + (m + 1)/n (2 + 1/d for m = n = d). With independent matrices W "
-               "for u and W' for v: E F = 0 and E F^2 = 1. The excess (m + 1)/n is the cross-row covariance "
-               "1/n of (Wu)_i (Wv)_i (i != j) plus the 2/n fourth-moment term of a row. Exact finite-width "
-               "second moments; the CLT limit is not claimed."),
+    statement=("W the engine's Gaussian (`normal_`) init array (`Limits.weightLaw m n`, entries scaled by the executed "
+               "`Ops.linear` factor 1/sqrt(n); the uniform and orthogonal inits change the 2/n term), u, v ~ N(0, I_n) "
+               "independent of it, F = (1/sqrt(m)) sum_i (Wu)_i (Wv)_i, m, n > 0: E F = 0 and "
+               "E F^2 = 1 + (m + 1)/n (2 + 1/d for m = n = d). With independent matrices W for u and W' for v: "
+               "E F = 0 and E F^2 = 1. The excess (m + 1)/n is the rows' cross covariance (1/n per pair i != j, "
+               "(m - 1)/n in all) plus a row's fourth-moment term 2/n. Exact finite-width second moments; the CLT "
+               "limit is not claimed."),
     terms=(),
     lean_identity="""
 ∀ {m n : ℕ}, 0 < m → 0 < n →
