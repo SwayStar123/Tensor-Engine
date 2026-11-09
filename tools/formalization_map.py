@@ -160,7 +160,7 @@ COMPUTED_LINKS = {"assumptions.bounded_input_range": _range_claims, "assumptions
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
     "ademamix slow clock": "conditional transfer regime — the slow EMA runs on the first-moment clock; the paper's mixed fast/slow memory is not a memory class",
-    "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested)",
+    "ademamix slow-moment bound": "conditional modelling assumption, not proved: the step is O(1) by homogeneity; a bound uniform in the gradients needs beta3^2 < beta2 (counterexample tested), and even then grows like (D/B)^1/2 on a slow clock, so the betas do not decide it",
     "block_moments_comparable": "conditional modelling assumption, not proved: a row-normalised orthogonal step keeps comparable singular values (exact for an exact polar factor)",
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",

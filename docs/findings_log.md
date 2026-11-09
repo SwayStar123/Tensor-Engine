@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — AdEMAMix's beta3^2 < beta2 does not decide its O(1) step
+
+Task 110 (latent errors). The triage proposed refusing AdEMAMix's O(1) step where the betas violate beta3^2 < beta2
+(the paper's 0.9 / 0.999 / 0.9999, docs/papers/ademamix.md §4.3, do). Refuted: the condition only makes the
+Cauchy-Schwarz bound of alpha |m2| / sqrt(v_hat) uniform in t at fixed betas. Violated, the step is unbounded only for a
+gradient that decays far below what m2 remembers (over a stationary floor sigma a spike G moves the ratio by at most
+(1 - beta3) G / sigma); satisfied, the bound's constant still grows like (D/B)^1/2 on a slow clock, as Adam's own
+does. So the premise is the gradient sequence's at every betas and stays stated (`ademamix slow-moment bound`, its
+statement now says so); no coefficient changes.
+
 ## 2026-11-09 — A parameter zero only by a cancellation in one use and cut in another was stepped
 
 Task 110 (latent errors). The triage read `gradient-cut parameter` as a cancellation zero left without a float-residue

@@ -31,7 +31,10 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "Entries are O(1) (degree 0) provided alpha |m2| / sqrt(v_hat) stays O(1). Its bound alpha (1 - beta3) "
     "sqrt((1 - beta2^t) / (1 - beta2)) sum_{k<t} (beta3 / sqrt(beta2))^k is uniform in t only if beta3^2 < beta2, "
     "which the paper's (0.999, 0.9999) is not: at eps = 0 a gradient v has forgotten and m2 has not leaves the step "
-    "unbounded (with eps > 0, at most alpha |m2| / eps above Adam's).")
+    "unbounded (with eps > 0, at most alpha |m2| / eps above Adam's). The premise is the gradient sequence's, not the "
+    "betas': over a stationary floor sigma a spike G moves the ratio by at most (1 - beta3) G / sigma, so it fails only "
+    "for G / sigma near 1 / (1 - beta3); and where beta3^2 < beta2 the bound's constant still grows like (D/B)^1/2 "
+    "on a slow clock (as Adam's own does), so the betas neither refute nor establish it.")
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
     "Executed: MARS-approx's c_t = g_t + gain (g_t - g_{t-1}), c_1 = g_1 (x_1 = x_0, mars main.tex:460); from step 2 "
