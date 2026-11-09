@@ -506,7 +506,8 @@ class Primitive:
 
     def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
         """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at
-        the same positions; None: no exact map (the default)."""
+        the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
+        cuts the input's gradient."""
         return None
 
     def logits(self, op: Op) -> Tensor | None:

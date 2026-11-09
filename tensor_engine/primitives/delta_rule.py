@@ -242,20 +242,23 @@ def _upstream(tensor: Tensor, fact):
                  if (found := _upstream(producer.inputs[index], fact)) is not None), None)
 
 
-def _held(tensor: Tensor) -> tuple[Tensor, tuple] | None:
-    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, and the root coordinate
-    each of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps); None where a rule
+def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
+    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
+    gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
     on the path has no exact map (not guessed)."""
     from . import of
     path = []
     while tensor.producer is not None and (kept := of(tensor.producer).value_preserving_inputs(tensor.producer)):
-        path.append(tensor.producer)
+        path.append((tensor.producer, kept[0]))
         tensor = tensor.producer.inputs[kept[0]]
-    held = coordinates.source(tensor.name, tensor.dims)
-    for op in reversed(path):
+    held, passes = coordinates.source(tensor.name, tensor.dims), True
+    for op, index in reversed(path):
         if (held := of(op).held_coordinates(op, held)) is None:
             return None
-    return tensor, held
+        zero, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
+        passes = passes and not zero[index]
+    return tensor, held, passes
 
 
 def _contraction_certificate(tensor: Tensor):
@@ -391,14 +394,15 @@ class DeltaRule(Primitive):
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
         # exactly a unit-L2 root's normalised axes (its trailing extents): theta = ||k||^2 = 1, so o_t = v_t
-        # (claims.DELTA_RULE_SELF_READ)
+        # (claims.DELTA_RULE_SELF_READ). The root's gradient is the maps' transpose applied to do/dq + do/dk = 0 only
+        # if the gradient passes back along both paths: a cut one (a detached q or k) leaves the other's nonzero term
         from . import of
         k = op.inputs[1]
         q_held, k_held = _held(op.inputs[0]), _held(k)
         if not (op.attrs["erase"] and "beta" not in op.attrs["slots"] and None not in (q_held, k_held)
-                and q_held[0] is k_held[0] and q_held[1] == k_held[1]):
+                and q_held[0] is k_held[0] and q_held[1] == k_held[1] and q_held[2] and k_held[2]):
             return ()
-        root, held = k_held
+        root, held, _ = k_held
         unit = None if root.producer is None else of(root.producer).unit_l2_over(root.producer)
         axes = range(len(root.dims) - len(unit or ()), len(root.dims))
         if not unit or not coordinates.covers(held[-1], tuple(coordinates.Root(root.name, a) for a in axes)):

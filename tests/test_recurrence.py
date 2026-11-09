@@ -913,7 +913,9 @@ IDENTITY, BAC, CBA = (0, 1, 2, 3, 4, 5), (0, 1, 2, 4, 3, 5), (0, 1, 2, 5, 4, 3)
 THETA_ONE_CASES = {"theta one": {}, "decay": dict(decay=True), "alias": dict(alias=True), "beta": dict(beta=True),
                    "no erase": dict(erase=False), "own query": dict(same=False), "key gain": dict(gain=True),
                    "rms key": dict(kind="rms"), "regrouped": dict(q_order=IDENTITY), "permuted": dict(q_order=BAC),
-                   "both permuted": dict(q_order=BAC, k_order=CBA), "same order": dict(q_order=BAC, k_order=BAC)}
+                   "both permuted": dict(q_order=BAC, k_order=CBA), "same order": dict(q_order=BAC, k_order=BAC),
+                   "detached query": dict(q_cut=True), "detached key": dict(k_cut=True),
+                   "both detached": dict(q_cut=True, k_cut=True)}
 REPORTED = ("theta one", "decay", "alias", "regrouped", "same order")
 
 
@@ -921,9 +923,10 @@ REPORTED = ("theta one", "decay", "alias", "regrouped", "same order")
 def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(case):
     """q is k, erasing, no write strength, a gainless L2 key: theta = ||k||^2 = 1, so o_t = v_t and the keys' gradient
     vanishes (claims.DELTA_RULE_SELF_READ; executed: o equals v, W_k's gradient ~1e-16 of W_v's). Reported with a decay
-    too and where q and k hold k's coordinates by equal exact maps; each other control breaks one conjunct."""
+    too and where q and k hold k's coordinates by equal exact maps through which the gradient passes; each other control
+    breaks one conjunct (a detached q or k leaves the other's gradient term: `test_a_detached_self_read_keeps_its_key_gradient`)."""
     c = {**dict(decay=False, beta=False, erase=True, same=True, alias=False, q_order=None, k_order=None, gain=False,
-                kind="l2"), **THETA_ONE_CASES[case]}
+                kind="l2", q_cut=False, k_cut=False), **THETA_ONE_CASES[case]}
     g = Graph(seq=Mono())
     heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
     split = (heads, g.dim("a", width=1), g.dim("b"), g.dim("c"))
@@ -939,6 +942,8 @@ def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(c
     q = g.reshape(q, q.dims, "alias") if c["alias"] else q
     q = reordered(q, c["q_order"], "q") if c["q_order"] else q
     key = reordered(k, c["k_order"], "key") if c["k_order"] else k
+    q = g.stop_gradient(q, "q_cut") if c["q_cut"] else q
+    key = g.stop_gradient(key, "key_cut") if c["k_cut"] else key
     gate = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if c["beta"] else None
     decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if c["decay"] else None
     o = g.delta_rule(q, key, g.linear(h, (heads, dv), "W_v"), decay, gate, "o", erase=c["erase"])
@@ -951,6 +956,23 @@ def test_a_unit_key_read_as_its_own_query_without_a_write_strength_is_reported(c
         f"o: delta_rule reads its unit key {key.name} as its query with no write strength: theta = ||k||^2 = 1 (up to "
         "the norm's eps), so o_t = v_t and the read does not depend on the keys (claims.DELTA_RULE_SELF_READ): their "
         "gradient is zero, and what only they read is degenerate"])
+
+
+@pytest.mark.parametrize("cut", ["none", "query", "key"])
+def test_a_detached_self_read_keeps_its_key_gradient(cut):
+    """The executed scan: unit keys (1, 0), (3/5, 4/5), values (1, 0), erasing, no beta or decay: o_2 = v_2 either way,
+    but d o_2[0] / d z_2 (z the keys' L2-normalised input) is 0 only when q is k on one differentiated path; detaching q
+    (or k) leaves the other's term, -+(16/25, -12/25)."""
+    z = torch.tensor([[1.0, 0.0], [0.6, 0.8]], dtype=torch.float64, requires_grad=True)
+    k = F.normalize(z, dim=-1)
+    q, key = (k.detach(), k) if cut == "query" else (k, k.detach()) if cut == "key" else (k, k)
+    v = torch.tensor([[1.0, 0.0], [1.0, 0.0]], dtype=torch.float64)
+    o = delta_rule(q[None], key[None], v[None])
+    o[0, -1, 0].backward()
+    assert torch.allclose(o[0, -1], v[-1], atol=1e-15)
+    sign = {"none": 0, "query": 1, "key": -1}[cut]
+    assert torch.allclose(z.grad, torch.tensor([[0.0, 0.0], [-0.64 * sign, 0.48 * sign]], dtype=torch.float64),
+                          atol=1e-15)
 
 
 @pytest.mark.parametrize("swapped", [False, True])
