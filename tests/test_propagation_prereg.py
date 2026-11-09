@@ -335,8 +335,9 @@ POSTHOC_CHANGED = {
     "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
-    # The share of W's detached use is 0 (built through the opposite orientation): nothing changes.
-    **{f"tied_roundtrip/{optimizer}": set() for optimizer in ("adam", "sgd", "muon")},
+    # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
+    # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1 (a is n^-1/2), the TP limit's order
+    **{f"tied_roundtrip/{optimizer}": {"R"} for optimizer in ("adam", "sgd", "muon")},
 }
 
 
