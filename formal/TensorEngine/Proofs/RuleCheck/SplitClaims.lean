@@ -8,11 +8,11 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Probability.Distributions.Uniform
 import Mathlib.Probability.ProbabilityMassFunction.Integrals
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Linear
-import TensorEngine.Proofs.Sums
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.RuleCheck.SplitBasic
+import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.RuleCheck.Sizes
+import TensorEngine.Proofs.RuleCheck.SplitHyp
+import TensorEngine.Proofs.Sums
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

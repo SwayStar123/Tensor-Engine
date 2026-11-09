@@ -187,7 +187,8 @@ def source_mask(names) -> int:
 
 
 def grows(dims) -> bool:
-    return any(d.size.get("width") > 0 for d in dims)
+    """Whether some dim's size grows along some axis (`count_grows`)."""
+    return any(count_grows(d.size) for d in dims)
 
 
 def count_grows(count: Mono) -> bool:

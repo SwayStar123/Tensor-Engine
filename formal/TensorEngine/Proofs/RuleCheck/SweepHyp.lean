@@ -1,5 +1,5 @@
 /- The per-op hypotheses of the sweep (`NodeHyp`). -/
-import TensorEngine.Proofs.RuleCheck.SplitBasic
+import TensorEngine.Proofs.RuleCheck.SplitHyp
 import TensorEngine.Proofs.RuleCheck.SweepBasic
 
 set_option linter.unusedSimpArgs false

@@ -18,9 +18,10 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # `AbsInt.Node` / `AbsInt.StepBasic` / `ActBounded` split off what the preconditions read; Ops.Norm is 190 once the
 # normalised-residual claims moved to area Norm. Task 72's per-kind obligations and graph witnesses (each stated about
 # the generated rule, their witnesses in their own modules) make them 116 / 134 / 133; measured now 120 / 138 / 137
-# (Model / Forward / Delta). Task 107's forward split (`Rules.SplitForward`, `Proofs.RuleCheck.SplitBasic` /
-# `SplitClaims`, all reading `forward`) makes them 123 / 141 / 141, the budgets: no headroom left.
-BUDGETS = {"TensorEngine.Rules.Model": 123, "TensorEngine.Rules.Forward": 141, "TensorEngine.Rules.Delta": 141,
+# (Model / Forward / Delta). Task 107's forward split adds four modules reading `forward` (`Rules.SplitForward`,
+# `Proofs.RuleCheck.SplitHyp` / `SplitBasic` / `SplitClaims`; `SweepHyp` imports only `SplitHyp`), and `Bridge` now
+# reads `RequiresMono` (so `Delta`): 124 / 142 / 142, the budgets, no headroom left.
+BUDGETS = {"TensorEngine.Rules.Model": 124, "TensorEngine.Rules.Forward": 142, "TensorEngine.Rules.Delta": 142,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
 

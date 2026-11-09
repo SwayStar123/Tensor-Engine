@@ -17,6 +17,7 @@
      computed, `mlp2_relu_adam_bounds` (Concrete.lean), `attn_plain_adam_bounds` (ConcreteAttn.lean) and, with a
      residual stream at its fixed point, `deep_adam_bounds` (ConcreteDeep.lean). -/
 import TensorEngine.Proofs.RuleCheck.ChannelBridge
+import TensorEngine.Proofs.RuleCheck.SplitBasic
 import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Rules.Examples
 

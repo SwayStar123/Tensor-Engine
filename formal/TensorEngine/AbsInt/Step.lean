@@ -10,7 +10,7 @@
 import TensorEngine.AbsInt.Compose
 import TensorEngine.AbsInt.StepBasic
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
-import TensorEngine.Proofs.RuleCheck.SplitBasic
+import TensorEngine.Proofs.RuleCheck.SplitHyp
 import TensorEngine.Rules.Sweep
 
 namespace TensorEngine.AbsInt

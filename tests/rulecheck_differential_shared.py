@@ -1264,10 +1264,7 @@ def test_sweep_carries_the_copy_deviations():
 
 
 @requires_lean
-@pytest.mark.parametrize("rates", [None, pytest.param(
-    {"width": Fraction(2, 3), "depth": Fraction(1, 2)}, marks=pytest.mark.xfail(
-        strict=True, raises=AssertionError, reason="provenance.grows reads the width axis by name: on Graph.along no matrix grows, so the own "
-                            "key passes W and the own component is underived (todo P0.5)"))], ids=["axes", "ray"])
+@pytest.mark.parametrize("rates", [None, {"width": Fraction(2, 3), "depth": Fraction(1, 2)}], ids=["axes", "ray"])
 def test_sweep_carries_the_own_split(monkeypatch, rates):
     """The own scales solve's run used reach Lean, on the axes and on a ray; the split changes the head's value against
     the plain reading; dropping them makes Lean disagree."""
