@@ -143,6 +143,7 @@ monomials is a diagnostic (the minimum over slices), not a deletion rule. Growin
 parity cannot prove remain on the executed or null-tested paths.
 
 TP fluctuation after step 0 (trained reader) is unproved: [log](findings_log.md#2026-11-07--p24-triage-engine-readouts-are-p24s-k--0-case-the-tp-limits-trained-step-fluctuation-is-now-stated).
+p29–p35 triage: the TP limit's loss seed and per-matrix parity were silently wrong (fixed); the rest were stated-assumption fixes ([log](findings_log.md#2026-11-09--p29p35-triage-two-silent-tp-bugs-one-silent-init-read-the-rest-stated-assumption-fixes)).
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are

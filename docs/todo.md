@@ -138,6 +138,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
 
+- **Moonshots 4 opens (task 106).** After #147: diffuse-input scans read max(M^1/2, M d^-1/2) (P39), and the trained
+  memory sum per input geometry (P40). tp: a shared-matrix pair's CLT is refused, not computed (P43); noise reaching
+  a selection is reported, not removed (null test in `tape.bilinear`'s LLN path). The state cap is not read by a rule
+  (STATE's aligned reading is another regime). Row exclusion is unformalised (no executed route backward). Per-parameter
+  "undetermined" statements have no channel (use-sum noncancellation states nothing where positions are unknown).
+  Erasing-scan change rules: P41. Trained data-stream transport: P42. Exposure: P44, P45.
+
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.

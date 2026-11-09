@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — p29–p35 triage: two silent tp bugs, one silent init read, the rest stated-assumption fixes
+
+gpt-6-pro's unverified p29–p35, each verdict checked on the shipped code (task 106; repros in the PRs).
+B (silently contradicted): the TP limit seeded the loss with order-0 logits only, so a balanced-target trained
+reader kept slope 1 where `TRAINED_READER_TRANSCRIPT` proves 1 − (η_u+η_v)g·ℓ''(0), and damping-free Adam gave an
+r^-1/2 Gaussian where execution is r^0 (p33 Thm 5.2); parity sources were per matrix, so a shared-matrix pair
+(variance 2 + 1/d, p33 Thm 3), unseen one-hot rows and never-selected router rows (p34) carried an r^0 Monte-Carlo
+mean, and the limit's top-k ordered ties by it. Master's delta rule reads a fixed-rank input's init read as a CLT
+sum (p29; fixed by #147's `Dependence.across`). C (stated wrongly or missing): `COHERENT_AVERAGE`'s mechanism
+(E[(q·k_s)v_s] is 0; coherence is the across-position fourth moment), `UNCORRELATED_SCORES` (false, not approximate,
+where the position Gram is Θ(1)), position sums can cancel under every optimizer (p29 11A), trained keys can
+lengthen memory (p30 Thm 10), transport is along executed streams, not the sphere (p32 Thm 4.1), the default router's
+coarse margin is surely 0 (two-scale selection, p34 Thm 8), no balancer establishes balanced exposure (p35 Thm 1–2).
+A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps.
+
 ## 2026-11-08 — Conformance's cross-entropy does not execute the engine's loss seed
 
 `Graph.loss` seeds every loss input with an O(1) gradient per entry (`solve._backward_sweep`). Cross-entropy at

@@ -1,4 +1,8 @@
 # Done
+- **Moonshots 4 (task 106, 2026-11-09).** p29–p35 triaged on the shipped code (A/B/C with repros). tp: the loss seed
+  carries the logits' series, per-row parity sources, a shared-matrix pair and noise-decided selections reported.
+  Stated: use-sum noncancellation, two-scale selection, corrected delta-rule / exposure / transport texts. Lean: decay
+  weights (read by `effective_memory`), the write-erasure state cap, ordered-scales top-k, the shared-matrix moment.
 - **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
   a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
   tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
