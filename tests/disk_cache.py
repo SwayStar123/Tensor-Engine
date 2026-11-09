@@ -14,7 +14,7 @@ from pathlib import Path
 
 import filelock
 
-from tests import cached
+from tests import cached, result_record
 from tests.child_process import REPO, child_env
 
 # conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
@@ -122,33 +122,34 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
     keyed = source_key() if sources is None else build_key(sources, None)
     sources = default_sources() if sources is None else list(sources)
-    key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
-    folder = ROOT / "disk_cache"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = folder / f"{name}-{key}.bin"
-    body = _read(path)
-    if body is not None:
-        return body
-    with filelock.FileLock(f"{path}.lock"):
-        body = _read(path)              # another worker may have built it while this one waited
-        if body is None:
-            fd, temp = tempfile.mkstemp(dir=folder)
-            os.close(fd)
-            listing = Path(f"{temp}.sources")
-            listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
-            try:
-                done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
-                                       builder, json.dumps(args), temp], cwd=REPO,
-                                      stderr=subprocess.PIPE, text=True,
-                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
-                if done.returncode:
-                    raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
-                # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
-                os.replace(temp, path)
-            finally:
-                Path(temp).unlink(missing_ok=True)
-                listing.unlink(missing_ok=True)
-            body = _read(path)
+    with result_record.declared(sources):     # the entry is all the test reads of the build
+        key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
+        folder = ROOT / "disk_cache"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / f"{name}-{key}.bin"
+        body = _read(path)
+        if body is not None:
+            return body
+        with filelock.FileLock(f"{path}.lock"):
+            body = _read(path)              # another worker may have built it while this one waited
             if body is None:
-                raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
-    return body
+                fd, temp = tempfile.mkstemp(dir=folder)
+                os.close(fd)
+                listing = Path(f"{temp}.sources")
+                listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
+                try:
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+                        raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+                    # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
+                    os.replace(temp, path)
+                finally:
+                    Path(temp).unlink(missing_ok=True)
+                    listing.unlink(missing_ok=True)
+                body = _read(path)
+                if body is None:
+                    raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
+        return body

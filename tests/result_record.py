@@ -1,0 +1,610 @@
+"""What a running test depends on, recorded while it runs (`tests.result_cache` reuses a pass only if all of it is
+unchanged).
+
+A record is a set of pieces (`tests.source_index`), each with its content hash:
+  * every unit whose code ran (``sys.monitoring``; a location is disabled after its first hit and re-enabled when the
+    frame changes, so the cost is one callback per code object per frame), and the module-level names it can look up,
+    followed through imports and through the names their statements use, plus each touched module's unbound statements;
+  * files read, stat'ed or listed in the repository (an audit hook; os.stat wrapped);
+  * what other frames left behind and this one read: a module's import (its import-time execution), the setup of a
+    fixture it uses, an `functools.lru_cache` entry or `functools.cached_property` it hit, a container of a module it
+    touched that changed in an earlier frame. Each is the record of the frame that made it.
+What cannot be recorded makes the test untrackable (a flag): a subprocess (unless declared, `declared_children`), the
+network, the global random state read unseeded, global state another test leaked.
+"""
+import collections
+import contextlib
+import functools
+import hashlib
+import os
+import random
+import sys
+import time
+import weakref
+from pathlib import Path
+
+from tests import source_index
+
+REPO = Path(__file__).resolve().parents[1]
+PREFIX = str(REPO) + os.sep
+SKIP_PARTS = ("__pycache__", ".pytest_cache", ".git")
+OWN = frozenset({"tests/result_cache.py", "tests/result_record.py", "tests/source_index.py"})  # keyed as the environment
+EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begin (it imports pytest only)
+TOOL = 3
+EVENTS = sys.monitoring.events
+DISABLE = sys.monitoring.DISABLE
+CONTAINERS = (dict, list, set, collections.deque, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
+SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
+          "pty.spawn"}
+NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.sendmsg"}
+CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
+WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+
+
+def relative(path) -> str | None:
+    """The repository-relative POSIX path of ``path``, None outside it (or in a cache directory)."""
+    try:
+        text = os.fsdecode(path)
+    except TypeError:
+        return None
+    text = os.path.abspath(text)
+    if not text.startswith(PREFIX):
+        return None
+    rel = text[len(PREFIX):].replace(os.sep, "/")
+    return None if any(part in SKIP_PARTS for part in rel.split("/")) else rel
+
+
+def file_digest(rel: str) -> str:
+    try:
+        return hashlib.sha256((REPO / rel).read_bytes()).hexdigest()[:20]
+    except IsADirectoryError:
+        return "dir"
+    except OSError:
+        return "absent"
+
+
+def stat_digest(rel: str) -> str:
+    path = REPO / rel
+    return "dir" if path.is_dir() else "file" if path.exists() else "absent"
+
+
+def listing_digest(rel: str) -> str:
+    try:
+        names = sorted(n for n in os.listdir(REPO / rel) if n not in SKIP_PARTS)
+    except OSError:
+        return "absent"
+    return source_index.digest("\0".join(names))
+
+
+def module_file(name: str) -> str | None:
+    """The repository file of module ``name``, None outside the repository."""
+    base = REPO.joinpath(*name.split("."))
+    for path in (base.with_suffix(".py"), base / "__init__.py"):
+        if path.is_file() and relative(path):
+            return relative(path)
+    return None
+
+
+class Record:
+    """What one frame (a test, a fixture's setup, a module's import, a collection) ran, read and linked to."""
+    __slots__ = ("codes", "reads", "flags", "links", "closure", "__weakref__")
+
+    def __init__(self):
+        self.codes = set()
+        self.reads = set()      # ("f" | "s" | "d", relative path)
+        self.flags = set()
+        self.links = []
+        self.closure = None     # (bits, flags) once closed
+
+
+class Pieces:
+    """The process's numbering of pieces, each with its hash when first seen, and their static closures."""
+
+    def __init__(self):
+        self.ids: dict[tuple, int] = {}
+        self.keys: list[tuple] = []
+        self.hashes: list[str] = []
+        self.indexes: dict[str, source_index.Index | None] = {}
+        self.modules: dict[str, str | None] = {}
+        self.touch_bits: dict[int, str] = {}    # bit of a module's ("e", file) piece -> the file
+        self.static: dict[tuple, int] = {}
+        self.steps: dict[tuple, set[tuple]] = {}
+
+    def index(self, rel: str):
+        if rel not in self.indexes:
+            try:
+                self.indexes[rel] = source_index.index(REPO / rel, REPO)
+            except (OSError, SyntaxError, ValueError):
+                self.indexes[rel] = None
+        return self.indexes[rel]
+
+    def file_of(self, module: str):
+        if module not in self.modules:
+            self.modules[module] = module_file(module)
+        return self.modules[module]
+
+    def bit(self, key: tuple) -> int:
+        found = self.ids.get(key)
+        if found is None:
+            found = self.ids[key] = len(self.keys)
+            self.keys.append(key)
+            self.hashes.append(self.current(key))
+            if key[0] == "e":
+                self.touch_bits[found] = key[1]
+        return found
+
+    def current(self, key: tuple) -> str:
+        """The piece's hash in the working tree now ("absent" when it is gone)."""
+        kind, rel = key[0], key[1]
+        if kind == "f":
+            return file_digest(rel)
+        if kind == "s":
+            return stat_digest(rel)
+        if kind == "d":
+            return listing_digest(rel)
+        found = self.index(rel)
+        if found is None:
+            return "absent"
+        piece = (found.effects if kind == "e" else found.units.get(key[2]) if kind == "u"
+                 else found.bindings.get(key[2]))
+        return piece.hash if piece is not None else "absent"
+
+    def successors(self, key: tuple) -> set[tuple]:
+        """The pieces a piece can reach in one step: its module's effects, its enclosing statement, the names it uses."""
+        if key not in self.steps:
+            self.steps[key] = self._successors(key)
+        return self.steps[key]
+
+    def _successors(self, key: tuple) -> set[tuple]:
+        kind, rel = key[0], key[1]
+        found = self.index(rel) if kind in "ube" else None
+        if found is None:
+            return set()
+        out = {("e", rel)}
+        if kind == "u":
+            piece = found.units.get(key[2])
+            out |= {("b", rel, name) for name in found.enclosing.get(key[2], ())}
+        else:
+            piece = found.effects if kind == "e" else found.bindings.get(key[2])
+        if piece is not None:
+            self._resolve(rel, found, piece.names, out, set())
+        return out
+
+    def _resolve(self, rel, found, names, out, seen):
+        """Add to ``out`` the pieces ``names`` reach in module ``rel``: its bindings of them, followed through imports."""
+        if rel in seen:
+            return
+        seen.add(rel)
+        out.add(("e", rel))
+        if "__getattr__" in found.bindings:
+            out.add(("b", rel, "__getattr__"))
+        for name in names & found.bindings.keys():
+            out.add(("b", rel, name))
+            for target in found.imports.get(name, ()):
+                self._follow(target, names, out, seen)
+        for base in found.star:
+            self._follow(("module", base), names, out, seen)
+        package = found.module
+        for name in names:      # a submodule reached as an attribute of its package
+            sub = self.file_of(f"{package}.{name}") if rel.endswith("__init__.py") else None
+            if sub:
+                self._follow(("module", f"{package}.{name}"), names, out, seen)
+
+    def _follow(self, target, names, out, seen):
+        module = target[1] if target[0] == "module" else f"{target[1]}.{target[2]}"
+        rel = self.file_of(module)
+        if rel is None and target[0] == "from":
+            rel = self.file_of(target[1])
+            names = names | {target[2]}
+        if rel is not None and (found := self.index(rel)) is not None:
+            self._resolve(rel, found, names, out, seen)
+
+    def closure(self, roots) -> int:
+        """The bits of every piece the ``roots`` reach (memoised per root: Tarjan's components over the static graph)."""
+        bits = 0
+        for root in roots:
+            if root not in self.static:
+                self._components(root)
+            bits |= self.static[root]
+        return bits
+
+    def _components(self, root):
+        index, low, stack, on_stack, work = {}, {}, [], set(), [(root, None)]
+        successors = {}
+        while work:
+            node, parent = work[-1]
+            if node not in index:
+                index[node] = low[node] = len(index)
+                stack.append(node)
+                on_stack.add(node)
+                successors[node] = iter(self.successors(node))
+            advanced = False
+            for nxt in successors[node]:
+                if nxt in self.static:
+                    continue
+                if nxt not in index:
+                    work.append((nxt, node))
+                    advanced = True
+                    break
+                if nxt in on_stack:
+                    low[node] = min(low[node], index[nxt])
+            if advanced:
+                continue
+            work.pop()
+            if parent is not None:
+                low[parent] = min(low[parent], low[node])
+            if low[node] == index[node]:
+                members = []
+                while True:
+                    member = stack.pop()
+                    on_stack.discard(member)
+                    members.append(member)
+                    if member == node:
+                        break
+                bits = 0
+                for member in members:
+                    bits |= 1 << self.bit(member)
+                    for nxt in self.successors(member):
+                        if nxt in self.static:
+                            bits |= self.static[nxt]
+                for member in members:
+                    self.static[member] = bits
+
+
+class Recorder:
+    """Records the frames of this process (installed once, before any repository module is imported)."""
+
+    def __init__(self):
+        self.pieces = Pieces()
+        self.stack: list[Record] = []
+        self.importing: list[tuple[dict, Record]] = []     # (module globals, record) of the imports in progress
+        self.imports: dict[str, Record] = {}            # module file -> the record of its import
+        self.lru = weakref.WeakValueDictionary()        # id -> a repository function's lru_cache wrapper
+        self.lru_counts: dict[int, tuple[int, int]] = {}
+        self.lru_fills: dict[int, list[Record]] = {}
+        self.property_fills: dict[tuple[int, str], list[Record]] = {}
+        self.state: dict[tuple[str, str], tuple[int, int]] = {}    # (module file, global) -> (id, size)
+        self.module_fills: dict[str, list[Record]] = {}
+        self.repo_modules: list[tuple[str, dict]] = []
+        self.module_count = 0
+        self.declared = 0
+        self.busy = False
+        self.preloaded = {rel for m in list(sys.modules.values())
+                          if (rel := relative(getattr(m, "__file__", None) or ""))}
+
+    def install(self):
+        if self.preloaded - OWN - EARLY:
+            raise RuntimeError(f"repository modules imported before the recorder: {sorted(self.preloaded - OWN)}")
+        sys.monitoring.use_tool_id(TOOL, "result_cache")
+        sys.monitoring.register_callback(TOOL, EVENTS.PY_START, self._started)
+        sys.monitoring.register_callback(TOOL, EVENTS.PY_RESUME, self._started)
+        sys.monitoring.set_events(TOOL, EVENTS.PY_START | EVENTS.PY_RESUME)
+        sys.addaudithook(self._audit)
+        os.stat, os.lstat = self._statting(os.stat), self._statting(os.lstat)
+        real_lru = functools.lru_cache
+
+        def lru_cache(maxsize=128, typed=False):
+            if callable(maxsize) and isinstance(typed, bool):
+                return self._register(real_lru(maxsize, typed), maxsize)
+            decorate = real_lru(maxsize, typed)
+            return lambda function: self._register(decorate(function), function)
+        functools.lru_cache = lru_cache
+        functools.cached_property = _tracked_property(self)
+        for name in CLOCKS:
+            setattr(time, name, self._clock(getattr(time, name)))
+        patch_seeds()
+
+    def stop(self):
+        """Record nothing more (the interpreter's shutdown clears the globals the hooks read)."""
+        self.busy = True
+        sys.monitoring.set_events(TOOL, 0)
+
+    @contextlib.contextmanager
+    def quiet(self):
+        """The recorder's own work: nothing in it is recorded."""
+        outer, self.busy = self.busy, True
+        try:
+            yield
+        finally:
+            self.busy = outer
+
+    # ---- frames
+    def push(self, record: Record) -> Record:
+        with self.quiet():
+            self._settle()
+            self.stack.append(record)
+        return record
+
+    def pop(self, record: Record) -> Record:
+        with self.quiet():
+            self._end_imports(above=record)
+            self._settle()
+            if self.stack.pop() is not record:
+                raise RuntimeError("result cache: frames closed out of order")
+        return record
+
+    def _settle(self, modules=None):
+        """Charge the cache and module-state changes since the last settle to the frame running now."""
+        top = self.stack[-1] if self.stack else None
+        for key, wrapper in list(self.lru.items()):
+            info = wrapper.cache_info()
+            hits, misses = self.lru_counts.get(key, (0, 0))
+            if info.hits < hits or info.misses < misses:        # cleared
+                self.lru_fills[key] = []
+            elif top is not None:
+                if info.hits > hits:
+                    top.links.extend(self.lru_fills.get(key, ()))
+                if info.misses > misses:
+                    self.lru_fills.setdefault(key, []).append(top)
+            self.lru_counts[key] = info.hits, info.misses
+        self._check_state(top, modules)
+        sys.monitoring.restart_events()
+
+    def _check_state(self, top, modules):
+        if modules is None:
+            if len(sys.modules) != self.module_count:
+                self.module_count = len(sys.modules)
+                self.repo_modules = [(rel, vars(m)) for m in list(sys.modules.values())
+                                     if (rel := relative(getattr(m, "__file__", None) or ""))]
+            modules = self.repo_modules
+        for rel, namespace in modules:
+            for name, value in list(namespace.items()):
+                size = _size(value, namespace)
+                if size is None:
+                    continue
+                key, seen = (rel, name), (id(value), size)
+                if self.state.get(key, seen) != seen and top is not None:
+                    self.module_fills.setdefault(rel, []).append(top)
+                self.state[key] = seen
+
+    # ---- imports
+    def _end_imports(self, above=None):
+        """Close the imports that finished (all those above ``above``, the frame being closed)."""
+        while self.importing and self.stack[-1] is not above and (
+                above is not None or not _initializing(self.importing[-1][0])):
+            namespace, record = self.importing.pop()
+            ran = {relative(code.co_filename) for code in record.codes if not isinstance(code, tuple)}
+            ran.add(relative(namespace.get("__file__") or ""))
+            self._settle([(rel, vars(m)) for m in list(sys.modules.values())
+                          if (rel := relative(getattr(m, "__file__", None) or "")) in ran])
+            if self.stack.pop() is not record:
+                raise RuntimeError("result cache: an import closed out of order")
+            self.close(record)
+            if self.stack:
+                self.stack[-1].links.append(record)
+            sys.monitoring.restart_events()
+
+    # ---- events
+    def _started(self, code, offset):
+        if self.busy or not code.co_filename.startswith(PREFIX):
+            return DISABLE
+        with self.quiet():
+            if self.importing and not _initializing(self.importing[-1][0]):
+                self._end_imports()
+            rel = relative(code.co_filename)
+            if rel is None or rel in OWN:
+                return DISABLE
+            if code.co_name == "<module>":
+                self._settle()
+                record = Record()
+                record.codes.add(("<module>", rel))
+                self.stack.append(record)
+                self.importing.append((sys._getframe(1).f_globals, record))
+                self.imports[rel] = record
+            elif self.stack:
+                self.stack[-1].codes.add(code)
+        return DISABLE
+
+    def _audit(self, event, args):
+        if not self.stack or self.busy:
+            return
+        top = self.stack[-1]
+        if event == "open":
+            path, mode, flags = args
+            rel = relative(path) if isinstance(path, (str, bytes, os.PathLike)) else None
+            if rel is None:
+                return
+            if (mode and any(c in mode for c in "wax+")) or (mode is None and flags & WRITE):
+                top.flags.add(f"writes {rel}")
+            elif not sys._getframe(1).f_code.co_filename.startswith("<frozen importlib"):
+                top.reads.add(("f", rel))
+        elif event in ("os.listdir", "os.scandir"):
+            if (rel := relative(args[0] if args[0] is not None else ".")) is not None:
+                top.reads.add(("d", rel))
+        elif event in SPAWNS and not self.declared:
+            top.flags.add("runs a subprocess")
+        elif event in NETWORK:
+            top.flags.add("uses the network")
+
+    def _statting(self, stat):
+        @functools.wraps(stat)
+        def recorded(path, *args, **kwargs):
+            if (self.stack and not self.busy and isinstance(path, (str, bytes, os.PathLike))
+                    and (rel := relative(path)) is not None):
+                self.stack[-1].reads.add(("s", rel))
+            return stat(path, *args, **kwargs)
+        return recorded
+
+    def _clock(self, clock):
+        @functools.wraps(clock)
+        def read():
+            if self.stack and not self.busy and sys._getframe(1).f_code.co_filename.startswith(PREFIX):
+                self.stack[-1].flags.add("reads the clock")
+            return clock()
+        return read
+
+    def _register(self, wrapper, function):
+        code = getattr(function, "__code__", None)
+        if code is not None and code.co_filename.startswith(PREFIX):
+            self.lru[id(wrapper)] = wrapper
+        return wrapper
+
+    # ---- closure
+    def close(self, record: Record):
+        """``record``'s closure: the bits of every piece it reaches and the flags of every record it reaches, frozen
+        once the frame has ended (a frame still running, linked through a fill, is read as it is now)."""
+        with self.quiet():
+            return self._close(record)
+
+    def _close(self, record: Record):
+        if record.closure is not None:
+            return record.closure
+        running = any(frame is record for frame in self.stack)
+        record.closure = (0, frozenset())       # a cycle through itself adds nothing
+        roots = set(record.reads)
+        for code in list(record.codes):
+            if isinstance(code, tuple):
+                roots.add(("e", code[1]))
+            elif (rel := relative(code.co_filename)) is not None and (found := self.pieces.index(rel)) is not None:
+                at = found.locate(code.co_firstlineno)
+                if at is None:
+                    roots.add(("e", rel))
+                elif at[0] == "u":
+                    roots.add(("u", rel, at[1]))
+                else:
+                    roots |= {("b", rel, name) for name in at[1]} or {("e", rel)}
+        bits, flags = self.pieces.closure(roots), set(record.flags)
+        linked, touched = list(record.links), set()
+        while linked:
+            for other in linked:
+                other_bits, other_flags = self._close(other)
+                bits |= other_bits
+                flags |= other_flags
+            linked = []
+            for bit, rel in list(self.pieces.touch_bits.items()):
+                if bits >> bit & 1 and rel not in touched:
+                    touched.add(rel)
+                    if rel in EARLY:
+                        bits |= 1 << self.pieces.bit(("f", rel))
+                    if rel in self.imports and self.imports[rel] is not record:
+                        linked.append(self.imports[rel])
+                    linked.extend(r for r in self.module_fills.get(rel, ()) if r is not record)
+        if running:
+            record.closure = None
+            return bits, frozenset(flags)
+        record.closure = bits, frozenset(flags)
+        record.codes = record.reads = None
+        return record.closure
+
+
+RECORDER: Recorder | None = None     # this process's, once `tests.result_cache` installed it
+
+
+def declared(sources):
+    """Context: the child processes it spawns read exactly ``sources`` (files): they are read, no spawn is a flag."""
+    return _Declared(RECORDER, sources) if RECORDER is not None else contextlib.nullcontext()
+
+
+class _Declared:
+    def __init__(self, recorder, sources):
+        self.recorder, self.sources = recorder, sources
+
+    def __enter__(self):
+        recorder = self.recorder
+        if recorder.stack:
+            recorder.stack[-1].reads.update(("f", rel) for path in self.sources if (rel := relative(path)))
+        recorder.declared += 1
+
+    def __exit__(self, *exc):
+        self.recorder.declared -= 1
+
+
+def _initializing(namespace) -> bool:
+    return bool(getattr(namespace.get("__spec__"), "_initializing", False))
+
+
+def _size(value, namespace):
+    """A module global's size for change detection: a container's length, a class's or instance's attribute count."""
+    if isinstance(value, CONTAINERS):
+        return len(value)
+    if isinstance(value, type):
+        return len(vars(value)) if value.__module__ == namespace.get("__name__") else None
+    module = getattr(type(value), "__module__", "")
+    if hasattr(value, "__dict__") and not isinstance(value, (type(sys), functools.partial)) and (
+            module.split(".")[0] in ("tensor_engine", "tests", "experiments", "tools")):
+        return len(vars(value))
+    return None
+
+
+def _tracked_property(recorder):
+    class cached_property(functools.cached_property):
+        """`functools.cached_property` whose reads of a cached value link the frame that computed it."""
+
+        def __get__(self, instance, owner=None):
+            if instance is None:
+                return self
+            key = id(instance), self.attrname
+            top = recorder.stack[-1] if recorder.stack else None
+            if self.attrname in instance.__dict__:
+                if top is not None:
+                    top.links.extend(recorder.property_fills.get(key, ()))
+                return instance.__dict__[self.attrname]
+            value = super().__get__(instance, owner)
+            recorder.property_fills[key] = [top] if top is not None else []
+            return value
+
+        def __set__(self, instance, value):
+            instance.__dict__[self.attrname] = value
+
+        def __delete__(self, instance):
+            del instance.__dict__[self.attrname]
+    return cached_property
+
+
+class State:
+    """The process-wide settings a test may leave changed, and the global random generators' states."""
+
+    def __init__(self):
+        import numpy
+        import torch
+        self.settings = (torch.get_default_dtype(), torch.get_num_threads(), torch.is_grad_enabled(),
+                         torch.are_deterministic_algorithms_enabled(), torch.get_float32_matmul_precision(),
+                         tuple(sorted(numpy.geterr().items())), str(numpy.get_printoptions()), os.getcwd(),
+                         tuple(sys.path), sorted((k, v) for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"))
+        self.random = (random.getstate(), _numpy_state(), torch.random.get_rng_state())
+        self.seeds = SEEDS[0]
+
+
+def global_state() -> State:
+    return State()
+
+
+def random_flags(before: State) -> set[str]:
+    """``{"draws from the unseeded global random state"}`` when the test advanced a global generator it never seeded."""
+    after = State()
+    drew = (before.random[0] != after.random[0] or not _same(before.random[1], after.random[1])
+            or not bool((before.random[2] == after.random[2]).all()))
+    return {"draws from the unseeded global random state"} if drew and SEEDS[0] == before.seeds else set()
+
+
+SEEDS = [0]     # calls of a global generator's seed function so far
+
+
+def _numpy_state():
+    import numpy
+    return numpy.random.get_state(legacy=False)
+
+
+def _same(a, b) -> bool:
+    import numpy
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    return bool(numpy.array_equal(a, b)) if isinstance(a, numpy.ndarray) else a == b
+
+
+def _counting(seed):
+    @functools.wraps(seed)
+    def counted(*args, **kwargs):
+        SEEDS[0] += 1
+        return seed(*args, **kwargs)
+    return counted
+
+
+def patch_seeds():
+    """Count every seeding of the global generators (before any repository module binds a seed function)."""
+    import numpy
+    import torch
+    random.seed = _counting(random.seed)
+    numpy.random.seed = _counting(numpy.random.seed)
+    torch.manual_seed = torch.random.manual_seed = _counting(torch.random.manual_seed)
+    torch.seed = torch.random.seed = _counting(torch.random.seed)
