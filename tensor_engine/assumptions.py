@@ -264,6 +264,47 @@ def previous_solve_fixed_point(saturations, trained) -> Stated:
                   "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
 
 
+PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+
+
+class Checked(StrEnum):
+    """How a rule returned where several axes grow together was checked (`Verdict`); a value other than CERTIFIED is
+    the name of the statement `solve._held_stated` makes of it."""
+    CERTIFIED = "certified on the cone"
+    SAMPLED = "coupled rules sampled"
+    HELD = "crossed-fan inits held"
+    KEPT = "per-axis product kept"
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The check of a rule returned where several axes grow together (`Derivation.coupled`,
+    `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters whose rules rest on
+    it (None: every rule); ``reason``: what was checked and why."""
+    kind: Checked
+    owners: tuple[str, ...] | None
+    reason: str
+
+    def text(self) -> str:
+        return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
+
+
+_JOINT_RULE_CAVEATS = {
+    Checked.SAMPLED: ". Each rule is the min or max of linear pieces read by finite differences on sampled rays (no "
+                     "certified atlas covers its axes) and checked at those rays' certificates only, not on every ray "
+                     "along which its axes grow together",
+    Checked.HELD: ". Each init is held at the product of its per-axis rules, below the joint maximal init "
+                  "min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its fans grow on different axes together "
+                  "(`solve._crossed_fans`)",
+    Checked.KEPT: ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked",
+}
+
+
+def joint_rule(kind: Checked, reasons: str) -> Stated:
+    """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
+    return Stated(kind.value, reasons + _JOINT_RULE_CAVEATS[kind])
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 

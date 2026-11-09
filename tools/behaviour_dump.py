@@ -68,8 +68,8 @@ def derivation() -> str:
         out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
                 if c.tensor == tensor and c.claim == NORM_EPS_DOMINANCE.name]
         out.append(f"  factors={dict(d.factors)}")
-        out.append(f"  coupled={list(d.coupled.values())}")
-        out.append(f"  joint_optimality_unchecked={d.joint_optimality_unchecked}")
+        out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
+        out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
         return "\n".join(out)
 
     buf = []

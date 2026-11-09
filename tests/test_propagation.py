@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation, derive_for, rules, solve
+from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.exponents import ONE
 from tensor_engine import provenance
 from tensor_engine.provenance import (built_parts, contractions, damp_propagation, derive_propagation,
@@ -100,9 +101,9 @@ def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monke
 
     monkeypatch.setattr(provenance, "built_parts", unsettled)
     assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
-    assert [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")] == [
-        "built share of W_side: its evaluation does not settle inside the cone; the per-axis share n^(-1/2) is kept, "
-        "joint optimality is not checked"]
+    assert [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_side:")] == [
+        Verdict(Checked.KEPT, ("W_side",), "built share of W_side: its evaluation does not settle inside the cone; the "
+                                           "per-axis share n^(-1/2) is kept")]
 
 
 def test_the_derived_share_changes_the_audited_change_only_for_the_weak_consumer():

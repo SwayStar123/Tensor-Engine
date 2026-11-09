@@ -1,4 +1,8 @@
 # Done
+- **Audit group 5, solver provenance (task 108, 2026-11-09).** Multi-axis checks are `Verdict` records read by kind
+  (S-3); a rule sampled on joint rays states it on its rule (S-2); a desideratum is stated only where it bound
+  (A2-5, `Derivation.enforced` by desideratum); LP rows and rule calls are logged on emission, no `mock.patch` (A2-7).
+  S-1 left open as a record.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

@@ -50,7 +50,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import lineage, rule_memo
-from .assumptions import BroadcastMean, Propagation, Stated, Structure
+from .assumptions import BroadcastMean, Checked, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
@@ -1117,8 +1117,9 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            note = (f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
-                    f"{shares[use]} is kept, joint optimality is not checked")
+            owner = next((op.param.name for op in d.graph.ops if op.output.name == use and op.param is not None), use)
+            note = Verdict(Checked.KEPT, (owner,), f"built share of {use}: its evaluation does not settle inside the "
+                                                   f"cone; the per-axis share {shares[use]} is kept")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

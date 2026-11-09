@@ -15,7 +15,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
-from tensor_engine.assumptions import previous_solve_fixed_point
+from tensor_engine.assumptions import Checked, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
@@ -416,9 +416,9 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
 
     envelope = envelopes[("mu", "weight")]
     assert envelope.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
-    assert "(a, b): certified fixed-support atlas" in labels[str(variable)]
-    assert "(c, d): sampled-on-budget:" in labels[str(variable)]
-    assert "budget exhausted after 0 work units" in labels[str(variable)]
+    assert "(a, b): certified fixed-support atlas" in labels[str(variable)].reason
+    assert "(c, d): sampled-on-budget:" in labels[str(variable)].reason
+    assert "budget exhausted after 0 work units" in labels[str(variable)].reason
     assert unchecked == []
 
 
@@ -468,8 +468,8 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
 
     rule = derivation.params["weight"].mu
     assert rule.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
-    assert "(a, b): certified fixed-support atlas" in derivation.coupled[str(variable)]
-    assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)]
+    assert "(a, b): certified fixed-support atlas" in derivation.coupled[str(variable)].reason
+    assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)].reason
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
@@ -507,7 +507,8 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
 
     envelope = envelopes[("mu", "weight")]
     assert envelope.at({"u": F(3), "v": F(2)}) == 0
-    assert labels[str(variable)].startswith("certified for fixed-support component")
+    assert labels[str(variable)].kind is Checked.CERTIFIED
+    assert labels[str(variable)].reason.startswith("certified for fixed-support component")
     assert unchecked == []
 
 
@@ -532,8 +533,8 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
 
     assert envelopes == {}
     assert sampled == {}
-    assert unchecked == [f"every sigma / mu / alpha over (a, b): no stable point along "
-                         f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure); {solve.PRODUCT_KEPT}"]
+    assert unchecked == [Verdict(Checked.KEPT, None, f"every sigma / mu / alpha over (a, b): no stable point along "
+                                                     f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure)")]
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
@@ -1028,7 +1029,7 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
     monkeypatch.setattr(solve, "explore", uncertified)
     d = derive_for(hourglass(), ADAM)
     assert d.params["merge"].sigma == Mono.of(outer=-1) and d.params["split"].sigma == Mono.of(inner=-1)
-    assert any(note.startswith("every sigma over (inner, outer): held") and "(probe)" in note
+    assert any(note.reason.startswith("every sigma over (inner, outer): held") and "(probe)" in note.reason
                for note in d.joint_optimality_unchecked)
 
 
@@ -1062,8 +1063,8 @@ def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_th
     d = derive(g)
     assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
     assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
-    assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note]
-    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
+    assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note.reason]
+    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
 
 
 def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(monkeypatch):
@@ -1086,7 +1087,7 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
         envelopes, _, unchecked, _ = solve._couplings(
-            SimpleNamespace(params={}), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
+            SimpleNamespace(params={}, ops=[]), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
             {sigma: {"a": F(-1), "b": F(0), "c": F(0)}, mu: {"a": F(0), "b": F(-1), "c": F(-1)}},
             lambda weights, hold=False: {sigma: -weights.get("a", F(0))} if hold else {},
             lambda values, weights: SimpleNamespace(params={}))
@@ -1094,7 +1095,7 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
         solve._branch_requests.reset(requests)
         solve._solve_certificates.reset(certificates)
     assert explored == [("a", "b", "c"), ("b", "c")]
-    assert [note for note in unchecked if note.startswith("every sigma over (a, b, c): held")]
+    assert [note for note in unchecked if note.reason.startswith("every sigma over (a, b, c): held")]
     assert set(envelopes) == {("mu", "v")} and envelopes[("mu", "v")] == Mono.min(Mono.of(b=-1), Mono.of(c=-1))
 
 
@@ -1117,8 +1118,8 @@ def test_a_sampled_group_with_an_unidentified_piece_is_kept_at_the_product(monke
         {fits: {"a": F(-1), "b": F(-1)}, curved: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}))
     assert envelopes == {}
-    assert sorted(note.split(":")[0] for note in unchecked) == ["mu[u]", "mu[v]"]
-    assert [note for note in unchecked if note.startswith("mu[u]: a, b coupled with mu[v], whose pieces")]
+    assert sorted(note.reason.split(":")[0] for note in unchecked) == ["mu[u]", "mu[v]"]
+    assert [note for note in unchecked if note.reason.startswith("mu[u]: a, b coupled with mu[v], whose pieces")]
 
 
 def test_only_a_floated_crossed_init_is_recorded():
@@ -1147,7 +1148,8 @@ def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch
     monkeypatch.setattr(solve, "explore", uncertified)
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
-        solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        solve._couplings(SimpleNamespace(params={}, ops=[]), [], (), lambda weights: (), [variable], [variable],
+                         ["a", "b"],
                          {variable: {"a": F(-1), "b": F(0)}},
                          lambda weights, hold=False: {variable: -weights.get("a", F(0))} if hold else {},
                          lambda values, weights: SimpleNamespace(params={}))

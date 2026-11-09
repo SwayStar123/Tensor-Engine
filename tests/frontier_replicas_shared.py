@@ -44,7 +44,7 @@ import pytest
 import torch
 
 from tensor_engine import derive_for
-from tensor_engine.assumptions import NotDerived
+from tensor_engine.assumptions import Checked, NotDerived
 from tensor_engine.exponents import Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
@@ -286,9 +286,8 @@ def define_tests(namespace):
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
             routers = {name for name in d.params if ".router." in name}
-            kept = {note.split(":")[0] for note in d.joint_optimality_unchecked
-                    if "coupled-rule evaluation failed" in note
-                    and note.endswith("per-axis product kept, joint optimality is not checked")}
+            kept = {note.reason.split(":")[0] for note in d.joint_optimality_unchecked
+                    if "coupled-rule evaluation failed" in note.reason and note.kind is Checked.KEPT}
             assert kept == {f"mu[{name}]" for name in routers}
         rep = registry(replica_tier)[model]
         names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}

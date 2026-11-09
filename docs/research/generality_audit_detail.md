@@ -68,6 +68,9 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: multi-axis rules whose atlas fails certification (MoE granularity x width, deep transformers).
 - **evidence**: `test_a_sampled_coupled_rule_is_stated_on_its_rule`.
 - **files**: `solve.py` (`derive`, `_held_stated`), `rules_data.py`.
+- **fixed**: a sampled coupled rule is a `Verdict(SAMPLED)`; `_held_stated` states `coupled rules sampled` for
+  its owner (`Rule.assumes`, exported `rests_on`) and in `Derivation.stated`; a kept product stays `per-axis product
+  kept`.
 ## P-3a
 - **narrow**: `attend.py:49` `_score_sizes` requires the softmax's producer to be `contracts_pairs`; one scale op
   (temperature, 1/sqrt(d), softcap) between drops `uniform head scores`.
@@ -125,6 +128,9 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: solve the min-max fixed point by policy iteration.
 - **evidence**: none; non-convergence is reported, only contrived scales (n^-29, n^-40) hit it.
 - **files**: `solve.py`.
+- **open (task 108)**: task 98's exact solve covers `_sweep_changes` only where `_least_fixed_point` does
+  not refuse; past a refusal the sweeps go on to `MAX_STREAM_ITERATIONS`. The copy-deviation rounds, stream noise
+  and stream gradients have no exact solve; probes keep `PROBE_SWEEPS`. All report unsettled.
 ## Q-5
 - **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) and
   `hyper_residual.py:409` `COPY_DEFICIT_CAP` (0.4) are tripwires at held-out sizes, not bounds.
@@ -308,6 +314,9 @@ in `tests/test_generality_audit_<area>.py`.
   `_held_stated`, `sde.py:393`). Nothing misattributed today.
 - **replacement**: one record type, e.g. `Unchecked(kind, owners, axes, reason)`; base for S-2.
 - **files**: `solve.py`, `sde.py`.
+- **fixed**: `assumptions.Verdict(kind, owners, reason)` is built where `_couplings`, `_derive`,
+  `_at_returned_rules` and `provenance.derive_propagation` decide; `_held_stated` reads kind and owners, the
+  component atlas flag is a bool, `sde._fixed_offset_assumption` sets its status where computed. Golden unchanged.
 ## S-6
 - **narrow**: the gauge is encoded twice (`Gauge`, `GraphModel(unit=...)` `torch_model.py:102-109`, `base.py:1105`).
 - **replacement**: a `Gauge` method splitting the base gain like `multiplier` splits the exponent.
@@ -323,6 +332,10 @@ in `tests/test_generality_audit_<area>.py`.
   empty); `non-lazy tensors` on 118/118 runs, binding in about 2 of 50.
 - **replacement**: record per desideratum whether the final solve differs from the upstream-first one.
 - **files**: `solve.py`, `desiderata.py`.
+- **fixed**: on an axis or joint ray whose enforced solution was kept, a desideratum bound where the solve
+  without it (the order's point when its pins still hold, else an uncertified probe) puts a sigma, mu or alpha
+  elsewhere; `Derivation.enforced` maps it to those axes / rays, the rules moved rest on its statement and only
+  bound desiderata are stated. Sound side: a probe with no point counts as bound.
 ## A2-7
 - **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:215-220` (`rules.forward` / `delta`,
   `solve._build`, `_LPContext.le`, in one `ExitStack`) and `solver_certificates.py:61-62` (`solve._solve_axis` /
