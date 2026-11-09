@@ -196,12 +196,20 @@ def count_grows(count: Mono) -> bool:
     return any(count.get(axis) > 0 for axis in count.axes)
 
 
+def growing_axes(dims) -> set[str]:
+    """The axes along which some dim's size grows."""
+    return {axis for d in dims for axis in d.size.axes if d.size.get(axis) > 0}
+
+
 def kind_of(p: Param) -> str:
-    """"nn": both sides grow (a Gaussian matrix); "nf" / "fn": one side grows (initial vectors); "ff";
-    "vector": a gain / bias."""
+    """"nn": both sides grow along a common axis (a Gaussian matrix); "crossed": both grow, along no common axis
+    (initial vectors along each axis); "nf" / "fn": one side grows (initial vectors); "ff"; "vector": a gain / bias."""
     if not p.is_matrix:
         return "vector"
-    return ("n" if grows(p.out_dims) else "f") + ("n" if grows(p.in_dims) else "f")
+    out_axes, in_axes = growing_axes(p.out_dims), growing_axes(p.in_dims)
+    if out_axes and in_axes and not out_axes & in_axes:
+        return "crossed"
+    return ("n" if out_axes else "f") + ("n" if in_axes else "f")
 
 
 # ----- init parities and coherence --------------------------------------------------------------

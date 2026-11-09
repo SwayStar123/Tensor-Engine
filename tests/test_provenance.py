@@ -1237,3 +1237,16 @@ def test_zero_mean_reads_only_the_independent_sums_that_are_the_output(build, ex
     prov = init_provenance(graph)
     assert [c.coherent for c in prov.contractions if c.op == name] == [False]
     assert zero_mean(name, prov) is expected
+
+
+def test_a_matrix_is_gaussian_only_along_an_axis_both_sides_grow_on():
+    """`kind_of` reads growth along any axis (no axis by name), "nn" only on an axis both sides share: hourglass's merge
+    and split map between dims growing on different axes, so along each axis they are initial vectors ("crossed"); its
+    skip `split(m) + h` then reads no correlated operands (the width-by-name reading saw every dim fixed)."""
+    from tensor_engine.model_zoo.models import hourglass
+    g = hourglass()
+    kinds = {name: provenance.kind_of(p) for name, p in g.params.items()}
+    assert kinds == {"W_in": "nf", "W_a": "nn", "merge": "crossed", "W_b": "nn", "split": "crossed", "W_out": "fn"}
+    along = g.along({axis: Fraction(1) for d in g.dims.values() for axis in d.size.axes})
+    assert all(provenance.kind_of(p) == "nn" for p in along.params.values() if p.is_matrix and kinds[p.name] == "crossed")
+    assert provenance.correlated_operands(g)[0] == []
