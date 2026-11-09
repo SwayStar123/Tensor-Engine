@@ -10,6 +10,7 @@ import json
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
@@ -22,6 +23,16 @@ from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  #
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
+
+
+@cache
+def _grid_cases() -> dict:
+    return {label: (make, optimizer, assumptions) for label, make, optimizer, assumptions in derivation_cases()}
+
+
+@cache
+def _rank_cases() -> dict:
+    return {label: (make, optimizer) for label, make, optimizer in rank_cases()}
 
 
 @cache
@@ -43,15 +54,23 @@ def family(name: str) -> str:
 def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
     """Name -> (the assumption, the sorted parameters resting on it) over the derivation and its parameterizations."""
     found: dict[str, tuple[Stated, set[str]]] = {}
+
+    def add(item: Stated, param: str | None = None) -> None:
+        first = found.setdefault(item.name, (item, set()))[0]
+        if replace(first, statement="") != replace(item, statement=""):  # the text names the parameters it covers
+            raise ValueError(f"two different stated assumptions are named {item.name!r}")
+        if param is not None:
+            found[item.name][1].add(param)
+
     for item in derivation.stated:
-        found.setdefault(item.name, (item, set()))
+        add(item)
     for param, items in derivation.param_stated.items():
         for item in items:
-            found.setdefault(item.name, (item, set()))[1].add(param)
+            add(item, param)
     for rules in rules_list:
         for param, rule in rules.items():
             for item in rule.assumes:
-                found.setdefault(item.name, (item, set()))[1].add(param)
+                add(item, param)
     return {name: (item, sorted(params)) for name, (item, params) in found.items()}
 
 
@@ -66,34 +85,27 @@ def _corpus_cases() -> dict:
 
 
 def _derive(model: str):
-    """The model's (derivation, optimizer, the (gauge, training scale) settings its rules are rendered at), as the
-    derivation golden renders it (rank cases at the defaults only)."""
+    """(derivation, optimizer, the (gauge, training scale) settings its rules are rendered at), as the derivation
+    golden renders it (rank cases at the defaults only)."""
     kind, name = model.split(":", 1)
     if kind == "grid":
-        label, make, optimizer, assumptions = next(c for c in derivation_cases() if c[0] == name)
+        make, optimizer, assumptions = _grid_cases()[name]
         return derive_for(make(), optimizer, assumptions), optimizer, RULE_SETTINGS
     if kind == "rank":
-        label, make, optimizer = next(c for c in rank_cases() if c[0] == name)
+        make, optimizer = _rank_cases()[name]
         return derive_for(make(), optimizer), optimizer, ((MultiplierFree(), None),)
-    from tests.test_community_model_corpus import require_pinned, traced_case
-    require_pinned(_corpus_cases()[name].package)
-    return derive_for(traced_case(name).graph, ADAM), ADAM, RULE_SETTINGS
+    if kind == "corpus":
+        from tests.test_community_model_corpus import require_pinned, traced_case
+        require_pinned(_corpus_cases()[name].package)
+        return derive_for(traced_case(name).graph, ADAM), ADAM, RULE_SETTINGS
+    raise ValueError(f"unknown model kind {kind!r} in {model!r}")
 
 
-def analyse(model: str) -> tuple[str, dict | None, list[str]]:
-    """(model, what it rests on or None when its derivation raised, error lines)."""
-    errors = []
-    try:
-        derivation, optimizer, settings = _derive(model)
-    except Exception as e:
-        return model, None, [f"{model}: derivation {type(e).__name__}: {e}"]
-    rules_list = []
-    for gauge, ts in settings:
-        try:
-            rules_list.append(parameterize(derivation, optimizer, gauge, ts))
-        except Exception as e:
-            errors.append(f"{model}: parameterize {gauge.name} {ts} (not counted) {type(e).__name__}: {e}")
-    return model, describe(rests_on(derivation, rules_list)), errors
+def analyse(model: str) -> tuple[str, dict]:
+    """(model, what it rests on); any failure raises."""
+    derivation, optimizer, settings = _derive(model)
+    rules_list = [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings]
+    return model, describe(rests_on(derivation, rules_list))
 
 
 def models(golden_only: bool) -> list[str]:
@@ -117,31 +129,30 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
-    reach: dict[str, dict] = defaultdict(lambda: {"rungs": set(), "models": set(), "rules": 0})
+    reach: dict[str, dict] = defaultdict(lambda: {"rungs": set(), "models": set(), "params": 0})
     for model, data in dump.items():
         for a in data.values():
             entry = reach[a["family"]]
             entry["rungs"].add(a["rung"])
             entry["models"].add(model)
-            entry["rules"] += len(a["params"])
+            entry["params"] += len(a["params"])
     return reach
 
 
-def report(dump: dict[str, dict], errors: list[str], golden_only: bool) -> str:
+def report(dump: dict[str, dict], golden_only: bool) -> str:
     out = ["# Assumption reach", "",
            "corpus: skipped (--golden-only)" if golden_only else "corpus: included", ""]
     out += [f"- {k}: {v:.2f}" if isinstance(v, float) else f"- {k}: {v}" for k, v in headline(dump).items()]
     reach = family_reach(dump)
-    rows = sorted(reach.items(), key=lambda kv: (-len(kv[1]["models"]), -kv[1]["rules"], kv[0]))
-    out += ["", "## Families", ""]
-    out += _table(["family", "rung(s) seen", "models", "rules"],
-                  [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["rules"]] for f, e in rows])
+    rows = sorted(reach.items(), key=lambda kv: (-len(kv[1]["models"]), -kv[1]["params"], kv[0]))
+    out += ["", "## Families", "", "params: distinct parameters resting on it per model, summed over models "
+            "(derivation-level statements count 0).", ""]
+    out += _table(["family", "rung(s) seen", "models", "params"],
+                  [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
     out += ["", "## Models", ""]
     out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:])],
                   [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["rung"] == r) for r in RUNGS[1:])]
                    for m, d in sorted(dump.items())])
-    if errors:
-        out += ["", "## Errors", ""] + [f"- {e}" for e in errors]
     return "\n".join(out) + "\n"
 
 
@@ -171,14 +182,13 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
     with ProcessPoolExecutor(args.jobs) as pool:
         results = list(pool.map(analyse, models(args.golden_only)))
-    dump = {model: data for model, data, _ in results if data is not None}
-    errors = [e for _, _, errs in results for e in errs]
+    dump = dict(results)
     if args.json:
         args.json.write_text(json.dumps(dump, indent=1, sort_keys=True), encoding="utf-8")
     if args.compare:
         sys.stdout.write(compare(json.loads(args.compare.read_text(encoding="utf-8")), dump))
     else:
-        sys.stdout.write(report(dump, errors, args.golden_only))
+        sys.stdout.write(report(dump, args.golden_only))
 
 
 if __name__ == "__main__":

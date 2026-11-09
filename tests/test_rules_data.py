@@ -351,10 +351,7 @@ def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     for name, rule in rules.items():
-        assert data["parameters"][name]["rests_on"] == [
-            {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-             "special_cases": list(item.special_cases), "proved": list(item.proved),
-             "check": item.check, "irreducible": item.irreducible} for item in rule.assumes]
+        assert data["parameters"][name]["rests_on"] == [_stated(item) for item in rule.assumes]
 
 
 @pytest.mark.parametrize(
@@ -395,6 +392,10 @@ def test_statuses_required_sizes_and_version():
 
 
 def test_stated_evidence_round_trips():
+    item = replace(DECAY_EQUILIBRIUM, proved=("a",), check="", irreducible="")
+    assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
+                             "special_cases": list(item.special_cases), "proved": ["a"], "check": "",
+                             "irreducible": ""}
     for item in (replace(DECAY_EQUILIBRIUM, proved=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
                  replace(DECAY_EQUILIBRIUM, irreducible="a fact about the data")):
         assert _load_stated(_stated(item), "test") == item
