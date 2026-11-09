@@ -36,7 +36,8 @@ def test_area_and_claim_names():
     assert [c.name for c in CLAIMS] == [
         "delta_rule_unroll", "delta_rule_contraction", "delta_rule_state_bound", "delta_rule_readout_moment",
         "delta_rule_backward_query", "delta_rule_backward_value", "delta_rule_backward_key", "delta_rule_backward_beta",
-        "delta_rule_backward_decay", "delta_rule_decay_weights", "delta_rule_state_cap", "shortconv_window", "bounded_decay_forward"]
+        "delta_rule_backward_decay", "delta_rule_decay_weights", "delta_rule_state_cap", "shortconv_window",
+        "bounded_decay_forward"]
 
 
 def test_forward_reading_is_a_contraction_then_a_sum_over_the_memory():
