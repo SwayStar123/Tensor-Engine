@@ -61,4 +61,50 @@ def sign_tail_domination_identity : Prop :=
     (∀ ω, (count ω : ℝ) ≤ ∑ i, (A i).indicator (fun _ => (1 : ℝ)) ω) →
     volume {ω | k ≤ count ω} ≤ ENNReal.ofReal ((∑ r ∈ Finset.Icc k n, (n.choose r : ℝ)) / 2 ^ n)
 
+/-- p37 (28)'s statistic in closed form: with Sinv symmetric positive semidefinite and mu' Sinv mu > 0, inf_t (z - t mu)' Sinv (z - t mu) = z' Sinv z - (mu' Sinv z)^2 / (mu' Sinv mu), the Hotelling form of z's component off the line through mu.
+    Used by: `assumptions.GAUSSIAN_GATE_SEEDS` (the statistic whose Hotelling law it states) and `two_cone_level`'s hypothesis. -/
+def projected_form_identity : Prop :=
+  ∀ (d : ℕ) (Sinv : Matrix (Fin d) (Fin d) ℝ) (z μ : Fin d → ℝ),
+    Sinv.IsSymm → (∀ v : Fin d → ℝ, 0 ≤ v ⬝ᵥ (Sinv *ᵥ v)) → 0 < μ ⬝ᵥ (Sinv *ᵥ μ) →
+    ⨅ t : ℝ, (z - t • μ) ⬝ᵥ (Sinv *ᵥ (z - t • μ)) = z ⬝ᵥ (Sinv *ᵥ z) - (μ ⬝ᵥ (Sinv *ᵥ z)) ^ 2 / (μ ⬝ᵥ (Sinv *ᵥ μ))
+
+/-- The rejection exactly as coded has level at most eta. Seeds y_s (n >= 2, W widths), M (W x d) with its amplitude column e_W / v (v > 0), Z_s = M' y_s, zbar and S their mean and sample covariance (Sinv: S's inverse, symmetric positive semidefinite), the null cone K = M' hull(G) of the law's atoms G holding the true mean M' theta. The gate rejects when for each sign some w and shift s >= the atoms' bound (c.g <= s g_W, c = M w) give, for c' = c - s e_W and x_s = sign c'.y_s, a positive total and n total^2 (n - 1) / (n^2 spread) > thr >= q. Composed from `polar_shift`, `certified_distance_formula` and `two_cone_level`; the hypothesis is p37 (28)'s statistic's tail (`projected_form`).
+    Used by: gate 1a.1's mixed-row rejection as `lack_of_fit` computes it in experiments/release/coord.py: per sign, c = `polar`(M w), x_s = sign c.y_s, n `certified_distance` above `certified_threshold`. -/
+def certified_rejection_level_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (W d n : ℕ) (thr q η v : ℝ) (M : Matrix (Fin W) (Fin d) ℝ) (last : Fin W) (amp : Fin d)
+    (G : Set (Fin W → ℝ)) (θ : Fin W → ℝ) (y : Ω → Fin n → Fin W → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
+    2 ≤ n → q ≤ thr → 0 < v → (∀ i, M i amp = if i = last then 1 / v else 0) → θ ∈ PointedCone.hull ℝ G →
+    let Z : Ω → Fin n → Fin d → ℝ := fun ω s => Mᵀ *ᵥ y ω s
+    let zbar : Ω → Fin d → ℝ := fun ω j => (∑ s, Z ω s j) / n
+    let S : Ω → Matrix (Fin d) (Fin d) ℝ :=
+      fun ω i j => (∑ s, (Z ω s i - zbar ω i) * (Z ω s j - zbar ω j)) / (n - 1)
+    (∀ ω, (Sinv ω).IsSymm) → (∀ ω (u : Fin d → ℝ), 0 ≤ u ⬝ᵥ (Sinv ω *ᵥ u)) → (∀ ω, S ω * Sinv ω = 1) →
+    volume {ω | q < n * ⨅ t : ℝ, (zbar ω - t • (Mᵀ *ᵥ θ)) ⬝ᵥ (Sinv ω *ᵥ (zbar ω - t • (Mᵀ *ᵥ θ)))}
+      ≤ ENNReal.ofReal η →
+    volume {ω | ∀ σ : ℝ, (σ = 1 ∨ σ = -1) → ∃ (w : Fin d → ℝ) (sh : ℝ), (∀ g ∈ G, (M *ᵥ w) ⬝ᵥ g ≤ sh * g last) ∧
+        0 < ∑ k, σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k) ∧
+        thr < n * ((∑ k, σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 * (n - 1) /
+          (n ^ 2 * (∑ k, (σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 -
+            (∑ k, σ * ((M *ᵥ w - sh • Pi.single last 1) ⬝ᵥ y ω k)) ^ 2 / n)))} ≤ ENNReal.ofReal η
+
+/-- An exact law's rejection (K = {0}: `exact_hotelling`'s n zbar' S^-1 zbar above `certified_threshold` >= q) has level at most eta given the Hotelling tail at the true mean 0 (`assumptions.GAUSSIAN_GATE_SEEDS`; M annihilates the law's columns only to float rounding, a stated gap).
+    Used by: gate 1a.1's exact-law rejection, `lack_of_fit` / `exact_hotelling` in experiments/release/coord.py. -/
+def exact_law_level_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (d : ℕ) (n thr q η : ℝ) (z : Ω → Fin d → ℝ) (Sinv : Ω → Matrix (Fin d) (Fin d) ℝ),
+    q ≤ thr → volume {ω | q < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η →
+    volume {ω | thr < n * (z ω ⬝ᵥ (Sinv ω *ᵥ z ω))} ≤ ENNReal.ofReal η
+
+/-- A sign reach cuts a null point with probability at most the sum of its tests' levels: tests j (the slope and the g gaps), each count at most the number of its independent events of probability <= 1/2 (`sign_tail_domination`), its threshold k_j with b_n(k_j) <= l_j (`sign_count`); then some test reaches its threshold with probability at most sum_j l_j (= level, so `drift_level`'s sign hypothesis).
+    Used by: `sign_reach` in experiments/verdicts.py: a null point is cut by its slope test or one of its g gap tests (counts `sign_count` at level / 2 and level / (2 g)). -/
+def sign_reach_level_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n g : ℕ) (A : Fin (g + 1) → Fin n → Set Ω) (count : Fin (g + 1) → Ω → ℕ) (kk : Fin (g + 1) → ℕ)
+    (ℓ : Fin (g + 1) → ℝ),
+    (∀ j i, MeasurableSet (A j i)) → (∀ j, iIndepSet (A j)) → (∀ j i, volume (A j i) ≤ 1 / 2) →
+    (∀ j ω, (count j ω : ℝ) ≤ ∑ i, (A j i).indicator (fun _ => (1 : ℝ)) ω) →
+    (∀ j, (∑ r ∈ Finset.Icc (kk j) n, (n.choose r : ℝ)) / 2 ^ n ≤ ℓ j) →
+    volume {ω | ∃ j, kk j ≤ count j ω} ≤ ENNReal.ofReal (∑ j, ℓ j)
+
 end TensorEngine

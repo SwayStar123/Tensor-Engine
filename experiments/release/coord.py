@@ -597,11 +597,11 @@ def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
     `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again in exact rationals
     (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K),
-    d²(−Z̄, K)) (Theorem 9; level `claims.TWO_CONE_LEVEL` given `assumptions.GAUSSIAN_GATE_SEEDS`), rejected only on a
-    certified bound: the numerical cone's T± (an upper bound) within the
-    threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from
-    its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their smaller); a
-    numerical rejection not certified passes."""
+    d²(−Z̄, K)) (Theorem 9; level `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given
+    `assumptions.GAUSSIAN_GATE_SEEDS`), rejected only on a certified bound: the numerical cone's T± (an upper bound)
+    within the threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it
+    stands, else from its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their
+    smaller); a numerical rejection not certified passes."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:

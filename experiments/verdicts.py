@@ -323,7 +323,7 @@ def sign_reach(grid, table, sign, level):
     """`argmin_reach` with certified sign tests for the t's (``table``'s non-finite losses: missing, any real): m is cut
     iff at least `sign_count`(n, the test's level) seeds have y_s(m) certified > 0 (slope at ``level`` / 2, each gap at
     ``level`` / (2 · points), ``level`` exact), n counting every seed. y_s reads all of seed s's losses (the spline is
-    global), so a seed with a missing loss certifies nothing. Level: `claims.SIGN_TAIL_DOMINATION`, PROTOCOL "Gate 2.1,
+    global), so a seed with a missing loss certifies nothing. Level: `claims.SIGN_REACH_LEVEL`, PROTOCOL "Gate 2.1,
     size and power"."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape

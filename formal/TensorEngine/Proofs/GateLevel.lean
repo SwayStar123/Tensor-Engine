@@ -2,7 +2,9 @@
    `tensor_engine/claims/gate_level.py`): the release gates' finite-sample levels; the proofs and witnesses are in
    `Proofs/GateLevel/*.lean`. -/
 import TensorEngine.Proofs.GateLevel.Certificate
+import TensorEngine.Proofs.GateLevel.Compose
 import TensorEngine.Proofs.GateLevel.Drift
+import TensorEngine.Proofs.GateLevel.SignReach
 import TensorEngine.Proofs.GateLevel.SignTail
 import TensorEngine.Proofs.GateLevel.TwoCone
 
@@ -18,5 +20,14 @@ theorem certified_distance_formula_identity_holds : certified_distance_formula_i
 theorem drift_level_identity_holds : drift_level_identity := GateLevel.drift_level
 
 theorem sign_tail_domination_identity_holds : sign_tail_domination_identity := GateLevel.sign_tail_domination
+
+theorem sign_reach_level_identity_holds : sign_reach_level_identity := GateLevel.sign_reach_level
+
+theorem projected_form_identity_holds : projected_form_identity := GateLevel.projected_form
+
+theorem exact_law_level_identity_holds : exact_law_level_identity := GateLevel.exact_law_level
+
+theorem certified_rejection_level_identity_holds : certified_rejection_level_identity :=
+  GateLevel.certified_rejection_level
 
 end TensorEngine
