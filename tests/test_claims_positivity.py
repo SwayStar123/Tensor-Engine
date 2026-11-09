@@ -241,10 +241,15 @@ def rule_keys(ops) -> dict:
     the assumptions resolve on the op's graph. A term through an unattained claim's unlisted key (upper_only:
     `attainment.Table`) needs only that factor's keys: its other factors decide nothing (`attainment.settled`)."""
     keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
+    resolved = {}                                       # the resolution sweeps the graph: once per (graph, assumptions)
     for op, graph in ops:
-        assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        for i, a in enumerate(SYM_ASSUMPTIONS):
+            if (id(graph), i) not in resolved:
+                resolved[id(graph), i] = resolve_assumptions(graph, a)
+        assumptions = [resolved[id(graph), i] for i in range(len(SYM_ASSUMPTIONS))]
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+        calls = set()                                   # variants that collapse to one call run once
         for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
@@ -254,6 +259,10 @@ def rule_keys(ops) -> dict:
                         p = rules.ParamScales(p.sigma, None, p.grown)
                     noisy = channel in rules.NOISE_CHANNELS
                     a_call = rules.noise_assumptions(a, rules.Channel(channel)) if noisy else a
+                    call = (direction, channel, sign, present, a_call, p)
+                    if call in calls:
+                        continue
+                    calls.add(call)
                     for found in _deviation_variants(symbolic, op, direction, channel, a_call, p, present, sign):
                         for f in found:
                             factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
