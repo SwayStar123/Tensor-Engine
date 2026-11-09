@@ -1423,8 +1423,8 @@ def _plain_graph_derivation(build, optimizer, arguments, options):
 
 
 def _plain_derivation(case):
-    """A `derive_for` of a case's graph as built (a deviation's, at no measurement's counts), shared across a case's
-    deviations and tests."""
+    """A `derive_for` of a case's graph as built, not at a measurement's base sizes (as a deviation derives it), shared
+    across a case's deviations and tests."""
     def shared(graph, optimizer, *arguments, **options):
         assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph derived"
         return _plain_graph_derivation(case.graph, optimizer, arguments, tuple(sorted(options.items())))
@@ -1581,6 +1581,13 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     assert _observed(first) == _observed(fresh("adam"))
     muon = _case_derivation(case.graph, "muon", _counts(case), arguments, options)
     assert _observed(muon) == _observed(fresh("muon")) != _observed(first)
+
+
+def test_shared_plain_derivation_equals_a_fresh_one():
+    case = _cases()["pool"]
+    first = _plain_derivation(case)(case.graph(), _optimizer("adam"))
+    assert _observed(first) == _observed(derive_for(case.graph(), _optimizer("adam")))
+    assert first is not _plain_derivation(case)(case.graph(), _optimizer("adam"))
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and
@@ -1757,7 +1764,10 @@ def _mutation_ids():
 
 
 def _case_runs(kind, runs):
-    case = _cases()[kind]
+    """The runs of `_unseen_reasons`: the baseline shares derivations, the mutated measure uses the unwrapped case
+    (never `_cases()`' cached `_plain_derivation`, which a rule patch would not reach)."""
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()[kind]
     return [(axis, case.allowance, partial(_case_run, kind, axis, opt), partial(case.measure, axis, _optimizer(opt)))
             for axis, opt in runs]
 
