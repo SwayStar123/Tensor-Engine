@@ -15,7 +15,7 @@ count (14 / 28 / 56-seed pilots: 84 / 52 / 40). Gate 2.1: P38's own Bonferroni c
 drift-0 draws at 16 seeds where the t reach passes 0.12–0.33, and its joint sign-flip refinement's critical count at
 the true means equals Bonferroni's 15 / 16 in every draw (no gain). Shipped instead: P38's certified signs on #148's
 reach tests, OR-ed per width with the t reach at (0.045, 0.005); level ≤ 0.05 under any divergence (measured 0.000 at
-±τ on five laws including loss-dependent divergence). Power under divergence is ≈ 0 at 16 seeds (mnar 0.01, diverge
+±τ on six laws including loss-dependent divergence). Power under divergence is ≈ 0 at 16 seeds (mnar 0.01, diverge
 0.00): the not-a-knot spline is global, so one missing loss uncertifies its seed at every m of its width and leaves
 only a slope sign test needing 15 / 15. Power there needs a local estimand or certified bounds on diverged losses.
 

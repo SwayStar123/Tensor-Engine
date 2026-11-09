@@ -20,8 +20,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     power 0.12–0.36 on the synthetic laws); divergence-valid (task 104) but ≈ 0 power where a compared run diverges
     inside the block: the global spline makes one missing loss uncertify its seed; power there needs a local estimand
     or certified bounds on diverged losses (P38 §3). P38's joint sign-flip refinement gains nothing here (p38_checks).
-    A test using the widths' joint law instead of Bonferroni would need fewer seeds. It tests the spline argmin's drift, the true argmin's only up to unbounded interpolation errors;
-    the toy optimum drift's open items (findings 2026-11-07).
+    A test using the widths' joint law instead of Bonferroni would need fewer seeds. It tests the spline argmin's
+    drift, the true argmin's only up to unbounded interpolation errors; the toy optimum drift's open items (findings
+    2026-11-07).
     `hf_transfer` / `hdit_transfer` / HDiT JUPITER: no drift decision (never PASS; fail only when undetermined) until a
     registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated

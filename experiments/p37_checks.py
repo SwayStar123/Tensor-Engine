@@ -466,12 +466,12 @@ PROOF_READ = (
     ("Thm 4 general nodes in (0, 1]: J ≥ 0, |J| ≤ 1, J₃₄ = c/a, b/a ≤ 4, H₁₂ ≥ 8βc/a, (10) by telescoping", "VERIFIED"),
     ("Thm 4 scalar monotonicity via the divided-difference integral (s < d = 4, non-integer)", "VERIFIED"),
     ("Pilot repair: level ≤ η + (1 − η) δ; #148's widened box at γ = α/2 tested at α/2 is an instance (no level "
-     "defect beyond the stated family, Gaussian seeds and mix_null's β grid)", "VERIFIED"),
+     "defect beyond the stated family, Gaussian seeds and #148's mix_null β grid)", "VERIFIED"),
     ("Thm 5 (13)-(16), (18) constant 1/2 = B(1/2, 3/2)/π, (17) Taylor remainder", "VERIFIED"),
     ("Thm 6 (19)-(20) grid and weight-rounding errors", "VERIFIED"),
     ("Thm 14 (36) needs exact diagonal fitting; (37) by maximising over θ ≤ 1 − 1/N; Thm 15 SDP support", "VERIFIED"),
-    ("PATH_MIX's family is Lemma 13's Gram family (RMS² = Σ <V_i, V_j> z^(i+j), <V_i, V_j> ≥ 0); mix_null relaxes it to "
-     "any G ≥ 0", "VERIFIED"),
+    ("PATH_MIX's family is Lemma 13's Gram family (RMS² = Σ <V_i, V_j> z^(i+j), <V_i, V_j> ≥ 0); the shipped cone "
+     "(`coord.mix_atoms`) relaxes it to any G ≥ 0", "VERIFIED"),
 )
 
 
