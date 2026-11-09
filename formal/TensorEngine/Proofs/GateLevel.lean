@@ -51,8 +51,8 @@ private lemma box_sum_surjOn (W : ℕ) (q lo hi : Fin W → ℝ) (hlh : ∀ w, l
     rfl
 
 theorem lack_of_fit_level_identity_holds : lack_of_fit_level_identity := by
-  intro Ω _ _ W p n tq np thr α lo hi ρ m Q Sinv c mp sd hW hn hα hS hρ hm hmp hT hwid
-  set T := {ω | thr < n * ((c ω - fun j => ∑ w, Q ω w j * (ρ w * m w / mp ω w)) ⬝ᵥ
+  intro Ω _ _ W p tq np α n thr lo hi ρ m Q Sinv c mp sd hW hn hα hS hρ hm hmp hT hwid
+  set T := {ω | thr ω < n ω * ((c ω - fun j => ∑ w, Q ω w j * (ρ w * m w / mp ω w)) ⬝ᵥ
         (Sinv ω *ᵥ (c ω - fun j => ∑ w, Q ω w j * (ρ w * m w / mp ω w))))} with hTdef
   set F : Fin W → Set Ω := fun w => {ω | mp ω w + tq * sd ω w / Real.sqrt np < m w} with hF
   refine le_trans (measure_mono (t := T ∪ ⋃ w, F w) ?_) ?_
@@ -88,7 +88,7 @@ theorem lack_of_fit_level_identity_holds : lack_of_fit_level_identity := by
           (c ω - fun j => ∑ w, Q ω w j * r.1 w) ⬝ᵥ (Sinv ω *ᵥ (c ω - fun j => ∑ w, Q ω w j * r.1 w))) :=
         ⟨0, by rintro _ ⟨r, rfl⟩; exact hS ω _⟩
       have hinf := ciInf_le hbdd ⟨fun w => ρ w * m w / mp ω w, hb⟩
-      exact lt_of_lt_of_le hω (mul_le_mul_of_nonneg_left hinf hn)
+      exact lt_of_lt_of_le hω (mul_le_mul_of_nonneg_left hinf (hn ω))
   · refine le_trans (measure_union_le _ _) ?_
     refine le_trans (add_le_add hT (measure_iUnion_fintype_le _ _)) ?_
     refine le_trans (add_le_add le_rfl (Finset.sum_le_sum fun w _ => hwid w)) ?_
@@ -139,6 +139,15 @@ theorem lack_of_fit_distance_scalar_identity_holds : lack_of_fit_distance_scalar
     · exact Finset.sum_le_sum fun w _ => (mul_mem_minmax _ _ _ _ (x.2 w).1 (x.2 w).2).2
   rw [hinf, mul_div_assoc]
 
+/-- At p = 1, Sinv = 1/S, the level theorem's quadratic form is the closed form's `(c - sum q r)^2 / S`. -/
+lemma lack_of_fit_level_scalar (W : ℕ) (S : ℝ) (Q : Fin W → Fin 1 → ℝ) (c : Fin 1 → ℝ)
+    (r : Fin W → ℝ) :
+    (c - fun j => ∑ w, Q w j * r w) ⬝ᵥ
+        ((!![1 / S] : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (c - fun j => ∑ w, Q w j * r w))
+      = (c 0 - ∑ w, Q w 0 * r w) ^ 2 / S := by
+  simp [dotProduct, Matrix.mulVec]
+  ring
+
 noncomputable section Witness
 
 local instance : MeasureSpace (Fin 4) := ⟨(4 : ENNReal)⁻¹ • Measure.count⟩
@@ -159,61 +168,85 @@ private lemma witness_quarter : ENNReal.ofReal (1 / 4) = (4 : ENNReal)⁻¹ := b
   simp
 
 private def wQ : Fin 4 → Fin 1 → Fin 1 → ℝ := fun _ _ _ => 1
-private def wc : Fin 4 → Fin 1 → ℝ := fun ω _ => if ω = 0 then 3 else 0
+private def wc : Fin 4 → Fin 1 → ℝ := fun ω _ => if ω = 0 then 10 else if ω = 1 then 4 else 1
 private def wmp : Fin 4 → Fin 1 → ℝ := fun ω _ => if ω = 1 then 1 / 2 else 2
 
 /-- The T² event of the witness. -/
-private def witnessT : Set (Fin 4) := {ω | 0 < 1 * ((wc ω - fun j => ∑ w, wQ ω w j * (0 * 2 / wmp ω w)) ⬝ᵥ
-    ((1 : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (wc ω - fun j => ∑ w, wQ ω w j * (0 * 2 / wmp ω w))))}
+private def witnessT : Set (Fin 4) := {ω | 0 < 1 * ((wc ω - fun j => ∑ w, wQ ω w j * (1 * 2 / wmp ω w)) ⬝ᵥ
+    ((1 : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (wc ω - fun j => ∑ w, wQ ω w j * (1 * 2 / wmp ω w))))}
 
 /-- The width-bound failure event of the witness. -/
 private def witnessF : Set (Fin 4) := {ω | wmp ω 0 + 1 * 1 / Real.sqrt 1 < 2}
 
-/-- The rejection event of the witness. -/
-private def witnessE : Set (Fin 4) := {ω | 0 < 1 * ⨅ (r : {r : Fin 1 → ℝ //
+/-- The statistic D² of the witness. -/
+private def witnessD (ω : Fin 4) : ℝ := ⨅ (r : {r : Fin 1 → ℝ //
       ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 ≤ r w ∧
         r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0}),
     (wc ω - fun j => ∑ w, wQ ω w j * r.1 w) ⬝ᵥ
-      ((1 : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (wc ω - fun j => ∑ w, wQ ω w j * r.1 w))}
+      ((1 : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (wc ω - fun j => ∑ w, wQ ω w j * r.1 w))
+
+/-- The rejection event of the witness. -/
+private def witnessE : Set (Fin 4) := {ω | 0 < 1 * witnessD ω}
 
 private lemma witnessT_eq : witnessT = {0} := by
-  ext ω; fin_cases ω <;> simp [witnessT, wc, wQ, dotProduct]
+  ext ω; fin_cases ω <;> simp [witnessT, wc, wQ, wmp, dotProduct] <;> norm_num
 
 private lemma witnessF_eq : witnessF = {1} := by
   ext ω; fin_cases ω <;> norm_num [witnessF, wmp]
 
-private lemma zero_mem_witnessE : (0 : Fin 4) ∈ witnessE := by
-  show (0 : ℝ) < 1 * _
+private lemma one_le_witnessD (ω : Fin 4) (hω : ω = 0 ∨ ω = 1) : 1 ≤ witnessD ω := by
   have : Nonempty {r : Fin 1 → ℝ //
-      ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp 0 w))) 0 ≤ r w ∧
-        r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp 0 w))) 0} :=
-    ⟨⟨fun _ => 0, fun w => by simp [wmp]⟩⟩
-  refine lt_of_lt_of_le (a := (0 : ℝ)) (b := 1 * (9 / 4)) (by norm_num) ?_
-  refine mul_le_mul_of_nonneg_left (le_ciInf fun r => ?_) zero_le_one
+      ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 ≤ r w ∧
+        r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0} :=
+    ⟨⟨fun _ => 0, fun w => by rcases hω with rfl | rfl <;> simp [wmp]⟩⟩
+  refine le_ciInf fun r => ?_
   have h := (r.2 0).2
-  simp [wc, wQ, wmp, dotProduct] at h ⊢
-  have h' : r.1 0 ≤ 3 / 2 := by rcases h with h | h <;> linarith
-  nlinarith
+  rcases hω with rfl | rfl <;> simp [wc, wQ, wmp, dotProduct] at h ⊢ <;>
+    rcases h with h | h <;> nlinarith
 
-/-- A four-atom instance where every hypothesis of the level theorem holds, the T² and width-failure events are
-distinct atoms at their bounds, and the test rejects with positive probability below the level 1/2. -/
+private lemma witnessD_le_zero (ω : Fin 4) (hω : ω ≠ 0 ∧ ω ≠ 1) : witnessD ω ≤ 0 := by
+  have hb : BddBelow (Set.range fun (r : {r : Fin 1 → ℝ //
+      ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 ≤ r w ∧
+        r w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0}) =>
+      (wc ω - fun j => ∑ w, wQ ω w j * r.1 w) ⬝ᵥ
+        ((1 : Matrix (Fin 1) (Fin 1) ℝ) *ᵥ (wc ω - fun j => ∑ w, wQ ω w j * r.1 w))) :=
+    ⟨0, by rintro _ ⟨r, rfl⟩; simp [dotProduct]; exact mul_self_nonneg _⟩
+  have hmem : ∀ w, min (-1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 ≤ (fun _ => (1 : ℝ)) w ∧
+      (fun _ => (1 : ℝ)) w ≤ max (1 * (1 + 1 * 1 / (Real.sqrt 1 * wmp ω w))) 0 := by
+    intro w
+    have : wmp ω w = 2 := by simp [wmp, hω.2]
+    rw [this]
+    norm_num
+  refine (ciInf_le hb ⟨fun _ => 1, hmem⟩).trans (le_of_eq ?_)
+  simp [wc, wQ, hω.1, hω.2, dotProduct]
+
+private lemma witnessE_eq : witnessE = {0, 1} := by
+  ext ω
+  simp only [witnessE, Set.mem_ofPred_eq, Set.mem_insert_iff, Set.mem_singleton_iff]
+  constructor
+  · intro h
+    by_contra hn
+    push Not at hn
+    linarith [witnessD_le_zero ω hn]
+  · intro h
+    linarith [one_le_witnessD ω h]
+
+/-- A toy instance (W = p = 1) where the pilot's coverage failure on atom 1 causes a rejection that
+the T² event alone would miss, so the level bound 1/2 is attained. -/
 theorem lack_of_fit_level_witness :
     0 < (volume : Measure (Fin 4)) witnessT ∧
       (volume : Measure (Fin 4)) witnessT ≤ ENNReal.ofReal ((1 - 1 / 2) * (1 / 2)) ∧
     0 < (volume : Measure (Fin 4)) witnessF ∧
       (volume : Measure (Fin 4)) witnessF ≤ ENNReal.ofReal (1 / 2 * (1 / 2) / (1 : ℕ)) ∧
-    0 < (volume : Measure (Fin 4)) witnessE ∧ (volume : Measure (Fin 4)) witnessE ≤ ENNReal.ofReal (1 / 2) := by
+    (volume : Measure (Fin 4)) witnessE = ENNReal.ofReal (1 / 2) := by
   have hT : (volume : Measure (Fin 4)) witnessT ≤ ENNReal.ofReal ((1 - 1 / 2) * (1 / 2)) := by
     rw [witnessT_eq, witness_single, show (1 - 1 / 2) * (1 / 2 : ℝ) = 1 / 4 by norm_num, witness_quarter]
   have hF : (volume : Measure (Fin 4)) witnessF ≤ ENNReal.ofReal (1 / 2 * (1 / 2) / (1 : ℕ)) := by
     rw [witnessF_eq, witness_single, show 1 / 2 * (1 / 2 : ℝ) / (1 : ℕ) = 1 / 4 by norm_num, witness_quarter]
-  refine ⟨?_, hT, ?_, hF, ?_, ?_⟩
-  · rw [witnessT_eq, witness_single]; simp
-  · rw [witnessF_eq, witness_single]; simp
-  · exact lt_of_lt_of_le (by rw [witness_single]; simp) (measure_mono (Set.singleton_subset_iff.2 zero_mem_witnessE))
-  · refine lack_of_fit_level_identity_holds (Ω := Fin 4) 1 1 1 1 1 0 (1 / 2) (fun _ => -1) (fun _ => 1) (fun _ => 0)
-      (fun _ => 2) wQ (fun _ => 1) wc wmp (fun _ _ => 1) (by norm_num) (by norm_num) (by norm_num)
-      ?_ ?_ ?_ ?_ hT ?_
+  have hE : (volume : Measure (Fin 4)) witnessE ≤ ENNReal.ofReal (1 / 2) := by
+    refine lack_of_fit_level_identity_holds (Ω := Fin 4) 1 1 1 1 (1 / 2) (fun _ => 1) (fun _ => 0)
+      (fun _ => -1) (fun _ => 1) (fun _ => 1) (fun _ => 2) wQ (fun _ => 1) wc wmp (fun _ _ => 1)
+      (by norm_num) (fun _ => by norm_num) (by norm_num) ?_ ?_ ?_ ?_ hT ?_
     · intro ω v
       simp [dotProduct]
       exact mul_self_nonneg _
@@ -223,6 +256,13 @@ theorem lack_of_fit_level_witness :
     · intro w
       fin_cases w
       exact hF
+  refine ⟨?_, hT, ?_, hF, le_antisymm hE ?_⟩
+  · rw [witnessT_eq, witness_single]; simp
+  · rw [witnessF_eq, witness_single]; simp
+  · rw [witnessE_eq, show ({0, 1} : Set (Fin 4)) = {0} ∪ {1} by rfl,
+      measure_union (by simp) (measurableSet_singleton _), witness_single, witness_single,
+      ← witness_quarter, ← ENNReal.ofReal_add (by norm_num) (by norm_num)]
+    exact ENNReal.ofReal_le_ofReal (by norm_num)
 
 end Witness
 
