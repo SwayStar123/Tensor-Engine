@@ -3,20 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-09 — A use whose built share outgrows the scale cap is pinned at the bound alone; V4.1 / Adam's indexers keep n^-1/2
-
-Task 102 item 1, refining the entry below. The cap failure is per use: at V4.1 / Adam's shares (experts min(1,
-(n/g)^1/2)) the built-part evaluations of nine uses (both routers, the experts' gate / up, `enc_collapse`, the two
-`wkv`s) exceed 32 monomials (33 to 38). Each such use is now read as the whole change built for good (an issue naming
-it) and the rest iterate to their fixed point (`solve._derived_propagation`, `Derivation.capped_shares`). Sound: every
-evaluated size is a max-plus (monotone) function of the shares, so a share at its upper bound only over-estimates.
-Pinning for good is what converges: re-evaluated at the bound, the routers and experts settle exactly, imply
-the capped shares again, and the iteration cycles. V4.1 / Adam: indexers n^-1/2 again (their exact None shares),
-expert inputs still g^-1/2 n^-1/2 (pinned). V4 / Adam reaches the same cap once a capped sweep refuses (item 3): its
-routers and experts (six uses) pinned, indexers kept at n^-1/2, expert inputs g^-1/2 n^-1/2 (were n^-1/2, read per
-axis: g^-1/2 where the joint share is 1 at n = g, unsafe). A pin taken at a transient iterate is kept, so with pins the
-fixed point can depend on the path.
-
 ## 2026-11-09 — Step damping and SGD's lr sizing read a state at no one time; a true-init step-1 gradient alone does not fix damping
 
 Task 102 item 4. `ParamResult.grad_init` reads every parameter at its steady grown part with activations at init. SGD's
@@ -28,7 +14,7 @@ of every step-1 parameter where both settle (`readout_into_stack`, `mlp_zero_rea
 damping derive without the final norm, but with it step 1's damped evaluation fails the same way. Reading every damped
 step at onset's state is a redesign of damping's recurrence: not done (todo).
 
-## 2026-11-09 — A built gradient stops at a fixed-size tensor; DeepSeek-V4.1 / Adam's shares then hit the monomial cap
+## 2026-11-09 — A built gradient stops at a fixed-size tensor; a DeepSeek use whose built share outgrows the cap is pinned
 
 Task 102 item 1, on #142's cut in `solve._backward_sweep`. A tensor with no growing dim holds finitely many sums over
 the width: in the limit deterministic scalars, so nothing downstream of it carries a coordinate of W^T g (the Z-dot's
@@ -38,12 +24,18 @@ init is n^-1/2 and its output change agrees; without it n^-1 and the change disa
 the built-part sweep (`provenance.built_parts`), never the gradient. On the replicas: V4.1's router at reference k = 1
 is refused by #142's `_check_gradient_free_rays` (top-1 renormalised gate, gradient zero where k stays 1), not by the
 cut; V4 / DUAL and HyperP: the router's built share now settles (g^-1/2), so its per-axis product is named by the axis
-group failing on the degenerate ray, rules unchanged; V4.1 / Adam: the experts' joint share settles at
-min(1, (n/g)^1/2) with crossed inits held and the next evaluation needs 34 monomials (> 32), so every share falls to the
-operator-norm bound (indexers n^-1, expert inputs g^-1/2 n^-1/2; frozen row updated, todo).
+group failing on the degenerate ray, rules unchanged; V4.1 / Adam: at the experts' joint share min(1, (n/g)^1/2) the
+built-part evaluations of nine uses (both routers, the experts' gate / up, `enc_collapse`, the two `wkv`s) exceed 32
+monomials. Each such use alone is read as the whole change built for good (an issue naming it,
+`Derivation.capped_shares`) and the rest iterate to their fixed point: sound, as every size is monotone in a share;
+pinned for good, as a capped use re-read at the bound implies the capped share again (a cycle); a pin taken at a
+transient iterate is kept, so the fixed point can depend on the path. Indexers keep n^-1/2, expert inputs g^-1/2 n^-1/2.
+V4 / Adam pins six uses (routers, experts) the same way; its expert inputs go n^-1/2 -> g^-1/2 n^-1/2 (the per-axis
+read was unsafe at n = g).
 Also `tied_roundtrip`'s R (reads W^T c, c fixed-size): init n^-1/2 -> 1, every limit row agreeing under SGD and Adam
 (without the cut V1's step-1 gradient disagrees;
 `test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init`).
+
 ## 2026-11-08 — Conformance's cross-entropy does not execute the engine's loss seed
 
 `Graph.loss` seeds every loss input with an O(1) gradient per entry (`solve._backward_sweep`). Cross-entropy at
