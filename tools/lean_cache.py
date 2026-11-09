@@ -48,6 +48,9 @@ from tools.lean_import_closure import imports  # noqa: E402
 FORMAL = ROOT / "formal"
 BUILD = FORMAL / ".lake" / "build"
 WORKERS = 64
+RETRIES = 4                 # per request, for transient failures (R2 answers some PUTs with 500 under load)
+BACKOFF = 0.5               # seconds, doubled per retry
+TRANSIENT = (429, 500, 502, 503, 504)
 REFRESH = timedelta(days=7)         # re-put an identical module object this old, so live ones outlast EXPIRY
 EXPIRY = timedelta(days=30)
 IN_FLIGHT = timedelta(days=1)       # an unreferenced artifact this young may belong to an upload still publishing
@@ -133,6 +136,7 @@ class Store:
         headers["authorization"] = authorization(method, path, query, headers, payload,
                                                  self.access, self.secret, "auto")
         target = quote(path, safe="/-_.~") + (f"?{urlencode(sorted(query.items()), quote_via=quote)}" if query else "")
+        attempt = 0
         while True:
             try:
                 conn, pooled = self.idle.get_nowait(), True
@@ -142,12 +146,18 @@ class Store:
                 conn.request(method, target, body or None, headers)
                 response = conn.getresponse()
                 data = response.read()
-                break
             except (OSError, http.client.HTTPException) as error:
                 conn.close()
-                if not pooled:      # a pooled connection may have been closed by the server: try the next
+                if pooled:          # the server may have closed a pooled connection: try another, no backoff
+                    continue
+                if attempt == RETRIES:
                     raise CacheError(f"{method} {key}: {type(error).__name__}") from error
-        self.idle.put(conn)
+            else:
+                self.idle.put(conn)
+                if response.status not in TRANSIENT or attempt == RETRIES:
+                    break
+            time.sleep(BACKOFF * 2 ** attempt)      # transient: a 5xx / 429 or a failed fresh connection
+            attempt += 1
         if response.status not in ok or (response.status == 404 and b"NoSuchKey" not in data):
             raise CacheError(f"{method} {key}: HTTP {response.status}")
         return response.status, response.headers, data

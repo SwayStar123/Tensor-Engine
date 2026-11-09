@@ -973,6 +973,8 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     objects: dict = {}
     fail = False
+    transient = 0               # answer this many requests with 500 first
+    requests = 0
     drop_after = False          # close the connection after answering, without saying so
 
     def respond(self, status, body=b"", headers=()):
@@ -1002,7 +1004,9 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if not self.signature_ok(path, query, body):
             return self.respond(403, b"<Code>SignatureDoesNotMatch</Code>")
-        if self.fail:
+        type(self).requests += 1
+        if self.fail or type(self).transient > 0:
+            type(self).transient = max(type(self).transient - 1, 0)
             return self.respond(500)
         if not path.startswith("/bucket/"):
             return self.respond(404, b"<Error><Code>NoSuchBucket</Code></Error>")
@@ -1044,7 +1048,8 @@ def s3(tmp_path, monkeypatch):
     cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2",
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True)
-    FakeS3.objects, FakeS3.fail, FakeS3.drop_after = {}, False, False
+    FakeS3.objects, FakeS3.fail, FakeS3.drop_after, FakeS3.transient, FakeS3.requests = {}, False, False, 0, 0
+    monkeypatch.setattr(lean_cache, "BACKOFF", 0)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeS3)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
@@ -1109,6 +1114,16 @@ def test_a_pooled_connection_the_server_closed_is_retried_and_a_refused_connecti
     with pytest.raises(lean_cache.CacheError, match=r"GET p/1: ConnectionRefusedError") as error:
         lean_cache.Store().get("p/1")
     assert "SECRETVALUE" not in str(error.value)
+
+
+def test_transient_server_errors_are_retried_and_persistent_ones_raise_after_the_bound(s3):
+    FakeS3.transient = lean_cache.RETRIES
+    s3.put("t/1", b"one")
+    assert FakeS3.objects["t/1"] == b"one" and FakeS3.requests == lean_cache.RETRIES + 1
+    FakeS3.fail, FakeS3.requests = True, 0
+    with pytest.raises(lean_cache.CacheError, match="PUT t/2: HTTP 500"):
+        s3.put("t/2", b"two")
+    assert FakeS3.requests == lean_cache.RETRIES + 1 and "t/2" not in FakeS3.objects
 
 
 def test_a_response_without_last_modified_is_a_cache_error():

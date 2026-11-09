@@ -504,7 +504,7 @@ wrong result:
 
 ```bash
 python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, `lake build`, upload what was built
-python tools/lean_cache.py build --no-cache     # release verification: every project module elaborated locally
+python tools/lean_cache.py build --no-cache     # release verification: the targets' closure elaborated locally
 python tools/lean_cache.py fetch                # only the download
 python tools/lean_cache.py gc                   # delete objects not written for 30 days
 ```
@@ -518,7 +518,7 @@ cache, whose trust is Mathlib's CI.
 Trust: a cached output proves no more than its uploader is trusted, i.e. anyone holding the bucket's write key. Lake
 verifies each download against its content hash (64-bit, not cryptographic: it catches corruption and truncation, not
 a forger); a stronger digest would not help, since a writer can also write the mapping that names it. Release
-verification therefore runs `build --no-cache`, which re-elaborates and kernel-checks every project module locally
+verification therefore runs `build --no-cache`, which re-elaborates and kernel-checks the selected targets' closure locally
 (~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that (~4.5 s per module), so
 it is not used.
 
