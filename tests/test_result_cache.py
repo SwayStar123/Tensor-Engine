@@ -884,3 +884,25 @@ def test_hashes_ignore_comments_and_position(tmp_path):
     assert moved.units == before.units
     assert moved.bindings == before.bindings
     assert moved.effects == before.effects
+
+
+SEEDED_TORCH = {"pytest.ini": "[pytest]\n", "sample_tests/test_t.py": '''\
+import pytest
+import torch
+
+
+@pytest.fixture(autouse=True)
+def seeded():
+    torch.manual_seed(0)
+
+
+def test_draw():
+    assert torch.rand(1).item() == 0.49625658988952637     # the first draw after manual_seed(0)
+'''}
+
+
+def test_a_function_fixtures_seed_reaches_the_test_in_plain_and_recorded_runs(tmp_path):
+    # torch's generator is reset before setup only (a reset before the call would wipe the fixture's seed)
+    project = fresh(tmp_path, SEEDED_TORCH)
+    assert run(project).status == {"test_t.py::test_draw": "PASSED"}
+    assert run(project, "--no-result-cache", plain=True).status == {"test_t.py::test_draw": "PASSED"}

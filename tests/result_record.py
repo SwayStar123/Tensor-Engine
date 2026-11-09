@@ -893,16 +893,6 @@ def random_flags(before: State, after: State) -> set[str]:
 
 
 SEEDS = [0]     # calls of a global generator's seed function so far
-TORCH_SEED: list = []     # (torch's global generator, its seed in a fresh process)
-
-
-def fresh_torch_generator():
-    """Give torch's global generator its state in a fresh process: its draws (deterministic per process, so set by the
-    tests that ran before) no longer depend on the order or on which tests a cached run skips."""
-    generator, initial = TORCH_SEED[0]
-    generator.manual_seed(initial)
-
-
 def _same(a, b) -> bool:
     import numpy
     if isinstance(a, dict):
@@ -927,9 +917,9 @@ def _seeding(seed, depth=1, counted=False):
 
 
 def patch_seeds():
-    """Count every seeding of python's and numpy's global generators, flag fresh (unseeded) randomness, note torch's
-    fresh seed. Called once torch is imported with its thread count (importing it here first would give every xdist
-    worker all the cores' threads)."""
+    """Count every seeding of python's and numpy's global generators and flag fresh (unseeded) randomness. Called once
+    torch is imported with its thread count (importing it here first would give every xdist worker all the cores'
+    threads)."""
     import numpy
     import torch
     import uuid
@@ -941,4 +931,3 @@ def patch_seeds():
     torch.seed = torch.random.seed = RECORDER._unseeded(torch.random.seed)
     for name in ("random", "getrandbits", "randbytes"):     # the operating system's randomness, also via secrets
         setattr(random.SystemRandom, name, RECORDER._unseeded(getattr(random.SystemRandom, name), anywhere=True))
-    TORCH_SEED.append((torch.default_generator, torch.initial_seed()))

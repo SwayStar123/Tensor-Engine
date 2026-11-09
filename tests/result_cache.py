@@ -6,7 +6,7 @@ too, so a test that runs sees exactly the state its file's earlier tests leave i
 records the tests it ran and stores one blob: the new records plus the reused ones carried over, so the newest blob of
 an environment holds every reusable pass.
 
-    --no-result-cache               a plain run: nothing recorded, read, changed or stored (trains, releases)
+    --no-result-cache               a plain run: nothing recorded, read or stored (trains, releases)
     --result-cache-verify hits|all  run the tests the cache would reuse (``hits``) or every test, for real; a failing
                                     would-be hit is a hidden failure (`tools/result_cache_check.py` drives this)
 
@@ -52,6 +52,7 @@ UNKEYED = {     # options that select, schedule or report; every other option is
 RECORDER: result_record.Recorder | None = None
 OWNER = None        # the config of the run that installed the recorder (not a run inside one of its tests)
 CACHE = pytest.StashKey["Cache"]()
+FRESH_SEED: list = []     # torch's global seed before the first test
 REASON = pytest.StashKey[str]()
 EARLIER = pytest.StashKey[str]()     # digest of the node ids before the test in its file, in this run
 
@@ -261,6 +262,16 @@ def pytest_load_initial_conftests(early_config, parser, args):
     RECORDER.push(result_record.Record())       # configure- and collection-time code outside imports and modules
 
 
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    """In every run, plain or not: torch's global generator starts each test in its state in a fresh process (it is
+    deterministic per process, so otherwise set by the tests of other files the worker ran before)."""
+    if (torch := sys.modules.get("torch")) is not None:
+        if not FRESH_SEED:
+            FRESH_SEED.append(torch.initial_seed())
+        torch.default_generator.manual_seed(FRESH_SEED[0])
+
+
 @pytest.hookimpl(trylast=True)       # after the temporary-directory plugin
 def pytest_configure(config):
     if config is not OWNER:
@@ -454,14 +465,6 @@ class Recording:
                 cache.entries.append((item.nodeid, "untrackable", "; ".join(sorted(flags)), "", 0))
             elif outcome is not None:
                 cache.entries.append((item.nodeid, outcome, "", start, bits))
-
-    @pytest.hookimpl(tryfirst=True)
-    def pytest_runtest_setup(self, item):
-        result_record.fresh_torch_generator()
-
-    @pytest.hookimpl(tryfirst=True)
-    def pytest_runtest_call(self, item):
-        result_record.fresh_torch_generator()
 
     def pytest_runtest_logreport(self, report):
         cache = self.cache
