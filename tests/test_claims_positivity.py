@@ -241,12 +241,12 @@ def rule_keys(ops) -> dict:
     the assumptions resolve on the op's graph. A term through an unattained claim's unlisted key (upper_only:
     `attainment.Table`) needs only that factor's keys: its other factors decide nothing (`attainment.settled`)."""
     keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
-    resolved = {}                                       # the resolution sweeps the graph: once per (graph, assumptions)
+    resolved = {}       # the resolution sweeps the graph: once per (graph, assumptions); the graph kept alive for its id
     for op, graph in ops:
         for i, a in enumerate(SYM_ASSUMPTIONS):
             if (id(graph), i) not in resolved:
-                resolved[id(graph), i] = resolve_assumptions(graph, a)
-        assumptions = [resolved[id(graph), i] for i in range(len(SYM_ASSUMPTIONS))]
+                resolved[id(graph), i] = (graph, resolve_assumptions(graph, a))
+        assumptions = [resolved[id(graph), i][1] for i in range(len(SYM_ASSUMPTIONS))]
         if op.kind in ("linear", "mix"):
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
         calls = set()                                   # variants that collapse to one call run once
