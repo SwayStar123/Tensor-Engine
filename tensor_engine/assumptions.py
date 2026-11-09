@@ -647,9 +647,9 @@ BALANCED_EXPOSURE = Stated(
     "of the positions (queries), independently across positions given the selector, so a selected member's gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
     "each member's gradient the exposure k / N. Conditional on the realised selector each member's selection "
-    "probability is ASSUMED k / N; no executed balancer establishes it (realised loads can differ by O(1) under a "
+    "probability is assumed k / N; no executed balancer establishes it (realised loads can differ by O(1) under a "
     "shared-mean token law, a constant sign step can two-cycle, one quantile sweep can leave O(1) error; only exact "
-    "population calibration would), and symmetry gives only E p_e = k / N. "
+    "population calibration would). Symmetry gives only E p_e = k / N. "
     "Selectors that specialise by sequence or domain, or pick the same keys for every query, raise that count (up "
     "to P); unbalanced selection gives members different exposures (each its own lr / eps requirement), not "
     "modelled.",
