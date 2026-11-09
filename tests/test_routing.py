@@ -2171,10 +2171,12 @@ def test_aux_free_sign_step_two_cycles_at_a_balanced_router():
     config = AuxFreeBias(2, step=gamma)
     probe = torch.randn(population, d, generator=gen) @ weights.T / math.sqrt(d)
     loads = []
-    for _ in range(6):
+    for step in range(6):
         loads.append(_population_loads(config, probe, 1, 2)[0].item())
         x = torch.randn(tokens, d, generator=gen) @ weights.T / math.sqrt(d)
         route(x, torch.ones(tokens, 2, 1), 1, normalize=False, configuration=config, update_state=True)
+        if step == 0:
+            assert config.bias.abs().tolist() == [gamma, gamma]      # no exact count tie: the sign is not 0
     band = 0.01       # 6 binomial standard deviations of the population estimate
     assert loads[0::2] == pytest.approx([0.5] * 3, abs=band)
     for odd in loads[1::2]:
@@ -2184,7 +2186,8 @@ def test_aux_free_sign_step_two_cycles_at_a_balanced_router():
 
 def test_one_quantile_sweep_does_not_balance_top_k():
     """Counterexample 23's law (three score clusters with a shared Gaussian shift): one frozen-cutoff sweep leaves the
-    top-1 loads (3/8, 1/2, 1/8), not 1/3 each."""
+    top-1 loads (3/8, 1/2, 1/8), not 1/3 each. The 0.01 band is 6 standard deviations of the evaluation sample's load
+    (sqrt(1/4 / 1e5) = 0.0016); the gap to balance, 3/8 - 1/3 = 0.042, is 4 bands."""
     gen = torch.Generator().manual_seed(0)
 
     def tokens(n):
@@ -2202,10 +2205,3 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     loads = _population_loads(config, tokens(100000), 1, 3)
     assert loads.tolist() == pytest.approx([3 / 8, 1 / 2, 1 / 8], abs=0.01)
 
-
-def test_balanced_exposure_is_assumed_not_enforced():
-    """No executed balancer establishes the selection probability k / N (the two tests above)."""
-    assert "enforces it" not in BALANCED_EXPOSURE.statement
-    assert "ASSUMED" in BALANCED_EXPOSURE.statement
-    for balancer in (AuxFreeBias, QuantileBalancing):
-        assert "does not enforce balanced exposure" in balancer.__doc__

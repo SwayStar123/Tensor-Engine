@@ -52,7 +52,7 @@ class HashRouting(torch.nn.Module):
 
 class AuxFreeBias(torch.nn.Module):
     """Load-balancing bias updated by signed load error. Executes; does not enforce balanced exposure
-    (`BALANCED_EXPOSURE`): a constant step two-cycles at a balanced router."""
+    (`BALANCED_EXPOSURE`): a constant step can two-cycle."""
     def __init__(self, experts: int, step: float | None):
         super().__init__()
         if step is None:
@@ -83,7 +83,7 @@ class AuxFreeBias(torch.nn.Module):
 
 class QuantileBalancing(torch.nn.Module):
     """Per-expert quantile-balancing bias. Executes; does not enforce balanced exposure (`BALANCED_EXPOSURE`): one
-    sweep leaves O(1) load error."""
+    sweep can leave O(1) load error."""
     def __init__(self, experts: int):
         super().__init__()
         if isinstance(experts, bool) or not isinstance(experts, int) or experts < 2:
