@@ -770,7 +770,8 @@ TWO_SCALE_SELECTION = Stated(
     "trained RMS positive a.s. (eq. 44; Counterexample 7 collapses it), which gives the nonzero limiting contrast "
     "(Lemmas 6, 9); a strict coarse cutoff wherever its tie class holds a trained row, as boundary avoidance assumes; "
     "Lemma 5's row exclusion (no decoupled weight decay, cross-row update or score regulariser). "
-    "Its lr -> 0 limit differs (Propositions 17-18)")
+    "Its lr -> 0 limit differs (Propositions 17-18)",
+    consequence=("route_two_scale",))
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
