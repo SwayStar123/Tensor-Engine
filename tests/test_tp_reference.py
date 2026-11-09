@@ -17,10 +17,11 @@ from tensor_engine.model_zoo.models import (attention_block, copy_sum, mlp, para
 from tensor_engine.onset import REFUSED_RECURRENCE, TRAINED_ALIGNMENT, NoLimit, Orders, common_parts, orders
 from tensor_engine.primitives import PRIMITIVES, Primitive, conformance_cases
 from tensor_engine.tp import BASE_EPS
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, UNSUPPORTED_OR_ERROR, has_limit_rule, limit_data
+from tests.tp_models import diluted_tied_head
 
 CHEAP = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
 
@@ -650,3 +651,54 @@ def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight
     assert d.assumptions.propagation.share("W_out") is None
     assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
     assert run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2}).real == []
+
+
+@pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_a_diluted_tied_heads_own_fraction_agrees_with_the_limit(optimizer, desiderata):
+    """Gemma's shape (`tp_models.diluted_tied_head`): the head reads its embedding's own rows at a fraction of its input
+    (`Derivation.own_fractions`), and every row agrees with the limit, the init logits' included, both under the default
+    desiderata and at stability alone (where the embedding's init is not held at its update's, `non_lazy`)."""
+    g = diluted_tied_head()
+    d = derive_for(g, optimizer) if desiderata is None else derive_for(g, optimizer, Assumptions(desiderata=desiderata))
+    assert "head" in d.own_fractions and not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
+    result = run(d, {"vocab": 16, "d": 16}, **CHEAP)
+    assert result.applicable, result.out_of_reach
+    assert result.kinds[("forward", "head")][0] == "agree"
+    assert result.real == []
+
+
+def test_the_lp_reads_the_own_fraction_so_the_embedding_init_is_the_largest_stable_one():
+    """At stability alone the derived embedding init is the largest one whose evaluation keeps the head O(1): one
+    eighth above it the head's coherent own-row term outgrows O(1) (the LP holds the final norm's divisor at the term it
+    attains, `_LPContext._proved`)."""
+    g, a = diluted_tied_head(), Assumptions(desiderata=())
+    d = derive_for(g, ADAM, a)
+    s = d.scales["embed"]
+    above = {**d.scales, "embed": replace(s, sigma=s.sigma + Mono.of(width=Fraction(1, 8)))}
+    issues = evaluate(g, above, d.assumptions, d.evaluated_factors).issues
+    assert any(i.startswith("violated: head is O(1) at init") for i in issues), issues
+
+
+def test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains():
+    """With the block scaled down the final norm's input can sit below O(1): the LP must read that divisor at the term
+    it attains (`_LPContext._proved` does not prove a term row through its own variable), so the derived
+    parameterization's evaluation violates nothing."""
+    d = derive_for(diluted_tied_head(Mono.of(width=Fraction(-1, 4))), ADAM, Assumptions(desiderata=()))
+    assert "head" in d.own_fractions
+    assert not [i for i in d.issues if i.startswith("violated:")], d.issues
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["hf_gemma", "hf_gemma3"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_gemmas_init_logits_agree_with_the_limit(name, optimizer):
+    """The community corpus's Gemma models (`experiments.tp_reference`, its settings): the tied head's own fraction is
+    derived and the init logits row agrees with the limit."""
+    from experiments.tp_reference import SETTINGS, graph_of
+    g, base, base_depth = graph_of("corpus", name)
+    d = derive_for(g, optimizer)
+    assert "logits" in d.own_fractions
+    result = limit_reference(d, base, base_depth=base_depth, lr=base_lr(g, optimizer), **SETTINGS)
+    assert result.applicable, result.out_of_reach
+    assert result.kinds[("forward", "logits")][0] == "agree"

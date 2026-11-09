@@ -21,6 +21,7 @@ from .parameterization import Rule, parameterize
 from .primitives import of
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
+from .tp.spaces import index_spaces, param_spaces
 
 BENFORD_INVERSE_SQUARE = 3 / (8 * math.log(2))   # E[1/m^2] for a log-uniform significand m in [1, 2)
 
@@ -270,6 +271,12 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
     no rounding seeds a product with an exact zero."""
     graph = d.graph
     copied, exact = computed(graph), exact_axes(graph)
+    if not copied:
+        return []
+    union, _ = index_spaces(graph)
+
+    def spaces(t, axes) -> dict:
+        return {union.find(("t", t.name, k)): t.dims[k].name for k in axes}
     stepped = {name for name, r in d.params.items() if r.mu is not None}
     found = []
     for first in graph.ops:
@@ -279,10 +286,13 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
                     op.param.name in stepped for op in (first, last)):
                 continue
             equal = d.params[last.param.name].sigma is None or of(last).constant_param
-            axes = {dim.name for dim in first.param.shape} & {dim.name for dim in last.param.shape}
-            axes -= {dim.name for dim in last.output.dims}
-            for axis in sorted(copied.get(first.output.name, frozenset()) & axes if equal else ()):
-                carriers = {name for name in stepped if axis in {dim.name for dim in graph.params[name].shape}}
+            axes = param_spaces(union, first.param) & param_spaces(union, last.param)
+            axes -= spaces(last.output, range(len(last.output.dims))).keys()
+            candidates = spaces(first.output, copied.get(first.output.name, ())) if equal else {}
+            for space, axis in sorted(candidates.items(), key=lambda item: item[1]):
+                if space not in axes:
+                    continue
+                carriers = {name for name in stepped if space in param_spaces(union, graph.params[name])}
                 if carriers != {first.param.name, last.param.name}:
                     continue
                 try:
@@ -290,7 +300,7 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
                 except ValueError:
                     continue
                 reached = {first.output.name} | {op.output.name for op, _ in path}
-                if not any(axis in exact[t.name] for t in last.inputs if t.name in reached):
+                if not any(space in spaces(t, exact[t.name]) for t in last.inputs if t.name in reached):
                     continue
                 found.append((first.param.name, last.param.name, axis))
     return found

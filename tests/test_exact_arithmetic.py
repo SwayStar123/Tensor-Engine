@@ -20,7 +20,7 @@ from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
-from tensor_engine.onset import DegenerateInit, cancelled, first_block_null, onset, untrained
+from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, untrained
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -145,13 +145,13 @@ def test_zero_products_are_stated_on_no_zoo_parameter_without_a_delayed_first_up
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_a_cancelled_gradient_is_a_rounding_residue_that_adam_makes_a_full_step(seed):
-    """mHC's first-block gates (`first_block_null`, a cancellation at identical copies, yet stepped): zero there in
+    """mHC's first-block gates (`block_null`, a cancellation at identical copies, yet stepped): zero there in
     exact arithmetic, their executed gradients are nonzero residues, at most ~u of a live gate's in fp32 (in fp64 orders
     of magnitude smaller, down to the part the norm's eps leaves: the invariance is exact only up to it), and Adam with
     eps below the residue, or Lion, moves them by a step the size of the live gate's; eps above the residue keeps them
     still."""
     graph = derived("mhc", ADAM)[0]
-    assert {"W_pre", "W_res"} <= first_block_null(graph) and not {"W_pre", "W_res"} & untrained(graph)
+    assert {"W_pre", "W_res"} <= block_null(graph) and not {"W_pre", "W_res"} & untrained(graph)
     grad32, step32 = first_block_step(torch.float32, seed, 1e-30, ADAM)
     grad64, _ = first_block_step(torch.float64, seed, 1e-30, ADAM)
     assert all(0 < r < 2 ** 8 * U[torch.float32] for r in grad32.values())

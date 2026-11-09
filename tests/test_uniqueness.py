@@ -16,7 +16,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
-from tensor_engine import primitives
+from tensor_engine import primitives, rules
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
@@ -229,7 +229,7 @@ def test_certified_forward_rule_mutation_fails_shape_check(monkeypatch, kind, th
     with pytest.raises(
             RuntimeError,
             match=rf"^{kind} out: forward rule is inconsistent with {theorem}$"):
-        uq.rules.forward(output.producer, [Mono.of(width=1)], None, None)
+        rules.forward(output.producer, [Mono.of(width=1)], None, None)
 
 
 def test_certified_forward_rule_mutation_fails_effect_check(monkeypatch):
@@ -248,7 +248,7 @@ def test_certified_forward_rule_mutation_fails_effect_check(monkeypatch):
     with pytest.raises(
             RuntimeError,
             match="^stream out: forward rule accesses context, inconsistent with forwardPrim_stream_homogeneous$"):
-        uq.rules.forward(output.producer, [Mono.of(width=2)], None, ctx)
+        rules.forward(output.producer, [Mono.of(width=2)], None, ctx)
     assert ctx.effects == []
 
 
@@ -264,7 +264,7 @@ def test_certified_forward_rule_declaring_a_regime_read_is_rejected(monkeypatch,
                         lambda op: (RegimeRead(0, "probe", False, Mono()),))
     with pytest.raises(RuntimeError, match=rf"^{kind} out: certified forward rule declares regime reads, "
                                            rf"inconsistent with {theorem}$"):
-        uq.rules.forward(output.producer, [Mono.of(width=1)], None, None)
+        rules.forward(output.producer, [Mono.of(width=1)], None, None)
 
 
 @pytest.mark.parametrize("kind,theorem", primitives.FORWARD_HOMOGENEITY_CERTIFICATES)
@@ -279,7 +279,7 @@ def test_certified_forward_inventory_mutation_fails_linkage(monkeypatch, kind, t
               graph.depth_stack(x, "out", depth=Mono()) if kind == "depth_stack" else
               graph.stop_gradient(x, "out"))
     with pytest.raises(RuntimeError, match=rf"{kind} out: .*stale"):
-        uq.rules.forward(output.producer, [Mono.of(width=1)], None, None)
+        rules.forward(output.producer, [Mono.of(width=1)], None, None)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

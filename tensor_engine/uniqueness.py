@@ -57,7 +57,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from . import rules, solve
+from . import solve
 from .claims import solver_certificates as sc
 from .exponents import Mono, Var
 from .lp import Polyhedron, Row, rational, solve_exact
@@ -565,8 +565,8 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
         runs = []
         for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a)):
             ctx = solve._EvalContext(graph, assumptions, factors)
-            runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
-                                      solved.get(op.param.name) if op.param else None, ctx))
+            fwd = {t: run.forward[t.name] for t in graph.tensors.values()}
+            runs.append(solve._evaluated_forward(graph, op, fwd, solved, ctx))
         (before, after) = runs
         problem = _forward_term_problem(
             op, before, after, base.forward[op.output.name], alt.forward[op.output.name])

@@ -299,7 +299,7 @@ class Residual(Primitive):
         return (1,) if _normalized(op) else ()
 
     def own_gains(self, op):
-        return OwnGains(lambda xs, y, a: (a.one, a.factor(op)),
+        return OwnGains(lambda xs, y, a: (a.one, a.mul(a.factor(op), a.blocks(op))),
                         "a normalised residual renormalises its sum" if _normalized(op) else None)
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
