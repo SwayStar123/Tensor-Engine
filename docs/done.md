@@ -1,4 +1,10 @@
 # Done
+- **Master defects (task 102, 2026-11-09).** #142's fixed-size built-gradient cut is the TP limit's (checked);
+  replica and tied_roundtrip expectations re-derived, V4.1's k = 1 router refusal asserted; a use whose built share
+  outgrows the cap is pinned alone; a capped sweep is ScaleTooComplex, caught where Unsettled was; a geometric
+  approach the solve refuses stops early (test_damping_regime's DeepSeek case: hours to ~12 min); onset reads no
+  init-scale peak it does not size by (readout_into_stack(final_norm=True) compares under Adam / Muon); coord reads a
+  refused arm as undetermined. The solve.py NameError was not reachable (the lambda ran inside its except block).
 - **A tied readout's own fraction (task 97, 2026-11-08).** The own component's scale is propagated along the graph
   (`Primitive.own_gains`, on the LP's affine forms, over a stream's depth) and the coherent reading takes it beside
   the remainder's CLT sum (`Derivation.own_fractions` names the active term and

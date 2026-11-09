@@ -72,6 +72,13 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
   and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
   share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
+- **Geometric stream approaches, proved.** A sweep whose monomials move by one ratio r < 1 per sweep while the exact
+  solve refuses is refused unsettled after four such sweeps (`solve._ratio`, observed: a hidden piece can still meet
+  the iterates). Prove it (a swept proof valid on a bounded range of t) and jump to the limit; test_damping_regime's
+  DeepSeek case still takes ~12 min (derivation 350 s, step 1's damped share iterations ~410 s).
+- **coord: SP's refused rows in gate 1a.1 (user decision).** DeepSeek's SP evaluation diverges (each sweep multiplies
+  the stream changes by n, proved); coord reads every row undetermined, so the arm fails 1a.1. Reporting refused SP
+  rows like those resting on violated requirements needs a PROTOCOL entry.
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
