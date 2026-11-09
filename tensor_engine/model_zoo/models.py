@@ -184,16 +184,18 @@ def completep_transformer(branch_scale=None) -> Graph:
     return g
 
 
-def attention_block(output: str = "plain", unit: bool = False, grow: str = "heads") -> Graph:
-    """One pre-norm attention block over a growing number of positions (seq axis).
+def attention_block(output: str = "plain", unit: bool = False, grow: str = "heads", seq=None,
+                    own_values: bool = False) -> Graph:
+    """One pre-norm attention block over a growing number of positions (``seq``, default the seq axis).
 
     output: "plain" (attention output straight into W_o), "scaled" (times a free multiplier
     allowed to depend on sequence length), or "norm" (RMSNorm on the attention output).
     unit: require the tensor entering W_o to be exactly unit scale at init (unit scaling).
     grow: which head dim grows with width, "heads" (fixed head_dim) or "head_dim" (fixed number of heads).
+    own_values: the values map tokens of their own (an input independent of the queries' and keys').
     """
     from tensor_engine import Mono
-    g = Graph(seq=Mono.of(seq=1))
+    g = Graph(seq=Mono.of(seq=1) if seq is None else seq)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     if grow == "heads":
         heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
@@ -201,7 +203,9 @@ def attention_block(output: str = "plain", unit: bool = False, grow: str = "head
         heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     a = g.norm(h, "ln")
-    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
+    values = g.norm(g.linear(g.input("value_tokens", vocab), d, "value_embed"), "value_ln") if own_values else a
+    v = g.linear(values, (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     if output == "scaled":
