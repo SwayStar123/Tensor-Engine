@@ -1705,6 +1705,14 @@ def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = Fals
     return einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
 
 
+def _unregistered(graph: fx.Graph) -> fx.Graph:
+    """``graph`` without fx's ``is_wrapped`` marks: for each, every recompile's code calls ``fx.wrap``, which adds that
+    code's globals to fx's process-wide patch table for good, and every later trace patches them all."""
+    for node in graph.nodes:
+        node.meta.pop("is_wrapped", None)
+    return graph
+
+
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
@@ -1721,7 +1729,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         generators = _global_generators()        # not a user torch.Generator or CUDA's
         states = [get() for get, _ in generators]
         try:
-            graph = tracer.trace(m)
+            graph = _unregistered(tracer.trace(m))
             if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
                 return stacks_as_cat(fx.GraphModule(m, graph))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
