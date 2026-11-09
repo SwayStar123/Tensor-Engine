@@ -74,7 +74,8 @@ SHARES_TOO_COMPLEX = {
                     "bound), the sound reading, the expert inputs' init gaining granularity^-1/2 (LINEAR_INIT_FORWARD); "
                     "the indexers keep their None share"),
 }
-# Adam's capped uses per DeepSeek version, in contraction order
+
+
 class _Capped:
     """Equal to the `CAPPED_ISSUE` pinning ``use``."""
     __hash__ = None

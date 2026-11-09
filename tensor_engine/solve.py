@@ -4338,7 +4338,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _with_issues(derivation, issues: list[str]):
-    """A shallow copy of ``derivation`` with ``issues`` added: the one an evaluation memo holds stays without them."""
+    """A shallow copy of ``derivation`` with ``issues`` added (a fresh list; every other field shared): the one an
+    evaluation memo holds stays without them."""
     out = copy.copy(derivation)
     out.issues = derivation.issues + issues
     return out

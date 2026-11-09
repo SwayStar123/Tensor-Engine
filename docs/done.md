@@ -2,8 +2,8 @@
 - **Master defects (task 102, 2026-11-09).** #142's fixed-size built-gradient cut is the TP limit's (checked);
   replica and tied_roundtrip expectations re-derived, V4.1's k = 1 router refusal asserted; a use whose built share
   outgrows the cap is pinned alone; a capped sweep is ScaleTooComplex, caught where Unsettled was; sweeps moving by one
-  ratio the solve refuses stop early. test_damping_regime's DeepSeek case: #135 made a mid-sweep cap an unsettled
-  stream `built_parts` re-read per axis (hours), #142's correct cut moved DeepSeek-V4's shares over the cap (derivation
+  ratio the solve refuses stop early. test_damping_regime's DeepSeek case: #135 read a mid-sweep cap as unsettled, so
+  `built_parts` re-read it per axis (hours), #142's correct cut moved DeepSeek-V4's shares over the cap (derivation
   ~100 s -> ~350 s); it now runs the full damping report (new work) in ~12 min. Onset reads no init-scale peak it does
   not size by (readout_into_stack(final_norm=True) compares under Adam / Muon); coord reads a refused arm as
   undetermined. The solve.py NameError was not reachable (the lambda ran inside its except block).
