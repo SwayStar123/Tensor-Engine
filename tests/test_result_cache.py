@@ -370,7 +370,7 @@ def test_failures_and_untrackable_tests_always_run(tmp_path):
     assert second.status["test_mixed.py::test_fail"] == "FAILED"
     untrackable = next(line for line in second.out.splitlines() if line.startswith("result cache: untrackable:"))
     assert sorted(untrackable.removeprefix("result cache: untrackable: ").split(", ")) == [
-        "1 draws from the unseeded global random state", "1 runs a subprocess"]
+        "1 draws from an unseeded global generator", "1 runs a subprocess"]
     edit(project, "sample_tests/test_mixed.py", "1 + 1 == 3", "1 + 1 == 2")
     third = run(project)
     assert (third.ran, third.cached, third.why) == (3, 2, "2 untrackable, 1 changed")

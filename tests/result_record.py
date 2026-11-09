@@ -75,7 +75,7 @@ def stat_digest(rel: str) -> str:
 
 def listing_digest(rel: str) -> str:
     try:
-        names = sorted(n for n in os.listdir(REPO / rel) if n not in SKIP_PARTS)
+        names = sorted(n for n in os.listdir(REPO / rel) if n not in SKIP_PARTS)  # test-select: hashed, not loaded
     except OSError:
         return "absent"
     return source_index.digest("\0".join(names))
@@ -92,14 +92,15 @@ def module_file(name: str) -> str | None:
 
 class Record:
     """What one frame (a test, a fixture's setup, a module's import, a collection) ran, read and linked to."""
-    __slots__ = ("codes", "files", "reads", "flags", "links", "closure", "__weakref__")
+    __slots__ = ("codes", "files", "reads", "flags", "links", "fills", "closure", "__weakref__")
 
     def __init__(self):
         self.codes = set()
         self.reads = set()      # ("f" | "s" | "d", relative path)
         self.flags = set()
         self.files = set()      # the files whose code ran (whose module state it may have changed)
-        self.links = set()
+        self.links = set()      # records it depends on, flags included (fixtures, imports, collections, module state)
+        self.fills = set()      # cache fills it read (`Fills`): their records' pieces; their flags are added on read
         self.closure = None     # (bits, flags) once closed
 
 
@@ -267,10 +268,8 @@ class Recorder:
         self.stack: list[Record] = []
         self.importing: list[tuple[dict, Record]] = []     # (module globals, record) of the imports in progress
         self.imports: dict[str, Record] = {}            # module file -> the record of its import
-        self.lru = weakref.WeakValueDictionary()        # id -> a repository function's lru_cache wrapper
-        self.lru_counts: dict[int, tuple[int, int]] = {}
-        self.lru_fills: dict[int, list[Record]] = {}
-        self.property_fills: dict[tuple[int, str], Record] = {}
+        self.filling: list[set] = []        # the flags of the cache entries being computed now
+        self.property_fills: dict[tuple[int, str], Fills] = {}
         self.state: dict[tuple[str, str], tuple[int, int]] = {}    # (module file, global) -> (id, size)
         self.module_fills: dict[str, list[Record]] = {}
         self.namespaces: dict[str, dict] = {}
@@ -293,9 +292,8 @@ class Recorder:
 
         def lru_cache(maxsize=128, typed=False):
             if callable(maxsize) and isinstance(typed, bool):
-                return self._register(real_lru(maxsize, typed), maxsize)
-            decorate = real_lru(maxsize, typed)
-            return lambda function: self._register(decorate(function), function)
+                return self._tracked_cache(maxsize, real_lru(128, typed))
+            return lambda function: self._tracked_cache(function, real_lru(maxsize, typed))
         functools.lru_cache = lru_cache
         functools.cached_property = _tracked_property(self)
         for name in CLOCKS:
@@ -336,17 +334,6 @@ class Recorder:
     def _settle(self, modules=None):
         """Charge the cache and module-state changes since the last settle to the frame running now."""
         top = self.stack[-1] if self.stack else None
-        for key, wrapper in list(self.lru.items()):
-            info = wrapper.cache_info()
-            hits, misses = self.lru_counts.get(key, (0, 0))
-            if info.hits < hits or info.misses < misses:        # cleared
-                self.lru_fills[key] = []
-            elif top is not None:
-                if info.hits > hits:
-                    top.links.update(self.lru_fills.get(key, ()))
-                if info.misses > misses:
-                    self.lru_fills.setdefault(key, []).append(top)
-            self.lru_counts[key] = info.hits, info.misses
         self._check_state(top, modules)
 
     def _check_state(self, top, modules):
@@ -423,7 +410,7 @@ class Recorder:
             if rel is None:
                 return
             if (mode and any(c in mode for c in "wax+")) or (mode is None and flags & WRITE):
-                top.flags.add(f"writes {rel}")
+                self.flag(f"writes {rel}")
             elif not sys._getframe(1).f_code.co_filename.startswith("<frozen importlib"):
                 top.reads.add(("f", rel))
         elif event in ("os.listdir", "os.scandir"):
@@ -431,9 +418,11 @@ class Recorder:
                 top.reads.add(("d", rel))
         elif event in SPAWNS:
             if not self.declared:
-                top.flags.add("runs a subprocess")
+                self.flag("runs a subprocess")
+                if os.environ.get("RCDEBUG"):
+                    import traceback; open(os.environ["RCDEBUG"], "a").write("SPAWN\n" + "".join(traceback.format_stack(limit=14)))
         else:
-            top.flags.add("uses the network")
+            self.flag("uses the network")
 
     def _statting(self, stat):
         @functools.wraps(stat)
@@ -449,15 +438,59 @@ class Recorder:
         def read():
             caller = sys._getframe(1).f_code.co_filename      # a library's timeout or log is not a dependency
             if self.stack and not self.busy and caller.startswith(PREFIX) and caller not in OWN_FILES:
-                self.stack[-1].flags.add("reads the clock")
+                self.flag("reads the clock")
+                if os.environ.get("RCDEBUG"):
+                    import traceback; open(os.environ["RCDEBUG"], "a").write("CLOCK\n" + "".join(traceback.format_stack(limit=4)))
             return clock()
         return read
 
-    def _register(self, wrapper, function):
+    def _tracked_cache(self, function, decorate):
+        """``decorate(function)`` (an lru_cache), wrapped so that a call links the frames that computed its entries
+        (dependencies only) and adds the flags raised while computing one: not every flag of those frames."""
         code = getattr(function, "__code__", None)
-        if code is not None and code.co_filename.startswith(PREFIX):
-            self.lru[id(wrapper)] = wrapper
-        return wrapper
+        if code is None or not code.co_filename.startswith(PREFIX) or code.co_filename in OWN_FILES:
+            return decorate(function)
+        recorder, fills = self, [Fills()]
+
+        @functools.wraps(function)
+        def compute(*args, **kwargs):
+            return recorder.computing(fills[0], function, args, kwargs)
+        cached = decorate(compute)
+
+        @functools.wraps(function)
+        def call(*args, **kwargs):
+            if recorder.stack and not recorder.busy:
+                recorder.read(fills[0])
+            return cached(*args, **kwargs)
+
+        def cache_clear():
+            fills[0] = Fills()      # frames that read the old entries keep their link
+            cached.cache_clear()
+        call.cache_info, call.cache_clear, call.cache_parameters = cached.cache_info, cache_clear, cached.cache_parameters
+        return call
+
+    def computing(self, fills, function, args, kwargs):
+        """``function(*args, **kwargs)`` computing a cache entry: the frame running is its filler."""
+        if self.stack:
+            fills.records.append(self.stack[-1])
+        self.filling.append(fills.flags)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            self.filling.pop()
+
+    def read(self, fills):
+        top = self.stack[-1]
+        top.fills.add(fills)
+        if fills.flags:
+            top.flags |= fills.flags
+            for active in self.filling:
+                active |= fills.flags
+
+    def flag(self, text):
+        self.stack[-1].flags.add(text)
+        for active in self.filling:
+            active.add(text)
 
     # ---- closure
     def close(self, record: Record):
@@ -484,21 +517,27 @@ class Recorder:
                 else:
                     roots |= {("b", rel, name) for name in at[1]} or {("e", rel)}
         bits, flags = self.pieces.closure(roots), set(record.flags)
-        linked, touched = list(record.links), set()
-        while linked:
-            for other in linked:
-                other_bits, other_flags = self._close(other)
-                bits |= other_bits
-                flags |= other_flags
-            linked = []
+        # (record, whether its flags count): links bring flags, what other frames left (fills, module state) does not
+        pending = [(other, True) for other in record.links]
+        pending += [(filler, False) for fills in list(record.fills) for filler in list(fills.records)]
+        touched = set()
+        while True:
+            for other, flagged in pending:
+                if other is not record:
+                    other_bits, other_flags = self._close(other)
+                    bits |= other_bits
+                    flags |= other_flags if flagged else set()
+            pending = []
             for bit, rel in list(self.pieces.touch_bits.items()):
                 if bits >> bit & 1 and rel not in touched:
                     touched.add(rel)
                     if rel in EARLY:
                         bits |= 1 << self.pieces.bit(("f", rel))
-                    if rel in self.imports and self.imports[rel] is not record:
-                        linked.append(self.imports[rel])
-                    linked.extend(r for r in self.module_fills.get(rel, ()) if r is not record)
+                    if rel in self.imports:
+                        pending.append((self.imports[rel], True))
+                    pending += [(filler, False) for filler in self.module_fills.get(rel, ())]
+            if not pending:
+                break
         if running:
             record.closure = None
             return bits, frozenset(flags)
@@ -513,6 +552,15 @@ RECORDER: Recorder | None = None     # this process's, once `tests.result_cache`
 def declared(sources):
     """Context: the child processes it spawns read exactly ``sources`` (files): they are read, no spawn is a flag."""
     return _Declared(RECORDER, sources) if RECORDER is not None else contextlib.nullcontext()
+
+
+class Fills:
+    """The frames that computed a cache's entries, and the flags raised while computing them."""
+    __slots__ = ("records", "flags")
+
+    def __init__(self):
+        self.records: list[Record] = []
+        self.flags: set[str] = set()
 
 
 class _Declared:
@@ -551,9 +599,8 @@ def _size(value, namespace):
         return len(value)
     if isinstance(value, type):
         return len(vars(value)) if value.__module__ == namespace.get("__name__") else None
-    module = getattr(type(value), "__module__", "")
-    if hasattr(value, "__dict__") and not isinstance(value, (type(sys), functools.partial)) and (
-            module.split(".")[0] in ("tensor_engine", "tests", "experiments", "tools")):
+    defined = getattr(sys.modules.get(getattr(type(value), "__module__", "")), "__file__", None) or ""
+    if hasattr(value, "__dict__") and not isinstance(value, (ModuleType, functools.partial)) and relative(defined):
         return len(vars(value))
     return None
 
@@ -568,16 +615,13 @@ def _tracked_property(recorder):
         def __get__(self, instance, owner=None):
             if instance is None:
                 return self
+            key = id(instance), self.attrname
+            if recorder.stack and not recorder.busy and (fills := recorder.property_fills.get(key)) is not None:
+                recorder.read(fills)
             value = instance.__dict__.get(self.attrname, _MISSING)
-            stack = recorder.stack
-            if value is not _MISSING:
-                fills = recorder.property_fills.get((id(instance), self.attrname))
-                if fills is not None and stack and stack[-1] is not fills:
-                    stack[-1].links.add(fills)
-                return value
-            value = super().__get__(instance, owner)
-            if stack:
-                recorder.property_fills[id(instance), self.attrname] = stack[-1]
+            if value is _MISSING:
+                fills = recorder.property_fills[key] = Fills()
+                value = recorder.computing(fills, super().__get__, (instance, owner), {})
             return value
 
         def __set__(self, instance, value):
@@ -589,7 +633,8 @@ def _tracked_property(recorder):
 
 
 class State:
-    """The process-wide settings a test may leave changed, and the global random generators' states."""
+    """The process-wide settings a test may leave changed, and the states of the global generators seeded from the
+    operating system (python's and numpy's: a test drawing from them unseeded differs from run to run)."""
 
     def __init__(self):
         import numpy
@@ -598,7 +643,7 @@ class State:
                          torch.are_deterministic_algorithms_enabled(), torch.get_float32_matmul_precision(),
                          tuple(sorted(numpy.geterr().items())), str(numpy.get_printoptions()), os.getcwd(),
                          tuple(sys.path), sorted((k, v) for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"))
-        self.random = (random.getstate(), _numpy_state(), torch.random.get_rng_state())
+        self.random = (random.getstate(), numpy.random.get_state(legacy=False))
         self.seeds = SEEDS[0]
 
 
@@ -607,19 +652,22 @@ def global_state() -> State:
 
 
 def random_flags(before: State) -> set[str]:
-    """``{"draws from the unseeded global random state"}`` when the test advanced a global generator it never seeded."""
+    """``{"draws from an unseeded global generator"}`` when the test advanced python's or numpy's global generator
+    without seeding it."""
     after = State()
-    drew = (before.random[0] != after.random[0] or not _same(before.random[1], after.random[1])
-            or not bool((before.random[2] == after.random[2]).all()))
-    return {"draws from the unseeded global random state"} if drew and SEEDS[0] == before.seeds else set()
+    drew = before.random[0] != after.random[0] or not _same(before.random[1], after.random[1])
+    return {"draws from an unseeded global generator"} if drew and SEEDS[0] == before.seeds else set()
 
 
 SEEDS = [0]     # calls of a global generator's seed function so far
+TORCH_SEED: list = []     # (torch's unpatched manual_seed, its seed in a fresh process)
 
 
-def _numpy_state():
-    import numpy
-    return numpy.random.get_state(legacy=False)
+def fresh_torch_generator():
+    """Give torch's global generator its state in a fresh process: its draws (deterministic per process, so set by the
+    tests that ran before) no longer depend on the order or on which tests a cached run skips."""
+    seed, initial = TORCH_SEED[0]
+    seed(initial)
 
 
 def _same(a, b) -> bool:
@@ -638,11 +686,11 @@ def _counting(seed):
 
 
 def patch_seeds():
-    """Count every seeding of the global generators (once torch is imported with its thread count: importing it here
-    first would give every xdist worker all the cores' threads). The repository calls them as module attributes."""
+    """Count every seeding of python's and numpy's global generators (the repository calls them as module attributes);
+    note torch's fresh seed. Called once torch is imported with its thread count (importing it here first would give
+    every xdist worker all the cores' threads)."""
     import numpy
     import torch
     random.seed = _counting(random.seed)
     numpy.random.seed = _counting(numpy.random.seed)
-    torch.manual_seed = torch.random.manual_seed = _counting(torch.random.manual_seed)
-    torch.seed = torch.random.seed = _counting(torch.random.seed)
+    TORCH_SEED.append((torch.random.manual_seed, torch.initial_seed()))

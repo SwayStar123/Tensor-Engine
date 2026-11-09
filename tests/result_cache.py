@@ -80,7 +80,7 @@ class DirStore:
         (self.root / key).unlink(missing_ok=True)
 
     def list(self, prefix):
-        for path in sorted(self.root.glob(f"{prefix}*")):
+        for path in sorted(self.root.glob(f"{prefix}*")):  # test-select: the store's blobs, not sources
             yield (path.relative_to(self.root).as_posix(),
                    datetime.fromtimestamp(path.stat().st_mtime, timezone.utc), path.stat().st_size)
 
@@ -119,7 +119,7 @@ class Cache:
         self.entries = []           # (nodeid, outcome, flags, bits) of the tests this process ran
         self.outcomes: dict[str, str] = {}
         self.collected: dict[str, result_record.Record] = {}
-        self.leaked = None
+        self.leaks = result_record.Fills()     # the records of the tests that left global state changed
         self.hidden = []
         self.fixture_events = 0
         self.shared = None
@@ -164,7 +164,8 @@ class Cache:
     def finish(self, session):
         if self.store is None or self.verify == "hits":     # a partial run: its blob would drop the other records
             return
-        segments = [s for path in sorted(self.shared.glob("records-*.npz")) for s in load(path.read_bytes())]
+        records = sorted(self.shared.glob("records-*.npz"))  # test-select: the workers' records, not sources
+        segments = [s for path in records for s in load(path.read_bytes())]
         for segment in segments:    # a pass and a failure on the same dependencies
             for row, nodeid in enumerate(segment.nodeids):
                 before, now = self.decisions.get(nodeid), segment.outcomes[row]
@@ -340,20 +341,21 @@ def pytest_terminal_summary(terminalreporter, config):
     if cache.worker is not None:
         return
     reasons = Counter()
-    for path in cache.shared.glob("reasons-*.json"):
+    for path in cache.shared.glob("reasons-*.json"):  # test-select: the workers' counts, not sources
         reasons.update(json.loads(path.read_text()))
     ran = sum(n for r, n in reasons.items() if r != HIT)
     why = ", ".join(f"{n} {r}" for r, n in reasons.most_common() if r != HIT)
     terminalreporter.write_line(f"result cache: {ran} ran, {reasons[HIT]} cached ({why or 'no misses'})")
-    for kind in ("changed", "untrackable"):
+    for kind in ("changed", "untrackable", "leaks global state"):
         detail = Counter()
-        for path in cache.shared.glob("details-*.json"):
+        for path in cache.shared.glob("details-*.json"):  # test-select: the workers' counts, not sources
             detail.update(json.loads(path.read_text()).get(kind, {}))
         if detail:
             terminalreporter.write_line(f"result cache: {kind}: " + ", ".join(f"{n} {d}" for d, n in
                                                                              detail.most_common(12)))
     if cache.verify:
-        hidden = [n for path in cache.shared.glob("hidden-*.json") for n in json.loads(path.read_text())]
+        found = cache.shared.glob("hidden-*.json")  # test-select: the workers' findings, not sources
+        hidden = [n for path in found for n in json.loads(path.read_text())]
         terminalreporter.write_line(f"result cache verify: {len(hidden)} hidden failures", red=bool(hidden),
                                     bold=True)
         for nodeid in hidden:
@@ -393,17 +395,25 @@ class Recording:
                     record.links.add(linked)
             if (collected := cache.collected.get(str(item.path))) is not None:
                 record.links.add(collected)
+            record.fills.add(cache.leaks)      # what earlier tests left changed: their pieces, not their flags
             bits, flags = RECORDER.close(record)
             flags = set(flags) | result_record.random_flags(before)
-            if cache.leaked:
-                flags.add(f"runs after {cache.leaked} leaked global state")
             if before.settings != result_record.global_state().settings and cache.fixture_events == fixtures:
-                cache.leaked = item.nodeid
+                cache.leaks.records.append(record)
+                cache.details.setdefault("leaks global state", Counter())[item.nodeid] += 1
             outcome = outcome_of(cache.outcomes.pop(item.nodeid, []))
             if flags:
                 cache.entries.append((item.nodeid, "untrackable", "; ".join(sorted(flags)), 0))
             elif outcome is not None:
                 cache.entries.append((item.nodeid, outcome, "", bits))
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_setup(self, item):
+        result_record.fresh_torch_generator()
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_call(self, item):
+        result_record.fresh_torch_generator()
 
     def pytest_runtest_logreport(self, report):
         cache = self.cache
