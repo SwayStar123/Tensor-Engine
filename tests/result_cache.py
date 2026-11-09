@@ -481,7 +481,7 @@ class Recording:
             RECORDER.pop(record)
             fixturedef.result_record = record
             if fixturedef.cached_result is not None:    # its value: what a test changes in it, a later one reads
-                RECORDER.watched[f"fixture {fixturedef.argname} {id(fixturedef)}"] = fixturedef.cached_result[0]
+                RECORDER.watch(f"fixture {fixturedef.argname} {id(fixturedef)}", fixturedef.cached_result[0])
 
 
 def start_digest(item, state) -> str:

@@ -421,6 +421,12 @@ class Recorder:
         for owner, value in list(self.watched.items()):
             self._compare(top, owner, "", value, {})
 
+    def watch(self, owner: str, value):
+        """Track a higher-scope fixture's value from now (its first user's changes to it count)."""
+        self.watched[owner] = value
+        with self.quiet():
+            self._compare(None, owner, "", value, {})
+
     def _compare(self, top, owner, name, value, namespace):
         """Charge ``top`` with a change of ``owner``'s global ``name`` (or watched value) since the last look."""
         try:

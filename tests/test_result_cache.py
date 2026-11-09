@@ -552,6 +552,56 @@ def test_write(tmp_path_factory):
 def test_read(tmp_path_factory):
     assert (tmp_path_factory.getbasetemp() / "h.txt").read_text() in ("a", "b")
 '''}, "pkg/writer.py", '"a"', '"b"', {"test_a_write.py::test_write", "test_b_read.py::test_read"}),
+    # a module global rebound by a test of one file (a scalar) and read by a test of another
+    "scalar rebinding": (
+        {"pkg/cfg.py": 'MODE = "a"\nOPTS = {"k": 1}\n',
+         "sample_tests/test_a_set.py": 'from pkg import cfg\n\n\ndef test_set():\n    cfg.MODE = "b"\n',
+         "sample_tests/test_b_read.py": 'from pkg import cfg\n\n\ndef test_read():\n    assert cfg.MODE in ("a", "b", "c")\n'},
+        "sample_tests/test_a_set.py", '"b"', '"c"', {"test_a_set.py::test_set", "test_b_read.py::test_read"}),
+    # a value of a module-level dict replaced by a test (the length is unchanged)
+    "dict value": (
+        {"pkg/cfg.py": 'MODE = "a"\nOPTS = {"k": 1}\n',
+         "sample_tests/test_a_set.py": 'from pkg import cfg\n\n\ndef test_set():\n    cfg.OPTS["k"] = 2\n',
+         "sample_tests/test_b_read.py": 'from pkg import cfg\n\n\ndef test_read():\n    assert cfg.OPTS["k"] in (1, 2, 3)\n'},
+        "sample_tests/test_a_set.py", "= 2", "= 3", {"test_a_set.py::test_set", "test_b_read.py::test_read"}),
+    # a session fixture value mutated by a test of one file and read by a test of another
+    "session fixture": (
+        {"sample_tests/conftest.py": 'import pytest\n\n\n@pytest.fixture(scope="session")\ndef box():\n    return {}\n',
+         "sample_tests/test_a_set.py": 'def test_set(box):\n    box["v"] = 1\n',
+         "sample_tests/test_b_read.py": 'def test_read(box):\n    assert box["v"] in (1, 2)\n'},
+        "sample_tests/test_a_set.py", "= 1", "= 2", {"test_a_set.py::test_set", "test_b_read.py::test_read"}),
+    # a package data file read through pkgutil.get_data
+    "package data": (
+        {"pkg/data.txt": "x\n", "sample_tests/test_p.py": '''\
+import pkgutil
+
+
+def test_x():
+    assert pkgutil.get_data("pkg", "data.txt") in (b"x\\n", b"y\\n")
+'''}, "pkg/data.txt", "x", "y", {"test_p.py::test_x"}),
+    # a file's size (stat) read by a test; the file grows
+    "file size": (
+        {"sample_tests/size.txt": "ab\n", "sample_tests/test_f.py": '''\
+from pathlib import Path
+
+
+def test_x():
+    assert (Path(__file__).parent / "size.txt").stat().st_size > 0
+'''}, "sample_tests/size.txt", "ab", "abc", {"test_f.py::test_x"}),
+    # a module reloaded by one test (its import-time read of a file) and read by a test of another file
+    "reload": (
+        {"pkg/data.txt": "x\n", "pkg/m.py": '''\
+from pathlib import Path
+
+
+def _load():
+    return (Path(__file__).parent / "data.txt").read_text()
+
+
+TABLE = (_load(),)
+''', "sample_tests/test_a_reload.py": "import importlib\n\nfrom pkg import m\n\n\ndef test_a():\n    importlib.reload(m)\n",
+         "sample_tests/test_b_read.py": 'from pkg import m\n\n\ndef test_t():\n    assert m.TABLE[0] in ("x\\n", "y\\n")\n'},
+        "pkg/data.txt", "x", "y", {"test_a_reload.py::test_a", "test_b_read.py::test_t"}),
 }
 
 
@@ -674,6 +724,99 @@ def test_unseeded():
     assert (second.ran, second.cached, second.why) == (1, 1, "1 untrackable")
     assert second.status == {"test_n.py::test_seeded": "CACHED", "test_n.py::test_unseeded": "PASSED"}
     assert "result cache: untrackable: 1 draws unseeded randomness" in second.out
+
+
+SELECT = {"pytest.ini": "[pytest]\n", "pkg/__init__.py": "", "pkg/m.py": "X = 0\n", "sample_tests/test_sel.py": '''\
+from pkg import m
+
+
+def test_a():
+    m.X = 1
+
+
+def test_t():
+    assert m.X in (0, 1)
+'''}
+
+
+def test_a_selection_that_changes_the_tests_before_it_is_a_new_start(tmp_path):
+    # guards: a pass recorded with other tests of its file before it (or none) is reused only after the same ones
+    project = fresh(tmp_path, SELECT)
+    alone = run(project, "-k", "test_t")
+    assert (alone.ran, alone.cached, alone.why) == (1, 0, "1 no record")
+    full = run(project)
+    assert (full.ran, full.cached, full.why) == (2, 0, "1 no record, 1 an earlier test of its file ran")
+    assert set(full.status.values()) == {"PASSED"}
+    again = run(project)
+    assert (again.ran, again.cached) == (0, 2)
+    selected = run(project, "-k", "test_t")
+    assert (selected.ran, selected.cached, selected.why) == (1, 0, "1 start differs")
+    assert selected.status == {"test_sel.py::test_t": "PASSED"}
+
+
+def test_a_hook_adding_a_marker_changes_the_start(tmp_path):
+    # guards: markers (a conftest hook may add xfail, skip, ...) are part of what a pass was recorded with
+    project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/conftest.py": '''\
+import pytest
+
+XFAIL = []
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if item.name in XFAIL:
+            item.add_marker(pytest.mark.xfail(strict=True))
+''', "sample_tests/test_h.py": "def test_x():\n    assert 1 + 1 == 2\n"})
+    assert run(project).why == "1 no record"
+    edit(project, "sample_tests/conftest.py", "XFAIL = []", 'XFAIL = ["test_x"]')
+    result = run(project)
+    assert (result.ran, result.cached, result.why) == (1, 0, "1 start differs")
+    assert result.status == {"test_h.py::test_x": "FAILED"}      # the strict xfail of a passing test
+
+
+def test_a_pytest_run_started_by_a_test_is_a_plain_run(tmp_path):
+    # guards: a nested run inherits the environment but must neither record nor reuse
+    project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/test_n.py": '''\
+import subprocess
+import sys
+
+
+def test_x(tmp_path):
+    (tmp_path / "test_inner.py").write_text("def test_i():\\n    pass\\n")
+    out = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "tests.result_cache",
+                          str(tmp_path / "test_inner.py")], capture_output=True, text=True, cwd=tmp_path).stdout
+    assert "result cache: off (a plain run)" in out
+    assert "1 passed" in out
+'''})
+    result = run(project)
+    assert (result.ran, result.cached, result.why) == (1, 0, "1 no record")
+    assert result.status == {"test_n.py::test_x": "PASSED"}
+
+
+def test_secrets_and_the_formatted_clock_are_untrackable(tmp_path):
+    # guards: randomness from the operating system and a clock read without a time argument
+    project = fresh(tmp_path, {"pytest.ini": "[pytest]\n",
+                               "sample_tests/test_s.py": "import secrets\n\n\ndef test_s():\n    secrets.token_hex()\n",
+                               "sample_tests/test_t.py": 'import time\n\n\ndef test_t():\n    time.strftime("%H")\n'})
+    assert run(project).why == "2 no record"
+    second = run(project)
+    assert (second.ran, second.cached, second.why) == (2, 0, "2 untrackable")
+    assert set(second.status.values()) == {"PASSED"}
+
+
+def test_an_untrackable_record_vetoes_the_older_pass_after_a_revert(tmp_path):
+    # guards: reverting the edit that made a test untrackable must not revive the older pass on identical sources
+    plain = {"pytest.ini": "[pytest]\n", "sample_tests/test_w.py": "def test_w():\n    assert 1 + 1 == 2\n",
+             "sample_tests/test_v.py": "def test_v():\n    assert 1 + 1 == 2\n"}
+    project = fresh(tmp_path, plain)
+    assert run(project).why == "2 no record"
+    edit(project, "sample_tests/test_v.py", "    assert", "    import random\n    random.random()\n    assert")
+    drawn = run(project)
+    assert (drawn.ran, drawn.cached, drawn.why) == (1, 1, "1 changed")
+    (project.root / "sample_tests/test_v.py").write_text(plain["sample_tests/test_v.py"])
+    reverted = run(project)
+    assert (reverted.ran, reverted.cached, reverted.why) == (1, 1, "1 untrackable")
+    assert reverted.status == {"test_v.py::test_v": "PASSED", "test_w.py::test_w": "CACHED"}
 
 
 # ---- tests.source_index
