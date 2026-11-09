@@ -77,9 +77,9 @@ from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, conc
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
                           SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, NotMaximal, Propagation, Stated, Structure, attained_change_uncancelled,
-                          attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
+                          attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
@@ -2712,7 +2712,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
-        held, by_param = _held_stated(graph, derivation)
+        held, by_param, crossed_issues = _held_stated(graph, derivation)
+        derivation.issues.extend(crossed_issues)
         derivation.stated = tuple(dict.fromkeys(
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
         for name, items in by_param.items():      # each rule rests on the statement about itself
@@ -2861,11 +2862,13 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             return derivation
 
 
-def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]]]:
+def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]],
+                                                       list[NotMaximal | NotDerived]]:
     """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the parameters it
-    applies to (also by parameter, for their rules' provenance): crossed fans' inits held (`_crossed_fans`), the other
-    solved inits held, and coupled rules or built shares whose joint value is not derived. Read from
-    `Derivation.held_inits` and the notes of `Derivation.joint_optimality_unchecked`, each of which is one of these."""
+    applies to (also by parameter, for their rules' provenance): the other solved inits held, and coupled rules or built
+    shares whose joint value is not derived; and the crossed fans' inits held (`_crossed_fans`), stable but below their
+    joint stable bound, as `NotMaximal` issues. Read from `Derivation.held_inits` and the notes of
+    `Derivation.joint_optimality_unchecked`, each of which is one of these."""
     crossed = _crossed_fans(graph)
     by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
     held_crossed: dict[str, list[str]] = {}
@@ -2900,13 +2903,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
         for param in names:
             by_param[param] = by_param.get(param, ()) + (each(param),)
 
-    crossed_text = (". Each init is held at the product of its per-axis rules, below the joint maximal init "
-                    "min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its fans grow on different axes together "
-                    "(`solve._crossed_fans`)")
-    if held_crossed:
-        add(Stated("crossed-fan inits held", reasons(held_crossed) + crossed_text),
-            lambda name: Stated("crossed-fan inits held", reasons({name: held_crossed[name]}) + crossed_text),
-            held_crossed)
+    issues = [_crossed_init_held(graph, name, d.params[name].sigma, reasons({name: why}))
+              for name, why in sorted(held_crossed.items())]
     held_text = (": where several axes grow together each init keeps the product of its per-axis rules: stable, but "
                  "its joint maximality is not checked (the joint rays' learning rates and multipliers are solved at "
                  "those inits)")
@@ -2918,7 +2916,23 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
     if kept:
         add(Stated("per-axis product kept", reasons(kept) + kept_text),
             lambda name: Stated("per-axis product kept", reasons({name: kept[name]}) + kept_text), kept)
-    return tuple(stated), by_param
+    return tuple(stated), by_param, issues
+
+
+def _crossed_init_held(graph: Graph, name: str, sigma: Mono | Envelope, why: str) -> NotMaximal | NotDerived:
+    """A crossed fan's init held at the product of its per-axis rules: each axis's exponent is at most the per-axis
+    minimum of its uses' stable bounds min(fan_in^-1/2, fan_out^1/2 / fan_in), and a sum of per-axis minima is at most
+    the minimum of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on
+    different axes together. Not derived where the held init is not below that bound."""
+    bound = mono_min((-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
+                     if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral")
+    if not sigma.le(bound):
+        return NotDerived(f"coefficients not derived: {name}'s init is held at {sigma}, the product of its per-axis "
+                          f"rules ({why}), which exceeds the largest stable init of its uses {bound} on some ray", (name,))
+    return NotMaximal(f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why}): below the largest "
+                      f"stable init of its uses {bound} by up to {bound - sigma} on the rays where its fans grow on "
+                      "different axes together (`solve._crossed_fans`); its joint maximal init is not derived", (name,),
+                      f"uses of {name} whose fans grow on the same axes, or an init solved on the joint rays")
 
 
 class _UnverifiedInits(DerivationError):
@@ -4025,7 +4039,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
-HELD_KINDS = ("crossed-fan inits held", "inits held on joint rays", "per-axis product kept")   # `_held_stated`
+HELD_KINDS = ("inits held on joint rays", "per-axis product kept")   # `_held_stated`
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 

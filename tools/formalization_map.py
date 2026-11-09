@@ -333,10 +333,6 @@ ASSUMPTION_DISPOSITIONS = {
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities' and the route's score gradients, carried by the parameters upstream (`provenance.backward_regimes`)",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
-    "crossed-fan inits held": (
-        "conditional modelling assumption — the init keeps its per-axis product where its joint maximal init is not "
-        "returned (no certified atlas, the desiderata off it, shares that do not settle, a failed evaluation, "
-        "init-independent rays): stable, not maximal there"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound is proved only in "
                                "expectation under a last-matrix sign symmetry that gradient histories break; "
