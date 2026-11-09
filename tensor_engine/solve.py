@@ -77,7 +77,8 @@ from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, conc
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
                           NORM_EPS_DOMINANCE, STATED_DESIDERATA, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
+                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
+                          Stated, Structure,
                           attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -2470,11 +2471,14 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     return not x.le(y)
 
 
-def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal:
+def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal | None:
     """A step of gradient ``degree`` sized at the peak of ``r``'s two gradients is below its derived update while the
-    gradient sits at the smaller one: at init where the training one is the larger, in training where the init one is."""
+    gradient sits at the smaller one: at init where the training one is the larger, in training where the init one is.
+    None where neither exceeds the other on any ray."""
     when = [f"{at} by ({low} / {high})^{degree}" for at, low, high in
             (("at init", r.grad_init, r.grad), ("in training", r.grad, r.grad_init)) if above_somewhere(high, low)]
+    if not when:
+        return None
     return NotMaximal(f"{name}'s step, linear in its gradient, is sized at the larger of its training-scale gradient "
                       f"{r.grad} and init-scale one {r.grad_init} (`ParamResult.grad_peak`), so it is below its derived "
                       f"update {' and '.join(when)} on the rays where that ratio is below 1 (the decay derived from its lr "
@@ -2511,8 +2515,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    if r.grad_init != r.grad:
-                        d.issues.append(peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0]))
+                    if (gap := peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0])) is not None:
+                        d.issues.append(gap)
                     # a trained step below the update the derivation reads as attained
                     below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) else ()
                     read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
@@ -2565,24 +2569,38 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     return d
 
 
+def _matrix_consumers(graph: Graph, tensor: Tensor) -> set[str]:
+    """The matrix parameters first applied to ``tensor`` on each forward path from it."""
+    readers: dict[Tensor, list[Op]] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            readers.setdefault(t, []).append(op)
+    found, todo, seen = set(), [tensor], {tensor}
+    while todo:
+        for op in readers.get(todo.pop(), ()):
+            if op.param is not None and op.param.is_matrix:
+                found.add(op.param.name)
+            elif op.output not in seen:
+                seen.add(op.output)
+                todo.append(op.output)
+    return found
+
+
 def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
     """A feature concatenation's training backward reads each part's gradient slice at G + max(0, x_i - x_cat)
-    (`concat.SLICE`): attained where every trained consumer downstream steps with column response 1 (its column j
-    proportional to the input's, `Optimizer.column_response`); where some respond 0 (columns alike: each slice ~ G) it
-    is an upper bound over the parts it lifts, a `NotMaximal` issue on the parameters upstream of them. Each such
-    reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat has a consumer of another response."""
+    (`concat.SLICE`): the grown part of the first matrix applied to it on each path acts on cat(xs) (a deeper weight's
+    reaches it through that matrix's transpose). Attained where each such matrix steps with column response 1 (its
+    column j proportional to the input's, `Optimizer.column_response`); where some respond 0 (columns alike: each slice
+    ~ G; a frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the
+    parameters upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat
+    has a consumer of another response."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided = False
     for op in concats:
-        reached, consumers = {op.output}, set()
-        for later in graph.ops:
-            if any(t in reached for t in later.inputs):
-                reached.add(later.output)
-                trained = later.param is not None and later.param.name in d.params
-                if trained and d.params[later.param.name].mu is not None:
-                    consumers.add(later.param.name)
-        responses = {name: optimizer.column_response(graph.params[name], geometry[name]) for name in sorted(consumers)}
+        responses = {name: optimizer.column_response(graph.params[name], geometry[name])
+                     if name in d.params and d.params[name].mu is not None else 0
+                     for name in sorted(_matrix_consumers(graph, op.output))}
         if None in responses.values():
             undecided = True
             continue
@@ -2600,7 +2618,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
             d.issues.append(NotMaximal(
                 f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
                 f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its consumers "
-                f"{', '.join(alike)} build (their update's columns are alike, not proportional to the input's): the "
+                f"{', '.join(alike)} build (their update's columns are alike, or they are frozen): the "
                 "gradients upstream of that part are over-read by up to that, their eps above and gradient-linear lrs "
                 "below what they could be", params,
                 f"consumers of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
@@ -2972,15 +2990,17 @@ def _crossed_init_held(graph: Graph, name: str, sigma: Mono | Envelope, why: str
     """A crossed fan's init held at the product of its per-axis rules: each axis's exponent is at most the per-axis
     minimum of its uses' stable bounds min(fan_in^-1/2, fan_out^1/2 / fan_in), and a sum of per-axis minima is at most
     the minimum of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on
-    different axes together. Not derived where the held init is not below that bound."""
+    different axes together: by at most their gap, the other rows of the joint solve not being read. Not derived where
+    the held init is not below that bound."""
     bound = mono_min((-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
                      if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral")
     if not sigma.le(bound):
         return NotDerived(f"coefficients not derived: {name}'s init is held at {sigma}, the product of its per-axis "
                           f"rules ({why}), which exceeds the largest stable init of its uses {bound} on some ray", (name,))
     return NotMaximal(f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why}): below the largest "
-                      f"stable init of its uses {bound} by up to {bound - sigma} on the rays where its fans grow on "
-                      "different axes together (`solve._crossed_fans`); its joint maximal init is not derived", (name,),
+                      f"init its uses' fans keep stable, {bound} (`solve._crossed_fans`), by at most {bound - sigma} on "
+                      "the rays where its fans grow on different axes together; another binding row can hold its joint "
+                      "maximal init lower, which is not derived", (name,),
                       f"uses of {name} whose fans grow on the same axes, or an init solved on the joint rays")
 
 

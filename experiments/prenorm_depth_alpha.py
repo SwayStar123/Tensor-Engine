@@ -60,8 +60,8 @@ def _gained_derivation(alpha: float):
     graph = prenorm_mlp_stack(imposed, gain=True)
     independent = () if imposed is None else ("depth",)
     derivation = derive_for(graph, ADAM, Assumptions(), init_independent_of=independent)
-    if derivation.issues:
-        raise RuntimeError("gained pre-norm derivation failed: " + "; ".join(derivation.issues))
+    if derivation.unresolved:
+        raise RuntimeError("gained pre-norm derivation failed: " + "; ".join(derivation.unresolved))
     return graph, derivation
 
 
@@ -186,8 +186,8 @@ def _external_derivation(*, final_norm: bool, rms_eps: float, init_independent_o
     graph.loss(graph.linear(h, d_out, "W_out"))
     independent = ("depth",) if init_independent_of_depth else ()
     derivation = derive_for(graph, ADAM, Assumptions(), init_independent_of=independent)
-    if derivation.issues:
-        raise RuntimeError("external gained pre-norm derivation failed: " + "; ".join(derivation.issues))
+    if derivation.unresolved:
+        raise RuntimeError("external gained pre-norm derivation failed: " + "; ".join(derivation.unresolved))
     return graph, derivation
 
 
