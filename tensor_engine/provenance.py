@@ -294,7 +294,7 @@ def memoized(init: dict):
         _memo.reset(token)
 
 
-def _cached(kind: str, graph: Graph, init: dict | None, compute):
+def cached(kind: str, graph: Graph, init: dict | None, compute):
     memo = _memo.get()
     if init is None:
         init = {} if memo is None else memo["init"]
@@ -311,7 +311,7 @@ def init_provenance(graph: Graph, init: dict | None = None) -> InitProvenance:
     default the enclosing `memoized`'s) and the coherence of every growing contraction. A graph input is a source of its
     lineage only; a zero-init matrix is the source its updates build. A stream's start also carries what its other layers
     wrote, swept to a fixed point (`_layers`)."""
-    out = _cached("init", graph, init, lambda given: _init_provenance(graph, zero_params(graph, given)))
+    out = cached("init", graph, init, lambda given: _init_provenance(graph, zero_params(graph, given)))
     _refuse_undetermined(out)
     return out
 
@@ -606,7 +606,7 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
     over-approximation). Every consumer of these records reads the operands at init, where a deterministic operand
     (`InitProvenance.deterministic`: a zero-init map, zero-init queries' uniform softmax weights) meets nothing; in
     training they meet through the ops' change rules (`Assumptions.activation_alignment`, aligned by default)."""
-    return _cached("correlated", graph, init, lambda given: _correlated_operands(graph, given))
+    return cached("correlated", graph, init, lambda given: _correlated_operands(graph, given))
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:

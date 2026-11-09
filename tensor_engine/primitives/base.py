@@ -420,6 +420,10 @@ class Primitive:
         or fewer or more when they depend on the op's attributes (a variant of the kind)."""
         return self.assumes + coupled_examples(op)
 
+    def certificates(self, op: Op) -> dict:
+        """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
+        return {}
+
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
@@ -915,6 +919,21 @@ class Primitive:
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input leaves the output set by a normaliser's eps (`onset.Onset.eps_dominated`)."""
         return False
+
+    # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
+    flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
+
+    def odd_slots(self, op: Op) -> tuple:
+        """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
+        f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
+        return self.linear_inputs(op)
+
+    def flip_parity(self, op: Op, xs: list, w) -> Mapping:
+        """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;
+        ``w``: the parameter's, None without one or at zero): their common parity through a sum (`flip_sum`), else odd
+        in each odd slot (`odd_slots`) and generic in the rest."""
+        from ..measurable import odd_in, summed
+        return summed(xs, w) if self.flip_sum else odd_in(xs, w, self.odd_slots(op))
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:

@@ -365,8 +365,8 @@ VALUE_CHANGE_COHERENCE = Stated(
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Stated only where x may depend on W at init "
-    "(`linear.input_may_depend_on_weight`): otherwise W is independent of x and the reading is exact. The trained "
+    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Discharged at a use whose W is a certified random draw x does "
+    "not depend on (`measurable.independent_of_weight`): there the reading is exact. The trained "
     "W0 dx is read by the propagation split (claims.PROPAGATION_SPLIT), not here.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
@@ -928,15 +928,17 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
-    "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, gelu_tanh, relu6, "
-    "hardswish and hardsigmoid pair phi(z) with phi(-z) (relu6: E relu(z)^2 = v/2), so a skewed or shifted input (a "
-    "bias, a mean) can put the output below the bound")
+    "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
+    "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
+    "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
+    "paired ones where the input is odd under a certified sign flip (`measurable.symmetric_input`)")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "
     "(sum_{i != j} E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or "
-    "correlations, including those created by an earlier LayerNorm, violate this. The first-step rule plugs this "
+    "correlations, including those created by an earlier LayerNorm, violate this; discharged where each coordinate's "
+    "sign flips alone under a certified slice flip (`norm._uncorrelated_features`). The first-step rule plugs this "
     "expected mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed "
     "width), and its backward's (1 + r(2 - r))/n is not derived from a claim",
     consequence=("centred_mean_square",))

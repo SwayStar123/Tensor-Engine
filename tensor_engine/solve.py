@@ -66,7 +66,7 @@ from math import gcd
 import highspy
 import numpy as np
 
-from . import copies, crossover, parts, primitives, rule_memo, rules
+from . import copies, crossover, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -2533,10 +2533,11 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
     for name, stated in readings.items():
         by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
+    facts = measurable.analyse(graph)
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
-                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
+                by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
@@ -2587,10 +2588,10 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
     def degrees(t: Tensor) -> frozenset[int]:
         return frozenset().union(*(by_param[name] for name in upstream_params([t]) if name in by_param))
 
-    found = []
+    found, facts = [], measurable.analyse(graph)
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None
-        stated = primitives.of(op).stated(op, d.assumptions) + (capture.stated if capture is not None else ())
+        stated = measurable.stated(op, facts, d.assumptions) + (capture.stated if capture is not None else ())
         found += [Rise(s, op, degrees) for s in dict.fromkeys(stated) if s.rise is not None]
     return tuple(found)
 
@@ -5069,7 +5070,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
     from .provenance import correlated_operands     # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
-    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
+    facts = measurable.analyse(graph)
+    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1],
               *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]

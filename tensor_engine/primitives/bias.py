@@ -19,6 +19,7 @@ from .dependence import param_copies, pointwise
 
 class Bias(Primitive):
     kind = "bias"
+    flip_sum = True             # x + b
     sums = Sums.DECLARED
     elementwise = True
     layout_preserving = True

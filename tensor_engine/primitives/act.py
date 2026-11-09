@@ -317,6 +317,9 @@ class Act(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
+    def odd_slots(self, op):
+        return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
+
     # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
     def lipschitz_layouts(self, op):
         return True                    # entrywise

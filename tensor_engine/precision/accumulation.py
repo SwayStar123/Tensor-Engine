@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
+from .. import measurable
 from ..assumptions import BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, Choice, Stated
 from ..claims import ROUND_NEAREST_STALL
 from ..exponents import Mono, Scale
@@ -60,14 +61,17 @@ def accumulation_errors(d, fmt: Format, rounding: Rounding | str,
                         base_lengths: Mapping[tuple[str, str], int] | None = None) -> tuple[AccumulationError, ...]:
     """Every sum of the derivation ``d``'s graph with an ``fmt`` accumulator; ``base_lengths``: (op output, sum's
     ``what``) -> its number of terms at the base sizes. An op whose sums are not declared raises."""
-    return tuple(e for op in d.graph.ops for e in op_errors(d, op, fmt, rounding, base_lengths))
+    facts = measurable.of_derivation(d)
+    return tuple(e for op in d.graph.ops for e in op_errors(d, op, fmt, rounding, base_lengths, facts))
 
 
-def op_errors(d, op, fmt: Format, rounding: Rounding | str,
-              base_lengths: Mapping[tuple[str, str], int] | None = None) -> tuple[AccumulationError, ...]:
-    """`accumulation_errors` of one op of ``d``'s graph."""
+def op_errors(d, op, fmt: Format, rounding: Rounding | str, base_lengths: Mapping[tuple[str, str], int] | None = None,
+              facts: measurable.Facts | None = None) -> tuple[AccumulationError, ...]:
+    """`accumulation_errors` of one op of ``d``'s graph (``facts``: its `measurable.of_derivation`)."""
     rounding, base_lengths = Rounding(rounding), base_lengths or {}
-    return tuple(_error(op.output.name, s, fmt, rounding, base_lengths.get((op.output.name, s.what)))
+    found = measurable.discharged(op, facts or measurable.of_derivation(d))     # readings certified at this use
+    return tuple(_error(op.output.name, replace(s, assumes=tuple(a for a in s.assumes if a not in found)), fmt, rounding,
+                        base_lengths.get((op.output.name, s.what)))
                  for s in of(op).accumulations(op, d))
 
 
