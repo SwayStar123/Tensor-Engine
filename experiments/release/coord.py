@@ -16,6 +16,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import Mono, crossover
+from tensor_engine.claims import LACK_OF_FIT_LEVEL
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
@@ -278,7 +279,8 @@ def lack_of_fit_basis(exponents, ratios, mean):
 def null_distance(centre, cov, basis, null, seeds):
     """D² = min over m in K = {Qᵀρ : lo ≤ ρ ≤ hi} of ``seeds`` (centre − m)ᵀ cov⁻¹ (centre − m), Q = ``basis`` (W × p),
     ``null`` {"lo", "hi"} per width, over the leading axes of ``centre`` (..., p) and ``cov`` (..., p, p): K is an
-    interval at p = 1 (closed form), else a bounded least squares in ρ (BVLS on C⁻¹Qᵀ, C cov's Cholesky factor)."""
+    interval at p = 1 (closed form, `claims.LACK_OF_FIT_DISTANCE_SCALAR`), else a bounded least squares in ρ (BVLS on
+    C⁻¹Qᵀ, C cov's Cholesky factor; its minimum is the infimum `claims.LACK_OF_FIT_LEVEL` reads up to the solver)."""
     q = np.asarray(basis, dtype=float)
     lo, hi = np.asarray(null["lo"], dtype=float), np.asarray(null["hi"], dtype=float)
     centre, cov = np.asarray(centre, dtype=float), np.asarray(cov, dtype=float)
@@ -376,17 +378,18 @@ def low_side(e, power, drops, ratios, seeds, null=None, scale=None):
 def tested_null(fit, level):
     """(the box ρ ranges over in the null set `lack_of_fit` tests ``fit`` against at ``level``, Hotelling's level
     there). An exact law (box {0}), or ``fit`` normalised by its own seeds: ``fit["null"]`` at ``level``. A mixed row
-    normalised by a pilot (``fit["scale"]``: mean m_p, sd s, n seeds): ρ' = ρ m / m_p with m / m_p > 0, and γ = level / 2
-    bounds it above, m_w / m_p,w ≤ 1 + e_w, e_w = t_{n−1}(1 − γ / W) s_w / (√n m_p,w), at every width with probability
-    ≥ 1 − γ (one-sided Student t per width, Bonferroni over the W widths); the box scaled by [0, 1 + e] is tested at
-    level / 2, so the level is ≤ level (`low_side`)."""
+    normalised by a pilot (``fit["scale"]``: mean m_p, sd s, n seeds): ρ' = ρ m / m_p with m / m_p > 0, and γ (the
+    level's coverage share) bounds it above, m_w / m_p,w ≤ 1 + e_w, e_w = t_{n−1}(1 − γ / W) s_w / (√n m_p,w), at every
+    width with probability ≥ 1 − γ (one-sided Student t per width, Bonferroni over the W widths); the box scaled by
+    [0, 1 + e] is tested at the rest, so the level is ≤ level (`claims.LACK_OF_FIT_LEVEL`)."""
     lo, hi = np.asarray(fit["null"]["lo"], dtype=float), np.asarray(fit["null"]["hi"], dtype=float)
     if fit["scale"] is None or not (lo.any() or hi.any()):
         return fit["null"], level
     n = fit["scale"]["seeds"]
-    grow = 1 + (stats.t.isf(level / (2 * len(lo)), n - 1) * np.asarray(fit["scale"]["sd"], dtype=float)
+    gamma = level * float(LACK_OF_FIT_LEVEL.value("coverage_share"))
+    grow = 1 + (stats.t.isf(gamma / len(lo), n - 1) * np.asarray(fit["scale"]["sd"], dtype=float)
                 / (math.sqrt(n) * np.asarray(fit["scale"]["mean"], dtype=float)))
-    return {"lo": np.minimum(lo * grow, 0).tolist(), "hi": np.maximum(hi * grow, 0).tolist()}, level / 2
+    return {"lo": np.minimum(lo * grow, 0).tolist(), "hi": np.maximum(hi * grow, 0).tolist()}, level - gamma
 
 
 def lack_of_fit(fit, level):

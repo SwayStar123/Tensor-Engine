@@ -39,6 +39,7 @@ from . import (act_lower, adam_limit, attention, calculus, coefficients, composi
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
 from . import dropout
+from . import gate_level
 from . import recurrence
 from . import depthmix
 # round 4
@@ -182,6 +183,7 @@ from .hyper_depth import *  # noqa: F401,F403
 from .sinkhorn_sensitivity import *  # noqa: F401,F403
 from .readouts import *  # noqa: F401,F403
 from .route_flips import *  # noqa: F401,F403
+from .gate_level import *  # noqa: F401,F403
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -198,7 +200,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              adam_sde_variants, stream_transport, uniform_in_time, clt, block_depth_two, vardim,
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts,
-                             route_flips)}
+                             route_flips, gate_level)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
