@@ -149,7 +149,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Generality audit 2, coverage and smell.** Derived invariances, frontend reach, hand-tolerance tests, string
   dispatch, hook growth. → `research/generality_audit.md` "3.", "4."
   S-1: fixed points with no exact solve (refused `_least_fixed_point`, copy deviations, stream noise and gradients)
-  still iterate under `MAX_STREAM_ITERATIONS`.
+  still iterate under `MAX_STREAM_ITERATIONS`, `INTERIOR_SWEEPS`, `PROBE_SWEEPS`.
 
 ## Verification (Lean)
 

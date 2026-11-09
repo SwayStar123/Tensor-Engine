@@ -1178,8 +1178,8 @@ def test_shifted_group_rejects_a_repeated_member():
     (lambda: dropout_mlp(p=0.2), {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}, True),
     (lambda: mlp(), None, False)])
 def test_non_laziness_is_stated_exactly_where_it_binds(graph, init, binds):
-    """`non-lazy tensors` is stated, in the derivation and on a rule, exactly where the derivation without it gives that
-    rule otherwise: the SP-initialised dropout MLP, which the pure order leaves lazy, and the muP MLP, which it does
+    """`non-lazy tensors` is stated, in the derivation and on a rule, on the rules dropping it moves where its enforced
+    solution is kept: the SP-initialised dropout MLP, which the pure order leaves lazy, and the muP MLP, which it does
     not."""
     on = derive_for(graph(), ADAM, init=init)
     without = derive_for(graph(), ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
@@ -1191,3 +1191,16 @@ def test_non_laziness_is_stated_exactly_where_it_binds(graph, init, binds):
     assert (STATED_DESIDERATA["non_lazy"] in on.stated) is binds
     rules = parameterize(on, ADAM)
     assert {name for name, rule in rules.items() if STATED_DESIDERATA["non_lazy"] in rule.assumes} == moved
+
+
+def test_desiderata_that_bind_only_together_are_stated_on_each():
+    """`solve._bound_by`: two families each redundant given the other (dropping either alone, the other forces the same
+    point) still bind together: what the solve without both moves rests on each. One that binds alone rests alone."""
+    x, y = Var("mu", "x"), Var("sigma", "y")
+    lazy, degenerate = (solve.Desideratum(family, (Affine.var(x),), "x") for family in DESIDERATA)
+    split = solve.Desideratum("stability", (Affine.var(y),), "a split")
+    solution, free = {x: F(0), y: F(0)}, {x: F(1), y: F(0)}
+    assert solve._bound_by(solution, (lazy, degenerate, split), lambda kept: solution if kept else free) == {
+        "non_lazy": frozenset({x}), "nondegenerate": frozenset({x})}
+    assert solve._bound_by(solution, (lazy, degenerate, split),
+                           lambda kept: solution if lazy in kept else free) == {"non_lazy": frozenset({x})}

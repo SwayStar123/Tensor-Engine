@@ -22,6 +22,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, Propagation
+from tests.test_held_rules import crossed_fans
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
@@ -423,10 +424,13 @@ def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeyp
     """Sampled pieces are not trusted for an init: where the component's atlas is not certified (here its budget is
     exhausted), the crossed fans' inits keep their per-axis product and the derivation says so."""
     monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 1)
-    d = derive_for(hourglass(), ADAM)
+    graph = hourglass()
+    d = derive_for(graph, ADAM)
     assert d.issues == []
     assert (d.params["merge"].sigma, d.params["split"].sigma) == (Mono.of(outer=-1), Mono.of(inner=-1))
-    assert any(note.reason.startswith("every sigma over (inner, outer): held") for note in d.joint_optimality_unchecked)
+    held = [note for note in d.joint_optimality_unchecked
+            if note.reason.startswith("every sigma over (inner, outer): held")]
+    assert held and all(set(note.owners) == crossed_fans(graph, ("inner", "outer")) for note in held)
 
 
 def test_noise_rows_built_from_the_previous_solve_are_frozen():

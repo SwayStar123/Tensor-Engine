@@ -370,7 +370,9 @@ class Derivation(DesiderataReport):
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
-    # by desideratum, the axes and joint rays where it bound: the solve without it puts a rule elsewhere (`_bound_by`)
+    # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
+    # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
+    # probe (`_solve_rows`' ``probe``)
     enforced: dict[str, tuple[str, ...]] = field(default_factory=dict)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
@@ -1949,6 +1951,7 @@ class RowLog:
         self.building = False
 
     def begin(self) -> None:
+        """Not reentrant: a `_build` nested in the one running would reset its rows (`_build_rows` nests none)."""
         self.building = True
         self.op, self.phase, self.nested = None, "", False
         self.calls: dict[tuple[int, str], list] = {}
@@ -2041,8 +2044,8 @@ probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
-    """`_solved_axis`, logged where a `solve_log` is live: the final `_solve`'s calls outside probes."""
-    solution = _solved_axis(rows, variables, order, axis, pinned, desiderata)
+    """`_solve_axis_unlogged`, logged where a `solve_log` is live: the final `_solve`'s calls outside probes."""
+    solution = _solve_axis_unlogged(rows, variables, order, axis, pinned, desiderata)
     log = _solve_log.get()
     if log is not None and log.final and not probing.get():
         log.calls.append(AxisSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
@@ -2050,7 +2053,7 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     return solution
 
 
-def _solved_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
+def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                  pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
     """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given rates (log-sizes
     proportional to them), over the points that also satisfy each of ``desiderata`` (`desiderata.enforce`).
@@ -3469,15 +3472,20 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 
-def _solve(*args, couplings: bool = False, **kwargs) -> Derivation:
-    """`_solve_rows`; where a `solve_log` is live, its axis solves are logged afresh, kept if it looks for couplings."""
+def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
+           couplings: bool = False, pinned_factors: dict[str, Mono] | None = None, hold_inits: bool = False,
+           every_level: bool = True) -> Derivation:
+    """`_solve_rows`; where a `solve_log` is live, its axis solves are logged afresh, kept if it looks for couplings.
+    Not reentrant under one log: a nested `_solve` would clear the calls of the one running."""
     log = _solve_log.get()
-    if log is None:
-        return _solve_rows(*args, couplings=couplings, **kwargs)
-    log.final = couplings
-    log.calls.clear()
-    log.derivation = _solve_rows(*args, couplings=couplings, **kwargs)
-    return log.derivation
+    if log is not None:
+        log.final = couplings
+        log.calls.clear()
+    derivation = _solve_rows(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams, couplings,
+                             pinned_factors, hold_inits, every_level)
+    if log is not None:
+        log.derivation = derivation
+    return derivation
 
 
 def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
@@ -3580,7 +3588,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
-    order_points: dict[str, tuple[dict, dict]] = {}     # axis -> (its pins, its rules) when the order violated one
+    # axis -> (its pins, its order, its rules) when the order violated one; `solved` can drop streams from the order
+    order_points: dict[str, tuple[dict, tuple, dict]] = {}
+    # axis -> the rule variables an order-choice probe on it moved by meeting the desiderata (`probe`)
+    probe_bound: dict[str, set[Var]] = {}
 
     def requested(axis) -> tuple[Desideratum, ...]:
         return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
@@ -3629,7 +3640,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 if mode[axis] == "enforced":
                     abandoned[axis] = _still_violates(failing)
                 else:           # the order's point, which the desiderata's bind is read against (`bound_on`)
-                    order_points[axis] = pins(axis), {v: values[v][axis] for v in order if v.kind in RULE_KINDS}
+                    order_points[axis] = (pins(axis), tuple(order),
+                                          {v: values[v][axis] for v in order if v.kind in RULE_KINDS})
                 mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
                 lowered = True
         for v in [v for v in order if v.kind in ("S", "Sprop")]:
@@ -3649,7 +3661,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         """With ``kept``, over the points meeting the desiderata as well (an order they exclude decides nothing). The
         solution meets them exactly, but their LP relaxation can be infeasible at the held values (a frozen read): then
         over the solution's own constraints, which can only report more choices, never miss one. A search out of
-        budget or an unbounded maximum concludes nothing (`OrderUnchecked`)."""
+        budget or an unbounded maximum concludes nothing (`OrderUnchecked`). On an axis the final solve leaves at the
+        order's point, the rules a kept probe puts elsewhere than the probe without the desiderata are where they
+        bind the order's choices (``probe_bound``)."""
         pinned = {**pins(axis), **held}
         objectives = [v for v in objectives if v not in pinned]
         if not objectives:
@@ -3658,9 +3672,14 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             try:
                 if kept and mode[axis] != "rejected" and enforced():
                     try:
-                        return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
+                        point = _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
                     except Infeasible:
                         pass
+                    else:
+                        if mode[axis] == "order" and (moved := _moved_rules(point, _probe(
+                                rows, variables, objectives, axis, pinned, requested(axis)))):
+                            probe_bound.setdefault(axis, set()).update(moved)
+                        return point
                 return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis))
             except (CaseSplitLimitError, Unbounded) as error:
                 raise OrderUnchecked(f"a probe on {axis}: {_reason(error)}") from error
@@ -3673,8 +3692,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     def bound_on(axis) -> dict[str, frozenset[Var]]:
         """`_bound_by` on an axis the desiderata were enforced on: against the order's point while its pins hold."""
         def without(kept):
-            if not kept and order_points[axis][0] == pins(axis):
-                return order_points[axis][1]
+            if not kept and order_points[axis][:2] == (pins(axis), tuple(order)):
+                return order_points[axis][2]
             return _probe(rows, variables, order, axis, pins(axis), stability + mandatory(axis) + kept)
         return _bound_by({v: values[v][axis] for v in order if v.kind in RULE_KINDS}, enforced(), without)
 
@@ -3750,6 +3769,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (fixed_point,)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     _state_bound(graph, derivation, {axis: bound_on(axis) for axis, how in mode.items() if how == "enforced"})
+    if probe_bound:         # a probe asks every family at once: the rules it moved rest on each
+        families = tuple(dict.fromkeys(item.family for item in enforced() if item.family in DESIDERATA))
+        _state_bound(graph, derivation, {axis: dict.fromkeys(families, frozenset(moved))
+                                         for axis, moved in probe_bound.items()})
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
@@ -3906,16 +3929,27 @@ def _still_violates(failing: tuple[str, ...]) -> str:
 def _bound_by(solution: dict[Var, Fraction], requested: tuple[Desideratum, ...], without) -> dict[str, frozenset[Var]]:
     """Where the desiderata ``requested`` bind a solve whose point is ``solution``: by desideratum, the rule variables
     (sigma, mu, alpha) the solve without its items puts elsewhere (``without(kept)``: that solve's point, None if it has
-    none). With no desideratum kept that solve is the order's, without the case splits that make them exact."""
+    none); where no family alone binds, the variables the solve without any of them moves, for every family. With no
+    desideratum kept that solve is the order's, without the case splits that make them exact."""
+    def moved(point) -> frozenset[Var]:
+        return _moved_rules(solution, point)
+
     found = {}
-    for family in dict.fromkeys(item.family for item in requested if item.family in DESIDERATA):
+    families = tuple(dict.fromkeys(item.family for item in requested if item.family in DESIDERATA))
+    for family in families:
+        # the stability splits stay while another family does: they move no rule off a point of the rows
         kept = tuple(item for item in requested if item.family != family)
-        point = without(kept if any(item.family in DESIDERATA for item in kept) else ())
-        moved = frozenset(v for v, x in solution.items()
-                          if v.kind in RULE_KINDS and (point is None or point.get(v) != x))
-        if moved:
-            found[family] = moved
+        if by_family := moved(without(kept if any(item.family in DESIDERATA for item in kept) else ())):
+            found[family] = by_family
+    if not found and len(families) > 1 and (jointly := moved(without(()))):
+        # each alone is redundant given the other, yet together they bind: every one rests the moved rules
+        found = dict.fromkeys(families, jointly)
     return found
+
+
+def _moved_rules(solution: dict[Var, Fraction], point: dict[Var, Fraction] | None) -> frozenset[Var]:
+    """The rule variables (sigma, mu, alpha) of ``solution`` that ``point`` (None: no point) puts elsewhere."""
+    return frozenset(v for v, x in solution.items() if v.kind in RULE_KINDS and (point is None or point.get(v) != x))
 
 
 def _probe(rows, variables, order, axis, pinned, requested) -> dict[Var, Fraction] | None:
@@ -3933,6 +3967,8 @@ def _state_bound(graph: Graph, d: Derivation, bound: dict[str, dict[str, frozens
     for label, found in bound.items():
         for family, moved in found.items():
             d.enforced[family] = tuple(dict.fromkeys(d.enforced.get(family, ()) + (label,)))
+            # a param-less free multiplier keys by its tensor, as the verdicts `_held_stated` reads do: its statement
+            # reaches `Derivation.stated` (`_derive_for`), no `Rule`
             for name in {_rule_param(graph, v) for v in moved}:
                 if STATED_DESIDERATA[family] not in d.param_stated.get(name, ()):
                     d.param_stated[name] = d.param_stated.get(name, ()) + (STATED_DESIDERATA[family],)
@@ -3940,9 +3976,12 @@ def _state_bound(graph: Graph, d: Derivation, bound: dict[str, dict[str, frozens
 
 def _rule_param(graph: Graph, v: Var) -> str:
     """The parameter whose rule ``v`` (a sigma, mu or alpha) is: a free multiplier's op's, if it has one."""
-    if v.kind != "alpha":
-        return v.owner
-    return next((op.param.name for op in graph.ops if op.output.name == v.owner and op.param is not None), v.owner)
+    return v.owner if v.kind != "alpha" else _output_param(graph, v.owner)
+
+
+def _output_param(graph: Graph, name: str) -> str:
+    """The parameter of the op whose output is ``name``, else ``name``."""
+    return next((op.param.name for op in graph.ops if op.output.name == name and op.param is not None), name)
 
 
 _FROZEN_NOTE = ("; it {} on a split at the previous solve's scales (a saturation's divisor or a trained scale: "

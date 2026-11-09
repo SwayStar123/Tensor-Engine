@@ -45,7 +45,7 @@ def capture(run) -> list[LexSolve]:
     calls = [LexSolve(c.rows, c.variables, c.order, c.axis, c.pinned, c.solution, c.desiderata,
                       requested=c.desiderata, enforced=bool(c.desiderata)) for c in log.calls]
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
-    # on an axis where it violated one: kept (`Derivation.enforced`) only if its point satisfied them exactly, and then it
+    # on an axis where it violated one: kept only if its point satisfied them exactly (`Derivation.unmet`), and then it
     # is what `derive` returns, so it is the one certified; a rejected attempt is followed by the order's own solve of the
     # same problem, which replaces it.
     seen: dict = {}

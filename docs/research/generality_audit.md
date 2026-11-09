@@ -21,10 +21,11 @@ Effort: S < 1 day, M days, L a week+.
 - **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
 - **L-9** rule-check links miss the leaky_relu family (`OpInfo` carries no slope) and exp on a sub-Gaussian input.
   Open list `L9_OPEN` in lean tests. M.
-- **S-1** fixed points still iterated under a cap where no exact solve covers them: `_sweep_changes` past a refused
-  `_least_fixed_point` (`NotUniform`, `Unsolved`, scale cap) and the copy-deviation rounds (`_sweep`,
-  `copies.deviations`), stream noise (`_propagate_noise`) and stream gradients (`_backward`), all under
-  `MAX_STREAM_ITERATIONS`; probes under `PROBE_SWEEPS`. Reported unsettled, never returned as rules. M.
+- **S-1** fixed points iterated under caps where no exact solve covers them. `MAX_STREAM_ITERATIONS` caps the
+  rounds and sweeps of `solve._sweep` (the forward / stream sweep: copy-deviation rounds, each round's
+  `_sweep_changes`), stream noise (`_propagate_noise`) and gradients (`_backward`); `INTERIOR_SWEEPS` caps the
+  interior and growing-piece refusals in `_sweep_changes` once `_least_fixed_point` refuses; `PROBE_SWEEPS` the
+  crossover probes. Reported unsettled, never returned as rules. M.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
@@ -73,9 +74,9 @@ Effort: S < 1 day, M days, L a week+.
 
 ## Closed
 - Group 5 (task 108): S-3 (`assumptions.Verdict` built where a multi-axis check is decided, read by kind),
-  S-2 (`coupled rules sampled` on each sampled rule and its export), A2-5 (a desideratum stated where the solve
-  without it differs, `Derivation.enforced` by desideratum), A2-7 (rows and rule calls logged by the LP context,
-  `solve.row_log` / `solve_log`; no `mock.patch` or row regex).
+  S-2 (`coupled rules sampled` on each sampled rule and its export), A2-5 (a desideratum stated, on an axis or ray
+  whose enforced solution was kept, on the rules dropping it moves; `Derivation.enforced` by desideratum), A2-7
+  (rows and rule calls logged by the LP context, `solve.row_log` / `solve_log`; no `mock.patch` or row regex).
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
 - Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1

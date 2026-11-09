@@ -1110,6 +1110,7 @@ def derive_propagation(d) -> Propagation:
     shares = {p.use: p.share for p in parts if p.change is not None}
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]
     if unsettled:
+        from . import solve
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
         along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
         for use in unsettled:
@@ -1117,9 +1118,9 @@ def derive_propagation(d) -> Propagation:
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
             shares[use] = Mono.from_dict({axis: 0 if q is None else q.share.get("t")
                                           for axis, q in per_axis.items()}) if exact else ONE
-            owner = next((op.param.name for op in d.graph.ops if op.output.name == use and op.param is not None), use)
-            note = Verdict(Checked.KEPT, (owner,), f"built share of {use}: its evaluation does not settle inside the "
-                                                   f"cone; the per-axis share {shares[use]} is kept")
+            note = Verdict(Checked.KEPT, (solve._output_param(d.graph, use),),
+                           f"built share of {use}: its evaluation does not settle inside the cone; the per-axis share "
+                           f"{shares[use]} is kept")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
     return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))

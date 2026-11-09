@@ -128,9 +128,11 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: solve the min-max fixed point by policy iteration.
 - **evidence**: none; non-convergence is reported, only contrived scales (n^-29, n^-40) hit it.
 - **files**: `solve.py`.
-- **open (task 108)**: task 98's exact solve covers `_sweep_changes` only where `_least_fixed_point` does
-  not refuse; past a refusal the sweeps go on to `MAX_STREAM_ITERATIONS`. The copy-deviation rounds, stream noise
-  and stream gradients have no exact solve; probes keep `PROBE_SWEEPS`. All report unsettled.
+- **open (task 108)**: task 98's exact solve covers `_sweep_changes` only where `_least_fixed_point` does not
+  refuse. Caps left: `MAX_STREAM_ITERATIONS` (rounds and sweeps of `solve._sweep`, the forward / stream sweep
+  hosting the copy-deviation rounds; stream noise; stream gradients: no exact solve), `INTERIOR_SWEEPS` (after the
+  exact solve refuses: the interior and growing-piece refusals inside `_sweep_changes`), `PROBE_SWEEPS` (crossover
+  probes). All report unsettled.
 ## Q-5
 - **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) and
   `hyper_residual.py:409` `COPY_DEFICIT_CAP` (0.4) are tripwires at held-out sizes, not bounds.
@@ -332,10 +334,12 @@ in `tests/test_generality_audit_<area>.py`.
   empty); `non-lazy tensors` on 118/118 runs, binding in about 2 of 50.
 - **replacement**: record per desideratum whether the final solve differs from the upstream-first one.
 - **files**: `solve.py`, `desiderata.py`.
-- **fixed**: on an axis or joint ray whose enforced solution was kept, a desideratum bound where the solve
-  without it (the order's point when its pins still hold, else an uncertified probe) puts a sigma, mu or alpha
-  elsewhere; `Derivation.enforced` maps it to those axes / rays, the rules moved rest on its statement and only
-  bound desiderata are stated. Sound side: a probe with no point counts as bound.
+- **fixed**: a desideratum binds, on an axis or joint ray whose enforced solution was kept, the rule variables
+  the solve without it puts elsewhere (the order's point while its pins and order hold, else an uncertified probe;
+  where no family alone moves one but dropping all does, every family), and on an axis left at the order's point
+  those an order choice's probe moves by meeting them. `Derivation.enforced` maps it to those axes / rays, the
+  rules moved rest on its statement and only bound desiderata are stated. An axis whose desiderata conflict with
+  stability keeps the order's point: nothing binds there. Sound side: a probe with no point counts as bound.
 ## A2-7
 - **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:215-220` (`rules.forward` / `delta`,
   `solve._build`, `_LPContext.le`, in one `ExitStack`) and `solver_certificates.py:61-62` (`solve._solve_axis` /

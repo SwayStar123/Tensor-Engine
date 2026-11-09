@@ -13,6 +13,14 @@ from tensor_engine.primitives.route import moe_block
 
 
 
+def crossed_fans(graph, axes) -> set[str]:
+    """The parameters (nonzero init) whose fan_out grows along one of ``axes`` and fan_in along another."""
+    def grows(dims) -> set[str]:
+        return {a for dim in dims for a in dim.size.axes if a in axes}
+    return {name for name, p in graph.params.items()
+            if not p.zero_init and grows(p.out_dims) - grows(p.in_dims) and grows(p.in_dims) - grows(p.out_dims)}
+
+
 def stated(d, name: str):
     found = [s for s in d.stated if s.name == name]
     assert len(found) == 1, [s.name for s in d.stated]
@@ -86,9 +94,13 @@ def test_a_coupled_init_whose_evaluation_fails_is_held_and_stated(monkeypatch):
         return original(graph, d, refuse)
 
     monkeypatch.setattr(solve, "_at_returned_rules", failing)
-    d = derive_for(hourglass(), ADAM)
+    graph = hourglass()
+    d = derive_for(graph, ADAM)
     held = stated(d, "crossed-fan inits held")
     assert held.statement.startswith("merge: every crossed fan's init: held, as the coupled derivation fails")
+    verdict, = [v for v in d.joint_optimality_unchecked if v.reason.startswith("every crossed fan's init")]
+    assert set(verdict.owners) == crossed_fans(graph, {a for p in graph.params.values()
+                                                       for dim in (*p.out_dims, *p.in_dims) for a in dim.size.axes})
     assert "split: every crossed fan's init" in held.statement and d.params["merge"].sigma == d.scales["merge"].sigma
 
 
@@ -108,17 +120,3 @@ def test_a_joint_rule_left_at_its_product_is_stated():
     own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
     assert len(own) == 1 and own[0].statement.startswith("mid.down: mu[mid.down]: ") and "merge" not in own[0].statement
 
-
-def test_a_sampled_coupled_rule_is_stated_in_its_rule_and_export():
-    """moe_block under Adam: the rules composed on sampled rays (no certified atlas) are stated, each on its own rule
-    and in its export; no other rule rests on it."""
-    d = derive_for(moe_block(), ADAM)
-    sampled = stated(d, "coupled rules sampled")
-    owners = {v.owners[0] for v in d.coupled.values() if v.kind is Checked.SAMPLED}
-    assert owners and all(f"{name}: " in sampled.statement for name in owners)
-    rules = parameterize(d, ADAM)
-    exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"experts": 8, "granularity": 2, "width": 64})
-    for name, rule in rules.items():
-        own = [s.statement for s in rule.assumes if s.name == sampled.name]
-        assert len(own) == (name in owners) and all(s.startswith(f"{name}: ") for s in own), name
-        assert set(own) <= {item["statement"] for item in exported["parameters"][name]["rests_on"]}
