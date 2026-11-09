@@ -165,3 +165,5 @@ def test_the_data_law_reports_its_declared_laws_apart_from_the_independence_it_m
     laws, independence = DataLaw.from_counts(tokens=(3, 1)).statements()
     assert laws.rung is Rung.IRREDUCIBLE and "collision probability" in laws.statement
     assert independence is INDEPENDENT_TOKENS and independence.rung is Rung.STATED
+    default, _ = DataLaw().statements()
+    assert default.rung is Rung.STATED and "uniform" in default.statement     # the engine's reading, not declared

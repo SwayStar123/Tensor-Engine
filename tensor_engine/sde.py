@@ -869,10 +869,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
     assumptions = [ISO_HORIZON, dominance,
-                   Stated("optimizer memory class",
-                          f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
-                          f"{orders[0].value}, second {orders[1].value} (`calculus.gap_order`).",
-                          irreducible="how the betas scale with the horizon is the user's choice")]
+                   Stated("optimizer memory class", f"The transform declares {memory.value} memory.",
+                          irreducible="how the betas scale with the horizon is the user's choice"),
+                   Stated("memory clock gap orders", f"The clocks' gap orders in D/B are first {orders[0].value}, "
+                          f"second {orders[1].value} (pro answer p15 §4.1, unverified).")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
     if scale.displacement != Mono():

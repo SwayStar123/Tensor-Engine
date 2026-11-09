@@ -10,13 +10,13 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, stack_stream, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            VALUE_SHARED, matmul, reverse_subtract, sdpa, subtract, usable_roles)
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, _change,
                                     _ModuleRecorder, _module_measure, _node_positions, _rms, expected_quantities, fired,
                                     measured, module_conformance, off)
 from tensor_engine.model_zoo.torch_models import GPT

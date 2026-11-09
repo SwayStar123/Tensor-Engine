@@ -11,7 +11,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
-from tensor_engine.assumptions import Coherence
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
 from tensor_engine.claims import (DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA,
                                   RESIDUAL_DEPTH_BOUND)
 from tensor_engine.exponents import ONE, mono_max
@@ -62,7 +62,7 @@ CLT = "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD"
 BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
               "depth-tied blocks' near-identical ones, stated)")
-EPS = " (resting on: norm eps dominance, trained norm eps dominance)"
+EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
 DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transformer_directions_hold_on_the_executed_model`
     (("W_down", "W_o", "W_v", "embed", "ln_attn"),
      "the loss is invariant to 3 independent rescalings: (1) W_o by c^-1, W_v by c [in each layer]; (2) W_v by c^-1, "

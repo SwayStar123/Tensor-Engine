@@ -1,5 +1,7 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
-on it and its ladder rung. The headline is the count still unchecked (rung STATED); computed, never hand-kept.
+on it, its ladder rung, and its status on each model: the rung, or for one with a check (`Stated.check`) the check's
+verdict on that model (checked, refuted or unmeasured). The headline is the count still unchecked (status stated,
+refuted or unmeasured); computed, never hand-kept.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -17,12 +19,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize  # noqa: E402
+from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, validate  # noqa: E402
 from tensor_engine.assumptions import Rung, Stated  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
+STATUSES = (*(r.value for r in RUNGS), "refuted", "unmeasured")
+UNCHECKED = (Rung.STATED.value, "refuted", "unmeasured")
 
 
 @cache
@@ -74,9 +78,23 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
     return {name: (item, sorted(params)) for name, (item, params) in found.items()}
 
 
-def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
-    return {name: {"rung": item.rung.value, "family": family(name), "params": params}
-            for name, (item, params) in found.items()}
+def verdicts(found: dict[str, tuple[Stated, list[str]]], model) -> dict:
+    """Name -> its check's `validate.Verdict` on ``model``, for each assumption with a check."""
+    return {name: getattr(validate, item.check)(model) for name, (item, _) in found.items() if item.check}
+
+
+def describe(found: dict[str, tuple[Stated, list[str]]], checked: dict) -> dict[str, dict]:
+    """Per assumption: its rung, status (``checked``: the verdict of each one with a check), family and parameters; a
+    check's refuted ops, and its unmeasured ops with their reasons."""
+    out = {}
+    for name, (item, params) in found.items():
+        entry = out[name] = {"rung": item.rung.value, "status": item.rung.value, "family": family(name),
+                             "params": params}
+        if item.check:
+            verdict = checked[name]
+            entry["status"] = "checked" if verdict.confirmed else "refuted" if verdict.refuted else "unmeasured"
+            entry.update(refuted=list(verdict.refuted), unmeasured=verdict.unmeasured)
+    return out
 
 
 def _corpus_cases() -> dict:
@@ -85,27 +103,38 @@ def _corpus_cases() -> dict:
 
 
 def _derive(model: str):
-    """(derivation, optimizer, the (gauge, training scale) settings its rules are rendered at), as the derivation
-    golden renders it (rank cases at the defaults only)."""
+    """(derivation, optimizer, the (gauge, training scale) settings its rules are rendered at, what its checks run on),
+    as the derivation golden renders it (rank cases at the defaults only): grid and rank models on the shipped model,
+    corpus models on their module, traced as the corpus test traces it."""
     kind, name = model.split(":", 1)
     if kind == "grid":
         make, optimizer, assumptions = _grid_cases()[name]
-        return derive_for(make(), optimizer, assumptions), optimizer, RULE_SETTINGS
+        d = derive_for(make(), optimizer, assumptions)
+        return d, optimizer, RULE_SETTINGS, validate.ShippedModel(d, optimizer)
     if kind == "rank":
         make, optimizer = _rank_cases()[name]
-        return derive_for(make(), optimizer), optimizer, ((MultiplierFree(), None),)
+        d = derive_for(make(), optimizer)
+        return d, optimizer, ((MultiplierFree(), None),), validate.ShippedModel(d, optimizer)
     if kind == "corpus":
         from tests.test_community_model_corpus import require_pinned, traced_case
-        require_pinned(_corpus_cases()[name].package)
-        return derive_for(traced_case(name).graph, ADAM), ADAM, RULE_SETTINGS
+        case = _corpus_cases()[name]
+        require_pinned(case.package)
+        traced = traced_case(name)
+        d = derive_for(traced.graph, ADAM)
+        return d, ADAM, RULE_SETTINGS, validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM))
     raise ValueError(f"unknown model kind {kind!r} in {model!r}")
+
+
+def assess(derivation, rules_list, model) -> dict[str, dict]:
+    """What ``derivation`` and its rules rest on, each check run on ``model`` (`describe`)."""
+    found = rests_on(derivation, rules_list)
+    return describe(found, verdicts(found, model))
 
 
 def analyse(model: str) -> tuple[str, dict]:
     """(model, what it rests on); any failure raises."""
-    derivation, optimizer, settings = _derive(model)
-    rules_list = [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings]
-    return model, describe(rests_on(derivation, rules_list))
+    derivation, optimizer, settings, executed = _derive(model)
+    return model, assess(derivation, [parameterize(derivation, optimizer, g, ts) for g, ts in settings], executed)
 
 
 def models(golden_only: bool) -> list[str]:
@@ -114,7 +143,7 @@ def models(golden_only: bool) -> list[str]:
 
 
 def unchecked(data: dict) -> int:
-    return sum(1 for a in data.values() if a["rung"] == Rung.STATED)
+    return sum(1 for a in data.values() if a["status"] in UNCHECKED)
 
 
 def headline(dump: dict[str, dict]) -> dict[str, float]:
@@ -149,9 +178,19 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             "(derivation-level statements count 0).", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
+    out += ["", "## Checks not confirmed", "", "each refuted op set and unmeasured reason, and the models it holds on.",
+            ""]
+    found: dict[tuple, int] = defaultdict(int)
+    for data in dump.values():
+        for name, a in data.items():
+            if a["status"] == "refuted":
+                found[name, "refuted", ", ".join(a["refuted"])] += 1
+            for op, reason in a.get("unmeasured", {}).items():
+                found[name, "unmeasured", f"{op}: {reason}"] += 1
+    out += _table(["assumption", "status", "ops / reason", "models"], [[*key, n] for key, n in sorted(found.items())])
     out += ["", "## Models", ""]
-    out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:])],
-                  [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["rung"] == r) for r in RUNGS[1:])]
+    out += _table(["model", "stated", "unchecked", *STATUSES[1:]],
+                  [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["status"] == s) for s in STATUSES[1:])]
                    for m, d in sorted(dump.items())])
     return "\n".join(out) + "\n"
 

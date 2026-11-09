@@ -1,26 +1,46 @@
-"""`validate.norm_eps_dominance` checks `assumptions.NORM_EPS_DOMINANCE` at init: it confirms the default epsilons, and it
-refutes exactly where an epsilon passes the smallest row moment the null runs measure (the claim's eps <= ms)."""
+"""`validate.norm_eps_dominance` checks `assumptions.NORM_EPS_DOMINANCE` at init: it confirms the default epsilons, it
+refutes exactly where an epsilon passes the smallest row moment the null runs measure (the claim's eps <= ms), on every
+kind of op stating it, and it leaves unmeasured what it cannot read."""
+from dataclasses import dataclass
+
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, TRAINED_NORM_EPS_DOMINANCE, Rung
+from tensor_engine import ADAM, derive, derive_for, parameterize, torch_ops
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.primitives import PRIMITIVES, depth_read, of
+from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
-from tensor_engine.validate import module_norm_eps_dominance, norm_eps_dominance
+from tensor_engine.validate import ShippedModel, UserModule, norm_eps_dominance
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 NORM_MLP = {"in": 16, "hidden": 32, "out": 8}
 
 
-def test_the_init_part_is_checked_and_the_trained_part_stated_beside_it():
-    assert NORM_EPS_DOMINANCE.rung is Rung.CHECKED and TRAINED_NORM_EPS_DOMINANCE.rung is Rung.STATED
+def test_the_init_part_is_checked_and_the_remainder_stated_beside_it():
+    assert NORM_EPS_DOMINANCE.rung is Rung.CHECKED and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.rung is Rung.STATED
     names = [s.name for s in derive(deep_transformer(modern=True)).stated]
-    assert NORM_EPS_DOMINANCE.name in names and TRAINED_NORM_EPS_DOMINANCE.name in names
+    assert NORM_EPS_DOMINANCE.name in names and NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name in names
+
+
+def test_every_primitive_with_an_eps_moment_executes_its_statistic():
+    with_moment = [p for p in PRIMITIVES.values() if type(p).eps_moment is not Primitive.eps_moment]
+    assert with_moment
+    for p in with_moment:
+        assert type(p).eps_statistic is not Primitive.eps_statistic, p.kind
+
+
+def _shipped(graph, base, depth=None, **kwargs):
+    return ShippedModel(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM, base, depth, **kwargs)
+
+
+def _stating(d, kind):
+    return {op.output.name for op in d.graph.ops if op.kind == kind and NORM_EPS_DOMINANCE in of(op).stated(op)}
 
 
 @pytest.mark.parametrize("graph, base, depth", [
@@ -29,34 +49,89 @@ def test_the_init_part_is_checked_and_the_trained_part_stated_beside_it():
     (attnres_graph, dict(ATTNRES_BASE), {"stack": 2}),                                # and a depth read's keys
 ], ids=["prenorm", "normalized", "attnres"])
 def test_default_epsilons_are_dominated_on_every_op_resting_on_it(graph, base, depth):
-    found = norm_eps_dominance(graph(), ADAM, base, depth, seeds=SEEDS, batch=2, seq=8)
-    assert found.smallest and found.confirmed and not found.unmeasured
-    assert all(len(seeds) == SEEDS for seeds in found.smallest.values())
+    found = norm_eps_dominance(_shipped(graph(), base, depth, batch=2, seq=8), seeds=SEEDS)
+    assert found.margins and found.confirmed and not found.unmeasured
+    assert all(len(seeds) == SEEDS for seeds in found.margins.values())
 
 
-def _norm_mlp(kind: str, eps: float) -> Graph:
+def _bracket(read, eps, names, power=1):
+    """The verdicts at the null's epsilon ``eps``, and at epsilons just past the smallest row moments of ops ``names``
+    it measured: below every one (half the least) and above every one (twice the largest). ``power``: the executed
+    epsilon is eps^power (a clamp compares the squared norm with eps^2)."""
+    null = read(eps)
+    moments = [ratio * eps ** power for name in names for ratio in null.margins[name]]
+    return null, read((min(moments) / 2) ** (1 / power)), read((max(moments) * 2) ** (1 / power))
+
+
+def _assert_fires(null, below, above, names):
+    assert null.confirmed and below.confirmed
+    assert set(above.refuted) == set(names) and not above.unmeasured
+    assert all(r < 1 for name in names for r in above.margins[name])
+
+
+def _norm_mlp(kind: str, eps: float, clamp: bool = False) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", kind=kind, eps=eps)
+    h = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "norm", kind=kind, eps=eps, clamp=clamp)
     g.loss(g.linear(h, d_out, "W_out"))
     return g
 
 
-def _bracket(read, eps, name):
-    """The verdicts at the null's epsilon ``eps``, and at epsilons just past the smallest row moments of op ``name``
-    it measured: below every seed's (half the least) and above every seed's (twice the largest)."""
-    null = read(eps)
-    moments = [ratio * eps for ratio in null.smallest[name]]
-    return null, read(min(moments) / 2), read(max(moments) * 2)
-
-
-@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
-def test_the_graph_check_fires_where_an_epsilon_passes_the_moment(kind):
+@pytest.mark.parametrize("kind, clamp", [("rms", False), ("layer", False), ("l2", False), ("l2", True)],
+                         ids=["rms", "layer", "l2", "l2_clamped"])
+def test_the_graph_check_fires_where_an_epsilon_passes_the_moment(kind, clamp):
     def read(eps):
-        return norm_eps_dominance(_norm_mlp(kind, eps), ADAM, NORM_MLP, seeds=SEEDS, batch=4, seq=4)
-    null, below, above = _bracket(read, 1e-12, "norm")
-    assert null.confirmed and below.confirmed
-    assert above.refuted == ("norm",) and all(r < 1 for r in above.smallest["norm"])
+        return norm_eps_dominance(_shipped(_norm_mlp(kind, eps, clamp), NORM_MLP, batch=4, seq=4), seeds=SEEDS)
+    _assert_fires(*_bracket(read, 1e-12 if not clamp else 1e-6, ["norm"], 2 if clamp else 1), ["norm"])
+
+
+@pytest.mark.parametrize("graph, base, depth, kind, module, constant", [
+    (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}, "residual", torch_ops,
+     "NORMALIZED_EPS"),
+    (attnres_graph, dict(ATTNRES_BASE), {"stack": 2}, "depth_read", depth_read, "KEY_EPS"),
+], ids=["normalized_residual", "depth_read_keys"])
+def test_the_check_fires_on_a_fixed_epsilon_the_model_executes(graph, base, depth, kind, module, constant,
+                                                                monkeypatch):
+    """Each fixed epsilon changed where the model executes it (and its statistic reads it): its ops alone refute."""
+    model = _shipped(graph(), base, depth, batch=2, seq=8)
+    names = _stating(model.derivation, kind)
+    assert names
+
+    def read(eps):
+        monkeypatch.setattr(module, constant, eps)
+        return norm_eps_dominance(model, seeds=SEEDS)
+    _assert_fires(*_bracket(read, getattr(module, constant), names), names)
+
+
+@dataclass(frozen=True)
+class Replayed:
+    """A model whose executions ``executions_of`` gives."""
+    derivation: object
+    executions_of: object
+
+    def executions(self, ops, seed):
+        return self.executions_of(ops, seed)
+
+
+def test_an_op_with_no_nonzero_row_is_unmeasured_not_confirmed():
+    shipped = _shipped(_norm_mlp("rms", 1e-5), NORM_MLP, batch=4, seq=4)
+    for executions in ([], [([torch.zeros(4, 4, 32)], None, None)]):
+        found = norm_eps_dominance(Replayed(shipped.derivation, lambda ops, seed, e=executions: {op: e for op in ops}))
+        assert not found.confirmed and not found.refuted
+        assert found.unmeasured == {"norm": "no row with a nonzero moment executed"}
+
+
+def test_a_renormalised_residual_read_without_its_step_is_unmeasured():
+    """A user's module supplies no used parameter: the nGPT residual's moment reads its step, so it is unmeasured."""
+    shipped = _shipped(deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}, batch=2, seq=8)
+
+    def unread(ops, seed):
+        return {op: [(xs, None, None) for xs, _, _ in found] for op, found in shipped.executions(ops, seed).items()}
+    found = norm_eps_dominance(Replayed(shipped.derivation, unread), seeds=1)
+    residuals = _stating(shipped.derivation, "residual")
+    assert residuals and set(found.unmeasured) == residuals and not found.refuted
+    assert all("reads its step" in found.unmeasured[name] for name in residuals)
+    assert set(found.margins) == _stating(shipped.derivation, "norm")
 
 
 class NormMLP(nn.Module):
@@ -79,19 +154,23 @@ def _module_read(norm):
             return NormMLP(width, lambda n: norm(n, eps=eps))
         traced = trace(build, EXAMPLE, (16, 32), {"x": "BF"})
         d = derive(traced.graph)
-        return module_norm_eps_dominance(build, EXAMPLE, traced, d, parameterize(d, ADAM), seeds=SEEDS)
+        return norm_eps_dominance(UserModule(build, EXAMPLE, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
     return read
 
 
 @pytest.mark.parametrize("norm", [nn.LayerNorm, nn.RMSNorm], ids=["layer", "rms"])
 def test_the_module_check_fires_where_an_epsilon_passes_the_moment(norm):
     read = _module_read(norm)
-    (name,) = read(1e-5).smallest
-    null, below, above = _bracket(read, 1e-5, name)          # torch's default
-    assert null.confirmed and below.confirmed
-    assert above.refuted == (name,) and not above.unmeasured
+    (name,) = read(1e-5).margins
+    _assert_fires(*_bracket(read, 1e-5, [name]), [name])          # torch's default
 
 
 def test_the_module_check_reads_a_default_epsilon_at_the_traced_dtype():
     found = _module_read(nn.RMSNorm)(None)       # torch.finfo(float32).eps
-    assert found.confirmed and len(found.smallest) == 1
+    assert found.confirmed and len(found.margins) == 1
+
+
+def test_a_graph_without_a_base_build_is_unmeasured():
+    found = norm_eps_dominance(ShippedModel(derive(_norm_mlp("rms", 1e-5)), ADAM))
+    assert found.unmeasured.keys() == {"norm"} and "no base build" in found.unmeasured["norm"]
+    assert not found.confirmed and not found.refuted

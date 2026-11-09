@@ -8,9 +8,11 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, TRAINED_NORM_EPS_DOMINANCE, Coherence, Stated
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence,
+                           Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
+from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
@@ -216,7 +218,9 @@ class Residual(Primitive):
         return (BaseCount("depth", f"blocks of stream {start}", op.attrs["depth"], graph.base_depths.get(start)),)
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        return (NORM_EPS_DOMINANCE, TRAINED_NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
+        if not _normalized(op):
+            return ()
+        return NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
@@ -259,7 +263,8 @@ class Residual(Primitive):
         if not _normalized(op):
             return None
         if w is None:
-            raise ValueError(f"{op.output.name}: its renormalised sum reads its step, not given")
+            raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
+                                              "executor does not read")
         from ..torch_ops import NORMALIZED_EPS, interpolated
         h = interpolated(xs[0], xs[1], w, ctx.factor(op))
         return h.pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True), NORMALIZED_EPS
@@ -355,7 +360,8 @@ class Residual(Primitive):
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if _normalized(op):
-            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
+            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), torch_ops.NORMALIZED_EPS,
+                                                 len(op.output.dims))
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):

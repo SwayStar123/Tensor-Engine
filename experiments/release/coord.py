@@ -17,8 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, n
 
 from tensor_engine import Mono, crossover
 from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import _symbolic_trace
-from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
+from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
                                     _structural_position, compare, gate, held_reading, n_tests)
 

@@ -7,8 +7,8 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, TRAINED_NORM_EPS_DOMINANCE,
-                           Coherence, Stated)
+from ..assumptions import (LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
+                           SHARED_BATCH_MEAN, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -133,7 +133,7 @@ class Norm(Primitive):
 
     def stated(self, op, assumptions=None):
         layer = op.attrs.get("norm_kind", "rms") == "layer"
-        return (super().stated(op, assumptions) + (TRAINED_NORM_EPS_DOMINANCE,)
+        return (super().stated(op, assumptions) + (NORM_EPS_DOMINANCE_BEYOND_SAMPLE,)
                 + ((LAYER_NORM_UNCORRELATED,) if layer else ()))
 
     @staticmethod
@@ -182,7 +182,7 @@ class Norm(Primitive):
 
     def rescaling(self, op):
         # degree 0 in x while the normalising moment dominates eps; its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE, TRAINED_NORM_EPS_DOMINANCE)})
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)})
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean

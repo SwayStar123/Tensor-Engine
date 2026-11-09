@@ -161,7 +161,7 @@ class Rung(Choice):
     """How far a stated assumption is discharged (`Stated.rung`)."""
     STATED = "stated"               # taken on trust
     PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
-    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
+    CHECKED = "checked"             # a `validate` check confirms or refutes it per model (`Stated.check`)
     IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
 
 
@@ -180,7 +180,9 @@ class Stated:
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
-    confirms or refutes it on the user's module; ``irreducible``: why it is a fact of the user's data or intent."""
+    reads it on a model (a `validate.ShippedModel` or `validate.UserModule`) and returns its `validate.Verdict`;
+    ``irreducible``: why it is a fact of the user's data or intent. The rung is the kind of evidence that exists;
+    whether a check confirmed it on a given model is that check's verdict."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -887,21 +889,20 @@ LOADED_TABLE_ENTRIES = Stated(
     "do not determine these laws")
 
 
-# stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
-# claims (no `Claim.over`): it weighs epsilon against the moment, not the terms of a growing sum
+# Stated by every op that divides by sqrt(moment + eps) (norms, the normalised residual, a depth read's keys), on every
+# read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms; no `Claim.over`: it weighs epsilon against the moment, not the terms
+# of a growing sum). Along an axis the eps crossovers (`solve._eps_crossovers`) place where it stops.
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
-    "at init every row's normalising second moment (the quantity the op adds its recorded epsilon to) is at least "
-    "epsilon at the base build (claims.RMS_NORM_OUTPUT_LOWER's eps <= ms; along an axis the eps crossovers, "
-    "`solve._eps_crossovers`, place where it stops); otherwise epsilon attenuates the output. Exactly zero inputs are "
-    "handled structurally (`Primitive.eps_dominated`). In training: `trained norm eps dominance`.",
+    "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "
+    "epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled "
+    "structurally.",
     check="norm_eps_dominance")
-# beside it wherever it is stated (`Primitive.stated`; not in `assumes`, which the init certificates read)
-TRAINED_NORM_EPS_DOMINANCE = Stated(
-    "trained norm eps dominance",
-    "in training every row's normalising second moment stays at least epsilon: the input's change does not cancel its "
-    "init part below it, so the init dominance (`norm eps dominance`) carries over and the eps crossovers, read at "
-    "init, are early.")
+# Its remainder, stated beside it by the same ops (`Primitive.stated`; not in `assumes`, read by the init certificates)
+NORM_EPS_DOMINANCE_BEYOND_SAMPLE = Stated(
+    "norm eps dominance beyond the sample",
+    "the rows the init check does not sample, and every row in training, keep their normalising second moment at "
+    "least epsilon: an input's change does not cancel its init part below it.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
@@ -1033,8 +1034,9 @@ class DataLaw:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
+        declared = self.tokens is not None and self.targets is not None
         return (Stated("data law", f"token inputs {describe(self.tokens)}; targets {describe(self.targets)}",
-                       irreducible="the token and target laws are the data's (declared, or uniform by default)"),
+                       irreducible="the token and target laws are the user's, declared" if declared else ""),
                 INDEPENDENT_TOKENS)
 
 

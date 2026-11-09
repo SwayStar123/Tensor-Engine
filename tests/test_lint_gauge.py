@@ -16,7 +16,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, lint
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, TRAINED_NORM_EPS_DOMINANCE
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
 from tensor_engine.exponents import ONE
 from tensor_engine.calculus import Sphere
 from tensor_engine.frontend import ParameterMap
@@ -30,6 +30,7 @@ from tests.test_liveness import GRAPHS, generic_model
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 NEGLIGIBLE_EPS = 1e-30          # far below every normalised moment of the liveness graphs
+EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
 
 
 def gauges(graph, optimizer=ADAM, **kwargs):
@@ -78,8 +79,7 @@ def test_weight_read_through_a_norm():
     """A weight read only through a norm: its scale is a gauge (resting on eps dominance), the readout's is not."""
     (gauge,) = gauges(readout())
     assert gauge.params == ("W_in",)
-    assert gauge.reason == ("the loss is invariant to rescaling W_in by c (resting on: norm eps dominance, trained "
-                            "norm eps dominance)")
+    assert gauge.reason == "the loss is invariant to rescaling W_in by c" + EPS
     assert gauge.fix == ("weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold "
                          "(`Sphere`, an `Assignment`)")
 
@@ -126,8 +126,7 @@ def test_prenorm_stream_gauge():
     """Every read of a pre-norm stream is through a norm: the embedding and the branch's output map scale together."""
     (gauge,) = gauges(prenorm())
     assert gauge.params == ("W_down", "W_emb")
-    assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c [moves the stream] (resting "
-                            "on: norm eps dominance, trained norm eps dominance)")
+    assert gauge.reason == "the loss is invariant to rescaling W_down by c, W_emb by c [moves the stream]" + EPS
 
 
 def test_stream_gauge_needs_every_read_scale_free():
@@ -137,7 +136,7 @@ def test_stream_gauge_needs_every_read_scale_free():
     assert gauges(prenorm(normalized=True)) == []
     (gauge,) = gauges(prenorm(read="identity"))
     assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c, W_head by c^-1 [moves the "
-                            "stream] (resting on: norm eps dominance, trained norm eps dominance)")
+                            "stream]" + EPS)
 
 
 def test_directions_are_elementary_and_scoped():
@@ -145,8 +144,7 @@ def test_directions_are_elementary_and_scoped():
     writers); each is an elementary direction (two parameters), listed one per entry, those moving no stream first."""
     (gauge,) = gauges(prenorm(act="relu"))
     assert gauge.reason == ("the loss is invariant to 2 independent rescalings: (1) W_down by c^-1, W_up by c [in each "
-                            "layer]; (2) W_down by c, W_emb by c [moves the stream] (resting on: norm eps "
-                            "dominance, trained norm eps dominance)")
+                            "layer]; (2) W_down by c, W_emb by c [moves the stream]" + EPS)
 
 
 def test_names_do_not_break_ties():
@@ -333,7 +331,7 @@ def test_rules_hold_on_the_executed_ops(seed):
                 if not basis:
                     continue
                 if op.kind == "norm":
-                    assert rule.stated == {0: (NORM_EPS_DOMINANCE, TRAINED_NORM_EPS_DOMINANCE)}, name
+                    assert rule.stated == {0: (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE)}, name
                 if any(NORM_EPS_DOMINANCE in stated for stated in rule.stated.values()):
                     op = replace(op, attrs={**op.attrs, "eps": NEGLIGIBLE_EPS, "default_eps": False})
                 weights = torch.randn(len(basis), generator=gen, dtype=torch.float64).tolist()
