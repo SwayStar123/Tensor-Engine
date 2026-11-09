@@ -3,21 +3,23 @@
     python tools/lean_check.py <file.lean> [--save]    # --save rolls the snapshot forward to the file as it is now
 
 Edit loop only: a module counts as checked after `lake build`, never after this. Lean maps whatever dependency files are
-on disk without checking them against the snapshot, so a fingerprint is stored at save time and a mismatch forces a fresh
-save. A snapshot goes stale when the content (sha256, memoised in `.lake/digests.json`) of a dependency or of the
-compiler (`lean`, the toolchain's `bin/`, libraries and headers) changes, or lean-toolchain, lakefile.toml,
-lake-manifest.json, the LEAN_/LAKE_/ELAN_ environment or the snapshot file itself changes; a missing or malformed fingerprint means no snapshot.
-`lake env lean` skips Lake's module setup, so the save path takes the lakefile's `leanOptions`, plugins and dynlibs from
-`lake setup-file` and the load path replays them; `moreLeanArgs` / `weakLeanArgs` cannot be reproduced and are refused.
-Lean runs without the R2_* credentials, one check per file at a time (lock file). The result is discarded (exit 3,
-nothing published) if a dependency or the compiler changed while Lean ran: a load compares against the validated
-fingerprint, a save against the import artifacts `setup-file` names before the run. Any other dependency must lie in the
-toolchain; those files (Init, Std, Lean oleans) are not hashed, they move only with the compiler.
+on disk without checking them against the snapshot, so every call runs `lake setup-file` (it rebuilds stale imports like
+`lake build`) and a snapshot is loaded only if its stored fingerprint equals the current one: the content (sha256,
+memoised in `.lake/digests.json`) of its dependencies, the import artifacts and the plugins/dynlibs `setup-file` names,
+the Lean flags from the lakefile's `leanOptions`, the compiler, lean-toolchain, lakefile.toml, lake-manifest.json, the
+LEAN_/LAKE_/ELAN_ environment and the snapshot file. Anything else (or a missing or malformed fingerprint) is a fresh
+save. `moreLeanArgs` / `weakLeanArgs` cannot be reproduced and are refused. Lean runs without the R2_* credentials, one
+check per file at a time (lock file). If the compiler or an import changed while Lean ran, the result is discarded
+(exit 3, nothing published): after a load by dependency content, after a save also by checking that every dependency is
+content-identical to an import artifact named before the run or lies in the toolchain (Init, Std and Lean files are not
+hashed; they move only with the compiler). A file changed and restored within one run is not seen.
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
+import hashlib
 import json
 import os
 import subprocess
@@ -37,22 +39,30 @@ from tools import lean_identity  # noqa: E402
 
 FORMAL = ROOT / "formal"
 INCR = FORMAL / ".lake" / "incr"
-DISCARDED = 3
+DISCARDED = "lean_check: inputs changed during the check; result discarded"
 UNREPRODUCIBLE = ("moreLeanArgs", "weakLeanArgs")
+CONTENDED = (errno.EACCES, errno.EDEADLOCK) if os.name == "nt" else (errno.EAGAIN,)
+IDENTITY = {"deps", "own", "config", "args", "arts", "libs"}
+
+
+def try_lock(handle) -> None:
+    if os.name == "nt":
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 @contextlib.contextmanager
 def locked(path: Path):
-    """Exclusive lock on ``path`` until the block ends."""
+    """Exclusive lock on ``path`` until the block ends; only a lock held elsewhere is waited for."""
     with open(path, "ab") as handle:
         while True:
             try:
-                if os.name == "nt":
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # gives up after ~10 s: retry
-                else:
-                    fcntl.flock(handle, fcntl.LOCK_EX)
+                try_lock(handle)
                 break
-            except OSError:
+            except OSError as error:
+                if error.errno not in CONTENDED:
+                    raise
                 time.sleep(0.1)
         try:
             yield
@@ -62,46 +72,48 @@ def locked(path: Path):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def write_atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-
-
-def read_json(path: Path):
-    """The JSON in ``path``, None when it is missing or unreadable."""
+def read_json(path: Path, shape=lambda doc: True):
+    """The JSON in ``path``; None when it is missing, unreadable or fails ``shape``."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return doc if shape(doc) else None
 
 
 def refuse_unreproducible() -> None:
     if (FORMAL / "lakefile.lean").exists():
         raise SystemExit("lean_check: lakefile.lean cannot be read, use lakefile.toml")
-    lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
-    for table in (lakefile, *lakefile.get("lean_lib", [])):
+    try:
+        lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as error:
+        raise SystemExit(f"lean_check: lakefile.toml is invalid: {error}") from error
+    tables = [lakefile, *(t for v in lakefile.values() if isinstance(v, list) for t in v if isinstance(t, dict))]
+    for table in tables:
         if (bad := [key for key in UNREPRODUCIBLE if key in table]):
             raise SystemExit(f"lean_check: lean_check can't reproduce {bad[0]} from the lakefile; use `lake build`")
+        if any(isinstance(v, (dict, list)) for v in table.get("leanOptions", {}).values()):
+            raise SystemExit("lean_check: leanOptions with a non-scalar value cannot be passed as `-D` flags")
+
+
+def key(path) -> str:
+    return os.path.normcase(os.path.normpath(FORMAL / path))
 
 
 def digests(paths, memo: dict) -> dict | None:
     """Content hash by normalised path; None when a file is gone."""
     try:
-        return {p: lean_identity.file_digest(Path(p), memo) for p in sorted({os.path.normpath(FORMAL / p) for p in paths})}
+        return {p: lean_identity.file_digest(Path(p), memo) for p in sorted({key(p) for p in paths})}
     except FileNotFoundError:
         return None
 
 
-def dep_digests(deps: Path, memo: dict) -> dict | None:
-    try:
-        return digests((p for entry in json.loads(deps.read_text(encoding="utf-8")) for p in entry.values()), memo)
-    except FileNotFoundError:
-        return None
+def deps_paths(deps: Path) -> list[str]:
+    return [p for entry in json.loads(deps.read_text(encoding="utf-8")) for p in entry.values()]
 
 
 def own_rows(snap: Path) -> list:
-    return [[str(f), (s := os.stat(f)).st_ino, s.st_size] for f in (snap, Path(f"{snap}.deps"))]
+    return [[str(f), (s := os.stat(f)).st_ino, s.st_size, s.st_mtime_ns] for f in (snap, Path(f"{snap}.deps"))]
 
 
 def config_identity(memo: dict) -> list:
@@ -111,23 +123,23 @@ def config_identity(memo: dict) -> list:
     return [files, env, lean_identity.compiler_digest(FORMAL, memo)]
 
 
-def current(snap: Path, config: list, memo: dict) -> list | None:
-    deps = dep_digests(Path(f"{snap}.deps"), memo)
-    return None if deps is None else [deps, own_rows(snap), config]
-
-
-def setup(source: Path, memo: dict) -> tuple[list[str], dict]:
-    """Lean flags Lake would pass for ``source`` (options, plugins, dynlibs) and the digests of its import artifacts.
-    Builds stale imports first."""
+def lake_setup(source: Path) -> dict | None:
+    """`lake setup-file`'s JSON for ``source`` (it builds stale imports first); None when that build fails."""
     done = subprocess.run([lean_identity.lake_path(), "setup-file", str(source)], cwd=FORMAL, env=lean_identity.tool_env(),
-                          capture_output=True, text=True, check=True)
-    info = json.loads(done.stdout)
+                          stdout=subprocess.PIPE, text=True)
+    return None if done.returncode else json.loads(done.stdout)
+
+
+def setup_identity(info: dict, memo: dict) -> tuple[dict, dict]:
+    """The Lean flags and the identity of what ``lake_setup`` names, and the digest of each named file by path."""
     options = [f"-D{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in info["options"].items()]
-    args = [*options, *(f"--plugin={p}" for p in info["plugins"]), *(f"--load-dynlib={p}" for p in info["dynlibs"])]
-    arts = digests((p for groups in info["importArts"].values() for group in groups for p in group), memo)
-    if arts is None:
-        raise FileNotFoundError(f"an import artifact of {source} is missing after `lake setup-file`")
-    return args, arts
+    libs = [*info["plugins"], *info["dynlibs"]]
+    flags = [*options, *(f"--plugin={p}" for p in info["plugins"]), *(f"--load-dynlib={p}" for p in info["dynlibs"])]
+    arts = [p for groups in info["importArts"].values() for group in groups for p in group]
+    named = digests([*arts, *libs], memo)
+    if named is None:
+        raise FileNotFoundError("a file named by `lake setup-file` is missing")
+    return {"args": flags, "arts": sorted({named[key(p)] for p in arts}), "libs": [named[key(p)] for p in libs]}, named
 
 
 def lean(source: Path, *flags: str) -> int:
@@ -135,67 +147,65 @@ def lean(source: Path, *flags: str) -> int:
                           env=lean_identity.tool_env()).returncode
 
 
-def moved(before: dict, after: dict | None, config: list, memo: dict) -> bool:
-    """Whether a dependency of ``before`` was rebuilt or removed, or the config or compiler changed, since."""
-    return after is None or config_identity(memo) != config or any(after.get(p, d) != d for p, d in before.items())
+def changed(config: list, memo: dict, before: dict) -> bool:
+    """Whether the config or compiler, or a file of ``before`` (path -> digest), is different now."""
+    return config_identity(memo) != config or digests(before, memo) != before
 
 
-def discard() -> int:
-    print("lean_check: inputs changed during the check; result discarded", flush=True)
-    return DISCARDED
+def snapshot_path(source: Path) -> Path:
+    """Dotted module path plus a hash of the relative path, so `Foo/Bar.lean` and `Foo.Bar.lean` differ."""
+    tag = hashlib.sha256(source.as_posix().encode()).hexdigest()[:8]
+    return INCR / f"{'.'.join(source.with_suffix('').parts)}.{tag}.snap"
 
 
-def fingerprint_path(snap: Path) -> Path:
-    return snap.with_name(snap.name + ".fingerprint")
-
-
-def stored(snap: Path) -> dict | None:
-    """The fingerprint ({"inputs", "args"}); None when there is no snapshot or the fingerprint is unreadable."""
-    doc = read_json(fingerprint_path(snap)) if snap.exists() else None
-    return doc if isinstance(doc, dict) and isinstance(doc.get("inputs"), list) and isinstance(doc.get("args"), list) else None
-
-
-def save(source: Path, snap: Path, load: bool, config: list, memo: dict, args: list[str], arts: dict) -> int:
+def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: dict, named: dict) -> int:
     new = snap.with_name(f"{snap.name}.{os.getpid()}.new")
-    new_deps, fp, deps = Path(f"{new}.deps"), fingerprint_path(snap), Path(f"{snap}.deps")
+    new_deps, fp, deps = Path(f"{new}.deps"), Path(f"{snap}.fingerprint"), Path(f"{snap}.deps")
     try:
-        code = lean(source, *args, f"--incr-save={new}", *([f"--incr-load={snap}"] if load else []))
+        code = lean(source, *setup["args"], f"--incr-save={new}", *([f"--incr-load={snap}"] if load else []))
         made = new.exists() and new_deps.exists()
-        after = dep_digests(new_deps, memo) if made else digests(arts, memo)
-        if moved(arts, after, config, memo):    # checked first: a load of a rebuilt dependency can crash
-            return discard()
+        after = digests(deps_paths(new_deps), memo) if made else {}
+        sysroot = Path(os.path.normcase(os.path.realpath(lean_identity.compiler_files(FORMAL)[0].parent.parent)))
+        if changed(config, memo, named) or after is None or any(      # checked before the exit code: a stale load can crash
+                d not in setup["arts"] and not Path(os.path.normcase(os.path.realpath(p))).is_relative_to(sysroot)
+                for p, d in after.items()):
+            print(DISCARDED, flush=True)
+            return 3
         if code not in (0, 1) or not made:
             print("lean_check: lean left no snapshot, old one kept", flush=True)
             return code or 1
-        sysroot = lean_identity.compiler_files(FORMAL)[0].parent.parent
-        if foreign := [p for p in after if p not in arts and not Path(p).is_relative_to(sysroot)]:
-            raise RuntimeError(f"lean_check: {foreign[0]} is a dependency but neither an import artifact nor in the toolchain")
         fp.unlink(missing_ok=True)      # written last: an interrupted save leaves no valid snapshot
         os.replace(new_deps, deps)
         os.replace(new, snap)
     finally:
         for leftover in snap.parent.glob(f"{new.name}*"):       # also Lean's own temporary after a crash
             leftover.unlink()
-    write_atomic(fp, json.dumps({"inputs": [after, own_rows(snap), config], "args": args}))
+    tmp = fp.with_name(f"{fp.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"deps": after, "own": own_rows(snap), "config": config, **setup}), encoding="utf-8")
+    os.replace(tmp, fp)
     return code
 
 
 def run(source: Path, snap: Path, roll: bool, memo: dict) -> int:
-    old, config, deps = stored(snap), config_identity(memo), Path(f"{snap}.deps")
-    present = old is not None and deps.exists()
-
-    def fresh() -> bool:
-        return present and old["inputs"] == current(snap, config, memo)
-
-    if not roll and fresh():
+    config, info = config_identity(memo), lake_setup(source)
+    if info is None:
+        return 1        # Lake has printed why the imports do not build, as `lake build` would
+    setup, named = setup_identity(info, memo)
+    old = read_json(Path(f"{snap}.fingerprint"), lambda doc: isinstance(doc, dict) and doc.keys() == IDENTITY)
+    deps = Path(f"{snap}.deps")
+    present = old is not None and snap.exists() and deps.exists()
+    now = digests(deps_paths(deps), memo) if present else None
+    fresh = now is not None and old == {"deps": now, "own": own_rows(snap), "config": config, **setup}
+    if fresh and not roll:
         print("lean_check: loaded", flush=True)
-        code = lean(source, *old["args"], f"--incr-load={snap}")
-        return discard() if moved(old["inputs"][0], dep_digests(deps, memo), config, memo) else code
-    args, arts = setup(source, memo)    # may rebuild imports: freshness is judged after it
-    load = fresh()
-    print("lean_check: saved (rolled forward)" if load else "lean_check: stale-resaved" if present else "lean_check: saved",
+        code = lean(source, *setup["args"], f"--incr-load={snap}")
+        if changed(config, memo, now):
+            print(DISCARDED, flush=True)
+            return 3
+        return code
+    print("lean_check: saved (rolled forward)" if fresh else "lean_check: stale-resaved" if present else "lean_check: saved",
           flush=True)
-    return save(source, snap, load, config, memo, args, arts)
+    return save(source, snap, fresh, config, memo, setup, named)
 
 
 def main(argv: list[str]) -> int:
@@ -207,8 +217,9 @@ def main(argv: list[str]) -> int:
         parser.error(f"{args.file} is not under {FORMAL}")
     refuse_unreproducible()
     source = args.file.resolve().relative_to(FORMAL)
-    snap = INCR / (".".join(source.with_suffix("").parts) + ".snap")
+    snap = snapshot_path(source)
     snap.parent.mkdir(parents=True, exist_ok=True)
+    # concurrent checks of other files may overwrite each other's memo entries: it is only a cache
     with locked(snap.with_name(snap.name + ".lock")), lean_identity.memoised(FORMAL) as memo:
         return run(source, snap, args.save, memo)
 
