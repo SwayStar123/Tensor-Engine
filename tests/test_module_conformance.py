@@ -443,7 +443,7 @@ def _recorded_sdpa(cls):
     model = cls(16)
     inputs = SDPA_EXAMPLE(model)
     positions = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
-    recorder = _ModuleRecorder(model, inputs, traced.stacks,
+    recorder = _ModuleRecorder(_symbolic_trace(model, inputs), traced.stacks,
                                frozenset(positions[node] for node, _ in traced.internal_nodes.values()))
     recorder.run(*inputs)
     node = next(n for n in recorder.module.graph.nodes if n.target is F.scaled_dot_product_attention)
@@ -699,7 +699,7 @@ def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scor
     traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     model = TopKAttention(16)
     inputs = SDPA_EXAMPLE(model)
-    recorder = _ModuleRecorder(model, inputs, traced.stacks)
+    recorder = _ModuleRecorder(_symbolic_trace(model, inputs), traced.stacks)
     out = recorder.run(*inputs)
     roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
     (index,) = recorder.objectives
@@ -725,7 +725,7 @@ def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
     traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     assert traced.loss_roles == {}
     inputs = SDPA_EXAMPLE(None)
-    recorder = _ModuleRecorder(FlatScores(16), inputs, traced.stacks)
+    recorder = _ModuleRecorder(_symbolic_trace(FlatScores(16), inputs), traced.stacks)
     recorder.run(*inputs)
     with pytest.raises(ValueError, match="no traced axis roles"):
         recorder.rows({})
