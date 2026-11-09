@@ -2010,7 +2010,7 @@ def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
 
 def _exact_rows(rows, index: dict[Var, int], weights) -> list:
     """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
-    return [(exact, bound) for exact, bound, *_ in _row_forms(rows, index, weights)]
+    return [(exact, bound) for exact, bound, _, _ in _row_forms(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -2302,7 +2302,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     forms = _row_forms([expr for expr, _ in rows], index, weights)
-    exact_rows = [(exact, bound) for exact, bound, *_ in forms]
+    exact_rows = [(exact, bound) for exact, bound, _, _ in forms]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
@@ -2323,7 +2323,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             lower[index[v]] = upper[index[v]] = float(value)
     lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
     lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([bound for *_, bound in forms])
+    lp.row_upper_ = np.array([bound for _, _, _, bound in forms])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
     model = highspy.Highs()
