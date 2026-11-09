@@ -139,7 +139,6 @@ class Cache:
         self.phases: dict[str, dict] = {}
         self.collected: dict[str, result_record.Record] = {}
         self.chains: dict[str, result_record.Fills] = {}     # test file -> the records of its tests run so far
-        self.leaks = result_record.Fills()     # the records of the frames that left process-wide state changed
         self.hidden = []
         self.store = None
         self.segments: list[Segment] = []
@@ -377,7 +376,7 @@ class Recording:
         finally:
             RECORDER.pop(record)
             self.cache.collected[str(collector.path)] = record
-            self.leaked(record, before, f"collecting {collector.nodeid}")
+            self.leaked(before, f"collecting {collector.nodeid}")
 
     def pytest_collectreport(self, report):
         """In a verify run, a module that fails to collect while it holds would-be hits hides their failure."""
@@ -386,11 +385,11 @@ class Recording:
                                                   for nodeid, verdict in cache.decisions.items() if verdict == HIT):
             cache.hidden.append(f"collection of {report.nodeid}")
 
-    def leaked(self, record, before, what):
-        """``record`` left process-wide settings or the environment changed: later frames depend on its pieces."""
+    def leaked(self, before, what):
+        """Report a frame that left process-wide settings or the environment changed. A later test reads such state
+        safely: its reuse needs its recorded starting settings, and a variable a frame wrote links the writer."""
         after = result_record.State()
         if (before.settings, before.environment) != (after.settings, after.environment):
-            self.cache.leaks.records.append(record)
             self.cache.details.setdefault("leaks global state", Counter())[what] += 1
         return after
 
@@ -399,7 +398,7 @@ class Recording:
         cache = self.cache
         reason = cache.decisions.get(item.nodeid, "no record")
         before = result_record.State()
-        if reason == HIT and cache.starts.get(item.nodeid) != before.digest():
+        if reason == HIT and cache.starts[item.nodeid] != before.digest():
             reason = "settings differ: from the recorded run's"
         reused = reason == HIT and not cache.verify
         cache.count(reason)
@@ -416,9 +415,9 @@ class Recording:
             if (collected := cache.collected.get(str(item.path))) is not None:
                 record.links.add(collected)
             chain = cache.chains.setdefault(str(item.path), result_record.Fills())
-            record.fills |= {cache.leaks, chain}    # pieces of what earlier frames left, not their flags
+            record.fills.add(chain)     # the pieces of what the file's earlier tests ran, not their flags
             bits, flags = RECORDER.close(record)
-            after = self.leaked(record, before, item.nodeid)
+            after = self.leaked(before, item.nodeid)
             flags = set(flags) | result_record.random_flags(before, after)
             chain.records.append(record)
             outcome = outcome_of(cache.phases.pop(item.nodeid, {}))

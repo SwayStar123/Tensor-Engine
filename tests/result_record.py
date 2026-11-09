@@ -42,7 +42,7 @@ EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begi
 TOOL = 3
 EVENTS = sys.monitoring.events
 DISABLE = sys.monitoring.DISABLE
-SIZED = 1000
+SIZED = 100
 CONTAINERS = (dict, list, set, collections.deque, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
           "pty.spawn"}
@@ -59,6 +59,17 @@ def relative(path) -> str | None:
         text = os.fsdecode(path)
     except TypeError:
         return None
+    if not os.path.isabs(text):
+        return _relative(text)
+    if text not in _RELATIVE:
+        _RELATIVE[text] = _relative(text)
+    return _RELATIVE[text]
+
+
+_RELATIVE: dict[str, str | None] = {}     # absolute paths only: a relative one depends on the working directory
+
+
+def _relative(text: str) -> str | None:
     text = os.path.abspath(text)
     if not text.startswith(PREFIX):
         return None
@@ -108,11 +119,12 @@ def module_file(name: str) -> str | None:
 
 class Record:
     """What one frame (a test, a fixture's setup, a module's import, a collection) ran, read and linked to."""
-    __slots__ = ("codes", "files", "reads", "flags", "links", "fills", "closure", "__weakref__")
+    __slots__ = ("codes", "files", "reads", "environment", "flags", "links", "fills", "closure", "__weakref__")
 
     def __init__(self):
         self.codes = set()
-        self.reads = set()      # ("f" | "s" | "d", relative path) or ("v", environment variable)
+        self.reads = set()      # ("f" | "s" | "d", relative path)
+        self.environment = {}   # environment variable read ("*": all) -> its hash when read (None: a frame wrote it)
         self.flags = set()
         self.files = set()      # the files whose code ran (whose module state it may have changed)
         self.links = set()      # records it depends on, flags included (fixtures, imports, collections, module state)
@@ -130,6 +142,7 @@ class Pieces:
         self.indexes: dict[str, source_index.Index | None] = {}
         self.modules: dict[str, str | None] = {}
         self.touch_bits: dict[int, str] = {}    # bit of a module's ("e", file) piece -> the file
+        self.touch_mask = 0
         self.static: dict[tuple, int] = {}
         self.steps: dict[tuple, set[tuple]] = {}
 
@@ -151,9 +164,10 @@ class Pieces:
         if found is None:
             found = self.ids[key] = len(self.keys)
             self.keys.append(key)
-            self.hashes.append(self.current(key))
+            self.hashes.append(key[2] if key[0] == "v" else self.current(key))     # a variable: as it was read
             if key[0] == "e":
                 self.touch_bits[found] = key[1]
+                self.touch_mask |= 1 << found
         return found
 
     def current(self, key: tuple) -> str:
@@ -296,13 +310,15 @@ class Recorder:
         self.property_fills: dict[tuple[int, str], Fills] = {}
         self.state: dict[tuple[str, str], tuple[int, int]] = {}    # (module file, global) -> (id, size)
         self.owners: dict[int, set[str]] = {}       # id of a tracked object -> the modules binding it
-        self.module_fills: dict[str, list[Record]] = {}
+        self.held: dict[str, tuple[int, set[str]]] = {}
+        self.module_fills: dict[str, dict[int, Record]] = {}     # module file -> the frames that changed its state
         self.namespaces: dict[str, dict] = {}
         self.module_count = 0
         self.declared = 0
         self.busy = False
         self.temp: str | None = None        # the run's temporary root: files there are handed between frames
         self.written: dict[str, Record] = {}    # a file under it -> the frame that wrote it
+        self.env_writers: dict[str, Record] = {}    # an environment variable -> the frame that last wrote it
         self.preloaded = {rel for m in list(sys.modules.values())
                           if (rel := relative(getattr(m, "__file__", None) or ""))}
 
@@ -372,8 +388,7 @@ class Recorder:
         ran = set().union(*(frame.files for frame in self.stack)) if files is None else files
         names = {relative(name) for name in ran}
         for rel in list(names):
-            names |= {r for value in list(self.namespaces.get(rel, {}).values()) if type(value) is ModuleType
-                      and (r := relative(getattr(value, "__file__", None) or ""))}
+            names |= self._held_modules(rel)
         for rel in names:
             namespace = self.namespaces.get(rel)
             for name, value in list(namespace.items()) if namespace is not None else ():
@@ -385,8 +400,18 @@ class Recorder:
                 seen, now = self.state.get((rel, name)), (id(value), size)
                 if seen is not None and seen != now and top is not None:
                     for owner in owners:        # every module binding the object reads the change
-                        self.module_fills.setdefault(owner, []).append(top)
+                        self.module_fills.setdefault(owner, {})[id(top)] = top
                 self.state[rel, name] = now
+
+    def _held_modules(self, rel: str) -> set[str]:
+        """The repository modules module ``rel`` binds as globals (re-read when its globals grow)."""
+        namespace = self.namespaces.get(rel, {})
+        known = self.held.get(rel)
+        if known is None or known[0] != len(namespace):
+            known = self.held[rel] = len(namespace), {
+                r for value in list(namespace.values()) if type(value) is ModuleType
+                and (r := relative(getattr(value, "__file__", None) or ""))}
+        return known[1]
 
     # ---- imports
     def _end_imports(self, above=None):
@@ -465,28 +490,48 @@ class Recorder:
             self.written[path] = top
         elif (writer := self.written.get(path)) is not None:
             if writer is not top:
-                handed = Fills()
-                handed.records.append(writer)
-                top.fills.add(handed)
+                top.fills.add(_handed_by(writer))
         elif not self.declared:
             self.flag("reads a file another process wrote")
 
     def _track_environment(self):
-        """Record the environment variables repository code reads (a whole read: every variable but the run's own)."""
+        """Record the environment variables read while repository code runs: one no frame of this process wrote is an
+        input (its value as read); one a frame wrote links that writer. Iterating the whole environment counts only when
+        repository code does it itself (every variable but the run's own)."""
         recorder, environ = self, type(os.environ)
-        getitem, iterate = environ.__getitem__, environ.__iter__
+        getitem, setitem, delitem, iterate = environ.__getitem__, environ.__setitem__, environ.__delitem__, \
+            environ.__iter__
+
+        def tracked(env, key) -> bool:
+            return (env is os.environ and recorder.stack and not recorder.busy and isinstance(key, str)
+                    and not key.startswith(UNTRACKED_ENVIRONMENT))
 
         def read(env, key):
-            if recorder.stack and not recorder.busy and not str(key).startswith(UNTRACKED_ENVIRONMENT) and (
-                    _caused_by_repo()):
-                recorder.stack[-1].reads.add(("v", key))
+            if tracked(env, key) and key not in recorder.stack[-1].environment and _caused_by_repo():
+                top = recorder.stack[-1]
+                if (writer := recorder.env_writers.get(key)) is not None:
+                    top.environment[key] = None
+                    if writer is not top:
+                        top.fills.add(_handed_by(writer))
+                else:
+                    with recorder.quiet():
+                        top.environment[key] = environment_digest(key)
             return getitem(env, key)
 
+        def written(change):
+            def write(env, key, *value):
+                if tracked(env, key) and _caused_by_repo():
+                    recorder.env_writers[key] = recorder.stack[-1]
+                return change(env, key, *value)
+            return write
+
         def every(env):
-            if recorder.stack and not recorder.busy and _caused_by_repo():
-                recorder.stack[-1].reads.add(("v", "*"))
+            if env is os.environ and recorder.stack and not recorder.busy and _called_from_repo(sys._getframe(1)):
+                with recorder.quiet():      # a library scanning for its own prefix is not seen
+                    recorder.stack[-1].environment["*"] = environment_digest("*")
             return iterate(env)
         environ.__getitem__, environ.__iter__ = read, every
+        environ.__setitem__, environ.__delitem__ = written(setitem), written(delitem)
 
     def _unseeded(self, source):
         """``source`` (a source of fresh randomness), flagged when repository code calls it directly."""
@@ -501,7 +546,8 @@ class Recorder:
         @functools.wraps(stat)
         def recorded(path, *args, **kwargs):
             if (self.stack and not self.busy and isinstance(path, (str, bytes, os.PathLike))
-                    and (rel := relative(path)) is not None and _caused_by_repo()):
+                    and (rel := relative(path)) is not None and ("s", rel) not in self.stack[-1].reads
+                    and _caused_by_repo()):
                 self.stack[-1].reads.add(("s", rel))
             return stat(path, *args, **kwargs)
         return recorded
@@ -574,7 +620,7 @@ class Recorder:
             return record.closure
         running = any(frame is record for frame in self.stack)
         record.closure = (0, frozenset())       # a cycle through itself adds nothing
-        roots = set(record.reads)
+        roots = set(record.reads) | {("v", name, value) for name, value in record.environment.items() if value}
         for code in list(record.codes):
             if isinstance(code, tuple):
                 roots.add(("e", code[1]))
@@ -590,29 +636,32 @@ class Recorder:
         # (record, whether its flags count): links bring flags, what other frames left (fills, module state) does not
         pending = [(other, True) for other in record.links]
         pending += [(filler, False) for fills in list(record.fills) for filler in list(fills.records)]
-        touched = set()
-        while True:
+        merged, touched = {id(record)}, 0
+        while pending:
             for other, flagged in pending:
-                if other is not record:
+                if id(other) not in merged or flagged:
+                    merged.add(id(other))
                     other_bits, other_flags = self._close(other)
                     bits |= other_bits
                     flags |= other_flags if flagged else set()
             pending = []
-            for bit, rel in list(self.pieces.touch_bits.items()):
-                if bits >> bit & 1 and rel not in touched:
-                    touched.add(rel)
-                    if rel in EARLY:
-                        bits |= 1 << self.pieces.bit(("f", rel))
-                    if rel in self.imports:
-                        pending.append((self.imports[rel], True))
-                    pending += [(filler, False) for filler in self.module_fills.get(rel, ())]
-            if not pending:
-                break
+            new = bits & self.pieces.touch_mask & ~touched
+            touched |= new
+            while new:
+                low = new & -new
+                new ^= low
+                rel = self.pieces.touch_bits[low.bit_length() - 1]
+                if rel in EARLY:
+                    bits |= 1 << self.pieces.bit(("f", rel))
+                if rel in self.imports:
+                    pending.append((self.imports[rel], True))
+                pending += [(filler, False) for filler in self.module_fills.get(rel, {}).values()
+                            if id(filler) not in merged]
         if running:
             record.closure = None
             return bits, frozenset(flags)
         record.closure = bits, frozenset(flags)
-        record.codes = record.reads = None
+        record.codes = record.reads = record.environment = None
         return record.closure
 
 
@@ -631,6 +680,12 @@ class Fills:
     def __init__(self):
         self.records: list[Record] = []
         self.flags: set[str] = set()
+
+
+def _handed_by(writer: Record) -> Fills:
+    handed = Fills()
+    handed.records.append(writer)
+    return handed
 
 
 class _Declared:
@@ -671,19 +726,29 @@ def _initializing(namespace) -> bool:
 def _size(value, namespace):
     """A module global's size for change detection (None: not tracked): a container's length with its items' lengths
     (the first ``SIZED`` items), a class's or instance's attribute count."""
-    if isinstance(value, CONTAINERS):
+    kind = _kind(type(value))
+    if kind == "container":
         items = value.values() if isinstance(value, (dict, weakref.WeakValueDictionary)) else value
         try:
-            inner = sum(len(item) for item in itertools.islice(items, SIZED) if isinstance(item, CONTAINERS))
+            inner = sum(len(item) for item in itertools.islice(items, SIZED) if _kind(type(item)) == "container")
         except RuntimeError:        # resized while read (another thread): a change
             inner = -1
         return len(value), inner
-    if isinstance(value, type):
+    if kind == "class":
         return len(vars(value)) if value.__module__ == namespace.get("__name__") else None
-    defined = getattr(sys.modules.get(getattr(type(value), "__module__", "")), "__file__", None) or ""
-    if hasattr(value, "__dict__") and not isinstance(value, (ModuleType, functools.partial)) and relative(defined):
-        return len(vars(value))
-    return None
+    return len(vars(value)) if kind == "instance" and hasattr(value, "__dict__") else None
+
+
+@functools.cache
+def _kind(kind: type) -> str | None:
+    """How a global of type ``kind`` is tracked: a container, a class, an instance of a repository class, or not."""
+    if issubclass(kind, CONTAINERS):
+        return "container"
+    if issubclass(kind, type):
+        return "class"
+    defined = getattr(sys.modules.get(getattr(kind, "__module__", "")), "__file__", None) or ""
+    repository = not issubclass(kind, (ModuleType, functools.partial)) and relative(defined) is not None
+    return "instance" if repository else None
 
 
 _MISSING = object()
@@ -718,6 +783,10 @@ class State:
     numpy's global generators (seeded from the operating system: a test drawing from them unseeded differs per run)."""
 
     def __init__(self):
+        with RECORDER.quiet() if RECORDER is not None else contextlib.nullcontext():
+            self._read()
+
+    def _read(self):
         import numpy
         import torch
         mpmath = sys.modules.get("mpmath")
@@ -749,14 +818,14 @@ def random_flags(before: State, after: State) -> set[str]:
 
 
 SEEDS = [0]     # calls of a global generator's seed function so far
-TORCH_SEED: list = []     # (torch's unpatched manual_seed, its seed in a fresh process)
+TORCH_SEED: list = []     # (torch's global generator, its seed in a fresh process)
 
 
 def fresh_torch_generator():
     """Give torch's global generator its state in a fresh process: its draws (deterministic per process, so set by the
     tests that ran before) no longer depend on the order or on which tests a cached run skips."""
-    seed, initial = TORCH_SEED[0]
-    seed(initial)
+    generator, initial = TORCH_SEED[0]
+    generator.manual_seed(initial)
 
 
 def _same(a, b) -> bool:
@@ -793,4 +862,4 @@ def patch_seeds():
     numpy.random.seed = _seeding(numpy.random.seed)
     numpy.random.default_rng = _seeding(numpy.random.default_rng)
     uuid.uuid4 = RECORDER._unseeded(uuid.uuid4)
-    TORCH_SEED.append((torch.random.manual_seed, torch.initial_seed()))
+    TORCH_SEED.append((torch.default_generator, torch.initial_seed()))

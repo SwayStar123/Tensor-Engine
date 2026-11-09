@@ -198,7 +198,8 @@ def index(path: Path, root: Path) -> Index:
                 found.imports.setdefault(name, []).append(target)
     found.bindings = {name: Piece(digest("\0".join(texts)), frozenset(statement_names[name]))
                       for name, texts in statements.items()}
-    found.effects = Piece(digest("\0".join(effects)), frozenset(effect_names))
+    # the unbound statements and every bound name: a name added or removed changes what the module provides
+    found.effects = Piece(digest("\0".join([*effects, *sorted(statements), *found.star])), frozenset(effect_names))
     found.unit_spans.sort()
     found.statement_spans.sort(key=lambda span: span[:2])
     return found

@@ -19,15 +19,13 @@ from tests import result_blob, source_index
 REPO = Path(__file__).resolve().parent.parent
 STATUS = re.compile(r"^(sample_tests/\S+::\S+) (PASSED|FAILED|CACHED)", re.MULTILINE)
 SUMMARY = re.compile(r"^result cache: (\d+) ran, (\d+) cached \((.*)\)$", re.MULTILINE)
+VERIFY = re.compile(r"^result cache verify: (\d+) would-be hits ran for real, (\d+) other tests ran \((.*)\)$",
+                    re.MULTILINE)
 
 FILES = {
     "pytest.ini": "[pytest]\n",
     "pkg/__init__.py": "",
     "pkg/core.py": '''\
-TABLE = {"a": 1}
-OTHER = {"b": 2}
-
-
 def helper(x):
     return x + 1
 
@@ -38,8 +36,10 @@ def used(x):
 
 def unused(x):
     return x - 1
-
-
+''',
+    "pkg/tables.py": 'TABLE = {"a": 1}\n',
+    "pkg/other.py": 'OTHER = {"b": 2}\n',
+    "pkg/renamer.py": '''\
 def inner(x):
     return x + 5
 
@@ -95,16 +95,16 @@ def read():
 from pkg import core
 
 
+def test_plain():
+    assert 1 + 1 == 2
+
+
 def test_used():
     assert core.used(1) == 4
 
 
 def test_helper():
     assert core.helper(1) == 2
-
-
-def test_plain():
-    assert 1 + 1 == 2
 ''',
     "sample_tests/test_data.py": '''\
 from pathlib import Path
@@ -113,67 +113,76 @@ from pathlib import Path
 def test_data():
     assert (Path(__file__).parent / "data.txt").read_text() == "payload\\n"
 ''',
+    "sample_tests/test_other.py": '''\
+from pkg.other import OTHER
+
+
+def test_other():
+    assert OTHER["b"] == 2
+''',
     "sample_tests/test_rename.py": '''\
-from pkg import core
+from pkg import renamer
 
 
 def test_outer():
-    assert core.outer(1) == 12
+    assert renamer.outer(1) == 12
 ''',
-    "sample_tests/test_state_a_cache.py": """\
+    "sample_tests/test_state_a_cache.py": '''\
 from pkg import state_cache
 
 
 def test_fill_cache():
     assert state_cache.f(1) == 2
-""",
-    "sample_tests/test_state_a_prop.py": """\
+''',
+    "sample_tests/test_state_a_prop.py": '''\
 from pkg import state_prop
 
 
 def test_fill_prop():
     assert state_prop.BOX.value == 8
-""",
-    "sample_tests/test_state_a_dict.py": """\
+''',
+    "sample_tests/test_state_a_dict.py": '''\
 from pkg import state_dict
 
 
 def test_fill_dict():
     state_dict.fill()
-""",
-    "sample_tests/test_state_b_cache.py": """\
+''',
+    "sample_tests/test_state_b_cache.py": '''\
 from pkg import state_cache
 
 
 def test_hit_cache():
     assert state_cache.f(1) == 2
-""",
-    "sample_tests/test_state_b_prop.py": """\
+''',
+    "sample_tests/test_state_b_prop.py": '''\
 from pkg import state_prop
 
 
 def test_hit_prop():
     assert state_prop.BOX.value == 8
-""",
-    "sample_tests/test_state_b_dict.py": """\
+''',
+    "sample_tests/test_state_b_dict.py": '''\
 from pkg import state_dict
 
 
 def test_hit_dict():
     assert state_dict.read() == 3
-""",
+''',
     "sample_tests/test_table.py": '''\
-from pkg.core import TABLE
+from pkg.tables import TABLE
 
 
 def test_table():
     assert TABLE["a"] == 1
 ''',
 }
-TESTS = ["test_calls.py::test_used", "test_calls.py::test_helper", "test_calls.py::test_plain",
-         "test_data.py::test_data", "test_rename.py::test_outer", "test_state_a_cache.py::test_fill_cache",
-         "test_state_a_prop.py::test_fill_prop", "test_state_a_dict.py::test_fill_dict", "test_state_b_cache.py::test_hit_cache",
-         "test_state_b_prop.py::test_hit_prop", "test_state_b_dict.py::test_hit_dict", "test_table.py::test_table"]
+TESTS = {"test_calls.py::test_plain", "test_calls.py::test_used", "test_calls.py::test_helper",
+         "test_data.py::test_data", "test_other.py::test_other", "test_rename.py::test_outer",
+         "test_state_a_cache.py::test_fill_cache", "test_state_a_prop.py::test_fill_prop",
+         "test_state_a_dict.py::test_fill_dict", "test_state_b_cache.py::test_hit_cache",
+         "test_state_b_prop.py::test_hit_prop", "test_state_b_dict.py::test_hit_dict", "test_table.py::test_table"}
+CALLS = {"test_calls.py::test_plain", "test_calls.py::test_used", "test_calls.py::test_helper"}
 
 
 class Project(NamedTuple):
@@ -182,6 +191,7 @@ class Project(NamedTuple):
 
 
 class Run(NamedTuple):
+    """``ran`` / ``cached`` of the summary line (a verify run: the other tests / the would-be hits run for real)."""
     ran: int
     cached: int
     why: str
@@ -202,20 +212,26 @@ def edit(project: Project, name: str, old: str, new: str) -> None:
     path.write_text(text.replace(old, new))
 
 
-def run(project: Project, *args: str, store: bool = True) -> Run:
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("R2_", "PYTEST_", "RESULT_CACHE")) and k != "COVERAGE_PROCESS_START"}
-    env |= {"PYTHONPATH": f"{REPO}{os.pathsep}{project.root}", "RESULT_CACHE_ROOT": str(project.root),
-            "PYTHONDONTWRITEBYTECODE": "1"}
+def run(project: Project, *args: str, env: dict | None = None, store: bool = True, plain: bool = False) -> Run:
+    """One pytest run on the project; ``plain``: a run without the cache (no summary line, ran = all)."""
+    base = {k: v for k, v in os.environ.items()
+            if not k.startswith(("R2_", "PYTEST_", "RESULT_CACHE")) and k != "COVERAGE_PROCESS_START"}
+    base |= {"PYTHONPATH": f"{REPO}{os.pathsep}{project.root}", "RESULT_CACHE_ROOT": str(project.root),
+             "PYTHONDONTWRITEBYTECODE": "1"} | (env or {})
     if store:
-        env["RESULT_CACHE_STORE"] = str(project.store)
+        base["RESULT_CACHE_STORE"] = str(project.store)
     done = subprocess.run([sys.executable, "-m", "pytest", "-v", "-p", "no:cacheprovider", "-p", "no:randomly",
-                           "-p", "tests.result_cache", "--basetemp", str(project.root / "bt"), *args, "sample_tests"],
-                          cwd=project.root, env=env, capture_output=True, text=True, check=False)
+                           "-p", "tests.result_cache", "--basetemp", str(project.root.parent / "bt"), *args,
+                           "sample_tests"], cwd=project.root, env=base, capture_output=True, text=True, check=False)
     out = done.stdout + done.stderr
+    status = {name.removeprefix("sample_tests/"): word for name, word in STATUS.findall(out)}
+    if plain:
+        assert not SUMMARY.search(out) and not VERIFY.search(out), out
+        return Run(len(status), 0, "", status, out)
+    if found := VERIFY.search(out):
+        return Run(int(found[2]), int(found[1]), found[3], status, out)
     found = SUMMARY.search(out)
     assert found, out
-    status = {name.removeprefix("sample_tests/"): word for name, word in STATUS.findall(out)}
     return Run(int(found[1]), int(found[2]), found[3], status, out)
 
 
@@ -247,17 +263,16 @@ def baseline(tmp_path_factory):
 def work(baseline, tmp_path):
     """A copy of the baseline project and its store to edit and run."""
     root, store = tmp_path / "project", tmp_path / "store"
-    shutil.copytree(baseline.root, root, ignore=shutil.ignore_patterns("__pycache__", "bt"))
+    shutil.copytree(baseline.root, root, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(baseline.store, store)
     return Project(root, store)
 
 
-def only_ran(result: Run, *names: str) -> None:
-    """Exactly the tests ``names`` ran again, every other test was reused."""
-    expected = {f"sample_tests/{n}".removeprefix("sample_tests/") for n in names}
-    assert ran_tests(result) == expected
-    assert (result.ran, result.cached) == (len(names), len(TESTS) - len(names))
-    assert result.status.keys() == set(TESTS)
+def only_ran(result: Run, ran: set) -> None:
+    """Exactly the tests ``ran`` ran again, every other test was reused."""
+    assert ran_tests(result) == ran
+    assert (result.ran, result.cached) == (len(ran), len(TESTS) - len(ran))
+    assert result.status.keys() == TESTS
 
 
 def test_unchanged_project_reuses_every_pass(work):
@@ -270,43 +285,52 @@ def test_unchanged_project_reuses_every_pass(work):
 def test_editing_an_executed_function_reruns_its_tests(work):
     edit(work, "pkg/core.py", "    return x + 1\n", "    return 1 + x\n")
     result = run(work)
-    only_ran(result, "test_calls.py::test_used", "test_calls.py::test_helper")
+    only_ran(result, {"test_calls.py::test_used", "test_calls.py::test_helper"})
     assert result.why == "2 changed"
     assert "result cache: changed: 2 pkg/core.py" in result.out
 
 
+def test_a_test_depends_on_what_the_earlier_tests_of_its_file_ran(work):
+    edit(work, "pkg/core.py", "    return helper(x) * 2\n", "    return 2 * helper(x)\n")
+    only_ran(run(work), {"test_calls.py::test_used", "test_calls.py::test_helper"})    # test_helper never ran `used`
+
+
 def test_editing_an_unexecuted_function_keeps_everything_cached(work):
     edit(work, "pkg/core.py", "    return x - 1\n", "    return -1 + x\n")
-    only_ran(run(work))
+    only_ran(run(work), set())
 
 
 def test_comments_and_blank_lines_keep_everything_cached(work):
     edit(work, "pkg/core.py", "def helper(x):\n    return x + 1\n",
          "# a comment\n\n\n\ndef helper(x):\n    # inside\n\n    return x + 1  # trailing\n")
-    only_ran(run(work))
+    only_ran(run(work), set())
 
 
 def test_moving_a_function_keeps_the_tests_cached(work):
     edit(work, "pkg/core.py", "def helper(x):\n    return x + 1\n\n\n", "")
-    (work.root / "pkg/core.py").write_text((work.root / "pkg/core.py").read_text() + "\n\ndef helper(x):\n    return x + 1\n")
-    only_ran(run(work))
+    path = work.root / "pkg/core.py"
+    path.write_text(path.read_text() + "\n\ndef helper(x):\n    return x + 1\n")
+    only_ran(run(work), set())
 
 
-def test_renaming_a_function_reruns_the_tests_that_ran_it(work):
-    edit(work, "pkg/core.py", "def inner(x):\n    return x + 5\n", "def renamed(x):\n    return x + 5\n\n\ninner = renamed\n")
+def test_adding_a_function_to_an_imported_module_reruns_the_importing_tests(work):
+    path = work.root / "pkg/core.py"
+    path.write_text(path.read_text() + "\n\ndef extra(x):\n    return x\n")
+    only_ran(run(work), CALLS)      # a module a test touches brings its whole import-time part
+
+
+def test_renaming_a_function_reruns_the_tests_that_touch_its_module(work):
+    edit(work, "pkg/renamer.py", "def inner(x):\n    return x + 5\n", "def renamed(x):\n    return x + 5\n\n\ninner = renamed\n")
     result = run(work)
-    only_ran(result, "test_rename.py::test_outer")
+    only_ran(result, {"test_rename.py::test_outer"})
     assert result.why == "1 changed"
 
 
-def test_changing_a_table_a_test_reads_reruns_only_that_test(work):
-    edit(work, "pkg/core.py", 'TABLE = {"a": 1}', 'TABLE = {"a": 1, "z": 0}')
-    only_ran(run(work), "test_table.py::test_table")
-
-
-def test_changing_an_unrelated_table_keeps_the_test_cached(work):
-    edit(work, "pkg/core.py", 'OTHER = {"b": 2}', 'OTHER = {"b": 2, "z": 0}')
-    only_ran(run(work))
+def test_changing_a_table_reruns_the_tests_that_touch_its_module_only(work):
+    edit(work, "pkg/tables.py", '"a": 1', '"a": 1, "z": 0')
+    only_ran(run(work), {"test_table.py::test_table"})
+    edit(work, "pkg/other.py", '"b": 2', '"b": 2, "z": 0')
+    assert ran_tests(run(work)) == {"test_other.py::test_other"}      # test_table's record now holds the new tables
 
 
 @pytest.mark.parametrize("module, filler, reader", [
@@ -316,13 +340,13 @@ def test_changing_an_unrelated_table_keeps_the_test_cached(work):
 def test_state_left_by_an_earlier_test_is_a_dependency_of_the_one_that_reads_it(work, module, filler, reader):
     edit(work, f"pkg/{module}.py", "    return x + 1\n", "    return 1 + x\n")
     result = run(work)
-    only_ran(result, filler, reader)
+    only_ran(result, {filler, reader})
     assert [result.status[name] for name in (filler, reader)] == ["PASSED", "PASSED"]
 
 
 def test_editing_a_file_a_test_reads_reruns_it(work):
     (work.root / "sample_tests/data.txt").write_text("payload\n")     # same content: nothing changes
-    only_ran(run(work))
+    only_ran(run(work), set())
     (work.root / "sample_tests/data.txt").write_text("other\n")
     result = run(work)
     assert ran_tests(result) == {"test_data.py::test_data"}
@@ -373,8 +397,8 @@ def test_failures_and_untrackable_tests_always_run(tmp_path):
         "1 draws from an unseeded global generator", "1 runs a subprocess"]
     edit(project, "sample_tests/test_mixed.py", "1 + 1 == 3", "1 + 1 == 2")
     third = run(project)
-    assert (third.ran, third.cached, third.why) == (3, 2, "2 untrackable, 1 changed")
-    assert ran_tests(third) == ran_tests(second)
+    assert (third.ran, third.cached, third.why) == (4, 1, "2 changed, 2 untrackable")
+    assert ran_tests(third) == ran_tests(second) | {"test_mixed.py::test_seeded"}      # it ran after the edited test
     assert third.status["test_mixed.py::test_fail"] == "PASSED"
     fourth = run(project)
     assert (fourth.ran, fourth.cached, fourth.why) == (2, 3, "2 untrackable")
@@ -382,10 +406,13 @@ def test_failures_and_untrackable_tests_always_run(tmp_path):
     assert fourth.status["test_mixed.py::test_seeded"] == "CACHED"
 
 
-def test_no_result_cache_runs_everything(work):
-    result = run(work, "--no-result-cache")
-    assert (result.ran, result.cached, result.why) == (len(TESTS), 0, f"{len(TESTS)} --no-result-cache")
+def test_no_result_cache_is_a_plain_run_that_stores_nothing(work):
+    blobs = sorted(work.store.rglob("*.npz"))
+    result = run(work, "--no-result-cache", plain=True)
+    assert "result cache: off (a plain run)" in result.out
+    assert (result.ran, result.cached) == (len(TESTS), 0)
     assert set(result.status.values()) == {"PASSED"}
+    assert sorted(work.store.rglob("*.npz")) == blobs
 
 
 def test_without_a_store_every_test_runs_loudly(work):
@@ -397,8 +424,8 @@ def test_without_a_store_every_test_runs_loudly(work):
 def test_verify_hits_runs_the_reusable_tests_for_real(work):
     edit(work, "pkg/core.py", "    return x - 1\n", "    return -1 + x\n")
     result = run(work, "--result-cache-verify", "hits")
-    assert (result.ran, result.cached) == (0, len(TESTS))
-    assert set(result.status) == set(TESTS)
+    assert (result.cached, result.ran, result.why) == (len(TESTS), 0, "none")
+    assert result.status.keys() == TESTS
     assert set(result.status.values()) == {"PASSED"}
     assert "result cache verify: 0 hidden failures" in result.out
 
@@ -417,6 +444,255 @@ def test_verify_detects_a_record_missing_a_dependency(work):
     assert "result cache verify: 1 hidden failures" in result.out
     assert f"  HIDDEN {broken}" in result.out
     assert result.out.count("HIDDEN") == 1
+
+
+# ---- regressions: each edit must rerun the test (a recorder missing the named dependency kept it cached)
+PKG = {"pytest.ini": "[pytest]\n", "pkg/__init__.py": ""}
+CASES = {
+    # a name looked up dynamically (getattr) in a module the test touches
+    "dynamic lookup": (
+        {"pkg/data.py": "LIMIT = 3\n", "sample_tests/test_a.py": '''\
+from pkg import data
+
+
+def test_x():
+    assert getattr(data, "limit".upper()) > 0
+'''}, "pkg/data.py", "= 3", "= 4", {"test_a.py::test_x"}),
+    # a module-level statement of a test module that builds the test (`test_x = make(3)`)
+    "generated test": (
+        {"pkg/make.py": '''\
+def make(n):
+    def check():
+        assert n > 0
+    return check
+''', "sample_tests/test_b.py": "from pkg.make import make\n\ntest_x = make(3)\n"},
+        "sample_tests/test_b.py", "make(3)", "make(4)", {"test_b.py::test_x"}),
+    # a module-level pytestmark changes what the test does
+    "pytestmark": (
+        {"sample_tests/test_c.py": '''\
+import warnings
+
+import pytest
+
+pytestmark = pytest.mark.filterwarnings("ignore")
+
+
+def test_x():
+    warnings.warn("careful")
+'''}, "sample_tests/test_c.py", '"ignore"', '"error"', {"test_c.py::test_x"}),
+    # a registry filled by a module the package `__init__` imports for its side effect
+    "registry": (
+        {"pkg/__init__.py": "from pkg import reg, ops\n", "pkg/reg.py": "REGISTRY = {}\n",
+         "pkg/ops.py": 'from pkg import reg\n\nreg.REGISTRY["x"] = 3\n', "sample_tests/test_d.py": '''\
+from pkg.reg import REGISTRY
+
+
+def test_x():
+    assert REGISTRY["x"] > 0
+'''}, "pkg/ops.py", "= 3", "= 4", {"test_d.py::test_x"}),
+    # an instance attribute memoised by one test of a module-scoped fixture value and read by the next
+    "instance memo": (
+        {"pkg/memo.py": '''\
+def compute():
+    return 1 + 2
+
+
+class Holder:
+    def fill(self):
+        self._v = compute()
+''', "sample_tests/test_e.py": '''\
+import pytest
+
+from pkg.memo import Holder
+
+
+@pytest.fixture(scope="module")
+def holder():
+    return Holder()
+
+
+def test_a(holder):
+    holder.fill()
+
+
+def test_b(holder):
+    assert holder._v == 3
+'''}, "pkg/memo.py", "1 + 2", "2 + 1", {"test_e.py::test_a", "test_e.py::test_b"}),
+    # a container nested in a module global, filled by a test of one file and read by a test of another
+    "nested container": (
+        {"pkg/nested.py": 'STORE = {"k": []}\n\n\ndef compute():\n    return 1 + 2\n',
+         "sample_tests/test_a_fill.py": '''\
+from pkg.nested import STORE, compute
+
+
+def test_fill():
+    STORE["k"].append(compute())
+''', "sample_tests/test_b_read.py": '''\
+from pkg.nested import STORE
+
+
+def test_read():
+    assert STORE["k"] == [3]
+'''}, "pkg/nested.py", "1 + 2", "2 + 1", {"test_a_fill.py::test_fill", "test_b_read.py::test_read"}),
+    # the environment a test leaves, read by a test of another file
+    "leaked environment": (
+        {"sample_tests/test_a_leak.py": '''\
+import os
+
+import pytest
+
+
+@pytest.fixture(scope="module")
+def mode():
+    return 1
+
+
+def test_set(mode):
+    os.environ["MODE"] = "x"
+''', "sample_tests/test_b_read.py": '''\
+import os
+
+
+def test_read():
+    assert os.environ["MODE"] in ("x", "y")
+'''}, "sample_tests/test_a_leak.py", '= "x"', '= "y"', {"test_a_leak.py::test_set", "test_b_read.py::test_read"}),
+    # the environment a conftest sets when pytest is configured
+    "conftest environment": (
+        {"sample_tests/conftest.py": 'import os\n\n\ndef pytest_configure(config):\n    os.environ["MODE"] = "x"\n',
+         "sample_tests/test_h.py": 'import os\n\n\ndef test_x():\n    assert os.environ["MODE"] in ("x", "y")\n'},
+        "sample_tests/conftest.py", '= "x"', '= "y"', {"test_h.py::test_x"}),
+    # a file written under the run's temporary directory by one test and read by another
+    "temporary file": (
+        {"pkg/writer.py": 'def content():\n    return "a"\n', "sample_tests/test_a_write.py": '''\
+from pkg.writer import content
+
+
+def test_write(tmp_path_factory):
+    (tmp_path_factory.getbasetemp() / "h.txt").write_text(content())
+''', "sample_tests/test_b_read.py": '''\
+def test_read(tmp_path_factory):
+    assert (tmp_path_factory.getbasetemp() / "h.txt").read_text() in ("a", "b")
+'''}, "pkg/writer.py", '"a"', '"b"', {"test_a_write.py::test_write", "test_b_read.py::test_read"}),
+}
+
+
+@pytest.mark.parametrize("files, name, old, new, expected", CASES.values(), ids=CASES)
+def test_an_edit_reruns_the_test_that_depends_on_it(tmp_path, files, name, old, new, expected):
+    project = fresh(tmp_path, PKG | files)
+    first = run(project)
+    assert first.why == f"{len(first.status)} no record"
+    edit(project, name, old, new)
+    second = run(project)
+    assert (ran_tests(second), second.why) == (expected, f"{len(expected)} changed")
+    assert second.cached == len(first.status) - len(expected)
+
+
+STRICT = {"pytest.ini": "[pytest]\n", "sample_tests/test_i.py": '''\
+import os
+
+
+def test_x():
+    assert os.environ.get("STRICT") in (None, "1")
+'''}
+
+
+def test_a_variable_a_test_read_changing_reruns_it(tmp_path):
+    project = fresh(tmp_path, STRICT)
+    assert run(project).why == "1 no record"
+    again = run(project)
+    assert (again.ran, again.cached) == (0, 1)
+    strict = run(project, env={"STRICT": "1"})
+    assert (strict.ran, strict.cached, strict.why) == (1, 0, "1 changed")
+
+
+WARNS = {"pytest.ini": "[pytest]\n", "sample_tests/test_j.py": '''\
+import warnings
+
+
+def test_plain():
+    assert 1 + 1 == 2
+
+
+def test_warns():
+    warnings.warn("old", DeprecationWarning)
+'''}
+
+
+def test_a_changed_pytest_option_is_a_new_environment(tmp_path):
+    project = fresh(tmp_path, WARNS)
+    assert run(project).why == "2 no record"
+    again = run(project)
+    assert (again.ran, again.cached) == (0, 2)
+    strict = run(project, "-W", "error::DeprecationWarning")
+    assert (strict.ran, strict.cached, strict.why) == (2, 0, "2 no record")
+    assert strict.status == {"test_j.py::test_plain": "PASSED", "test_j.py::test_warns": "FAILED"}
+
+
+def test_an_interrupted_session_stores_nothing(tmp_path):
+    project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/test_k.py": '''\
+def test_ok():
+    assert 1 + 1 == 2
+
+
+def test_interrupt():
+    raise KeyboardInterrupt
+'''})
+    for _ in range(2):
+        result = run(project)
+        assert result.status == {"test_k.py::test_ok": "PASSED"}
+        assert (result.ran, result.cached, result.why) == (2, 0, "2 no record")
+        assert not list(project.store.rglob("*.npz"))
+
+
+def test_a_conftest_of_constants_and_a_session_fixture_requested_late_do_not_crash(tmp_path):
+    project = fresh(tmp_path, PKG | {"pkg/consts.py": "A = 1\n", "sample_tests/conftest.py": '''\
+import pytest
+
+X = 1
+
+
+@pytest.fixture(scope="session")
+def sess():
+    return 1
+''', "sample_tests/test_m.py": '''\
+def test_a(request):
+    import pkg.consts
+    assert request.getfixturevalue("sess") == pkg.consts.A
+'''})
+    first = run(project)
+    assert first.status == {"test_m.py::test_a": "PASSED"}
+    assert "INTERNALERROR" not in first.out
+    again = run(project)
+    assert (again.ran, again.cached) == (0, 1)
+
+
+def test_a_conftest_holding_only_a_constant_does_not_crash(tmp_path):
+    project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/conftest.py": "X = 1\n",
+                               "sample_tests/test_m.py": "def test_a():\n    assert 1 + 1 == 2\n"})
+    first = run(project)
+    assert first.status == {"test_m.py::test_a": "PASSED"}
+    assert "INTERNALERROR" not in first.out
+    again = run(project)
+    assert (again.ran, again.cached) == (0, 1)
+
+
+def test_an_unseeded_random_generator_is_untrackable(tmp_path):
+    project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/test_n.py": '''\
+import random
+
+
+def test_unseeded():
+    random.Random().random()
+
+
+def test_seeded():
+    random.Random(0).random()
+'''})
+    assert run(project).why == "2 no record"
+    second = run(project)
+    assert (second.ran, second.cached, second.why) == (1, 1, "1 untrackable")
+    assert second.status == {"test_n.py::test_unseeded": "PASSED", "test_n.py::test_seeded": "CACHED"}
+    assert "result cache: untrackable: 1 draws unseeded randomness" in second.out
 
 
 # ---- tests.source_index
