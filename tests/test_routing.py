@@ -39,7 +39,7 @@ from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, 
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
-from tensor_engine.assumptions import attained_change_uncancelled
+from tensor_engine.assumptions import attained_part_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
 from tensor_engine.claims.route_flips import ROUTE_FLIP
@@ -1182,8 +1182,12 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     assert not second[0].change_attained and d.regimes()[second[0]] == "unknown"
     uncancelled = solve._uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1")}
-    (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
-    assert stated == attained_change_uncancelled(f"{r.tensor} (read by {r.op})" for r in uncancelled)
+    tied = sorted(name for kind, name in solve.gradient_attainment(d)[1]
+                  if kind == "param" and d.params[name].mu is not None)
+    (stated,) = [s for s in d.stated if s.name == "attained part not cancelled"]
+    assert stated == attained_part_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
+                                               + [f"{name}'s gradient (its update and the coefficients read from it)"
+                                                  for name in tied])
     assert all(stated in d.param_stated[name] for name in ("router1", "up1"))
 
 
