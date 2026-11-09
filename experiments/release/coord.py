@@ -230,6 +230,11 @@ def run_sample(args, cfg, traced, positions):
 REFUSALS = (Unsettled, ScaleTooComplex)     # an arm's evaluation not settling, or outgrowing the scale cap
 
 
+def refusal_reasons(refusal) -> list[str]:
+    """A `REFUSALS` refusal's reasons: an unsettled evaluation's each, the cap's message."""
+    return list(refusal.unsettled) if isinstance(refusal, Unsettled) else [str(refusal)]
+
+
 def reading(cfg):
     """(traced, ``cfg``'s arm's derivation as `measure` executes it, `held_reading`, its crossovers along width probed;
     or the refusal of the arm's evaluation (`REFUSALS`), which leaves every row of `criteria` undetermined)."""
@@ -662,8 +667,8 @@ def main():
         args.log2_lr = -8 if arm == "engine" else -10
         traced, derivation = reading(_config(args, args.arch, arm, widths[0], 1, widths))
         # reported: an arm's issues do not block its exponents (a refused evaluation's: its reasons)
-        issues[arm] = (list(derivation.unsettled) if isinstance(derivation, Unsettled) else [str(derivation)]
-                       if isinstance(derivation, ScaleTooComplex) else [str(issue) for issue in derivation.issues])
+        issues[arm] = (refusal_reasons(derivation) if isinstance(derivation, REFUSALS) else
+                       [str(issue) for issue in derivation.issues])
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
         gated[arm] = list(positions)
         rms = {}
