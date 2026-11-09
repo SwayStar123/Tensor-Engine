@@ -9,9 +9,10 @@ Experiments run in float64 on the shipped path (`GraphModel` / `EngineOptimizer`
 seed-level numbers are in `findings_log.md` (2026-10-29 entries); every command below regenerates them.
 
 The engine's clause is `assumptions.NORMALIZED_STREAM_TRANSPORT`: along the interpolation of a fixed number of steps,
-init included, every stream tangent Jacobian D h_m / D h_l has operator norm ≤ K, the block average of the inverse
-branch RMS is ≤ K and every pre-normalisation sum has RMS ≥ 1/K; K free of depth at each width, subpolynomial in
-width. It is a stated hypothesis. Below: what holds at init, what blocks the trained case, and the drift.
+init included, evaluated at the streams the training inputs execute, every stream tangent Jacobian D h_m / D h_l has
+operator norm ≤ K, the block average of the inverse branch RMS is ≤ K and every pre-normalisation sum has RMS ≥ 1/K; K
+free of depth at each width, subpolynomial in width. It is a stated hypothesis. Below: what holds at init, what blocks
+the trained case, and the drift.
 
 ## The α = ½ rules
 

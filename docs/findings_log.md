@@ -11,10 +11,10 @@ sphere it is false: one block with φ = sin(x^k) has a spherical Jacobian norm o
 Thm 4.1, Cor 4.2, every α > 0). Init transport along the training inputs is depth-uniform and subpolynomial in width
 (p32 Thm 2.1; hypotheses: iid moving frame, stream ε = 0, branch floor ρ > 0; constants ∝ ρ^-p, so at ρ = 1e-6, an
 inference, very large). The Duhamel reading needs only the executed streams (p32 Lemma 8.1). Trained transport does
-not follow from Adam's movement cap: the same φ gives n^((k−1)/2)
-along one interpolated training input after one Adam step at fixed large L (p32 Thm 5.1, (5.1)); for α ∈ [½, 1) one
-block's gain is n^(a−β(k−1+α)), a = (k−1)/2, L = n^β (5.2). The loss is an auxiliary parameter loss (p32: not a
-counterexample for a loss that is a prescribed function of the final output). The clause stays a stated assumption.
+not follow from Adam's movement cap: the same φ gives n^((k−1)/2) along one interpolated training input after one Adam
+step at fixed large L (p32 Thm 5.1, (5.1)); for α ∈ [½, 1) one block's gain is n^(a−β(k−1+α)), a = (k−1)/2, L = n^β
+(5.2). The loss is an auxiliary parameter loss (p32: not a counterexample for a loss that is a prescribed function of
+the final output). The clause stays a stated assumption.
 
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
@@ -80,7 +80,6 @@ The 200-step schedule violates the stated "decay equilibrium" (1/(ηλ) ≈ 135 
 every width exponent and does not drift. Settling the rest: wd 0 at 200 and 800 steps with 6–8 seeds at widths 256 / 512
 on a quarter-octave grid, wd 0 at width 1024, μP at 800 steps. Open: why `crossed_along("width", ...)` reports no
 crossing at the ratio-12.6 coherence crossover inside 32–512.
-
 
 ## 2026-11-08 — Conformance's cross-entropy does not execute the engine's loss seed
 
