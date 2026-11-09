@@ -12,10 +12,10 @@ import pytest
 
 from tensor_engine import Mono, derive_for, parameterize, primitives, rules
 from tensor_engine.claims import FLAT_UPDATE_ACTION
-from tensor_engine.assumptions import BALANCED_EXPOSURE, ExactRank, Structure
+from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
-                                    Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _lifted_crossings,
-                                    _outer_products, counted_rank, lag_bounds, read_rank)
+                                    Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _ONE_TERM,
+                                    _lifted_crossings, _outer_products, counted_rank, lag_bounds, read_rank)
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
@@ -404,9 +404,13 @@ def test_a_lifted_meeting_past_the_settled_r_is_in_closed_form_not_dropped():
     settled = lag_bounds(Orthogonal(), 2.0 ** 40)[1]
     assert below[0].holds == "below" and below[0].ratio == pytest.approx((2 ** 8 * settled) ** 4, rel=1e-9)
     assert below[1] == settled and below[0].counts == (fan, uses)
-    with pytest.raises(ValueError, match="shrink along width"):
-        _lifted_crossings("width", Fraction(-1), (BaseCount("uses", "uses", Mono.of(width=-1), 64), fan), Orthogonal(),
-                          1)
+    # a shrinking R = 64 / x (a routed share) below the fan at the lift's low end: its stretch ends at one term per
+    # step, x = 64, unlifted
+    shrinking = BaseCount("uses", "uses", Mono.of(width=-1), 64)
+    assert shrinking.base * lag_bounds(Orthogonal(), shrinking.base)[0] < fan.base
+    ((end, constant),) = _lifted_crossings("width", Fraction(-1), (shrinking, fan), Orthogonal(), 0)
+    assert (end.holds, end.ratio, end.other, end.counts, constant) == ("below", pytest.approx(shrinking.base), 0,
+                                                                       (shrinking, _ONE_TERM), 1.0)
 
 
 def test_a_measurement_past_step_one_is_bounded_by_the_lifted_crossing_only_there():
@@ -518,8 +522,12 @@ def test_a_drifting_input_set_is_undetermined_past_step_one_and_a_fixed_one_exac
     else:
         assert found == {("width", "below", "any"): (4.0, 1.0)}
     assert (INPUT_SET_DRIFT in d.param_stated["W"]) == drifting
-    assert all((INPUT_SET_DRIFT in c.under) == drifting for c in d.crossovers[("delta", "W")]
-               if c.claim == RANK_READING.name)
+    readings = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
+    geometries = param_geometry(graph)
+    assert all((INPUT_SET_DRIFT in c.under) == geometries[c.tensor].input_drifts for c in readings)
+    # the embed reads raw tokens: its crossover, carried into W's change, holds at every step
+    assert {(c.regime, INPUT_SET_DRIFT in c.under) for c in readings if c.tensor != "W"} == (
+        {("any", False)} if drifting else set())
 
 
 def _blocks(kind: str, vocab_size: int):
@@ -641,11 +649,45 @@ def test_a_routed_share_that_is_not_a_whole_count_is_refused_not_truncated():
         routed_share(5, Fraction(1, 4), "terms")
 
 
-def test_a_routed_member_whose_share_shrinks_is_refused():
-    """Experts growing with the width at a fixed k: each sees a shrinking share of the uses, below one term per step
-    past some width, so no rank is read."""
-    with pytest.raises(ValueError, match="parameter up: rank 'auto': a routed member's terms per step .* shrink"):
-        derive_for(_moe_graph(4 * MANY, experts_grow=True), Chain(Orthogonal(rank="auto")))
+@pytest.mark.parametrize("base_uses", [4 * FEW, 4 * MANY])
+def test_a_routed_member_whose_share_shrinks_reads_it_until_one_term_per_step(base_uses):
+    """Experts growing with the width at a fixed k: each sees a share k / N of the uses that shrinks along the width.
+    Above the fans at the base (4 * MANY) r is the fans until the share meets them, as for any term (`_step_one`);
+    below them (4 * FEW) r is the shrinking share itself, which holds until it is one term per step: there the member
+    goes unselected at some steps, the derivation's `ROUTED_SELECTION` crossover, which the reading states. Past step
+    one the lifted reading never outlasts it."""
+    graph = _moe_graph(base_uses, experts_grow=True)
+    geometry = param_geometry(graph)["up"]
+    share = _outer_products(geometry)[0]
+    reading = _read(geometry)
+    one_term = [c for c, _, _ in reading.bounds if _ONE_TERM in c.counts]
+    assert share.size.get("width") < 0
+    assert reading.stated == (RANK_READING, BALANCED_EXPOSURE, LAG_LIFT) + ((ROUTED_SELECTION,) if one_term else ())
+    d = derive_for(graph, Chain(Orthogonal(rank="auto")))
+    found = _rank_crossovers(d, "up")
+    (selection,) = (c.crossover for c in d.crossovers[("delta", "up")]
+                    if c.claim == ROUTED_SELECTION.name and c.axis == "width")
+    if share.base > FAN:
+        e_fan = geometry.fan_out.get("width")
+        assert not one_term
+        assert reading.rank == "full" and [(c.holds, c.ratio) for c in reading.crossings if c.axis == "width"] == \
+            _step_one(share.base, share.size.get("width"), FAN, e_fan, e_fan)
+    else:
+        assert one_term and reading.rank == ExactRank(share.size) and reading.base == share.base
+        assert found["width", "below", "step one"] == (pytest.approx(selection), 1.0)
+    assert all(ratio <= selection * (1 + 1e-12) for (axis, holds, _), (ratio, _) in found.items()
+               if axis == "width" and holds == "below")
+
+
+@pytest.mark.parametrize("optimizer", [Orthogonal, Kronecker, Rotated])
+def test_a_declared_shrinking_rank_is_refused_as_a_mono_or_an_exact_rank(optimizer):
+    for rank in (Mono.of(width=-1), ExactRank(Mono.of(width=-1))):
+        with pytest.raises(ValueError, match="cannot shrink along an axis"):
+            optimizer(rank=rank)
+    with pytest.raises(TypeError):      # only `read_rank` marks a shrinking r as read
+        ExactRank(Mono.of(width=-1), read=True)
+    assert not ExactRank(Mono.of(width=-1)).read
+    assert ExactRank.reading(Mono.of(width=-1)).read
 
 
 def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
@@ -682,3 +724,135 @@ def test_an_optimizers_settings_reach_every_transform_it_runs():
         assert after.transform == replace(before.transform, rank="auto")
         assert after.vectors == after.transform.vectors()
     assert sphere.rules[0][1].transform.rank == "full"
+
+
+def _grouped_at(base: dict):
+    """The grouped conformance case's graph at the counts its measurement runs (`validate.at_measurement`)."""
+    from tensor_engine import validate
+    from tensor_engine.primitives import conformance_cases
+    from tensor_engine.primitives.grouped import grouped_block
+    kwargs = dict(conformance_cases()["grouped"].kwargs)
+    return validate.at_measurement(grouped_block(), base, {}, batch=kwargs["batch"], seq=kwargs["seq"])
+
+
+HIDDEN = ("W_q", "W_block", "W_o")      # the grouped case's matrices whose fans both grow: HyperP's Muon on a sphere
+
+
+def _own_crossings(d, name, premise):
+    """(axis, side, ratio) of ``name``'s own crossovers of ``premise`` bounding optimizer step one."""
+    return {(c.axis, c.holds, c.crossover) for c in d.crossovers[("delta", name)]
+            if c.claim == premise.name and c.tensor == name and c.applies(1)}
+
+
+@pytest.mark.parametrize("optimizer", ["hyperp", "shampoo"])
+def test_a_full_rank_the_rules_rest_on_is_read_off_the_declared_counts(optimizer):
+    """A1 (results/fuzz/REPORT.md): a normalised sphere step's lr is its update's entry scale, which a flat update's
+    counted rank sets, so HyperP's MuonH at rank "full" rests on `FULL_RANK_GRADIENT`, as Shampoo's singular-value map
+    does (plain Muon does not: its unit singular values make the lr rank-free). The grouped case declares its counts,
+    so the rank is read off them: full at the base (where the premise holds), until the vocabulary V caps it, V over
+    the smaller base fan along width (both grow like it); plain Muon keeps "full" and reads nothing."""
+    from tensor_engine.calculus import FULL_RANK_GRADIENT, MUON, RANK_READING, SHAMPOO
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.primitives.grouped import GROUPED_BASE as base
+    chain = {"hyperp": HYPERP, "shampoo": SHAMPOO}[optimizer]
+    graph = _grouped_at(base)
+    geometry, d, muon = param_geometry(graph), derive_for(graph, chain), derive_for(graph, MUON)
+    for name in HIDDEN:
+        assert RANK_READING in d.param_stated[name]
+        assert chain.transform_for(graph.params[name], geometry[name]).cap is None       # read full at the base
+        ratio = base["vocab"] / min(geometry[name].base_read_fan_in, geometry[name].base_fan_out)
+        assert _own_crossings(d, name, RANK_READING) == {("width", "below", ratio)}
+    assert not any(found for found in muon.crossovers.values()
+                   for c in found if c.claim in (RANK_READING.name, FULL_RANK_GRADIENT.name))
+
+
+def _two_layer(base_uses: int | None):
+    """The external review's A1 case: dense input -> W_in -> relu -> W (width x width) -> relu -> head (8 classes),
+    ``base_uses`` uses per step at the base (one example, one position: 1)."""
+    g = Graph()
+    d_in, d, out = g.dim("in", base_size=8), g.dim("d", width=1, base_size=32), g.dim("out", base_size=8)
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in", base_uses=base_uses), "relu", name="h0")
+    h = g.act(g.linear(h, d, "W", base_uses=base_uses), "relu", name="h1")
+    g.loss(g.linear(h, out, "head", base_uses=base_uses))
+    return g
+
+
+def test_a_full_rank_premise_is_read_against_the_declared_uses_per_step():
+    """A1, the external review's case: one example at one position makes W's gradient rank one. Declared, the uses
+    are read: HyperP's MuonH on W runs at rank one, the reading stated. Undeclared, nothing caps R that the graph
+    knows: the premise is stated in the derivation (its `stated`, not only the rule's). Uses above the fans read
+    "full" until the width meets them."""
+    from tensor_engine.calculus import FULL_RANK_GRADIENT, RANK_READING
+    from tensor_engine.geometry import HYPERP
+    one = derive_for(_two_layer(1), HYPERP)
+    assert HYPERP.transform_for(one.graph.params["W"], param_geometry(one.graph)["W"]).cap == ONE
+    assert RANK_READING in one.param_stated["W"] and FULL_RANK_GRADIENT not in one.stated
+    undeclared = derive_for(_two_layer(None), HYPERP)
+    assert FULL_RANK_GRADIENT in undeclared.stated and FULL_RANK_GRADIENT in undeclared.param_stated["W"]
+    many = derive_for(_two_layer(1024), HYPERP)
+    assert _own_crossings(many, "W", RANK_READING) == {("width", "below", 1024 / 32)}
+
+
+def test_hyperp_conforms_on_the_one_example_case():
+    """The external review's measurement: at one example and one position HyperP's hidden change grew like
+    width^+0.49 under the full rank; read off the declared uses (rank one) every row conforms."""
+    from tensor_engine import validate
+    from tensor_engine.geometry import HYPERP
+    checks = validate.conformance(_two_layer(None), HYPERP, "width", ratios=(1, 2, 4),
+                                  base={"in": 8, "d": 32, "out": 8}, batch=1, seq=1, seeds=64)
+    assert all(c.undetermined is None for c in checks)
+    assert validate.off(checks, validate.SMALL_SIZES) == []
+
+
+def _cap_graph(fan_in: int, fan_out: int, vocab: int | None = 64):
+    """tokens (``vocab``) -> embed -> norm -> W (``fan_in`` -> ``fan_out``, both growing like width) -> head, with no
+    uses per step declared; a vocab of None leaves its base unknown."""
+    g = Graph(uses=Mono.of(batch=1))
+    tokens = g.dim("vocab", base_size=vocab)
+    d_in, d_out = g.dim("in", width=1, base_size=fan_in), g.dim("out", width=1, base_size=fan_out)
+    x = g.norm(g.linear(g.input("tokens", tokens), d_in, "embed"), "ln")
+    g.loss(g.linear(g.linear(x, d_out, "W"), g.dim("classes", base_size=8), "head"))
+    return g
+
+
+@pytest.mark.parametrize("fans", [(48, 32), (32, 48)])
+def test_the_full_rank_check_crosses_where_the_cap_passes_both_fans_in_either_order(fans):
+    """Without declared uses the full rank is checked against the distinct inputs alone: V = 64 falls below both
+    growing fans past V / min(fans) = 2, whichever fan is the smaller (a fan V is already below at the base does not
+    end the regime); fans past V at the base are refused; with V's base unknown the premise is only stated."""
+    from tensor_engine.calculus import full_rank_reading
+    reading = full_rank_reading(param_geometry(_cap_graph(*fans))["W"])
+    assert [(c.axis, c.holds, c.ratio) for c in reading.crossings] == [("width", "below", 64 / min(fans))]
+    assert full_rank_reading(param_geometry(_cap_graph(*fans, vocab=None))["W"]) is None
+    with pytest.raises(ValueError, match="rank 'full' .* cap the gradient's rank at 64, below its"):
+        full_rank_reading(param_geometry(_cap_graph(*(4 * f for f in fans)))["W"])
+
+
+@pytest.mark.slow
+def test_a_normalised_sphere_steps_change_leaves_its_full_rank_rule_past_the_vocabulary():
+    """A1 measured: past the vocabulary's cap (2x) HyperP's hidden changes grow with width (a normalised step's
+    spectral norm ~ 1 / sqrt(r) at a fixed r): those rows are undetermined and above the allowance; the rest conform."""
+    from tensor_engine import validate
+    from tensor_engine.calculus import RANK_READING
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["grouped"]
+    checks = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(2, 4, 8)))
+    crossed = {c.name: c for c in checks if c.undetermined is not None}
+    assert set(HIDDEN) <= set(crossed)
+    assert all(RANK_READING.name in c.undetermined for c in crossed.values())
+    assert crossed["W_o"].measured > case.allowance
+    assert validate.off([c for c in checks if c.undetermined is None], case.allowance) == []
+
+
+def test_hyperp_on_the_grouped_case_conforms_along_groups():
+    """HyperP's fast-tier run of the grouped case, which leaves HyperP out for its width run (`grouped.py`): along
+    groups d_model is fixed, so the vocabulary's cap never binds and every row is determined and conforms."""
+    from tensor_engine import validate
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["grouped"]
+    checks = validate.expect(validate.conformance(case.graph(), HYPERP, "groups", **dict(case.kwargs)),
+                             case.deviations(), "groups")
+    assert all(c.undetermined is None for c in checks)
+    assert validate.off(checks, case.allowance) == []

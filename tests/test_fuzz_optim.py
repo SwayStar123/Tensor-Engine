@@ -11,6 +11,7 @@ from experiments.fuzz.optimum import Band, Comparison, Slope
 from experiments.fuzz.quadratic import Condition, Quadratic
 from tensor_engine import ADAM, MUON, SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise, MemoryClass, executed_transforms
+from tensor_engine.sde import NO_ISO_HORIZON_FAMILY
 from tests.references import P16_LR
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -223,25 +224,27 @@ def test_an_undetermined_rule_is_recorded_with_its_reason():
 
 
 @pytest.mark.slow
-def test_one_training_scale_does_not_fix_the_exponent(band):
-    """"force" and "offset" realise one TrainingScale (same engine exponent) but heavy ball's exact optima differ."""
+def test_the_stated_displacement_moves_the_exponent_as_heavy_balls_exact_optimum(band):
+    """Fuzzer A5: "force" and "offset" share the mean gradient; the offset's displacement D^-1/2 moves the engine's
+    exponent by its path exponent, and both sit within the band of heavy ball's exact optima."""
     force, offset = (closed_form.exact_residuals(SGD, Quadratic(scaling=s), "fixed_batch", LARGE)
                      for s in ("force", "offset"))
-    assert force.predicted == offset.predicted
-    assert abs(offset.exact - force.exact) > 10 * band(LARGE.steps)
+    shift = quadratic.path_exponent(Quadratic(scaling="offset").offset_scaling, "fixed_batch")
+    assert shift != 0 and offset.predicted == force.predicted + shift
+    assert abs(force.exact) <= band(LARGE.steps) and abs(offset.exact) <= band(LARGE.steps)
+    clock = closed_form.exact_residuals(SGD, Quadratic(scaling="offset"), "fixed_batch", LARGE,
+                                        quantity="one_minus_beta1")
+    assert abs(clock.exact) <= band(LARGE.steps)        # the clock does not read the displacement
 
 
-def test_the_two_readings_of_mean_noise_ratio_disagree_and_the_closed_form_sides_with_the_absolute_one():
-    """Deep in the mean-dominated first moment (A / (sigma / sqrt D) >= 4.5) heavy ball's exact exponent is nearer the
-    absolute reading; near the crossover it is not (results/fuzz/optim/cases.json probes)."""
+def test_a_fixed_force_is_refused_under_both_readings_of_mean_noise_ratio():
+    """At a fixed A (A / (sigma / sqrt D) from 4.5 to 9.1) there is no iso-horizon family (finding A3): heavy ball's exact
+    exponent drifts between the readings' -2 and -3/2 (results/fuzz/optim/cases.json probes), and both readings refuse."""
     case = next(c for c in optim.named_cases() if c.name.startswith("input reading"))
     base = Condition(1, case.steps)
-    absolute, relative = (quadratic.engine_exponent(case.chain, case.quad, case.kind, base, base_relative=r)[0]
-                          for r in (False, True))
-    assert absolute != relative
-    exact = closed_form.exact_residuals(case.chain, case.quad, case.kind, base)
-    exponent = float(exact.predicted) + exact.exact
-    assert abs(exponent - absolute) < abs(exponent - relative)
+    for relative in (False, True):
+        assert quadratic.engine_exponent(case.chain, case.quad, case.kind, base, base_relative=relative) == (
+            None, NO_ISO_HORIZON_FAMILY)
 
 
 def test_stacked_seeds_equal_members_for_every_entrywise_chain():
@@ -257,8 +260,9 @@ def test_named_cases_run_end_to_end(band):
             for row in (optim.run_case(c, optim.case_null(c, band)) for c in optim.named_cases())}
     assert rows["p9 sign after a slow EMA fixed_batch"]["engine_verdict"] == "consistent"
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["claim_verdict"] == "consistent"
-    # pins finding A3 of results/fuzz/REPORT.md: this should fail, and be updated, when A3 is fixed
-    assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_verdict"] == "mismatch"
+    # finding A3 of results/fuzz/REPORT.md: one step at a fixed force has no iso-horizon family, so the engine refuses
+    assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine"] is None
+    assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_reason"] == NO_ISO_HORIZON_FAMILY
     # fixed Lion is derived: alpha = 0, p16's rule at gamma = 0, judged on fixed-memory heavy ball's null
     for kind in ("fixed_tokens", "fixed_batch"):
         row = rows[f"fixed-beta lion {kind}"]
@@ -339,4 +343,4 @@ def test_the_pro_answer_records_are_the_named_cases_claims_and_their_engine_verd
     assert ("P11_ONE_STEP_LR", "batch") in KNOWN_DISAGREEMENTS
     for update, exponent in PRO_ANSWER_CLAIMS["P11_ONE_STEP_LR"].items():
         (case,) = [c for name, c in cases.items() if name.startswith(f"p11 one step, {update} ")]
-        assert case.claimed == exponent.get("batch") and engine(case) != exponent.get("batch")
+        assert case.claimed == exponent.get("batch") and engine(case) is None

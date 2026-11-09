@@ -6,8 +6,6 @@ Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
 - **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
-- **O-2** `rank="full"` not checked by `read_rank` at base counts (`calculus.py:1565`; task 77). xfail calculus. S-M.
-- **Q-3** BatchNorm / GroupNorm declared SCALE invariant: false cancellation (`norm.py:158`). xfail primitives_b. S.
 - **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
 
 ## 2. Silent overreach
@@ -17,7 +15,6 @@ Effort: S < 1 day, M days, L a week+.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
 
 ## 3. Missed coverage
-- **Q-4 / P-1** SCALE invariance not derived from `rescaling` (`base.py:784`; A6, task 77). xfail primitives_a, _b. S-M.
 - **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.
 - **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
 - **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
@@ -78,6 +75,10 @@ Effort: S < 1 day, M days, L a week+.
 ## Closed
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
+- Task 77: O-2 (declared counts read or checked), Q-3 (batch statistics pass no SCALE), Q-4 / P-1
+  (`Primitive.derived_invariance` from `rescaling`), L-1 forward, L-2.
+- Task 92 (#132): L-1 (every routed activation's executed op), L-1b, L-2 / L-2b (symbolic attribution), L-3, L-5
+  to L-8.
 - Task 80: F-8 (size-1 feature broadcasts).
 - Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
 - P-2, P-7 (task 91): the delta rule's memory is min(seq, decay and erasure horizons); its init moments are exact

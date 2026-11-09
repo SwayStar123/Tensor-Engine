@@ -252,12 +252,12 @@ def test_uncertain_updates_do_not_taint_an_independent_branch():
 
 
 def test_undamped_steps_reproduce_the_derivation():
-    """gpt's key biases are untrained (`onset.untrained`): like frozen parameters, they take no damped steps."""
+    """gpt's key biases are untrained (`onset.untrained`): unstepped, they take no damped steps."""
     d = derive_for(gpt(), ADAM)
     r = damping(d, ADAM, 2)
     assert r.damped == {}
     assert set(r.steps) == {name for name, p in d.params.items() if p.mu is not None}
-    assert "b_q0" in r.steps and "b_k0" in untrained(d.graph) and "b_k0" not in r.steps
+    assert "b_q0" in r.steps and "b_k0" in untrained(d.source) and "b_k0" not in r.steps
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
 
 

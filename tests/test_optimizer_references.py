@@ -20,8 +20,8 @@ from tests.cached import copied
 HIDDEN = ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down")
 VECTORS = ("ln_attn", "ln_mlp", "q_norm", "k_norm", "ln_f")
 ROLES = {"input": "embed", "hidden": "W_q", "output": "unembed"}
-SCALE = TrainingScale(Mono.of(tokens=-1), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                      mean_noise_ratio=1)
+SCALE = TrainingScale(Mono.of(tokens="-1/2"), Mono(), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                      mean_noise_ratio=1)      # the iso-horizon family
 QUANTITIES = ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
@@ -194,10 +194,10 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
                                          "weight_decay": slow.weight_decay})
 
     lion, muon = (_scg_engine(schedule(transform, SCALE)) for transform in (LION.transform, MUON.transform))
-    for fixed in (lion, muon):
-        assert isinstance(fixed["fw_stepsize"], Undetermined)
-        assert "fixed-beta stationary response" in fixed["fw_stepsize"].reason   # the cause: A10
-        _compare("SCG_BATCH_FIXED_MEMORY", fixed, "SCG_BATCH")
+    _compare("SCG_BATCH_LION", lion, "SCG_BATCH")     # Lion's monotone sign readout derives its response
+    assert isinstance(muon["fw_stepsize"], Undetermined)
+    assert "fixed-beta stationary response" in muon["fw_stepsize"].reason   # the quintic is not monotone: A10
+    _compare("SCG_BATCH_QUINTIC_MUON", muon, "SCG_BATCH")
     assert all(transform_rule_data(optimizer.transform).memory_class is MemoryClass.FIXED for optimizer in (LION, MUON))
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
     assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line

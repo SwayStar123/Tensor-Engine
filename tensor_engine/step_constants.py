@@ -58,6 +58,7 @@ from . import constants
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, DataLaw, SpectralProbe, Stated
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
+from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .graph import POSITION_INDEX
@@ -1146,7 +1147,6 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     from .primitives import of
     from .torch_model import param_groups
     from .torch_optim import DEFAULT_EPS
-    from .torch_ops import ENCODINGS
 
     graph = model.graph
     if graph.depth_tied:
@@ -1279,7 +1279,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                  ratio, g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
-                       if not ENCODINGS[t.encoding].selects or t.name in input_stats}
+                       if not is_lookup_input(t) or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
                                                        data=data, base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
@@ -1393,7 +1393,7 @@ def _input_stat(t, sc) -> Stat:
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
     positions = _input_positions(t, sc)
-    if not enc.selects:
+    if not is_lookup_input(t):
         return Stat(rms, rho, positions=positions)
     if enc.from_ids and sc.token_probs is not None:
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)

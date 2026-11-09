@@ -145,10 +145,10 @@ def shard(model, optimizer=None):
 # not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked` (by
 # its own coupled rule, or, with a vanishing built share, by its axis group's evaluation on the ray below), at which its
 # input vanishes in training where width and the experts grow together (a degenerate read, reported).
+# HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
+# outputs, below the width at the base, which lifts its lr by sqrt(N) and keeps its scores Θ(1).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
-                     ("kimi_k3_residual", "muon"),
-                     ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
-                     ("deepseek_v41", "deepseek_v41")}
+                     ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")}
 # DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
 ROUTER_DEGENERATE |= {(model, "dual") for model, optimizer in ROUTER_DEGENERATE if optimizer == "muon"}
 
@@ -174,16 +174,6 @@ KNOWN_ISSUES = {
         ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
     ],
     ("kimi_k3_residual", "muon"): [
-        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("deepseek_v4", "hyperp"): [
-        ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sqrt_softplus_1", "blocks.0.moe2.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
-    ("kimi_k3", "hyperp"): [
         ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
         ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
         ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
