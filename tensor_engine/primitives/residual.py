@@ -22,6 +22,19 @@ from .base import (IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Depend
                    stream_depth_sums, undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
+def _floored_end(branch):
+    """Whether following value-preserving ops from the branch reaches a normaliser whose divisor is floored."""
+    from . import of
+    op = branch.producer
+    if op is None:
+        return False
+    primitive = of(op)
+    floor = primitive.floored(op)
+    if floor is not None:
+        return floor
+    return any(_floored_end(op.inputs[i]) for i in primitive.value_preserving_inputs(op))
+
+
 UNCORRELATED_WRITES = Stated(
     "normalised-stream writes uncorrelated",
     "a normalised (nGPT) stream's writes b are uncorrelated with the stream x they are interpolated with (independent "
@@ -217,6 +230,14 @@ class Residual(Primitive):
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         return (NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ()
+
+    def issues(self, op):
+        if not _normalized(op) or _floored_end(op.inputs[1]):
+            return ()
+        return (f"{op.output.name}: the branch is not ended by a norm with a positive epsilon (through value-preserving "
+                "ops): `NORMALIZED_STREAM_TRANSPORT` bounds the average of K_l Lambda_l, Lambda_l <= 2 / sqrt(ms + eps_b) "
+                "such a normaliser's local constant; without one it holds only if the branch RMS is bounded below, which "
+                "the engine does not establish",)
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
