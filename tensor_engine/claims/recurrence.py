@@ -22,6 +22,10 @@ gate). Every exact fact the delta-rule rules use is one claim:
 * `delta_rule_readout_moment`: a sum over positions of weights times values is at most T times its terms (aligned)
   and, for pairwise uncorrelated weights (random-sign scores at init), has second moment sum_s v_s^2 E[a_s^2] whatever
   the values' correlation across positions (CLT);
+* `delta_rule_decay_weights`: the read's position weights with erase = false are the decay products w_s = prod a_j on
+  the executed scan; their effective count (sum w)^2 / sum w^2 is at most (1 + rho) / (1 - rho) for a decay in (0, rho];
+* `delta_rule_state_cap`: with erasure, the read's squared weights sum to at most C ||q||^2 (C = b^2 c / h at a
+  constant write strength b and key norm^2 c, h = b c (2 - b c)) for any keys (write-erasure telescoping);
 * `delta_rule_backward_*`: the exact gradients (vector-Jacobian products) of the read and of one step of the scan
   w.r.t. q, v, k, beta and alpha, and their split into a write path and an erasure path.
 
@@ -44,7 +48,7 @@ from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Gates", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.Gates", "TensorEngine.OpsReal", "TensorEngine.OpsReal.Recurrence")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the scan's step on one value column, x -> alpha (.) x - e beta k (k . (alpha (.) x)), written out in the statements
@@ -340,6 +344,75 @@ DELTA_RULE_BACKWARD_DECAY = Claim(
 """,
 )
 
+# the decay weights w_s = prod_{s<j<=t} a_j of `delta_rule_decay_weights`, written out in its statement
+_DW_H1 = "(∑ s ∈ Finset.range (t + 1), ∏ j ∈ Finset.Ioc s t, a j)"
+_DW_H2 = "(∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2)"
+_DW_GAP = "(∀ j, 0 < j → j ≤ t → 0 < a j ∧ a j ≤ ρ)"
+_DW_C1 = "(∑ s ∈ Finset.range (t + 1), α ^ (t - s))"
+_DW_C2 = "(∑ s ∈ Finset.range (t + 1), (α ^ (t - s)) ^ 2)"
+_DW_MIN = "min ((t : ℝ) + 1) (1 / (1 - α))"
+
+DELTA_RULE_DECAY_WEIGHTS = Claim(
+    name="delta_rule_decay_weights",
+    used_by=("primitives.delta_rule.effective_memory (the decay horizon: the effective count of a decay certified "
+             "below rho is at most its horizon (1 + rho) / (1 - rho), read as the horizon's scale in the memory's "
+             "min) and, as prose only (no rule computes from it), the memory sum of delta_rule_backward_decay"),
+    statement=("The decay weights of the executed scan with erase = false (`Ops.deltaRuleScan`, scalar decay a_j on "
+               "every key channel, write strength beta): the read at t is exactly sum_{s <= t} w_s beta_s v_s[j] "
+               "(q_t . k_s) with w_s = prod_{s < j <= t} a_j (a per-channel decay gives each channel's own weights "
+               "inside the key-channel sum). For any a_j in (0, rho], 0 <= rho < 1, with H1 = sum_s w_s and H2 = "
+               "sum_s w_s^2 over the t + 1 positions: H2 <= H1^2 <= (t + 1) H2 (Cauchy-Schwarz) and H1^2 <= "
+               "(1 + rho) / (1 - rho) H2, uniformly in t (the effective count N = H1^2 / H2 is at most min(t + 1, "
+               "(1 + rho) / (1 - rho)), so at most twice min(t + 1, 1 / (1 - rho))); with a floor rho0 <= a_j <= 1, "
+               "N >= (1 - e^-1) min(t + 1, 1 / (1 - rho0)); a constant decay alpha has H1 = (1 - alpha^(t+1)) / "
+               "(1 - alpha), H2 = (1 - alpha^(2(t+1))) / (1 - alpha^2), N = (1 + alpha) / (1 - alpha) (1 - "
+               "alpha^(t+1)) / (1 + alpha^(t+1)) and (1 - e^-1) min(t + 1, 1 / (1 - alpha)) <= N <= 2 min(t + 1, "
+               "1 / (1 - alpha)). The lag-weighted sums are bounded (the gate-tangent sums of the decay gradient): for any "
+               "tangents |tau_j| <= L, sum_s w_s |sum_{s<j<=t} tau_j| <= L rho / (1 - rho)^2, and sum_s (t - s) w_s "
+               "itself is at most rho / (1 - rho)^2, attained as t grows for a constant "
+               "decay: Theta(M^2) with M = 1 / (1 - rho) the horizon, the square that `delta_rule_backward_decay`'s "
+               "2 memory_sum carries (the shipped gate `bounded_decay_forward` has |tau_j| <= |g_min| / 4). "
+               "Exponent reading: with the horizon M = 1 / (1 - rho) of scale N^g the effective count is at most "
+               "(1 + rho) M <= 2 M, scale N^g; at the shipped certificate (`activations.DECAY_FLOAT32_GAP` = 2^-24) "
+               "the horizon constant is about 2^25, so Theta(1) is an exponent statement at a fixed gap and the "
+               "binding bound at realistic lengths is N_eff <= t + 1. The floor bound is weaker than N >= 1 at the "
+               "shipped floor e^-5 (it gives about 0.64). Deterministic; a bound on the weights, not on the read: "
+               "with `delta_rule_readout_moment` it gives the read's second moment O(H2) when the scores are "
+               "uncorrelated; the contraction gap is a hypothesis on the trained decay, not derived."),
+    terms=((("horizon", F(1)),),),
+    lean_identity="""
+(∀ (T dk dv : ℕ) (q k : Fin T → Fin dk → ℝ) (v : Fin T → Fin dv → ℝ) (β : Fin T → ℝ) (t : Fin T) (j : Fin dv),
+  (∀ decay : Fin T → Fin dk → ℝ,
+    Ops.deltaRuleScan false q k v decay β t j
+      = ∑ s ∈ Finset.Iic t, β s * v s j * ∑ i, q t i * ((∏ p ∈ Finset.Ioc s t, decay p i) * k s i)) ∧
+  (∀ a : ℕ → ℝ,
+    Ops.deltaRuleScan false q k v (fun p _ => a p.val) β t j
+      = ∑ s ∈ Finset.Iic t, (∏ n ∈ Finset.Ioc s.val t.val, a n) * (β s * v s j * ∑ i, q t i * k s i))) ∧
+(∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ < 1 → """ + _DW_GAP + """ →
+  """ + _DW_H2 + """ ≤ """ + _DW_H1 + """ ^ 2 ∧
+  """ + _DW_H1 + """ ^ 2 ≤ ((t : ℝ) + 1) * """ + _DW_H2 + """ ∧
+  """ + _DW_H1 + """ ^ 2 ≤ """ + _DW_H2 + """ * ((1 + ρ) / (1 - ρ)) ∧
+  """ + _DW_H1 + """ ^ 2 ≤ 2 * min ((t : ℝ) + 1) (1 / (1 - ρ)) * """ + _DW_H2 + """ ∧
+  (∑ s ∈ Finset.range (t + 1), ((t - s : ℕ) : ℝ) * ∏ j ∈ Finset.Ioc s t, a j) ≤ ρ / (1 - ρ) ^ 2 ∧
+  ∀ (L : ℝ) (τ : ℕ → ℝ), (∀ j, |τ j| ≤ L) →
+    (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) * |∑ j ∈ Finset.Ioc s t, τ j|)
+      ≤ L * (ρ / (1 - ρ) ^ 2)) ∧
+(∀ (a : ℕ → ℝ) (t : ℕ) (ρ₀ : ℝ), 0 < ρ₀ → ρ₀ < 1 → (∀ j, 0 < j → j ≤ t → ρ₀ ≤ a j ∧ a j ≤ 1) →
+  (1 - Real.exp (-1)) * min ((t : ℝ) + 1) (1 / (1 - ρ₀)) * """ + _DW_H2 + """ ≤ """ + _DW_H1 + """ ^ 2) ∧
+(∀ (α : ℝ) (t : ℕ), 0 < α → α < 1 →
+  (∀ s, ∏ n ∈ Finset.Ioc s t, α = α ^ (t - s)) ∧
+  """ + _DW_C1 + """ = (1 - α ^ (t + 1)) / (1 - α) ∧
+  """ + _DW_C2 + """ = (1 - (α ^ (t + 1)) ^ 2) / (1 - α ^ 2) ∧
+  """ + _DW_C1 + """ ^ 2 / """ + _DW_C2 + """ = (1 + α) / (1 - α) * ((1 - α ^ (t + 1)) / (1 + α ^ (t + 1))) ∧
+  (1 - Real.exp (-1)) * """ + _DW_MIN + """ ≤ """ + _DW_C1 + """ ^ 2 / """ + _DW_C2 + """ ∧
+  """ + _DW_C1 + """ ^ 2 / """ + _DW_C2 + """ ≤ 2 * """ + _DW_MIN + """)
+""",
+    lean_scaling="""
+∀ (N g ρ : ℝ), 0 < N → 0 ≤ ρ → ρ < 1 → 1 / (1 - ρ) ≤ N ^ g →
+  (1 + ρ) / (1 - ρ) ≤ 2 * N ^ ({c0_horizon} * g)
+""",
+)
+
 SHORTCONV_WINDOW = Claim(
     name="shortconv_window",
     used_by=("the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward "
@@ -375,6 +448,63 @@ SHORTCONV_WINDOW = Claim(
 """,
 )
 
+# the executed scan's read weights and transition products, written out in `delta_rule_state_cap`'s statement
+_WE_X = "(∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)"
+_WE_THETA = "(2 - β s * ∑ i, k s i ^ 2)"
+_WE_SURVIVE = "∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2"
+_WE_WRITES = ("∑ s : Fin T, (if s ≤ t then β s * " + _WE_THETA + " * " + _WE_X + " ^ 2 else 0)")
+_WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0)"
+
+DELTA_RULE_STATE_CAP = Claim(
+    name="delta_rule_state_cap",
+    used_by=("certifies EFFECTIVE_MEMORY's erasure horizon for trained keys (not yet read by a rule): the read's "
+             "squared weights are capped by the query's energy whatever the keys"),
+    statement=("Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay "
+               "first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, "
+               "queries, values, write strengths and decay, with the transition products Phi (Phi(t, t) = id, "
+               "Phi(t + 1, s) = A_t Phi(t, s)). (1) The read is o_t[j] = sum_{s <= t} w_s v_s[j] with the weights "
+               "w_s = beta_s (q_t . Phi(t + 1, s + 1) k_s). (2) For |alpha| <= 1, with theta_s = beta_s ||k_s||^2, "
+               "sum_{s <= t} beta_s (2 - theta_s) (q_t . Phi(t + 1, s + 1) k_s)^2 + ||P^T q_t||^2 <= ||q_t||^2, P "
+               "the product of the t + 1 transitions (P^T q_t read as sum_i (q_t . P e_i)^2), an equality without "
+               "decay (alpha = 1): the writes' squared scores and the query's surviving read of the initial state "
+               "split its energy. (3) Hence for beta_s >= 0 and beta_s <= C (2 - theta_s), sum_s w_s^2 <= C "
+               "||q_t||^2, uniformly in t and in the keys; at a constant write strength b and key norm^2 c with "
+               "0 < b c < 2, C = b^2 c / h with h = b c (2 - b c): sum_s w_s^2 <= (b^2 c / h) ||q_t||^2. "
+               "Deterministic (I - A A^T = beta (2 - theta) k k^T + B (I - D^2) B^T >= beta (2 - theta) k k^T, "
+               "telescoped over the product); no assumption on the keys' law. The weights are the scores of "
+               "`delta_rule_unroll`. (4) For values independent of the keys and queries (so the weights are fixed), "
+               "pairwise orthogonal across positions in L^2 (E[v_s[j] v_s'[j]] = 0, e.g. independent mean-zero) of "
+               "second moment nu2 per entry: exactly E[o_t[j]^2] = nu2 sum_s w_s^2, at most nu2 C ||q_t||^2, "
+               "i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value variance, "
+               "w_s carries beta_s: the units of one entry's read, not of a state normalised by beta ||k||^2). "
+               "Whatever the key anisotropy or training of the keys; values aligned with the weights (trained "
+               "values) are not covered."),
+    terms=(),
+    lean_identity="""
+∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)
+  (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
+  (∀ t x, Φ t t x = x) →
+  (∀ (t : Fin T) (s : ℕ) (x : Fin n → ℝ), s ≤ t.val → Φ (t.val + 1) s x =
+    fun i => α t i * Φ t.val s x i - β t * k t i * ∑ l, k t l * (α t l * Φ t.val s x l)) →
+  ∀ t : Fin T,
+    (∀ j, Ops.deltaRuleScan true q k v α β t j =
+      ∑ s : Fin T, if s ≤ t then β s * """ + _WE_X + """ * v s j else 0) ∧
+    ((∀ s i, |α s i| ≤ 1) → """ + _WE_WRITES + " + " + _WE_SURVIVE + """ ≤ ∑ i, q t i ^ 2) ∧
+    ((∀ s i, α s i = 1) → """ + _WE_WRITES + " + " + _WE_SURVIVE + """ = ∑ i, q t i ^ 2) ∧
+    (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
+      """ + _WE_SQUARES + """ ≤ C * ∑ i, q t i ^ 2) ∧
+    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → 0 < b * c → b * c < 2 →
+      """ + _WE_SQUARES + """ ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
+    (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (V : Fin T → Fin m → Ω → ℝ)
+      (j : Fin m) (ν2 : ℝ), (∀ s, MemLp (V s j) 2) → (∀ s s', s ≠ s' → ∫ ω, V s j ω * V s' j ω = 0) →
+      (∀ s, ∫ ω, (V s j ω) ^ 2 = ν2) →
+      ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 = ν2 * (""" + _WE_SQUARES + """) ∧
+      ((∀ s i, |α s i| ≤ 1) → 0 ≤ ν2 → ∀ C : ℝ, 0 ≤ C →
+        (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
+        ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
+""",
+)
+
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
@@ -403,7 +533,8 @@ BOUNDED_DECAY_FORWARD = Claim(
 
 CLAIMS = (DELTA_RULE_UNROLL, DELTA_RULE_CONTRACTION, DELTA_RULE_STATE_BOUND, DELTA_RULE_READOUT_MOMENT,
           DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_BACKWARD_KEY, DELTA_RULE_BACKWARD_BETA,
-          DELTA_RULE_BACKWARD_DECAY, SHORTCONV_WINDOW, BOUNDED_DECAY_FORWARD)
+          DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_DECAY_WEIGHTS, DELTA_RULE_STATE_CAP, SHORTCONV_WINDOW,
+          BOUNDED_DECAY_FORWARD)
 
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

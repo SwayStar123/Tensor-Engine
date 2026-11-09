@@ -15,6 +15,8 @@ import TensorEngine.Generated.Recurrence
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Recurrence.DecayWeights
+import TensorEngine.Proofs.Recurrence.WriteErasure
 
 open MeasureTheory ProbabilityTheory
 
@@ -25,29 +27,6 @@ namespace RecurrenceProofs
 /-- The line t ↦ x + t dx has derivative dx at 0. -/
 lemma line_hasDerivAt (x dx : ℝ) : HasDerivAt (fun t : ℝ => x + t * dx) dx 0 := by
   simpa using ((hasDerivAt_id (0 : ℝ)).mul_const dx).const_add x
-
-/-- ‖y - c k (k · y)‖² = ‖y‖² - c (2 - c ‖k‖²) (k · y)² for the decayed column y = α ⊙ x. -/
-lemma erase_sq_sum {n : ℕ} (c : ℝ) (α k x : Fin n → ℝ) :
-    ∑ i, (α i * x i - c * k i * ∑ l, k l * (α l * x l)) ^ 2
-      = ∑ i, (α i * x i) ^ 2 - c * (2 - c * ∑ i, k i ^ 2) * (∑ l, k l * (α l * x l)) ^ 2 := by
-  generalize hd : ∑ l, k l * (α l * x l) = d
-  have h : ∑ i, (α i * x i - c * k i * d) ^ 2
-      = ∑ i, (α i * x i) ^ 2 - 2 * c * d * (∑ i, k i * (α i * x i)) + c ^ 2 * d ^ 2 * ∑ i, k i ^ 2 := by
-    rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun i _ => by ring
-  rw [h, hd]
-  ring
-
-/-- A decay bounded by amax in absolute value shrinks the squared norm by at most amax². -/
-lemma decay_sq_sum_le {n : ℕ} (amax : ℝ) (α x : Fin n → ℝ) (h : ∀ i, |α i| ≤ amax) :
-    ∑ i, (α i * x i) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2 := by
-  rw [Finset.mul_sum]
-  refine Finset.sum_le_sum fun i _ => ?_
-  have ha : α i ^ 2 ≤ amax ^ 2 := by
-    rw [← sq_abs]
-    exact pow_le_pow_left₀ (abs_nonneg _) (h i) 2
-  rw [mul_pow]
-  exact mul_le_mul_of_nonneg_right ha (sq_nonneg _)
 
 end RecurrenceProofs
 
@@ -166,30 +145,9 @@ theorem delta_rule_state_bound_scaling_holds : delta_rule_state_bound_scaling :=
 
 theorem delta_rule_readout_moment_identity_holds : delta_rule_readout_moment_identity := by
   intro Ω _ _ T a v hL2 horth
-  have hint : ∀ s s', Integrable (fun ω => a s ω * a s' ω) := fun s s' => (hL2 s).integrable_mul (hL2 s')
-  have hcross : ∀ s s', ∫ ω, a s ω * a s' ω = if s = s' then ∫ ω, (a s ω) ^ 2 else 0 := by
-    intro s s'
-    split_ifs with h
-    · subst h
-      simp [sq]
-    · exact horth s s' h
-  refine ⟨?_, fun ω => ?_⟩
-  · calc ∫ ω, (∑ s, a s ω * v s) ^ 2
-        = ∫ ω, ∑ s, ∑ s', (a s ω * a s' ω) * (v s * v s') := by
-          congr 1
-          ext ω
-          rw [sq, Finset.sum_mul_sum]
-          exact Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun s' _ => by ring
-      _ = ∑ s, ∑ s', (∫ ω, a s ω * a s' ω) * (v s * v s') := by
-          rw [integral_finsetSum _ fun s _ => integrable_finsetSum _ fun s' _ => (hint s s').mul_const _]
-          refine Finset.sum_congr rfl fun s _ => ?_
-          rw [integral_finsetSum _ fun s' _ => (hint s s').mul_const _]
-          exact Finset.sum_congr rfl fun s' _ => integral_mul_const _ _
-      _ = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 := by
-          simp only [hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
-          exact Finset.sum_congr rfl fun s _ => by ring
-  · have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ => (1 : ℝ)) (fun s => a s ω * v s)
-    simpa using h
+  refine ⟨sum_sq_integral a v hL2 horth, fun ω => ?_⟩
+  have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun _ => (1 : ℝ)) (fun s => a s ω * v s)
+  simpa using h
 
 theorem delta_rule_readout_moment_scaling_holds : delta_rule_readout_moment_scaling := by
   intro N t w ξ hN
@@ -399,6 +357,35 @@ theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scal
   · simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
     congr 1
     ring
+
+/-! ### delta_rule_decay_weights -/
+
+theorem delta_rule_decay_weights_identity_holds : delta_rule_decay_weights_identity := by
+  refine ⟨fun T dk dv q k v β t j => ⟨fun decay => DecayWeights.deltaRuleScan_read q k v decay β t j,
+    fun a => DecayWeights.deltaRuleScan_read_scalar q k v a β t j⟩, ?_, ?_, ?_⟩
+  · intro a t ρ h0 h1 h
+    obtain ⟨b1, b2, b3, b4⟩ := DecayWeights.effective_count_bounds h0 h1 h
+    obtain ⟨l1, l2⟩ := DecayWeights.lag_sums_le h0 h1 h
+    exact ⟨b1, b2, b3, b4, l1, l2⟩
+  · intro a t ρ₀ h0 h1 h
+    exact DecayWeights.effective_count_lower h0 h1 h
+  · intro α t h0 h1
+    exact ⟨fun s => by simp, DecayWeights.constant_decay h0 h1 t⟩
+
+theorem delta_rule_decay_weights_scaling_holds : delta_rule_decay_weights_scaling := by
+  intro N g ρ _ h0 h1 h
+  have hpos : 0 < 1 - ρ := by linarith
+  have key : (1 + ρ) / (1 - ρ) ≤ 2 * N ^ g :=
+    calc (1 + ρ) / (1 - ρ) ≤ 2 * (1 / (1 - ρ)) := by
+          rw [← mul_div_assoc, div_le_div_iff_of_pos_right hpos]
+          linarith
+      _ ≤ 2 * N ^ g := by linarith
+  simpa using key
+
+/-! ### delta_rule_state_cap -/
+
+theorem delta_rule_state_cap_identity_holds : delta_rule_state_cap_identity :=
+  write_erasure_telescope
 
 /-! ### shortconv_window -/
 

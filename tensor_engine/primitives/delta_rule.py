@@ -100,7 +100,8 @@ INTEGRABLE_READ = Stated(
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
     """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)."""
-    return mono_min([seq] + ([ONE] if decay else []) + ([key] if erase else []))
+    horizon = claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE) if decay else []   # 1 / (1 - rho) = O(1)
+    return mono_min([seq, *horizon] + ([key] if erase else []))
 
 
 def _slot(name: str) -> Need:

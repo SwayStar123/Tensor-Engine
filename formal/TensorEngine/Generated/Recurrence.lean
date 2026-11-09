@@ -4,6 +4,7 @@ import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.Gates
 import TensorEngine.OpsReal
+import TensorEngine.OpsReal.Recurrence
 open MeasureTheory
 open ProbabilityTheory
 
@@ -175,6 +176,66 @@ def delta_rule_backward_decay_scaling : Prop :=
     (N ^ ξq * N ^ γ * N ^ b * N ^ ξk * N ^ ξv * N ^ gv * (N ^ gm) ^ 2 * N ^ gc) * (N ^ b * (N ^ ξk) ^ 2 * N ^ gk)
       = N ^ ((1 : ℝ) * ξq + (1 : ℝ) * γ + (2 : ℝ) * b + (3 : ℝ) * ξk + (1 : ℝ) * ξv + (1 : ℝ) * gv
           + (1 : ℝ) * gk + (2 : ℝ) * gm + (1 : ℝ) * gc)
+
+/-- The decay weights of the executed scan with erase = false (`Ops.deltaRuleScan`, scalar decay a_j on every key channel, write strength beta): the read at t is exactly sum_{s <= t} w_s beta_s v_s[j] (q_t . k_s) with w_s = prod_{s < j <= t} a_j (a per-channel decay gives each channel's own weights inside the key-channel sum). For any a_j in (0, rho], 0 <= rho < 1, with H1 = sum_s w_s and H2 = sum_s w_s^2 over the t + 1 positions: H2 <= H1^2 <= (t + 1) H2 (Cauchy-Schwarz) and H1^2 <= (1 + rho) / (1 - rho) H2, uniformly in t (the effective count N = H1^2 / H2 is at most min(t + 1, (1 + rho) / (1 - rho)), so at most twice min(t + 1, 1 / (1 - rho))); with a floor rho0 <= a_j <= 1, N >= (1 - e^-1) min(t + 1, 1 / (1 - rho0)); a constant decay alpha has H1 = (1 - alpha^(t+1)) / (1 - alpha), H2 = (1 - alpha^(2(t+1))) / (1 - alpha^2), N = (1 + alpha) / (1 - alpha) (1 - alpha^(t+1)) / (1 + alpha^(t+1)) and (1 - e^-1) min(t + 1, 1 / (1 - alpha)) <= N <= 2 min(t + 1, 1 / (1 - alpha)). The lag-weighted sums are bounded (the gate-tangent sums of the decay gradient): for any tangents |tau_j| <= L, sum_s w_s |sum_{s<j<=t} tau_j| <= L rho / (1 - rho)^2, and sum_s (t - s) w_s itself is at most rho / (1 - rho)^2, attained as t grows for a constant decay: Theta(M^2) with M = 1 / (1 - rho) the horizon, the square that `delta_rule_backward_decay`'s 2 memory_sum carries (the shipped gate `bounded_decay_forward` has |tau_j| <= |g_min| / 4). Exponent reading: with the horizon M = 1 / (1 - rho) of scale N^g the effective count is at most (1 + rho) M <= 2 M, scale N^g; at the shipped certificate (`activations.DECAY_FLOAT32_GAP` = 2^-24) the horizon constant is about 2^25, so Theta(1) is an exponent statement at a fixed gap and the binding bound at realistic lengths is N_eff <= t + 1. The floor bound is weaker than N >= 1 at the shipped floor e^-5 (it gives about 0.64). Deterministic; a bound on the weights, not on the read: with `delta_rule_readout_moment` it gives the read's second moment O(H2) when the scores are uncorrelated; the contraction gap is a hypothesis on the trained decay, not derived.
+    Used by: primitives.delta_rule.effective_memory (the decay horizon: the effective count of a decay certified below rho is at most its horizon (1 + rho) / (1 - rho), read as the horizon's scale in the memory's min) and, as prose only (no rule computes from it), the memory sum of delta_rule_backward_decay.
+    Read by (generated): primitives.delta_rule.effective_memory. -/
+def delta_rule_decay_weights_identity : Prop :=
+  (∀ (T dk dv : ℕ) (q k : Fin T → Fin dk → ℝ) (v : Fin T → Fin dv → ℝ) (β : Fin T → ℝ) (t : Fin T) (j : Fin dv),
+    (∀ decay : Fin T → Fin dk → ℝ,
+      Ops.deltaRuleScan false q k v decay β t j
+        = ∑ s ∈ Finset.Iic t, β s * v s j * ∑ i, q t i * ((∏ p ∈ Finset.Ioc s t, decay p i) * k s i)) ∧
+    (∀ a : ℕ → ℝ,
+      Ops.deltaRuleScan false q k v (fun p _ => a p.val) β t j
+        = ∑ s ∈ Finset.Iic t, (∏ n ∈ Finset.Ioc s.val t.val, a n) * (β s * v s j * ∑ i, q t i * k s i))) ∧
+  (∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ < 1 → (∀ j, 0 < j → j ≤ t → 0 < a j ∧ a j ≤ ρ) →
+    (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2) ≤ (∑ s ∈ Finset.range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ^ 2 ∧
+    (∑ s ∈ Finset.range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ^ 2 ≤ ((t : ℝ) + 1) * (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2) ∧
+    (∑ s ∈ Finset.range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ^ 2 ≤ (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2) * ((1 + ρ) / (1 - ρ)) ∧
+    (∑ s ∈ Finset.range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ^ 2 ≤ 2 * min ((t : ℝ) + 1) (1 / (1 - ρ)) * (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2) ∧
+    (∑ s ∈ Finset.range (t + 1), ((t - s : ℕ) : ℝ) * ∏ j ∈ Finset.Ioc s t, a j) ≤ ρ / (1 - ρ) ^ 2 ∧
+    ∀ (L : ℝ) (τ : ℕ → ℝ), (∀ j, |τ j| ≤ L) →
+      (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) * |∑ j ∈ Finset.Ioc s t, τ j|)
+        ≤ L * (ρ / (1 - ρ) ^ 2)) ∧
+  (∀ (a : ℕ → ℝ) (t : ℕ) (ρ₀ : ℝ), 0 < ρ₀ → ρ₀ < 1 → (∀ j, 0 < j → j ≤ t → ρ₀ ≤ a j ∧ a j ≤ 1) →
+    (1 - Real.exp (-1)) * min ((t : ℝ) + 1) (1 / (1 - ρ₀)) * (∑ s ∈ Finset.range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2) ≤ (∑ s ∈ Finset.range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ^ 2) ∧
+  (∀ (α : ℝ) (t : ℕ), 0 < α → α < 1 →
+    (∀ s, ∏ n ∈ Finset.Ioc s t, α = α ^ (t - s)) ∧
+    (∑ s ∈ Finset.range (t + 1), α ^ (t - s)) = (1 - α ^ (t + 1)) / (1 - α) ∧
+    (∑ s ∈ Finset.range (t + 1), (α ^ (t - s)) ^ 2) = (1 - (α ^ (t + 1)) ^ 2) / (1 - α ^ 2) ∧
+    (∑ s ∈ Finset.range (t + 1), α ^ (t - s)) ^ 2 / (∑ s ∈ Finset.range (t + 1), (α ^ (t - s)) ^ 2) = (1 + α) / (1 - α) * ((1 - α ^ (t + 1)) / (1 + α ^ (t + 1))) ∧
+    (1 - Real.exp (-1)) * min ((t : ℝ) + 1) (1 / (1 - α)) ≤ (∑ s ∈ Finset.range (t + 1), α ^ (t - s)) ^ 2 / (∑ s ∈ Finset.range (t + 1), (α ^ (t - s)) ^ 2) ∧
+    (∑ s ∈ Finset.range (t + 1), α ^ (t - s)) ^ 2 / (∑ s ∈ Finset.range (t + 1), (α ^ (t - s)) ^ 2) ≤ 2 * min ((t : ℝ) + 1) (1 / (1 - α)))
+
+/-- Exponent reading of `delta_rule_decay_weights_identity` (coefficients generated from the engine). -/
+def delta_rule_decay_weights_scaling : Prop :=
+  ∀ (N g ρ : ℝ), 0 < N → 0 ≤ ρ → ρ < 1 → 1 / (1 - ρ) ≤ N ^ g →
+    (1 + ρ) / (1 - ρ) ≤ 2 * N ^ ((1 : ℝ) * g)
+
+/-- Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, queries, values, write strengths and decay, with the transition products Phi (Phi(t, t) = id, Phi(t + 1, s) = A_t Phi(t, s)). (1) The read is o_t[j] = sum_{s <= t} w_s v_s[j] with the weights w_s = beta_s (q_t . Phi(t + 1, s + 1) k_s). (2) For |alpha| <= 1, with theta_s = beta_s ||k_s||^2, sum_{s <= t} beta_s (2 - theta_s) (q_t . Phi(t + 1, s + 1) k_s)^2 + ||P^T q_t||^2 <= ||q_t||^2, P the product of the t + 1 transitions (P^T q_t read as sum_i (q_t . P e_i)^2), an equality without decay (alpha = 1): the writes' squared scores and the query's surviving read of the initial state split its energy. (3) Hence for beta_s >= 0 and beta_s <= C (2 - theta_s), sum_s w_s^2 <= C ||q_t||^2, uniformly in t and in the keys; at a constant write strength b and key norm^2 c with 0 < b c < 2, C = b^2 c / h with h = b c (2 - b c): sum_s w_s^2 <= (b^2 c / h) ||q_t||^2. Deterministic (I - A A^T = beta (2 - theta) k k^T + B (I - D^2) B^T >= beta (2 - theta) k k^T, telescoped over the product); no assumption on the keys' law. The weights are the scores of `delta_rule_unroll`. (4) For values independent of the keys and queries (so the weights are fixed), pairwise orthogonal across positions in L^2 (E[v_s[j] v_s'[j]] = 0, e.g. independent mean-zero) of second moment nu2 per entry: exactly E[o_t[j]^2] = nu2 sum_s w_s^2, at most nu2 C ||q_t||^2, i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value variance, w_s carries beta_s: the units of one entry's read, not of a state normalised by beta ||k||^2). Whatever the key anisotropy or training of the keys; values aligned with the weights (trained values) are not covered.
+    Used by: certifies EFFECTIVE_MEMORY's erasure horizon for trained keys (not yet read by a rule): the read's squared weights are capped by the query's energy whatever the keys. -/
+def delta_rule_state_cap_identity : Prop :=
+  ∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)
+    (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
+    (∀ t x, Φ t t x = x) →
+    (∀ (t : Fin T) (s : ℕ) (x : Fin n → ℝ), s ≤ t.val → Φ (t.val + 1) s x =
+      fun i => α t i * Φ t.val s x i - β t * k t i * ∑ l, k t l * (α t l * Φ t.val s x l)) →
+    ∀ t : Fin T,
+      (∀ j, Ops.deltaRuleScan true q k v α β t j =
+        ∑ s : Fin T, if s ≤ t then β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) * v s j else 0) ∧
+      ((∀ s i, |α s i| ≤ 1) → ∑ s : Fin T, (if s ≤ t then β s * (2 - β s * ∑ i, k s i ^ 2) * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) ^ 2 else 0) + ∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2 ≤ ∑ i, q t i ^ 2) ∧
+      ((∀ s i, α s i = 1) → ∑ s : Fin T, (if s ≤ t then β s * (2 - β s * ∑ i, k s i ^ 2) * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) ^ 2 else 0) + ∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2 = ∑ i, q t i ^ 2) ∧
+      (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)) →
+        ∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0) ≤ C * ∑ i, q t i ^ 2) ∧
+      (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → 0 < b * c → b * c < 2 →
+        ∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0) ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
+      (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (V : Fin T → Fin m → Ω → ℝ)
+        (j : Fin m) (ν2 : ℝ), (∀ s, MemLp (V s j) 2) → (∀ s s', s ≠ s' → ∫ ω, V s j ω * V s' j ω = 0) →
+        (∀ s, ∫ ω, (V s j ω) ^ 2 = ν2) →
+        ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 = ν2 * (∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0)) ∧
+        ((∀ s i, |α s i| ≤ 1) → 0 ≤ ν2 → ∀ C : ℝ, 0 ≤ C →
+          (∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)) →
+          ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
 
 /-- A window sum o = sum_{j<K} w_j u_j of one channel's K taps w (the short causal convolution `primitives.shortconv.short_conv`, zero-padded: u_j = x_{t-j}, 0 before the first position; its input gradient, the transposed convolution, is the same sum over u_j = g_{t+j}). (1) For random taps at init, pairwise orthogonal (E[w_j w_j'] = 0 for j != j', e.g. independent mean-zero) of second moment s^2, the tap vector independent of the window vector, all in L^2: exactly E[o^2] = s^2 sum_j E[u_j^2]; the window's correlation across positions does not enter (the random taps decorrelate it). (2) Deterministic, any taps and window: o^2 <= (sum_j w_j^2)(sum_j u_j^2) (Cauchy-Schwarz), attained for taps aligned with the window (grown taps). Exponent reading with K = N^taps, taps of scale N^sigma, window entries N^x: sigma + taps + x (aligned) or sigma + taps/2 + x (random taps). K is fixed for a short convolution, so both read sigma + x: the op passes its input's scale times its taps'.
     Used by: the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward (the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and delta (a change of the input or of the weights through the same window).
