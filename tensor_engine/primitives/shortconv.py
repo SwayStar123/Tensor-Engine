@@ -24,6 +24,7 @@ from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
+from ..positions import effective_positions
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
@@ -100,7 +101,7 @@ class ShortConv(Primitive):
         if gradient_formed(op, d, 0):
             sums += (backward_sum("window gradient", taps, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.effective_positions(op.output)),)
+            sums += (weight_gradient(op, d, effective_positions(op)),)
         return sums
 
     def local_along(self, op, dim, index):

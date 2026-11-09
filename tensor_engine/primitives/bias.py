@@ -7,6 +7,7 @@ from .. import lineage, provenance, rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
+from ..positions import effective_positions
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
@@ -81,7 +82,7 @@ class Bias(Primitive):
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff transported to this use's positions."""
-        return (weight_gradient(op, d, d.graph.effective_positions(op.output)),) if op.param.trainable else ()
+        return (weight_gradient(op, d, effective_positions(op)),) if op.param.trainable else ()
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])

@@ -5,12 +5,12 @@
 Tensor gradients are the position-summed loss's. For a parameter used at P_use positions and a loss averaged over
 P_loss positions, dL/dW = (P_use/P_loss) mean_uses(g ⊗ act). Before a block-r pool the factor r cancels its 1/r
 backward, correcting upstream gradients from compression^-1 to compression^0 (and the corresponding eps / SGD lr).
-A growing T-position mean similarly cancels 1/T; its readout has one position even with keepdim. At init independent
-terms average as P_use^-1/2: a pooling-bias row has T/r uses, deriving the former +1/2 compression offset. Physical
-layouts and primitive count rules now carry these factors; pool conformance reads init gradients without hand offsets.
-Fixed-sequence controls check the mean classifier's gradient and update exponents. A finite score-bias table still
+A growing T-position mean similarly cancels 1/T; its readout has one position even with keepdim. Noise reads the
+declared loss-level P_eff times P_use/P_loss, rather than replacing correlation with slot counts. Pool conformance
+declares independent loss entries (T/r), so a pooling-bias row has T/r independent uses and derives its former +1/2
+compression offset. Physical layouts and primitive count rules carry these ratios without hand offsets.
+Fixed-sequence controls retain the transported P_eff when checking gradient and update exponents. A finite score-bias table still
 needs its growing row-exposure law; total pair counts do not determine which relative-offset or bucket rows grow.
-
 
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.

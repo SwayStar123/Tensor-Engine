@@ -336,17 +336,17 @@ class Graph:
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
     ``positions`` and ``uses`` are only their defaults, which a builder's corresponding argument overrides per op."""
 
-    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono | None = None) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, uses: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
         gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
         Under `sde` batch scaling, P_eff / B, fixed when B grows.
-        ``uses``: hard per-step use count for rank caps (default ``seq``; no correlation discount)."""
+        ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         self.seq = seq
         self.positions = positions
-        self.uses = seq if uses is None else uses
+        self.uses = uses
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -513,6 +513,8 @@ class Graph:
 
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
+        if param is not None:
+            attrs.setdefault("positions", self.positions)
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
@@ -524,10 +526,6 @@ class Graph:
         """The tensor's positions per sample, from its executed layout or its primitive's count rule."""
         from .positions import count
         return count(self, tensor)
-
-    def effective_positions(self, tensor: Tensor) -> Mono:
-        """The declared independent-position count transported to this tensor's positions."""
-        return self.positions + self.position_count(tensor) - self.seq
 
     @staticmethod
     def upstream_ops(inputs: tuple[Tensor, ...]):

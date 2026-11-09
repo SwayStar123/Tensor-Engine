@@ -67,3 +67,20 @@ def parameter_count(graph, op, known=None) -> Mono:
     known = {} if known is None else known
     return of(op).position_count(op, [count(graph, t, known) for t in op.inputs],
                                  parameter=count(graph, op.output, known))
+
+
+def bind(graph) -> None:
+    """Bind loss-relative counts after the graph's losses and layouts are known; declarations stay intact."""
+    known = {}
+    losses = {count(graph, tensor, known) for tensor in graph.loss_inputs}
+    if len(losses) > 1:
+        raise ValueError(f"parameter gradients need one loss position count; loss inputs have counts {losses}")
+    loss = next(iter(losses), graph.seq)
+    for op in graph.ops:
+        if op.param is not None:
+            op.attrs["position_ratio"] = parameter_count(graph, op, known) - loss
+
+
+def effective_positions(op) -> Mono:
+    """Transport the declared loss-level independence to this parameter use."""
+    return op.attrs.get("positions", ONE) + op.attrs.get("position_ratio", ONE)

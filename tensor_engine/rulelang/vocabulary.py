@@ -167,8 +167,8 @@ VARS: dict[str, Callable] = {
     # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
-         "memory", "defect")
+ATTRS = ("positions", "position_ratio", "action_positions", "backward_action_positions", "depth", "support", "keys",
+         "queries", "size", "top", "memory", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),

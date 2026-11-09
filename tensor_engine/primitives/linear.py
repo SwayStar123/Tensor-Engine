@@ -35,7 +35,7 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # P_eff the weight gradient sums over: a routed member's parameter sums over the positions selecting it
 # (claims.ROUTED_EFFECTIVE_POSITIONS); the group without its support raises (`vocabulary._support_over_size`), so the
 # dense branch is a plain use
-DENSE_POSITIONS = Else(Attr("positions"), ONE_)
+DENSE_POSITIONS = Sum(Else(Attr("positions"), ONE_), Else(Attr("position_ratio"), ONE_))
 ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
 POSITIONS = Else(Attr("action_positions"),
                  If(ROUTED_MEMBER,
@@ -224,7 +224,7 @@ class Linear(Primitive):
         the traced base build, before the broadcast feature dims (`Graph.base_uses`).
         """
         out = as_dims(out)
-        positions = graph.effective_positions(x) if positions is None else positions
+        positions = graph.positions if positions is None else positions
         over = x.dims if over is None else over
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
@@ -256,7 +256,7 @@ class Linear(Primitive):
         p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
                          shared=param_name is not None)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=graph.effective_positions(x) if positions is None else positions,
+                         positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),

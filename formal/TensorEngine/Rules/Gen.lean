@@ -210,7 +210,7 @@ def depthReadForward : Expr :=
 
 /-- `primitives.linear.DENSE_POSITIONS` -/
 def linearDensePositions : Expr :=
-  (.orElse (.attr .positions) .unit)
+  (.sum (.orElse (.attr .positions) .unit) (.orElse (.attr .positionRatio) .unit))
 
 /-- `primitives.depth_read.DELTA` -/
 def depthReadDelta : Expr :=

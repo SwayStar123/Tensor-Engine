@@ -13,6 +13,7 @@ from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..positions import effective_positions
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
@@ -198,7 +199,7 @@ class Norm(Primitive):
             gradient = (("mean gradient",) if layer else ()) + ("radial gradient",)
             sums += tuple(backward_sum(what, size, d) for what in gradient)
         if op.param is not None and op.param.trainable:
-            gradient = weight_gradient(op, d, d.graph.effective_positions(op.output))
+            gradient = weight_gradient(op, d, effective_positions(op))
             slots = sum((e.scale for e in op.attrs["over"].extents if isinstance(e, Count)), Mono())
             if not slots.le(gradient.length):     # the gain multiplies every slot its statistic sums over
                 raise ValueError(f"{op.output.name}: the gain's weight gradient sums {gradient.length} terms, fewer "

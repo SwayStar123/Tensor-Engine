@@ -470,6 +470,14 @@ def test_reduction_seed_counts_positions_and_exposure():
     assert reductions(_linear_chain(), "W_2")["examples"] == Mono.of(batch=1)      # positions fixed, no routing
 
 
+def test_reduction_seed_transports_loss_independence_to_upstream_pool_uses():
+    from tensor_engine.primitives.pool import conformance_graph
+
+    graph = conformance_graph()
+    control = graph.along({"compression": 0, "width": 1}, axis="width")
+    assert reductions(graph, "W_v")["examples"] == reductions(control, "W_v")["examples"]
+
+
 def test_symmetric_pairs_need_copies_and_equal_right_slices():
     assert symmetric_pairs(derive_for(_copied_pair(), SGD)) == [("W_1", "W_2", "copies")]
     distinct = _copied_pair(right_zero=False)

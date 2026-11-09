@@ -24,6 +24,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
+from ..positions import effective_positions
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from ..rulelang import semantics
@@ -54,14 +55,14 @@ class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
+    first_step_excluded = (
+        "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
+        "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
 
     def position_count(self, op, inputs, parameter=None):
         if parameter is None:
             return super().position_count(op, inputs)
         return parameter - _key_positions(op.inputs[0])
-    first_step_excluded = (
-        "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
-        "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims
@@ -132,7 +133,7 @@ class SinkSoftmax(Primitive):
         backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
         sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.effective_positions(op.output) - _key_positions(op.inputs[0])),)
+            sums += (weight_gradient(op, d, effective_positions(op)),)
         return sums
 
     def visible_keys(self, op):

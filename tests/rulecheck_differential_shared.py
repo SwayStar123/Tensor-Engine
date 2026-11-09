@@ -647,7 +647,7 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
+    for key in ("positions", "position_ratio", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))

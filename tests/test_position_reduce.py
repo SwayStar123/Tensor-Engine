@@ -92,7 +92,7 @@ def test_growing_position_reduce_tracks_downstream_parameter():
 
     downstream = graph.linear(activated, graph.dim("out"), "downstream")
     assert downstream.producer.param is graph.params["downstream"]
-    assert downstream.producer.attrs["positions"] == graph.position_count(mean)
+    assert downstream.producer.attrs["positions"] == graph.positions
     assert downstream.producer.attrs["uses"] == graph.position_count(mean)
 
 

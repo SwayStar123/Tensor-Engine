@@ -19,6 +19,7 @@ from .exponents import ONE, Mono, Scale, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
 from .primitives import of
+from .positions import bind as bind_positions, effective_positions
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
@@ -228,7 +229,8 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     times the use's positions (P_eff, as `linear` reads its ``positions``) times its data exposure
     (`sde.parameter_exposures`, B a / N for a routed expert)."""
     op = _use(graph, name)
-    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph)[name].scale
+    bind_positions(graph)
+    examples = BATCH + effective_positions(op) + parameter_exposures(graph)[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
     fan_in, fan_out = _fans(op)

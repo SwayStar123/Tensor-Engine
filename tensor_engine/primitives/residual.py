@@ -15,6 +15,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
+from ..positions import effective_positions
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive,
@@ -130,7 +131,7 @@ class Residual(Primitive):
         if d.grad.get(op.output.name) is not None:
             sums += (Accumulation("depth gradient", memory, gain, stated), backward_sum("radial gradient", size, d))
         if op.param.trainable:
-            sums += (weight_gradient(op, d, d.graph.effective_positions(op.output)),)
+            sums += (weight_gradient(op, d, effective_positions(op)),)
         return sums
 
     def netsor(self, op, ctx):

@@ -960,7 +960,8 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         """One use, applied once per sample (a fixed number of samples or positions is not in the exponents)."""
         (op, *rest) = users[name]
         p = op.param
-        return (not rest and op.attrs.get("uses", ONE) == ONE and graph.positions == ONE
+        from .positions import effective_positions
+        return (not rest and op.attrs.get("uses", ONE) == ONE and effective_positions(op) == ONE
                 and {dim.name for dim in op.output.dims} <= {dim.name for dim in p.out_dims + p.in_dims + p.group_dims})
 
     def keeps(name: str) -> bool:

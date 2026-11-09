@@ -10,6 +10,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
+from ..positions import effective_positions
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from .base import (POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient, param_axes,
@@ -41,7 +42,7 @@ class Lerp(Primitive):
 
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff transported to this use's positions."""
-        return (weight_gradient(op, d, d.graph.effective_positions(op.output)),) if op.param.trainable else ()
+        return (weight_gradient(op, d, effective_positions(op)),) if op.param.trainable else ()
 
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:

@@ -5,17 +5,19 @@ in `tests/test_generality_audit_<area>.py`.
 
 ## Q-1
 - **fixed:** per-tensor position counts come from physical extents or a primitive's inheriting count rule; each
-  parameter use reads its own count for loss normalization, independent averaging and default effective positions.
+  parameter use reads its use/loss ratio for loss normalization and transports the declared loss-level independence.
 
 Tensor gradients are the position-summed loss's, O(1) at each loss entry. The executed loss averages over
 P_loss positions, while a parameter reads P_use positions per sample: dL/dW = (1/P_loss) sum_uses(g ⊗ act)
 = (P_use/P_loss) mean_uses(g ⊗ act). A block-r pool has P_use=T upstream and P_loss=T/r, so its backward 1/r
 is cancelled by r and upstream gradients are compression^0. Overlap still emits T/r outputs (it combines channel
-halves, not twice as many output positions). Independent parameter-gradient terms average as P_use^-1/2 at init;
-a pooling-bias row is used at T/r blocks, giving the former +1/2 compression offset directly. Lookup rows retain
-their declared row share when counting independent terms. The conformance case reads init gradients, where those
-terms are independent, and needs neither hand offset. Hard use counts are bounded below by one; explicit hard-use
-and effective-position declarations remain distinct from physical counts.
+halves, not twice as many output positions). Noise reads P_eff,use = P_eff,loss (P_use/P_loss), where Graph.positions
+(or the op's override) declares P_eff,loss; slot counts never replace that correlation declaration. Thus uniform
+counts leave the declared independence unchanged, even when seq grows. The pool conformance case declares independent
+loss entries, P_eff,loss=T/r: upstream P_eff is T, and a pooling-bias row's T/r uses give the former +1/2 compression
+offset without hand corrections. Independent averaging is read at init; lookup rows retain their declared row share.
+Hard use counts keep their fixed default and are bounded below by one after transporting a count-changing map.
+The sink's key sum is internal to its gradient rule, so its external parameter uses count queries, not query/key pairs.
 - **evidence:** `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance; fuzzer A2 remains closed.
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
@@ -110,9 +112,11 @@ and effective-position declarations remain distinct from physical counts.
   upstream and downstream parameters derive without the former count-lineage refusals.
 
 For a mean over T positions, each upstream summed-loss gradient is g/T and P_loss=1, P_use=T, so the per-use
-factor T restores seq^0. A downstream parameter has one use per sample, including with keepdim=True; its noise
-and update action therefore use one position. Sums carry the same count lineage with their declared forward factor
-instead of the mean's 1/T. Fixed-sequence control graphs check both W_in/W_out gradient and update exponents.
+factor T cancels that backward shrinkage. A downstream parameter has one use per sample, including with keepdim=True;
+its use/loss ratio is one and its P_eff remains the loss-level declaration. Upstream P_eff is that declaration times T.
+Sums carry the same count lineage with their declared forward factor instead of the mean's 1/T. Fixed-sequence
+controls retain each use's transported independence when checking W_in/W_out gradient and update exponents;
+projecting away both the slot count and the correlation declaration would compare different assumptions.
 A finite score-bias index table supplies no law for its extension as queries/keys grow: an exact relative-offset row
 can have Θ(P_query) exposures, while a saturated bucket can have Θ(P_query P_key). Total counts alone cannot choose
 between them. Its growing-table refusal stays open until a row-exposure declaration accompanies the executed map.

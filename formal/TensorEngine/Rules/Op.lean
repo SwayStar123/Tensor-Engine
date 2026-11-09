@@ -51,6 +51,7 @@ structure OpInfo where
   paramFanOut : Exp := Exp.one       -- op.param.fan_out (size of its out_dims)
   transpose : Bool := false          -- attrs.get("transpose")
   positions : Option Exp := none     -- attrs.get("positions", ONE)
+  positionRatio : Option Exp := none -- P_use / P_loss
   actionPositions : Option Exp := none -- attrs.get("action_positions", positions)
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")

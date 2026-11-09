@@ -40,7 +40,12 @@ def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
     g.loss(g.linear(g.position_reduce(h, "pooled", keepdim=True), g.dim("out"), "W_out"))
     assert derive_for(g, ADAM).issues == []
     control = g.along({"seq": 0, "width": 1}, axis="width")
-    actual, expected = derive_for(g, ADAM), derive_for(control, ADAM)
+    actual = derive_for(g, ADAM)
+    from tensor_engine.positions import effective_positions
+    for op in control.ops:
+        if op.param is not None:
+            op.attrs["positions"] = effective_positions(g.tensors[op.output.name].producer)
+    expected = derive_for(control, ADAM)
     for name in ("W_in", "W_out"):
         assert actual.params[name].grad == expected.params[name].grad
         assert actual.params[name].mu == expected.params[name].mu

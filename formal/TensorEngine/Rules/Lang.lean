@@ -23,7 +23,7 @@ inductive Var
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | queries | size | top | memory
+  | positions | positionRatio | actionPositions | backwardActionPositions | depth | support | keys | queries | size | top | memory
   | defect
 
 /-- `rulelang.STRS`: string quantities. -/
@@ -220,6 +220,7 @@ def Env.itemRead (env : Env) (i : Nat) : ItemRead → RuleM (List Exp)
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
+  | .positionRatio => env.op.positionRatio.toList
   | .actionPositions => env.op.actionPositions.toList
   | .backwardActionPositions => env.op.backwardActionPositions.toList
   | .depth => env.op.depth.toList

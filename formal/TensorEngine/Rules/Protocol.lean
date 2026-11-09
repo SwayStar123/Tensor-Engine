@@ -220,7 +220,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
   if 2 < routedGroup then throw s!"bad grouped routing '{routedGroup}'"
   return { kind := str f "kind", fn := str f "fn", paramName := if pname == "_" then none else some pname,
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
-           positions := ← opt f "positions", actionPositions := ← opt f "action_positions",
+           positions := ← opt f "positions", positionRatio := ← opt f "position_ratio",
+           actionPositions := ← opt f "action_positions",
            backwardActionPositions := ← opt f "backward_action_positions",
            normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", queries := ← opt f "queries", size := ← opt f "size", top := ← opt f "top",

@@ -39,6 +39,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
+from ..positions import effective_positions
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
                         Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
                         Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
@@ -172,13 +173,13 @@ class DepthRead(Primitive):
         if inputs:
             sums += (backward_sum("key radial gradient", features, d),)
         if op.param.trainable:
-            sums += (weight_gradient(op, d, op.attrs["positions"], within=n),)
+            sums += (weight_gradient(op, d, effective_positions(op), within=n),)
         return sums
 
     def stated(self, op, assumptions=None):
         """Conditions behind depth mixing and the query update's action on tested keys."""
         update = (() if assumptions is None else rules.tested_use_stated(
-            rules.param_structure(op, assumptions), op.attrs.get("positions", ONE), op.output.size))
+            rules.param_structure(op, assumptions), effective_positions(op), op.output.size))
         return self.assumes + update
 
     def eps_moment(self, op, ins):
@@ -202,7 +203,7 @@ class DepthRead(Primitive):
         p = graph._param(query or name, stack.dims, zero_init=zero_init)
         inputs = (stack,) if partial is None else (stack, partial)
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
-                         positions=graph.effective_positions(stack) if positions is None else positions,
+                         positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(stack, stack.dims, uses, name))
 
     def capture_law(self, op, laws, scales):

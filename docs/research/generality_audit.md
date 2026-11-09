@@ -76,7 +76,7 @@ Effort: S < 1 day, M days, L a week+.
 - P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
 ## Closed
-- Q-1 / Q-2 (task 108, group 1): per-tensor position counts normalize parameter uses and their noise; growing
+- Q-1 / Q-2 (task 108, group 1): use/loss position ratios normalize gradients and transport declared P_eff; growing
   means/sums derive. Open remainder: growing score-bias tables need an executed row-exposure law, not total counts.
 - A2-3: fixed by the init-coherence change (`provenance.without_fixed`: a fixed-size W is one shared draw in W(Wᵀc)).
 - A2-6: a vanishing norm input gets a crossover note (`solve._eps_crossovers`). S-4: not reproduced. L-4: a work item.
