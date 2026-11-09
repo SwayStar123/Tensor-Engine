@@ -1113,6 +1113,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     encoded = []
     for op in graph.ops:
         name = op.param.name if op.param else None
+        # `_evaluated_forward` calls `_forward` exactly when the op has an own or means split: unrecorded is no split
         own, means = splits.get(op.output, (None, None))
         fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
@@ -1265,7 +1266,7 @@ def test_sweep_carries_the_copy_deviations():
 @requires_lean
 @pytest.mark.parametrize("rates", [None, pytest.param(
     {"width": Fraction(2, 3), "depth": Fraction(1, 2)}, marks=pytest.mark.xfail(
-        strict=True, reason="provenance.grows reads the width axis by name: on Graph.along no matrix grows, so the own "
+        strict=True, raises=AssertionError, reason="provenance.grows reads the width axis by name: on Graph.along no matrix grows, so the own "
                             "key passes W and the own component is underived (todo P0.5)"))], ids=["axes", "ray"])
 def test_sweep_carries_the_own_split(monkeypatch, rates):
     """The own scales solve's run used reach Lean, on the axes and on a ray; the split changes the head's value against
@@ -1281,6 +1282,7 @@ def test_sweep_carries_the_own_split(monkeypatch, rates):
     for query in queries:
         fields = {f["oname"]: f for f in (dict(field.split("=", 1) for field in unquote(enc).split())
                                           for enc in query.split(" ops=", 1)[1].split(","))}
+        assert "own" in fields["head"], "solve read the head without its own split"
         assert fields["head"]["own"] == _l(calls[-1][-1][args[0].tensors["head"]][0]) != "_"
         assert not any("means" in f for f in fields.values())
     values = _sweep_query(args, values_only=True, calls=calls)
