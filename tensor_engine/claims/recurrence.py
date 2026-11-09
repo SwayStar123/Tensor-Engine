@@ -22,6 +22,10 @@ gate). Every exact fact the delta-rule rules use is one claim:
 * `delta_rule_readout_moment`: a sum over positions of weights times values is at most T times its terms (aligned)
   and, for pairwise uncorrelated weights (random-sign scores at init), has second moment sum_s v_s^2 E[a_s^2] whatever
   the values' correlation across positions (CLT);
+* `delta_rule_shared_projection`: a state of keys and values with factored fourth moments has the second moment
+  sum w_s w_r Ck_sr Cv_sr; over a Gram C of rank r, w^T (C o C) w lies between (sum w)^2 / r and (sum w)^2;
+* `delta_rule_self_read`: a query equal to the key reads k . S_t = (1 - e theta) k . X + theta v_t (theta =
+  beta ||k||^2): its own position's score is ||k||^2, and theta = 1 with erasure gives o_t = v_t;
 * `delta_rule_backward_*`: the exact gradients (vector-Jacobian products) of the read and of one step of the scan
   w.r.t. q, v, k, beta and alpha, and their split into a write path and an erasure path.
 
@@ -158,10 +162,12 @@ DELTA_RULE_READOUT_MOMENT = Claim(
                "E[a_s a_s'] = 0 for s != s' (mean-zero scores of random sign: at init q_t . Phi k_s is a sum of "
                "independent mean-zero products, and its correlation across s needs keys correlated across "
                "positions), and fixed values (the values conditioned on, e.g. independent of the weights): exactly "
-               "E[o^2] = sum_s v_s^2 E[a_s^2]. The values' own correlation across positions does not enter: unlike "
-               "softmax attention's positive weights (`attend_mean_plus_noise`), random-sign weights decorrelate a "
-               "common part of the values. Exponent reading with T = N^size terms of scales N^weight, N^value: "
-               "size + weight + value (aligned) or size/2 + weight + value (uncorrelated weights)."),
+               "E[o^2] = sum_s v_s^2 E[a_s^2]. Under that hypothesis the values' own correlation across positions does "
+               "not enter (unlike softmax attention's positive weights, `attend_mean_plus_noise`, random-sign weights "
+               "decorrelate a common part of the values); weights correlated across positions, as keys and values of "
+               "one input are (`delta_rule_shared_projection`), break it. Exponent reading with T = N^size terms of "
+               "scales N^weight, N^value: size + weight + value (aligned) or size/2 + weight + value (uncorrelated "
+               "weights)."),
     terms=((("size", F(1)), ("weight", F(1)), ("value", F(1))),
            (("size", F(1, 2)), ("weight", F(1)), ("value", F(1)))),
     counts=("size",),                   # (1) is a Cauchy-Schwarz bound: no constants
@@ -177,6 +183,61 @@ DELTA_RULE_READOUT_MOMENT = Claim(
 ∀ (N t w ξ : ℝ), 0 < N →
   N ^ t * (N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2)) = (N ^ ({c0_size} * t + {c0_weight} * w + {c0_value} * ξ)) ^ 2 ∧
   N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2) = (N ^ ({c1_size} * t + {c1_weight} * w + {c1_value} * ξ)) ^ 2
+""",
+)
+
+DELTA_RULE_SHARED_PROJECTION = Claim(
+    name="delta_rule_shared_projection",
+    used_by=("the delta_rule primitive's memory sum where keys and values read one graph input (`Dependence.across`, "
+             "`provenance.correlated_operands`: read coherent, the Cauchy-Schwarz reading of "
+             "`delta_rule_readout_moment`, attained over a fixed-size input; an issue over inputs whose features "
+             "grow)"),
+    statement=("(1) The state entry S_ij = sum_s w_s k_s[i] v_s[j] of keys and values whose fourth moments factor "
+               "across the two maps, E[k_s k_r v_s v_r] = Ck_sr Cv_sr (covariances Ck, Cv across positions): exactly "
+               "E[S_ij^2] = sum_{s, r} w_s w_r Ck_sr Cv_sr. (2) Deterministic: for a Gram C_sr = y_s . y_r of unit "
+               "vectors y_s in R^r and weights w >= 0, sum_s w_s^2 <= w^T (C o C) w <= (sum_s w_s)^2 <= r w^T (C o C) "
+               "w (w^T (C o C) w = ||sum_s w_s y_s y_s^T||_F^2, at least its diagonal's square sum, at least its "
+               "trace's square / r). So over T positions of a Gram of rank r the sum is at least T^2 / r. Proved on the "
+               "executed no-erase, no-decay scan (`DeltaMemory.shared_projection_state_moment`, `_state_floor`, "
+               "`_read_moment`, p26 Theorem 9, Lean-only): W_k independent of W_v with covariances delta_ab sigma^2 / "
+               "d, state E[S_ij^2] = sigma_k^2 sigma_v^2 w^T (C o C) w (C = Gram / d), read with an independent query "
+               "E[o_j^2] = n sigma_q^2 sigma_k^2 sigma_v^2 w^T (C o C) w, and w^T (C o C) w >= (sum w)^2 / d for any "
+               "weights (erasing or decayed scans not covered). Cited, not proved: i.i.d. inputs on the sphere give "
+               "E[w^T (C o C) w] = (1 - 1/d) H2 + H1^2 / d."),
+    terms=(),
+    lean_identity="(" + PROBABILITY + """
+  (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),
+  (∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω))) →
+  (∀ s r, ∫ ω, k s ω * k r ω * (v s ω * v r ω) = Ck s r * Cv s r) →
+  ∫ ω, (∑ s, w s * k s ω * v s ω) ^ 2 = ∑ s, ∑ r, w s * w r * (Ck s r * Cv s r)) ∧
+∀ (T r : ℕ) (w : Fin T → ℝ) (y : Fin T → Fin r → ℝ) (C : Fin T → Fin T → ℝ),
+  (∀ s, 0 ≤ w s) → (∀ s, ∑ i, y s i ^ 2 = 1) → (∀ s t, C s t = ∑ i, y s i * y t i) →
+  ∑ s, w s ^ 2 ≤ ∑ s, ∑ t, w s * w t * C s t ^ 2 ∧
+  ∑ s, ∑ t, w s * w t * C s t ^ 2 ≤ (∑ s, w s) ^ 2 ∧
+  (∑ s, w s) ^ 2 ≤ r * ∑ s, ∑ t, w s * w t * C s t ^ 2
+""",
+)
+
+DELTA_RULE_SELF_READ = Claim(
+    name="delta_rule_self_read",
+    used_by=("the delta_rule primitive's key sum with q and k one tensor (or coherent at init): read aligned in the "
+             "forward and backward (the own position's score ||k||^2); write/erasure path noncancellation fails at "
+             "beta ||k||^2 = 1"),
+    statement=("One step of the scan as executed (`delta_rule_unroll`'s), S'[i, j] = alpha_i S_ij - e beta k_i "
+               "sum_l k_l alpha_l S_lj + beta k_i v_j, read by the key itself: exactly sum_i k_i S'[i, j] = (1 - e "
+               "theta) sum_l k_l alpha_l S_lj + theta v_j with theta = beta ||k||^2 (p26 Theorem 7, for any decay, "
+               "state and erasure switch). So with q = k the read's own position enters with the aligned score "
+               "||k||^2 and the earlier positions through k . alpha (.) S; with erasure and theta = 1 (no write "
+               "strength and a unit key) o_t = v_t at every step (corollary, not in the Lean statement: the read does "
+               "not depend on the keys, whose gradient is zero). Deterministic; on the executed scan: "
+               "`DeltaMemory.deltaRuleScan_self_read`."),
+    terms=(),
+    lean_identity="""
+∀ (n m : ℕ) (e β : ℝ) (α k : Fin n → ℝ) (v : Fin m → ℝ) (S : Fin n → Fin m → ℝ) (j : Fin m),
+  ∑ i, k i * (α i * S i j - e * β * k i * ∑ l, k l * (α l * S l j) + β * k i * v j)
+      = (1 - e * β * ∑ i, k i ^ 2) * ∑ l, k l * (α l * S l j) + β * (∑ i, k i ^ 2) * v j ∧
+  (e = 1 → β * ∑ i, k i ^ 2 = 1 →
+    ∑ i, k i * (α i * S i j - e * β * k i * ∑ l, k l * (α l * S l j) + β * k i * v j) = v j)
 """,
 )
 
@@ -402,16 +463,23 @@ BOUNDED_DECAY_FORWARD = Claim(
 )
 
 CLAIMS = (DELTA_RULE_UNROLL, DELTA_RULE_CONTRACTION, DELTA_RULE_STATE_BOUND, DELTA_RULE_READOUT_MOMENT,
-          DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_BACKWARD_KEY, DELTA_RULE_BACKWARD_BETA,
-          DELTA_RULE_BACKWARD_DECAY, SHORTCONV_WINDOW, BOUNDED_DECAY_FORWARD)
+          DELTA_RULE_SHARED_PROJECTION, DELTA_RULE_SELF_READ, DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE,
+          DELTA_RULE_BACKWARD_KEY, DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, SHORTCONV_WINDOW,
+          BOUNDED_DECAY_FORWARD)
 
-EXTRA_THEOREMS: tuple[str, ...] = ()
+# the executed-scan theorems (Proofs/Recurrence/) that apply the claims above to `Ops.deltaRuleScan`, with witnesses
+EXTRA_THEOREMS: tuple[str, ...] = tuple(f"DeltaMemory.{name}" for name in (
+    "deltaRuleScan_self_read", "deltaRuleScan_self_read_eq_value", "deltaRuleScan_self_read_witness",
+    "gramQuad_ge_sq_sum_div", "gramQuad_bounds", "gramQuad_witness", "shared_projection_state_moment",
+    "shared_projection_state_floor", "shared_projection_read_moment", "shared_projection_witness",
+    "shared_projection_read_witness", "erasure_state_energy", "erasure_state_energy_witness",
+    "erasure_predict_sigma", "erasure_predict_sigma_witness", "erase_step_mean", "erase_step_mean_witness"))
 
 # Attainment of the terms the delta_rule / shortconv / bounded_decay rules return (`positivity.ATTAINS`; keys as the
 # instrumentation of tests/test_claims_positivity.py derives them).
-_SCORES = ("the CLT reading of the read's sums at init assumes uncorrelated scores (stated); q, k, v computed from one "
-           "input stream add a coherent part of relative size ~ d^-1/2 that dominates once the memory exceeds ~ d "
-           "positions (measured along seq, tests/test_delta_rule.py)")
+_SCORES = ("the CLT reading of the read's sums at init assumes uncorrelated scores (stated); keys and values of one "
+           "input meet across positions (delta_rule_shared_projection: T^2 / r over a stream of rank r) and are read "
+           "coherent (tests/test_recurrence.py::test_keys_and_values_of_one_input_read_coherent_along_width)")
 _CONTRACTED = ("Phi(t, s) carries k_s at most at its own norm (delta_rule_contraction): the reading is attained while "
                "the decay over the effective memory is Theta(1) (stated: effective memory)")
 _COHERENT_KEYS = ("the coherent reading of the key-channel sum (q and k one tensor or coherent at init); for "

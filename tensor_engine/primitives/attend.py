@@ -19,7 +19,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, St
                         averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled, same_axes)
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled, same_axes,
+                   weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -165,9 +166,12 @@ class Attend(Primitive):
 
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
-        # share), averaged over the keys
+        # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
+        # o = mean(v) + Cov_s(z_s, v_s) + ..., read coherent, attained at Theta(1) scores (findings 2026-11-08); weights
+        # of no derived logits are read at their own scale
         keys = op.attrs["keys"]
-        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys))
+        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
+                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True)
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):
