@@ -41,7 +41,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
+                           UNSPLIT_ROUTED_UPDATE, GradientScale, JointLaw, NotDerived, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
@@ -91,23 +91,50 @@ def _trained_router(op: Op) -> bool:
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[0]]))
 
 
+SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums
+
+
+def _weights_split(op: Op, assumptions) -> bool:
+    """Whether the route reads its weights' change split on member-private values at the init reading (`WEIGHTS`)."""
+    return op.attrs["member_values"] and (assumptions is None or assumptions.gradient_scale != GradientScale.TRAINING)
+
+
+def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> dict[str, Structure | str]:
+    """The trained parameters upstream of the route's input ``index`` (``routed``: the routed members' only), by
+    update structure."""
+    from ..solve import upstream_ops
+    return {o.param.name: rules.param_structure(o, assumptions) for o in upstream_ops([op.inputs[index]])
+            if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
+
+
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
     splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
     member's (values) without that split is summed aligned (an upper bound); where the weights' change splits, a
-    router's (scores) sign or aligned update is read as a bound (`summed router update`), any other (flat,
-    independent, a fraction) is unsplit."""
-    from ..solve import upstream_ops
+    router's (scores) sign or aligned update is read as a bound (`summed router update`); any other is not derived
+    (`_unsplit_router`)."""
+    members = set(_trained_uses(op, 1, assumptions, True).values())
+    router = set(_trained_uses(op, 0, assumptions, False).values()) if split else set()
+    return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
+            + ((SUMMED_ROUTER_UPDATE,) if router & SPLIT_STRUCTURES else ()))
 
-    def structures(t: Tensor, routed: bool) -> set:
-        return {rules.param_structure(o, assumptions) for o in upstream_ops([t])
-                if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
 
-    summed = {Structure.SIGN, Structure.ALIGNED}
-    members, router = structures(op.inputs[1], True), structures(op.inputs[0], False) if split else set()
-    return (((UNSPLIT_ROUTED_UPDATE,) if members - summed else ())
-            + ((SUMMED_ROUTER_UPDATE,) if router & summed else ())
-            + ((UNSPLIT_ROUTER_UPDATE,) if router - summed else ()))
+def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
+    """The router parameters whose update (flat, independent, a fraction, e.g. Muon's polar update) has no derived
+    coherent / own split where the route's weights' change splits: not the router's own descent, so the init reading
+    of the weights' change is neither derived nor a bound for it, and under Muon the router-only change measures above
+    it (findings 2026-10-31): their coefficients are not derived."""
+    if not _weights_split(op, assumptions):
+        return ()
+    unsplit = {name: how for name, how in _trained_uses(op, 0, assumptions, False).items()
+               if how not in SPLIT_STRUCTURES}
+    if not unsplit:
+        return ()
+    names = ", ".join(f"{name} ({getattr(how, 'value', how)})" for name, how in unsplit.items())
+    return (NotDerived(f"coefficients not derived: route {op.output.name}'s router {names} has an update with no "
+                       "coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init "
+                       "reading) is neither derived nor a bound for it; under Muon the router-only change measures "
+                       "above it (findings 2026-10-31, todo P0.10.2)", tuple(unsplit)),)
 
 
 SELECTED_MEAN_CENTERING = Stated(
@@ -117,7 +144,7 @@ SELECTED_MEAN_CENTERING = Stated(
     "gradient carries (k - 1) / k of the raw mean square for exchangeable uncorrelated members (claims."
     "ROUTE_WEIGHTS_SPLIT proves it for the per-position descent step); along it an update linear in the gradient "
     "carries (k^2 - 1) / (k^2 + 2k) (proved for that step); another update's along part is not derived (`summed "
-    "router update`, `unsplit router update`). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
+    "router update`; any other: not derived). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
     "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
     "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
     "is bounded and how far the along part rises is not derived",
@@ -239,8 +266,7 @@ class Route(Primitive):
 
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
-        split = op.attrs["member_values"] and (assumptions is None
-                                               or assumptions.gradient_scale != GradientScale.TRAINING)
+        split = _weights_split(op, assumptions)
         # the flip term (`FLIP`) and what it rests on
         flips = not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
@@ -309,12 +335,12 @@ class Route(Primitive):
         refresh_routed_support(graph)
         return out
 
-    def issues(self, op):
-        if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1:
-            return (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router gets "
-                    "no gradient there (nor along any axis k does not grow with) and its base constants cannot be "
-                    "tuned at the reference; declare a reference k >= 2",)
-        return ()
+    def issues(self, op, assumptions):
+        reference = (f"route {op.output.name}: k = 1 at the reference renormalises the weight to 1, so the router "
+                     "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
+                     "be tuned at the reference; declare a reference k >= 2",)
+        return ((reference if op.attrs["normalize"] and op.attrs["top"] != ONE and top_base(op) == 1 else ())
+                + _unsplit_router(op, assumptions))
 
     def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members

@@ -395,9 +395,10 @@ class Primitive:
         applies are `Regime` effects of its rule set."""
         return ()
 
-    def issues(self, op: Op) -> tuple[str, ...]:
-        """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`): a warning that
-        reads no scale, context or assumption (anything that does is a rule's, in its rule set)."""
+    def issues(self, op: Op, assumptions) -> tuple[str, ...]:
+        """Diagnostics of this op that depend on its graph and the resolved ``assumptions`` alone, reported once per
+        derivation (`solve`): a warning that reads no scale or context (anything that does is a rule's, in its rule
+        set)."""
         return ()
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

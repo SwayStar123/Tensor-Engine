@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — A router under an unsplit (Muon) update is not derived, no longer stated
+
+Task 110 (latent errors). `unsplit router update` stated a reading known to fail: the 2026-10-31 entry measures Muon's
+router-only routed change above the rule beyond both finite-size factors (−0.40 / −0.37 / −0.32 for −1/2 at 8 / 16 /
+32 positions per step), and `test_muon_router_change_exceeds_its_rises` checks the excess against the rises plus a
+Student-t margin (Adam's does not exceed). Where the route reads its weights' change split at the init reading and a
+trained parameter upstream of its scores has a flat, independent or fractional update, the route now reports a
+`NotDerived` issue for those parameters instead (`Primitive.issues` reads the resolved assumptions). Golden: moe /
+muon and moe / hyperp at init_grads (W_router, and the flat embed) gain the issue and lose the stated name; no
+coefficient changes.
+
 ## 2026-11-09 — AdEMAMix's beta3^2 < beta2 does not decide its O(1) step
 
 Task 110 (latent errors). The triage proposed refusing AdEMAMix's O(1) step where the betas violate beta3^2 < beta2

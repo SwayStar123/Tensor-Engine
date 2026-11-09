@@ -804,14 +804,6 @@ SUMMED_ROUTER_UPDATE = Stated(
     "measures the along part 40x below the members' term at k = 128, D = 32 (findings 2026-10-31), far below the unit "
     "constants")
 
-UNSPLIT_ROUTER_UPDATE = Stated(
-    "unsplit router update",
-    "a router (a trained parameter the route's scores are computed from) whose update has no derived coherent / own "
-    "split (`rules.update_gains` splits only a sign update, and an aligned one is coherent by assumption: here flat, "
-    "independent or a fraction, e.g. Muon's polar update) is not the router's own descent, so the init reading of the "
-    "weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it: under Muon the router-only "
-    "change measures above it (findings 2026-10-31, open; todo P0.10.2)")
-
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",
     "For a data-dependent selection or weighted sum (including a delta-rule read's signed recurrent scores), the "

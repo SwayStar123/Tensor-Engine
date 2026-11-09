@@ -526,9 +526,6 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
                                           "through what they share"),
-    "unsplit router update": ("open, not derived — a router update without a coherent / own split (e.g. Muon's) is "
-                              "not the router's own descent: the weights' change is neither derived nor bounded "
-                              "(measured above it, todo P0.10.2)"),
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",

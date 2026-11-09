@@ -4772,7 +4772,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     write_means = {op.output.name: mono_max(t for terms in means.values() for t in terms) for op in graph.ops
                    if (means := _write_means(graph, op, fwd, OwnExponents(scales, ctx))) is not None}
     ctx.issues.extend(own_issues.values())
-    ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
+    ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op, assumptions))
     ctx.issues.extend(_buffer_issues(graph, assumptions))
 
     acts = _activations(assumptions, fwd, change)

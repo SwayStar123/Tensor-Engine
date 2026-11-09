@@ -33,7 +33,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, 
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
+                                       ExactRank, NotDerived)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -64,7 +64,7 @@ from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side,
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
-from tensor_engine.solve import evaluate, evaluate_resolved
+from tensor_engine.solve import evaluate, evaluate_resolved, upstream_ops
 from tensor_engine.validate import (SMALL_SIZES, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
 from tests import references as ref
@@ -2105,11 +2105,11 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
 
 @pytest.mark.parametrize("normalize", [True, False])
 def test_muon_router_change_exceeds_its_rises(normalize):
-    """Open (todo P0.10.2, `unsplit router update`): at k_base = 8, N_base = 16 and 16 positions per step (router
-    only, 32 seeds), Muon's routed change lies above the rule by more than the derivation's finite-size factors allow
-    (`_rise`) plus the slope's Student-t margin, normalised or not (so not the centering), while Adam's on the same
-    design does not: the excess is the flat router update's. The derivation states the gap under Muon, the summed
-    update's bound under Adam."""
+    """Open (todo P0.10.2): at k_base = 8, N_base = 16 and 16 positions per step (router only, 32 seeds), Muon's
+    routed change lies above the rule by more than the derivation's finite-size factors allow (`_rise`) plus the
+    slope's Student-t margin, normalised or not (so not the centering), while Adam's on the same design does not: the
+    excess is the flat router update's. The derivation refuses the router's coefficients under Muon (`NotDerived`),
+    states the summed update's bound under Adam."""
     seeds, ratios = 32, (1, 2, 4)
     for optimizer, fires in ((MUON, True), (ADAM, False)):
         d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds, base=PAST_FACTORS_BASE, batch=1,
@@ -2117,8 +2117,11 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         routed = checks["delta", "routed"]
         excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
         assert excess == fires, (optimizer, routed)
-        stated = (UNSPLIT_ROUTER_UPDATE in d.stated, SUMMED_ROUTER_UPDATE in d.stated)
-        assert stated == (fires, not fires), optimizer
+        refused = [i for i in d.issues if isinstance(i, NotDerived) and "router" in i]
+        router = {o.param.name for o in d.graph.ops if o.param is not None and o.param.trainable
+                  and o in upstream_ops([next(op for op in d.graph.ops if op.kind == "route").inputs[0]])}
+        assert [set(i.params) for i in refused] == ([router] if fires else []), optimizer
+        assert (SUMMED_ROUTER_UPDATE in d.stated) == (not fires), optimizer
 
 
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
