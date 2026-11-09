@@ -68,6 +68,7 @@ from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
+from ..graph import DENSE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
@@ -1463,7 +1464,7 @@ def entry_floor(t) -> str | None:
 
 def _assumed_data(x) -> bool:
     """Whether graph input ``x`` is dense data, whose entries are taken bounded (`assumptions.bounded_data`)."""
-    return x.encoding == "dense" and x.origin == "data"
+    return x.encoding == DENSE and x.origin == "data"
 
 
 def data_premises(t) -> tuple[str, ...]:

@@ -73,7 +73,7 @@ def _graph(expansion=None, *, heads=None, head_dim=None):
     width = graph.dim("width", width=1)
     scalar = graph.dim("scalar")
     classes = graph.dim("classes")
-    ones = graph.expand(graph.input("x", scalar, encoding="dense"), (width,), "ones")
+    ones = graph.expand(graph.input("x", scalar, encoding="dense"), (width,), "ones", new=())
     base = {"width": 8, "scalar": 1, "classes": 2}
     if expansion is not None:
         hidden = graph.dim("hidden", width=1)

@@ -466,8 +466,8 @@
   op concat (neg_1, getitem_8) -> cat_1[n1,f16] param=None along=features axis=f16
   op scale (cat_1) -> mul_3[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_2, mul_3) -> add_1[n1,f16] param=None 
-  op expand (add_1) -> repeat_interleave[n2,f16] param=None 
-  op expand (view_2) -> repeat_interleave_1[n2,f16] param=None 
+  op expand (add_1) -> repeat_interleave[n2,f16] param=None sources=(0, 1)
+  op expand (view_2) -> repeat_interleave_1[n2,f16] param=None sources=(0, 1)
   op contract (add, repeat_interleave) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
@@ -502,8 +502,8 @@
   op concat (neg_3, getitem_19) -> cat_3[n1,f16] param=None along=features axis=f16
   op scale (cat_3) -> mul_8[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_7, mul_8) -> add_5[n1,f16] param=None 
-  op expand (add_5) -> repeat_interleave_2[n2,f16] param=None 
-  op expand (view_6) -> repeat_interleave_3[n2,f16] param=None 
+  op expand (add_5) -> repeat_interleave_2[n2,f16] param=None sources=(0, 1)
+  op expand (view_6) -> repeat_interleave_3[n2,f16] param=None sources=(0, 1)
   op contract (add_4, repeat_interleave_2) -> scaled_dot_product_attention_1_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal queries=1
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1 queries=1
@@ -598,8 +598,8 @@
   op concat (neg_1, getitem_8) -> cat_1[f2,f16] param=None along=features axis=f16
   op scale (cat_1) -> mul_3[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_2, mul_3) -> add_1[f2,f16] param=None 
-  op expand (add_1) -> repeat_interleave[n2,f16] param=None 
-  op expand (view_2) -> repeat_interleave_1[n2,f16] param=None 
+  op expand (add_1) -> repeat_interleave[n2,f16] param=None sources=(0, 1)
+  op expand (view_2) -> repeat_interleave_1[n2,f16] param=None sources=(0, 1)
   op contract (add, repeat_interleave) -> scaled_dot_product_attention_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal queries=1
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1 queries=1
@@ -634,8 +634,8 @@
   op concat (neg_3, getitem_19) -> cat_3[f2,f16] param=None along=features axis=f16
   op scale (cat_3) -> mul_8[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_7, mul_8) -> add_5[f2,f16] param=None 
-  op expand (add_5) -> repeat_interleave_2[n2,f16] param=None 
-  op expand (view_6) -> repeat_interleave_3[n2,f16] param=None 
+  op expand (add_5) -> repeat_interleave_2[n2,f16] param=None sources=(0, 1)
+  op expand (view_6) -> repeat_interleave_3[n2,f16] param=None sources=(0, 1)
   op contract (add_4, repeat_interleave_2) -> scaled_dot_product_attention_1_scores[n2] param=None base_factor=0.25 factor=1 free_axes=None keys=1 over=(f16) queries=1
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal queries=1
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1 queries=1

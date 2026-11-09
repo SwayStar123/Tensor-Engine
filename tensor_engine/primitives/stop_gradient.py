@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import rulelang
-from ..graph import Graph, Tensor
+from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, X
 from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
@@ -131,7 +131,7 @@ def conformance_graph() -> Graph:
     trunk's gradients are the main loss's only."""
     g = Graph()
     feats, d, probe = g.dim("feats"), g.dim("d", width=1), g.dim("probe")
-    h = g.act(g.linear(g.input("x", feats, encoding="dense"), d, "W_in"), "relu", "h")
+    h = g.act(g.linear(g.input("x", feats, encoding=DENSE), d, "W_in"), "relu", "h")
     g.loss(g.linear(g.linear(h, d, "W_hidden"), g.dim("classes"), "W_out"))
     g.loss(g.linear(g.act(g.linear(g.stop_gradient(h, "h_detached"), d, "W_probe"), "relu", "probe_h"), probe,
                     "W_probe_out"))

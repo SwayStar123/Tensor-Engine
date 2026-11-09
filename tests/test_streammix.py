@@ -23,9 +23,9 @@ from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import _build_check_graph, trace
+from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
-from tensor_engine.primitives.expand import copy_map, expand_copies
+from tensor_engine.primitives.expand import expand_copies, placed_sources
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -131,7 +131,7 @@ def test_sinkhorn_requires_bounded_logits():
 def test_hyper_residual_needs_a_substochastic_product_bound():
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
-    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "s", depth=L)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
     c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
     m = g.act(g.linear(X, (n, n), "Wm"), "sigmoid", name="m")            # not doubly stochastic
     with pytest.raises(ValueError, match="mixing_bound"):
@@ -654,15 +654,20 @@ def test_hyper_update_and_mix_against_einsum():
 def test_expand_executes_copies_and_repeats():
     g = Graph()
     d, n, kv, h = g.dim("d"), g.dim("n"), g.dim("kv"), g.dim("h")
-    assert copy_map((d,), (n, d)) == [None, 0]
-    assert copy_map((kv, d), (h, d)) == [0, 1]
-    assert copy_map((kv,), (kv, n)) == [0, None]
+    assert placed_sources(1, 2, (0,)) == [None, 0]
+    assert placed_sources(2, 2, ()) == [0, 1]
+    assert placed_sources(1, 2, (1,)) == [0, None]
+    with pytest.raises(ValueError, match="new axes"):
+        placed_sources(2, 2, (0,))
     sizes = {"d": 3, "n": 2, "kv": 2, "h": 4}
     size = lambda dim: sizes[dim.name]      # noqa: E731
     x = torch.randn(2, 5, 3)
-    assert torch.equal(expand_copies(x, (d,), (n, d), size), x[:, :, None].expand(2, 5, 2, 3))
+    assert torch.equal(expand_copies(x, placed_sources(1, 2, (0,)), (n, d), size), x[:, :, None].expand(2, 5, 2, 3))
     y = torch.randn(2, 5, 2, 3)
-    assert torch.equal(expand_copies(y, (kv, d), (h, d), size), y.repeat_interleave(2, dim=2))
+    assert torch.equal(expand_copies(y, placed_sources(2, 2, ()), (h, d), size), y.repeat_interleave(2, dim=2))
+    # copies of each kv head placed after it, as many as there are kv heads (the same dim): the given new axis decides
+    assert torch.equal(expand_copies(y, placed_sources(2, 3, (1,)), (kv, kv, d), size),
+                       y[:, :, :, None].expand(2, 5, 2, 2, 3))
 
 
 def test_conformance_graph_executes():
@@ -846,6 +851,54 @@ def test_mhc_derives_and_leaves_its_mixing_reads_unknown(opt):
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
 
 
+class MarkedBlock(nn.Module):
+    """`conformance_graph`'s block in torch, its branch under a `multiplier` marker in place of the free scale."""
+
+    def __init__(self, n: int, d: int):
+        super().__init__()
+        self.n = n
+        self.pre, self.post, self.res = nn.Linear(n * d, n), nn.Linear(n * d, n), nn.Linear(n * d, n * n)
+        for gate in (self.pre, self.post, self.res):
+            nn.init.zeros_(gate.bias)
+        self.ln = nn.RMSNorm(d)
+        self.up, self.down = nn.Linear(d, 2 * d, bias=False), nn.Linear(2 * d, d, bias=False)
+
+    def forward(self, X):
+        xh = F.rms_norm(X.flatten(-2), (X.shape[-2] * X.shape[-1],))
+        mixing = sinkhorn(self.res(xh).reshape(X.shape[0], X.shape[1], self.n, self.n))
+        branch = self.down(F.relu(self.up(self.ln(mix(torch.sigmoid(self.pre(xh)), X)))))
+        return hyper_residual(X, mixing, torch.sigmoid(self.post(xh)), multiplier(branch, "res"))
+
+
+class MarkedMHC(nn.Module):
+    def __init__(self, width: int, depth: int, n: int = 4, vocab: int = 64):
+        super().__init__()
+        self.n = n
+        self.embed = nn.Embedding(vocab, width)
+        self.h = nn.ModuleList([MarkedBlock(n, width) for _ in range(depth)])
+        self.head_pre = nn.Linear(n * width, n)
+        nn.init.zeros_(self.head_pre.bias)
+        self.ln_f = nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, self.n, -1)
+        for block in self.h:
+            X = block(X)
+        pre = torch.sigmoid(self.head_pre(F.rms_norm(X.flatten(-2), (X.shape[-2] * X.shape[-1],))))
+        return self.head(self.ln_f(mix(pre, X)))
+
+
+@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
+def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale(opt):
+    """A `multiplier` marker repeated in every block may depend on depth: it derives the depth exponent the graph's
+    own free hyper-residual scale gets."""
+    traced = trace(MarkedMHC, TOKENS, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    reference = conformance_derivation(opt).factors["res"]
+    assert "depth" in reference.axes
+    assert derive_for(traced.graph, opt).factors == {"res": reference}
+
+
 class MLAKey(nn.Module):
     """MLA's decoupled rope key: one rope key per position, shared by every head (broadcast), concatenated with the
     per-head no-rope keys."""
@@ -905,19 +958,24 @@ def test_score_clip_rejects_a_one_sided_decoupled_split():
         ScoreClip(model, tau=1.0)
 
 
-class Ambiguous(nn.Module):
-    def __init__(self, width: int):
+class Pooled(nn.Module):
+    def __init__(self, width: int, inserted: bool):
         super().__init__()
+        self.inserted = inserted
         self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
 
     def forward(self, idx):
-        x = self.emb(idx).mean(dim=1)                    # (B, d): no position axis left
-        return self.head(x.unsqueeze(1).expand(-1, 4, -1))
+        h = self.emb(idx)                                # no position axis left after the pooling
+        x = h.mean(dim=1).unsqueeze(1) if self.inserted else h.mean(dim=1, keepdim=True)
+        return self.head(x.expand(-1, 4, -1))            # one head per copy: the copies read as positions
 
 
-def test_copies_without_a_position_axis_are_refused():
-    with pytest.raises(FrontendError, match="ambiguous"):
-        trace(Ambiguous, TOKENS, (32, 64), {"idx": "BT"})
+@pytest.mark.parametrize("inserted, why", [(True, "has no position axis"), (False, "selected or reduced position")])
+def test_copies_of_a_position_free_value_are_refused_as_ambiguous(inserted, why):
+    """A fixed count of copies of a value without positions could be its positions (a broadcast over tokens) or
+    features, whether the size-1 axis was inserted or is the pooled position kept."""
+    with pytest.raises(FrontendError, match=f"ambiguous .*{why}"):
+        trace(lambda w: Pooled(w, inserted), TOKENS, (32, 64), {"idx": "BT"})
 
 
 def _indexer_graph():
@@ -927,7 +985,7 @@ def _indexer_graph():
     vocab, d, heads, hd = g.dim("vocab"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
     q = g.linear(x, (heads, hd), "W_q")
-    k = g.expand(g.linear(x, (hd,), "W_k"), (heads, hd), "k_shared")
+    k = g.expand(g.linear(x, (hd,), "W_k"), (heads, hd), "k_shared", new=(0,))
     scores = g.act(g.contract(q, k, hd, "scores"), "relu", name="relu")
     w = g.linear(x, (heads,), "W_w")
     index = g.mix(w, scores, heads, "index", scale=None, keys=g.seq)

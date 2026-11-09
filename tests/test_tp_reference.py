@@ -330,7 +330,7 @@ def scalar_gate(broadcast: bool = True, final_norm: bool = True) -> Graph:
     h = g.linear(g.input("x", d_in), d, "embed")
     gate = g.act(g.linear(h, one if broadcast else d, "W_gate"), "sigmoid", name="gate")
     if broadcast:
-        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d")
+        gate = g.expand(g.reshape(gate, (), "scalar"), (d,), "gate_d", new=(0,))
     res = g.add(h, g.mul(gate, g.linear(h, d, "W_f"), "gated"), "res")
     g.loss(g.linear(g.norm(res, "ln_f") if final_norm else res, out, "head"))
     return g
