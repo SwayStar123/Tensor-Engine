@@ -3,6 +3,45 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-08 — A write repeated in every block adds coherently; its mean-zero rest does not
+
+Task 101. A residual write w_l = c + v_l with c the same in every block and v_l mean zero given the earlier blocks
+sums to L c + O(sqrt L |v|) (claims.SUM_OF_MEAN_PLUS_NOISE). Master read every non-identical write as a CLT sum: for
+w = E[token] + W norm(stream) it derived σ(E) = L^-1/2 and a unit stream, while the stream grows as L^1/2. Measured at
+init on width = depth = r (r = 4..64, held-out seeds 1000-1005, `tests/test_coherent_writes_finite.py`): at the
+engine's σ(E) = L^-1 RMS(stream) slope 0.006 ± 0.005 (derived 0), its component along the rows −0.004 ± 0.003; at
+master's σ(E) the stream grows 0.512 ± 0.004 (rows 0.499 ± 0.002), rejecting the unit stream master derived. Through a
+per-block sign-symmetric gate the writes are mean zero: a random gain 0.068 ± 0.053, a random scalar gate
+0.009 ± 0.015 against 0, both rejecting the coherent +1/2. A plain log-log fit rejected the derived slope at these
+sizes on seeds 0-5 (−0.017 ± 0.003, the varying writes' √L sum still decaying beneath); the fit carries the next part
+as an independent correction. Not derived (stated): writes reading the stream directly, nonlinear ops of varying
+inputs (relu(W x) keeps a mean), identical parts through tied matrices or hyper-residual write weights, per-layer
+buffers, pretrained per-block values (read coherently, the bound).
+
+## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
+
+Task 97. The coherent reading of a tied head now takes its own component's derived scale (through the sqrt(d) factor,
+the stream and the final norm: fraction n^-1/2 on Gemma) beside the remainder's CLT sum: init logits r^-1/2, agreeing
+with the limit (hf_gemma, hf_gemma3, SGD and Adam) and finite width (`tests/test_own_fraction_finite.py`, Gemma's shape,
+r = 2..256, held-out seeds 1000-1005: own logit's mean −0.514 ± 0.010, other logits −0.501 ± 0.004). The own logit's fit
+carries the final norm's divisor as B sqrt(1 + c r^(2e)), e the derived fraction's exponent (an approximation: B and the
+own part independent, log of the mean read as mean of the log), a form chosen on seeds 0-5 after a plain and a
+first-order fit failed there; the held-out default slope sits 1.4 se below −1/2, the side its leading term's neglected
+curvature would push it (not shown). tp_calculator's σ n^-1 → n^-3/4 does not happen: `non_lazy` holds the embedding's
+init at its update, n^-1 by the head's coherent update. At stability alone σ = n^-3/4 with the coherent term active
+(logits Θ(1); own logit −0.021 ± 0.018, others −0.252 ± 0.004 against −1/4). Rows written into a stream by its blocks
+add over its depth: L aligned copies where every block writes the same rows (`tied_depth_writes`, width = depth = r: own
+logit −0.001 ± 0.008 against 0; review found it missing: fraction L^-1, logits max(L^-1, n^-1/2) against Θ(1)). Rows a
+block looks up itself are a copy per block: a use in that block reads its block's one write; uses reading copies from
+different blocks are left underived (the full-scale reading, reported; a path-by-path count proved unsound where writes
+mix copies). Where the residual's forward reads such a write as a CLT sum (it also varies per block), the own component
+exceeds its tensor's scale: a violation where its path's rules are exact (attained), the forward under-read (open);
+through a random gate or a gain whose value is not known at init (random, pretrained) the rows' coefficient is not
+certified: the aligned sum is an upper bound only, reported as undetermined. Found on the way: the LP proved a term row
+reading a forward scale negatively through its own variable (circular), so the norm's divisor was never held; on a
+scaled-down block the derived parameterization then violated O(1) logits
+(`test_a_norm_divisor_inside_an_own_row_term_is_held_at_the_term_it_attains`).
+
 ## 2026-11-08 — Copy axes are positions; a row-constant Sinkhorn is constant only at eps = 0
 
 Task 99. #135 read logits constant along one index as a constant Sinkhorn matrix. Executed (`torch_ops.sinkhorn`,

@@ -20,9 +20,10 @@ from .graph import Graph, Op
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .param_geometry import is_lookup_input
 from .primitives import of
-from .primitives.base import Moments, init_value, weight_std
+from .primitives.base import Moments, Passes, init_value, unknown_value, weight_std
 from .primitives.linear import Linear, summed_side
 from .provenance import OWN, InitProvenance, grows
+from .roles import blocks, per_block_copy
 
 OWN_ROW = Stated(
     "own-row readout",
@@ -46,6 +47,9 @@ class OwnNumbers:
 
     def sign(self, gain: float) -> float:
         return math.copysign(1.0, gain)
+
+    def blocks(self, op: Op) -> float:
+        return 1.0      # the model runs each block, its writes adding one by one (`_missing` refuses per-block copies)
 
     def mul(self, *gains: float | None) -> float | None:
         return None if None in gains else math.prod(gains)
@@ -98,16 +102,23 @@ def own_rows(graph: Graph, prov: InitProvenance) -> dict[str, OwnRow]:
         sources = [o for o in Graph.upstream_ops(t.inputs)
                    if o.param is p and o.attrs.get("transpose") != t.attrs.get("transpose")]
         if sources:                     # a use in the same orientation meets no own row (E[W_ij W_ji] = 0)
-            out[t.output.name] = OwnRow(t, sources[0] if len(sources) == 1 else None, _missing(t, sources, key, prov))
+            out[t.output.name] = OwnRow(t, sources[0] if len(sources) == 1 else None,
+                                        _missing(graph, t, sources, key, prov))
     return out
 
 
-def _missing(t: Op, sources: list[Op], key: str, prov: InitProvenance) -> str | None:
+def _missing(graph: Graph, t: Op, sources: list[Op], key: str, prov: InitProvenance) -> str | None:
     """Why the input's coefficient on the source's output has no rule: the ops carrying ``key`` between them without
-    an own rule (a tensor even in ``key`` has coefficient exactly 0), or no single source."""
+    an own rule (a tensor even in ``key`` has coefficient exactly 0), no single source, or a use reading a per-block
+    copy of the rows (`roles.per_block_copy`; stricter than `solve._own_component`: the model keys coefficients by op,
+    not by layer, so earlier blocks' copies the stream carries would count as this block's)."""
     p = t.param
     if p.pretrained or p.group_dims or any(o.attrs.get("kernel") is not None for o in (t, *sources)):
         return f"{p.name} is pretrained, convolutional or grouped (its rows are not i.i.d. vectors)"
+    stream_blocks = blocks(graph)
+    uses = [t, *(o for o in Graph.upstream_ops(t.inputs) if o.param is p and key in prov.parity[o.output.name])]
+    if copy := next((c for o in uses if (c := per_block_copy(graph, o, stream_blocks))), None):
+        return f"{p.name} has a copy per block of stream {copy}"
     if len(sources) > 1:
         return f"{p.name} has {len(sources)} upstream uses in the other orientation, not one"
     (s,) = sources
@@ -124,5 +135,10 @@ def _missing(t: Op, sources: list[Op], key: str, prov: InitProvenance) -> str | 
         if rule is None or rule.inexact:
             why = "has no own-component rule" if rule is None else f"has an exponent reading only: {rule.inexact}"
             return f"its input carries {s.output.name} through {op.kind} {op.output.name}, which {why}"
+        read = Passes()
+        rule.gains([read.one] * len(op.inputs), read.one, read)
+        if read.read and (unknown := unknown_value(op)):
+            return (f"its input carries {s.output.name} through {op.kind} {op.output.name}, whose {op.param.name} is "
+                    f"a {unknown} at init (no known coefficient)")
         todo += op.inputs
     return None

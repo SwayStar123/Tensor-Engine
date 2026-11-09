@@ -11,8 +11,8 @@ import pytest
 from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
                                   LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
-                                  LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
-from tensor_engine.exponents import mono_max
+                                   LINEAR_LOOKUP_ROWS, LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang.vocabulary import read_share
@@ -304,20 +304,305 @@ def test_init_coherence_rejects_a_same_named_tensor_from_another_graph():
         derive_for(graph, ADAM, Assumptions(init_coherent=(foreign,)))
 
 
-def test_coherent_reading_is_checked_against_the_own_component():
-    """The coherent reading takes the own row at the input's full scale; when the propagated own component is smaller
-    (here the embedding is scaled by n^-1/2 before a stream of unit scale), the derivation reports it."""
-    from tensor_engine import ADAM, derive_for
+def _tied_through(between, readout=lambda g, head: head):
+    """An embedding, then ``between`` (g, its output) -> tensor, added to an independent branch, normed and read by its
+    tied head; the loss reads ``readout`` (g, head)."""
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d_model", width=1), g.dim("feat")
-    e = g.scale(g.linear(g.input("tokens", vocab), d, "embed"), Mono.of(width=F(-1, 2)), name="small")
+    e = between(g, g.linear(g.input("tokens", vocab), d, "embed"))
     h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
-    g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
-    res = derive_for(g, ADAM)
-    assert res.assumptions.init_coherent == (res.graph.tensors["unembed"],)
-    assert any("LINEAR_INIT_COHERENT" in i and "n^(-1/2)" in i for i in res.issues)
-    from tensor_engine.model_zoo.models import deep_transformer
-    assert not [i for i in derive_for(deep_transformer(tied=True), ADAM).issues if "LINEAR_INIT_COHERENT" in i]
+    g.loss(readout(g, g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",))))
+    return g
+
+
+def _small(g, e):
+    return g.scale(e, Mono.of(width=F(-1, 2)), name="small")
+
+
+def _attended(g, e):
+    """The embedding averaged over positions by attention (its values: the embedding itself) beside itself."""
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    a = g.norm(e, "ln_e")
+    scores = g.contract(g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k"), over=head_dim,
+                        name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), g.reshape(e, (heads, head_dim), "v"), "attn")
+    return g.add(e, g.reshape(o, e.dims, "merge"), "mixed")
+
+
+def test_the_coherent_reading_takes_the_own_components_derived_scale():
+    """An embedding scaled by n^-1/2 beside a stream of unit scale: the head's input carries its own rows at a fraction
+    below one of its scale (`solve.OwnFraction`), the head's forward is the larger of the coherent and remainder
+    terms, and no issue is left. (Their values are checked against the TP limit in `test_tp_reference.py`.)"""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_tied_through(_small), ADAM)
+    assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
+    f = d.own_fractions["unembed"]
+    assert not ONE.le(f.fraction)
+    assert d.forward["unembed"] == mono_max([f.coherent, f.remainder])
+    assert not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
+
+
+@pytest.mark.parametrize("between", [lambda g, e: g.feature_softmax(e, e.dims[-1], name="soft"), _attended],
+                         ids=["feature_softmax", "attention"])
+def test_an_own_component_no_rule_derives_keeps_the_full_scale_reading_and_says_so(between):
+    """The own component passes an op with no own rule (`Primitive.own_gains`; `provenance` says its output carries
+    it): the head's coherent reading stays at its input's full scale, an overestimate the derivation reports."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_tied_through(between), ADAM)
+    assert d.assumptions.init_coherent == (d.graph.tensors["unembed"],)
+    assert "unembed" not in d.own_fractions
+    assert any("LINEAR_INIT_COHERENT" in i and "with no own rule" in i for i in d.issues)
+
+
+@pytest.mark.parametrize("variant", [{}, {"prefix": "m_"}, {"writes": 2}, {"final_norm": False}],
+                         ids=["plain", "renamed", "two_writes", "no_final_norm"])
+def test_own_rows_every_block_writes_add_over_its_depth(variant):
+    """A tied embedding's token row, looked up before the stream, written by each of its L blocks: the head reads L
+    aligned copies, the own scale the write's times the stream's depth (`OwnExponents.blocks`), whatever the names,
+    the writes per block or the final norm."""
+    from tensor_engine import ADAM, derive_for
+    from tests.tp_models import tied_depth_writes
+    g = tied_depth_writes(**variant)
+    d = derive_for(g, ADAM)
+    p, writes = variant.get("prefix", ""), variant.get("writes", 1)
+    head = g.tensors[p + "head"].producer
+    read = head.inputs[0].producer.inputs[0] if variant.get("final_norm", True) else head.inputs[0]
+    stream = d.forward[read.name]
+    own = []
+    for i in range(writes):
+        write = g.tensors[f"{p}r{i}"].producer
+        own.append(d.forward[write.inputs[1].name] + write.factor + write.attrs["depth"])
+    assert d.own_fractions[p + "head"].fraction == mono_max(own) - stream
+    f = d.own_fractions[p + "head"]
+    assert d.forward[p + "head"] == mono_max([f.coherent, f.remainder])
+    assert not d.issues
+
+
+@pytest.mark.parametrize("in_block", [True, (False, True)], ids=["copy_per_block", "before_and_in_block"])
+def test_own_rows_a_per_block_copy_writes_are_not_derived(in_block):
+    """Rows looked up inside the stream's block, each block's its own copy (`roles.per_block_copy`), read by a head
+    outside it (one copy): not derived, the full-scale reading, reported."""
+    from tensor_engine import ADAM, derive_for
+    from tests.tp_models import tied_depth_writes
+    d = derive_for(tied_depth_writes(writes=1 if in_block is True else 2, in_block=in_block), ADAM)
+    assert "head" not in d.own_fractions
+    assert any("LINEAR_INIT_COHERENT" in i and "copies of the rows from different blocks" in i for i in d.issues)
+
+
+def test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write():
+    """Rows looked up and read by a tied use in the same block: every block holds its own copy, so the use reads its
+    block's one write (`OwnExponents.fresh`), not the stream's depth of them."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.linear(g.input("tokens", vocab), d, "E"), "r0", scale=Mono())
+    t = g.linear(g.norm(s, "ln", gain=False), vocab, "T", shared="E", scale=None)
+    s = g.residual(s, g.linear(t, d, "B"), "r1", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head"))
+    d = derive_for(g, ADAM)
+    assert d.own_fractions["T"].fraction == d.forward["E"] - d.forward["r0"]
+    assert not d.issues
+
+
+@pytest.mark.parametrize("in_block", [False, True], ids=["same_rows", "copy_per_block"])
+def test_a_depth_fold_on_an_inexact_path_is_noted(in_block):
+    """A write whose own coefficient is an exponent reading (an activation at its slope at 0): summed aligned over the
+    stream's depth where every block writes the same rows (looked up before the stream, read by a head after it), the
+    derivation notes it rests on that; read once where each block writes its copy (read in the same block), not."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    tokens = g.input("tokens", vocab)
+    rows = None if in_block else g.linear(tokens, d, "E")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.act(g.linear(tokens, d, "E") if in_block else rows, "tanh", name="a"), "r0", scale=Mono())
+    if in_block:
+        s = g.residual(s, g.linear(g.linear(g.norm(s, "ln", gain=False), vocab, "T", shared="E", scale=None), d, "B"),
+                       "r1", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "T" if not in_block else "head",
+                    **({} if in_block else {"shared": "E", "scale": None})))
+    inexact = derive_for(g, ADAM).own_fractions["T"].inexact
+    assert any(why.startswith("act a:") for why in inexact)
+    assert any("aligned over depth" in why for why in inexact) != in_block
+
+
+def _repeated_rows(write):
+    """Rows looked up before a unit-scale stream, every block writing ``write(g, rows, stream)``, read by the tied
+    head after a final norm."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    rows = g.linear(g.input("tokens", vocab), d, "embed")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, write(g, rows, s), "r", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
+    return derive_for(g, ADAM)
+
+
+def test_rows_every_block_repeats_beside_a_per_block_part_add_coherently():
+    """w = E[token] + W norm(stream): the rows are the same in every block, the rest mean zero, so the L writes hold
+    L E[token] (claims.SUM_OF_MEAN_PLUS_NOISE): their coherent sum is held within the stream and attains it; the head's
+    own fraction stays within its input."""
+    d = _repeated_rows(lambda g, rows, s: g.add(rows, g.linear(g.norm(s, "ln", gain=False), rows.dims[-1], "W"), "w"))
+    depth = d.graph.tensors["r"].producer.attrs["depth"]
+    assert d.forward["embed"] + depth == d.forward["st"] == d.forward["r"]
+    assert d.own_fractions["head"].fraction.le(ONE)
+    assert not d.issues and not d.unsound
+
+
+def test_a_forward_reading_repeated_rows_as_a_clt_sum_is_a_violation(monkeypatch):
+    """The detector fires: with the writes' identical part unread (`roles.write_means` patched to find none: the whole
+    write read as a CLT sum), the forward reads the stream below the own component the blocks repeat, and the
+    derivation says so (a violation: the path is attained)."""
+    from tensor_engine import roles
+    monkeypatch.setattr(roles, "write_means", lambda graph, op: None)
+    d = _repeated_rows(lambda g, rows, s: g.add(rows, g.linear(g.norm(s, "ln", gain=False), rows.dims[-1], "W"), "w"))
+    assert not d.own_fractions["head"].fraction.le(ONE)
+    assert any(i.startswith("violated: head's input's own component") for i in d.issues)
+    assert d.unsound[("forward", "head")]
+
+
+def _gated_writes(gate, init=None):
+    """Rows looked up before a unit-scale stream, written in every block through ``gate`` (g, rows) -> tensor beside
+    W norm(stream), read by the tied head after a final norm; ``init``: pinned inits."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    rows = g.linear(g.input("tokens", vocab), d, "embed")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.add(gate(g, rows), g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
+    return derive_for(g, ADAM, init=init or {})
+
+
+def _scalar_gate(g, rows):
+    """A scalar per-block random gate: a block's linear map of an independent input onto one coordinate."""
+    one = g.dim("one")
+    return g.mul(rows, g.expand(g.linear(g.input("z", g.dims["feat"]), one, "Wg"), rows.dims, "gx"), name="gated")
+
+
+def _random_gain(g, rows):
+    g.init_laws["gate"] = "normal"
+    return g.gain(rows, "gated", dims=(), param_name="gate")
+
+
+def _pretrained_gain(g, rows):
+    out = g.gain(rows, "gated", dims=(), param_name="gate")
+    g.freeze("gate", pretrained=True)
+    return out
+
+
+@pytest.mark.parametrize("gate, init, coherent", [
+    (lambda g, rows: rows, None, True),
+    (lambda g, rows: g.bias(rows, "gated", zero_init=False), None, True),     # adds, the rows' coefficient untouched
+    (lambda g, rows: g.gain(rows, "gated", dims=(), param_name="gate"), {"gate": Mono()}, True),     # ones
+    (_random_gain, {"gate": Mono()}, False),
+    (_pretrained_gain, {"gate": Mono()}, True),
+    (_scalar_gate, {"Wg": Mono()}, False)],
+    ids=["plain", "random_bias", "constant_gain", "random_gain", "pretrained_gain", "random_scalar_gate"])
+def test_gated_rows_add_coherently_unless_the_gate_is_mean_zero(gate, init, coherent):
+    """Rows written in every block through a gate beside W norm(stream): through a constant or additive gate their L
+    writes add coherently (L); through a per-block sign-symmetric draw they are mean zero, a CLT sum (sqrt L), in the
+    stream's forward and in the head's own component alike; through a pretrained per-block gain (a mean not known)
+    coherently, the upper bound, stated. Each sum is held within the stream and attains it."""
+    d = _gated_writes(gate, init)
+    depth = d.graph.tensors["r"].producer.attrs["depth"]
+    assert d.forward["embed"] + (depth if coherent else rules.init_gain(depth)) == d.forward["r"]
+    assert d.own_fractions["head"].fraction.le(ONE) and not d.issues
+    stated = next((s.statement for s in d.stated if s.name == "writes mean zero over depth"), "")
+    assert ("gate, whose value differs per block" in stated) == (gate is _pretrained_gain)
+
+
+def test_an_underived_own_component_whose_derived_part_exceeds_the_input_is_a_violation(monkeypatch):
+    """The over-unit write (the writes' identical part unread, as in
+    `test_a_forward_reading_repeated_rows_as_a_clt_sum_is_a_violation`) beside a per-block copy of the rows: not derived,
+    but the part every block writes already exceeds the head's input, so the full-scale reading is no upper bound: a
+    violation, not an overestimate."""
+    from tensor_engine import ADAM, derive_for, roles
+    monkeypatch.setattr(roles, "write_means", lambda graph, op: None)
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
+    tokens = g.input("tokens", vocab)
+    rows = g.linear(tokens, d, "embed")
+    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
+    s = g.residual(s, g.add(rows, g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
+    s = g.residual(s, g.linear(tokens, d, "embed1", shared="embed"), "r1", scale=Mono())
+    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
+    d = derive_for(g, ADAM)
+    assert "head" not in d.own_fractions
+    assert any(i.startswith("violated: head's input's own component") for i in d.issues)
+    assert not any("overestimates" in i for i in d.issues)
+    assert d.unsound[("forward", "head")]
+
+
+def test_an_untied_head_beside_depth_written_embeddings_reads_no_own_rows():
+    from tensor_engine import ADAM, derive_for
+    from tests.tp_models import tied_depth_writes
+    for final_norm in (True, False):
+        assert not derive_for(tied_depth_writes(final_norm=final_norm, tied=False), ADAM).own_fractions
+
+
+def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
+    """The tied transformer's head reads its embedding's own rows at its input's full scale: the coherent term alone."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(deep_transformer(tied=True), ADAM)
+    f = d.own_fractions["unembed"]
+    assert f.fraction == ONE and d.forward["unembed"] == f.coherent and f.remainder.le(f.coherent)
+    assert not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
+    assert not derive_for(deep_transformer(tied=False), ADAM).own_fractions
+
+
+def test_a_split_readout_divided_by_a_later_op_derives():
+    """The own fraction's terms read tensors upstream of the head's input; their attainment is read where a later op
+    divides by the head."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_tied_through(_small, lambda g, head: g.norm(head, "z", gain=False)), ADAM)
+    assert not ONE.le(d.own_fractions["unembed"].fraction)
+
+
+def _residual_branch(scale):
+    return lambda g, head: g.residual(g.stream(g.input("u", head.dims[-1]), "st", depth=Mono.of(depth=1)), head, "r",
+                                      scale=scale)
+
+
+@pytest.mark.parametrize("axis, power", [("depth", -1), ("width", F(-1, 2))])
+def test_a_split_readout_under_an_imposed_scale_is_unit_along_it(axis, power):
+    """A tied head as a residual branch under a fixed multiplier: the branch is unit along the multiplier's axis, its
+    own-row term's divisor kept at its upper-bound variable (a lower bound of the term; a min, not its alternatives)."""
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_tied_through(_small, _residual_branch(Mono.of(**{axis: power}))), ADAM)
+    assert "unembed" in d.own_fractions
+    assert d.forward["unembed"].get(axis) == 0
+
+
+def test_an_imposed_scale_a_depth_sum_exceeds_is_refused():
+    """The branch reads no stream, so its L copies add coherently: at L^-1/2 a unit branch outgrows the stream."""
+    from tensor_engine import ADAM, DerivationError, derive_for
+    with pytest.raises(DerivationError, match="imposed scale cannot be honoured"):
+        derive_for(_tied_through(_small, _residual_branch(Mono.of(depth=F(-1, 2)))), ADAM)
+
+
+def test_an_own_component_no_path_carries_is_reported():
+    """An untied head a user reads as coherent at init: no op path carries its weight's rows to its input."""
+    from tensor_engine import ADAM, Assumptions, derive_for
+    g = transformer()
+    d = derive_for(g, ADAM, Assumptions(init_coherent=(g.tensors["unembed"],)))
+    assert "unembed" not in d.own_fractions
+    assert any("LINEAR_INIT_COHERENT" in i and "no op path carries it" in i for i in d.issues)
+
+
+@pytest.mark.parametrize("desiderata", [None, ()], ids=["default", "stability"])
+def test_a_unit_tied_head_is_unit_through_one_of_its_terms(desiderata):
+    """A required-unit tied head: its forward is a max of the own fraction's terms, one of which is unit (a case
+    split); the undiluted transformer's and Gemma's shape's both derive unit."""
+    from tensor_engine import ADAM, Assumptions, derive_for
+    from tests.tp_models import diluted_tied_head
+    for g, head in ((deep_transformer(tied=True), "unembed"), (diluted_tied_head(), "head")):
+        g.require_unit(g.tensors[head])
+        d = derive_for(g, ADAM) if desiderata is None else derive_for(g, ADAM, Assumptions(desiderata=desiderata))
+        assert d.forward[head] == ONE and head in d.own_fractions
+        assert not [i for i in d.issues if i.startswith("violated:")]
 
 
 def test_grown_rank_one_steps_on_the_executed_linear():

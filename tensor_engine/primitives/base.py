@@ -772,9 +772,9 @@ class Primitive:
         return kept[0] if kept else None
 
     def own_gains(self, op: Op) -> OwnGains | None:
-        """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; the exponent reading
-        (`solve._own_component_issues`) drops it (a random matrix, a contraction, softmax or attention mixes it with
-        independent sources), a numeric coefficient (`own_rows`) refuses where the output carries it."""
+        """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
+        the output carries the component, the exponent reading (`solve._own_scales`) and the numeric coefficient
+        (`own_rows`) are underived there."""
         return None
 
     # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
@@ -953,17 +953,9 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
-        """The stored parameter at init, ``scale`` being its rule's init scale: entries of std = the base std (1 for
-        unit scaling, else the op's base gain) x scale, drawn from ``ctx.init_law`` (`init_law`; each group member's
-        out x in matrix is one orthogonal draw)."""
-        import torch
-        from ..init_law import InitLaw, matrices, orthogonal_, uniform_
-        std = base_std(op, ctx) * scale
-        if ctx.init_law == InitLaw.ORTHOGONAL:
-            return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
-        if ctx.init_law == InitLaw.UNIFORM:
-            return uniform_(torch.empty(shape), std)
-        return torch.randn(shape) * std
+        """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
+        scaling, else the op's base gain) x scale."""
+        return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
@@ -1120,7 +1112,9 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     init, own and propagated parts adding as `rules.depth_coherence` reads them (resting on ``assumes``); backward,
     one branch gradient per block."""
     depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
+    mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
+             (mean, Coherence.ALIGNED),
              (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
              (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
     present = [(scale, how) for scale, how in parts if scale is not None]
@@ -1135,6 +1129,26 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
 
 
+IDENTICAL_PART = ("the writes' part identical in every block coherently, the mean-zero rest a CLT sum "
+                  "(claims.SUM_OF_MEAN_PLUS_NOISE, `Derivation.write_means`)")
+
+
+def identical_share(op: Op, d: Derivation) -> Mono | None:
+    """At init, the depth sum of the stream update's writes' part identical in every block (`Derivation.write_means`):
+    its forward rule's depth bound read as for one vector, at that part's scale, plus the stream (None: no such
+    part)."""
+    from .. import roles
+    from . import of
+    mean = d.write_means.get(op.output.name)
+    if mean is None:
+        return None
+    one_vector = replace(d.assumptions, depth_tied=(*(d.assumptions.depth_tied or ()), op.output.name))
+    forward = {**d.forward, **{op.inputs[i].name: mean for i in roles.summed_writes(op)}}
+    required, _ = of(op).depth_rules(op, replace(d, assumptions=one_vector, forward=forward),
+                                               [None] * len(op.inputs))
+    return mono_max(required) + d.forward[op.inputs[0].name]
+
+
 def derived_factor(op: Op, d: Derivation) -> Mono:
     """The op's multiplier exponent: its fixed one, else the derivation's."""
     return op.factor if op.factor is not None else d.evaluated_factors[op.output.name]
@@ -1147,11 +1161,41 @@ class OwnGains:
     """An own component's coefficient through an op: ``gains(xs, y, a)`` gives each input's gain (None: dropped) from
     the inputs' and output's init scales in the caller's algebra ``a`` (`solve.OwnExponents`: exponents, c_out =
     max_i (c_i + g_i); `own_rows.OwnNumbers`: coefficients, c_out = sum_i g_i c_i), from ``a.one``, ``a.factor(op)``,
-    ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul`` and ``a.div``, and, in an ``inexact`` rule only,
-    ``a.size(dims)`` (their count, exponents only). ``inexact``: why the gains are an exponent reading only (no numeric
-    coefficient); None: exact at leading order in the width limit."""
+    ``a.param(op)`` (the parameter's init value), ``a.sign``, ``a.mul``, ``a.div``, ``a.blocks(op)`` (how many of a
+    stream's blocks add the op's write into the value read: their writes of the same rows add aligned) and, in an
+    ``inexact`` rule only, ``a.size(dims)`` (their count, exponents only). ``inexact``: why the gains are an exponent
+    reading only (no numeric coefficient); None: exact at leading order in the width limit."""
     gains: Any
     inexact: str | None = None
+
+
+class Passes:
+    """`OwnGains`' algebra reading only which inputs pass (a gain not None) and whether the gains read
+    the op's parameter value (``read``)."""
+    one = ONE
+    read = False
+
+    def factor(self, op):
+        return ONE
+
+    def param(self, op):
+        self.read = True
+        return ONE
+
+    def size(self, dims):
+        return ONE
+
+    def sign(self, gain):
+        return ONE
+
+    def blocks(self, op):
+        return ONE
+
+    def mul(self, *gains):
+        return None if None in gains else ONE
+
+    def div(self, gain, by):
+        return None if gain is None or by is None else ONE
 
 
 def own_first(inexact: str | None = None) -> OwnGains:
@@ -1175,6 +1219,46 @@ def init_value(op: Op, ctx) -> float:
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
+
+
+def draw(op: Op, shape, std: float, ctx):
+    """Entries of RMS ``std`` drawn from ``ctx.init_law`` (`init_law`; each group member's out x in matrix is one
+    orthogonal draw)."""
+    import torch
+    from ..init_law import InitLaw, matrices, orthogonal_, uniform_
+    if ctx.init_law == InitLaw.ORTHOGONAL:
+        return orthogonal_(torch.empty(shape), std, *matrices(op.param, ctx.numel, _stored_transposed(op)))
+    if ctx.init_law == InitLaw.UNIFORM:
+        return uniform_(torch.empty(shape), std)
+    return torch.randn(shape) * std
+
+
+def unknown_value(op: Op) -> str | None:
+    """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
+    law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
+    from . import of
+    p = op.param
+    if p.pretrained is not None:
+        return "pretrained value"
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+        return None
+    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
+
+
+def refuse_unknown_gain(op: Op) -> None:
+    """Refuse first-step coefficients through a gain whose value is unknown at init (`unknown_value`: a random draw, a
+    kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
+    gain times a normalised Gaussian has kurtosis 9, not 3)."""
+    if op.param is not None and (unknown := unknown_value(op)):
+        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                                  f"{unknown} at init, read as a known value")
+
+
+def constant_start(op: Op, shape, scale, ctx):
+    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
+    RMS."""
+    import torch
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
 def base_std(op: Op, ctx) -> float:

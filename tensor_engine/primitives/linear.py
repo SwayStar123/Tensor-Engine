@@ -9,7 +9,7 @@ from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            VANISHING_Z_DOT)
 from ..crossover import BaseCount
-from ..exponents import ONE, Mono, Scale, mono_max
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, member_share, routed_share, sequence_uses,
                               use_terms)
@@ -203,8 +203,7 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        coherent = assumptions is not None and rules.init_coherent(op, assumptions)
-        forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
+        forward = () if _selects(op) else (VANISHING_Z_DOT,)   # a coherent use's remainder is a CLT reading too
         return self.assumes + forward + update + rows
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------

@@ -233,6 +233,16 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+def attained_change_uncancelled(uses) -> Stated:
+    """Readings of an attained change whose unattained part is not shown smaller (`solve.unattained_below`); ``uses``:
+    a description of each read."""
+    return Stated("attained change not cancelled",
+                  f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
+                  "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
+                  "(`Derivation.unattained_delta`), assuming that part does not cancel it; where it does, the change "
+                  "can fall below its attained part.")
+
+
 def one_sided_gradient_coefficients(readers) -> Stated:
     """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
     parameter to those coefficients."""

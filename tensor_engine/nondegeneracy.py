@@ -52,11 +52,12 @@ from .onset import Onset, onset, zero_at_init
 PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "noise": 10,
            "definition": 10, "grown": 20, "stream": 50, "desideratum": 100}
 
-_CHANGE_KINDS = frozenset({"S", *("D" + channel for channel in rules.CHANGE_CHANNELS)})
+_CHANGE_KINDS = frozenset({"S", *(k + channel for k in "DA" for channel in rules.CHANGE_CHANNELS)})
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
 _STREAM = re.compile(r"^(init-map|grown-map) change of stream (.*)$")
 _STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is O\(1\) per step"
-                     r"|(.+) (?:is O\(1\) at init|changes by O\(1\) per step))$")
+                     r"|(.+?)(?: is O\(1\) at init| changes by O\(1\) per step"
+                     r"|'s attained change is O\(1\) per step))$")
 
 
 @dataclass
@@ -231,6 +232,8 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
     m = _TERM.match(why)
     if m:
         channel, owner = m.groups()
+        if channel.startswith("A"):                  # an attained change (`solve._attained_change`): as its change's
+            channel = "D" + channel[1:]
         kinds = {v.kind for v in _vars(term)}
         changes = kinds & _CHANGE_KINDS
         if channel == "T":                           # a tensor's trained scale: the max of its own F and D terms
