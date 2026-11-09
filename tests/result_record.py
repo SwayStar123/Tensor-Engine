@@ -419,8 +419,6 @@ class Recorder:
         elif event in SPAWNS:
             if not self.declared:
                 self.flag("runs a subprocess")
-                if os.environ.get("RCDEBUG"):
-                    import traceback; open(os.environ["RCDEBUG"], "a").write("SPAWN\n" + "".join(traceback.format_stack(limit=14)))
         else:
             self.flag("uses the network")
 
@@ -439,8 +437,6 @@ class Recorder:
             caller = sys._getframe(1).f_code.co_filename      # a library's timeout or log is not a dependency
             if self.stack and not self.busy and caller.startswith(PREFIX) and caller not in OWN_FILES:
                 self.flag("reads the clock")
-                if os.environ.get("RCDEBUG"):
-                    import traceback; open(os.environ["RCDEBUG"], "a").write("CLOCK\n" + "".join(traceback.format_stack(limit=4)))
             return clock()
         return read
 

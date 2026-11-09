@@ -31,6 +31,8 @@ RECORDER.push(result_record.Record())       # collection-time code outside impor
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
+from tools import r2  # noqa: E402
+
 REPO = result_record.REPO
 PREFIX = "test-results"
 FETCHED = 3         # newest blobs of the environment read
@@ -89,7 +91,6 @@ def open_store():
     """The configured store, or the reason there is none."""
     if os.environ.get("RESULT_CACHE_STORE"):
         return DirStore(os.environ["RESULT_CACHE_STORE"]), None
-    from tools import r2
     try:
         return r2.Store(), None
     except r2.CacheError as error:
@@ -142,7 +143,7 @@ class Cache:
         elif self.enabled or self.verify:
             try:
                 self.segments = self.fetch()
-            except (OSError, ValueError, KeyError) as error:
+            except (r2.CacheError, OSError, ValueError, KeyError) as error:
                 loud(self.config, f"fetching records failed ({type(error).__name__}: {error}): every test runs")
                 self.segments = []
         decisions = decide(self.segments) if (self.enabled or self.verify) else {}
@@ -184,7 +185,7 @@ class Cache:
         try:
             self.store.put(key, blob)
             self.collect_garbage()
-        except (OSError, ValueError) as error:
+        except (r2.CacheError, OSError, ValueError) as error:
             loud(self.config, f"storing the records failed ({type(error).__name__}: {error})")
             return
         self.stored = (key, len(blob))
