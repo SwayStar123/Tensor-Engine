@@ -19,13 +19,15 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
     return Fraction(power) * MLP_GAUSSIAN_PROCESS_LIMIT.coef(0, "fan_in")
 
 
-TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True), but its "
-                       "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0 only; trained readers are "
-                       "open (p24; claims.TRAINED_READER_TRANSCRIPT, phi = id: one step makes the reader norm "
-                       "observable from the transcript when eta_u chi |xi|^2/d != 0 (a sufficient condition), and "
-                       "under the Gaussian init law with l' continuous and differentiable at 0 the centred, "
-                       "sqrt(n)-scaled training-input output converges to a Gaussian; general trained readers stay "
-                       "open)")
+TRAINED_READER_OPEN = ("the particle fluctuation is applied at every step (default fluctuations=True); its "
+                       "fresh-reader CLT (claims.NETWORK_JOINT_READOUT_CLT) covers step 0. Trained readers: valid for "
+                       "iid rows with differentiable responses (p33 Thm 1; claims.TRAINED_READER_TRANSCRIPT, phi = id, "
+                       "one SGD step); a loss derivative or Adam eps at the fluctuation scale is covered, the loss seed "
+                       "being expanded over the logits' full series (`LimitModel.backward`; p33 Thm 5.2: a "
+                       "damping-free Adam step is then r^0; a larger fixed eps gives Adam's damped series, whose "
+                       "crossover can lie beyond practical widths). Not covered: shared-matrix pairs, whose between-row "
+                       "covariance the particle contraction omits (p33 Thm 3), and a number of steps growing with "
+                       "width (p33 Counterexample 9.3)")
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
