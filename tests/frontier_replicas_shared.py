@@ -220,11 +220,11 @@ MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param 
 # own-row step sizes eps at the smallest slice and keeps every slice at the rule.
 ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
                "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
-# V4.1 under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
+# DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
 # experts' joint built share reaches min(1, (n / granularity)^1/2) with the crossed-fan inits held, where the built-part
-# evaluations of the routers, the experts' inputs and others exceed `exponents.MAX_MONOMIALS`: those uses are read as the
-# whole change built, each an issue, and the others keep their derived shares (the indexers' None)
-TOO_COMPLEX_SHARES = {("deepseek_v41", "adam")}
+# evaluations of the routers, the experts' inputs (and on V4.1 others) exceed `exponents.MAX_MONOMIALS`: those uses are
+# read as the whole change built, each an issue, and the others keep their derived shares (the indexers' None)
+TOO_COMPLEX_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
 _CAPPED = re.compile(rf"{re.escape(UNSETTLED_SHARES)}read by (\S+) are not derived \(a reduced scale of \d+ monomials "
                      rf"\(more than {MAX_MONOMIALS}\)\): read as the whole change built \(the operator-norm bound\)")
 

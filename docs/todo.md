@@ -66,9 +66,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the
   limit's reach before too): record a spatial linear's executed layout (`Linear.output_layout`).
   → `research/tp_calculator.md` "The limit as the reference"
-- **V4.1 / Adam's capped built shares.** Nine uses' built-part evaluations exceed the monomial cap (34–39 > 32) and are
-  pinned at the operator-norm bound (task 102: the others keep exact shares); the experts' inputs keep init g^-½ n^-½.
-  A smaller form of those evaluations would derive them.
+- **DeepSeek / Adam's capped built shares.** V4.1's nine and V4's six uses' built-part evaluations exceed the monomial
+  cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep exact shares); the experts'
+  inputs keep init g^-½ n^-½. A smaller form of those evaluations would derive them.
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
