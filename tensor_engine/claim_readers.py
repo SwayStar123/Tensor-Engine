@@ -44,11 +44,6 @@ def _members(body: list[ast.stmt], prefix: str) -> list[tuple[str, set[str]]]:
     return out
 
 
-def module_functions(path: Path) -> list[tuple[str, set[str]]]:
-    """(label, identifiers its code uses) for a module's functions and the methods of its classes (nested ones too)."""
-    return _members(ast.parse(path.read_text(encoding="utf-8")).body, _label(path))
-
-
 def claim_names() -> set[str]:
     """The Python names of every claim (attributes of `tensor_engine.claims`)."""
     from . import claims
@@ -56,10 +51,8 @@ def claim_names() -> set[str]:
     return {name for name, value in vars(claims).items() if isinstance(value, Claim)}
 
 
-def _facts(path: Path, names: set[str], label: str) -> tuple[list[tuple[str, set[str]]], dict[str, set[str]], list]:
-    """One parse of a module: its functions (labelled from ``label``, as `module_functions`), its dataclasses' field names, and the calls passing
-    claim names (callee, keyword, claims) in keywords."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+def _scan(tree: ast.Module, names: set[str]) -> tuple[dict[str, set[str]], list]:
+    """A module's dataclasses' field names, and the calls passing claim names (callee, keyword, claims) in keywords."""
     dataclasses_: dict[str, set[str]] = {}
     calls = []
     for node in ast.walk(tree):
@@ -71,13 +64,24 @@ def _facts(path: Path, names: set[str], label: str) -> tuple[list[tuple[str, set
                 values = kw.value.elts if isinstance(kw.value, ast.Tuple) else [kw.value]
                 if held := {v.value for v in values if isinstance(v, ast.Constant)} & names:
                     calls.append((ast.unparse(node.func).rpartition(".")[2], kw.arg, held))
-    return _members(tree.body, label), dataclasses_, calls
+    return dataclasses_, calls
 
 
-def _claim_fields(facts) -> dict[str, set[str]]:
-    dataclasses_ = {name: fields for _, classes, _ in facts for name, fields in classes.items()}
+def _facts(path: Path, names: set[str]) -> tuple[list[tuple[str, set[str]]], dict[str, set[str]], list]:
+    """One parse of an engine module: its functions and the methods of its classes (nested ones too) as (label,
+    identifiers its code uses), then `_scan`."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return (_members(tree.body, _label(path)), *_scan(tree, names))
+
+
+def module_functions(path: Path) -> list[tuple[str, set[str]]]:
+    return _facts(path, claim_names())[0]
+
+
+def _claim_fields(scans) -> dict[str, set[str]]:
+    dataclasses_ = {name: fields for classes, _ in scans for name, fields in classes.items()}
     fields: dict[str, set[str]] = {}
-    for _, _, calls in facts:
+    for _, calls in scans:
         for callee, arg, held in calls:
             if arg in dataclasses_.get(callee, ()):
                 fields.setdefault(arg, set()).update(held)
@@ -88,7 +92,7 @@ def claim_fields(paths: list[Path]) -> dict[str, set[str]]:
     """Dataclass field -> the claims (Python names) some call of that dataclass passes in it as a string (or tuple of
     strings), e.g. ``second_moment_claim`` of `Activation`."""
     names = claim_names()
-    return _claim_fields([_facts(path, names, path.stem) for path in paths])
+    return _claim_fields([_scan(ast.parse(path.read_text(encoding="utf-8")), names) for path in paths])
 
 
 def claims_read(used: set[str], names: set[str], fields: dict[str, set[str]]) -> set[str]:
@@ -177,8 +181,8 @@ def readers() -> dict[str, tuple[str, ...]]:
     from . import claims, rulelang
     from .primitives import PRIMITIVES
     names = claim_names()
-    facts = [_facts(path, names, _label(path)) for path in engine_sources()]
-    fields = _claim_fields(facts)
+    facts = [_facts(path, names) for path in engine_sources()]
+    fields = _claim_fields([fact[1:] for fact in facts])
     found: dict[str, list[str]] = {}
     read_by: dict[str, set[str]] = {}
     for functions, _, _ in facts:

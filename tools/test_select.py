@@ -29,6 +29,7 @@ GLOBS = {"glob", "rglob"}
 SHELLS = {"bash", "sh", "zsh"}
 LS_FILES = ("git", "ls-files")  # test-select: the pattern of a command, not one
 CALLS = {("os", "walk"), ("pytest", "main")}      # a source tree walk; a nested pytest run collects any test file
+# every node type a branch of `_scan` reads
 RELEVANT = {ast.Import, ast.ImportFrom, ast.Constant, ast.JoinedStr, ast.List, ast.Tuple, ast.Attribute, ast.Call}
 UNREAD = {ast.Name, ast.Load, ast.Store, ast.Del}
 MARKER = "# test-select:"
@@ -71,7 +72,7 @@ class Graph:
                  for rel in files if Path(rel).stem == "__init__"}
         self.lazy = {module_name(rel): found for rel, tree in trees.items() if (found := _exports(tree))}
         self.edges, self.opaque = {}, set()
-        for rel in files:     # one tree alive at a time: keeping all of them makes the garbage collector the cost
+        for rel in files:     # only the `__init__` trees are kept: keeping every tree makes the garbage collector the cost
             source = (root / rel).read_text(encoding="utf-8")
             self.edges[rel], opaque = self._scan(rel, trees.get(rel) or ast.parse(source, rel), source.splitlines())
             if opaque:

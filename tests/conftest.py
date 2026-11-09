@@ -489,9 +489,18 @@ def changed_selection(ref):
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_runtest_protocol(item):
+def pytest_runtest_protocol(item, nextitem):
+    """After a module's last item, once its fixtures are released: cached values dropped, cyclic garbage collected, the
+    survivors (modules, the engine's caches) frozen out of later collections (~9 % of a derivation-heavy file's time)
+    and the freed pages returned."""
     with prebuild.running(item):
-        return (yield)
+        result = yield
+    if nextitem is None or nextitem.module is not item.module:
+        cached.clear()
+        gc.collect()
+        gc.freeze()
+        release_freed_memory()
+    return result
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -766,15 +775,3 @@ def release_freed_memory():
     grows over its files: after a module the live objects are the same, but the heap keeps ~3x as many pages."""
     if sys.platform == "linux" and platform.libc_ver()[0] == "glibc":
         ctypes.CDLL("libc.so.6").malloc_trim(0)
-
-
-@pytest.fixture(autouse=True, scope="module")
-def _clear_caches_after_module():
-    """After a module: its cached values dropped, the cyclic garbage collected and what survives (modules, the engine's
-    caches) frozen out of later collections, which would otherwise walk it again (~9 % of a derivation-heavy file's
-    time), then the freed pages returned."""
-    yield
-    cached.clear()
-    gc.collect()
-    gc.freeze()
-    release_freed_memory()
