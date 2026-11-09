@@ -162,7 +162,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **P0.8.1–8.4 Engine–formalization gap.** Coverage, one source (43 of 43 kinds generated; Python-only parts left),
   statement review per round, map follow-ups.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
-- **Lean build tooling.** Delete the `lean-cache/*` branches on origin (task 109's session was not allowed to).
+- **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
+  does); neither tool has run on Windows (needs `R2_*` there); every warm build re-reads 2,408 module objects (~40 s).
 
 ## Later
 
