@@ -40,14 +40,15 @@ from fractions import Fraction
 from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
-                           ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION,
+                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+                           TWO_SCALE_SELECTION,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
-from ..crossover import BaseCount
+from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import routed_share
+from ..param_geometry import op_share, routed_share, use_terms
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
@@ -552,9 +553,32 @@ def refresh_routed_support(graph: Graph) -> None:
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
-    """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count)
-    and spread weights."""
-    return (BALANCED_EXPOSURE, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+    """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count),
+    its members' selection at every step and spread weights."""
+    return (BALANCED_EXPOSURE, ROUTED_SELECTION, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+
+
+def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
+    """Where the members a parameter use's output gradient carries a route's selection for (a member's matrix, the
+    router's column) go unselected at some steps (`ROUTED_SELECTION`): along each axis c = P k / N shrinks along, a
+    "below" crossover of its change at c = 1, of the coverage P(selected) = 1 - (1 - k / N)^P (each of its P positions
+    selects it independently, `BALANCED_EXPOSURE`), terms 1 and c; none for an unrecorded exposure (its growth
+    unknown: stated only)."""
+    if op.param is None or "support_over" not in op.attrs:
+        return ()
+    uses, base = op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name)
+    terms = use_terms(uses, base, op_share(op))
+    if terms is None:
+        return ()
+    size, selected = terms
+    counts = (BaseCount("selected", f"positions per step selecting a member of {op.attrs['support_over'].name} "
+                        "(P k / N)", size, selected),
+              BaseCount("positions", "positions per step (P)", uses, base))
+    return tuple(Crossover(op.output.name, "delta", axis, ROUTED_SELECTION.name, "coverage", Fraction(0),
+                           size.get(axis), counts,
+                           None if selected is None else selected ** (-1 / float(size.get(axis))),
+                           1, 1.0, (), False, (ROUTED_SELECTION, BALANCED_EXPOSURE), "below")    # power, constant inert
+                 for axis in sorted(size.axes) if size.get(axis) < 0)
 
 
 def member_values(op: Op) -> bool:
@@ -604,7 +628,7 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
         for t in op.inputs:
             consumers.setdefault(id(t), {})[op] = None
     losses = {id(t) for t in graph.loss_inputs}
-    unseen = invariances(graph)[0]              # per tensor name: the kinds of its changes the loss is invariant to
+    unseen = invariances(graph).kinds              # per tensor name: the kinds of its changes the loss is invariant to
     carried: dict[int, Op | str] = {}
     for op in reversed(graph.ops):
         t = op.output

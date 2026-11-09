@@ -13,6 +13,7 @@ from experiments.fuzz.optimum import Slope
 from experiments.fuzz.quadratic import Condition, Quadratic, variable
 from tensor_engine import SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise
+from tensor_engine.sde import NO_ISO_HORIZON_FAMILY
 from tensor_engine.torch_optim import EngineOptimizer
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -163,7 +164,7 @@ def test_consistency_needs_power_at_every_planted_offset():
 
 
 def test_a_row_is_gated_by_its_base_its_null_case_and_lion_s_spread():
-    spread = {f"{f}/{k}": {"ratio": 1.0} for f in clocks.FAMILIES for k in clocks.KINDS}
+    spread = {f"{f}/{k}": {"ratio": 1.0} for f, k in clocks.distinct_cases()}
     spread["fixed/fixed_steps"] = {"ratio": 2.0}
     entry = {"gate": None, "null_cases": ["force/fixed_batch", "fixed/fixed_steps"], "lion_spread": spread}
     calibration = {"inflation": 1.55, "bases": {"B=1,K=1024": entry, "B=64,K=1024": {**entry, "gate": "failed"}}}
@@ -219,7 +220,7 @@ def test_holm_tags_every_judged_verdict(monkeypatch):
     monkeypatch.setattr(clocks, "_pool", lambda function, jobs: [function(j) for j in jobs])
     monkeypatch.setattr(clocks, "BST_BASES", ())
     power = [{"offset": o, **_rate(20, 20)} for o in clocks.OFFSETS]
-    spread = {f"{f}/{k}": {"ratio": 1.0} for f in clocks.FAMILIES for k in clocks.KINDS}
+    spread = {f"{f}/{k}": {"ratio": 1.0} for f, k in clocks.distinct_cases()}
     entry = {"gate": None, "band": 0.05, "power": power, "null_cases": list(spread), "lion_spread": spread}
     calibration = {"inflation": 1.55, "bases": {k: entry for k in clocks.CONDITIONS}}
     found = clocks.measure(calibration, {"rows": {}, "bands": {}})
@@ -295,9 +296,9 @@ def test_the_closed_form_beta_optimum_does_not_depend_on_the_rendering():
                     reason="the pool's workers must inherit the reduced constants, which spawn does not give them")
 def test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks(monkeypatch):
     """The measurement at one base, 64 seeds, 8 null repeats, 6 power repeats, the offsets +-1/3 and a 512-seed brute
-    force: the heavy-ball null passes its gates at this operating point (no false positive, coverage and power shown),
-    every row's Lion bias is measured with a brute-force sd far inside its band, and the force family's K-path exponent
-    is consistent with the engine's while the fixed family's rendered engine clock is a mismatch surviving Holm."""
+    force: every case is a heavy-ball null case and the null passes its gates at this operating point (no false
+    positive, coverage and power shown), every row's Lion bias is measured with a brute-force sd far inside its band,
+    and the force family's K-path exponent is consistent with the engine's while the engine refuses the fixed family."""
     base = clocks.BASES[0]
     for name, value in {"SEEDS": 64, "REPEATS": 8, "POWER_REPEATS": 6, "BASES": (base,), "POWER_BASES": (base,),
                         "BST_BASES": (base,), "CONDITIONS": {clocks._key(base): base}, "OFFSETS": ("-1/3", "1/3"),
@@ -306,7 +307,8 @@ def test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks(mon
     calibration = clocks.calibrate()
     entry = calibration["bases"][clocks._key(base)]
     assert entry["gate"] is None and clocks.power_gate(entry) is None
-    assert entry["false_positives"]["k"] == 0 and entry["false_positives"]["n"] == 6 * 8
+    assert entry["null_cases"] == [f"{f}/{k}" for f, k in clocks.distinct_cases()]
+    assert entry["false_positives"]["k"] == 0 and entry["false_positives"]["n"] == len(clocks.distinct_cases()) * 8
     measured_bias = clocks.bias(calibration)
     band = measured_bias["bands"][clocks._key(base)]
     assert all("error" not in e and e["brute_sd"] < band / 4 for e in measured_bias["rows"].values())
@@ -314,8 +316,17 @@ def test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks(mon
     assert rows["force", "fixed_batch", "engine"]["band"] == band
     assert rows["force", "fixed_batch", "engine"]["engine"]["verdict"] == "consistent"
     for kind in ("fixed_batch", "fixed_steps"):
-        verdict = rows["fixed", kind, "engine"]["engine"]
-        assert verdict["verdict"] == "mismatch" and verdict["holm"]
+        assert rows["fixed", kind, "engine"]["engine"]["verdict"] == f"undetermined ({NO_ISO_HORIZON_FAMILY})"
+
+
+def test_a_path_at_fixed_tokens_is_one_case_across_families():
+    """Along fixed D every family visits its base problem, so the fixed family's fixed-D path repeats the force
+    family's (one case); along K or B they differ."""
+    force, fixed = clocks.FAMILIES["force"], clocks.FAMILIES["fixed"]
+    for kind in clocks.KINDS:
+        same = all(torch.equal(force.curvature(c.tokens / 1024), fixed.curvature(c.tokens / 1024))
+                   for c in quadratic.path(kind, Condition(1, 1024)))
+        assert (("fixed", kind) in clocks.distinct_cases()) != same and ("force", kind) in clocks.distinct_cases()
 
 
 def test_a_ray_path_moves_batch_and_steps_by_its_powers():

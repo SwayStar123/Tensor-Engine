@@ -127,18 +127,19 @@ def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
 @pytest.mark.parametrize("base_uses,explicit", [(8, ONE_RANK), (4096, MUON)])
 def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     """Fixed uses below the fans at the base: rank one (no flat-spectrum assumption); above them: "full", whose
-    exponents hold below the crossover where the fans reach R, except the unembedding, whose fan-in (64) is below R and
-    its fixed vocab (256): its rank grows with the width up to the vocab (an `ExactRank`)."""
+    exponents hold below the crossover where the fans reach R, except the unembedding and the embedding, whose width
+    side (64) is below R and their fixed vocab (256): their rank grows with the width up to the vocab (an `ExactRank`)."""
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
     a, b = derive_for(graph(), AUTO), derive_for(graph(), explicit)
     geometry = param_geometry(graph())
     readings = {name: read_rank(geometry[name], AUTO.transform) for name, p in graph().params.items() if p.is_matrix}
-    # the embedding reads one column (read fan-in 1 < R): "full", whose counted rank is 1 as well
+    # a step's embedding gradient spans the rows it reads, min(vocab 256, R): R = 8 below the fans, rank one; 256
+    # above the fan-out, which it grows with up to the vocab, as the unembedding
     lookups = {name for name, g in geometry.items() if g.lookup_only}
-    assert lookups and all(readings[name].rank == "full" for name in lookups)
     exact = {name for name, r in readings.items() if isinstance(r.rank, ExactRank)}
-    assert exact == ({"unembed"} if base_uses == 4096 else set())
-    assert readings["unembed"].rank == ("one" if base_uses == 8 else ExactRank(Mono.of(width=1)))
+    assert lookups == {"embed"} and exact == ({"unembed", "embed"} if base_uses == 4096 else set())
+    for name in ("unembed", "embed"):
+        assert readings[name].rank == ("one" if base_uses == 8 else ExactRank(Mono.of(width=1)))
     assert ({n: r.mu for n, r in a.params.items() if n not in exact}
             == {n: r.mu for n, r in b.params.items() if n not in exact})
     assert ({n: r.structure for n, r in a.params.items() if n not in lookups}
@@ -508,8 +509,8 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
         assert counted.transform.memory_class == "slow"
         with pytest.raises(ValueError, match="counts a rank R under slow memory"):
             parameterize(derive_for(graph, counted), counted, training=TrainingScale())
-    full = Chain(Kronecker())
-    parameterize(derive_for(graph, full), full, training=TrainingScale())
+    full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
+    parameterize(derive_for(undeclared, full), full, training=TrainingScale())
     # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read
     growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
     with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):

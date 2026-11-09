@@ -46,13 +46,13 @@ else
         nodes=${list##*-n}
         pairs+=("${nodes%.list}:$(awk 'NF { n++ } END { print n+0 }' "$list")")
     done
-    throttles=$(array_throttles "${pairs[@]}")    # the bench arrays run at once
-    readarray -t throttles <<<"$throttles"
+    arrays=$(array_jobs "${pairs[@]}")    # the bench arrays run at once
+    readarray -t arrays <<<"$arrays"
     bench_jobs=()
-    for i in "${!lists[@]}"; do
-        nodes=${pairs[i]%:*}
+    for array in "${arrays[@]}"; do
+        read -r i nodes offset size throttle <<<"$array"
         job=$(sbatch --parsable --account="$ACCOUNT" --nodes="$nodes" "${after_env[@]}" \
-            --array="0-$((${pairs[i]#*:} - 1))${throttles[i]}" experiments/release/slurm/run.sbatch "${lists[i]}")
+            --array="0-$((size - 1))$throttle" experiments/release/slurm/run.sbatch "${lists[i]}" "$offset")
         echo "bench n$nodes: $job"
         bench_jobs+=("${job%%;*}")
     done

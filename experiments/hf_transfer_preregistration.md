@@ -182,3 +182,13 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   protocol's one-seed μP rows are unpaired or, tuned, absent, so their claims are untested. An engine failure that is only unshown reads "unshown", not the registered "engine
   finding" (that reading needs a failure the data show). Reports change with the helpers; the CPU results in findings were judged under the
   range rule.
+- 2026-11-08, after the sweeps, analysis only (no run or selection changes): the engine verdict's residual-SE drift
+  test (`verdicts.drift_fixed` / `drift_negative` on the seed-mean vertices) is removed; the verdict fails on an
+  undetermined optimum and is otherwise undecided (never passes), and the drift slopes are reported as descriptive.
+  Reason (task 96 re-review): per-seed tilts shared across conditions move every vertex along a line, leaving ~0
+  residual and an uncertain slope; at a true drift τ = 0.125 the shipped planner → fits → verdict declared fixed in
+  229/500 draws (W sweep, tilt sd 0.2 octave per doubling, run and shift noise 0.002 nat, κ = 1; the reviewer's
+  228/500). Gate 2.1's calibrated test (`verdicts.optimum_drift`) needs compared seeds on seed 1's whole window; here
+  seeds 2, 3 run best ± 1 and shifts their own losses choose, and 2 compared seeds have no power even on the window
+  (0/200 at drift 0 under those tilts), so no decision is made until a registered design gives it one. SP's falling
+  criterion and the μP readings go with it. The CPU results in findings were judged under the range rule.

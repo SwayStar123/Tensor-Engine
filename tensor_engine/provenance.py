@@ -1234,7 +1234,7 @@ def broadcast_parameter_means(graph: Graph):
     """Return each broadcast-parameter use's structural zero or stated Theta(1) loss/data mean."""
     from .onset import invariances            # cycle: onset imports solve, which imports provenance
 
-    null = invariances(graph)[2]
+    null = invariances(graph).null_uses
     out = []
     for op in graph.ops:
         p = op.param

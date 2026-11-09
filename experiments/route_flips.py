@@ -93,8 +93,8 @@ def scheduled(derivation, rules, axis: str = "tokens", held: bool = False):
     """The engine's per-step forward and change exponents along ``axis`` when every parameter's step moves with its
     rule's lr along it (a step is linear in the lr: `solve.evaluate` with each mu shifted); ``held``: its held reading
     (`Assumptions.held_selection`)."""
-    shift = {name: Mono.of(**{axis: rules[name].lr.get(axis)}) for name in derivation.scales}
-    scales = {name: replace(s, mu=s.mu + shift[name]) for name, s in derivation.scales.items()}
+    scales = {name: s if s.mu is None else replace(s, mu=s.mu + Mono.of(**{axis: rules[name].lr.get(axis)}))
+              for name, s in derivation.scales.items()}      # an unstepped parameter has no step to move
     e = evaluate(derivation.graph, scales, replace(derivation.assumptions, propagation=None, grown_starts=None,
                                                    held_selection=held), derivation.evaluated_factors)
     return e.forward, e.delta

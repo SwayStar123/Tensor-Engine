@@ -9,14 +9,14 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND, Choice, Stated
-from .calculus import (SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform,
-                       TransformRuleData, horizon_power, transform_rule_data)
-from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
-                     SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
-                     SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
+                       ResponseScope, Transform, TransformRuleData, clip_binds, horizon_power, transform_rule_data)
+from .claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
+                     SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
+                     SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
 from .exponents import Mono
-from .symbolic_betas import Gaps, Lead, VanishingLead, as_gaps, depends_on, lead
+from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
 if TYPE_CHECKING:
@@ -86,7 +86,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             scheduled = schedule(data, group, exposure=exposures[name],
-                                 parameter_scale=(parameter_scales or {}).get(name))
+                                 parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except ValueError as error:
             raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
@@ -98,12 +98,24 @@ LOG_RATIO_BOUNDARY_TOL = 1e-12
 NO_JOINT_DRIFT_DIFFUSION_SCALING = (
     "fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens"
 )
+NO_ISO_HORIZON_FAMILY = (
+    "no iso-horizon family: the mean gradient and the step's gradient noise violate 2 * mean_gradient - "
+    "2 * step_noise = batch/tokens, so the run's drift and diffusion do not both stay Theta(1)"
+)
 
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
-    "relaxation clocks and decay are fixed in normalised time. The constant decay horizon is a trajectory-matching "
-    "choice; it is not by itself a claim of final-loss optimality.",
+    "relaxation clocks and decay are fixed in normalised time. This needs a family: the mean gradient A, read at the "
+    "parameter's own batch and tokens, scales as the step's noise times (B/D)^1/2; off it (a fixed force, a single "
+    "step) no lr keeps both Theta(1) and it is refused. Delta (`TrainingScale.displacement`, Theta(1) unless stated) "
+    "scales lr by Delta. The constant decay horizon is a trajectory-matching choice; it is not by itself a claim of "
+    "final-loss optimality.",
+)
+DISPLACEMENT_READING = Stated(
+    "displacement read at the parameter's data",
+    "Delta is read at the parameter's own batch and tokens, as A: set by the data the parameter sees (statistical), "
+    "not fixed by the loss's geometry.",
 )
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
@@ -124,7 +136,7 @@ DECLARED_RESPONSE = Stated(
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
-    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width only, no batch or duration dependence), so lambda * theta scales as the first-moment scale.",
+    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width) times the trained scale along batch and duration, so lambda * theta scales as the first-moment scale.",
 )
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
@@ -242,8 +254,9 @@ class CertificateStatus(Choice):
 @dataclass(frozen=True)
 class TrainingScale:
     """Inputs for batch/duration scaling and its certificates."""
-    mean_gradient: Mono = Mono()
+    mean_gradient: Mono = Mono()   # A; `schedule` reads it at each parameter's own batch and tokens (exposure)
     token_noise: Mono = Mono()
+    displacement: Mono = Mono()    # Delta, the distance the run moves the parameter, read like A (exposure)
     axis_ranges: tuple[tuple[str, float, float], ...] = ()
     regime_change: bool = False
     stationary_response: StationaryResponse | None = None
@@ -254,14 +267,15 @@ class TrainingScale:
     corrector_status: CorrectorStatus = CorrectorStatus.NOT_CERTIFIED
     eps_bias: float | None = None
     rho3: float | None = None
-    mean_noise_ratio: float | None = None
+    mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":
-        """The execution convention sigma fixed, A ~ sigma D^-1/2, with noise dominant at the base point (a convention
-        asserted there, not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves its effective
-        batch along (`parameter_exposures`)."""
+        """The execution convention sigma fixed, A ~ sigma D^-1/2, Delta = Theta(1) (`schedule` reads D at the
+        parameter's own tokens, so this is each parameter's iso-horizon family), with noise dominant at the base point
+        (a convention asserted there, not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves
+        its effective batch along (`parameter_exposures`)."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
                    mean_noise_ratio=0.5)
 
@@ -323,8 +337,10 @@ class TrainingScale:
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
         relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
-        assumption = Stated("two-moment dominance", f"A/sigma={relative} at the base point stays on one side of 1 over "
-                            f"the corners of {ranges} (log-space tolerance {LOG_RATIO_BOUNDARY_TOL:g}), A scaling as "
+        assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
+                            f"units) stays on one side of 1 over the corners of {ranges} (log tolerance "
+                            f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime holds, and a regime change's "
+                            f"log D forgetting time is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
                             "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
                             "scaled axes (not derived along width and depth).")
@@ -378,6 +394,71 @@ def _claim_names(claims) -> str:
 
 def _has_joint_scaling(m: Mono, gamma: Mono, horizon: Mono) -> bool:
     return SDE_FIXED_MATCHING.exponent(mean_response=m, integrated_covariance=gamma)[0] == horizon
+
+
+def _memory_error(data: TransformRuleData, clocks: MemoryClocks, betas: tuple[float, float] | None) -> str | None:
+    """Why the executed first moment's memory does not move with the declared clocks: every geometric tail r of its
+    filters at symbolic betas moves iff its exact gap 1 - r vanishes on the clocks (`_tail_moves`), and the
+    first moment's class decides whether that is required (slow) or refused (hybrid, fixed: a tail on the moving beta2
+    is not hybrid); a filter without a tail has fixed memory."""
+    if clocks.first == Mono() and clocks.second == Mono():
+        return None         # fixed clocks: betas held constant, so any executed tail (whatever it reads) is O(1) memory
+    name = data.transform.name
+    moving = [int(clock != Mono()) for clock in (clocks.first, clocks.second)]
+    powers, off_path = _clock_powers((clocks.first, clocks.second))
+    constants, error = _base_gaps(betas)
+    if error:
+        return error
+    for filter_of in (data.momentum_filter, data.step_scale_filter):
+        try:
+            filt = filter_of(Gaps.betas())
+        except NotImplementedError:
+            return f"transform {name} declares no executed momentum filter, so its memory is unchecked"
+        except NotEvaluated as reason:
+            return f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
+        tails = [_tail_moves(r, moving, None if off_path else powers, constants) for _, r in filt.tails]
+        for moves in tails or [False]:        # a filter without a tail has fixed memory
+            if isinstance(moves, str):
+                return f"transform {name}: first-moment filter: {moves}"
+            if moves == (clocks.first == Mono()):
+                memory = "a moving memory clock" if moves else "memory clock 1"
+                return (f"transform {name}: a first-moment filter tail has {memory}, but the declared "
+                        f"{data.memory_class.value} first-moment clock is {clocks.first}")
+    return None
+
+
+def _tail_moves(r, moving, powers, constants) -> bool | str:
+    """Whether a tail's gap 1 - r (in lowest terms) vanishes on the clocks, its numerator's order above its
+    denominator's, or why that is not read (r not in (0, 1) near beta = 1): at the clocks' ``powers``, or, where they
+    are not powers of B/D (None), at every positive powers of the ``moving`` gaps (`_power_cells`), refused where those
+    disagree."""
+    try:
+        decays = [_tail_decay(r, at, constants)
+                  for at in ([powers] if powers is not None else _power_cells(as_gaps(r), moving))]
+    except VanishingLead as reason:
+        return str(reason)
+    reasons = [decay for decay in decays if isinstance(decay, str)]
+    if reasons:
+        return reasons[0]
+    if len({decay > 0 for decay in decays}) > 1:
+        return (f"whether a tail gap 1 - {r} vanishes depends on the moving gaps' powers, and the clocks are not "
+                "powers of B/D")
+    return decays[0] > 0
+
+
+def _power_cells(r: Gaps, moving) -> list[list[Fraction]]:
+    """Powers of the moving gaps, one inside each cell and on each wall of positive powers (up to scale) where no two
+    monomials of r and 1 - r tie: the orders of r and 1 - r, and their leading signs, are constant on each."""
+    moved = [i for i, m in enumerate(moving) if m]
+    if len(moved) < 2:
+        return [list(map(Fraction, moving))]      # one moving gap: its power only scales every order
+    i, j = moved        # powers (1, s): monomials k, l tie at s = (k_i - l_i) / (l_j - k_j)
+    monomials = set(r.num) | set((1 - r).num) | set(r.den)
+    walls = sorted({Fraction(k[i] - l[i], l[j] - k[j]) for k, l in itertools.combinations(monomials, 2)
+                    if (k[i] - l[i]) * (l[j] - k[j]) > 0})
+    ends = [walls[0] / 2, walls[-1] * 2] if walls else [Fraction(1)]
+    slopes = walls + ends + [(a + b) / 2 for a, b in zip(walls, walls[1:])]
+    return [[Fraction(1) if n == i else s if n == j else Fraction(0) for n in range(len(moving))] for s in slopes]
 
 
 def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, eps_response, *,
@@ -492,7 +573,7 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono],
         filt = data.step_scale_filter(Gaps.betas())
     except NotImplementedError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
-    except (ValueError, ZeroDivisionError) as reason:
+    except NotEvaluated as reason:
         return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
     parts = _filter_parts(filt, powers, constants)
     if isinstance(parts, str):
@@ -537,6 +618,15 @@ def _run_sum(coefficient: Lead, decay: Fraction) -> Lead:
                                                 averaging=H * min(decay, 1))[0].get("batch"), coefficient.sign)
 
 
+def _tail_decay(r, powers, constants) -> Fraction | str:
+    """The exact order of a tail's gap 1 - r on the clocks (`symbolic_betas.lead`), or why r is not in (0, 1) near
+    beta = 1."""
+    decay, ratio = lead(1 - as_gaps(r), powers, constants), lead(as_gaps(r), powers, constants)
+    if decay is None or ratio is None or decay.order < 0 or decay.sign != 1 or ratio.order != 0 or ratio.sign != 1:
+        return f"a tail ratio {r} is not in (0, 1) near beta = 1"
+    return decay.order
+
+
 def _filter_parts(filt, powers, constants) -> tuple[list[Lead], Lead | None, list[tuple[Lead, Fraction]]] | str:
     """A symbolic filter's leading parts on the clocks (`symbolic_betas.lead`): each head weight h_k = taps[k] +
     sum_j c_j r_j^k (k < len(taps)), their exact sum, and each tail's coefficient c_j with the order of 1 - r_j."""
@@ -545,10 +635,10 @@ def _filter_parts(filt, powers, constants) -> tuple[list[Lead], Lead | None, lis
         heads = [found for found in (lead(as_gaps(w), powers, constants) for w in weights) if found is not None]
         tails = []
         for c, r in filt.tails:
-            decay, ratio = lead(1 - as_gaps(r), powers, constants), lead(as_gaps(r), powers, constants)
-            if decay.order < 0 or decay.sign != 1 or ratio.order != 0 or ratio.sign != 1:
-                return f"a tail ratio {r} is not in (0, 1) near beta = 1"
-            tails.append((lead(as_gaps(c), powers, constants), decay.order))
+            decay = _tail_decay(r, powers, constants)
+            if isinstance(decay, str):
+                return decay
+            tails.append((lead(as_gaps(c), powers, constants), decay))
         return heads, lead(sum((as_gaps(w) for w in weights), as_gaps(0)), powers, constants), tails
     except VanishingLead as reason:
         return str(reason)
@@ -584,7 +674,7 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
         filt = data.momentum_filter(Gaps.betas())
     except NotImplementedError:
         return None, None, f"transform {name} declares no executed momentum filter"
-    except (ValueError, ZeroDivisionError) as reason:
+    except NotEvaluated as reason:
         return None, None, f"transform {name}: its filter is not evaluated at symbolic betas ({reason})"
     coefficients = [as_gaps(x) for x in filt.taps] + [as_gaps(x) for tail in filt.tails for x in tail]
     if powers[0] and not any(depends_on(x, 0) for x in coefficients):
@@ -705,25 +795,42 @@ def _shared_damping(name: str, grades, filter_a: Mono, filter_b: Mono) -> tuple[
     return smallest[0], True
 
 
+def _trained_scale(displacement: Mono, zero_init: bool | None) -> Mono | Undetermined:
+    """The weight's scale along batch and duration: the larger of its init's (none along them; absent at a zero
+    init) and the displacement."""
+    if zero_init or displacement == Mono():
+        return displacement
+    if zero_init is None:
+        return Undetermined(f"decay: the displacement {displacement} moves, and whether the parameter starts at zero "
+                            "(its trained scale) is not given")
+    for larger, smaller in ((Mono(), displacement), (displacement, Mono())):
+        if smaller.le(larger):
+            return larger
+    return Undetermined(f"decay: the displacement {displacement} and the init's scale cross")
+
+
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     if isinstance(transform, TransformRuleData):
         return transform
     return transform_rule_data(transform)
 
 
-def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = TrainingScale(), *,
+def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, exposure: Exposure = Exposure(),
-             parameter_scale: Mono | None = None) -> ScheduleExponents:
+             parameter_scale: Mono | None = None, zero_init: bool | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
     At the weak force (A = sigma D^-1/2 with the per-step noise dominant) every class follows one joint drift-diffusion
     law read off the readout's executed filter (`_readout_response`, `_squared_weight_ratio`); a readout of a filter
-    faster than the run derives only under its certificate. Elsewhere the per-class rules stand: with the mean
-    dominant, slow and hybrid memory keep the drift-only lr = h - u (pro answer p15 (4.7)) and fixed memory is refused;
-    with A below sigma D^-1/2 the drift vanishes, no class has a nondegenerate joint limit (p16 (A)), and slow and
-    hybrid memory keep the noise-matched lr = h - u, a convention, not a derived limit.
+    faster than the run derives only under its certificate. Elsewhere on the iso-horizon family (A ~ sigma B^-1/2
+    (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
+    (pro answer p15 (4.7)) and fixed memory is refused. The displacement Delta scales every lr by Delta (drift and
+    diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
+    sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
+    (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
-    A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
+    ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
+    (`_trained_scale`). A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
     """
     if not isinstance(exposure, Exposure):
@@ -746,12 +853,17 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     orders = clocks.orders
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {name} has no running second moment")
+    if scale.displacement.axes - {"batch", "tokens"}:
+        raise ValueError(f"displacement {scale.displacement} may scale only with batch and tokens (`_trained_scale`)")
     batch = B + exposure.scale
     tokens = D + exposure.scale
     horizon = batch - tokens
-    # each clock is read at this parameter's effective batch and duration
+    # each clock, the stated mean gradient and displacement, is read at this parameter's effective batch and duration
     beta1, beta2 = (clock + exposure.scale * (clock.get("batch") + clock.get("tokens"))
                     for clock in (clocks.first, clocks.second))
+    scale = replace(scale, **{name: value + exposure.scale * (value.get("batch") + value.get("tokens"))
+                              for name, value in (("mean_gradient", scale.mean_gradient),
+                                                  ("displacement", scale.displacement))})
     steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
@@ -762,6 +874,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                           f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
+    if scale.displacement != Mono():
+        assumptions.append(DISPLACEMENT_READING)
     second_moves = beta2 != Mono()
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
@@ -789,6 +903,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if custom_clocks and not declared_response and not weak and not moment_error:
         moment_error = (f"transform {name}: nonstandard memory clocks off the weak force require a declared "
                         "response and covariance")
+    declared_filter = () if data.transform.executable else (DECLARED_MOMENTUM_FILTER,)
+    if not moment_error and (clocks.first != Mono() or clocks.second != Mono()):   # `_memory_error` reads the filter
+        assumptions += declared_filter
+    moment_error = moment_error or _memory_error(data, clocks, betas)
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
                                scale.stationary_response is StationaryResponse.UNDETERMINED)
@@ -842,6 +960,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     if weak and memory is MemoryClass.HYBRID and grade.first == 1 and not first_damped:
         v = Mono()
     elif weak:
+        assumptions += [item for item in declared_filter if item not in assumptions]
         v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas)
         if v_error:
             moment_error = moment_error or f"readout filter: {v_error}"
@@ -871,6 +990,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
     elif not fast:      # a fast readout rests on the fast-state limit and its certificate instead
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
+        # the gradient's own drift A and per-step covariance sigma^2/B: every response's 2m - Gamma reduces to it
+        if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):
+            moment_error = moment_error or NO_ISO_HORIZON_FAMILY
         if scope is not None and scale.innovations is not None and stays_stated is None:
             assumptions.append(_gaussian_response_assumption(
                 data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
@@ -946,8 +1068,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         m = u
     elif not moment_error and not _has_joint_scaling(m, gamma, horizon):
         moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
-    lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()
-    decay = m
+    if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
+        moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
+                        f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
+    lr = (SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m, displacement=scale.displacement)[0]
+          if not moment_error else Mono())
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -955,7 +1080,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         decoupled = unknown
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
-        decoupled = horizon
+        trained = _trained_scale(scale.displacement, zero_init)
+        decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
+            horizon=horizon, displacement=scale.displacement, trained=trained)[0]
+        decay = decoupled if isinstance(decoupled, Undetermined) else decoupled - lr
         coupled_l2 = None
         if parameter_scale is not None:
             if joint:
@@ -963,7 +1091,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                           "memory, not for a fixed, fast-clock or declared response")
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
-                coupled_l2 = a - parameter_scale
+                coupled_l2 = trained if isinstance(trained, Undetermined) else a - parameter_scale - trained
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
@@ -982,6 +1110,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
+    if (cap := data.transform.clip_premise) is not None and isinstance(lr, Mono):
+        if (binds := clip_binds(data.transform, update - lr if isinstance(update, Mono) else update)) is not None:
+            unknown = Undetermined(binds)
+            lr = decay = decoupled = update = step_diffusion = unknown
+            eps = unknown if eps is not None else None
+            coupled_l2 = unknown if coupled_l2 is not None else None
+        else:
+            assumptions.append(cap)
     if shared and not isinstance(eps, Undetermined):
         assumptions.append(SHARED_DAMPING)
     if stays_stated and memory is MemoryClass.FIXED:

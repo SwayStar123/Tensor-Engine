@@ -8,32 +8,38 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama's seed count pending the user's choice: (a) 4096 as a sixth width (59), (a)+(b) (37 / 41), (a)+(c)
-    (18 / 32). → PROTOCOL change log 2026-11-06 (seed-count options)
-  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its decoder stream cannot be shown
-    free of a slow decay; its conformance count needs a pilot in more than 15 GB.
-  - Seed-noise cut (task 94, findings 2026-11-07): open: the Hotelling lack-of-fit's exact remainder null and the toy
-    optimum's −0.47 octave per doubling drift (task 96); gate 2.1's shipped TOST over-passes on the measured loss
-    covariance (simulated); P28 Thm 21's ratio-free test needs verified evaluation of its pencil (no certified decision
+  - Llama's seed count pending the user's choice (95 % bound / plug-in): 128–2048 no bound at the 6-seed pilot
+    (plug-in 461028), (a) 4096 as a sixth width 274 / 28, (a)+(b) 206 / 21 and 221 / 23, (a)+(c) 45 / 13 and
+    100 / 18. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
+  - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
+    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
+    get a registered 2800-seed pilot (expected count 17419, ≈ 0.7 GPU-h with the gate; PROTOCOL change log 2026-11-09,
+    DeepSeek's pilot); its conformance count needs a pilot in more than 15 GB.
+  - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09; drift-0
+    power 1.00 on the toy, 0.14–0.39 on the synthetic laws); the divergence fail rule is interim pending P38's
+    divergence-valid exact test. A test using the widths' joint law instead of Bonferroni
+    would need fewer seeds. It tests the spline argmin's drift, the true argmin's only up to unbounded interpolation errors;
+    the toy optimum drift's open items (findings 2026-11-07).
+    `hf_transfer` / `hdit_transfer` / HDiT JUPITER: no drift decision (never PASS; fail only when undetermined) until a
+    registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
+    2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
+    for multi-claim rows.
+  - Seed-noise cut (task 94, findings 2026-11-07): P28 Thm 21's ratio-free test needs verified evaluation of its pencil
+    (no certified decision
     in floating point, not in the code); P28's optimal couplings (Thms 7–8), Stein controls (Thm 25) and multilevel
     estimation (Thm 26) not measured. → `research/release_gate.md`
-  - Also open: pilot power (per test, not joint; a count's 90% range ×0.3–8.7), probe cost, omitted cross terms.
+  - Also open: pilot power (per test, not joint), probe cost, omitted cross terms. The count is a 95 % upper
+    confidence bound (PROTOCOL change log 2026-11-07, count bound): undetermined at the registered 6-seed pilot in 93 %
+    of simulated Llama pilots, finite in 94 % at 48 seeds: the pilot size is the user's choice.
 - **Release target seed count (user decision).** Δ = κ_lcb h²/8 comes from P's Engine arm in sequential looks (4 .. 64
   seeds, the largest bound used; ≤ 186 extra runs ≈ 117 GPU-h per architecture). With r = σ/(κh²), σ the shift-free
   run noise, Δ is determined at r ≤ 0.5 and in 83% of pilots at r = 1; the realised n (median) is 59 / 386 / 2080 /
   36980 at r = 0.1 / 0.25 / 0.5 / 1 (true-Δ n: 35 / 210 / 834 / 3328). r is measured from Stage 2's P runs first,
-  `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then. Gate 2.1's weighted TOST is
-  calibrated (size ≤ 0.064, mostly ≤ 0.060) but has low power at 4 widths; HDiT's six 3-condition sweeps have 1 df
-  (shipped-path power 0.29 / 0.08 / 0.03 at r = 0.25 / 0.5 / 1, 0.82 / 0.24 / 0.05 with 4). Decision: more widths, more
-  seeds, a wider τ with a source, or a pooled SE; `python -m experiments.optimum_power --options` gives each option's
-  power, size and added GPU-h.
+  `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then.
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
-- **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
-  refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
-  - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
-  - missing preconditions A1, A5, A7, A8, A9, A13 (+ C1 / C2), an active clip on SGD;
-  - then validator V2 (V3, V5 fixed and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
+- **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
+  and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
@@ -127,7 +133,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy axis claims none (both
     under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
     open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
-    would span keymask -> softmax -> attend).
+    would span keymask -> softmax -> attend); a top-1 router (unstepped) still reads its input's change aligned with
+    its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
   → `research/frozen_parameters.md`, `research/dropout.md`
 - **P2.12 Probe-measured structural inputs** (measured, never fitted) and P3.20–23 (init envelopes, SOAP).
