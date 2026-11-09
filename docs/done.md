@@ -7,6 +7,9 @@
   ~100 s -> ~350 s); it now runs the full damping report (new work) in ~12 min. Onset reads no init-scale peak it does
   not size by (readout_into_stack(final_norm=True) compares under Adam / Muon); coord reads a refused arm as
   undetermined. The solve.py NameError was not reachable (the lambda ran inside its except block).
+  Exposures are read for stepped parameters only (`Derivation.stepped`): a gradient-free weight shared across
+  exposures is no longer refused; `Linear.sum_rule` reads its use's output gradient (`ParamResult.grad` replaces
+  grad_out / activation); pretraining refuses a gradient-free target as never trained.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
