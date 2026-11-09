@@ -687,6 +687,20 @@ def test_a_score_bias_over_growing_positions_is_refused():
         g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
 
 
+def test_fixed_score_bias_positions_do_not_grow_with_the_independence_declaration():
+    from tensor_engine.positions import effective_positions
+
+    g, masked, _, _, heads = _window_graph(Mono())
+    g.positions = Mono.of(independent=1)
+    biased = g.score_bias(masked, "sb", g.dim("rows", base_size=2), [[0, 1], [1, 0]], (heads,))
+    control, control_masked, _, _, control_heads = _window_graph(Mono())
+    expected = control.score_bias(control_masked, "sb", control.dim("rows", base_size=2),
+                                  [[0, 1], [1, 0]], (control_heads,))
+    assert of(biased.producer).visible_keys(biased.producer) == of(expected.producer).visible_keys(expected.producer)
+    assert g.position_count(biased) == control.position_count(expected)
+    assert effective_positions(biased.producer) == g.positions
+
+
 @pytest.mark.parametrize("dims", ["shared", "suffix"])
 def test_a_score_bias_table_lands_on_its_own_dims(dims):
     """Executed scores (batch, query, key, groups, heads): a table over the heads, or shared by every dim."""

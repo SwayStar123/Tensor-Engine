@@ -12,7 +12,7 @@ from __future__ import annotations
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
-                   param_axes, same_axes, suffix_axes)
+                   contracted_pairs, param_axes, same_axes, suffix_axes)
 from .bias import Bias
 
 
@@ -43,9 +43,12 @@ class ScoreBias(Bias):
         """Add the learned table, stored (``rows``, *``dims``), ``dims`` a suffix of the pairwise ``x``'s (none: shared
         by every dim). ``rows`` is a fixed dim; the queries and keys are fixed counts (a table over growing positions
         needs its row-exposure law) in the canonical (batch, query, key, *dims) layout."""
-        if graph.seq.powers or graph.positions.powers:
-            raise ValueError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
-                             f"queries, {graph.seq} keys) needs its row-exposure law")
+        pairs = contracted_pairs(x)
+        if pairs is None:
+            raise ValueError(f"score bias {name}: its query/key position counts are not recorded")
+        if pairs.queries.powers or pairs.keys.powers:
+            raise ValueError(f"score bias {name}: a fixed index table over growing positions ({pairs.queries} "
+                             f"queries, {pairs.keys} keys) needs its row-exposure law")
         if x.physical_layout is not None:
             raise ValueError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:

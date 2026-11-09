@@ -136,6 +136,7 @@ private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
   | some p => simp [Gen.linearPositions, eval, Env.attr, ha, positionsOf]
   | none =>
     cases hs : env.op.support <;> cases ho : env.op.supportOver <;> cases hp : env.op.positions <;>
+      cases hr : env.op.positionRatio <;>
       simp_all [Gen.linearPositions, Gen.linearDensePositions, eval, Env.attr, Env.var, positionsOf, combinations,
         ROUTED_EFFECTIVE_POSITIONS, Claim.exponent, Claim.termValue, Exp.maxList, neg_one_ne_one]
 

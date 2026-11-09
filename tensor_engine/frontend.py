@@ -4666,8 +4666,7 @@ class _Builder:
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
-                             param_name=name)
-        output.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE)
+                             param_name=name, uses=y.producer.attrs.get("uses", ONE))
         return output
 
     def parameter_bias(self, y: Tensor, value: Value, dims: tuple[Dim, ...] | None = None) -> Tensor:

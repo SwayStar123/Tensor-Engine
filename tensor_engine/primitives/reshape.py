@@ -189,6 +189,18 @@ class Reshape(Gather, Primitive):
         return (*prefix, *op.output.dims)
 
     def position_count(self, op, inputs):
+        if "position_index" in op.attrs:
+            from ..positions import selected_count
+            from .base import contracted_pairs
+            axis, index = op.attrs["position_index"]
+            pairs = contracted_pairs(op.inputs[0])
+            if pairs is None and axis == 1:
+                source = inputs[0]
+            elif pairs is not None and axis in (1, 2):
+                source = pairs.queries if axis == 1 else pairs.keys
+            else:
+                raise ValueError(f"{op.output.name}: position selector needs its verified axis layout")
+            return inputs[0] - source + selected_count(source, index)
         if {"physical_index", "position_index"} & op.attrs.keys():
             raise ValueError(f"{op.output.name}: position selection needs its verified output layout")
         if "physical_shape" in op.attrs or not op.attrs.get("slice"):

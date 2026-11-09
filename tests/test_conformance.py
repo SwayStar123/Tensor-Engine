@@ -1409,15 +1409,16 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
 
 
-def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient, a
-    deviation offset by its derived +1 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+def test_pool_gradient_fires_when_the_values_multiplier_is_shifted():
+    """The logits' parameter gradient fires without a hand offset when the values' multiplier grows r^+1 too fast."""
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
                     case.deviations(), "compression")
     fired = _fired(checks, case.allowance, "param   W_z ")
-    assert fired and "(lower deviation, offset +1.00)" in fired[0], validate.fired(checks, case.allowance)
+    gradient = next(check for check in checks if (check.quantity, check.name) == ("param", "W_z"))
+    assert gradient.expected is None
+    assert fired and gradient.measured > gradient.engine, validate.fired(checks, case.allowance)
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():

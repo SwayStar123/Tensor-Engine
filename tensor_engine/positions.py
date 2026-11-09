@@ -36,9 +36,23 @@ def extent_scale(graph, extent) -> Mono:
         return scales[0]
     if kind == "slice":
         source, start, stop, step = args
-        if all(value is None or isinstance(value, int) for value in (start, stop, step)):
-            return ONE if stop is not None and stop >= 0 else extent_scale(graph, source)
+        return selected_count(extent_scale(graph, source), slice(start, stop, step))
     raise ValueError(f"position count: no monomial law for extent {extent!r}")
+
+
+def selected_count(source: Mono, index) -> Mono:
+    """A fixed index list or bounded end slice has O(1) slots; a fixed-stride interior keeps the source's power."""
+    if isinstance(index, (int, tuple, list)):
+        return ONE
+    if isinstance(index, slice) and all(value is None or isinstance(value, int)
+                                        for value in (index.start, index.stop, index.step)):
+        if index.step == 0:
+            raise ValueError("position count: slice step must be nonzero")
+        reverse = index.step is not None and index.step < 0
+        bounded_start = index.start is not None and (index.start >= 0 if reverse else index.start < 0)
+        bounded_stop = index.stop is not None and (index.stop < 0 if reverse else index.stop >= 0)
+        return ONE if bounded_start or bounded_stop else source
+    raise ValueError(f"position count: selector {index!r} has no monomial law")
 
 
 def count(graph, tensor, known=None) -> Mono:
@@ -49,6 +63,8 @@ def count(graph, tensor, known=None) -> Mono:
     if tensor in known:
         return known[tensor]
     layout = tensor.physical_layout
+    if layout is None and tensor.producer is not None:
+        layout = of(tensor.producer).output_layout(tensor.producer)
     if layout is not None and "infer" not in layout:
         result = sum((extent_scale(graph, e) for e in layout), ONE) - tensor.size
     elif tensor.producer is None:

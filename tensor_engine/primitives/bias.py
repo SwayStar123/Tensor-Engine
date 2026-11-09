@@ -5,6 +5,7 @@ from fractions import Fraction
 
 from .. import lineage, provenance, rulelang
 from ..capture import shifted
+from ..exponents import Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..positions import effective_positions
@@ -51,7 +52,7 @@ class Bias(Primitive):
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
              param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,
-             param_dims: tuple[Dim, ...] | None = None) -> Tensor:
+             param_dims: tuple[Dim, ...] | None = None, uses: Mono | None = None) -> Tensor:
         """Add a learned vector, optionally backed by a slice of shared storage."""
         expected = graph._suffix(x, dims)
         stored = expected if param_dims is None else param_dims
@@ -65,7 +66,7 @@ class Bias(Primitive):
         p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
         attrs = {"bias_dims": expected} if param_slice is not None else {}
         return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
-                         uses=graph._parameter_uses(x, expected, name=name), **attrs)
+                         uses=graph._parameter_uses(x, expected, name=name) if uses is None else uses, **attrs)
 
     @staticmethod
     def _slice_bounds(op, stored_size: int, expected_size: int) -> tuple[int, int]:

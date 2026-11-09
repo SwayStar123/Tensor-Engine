@@ -20,8 +20,9 @@ def alignedGain (size : Exp) (how : String) : RuleM Exp := do
 def positionsOf (op : OpInfo) : Exp :=
   match op.actionPositions, op.support, op.supportOver with
   | some p, _, _ => p
-  | none, some k, some n => Exp.one.max (((Exp.one.add (op.positions.getD Exp.one)).add k).add (n.smul (-1)))
-  | none, _, _ => op.positions.getD Exp.one
+  | none, some k, some n => Exp.one.max
+      (((Exp.one.add ((op.positions.getD Exp.one).add (op.positionRatio.getD Exp.one))).add k).add (n.smul (-1)))
+  | none, _, _ => (op.positions.getD Exp.one).add (op.positionRatio.getD Exp.one)
 
 def backwardPositionsOf (op : OpInfo) : Exp := op.backwardActionPositions.getD (positionsOf op)
 
