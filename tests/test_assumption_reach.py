@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Rung, Stated
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NotMaximal, Rung, Stated
 from tensor_engine.claims import CLAIMS
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
@@ -19,6 +19,14 @@ def derived(graph, optimizer):
     return d, [parameterize(d, OPTIMIZERS[optimizer], gauge, ts) for gauge, ts in RULE_SETTINGS]
 
 
+def entry(stated, *not_maximal):
+    return {"stated": stated, "not_maximal": list(not_maximal)}
+
+
+def row(text, name):
+    return next(line for line in text.splitlines() if line.startswith(f"| {name} |"))
+
+
 def by_status(data):
     return {status: sum(1 for a in data.values() if a["status"] == status) for status in reach.STATUSES}
 
@@ -27,6 +35,8 @@ def by_status(data):
 def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     d, rules_list = derived(graph, optimizer)
     _, data = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    assert data["not_maximal"] == [str(i)[:60] for i in d.issues if isinstance(i, NotMaximal)]
+    data = data["stated"]
     assert {s.name for s in d.stated} <= data.keys()
     for param, items in d.param_stated.items():
         for s in items:
@@ -128,14 +138,14 @@ def test_a_check_counts_as_checked_only_where_it_confirms():
     unbuilt = reach.assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))[NORM_EPS_DOMINANCE.name]
     assert unbuilt["status"] == "unmeasured" and unbuilt["unmeasured"]
     assert all("no base build" in reason for reason in unbuilt["unmeasured"].values())
-    report = reach.report({"confirmed": confirmed, "refuted": refuted}, golden_only=True)
+    report = reach.report({"confirmed": entry(confirmed), "refuted": entry(refuted)}, golden_only=True)
     assert f"| {NORM_EPS_DOMINANCE.name} | refuted | norm | 1 |" in report
 
 
 def test_every_family_reported_is_in_the_inventory():
     for label in LABELS:
         _, data = reach.analyse(f"grid:{label}")
-        assert {a["family"] for a in data.values()} <= set(reach.inventory())
+        assert {a["family"] for a in data["stated"].values()} <= set(reach.inventory())
 
 
 def test_an_instance_matching_no_family_raises():
@@ -150,16 +160,49 @@ def test_prefix_instances_resolve_to_their_longest_family():
         assert reach.family(prefix.removesuffix(reach.PREFIX_MARK) + "some tensor") in prefixes
 
 
-def test_compare_reports_the_difference_of_two_dumps():
-    dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
-    before = {"m": dumps[0], "gone": dumps[1]}
-    after = {"m": {name: dict(a, status=Rung.PROVED.value) for name, a in dumps[0].items()}, "new": dumps[1]}
+def test_compare_reports_each_family_before_and_after():
+    dumps = [reach.analyse(f"grid:{label}")[1]["stated"] for label in LABELS[:2]]
+    proved = {name: dict(a, status=Rung.PROVED.value) for name, a in dumps[0].items()}
+    before = {"m": entry(dumps[0]), "gone": entry(dumps[1])}
+    after = {"m": entry(proved), "new": entry(dumps[1])}
     text = reach.compare(before, after)
-    assert f"| m | {reach.unchecked(before['m'])} | {reach.unchecked(after['m'])} |" in text
-    assert f"| gone | {reach.unchecked(before['gone'])} | - |" in text
-    assert f"| new | - | {reach.unchecked(after['new'])} |" in text
     h0, h1 = reach.headline(before), reach.headline(after)
     assert f"| unchecked | {h0['unchecked']} | {h1['unchecked']} |" in text
     assert h1["unchecked"] < h0["unchecked"]
-    for name, family in reach.family_reach(before).items():
-        assert f"| {name} | {len(family['models'])} | " in text
+    f0, f1 = reach.family_reach(before), reach.family_reach(after)
+    assert f0.keys() == f1.keys()
+    for name in f0:
+        m0, m1 = len(f0[name]["models"]), len(f1[name]["models"])
+        p0, p1 = f0[name]["params"], f1[name]["params"]
+        assert row(text, name) == f"| {name} | {m0} -> {m1} | {p0} -> {p1} | {m1 - m0:+d} |"
+
+
+def test_compare_family_on_one_side_only_is_zero_on_the_other_and_rows_sort_by_delta():
+    def a(family, *params):
+        return {"rung": "stated", "status": "stated", "family": family, "params": list(params)}
+
+    before = {"m1": entry({"x": a("kept", "p"), "y": a("dropped", "p", "q")}), "m2": entry({"y2": a("dropped", "p")})}
+    after = {"m1": entry({"x": a("kept", "p"), "z": a("added", "p")}), "m2": entry({}), "m3": entry({"z": a("added")})}
+    text = reach.compare(before, after)
+    assert row(text, "dropped") == "| dropped | 2 -> 0 | 3 -> 0 | -2 |"
+    assert row(text, "added") == "| added | 0 -> 2 | 0 -> 1 | +2 |"
+    assert row(text, "kept") == "| kept | 1 -> 1 | 1 -> 1 | +0 |"
+    order = [line.split(" |")[0] for line in text.splitlines() if line.split(" |")[0] in ("| dropped", "| added", "| kept")]
+    assert order == ["| added", "| dropped", "| kept"]
+
+
+def test_not_maximal_is_counted_apart_from_stated_and_reported_per_issue_group():
+    st = {"x": {"rung": "stated", "status": "stated", "family": "f", "params": []}}
+    before = {"m1": entry(st, "alpha", "alpha"), "m2": entry(st, "beta")}
+    after = {"m1": entry(st), "m2": entry(st, "beta", "gamma")}
+    h0, h1 = reach.headline(before), reach.headline(after)
+    assert (h0["stated"], h0["unchecked"], h0["not maximal"]) == (2, 2, 3)
+    assert (h1["stated"], h1["unchecked"], h1["not maximal"]) == (2, 2, 2)
+    text = reach.compare(before, after)
+    assert "| not maximal | 3 | 2 |" in text
+    assert row(text, "alpha") == "| alpha | 1 -> 0 | 2 -> 0 | -1 |"
+    assert row(text, "gamma") == "| gamma | 0 -> 1 | 0 -> 1 | +1 |"
+    assert row(text, "beta") == "| beta | 1 -> 1 | 1 -> 1 | +0 |"
+    shown = reach.report(before, golden_only=True)
+    assert "| alpha | 1 | 2 |" in shown
+    assert row(shown, "m1").startswith("| m1 | 1 | 1 | 2 |")

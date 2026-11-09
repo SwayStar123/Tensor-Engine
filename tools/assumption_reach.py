@@ -1,7 +1,8 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
 on it, its ladder rung, and its status on each model: the rung, or for one with a check (`Stated.check`) the check's
 verdict on that model (checked, refuted or unmeasured). The headline is the count still unchecked (status stated,
-refuted or unmeasured); computed, never hand-kept.
+refuted or unmeasured); computed, never hand-kept. `NotMaximal` issues are counted apart ("not maximal"): an
+assumption reclassified into one is not a discharge.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -20,7 +21,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, validate  # noqa: E402
-from tensor_engine.assumptions import Rung, Stated  # noqa: E402
+from tensor_engine.assumptions import NotMaximal, Rung, Stated  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
@@ -131,10 +132,17 @@ def assess(derivation, rules_list, model) -> dict[str, dict]:
     return describe(found, verdicts(found, model))
 
 
+def not_maximal_key(issue: NotMaximal) -> str:
+    """The group of a `NotMaximal` issue; the one place to extend (e.g. by the `Stated` its maximality rests on)."""
+    return str(issue)[:60]
+
+
 def analyse(model: str) -> tuple[str, dict]:
-    """(model, what it rests on); any failure raises."""
+    """(model, {"stated": what it rests on, "not_maximal": the group of each `NotMaximal` issue}); any failure raises."""
     derivation, optimizer, settings, executed = _derive(model)
-    return model, assess(derivation, [parameterize(derivation, optimizer, g, ts) for g, ts in settings], executed)
+    stated = assess(derivation, [parameterize(derivation, optimizer, g, ts) for g, ts in settings], executed)
+    return model, {"stated": stated, "not_maximal": [not_maximal_key(i) for i in derivation.issues
+                                                     if isinstance(i, NotMaximal)]}
 
 
 def models(golden_only: bool) -> list[str]:
@@ -147,9 +155,15 @@ def unchecked(data: dict) -> int:
 
 
 def headline(dump: dict[str, dict]) -> dict[str, float]:
-    total = sum(len(data) for data in dump.values())
-    return {"models": len(dump), "stated": total, "unchecked": sum(unchecked(d) for d in dump.values()),
-            "mean per model": total / len(dump) if dump else 0.0}
+    total = sum(len(entry["stated"]) for entry in dump.values())
+    return {"models": len(dump), "stated": total,
+            "unchecked": sum(unchecked(entry["stated"]) for entry in dump.values()),
+            "mean per model": total / len(dump) if dump else 0.0,
+            "not maximal": sum(len(entry["not_maximal"]) for entry in dump.values())}
+
+
+def _fmt(value) -> str:
+    return f"{value:.2f}" if isinstance(value, float) else str(value)
 
 
 def _table(header: list[str], rows: list[list]) -> list[str]:
@@ -159,56 +173,80 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
     reach: dict[str, dict] = defaultdict(lambda: {"rungs": set(), "models": set(), "params": 0})
-    for model, data in dump.items():
-        for a in data.values():
-            entry = reach[a["family"]]
-            entry["rungs"].add(a["rung"])
-            entry["models"].add(model)
-            entry["params"] += len(a["params"])
+    for model, entry in dump.items():
+        for a in entry["stated"].values():
+            row = reach[a["family"]]
+            row["rungs"].add(a["rung"])
+            row["models"].add(model)
+            row["params"] += len(a["params"])
+    return reach
+
+
+def not_maximal_reach(dump: dict[str, dict]) -> dict[str, dict]:
+    reach: dict[str, dict] = defaultdict(lambda: {"models": set(), "issues": 0})
+    for model, entry in dump.items():
+        for key in entry["not_maximal"]:
+            reach[key]["models"].add(model)
+            reach[key]["issues"] += 1
     return reach
 
 
 def report(dump: dict[str, dict], golden_only: bool) -> str:
     out = ["# Assumption reach", "",
            "corpus: skipped (--golden-only)" if golden_only else "corpus: included", ""]
-    out += [f"- {k}: {v:.2f}" if isinstance(v, float) else f"- {k}: {v}" for k, v in headline(dump).items()]
+    out += [f"- {k}: {_fmt(v)}" for k, v in headline(dump).items()]
     reach = family_reach(dump)
     rows = sorted(reach.items(), key=lambda kv: (-len(kv[1]["models"]), -kv[1]["params"], kv[0]))
     out += ["", "## Families", "", "params: distinct parameters resting on it per model, summed over models "
             "(derivation-level statements count 0).", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
+    out += ["", "## Not maximal", "", "`NotMaximal` issues by the first 60 characters of their text.", ""]
+    out += _table(["issue", "models", "issues"],
+                  [[k, len(e["models"]), e["issues"]] for k, e in sorted(not_maximal_reach(dump).items())])
     out += ["", "## Checks not confirmed", "", "each refuted op set and unmeasured reason, and the models it holds on.",
             ""]
     found: dict[tuple, int] = defaultdict(int)
-    for data in dump.values():
-        for name, a in data.items():
+    for entry in dump.values():
+        for name, a in entry["stated"].items():
             if a["status"] == "refuted":
                 found[name, "refuted", ", ".join(a["refuted"])] += 1
             for op, reason in a.get("unmeasured", {}).items():
                 found[name, "unmeasured", f"{op}: {reason}"] += 1
     out += _table(["assumption", "status", "ops / reason", "models"], [[*key, n] for key, n in sorted(found.items())])
     out += ["", "## Models", ""]
-    out += _table(["model", "stated", "unchecked", *STATUSES[1:]],
-                  [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["status"] == s) for s in STATUSES[1:])]
-                   for m, d in sorted(dump.items())])
+    out += _table(["model", "stated", "unchecked", "not maximal", *STATUSES[1:]],
+                  [[m, len(e["stated"]), unchecked(e["stated"]), len(e["not_maximal"]),
+                    *(sum(1 for a in e["stated"].values() if a["status"] == s) for s in STATUSES[1:])]
+                   for m, e in sorted(dump.items())])
     return "\n".join(out) + "\n"
+
+
+def _delta_table(first: str, before: dict[str, dict], after: dict[str, dict], counts: tuple[str, ...]) -> list[str]:
+    """Rows of ``before`` and ``after`` (key -> counts, a missing side 0): each count before -> after, then the delta of
+    the first count, sorted by its size."""
+    zero = {c: 0 for c in counts}
+    rows = [(k, before.get(k, zero), after.get(k, zero)) for k in set(before) | set(after)]
+    rows.sort(key=lambda r: (-abs(r[2][counts[0]] - r[1][counts[0]]), r[0]))
+    return _table([first, *(f"{c} before -> after" for c in counts), f"delta {counts[0]}"],
+                  [[k, *(f"{b[c]} -> {a[c]}" for c in counts), f"{a[counts[0]] - b[counts[0]]:+d}"]
+                   for k, b, a in rows])
+
+
+def _counts(reach: dict[str, dict], second: str) -> dict[str, dict]:
+    return {k: {"models": len(e["models"]), second: e[second]} for k, e in reach.items()}
 
 
 def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
     out = ["# Before / after", ""]
     h0, h1 = headline(before), headline(after)
-    out += _table(["headline", "before", "after"], [[k, f"{h0[k]:.2f}" if k.startswith("mean") else h0[k],
-                                                      f"{h1[k]:.2f}" if k.startswith("mean") else h1[k]] for k in h0])
-    f0, f1 = family_reach(before), family_reach(after)
-    out += ["", "## Families (models resting on it)", ""]
-    out += _table(["family", "before", "after"],
-                  [[f, len(f0[f]["models"]) if f in f0 else "-", len(f1[f]["models"]) if f in f1 else "-"]
-                   for f in sorted(set(f0) | set(f1))])
-    out += ["", "## Models (unchecked)", ""]
-    out += _table(["model", "before", "after"],
-                  [[m, unchecked(before[m]) if m in before else "-", unchecked(after[m]) if m in after else "-"]
-                   for m in sorted(set(before) | set(after))])
+    out += _table(["headline", "before", "after"], [[k, _fmt(h0[k]), _fmt(h1[k])] for k in h0])
+    out += ["", "## Families", ""]
+    out += _delta_table("family", _counts(family_reach(before), "params"), _counts(family_reach(after), "params"),
+                        ("models", "params"))
+    out += ["", "## Not maximal", ""]
+    out += _delta_table("issue", _counts(not_maximal_reach(before), "issues"),
+                        _counts(not_maximal_reach(after), "issues"), ("models", "issues"))
     return "\n".join(out) + "\n"
 
 
