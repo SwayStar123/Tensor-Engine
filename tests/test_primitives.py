@@ -101,24 +101,51 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     linear = derive_for(M.mlp(2), ADAM).stated
     assert TESTED_USE_NONCANCELLATION in linear
 
-@pytest.mark.parametrize("graph", [M.tied_roundtrip(True), M.tied_roundtrip(False), M.deep_transformer(tied=True),
-                                   M.deep_transformer(tied_depth=True), M.deep_transformer()],
-                         ids=["tied_roundtrip", "untied_roundtrip", "tied_head", "tied_depth", "untied"])
-def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(graph):
-    """Stated for a random-init use exactly where its input is computed from another use of its weight, or the weight
-    is shared by the layers of the stream its input comes from; elsewhere W is drawn independently of x."""
-    from tensor_engine import ADAM, derive_for
+def _parallel_reuse(tied: bool):
+    """A residual block whose branch reads one weight by two uses, neither upstream of the other (``tied``), or two
+    weights."""
+    from tensor_engine import Mono
     from tensor_engine.graph import Graph
-    from tensor_engine.param_geometry import is_lookup_input
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("hidden", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    m = g.norm(h, "ln")
+    a = g.linear(m, n, "W")
+    b = g.linear(g.act(m, "tanh", "t"), n, "W2", shared="W" if tied else None)
+    h = g.residual(h, g.linear(g.act(g.add(a, b, "s"), "relu", "r"), d, "W_out"), "res")
+    g.loss(g.linear(h, vocab, "head"))
+    return g
 
-    def depends(op):
-        upstream = list(Graph.upstream_ops(op.inputs))
-        return (any(u.param is op.param for u in upstream)
-                or op.param.name in graph.depth_tied and any(u.kind in primitives.stream_kinds() for u in upstream))
-    uses = [op for op in graph.ops if op.kind == "linear" and not op.param.zero_init and not is_lookup_input(op.inputs[0])]
-    expected = {op.output.name for op in uses if depends(op)}
-    assert expected == {op.output.name for op in uses if VANISHING_Z_DOT in primitives.of(op).stated(op)}
-    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(expected)
+
+def _block_linears(graph):
+    from tensor_engine import roles
+    return {op.output.name for b in roles.blocks(graph).values() for op in b.ops if op.kind == "linear"}
+
+
+# case -> (graph, the uses whose input carries another use of their weight, read off how the graph is built)
+Z_DOT_CASES = {
+    "tied_roundtrip": (lambda: M.tied_roundtrip(True), lambda g: {"Wf"}),      # Wf reads stop_gradient(W^T c)
+    "untied_roundtrip": (lambda: M.tied_roundtrip(False), lambda g: set()),
+    "tied_head": (lambda: M.deep_transformer(tied=True), lambda g: {"unembed"}),   # reads the embedding's stream
+    "tied_depth": (lambda: M.deep_transformer(tied_depth=True), _block_linears),   # every layer reuses the block
+    "untied": (lambda: M.deep_transformer(), lambda g: set()),
+    "parallel_reuse": (lambda: _parallel_reuse(True), lambda g: set()),   # tied, but neither use feeds the other
+    "parallel_untied": (lambda: _parallel_reuse(False), lambda g: set()),
+}
+
+
+@pytest.mark.parametrize("case", Z_DOT_CASES)
+def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case):
+    """Stated for a random-init use exactly where its input carries another use of its weight (tied, or shared by the
+    layers of its block); elsewhere W is drawn independently of x (the CLT reading itself is measured by
+    tests/test_conformance.py `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
+    from tensor_engine import ADAM, derive_for
+    build, expected = Z_DOT_CASES[case]
+    graph = build()
+    stated = {op.output.name for op in graph.ops
+              if op.kind == "linear" and VANISHING_Z_DOT in primitives.of(op).stated(op)}
+    assert stated == expected(graph)
+    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(stated)
 
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():

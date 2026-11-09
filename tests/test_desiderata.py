@@ -75,22 +75,27 @@ STATED = ("non-lazy tensors", "nondegenerate reads")
 @pytest.mark.parametrize("graph, opens", [(deep_transformer, False), (readout_into_stack, True)],
                          ids=["deep_transformer", "readout_stack"])
 def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, opens):
-    """Non-lazy tensors names covered non-lazy tensors whose change has an unattained part, never one whose change is
-    wholly attained; nondegenerate reads names exactly the enforced reads `regimes` leaves unknown, never one with an
-    attained Theta(1) alternative. ``opens``: the graph leaves some open (the statements can fire)."""
+    """Each named tensor is non-lazy by its change bound while part of that change is unattained, and no tensor whose
+    change is wholly attained is named; each named read lacks an attained alternative of scale Theta(1), and every
+    enforced read with one is not named. ``opens``: the graph leaves some open (the statements can fire)."""
     d = derive_for(graph(), ADAM)
-    lazy, regimes = d.lazy(), d.regimes()
+    lazy = d.lazy()
     named = {s.name: s.statement.split(": ")[0] for s in d.stated if s.name in STATED}
     tensors = set(named["non-lazy tensors"].split(", ")) if "non-lazy tensors" in named else set()
-    assert tensors == set(d.unattained_non_lazy())
-    for t in d.graph.tensors.values():
-        if t.producer is None or d.delta[t.name] is None or t.name in lazy or t.name in d.exempt:
-            assert t.name not in tensors
-        elif d.unattained_delta.get(t.name) is None:
-            assert t.name not in tensors, t.name
+    for name in tensors:
+        t = d.graph.tensors[name]
+        assert t.producer is not None and name not in lazy and name not in d.exempt
+        assert d.forward[name].min(ONE).le(d.delta[name]) and d.unattained_delta[name] is not None
+    assert not tensors & {name for name, rest in d.unattained_delta.items() if rest is None}
+    assert not tensors & {t.name for t in d.graph.tensors.values() if t.name not in d.unattained_delta}
     reads = set(named["nondegenerate reads"].split("; ")) if "nondegenerate reads" in named else set()
-    assert reads == {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced and regimes[r] == "unknown"}
-    assert not reads & {f"{r.tensor} (read by {r.op})" for r in d.reads if regimes[r] is None}
+    for r in d.reads:
+        attained = r.attained_scale(d)
+        if r.enforced and attained is not None and ONE.le(attained):
+            assert f"{r.tensor} (read by {r.op})" not in reads
+    for r in (r for r in d.reads if f"{r.tensor} (read by {r.op})" in reads):
+        assert r.enforced and (r.attained_scale(d) is None or not ONE.le(r.attained_scale(d)))
+        assert ONE.le(r.scale(d))          # its bound reaches Theta(1): open, not degenerate
     assert bool(tensors and reads) == opens
 
 

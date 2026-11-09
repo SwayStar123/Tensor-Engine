@@ -466,19 +466,14 @@ class Derivation(DesiderataReport):
         return result
 
     def unattained_non_lazy(self) -> list[str]:
-        """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
-        with an unattained part. Derived instead where the whole change is attained, or where only the whole change
-        is checked (no own part) and its attained part reaches the init scale, the rest below it (`unattained_below`)."""
+        """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
+        an unattained part (`unattained_delta`): a bound, not a derived lower bound. Where the whole change is attained
+        it is derived. (An attained part above the init scale would still rest on the rest not cancelling it.)"""
         self._structure()
         lazy = self.lazy()
-
-        def attained(name: str) -> bool:
-            natural, part = self.forward[name].min(ONE), self.attained_delta.get(name)
-            return (self.unattained_delta.get(name) is None or self.own[name] is None and part is not None
-                    and natural.le(part) and unattained_below(self, name))
         return [t.name for t in self.graph.tensors.values()
                 if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
-                and t.name not in lazy and t.name not in self.exempt and not attained(t.name)]
+                and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
 
 
 # ----- building the linear program ------------------------------------------------------------
