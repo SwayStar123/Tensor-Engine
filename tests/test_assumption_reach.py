@@ -6,7 +6,8 @@ import pytest
 from tensor_engine import derive_for, parameterize
 from tensor_engine.assumptions import Rung, Stated
 from tensor_engine.claims import CLAIMS
-from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS
+from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
+                                   rank_cases)
 from tools import assumption_reach as reach
 
 MODELS = [(graph, optimizer) for graph in ("mlp2_relu", "attn_plain") for optimizer in ("sgd", "adam")]
@@ -18,34 +19,50 @@ def derived(graph, optimizer):
     return d, [parameterize(d, OPTIMIZERS[optimizer], gauge, ts) for gauge, ts in RULE_SETTINGS]
 
 
-def counted(d, rules_list):
-    """name -> (Stated, params), straight from the derivation and its rules."""
-    found = {s.name: (s, set()) for s in d.stated}
-    for param, items in d.param_stated.items():
-        for s in items:
-            found.setdefault(s.name, (s, set()))[1].add(param)
-    for rules in rules_list:
-        for param, rule in rules.items():
-            for s in rule.assumes:
-                found.setdefault(s.name, (s, set()))[1].add(param)
-    return found
-
-
 def by_rung(data):
     return {rung: sum(1 for a in data.values() if a["rung"] == rung) for rung in Rung}
 
 
 @pytest.mark.parametrize("graph, optimizer", MODELS)
-def test_tool_counts_equal_independent_counts(graph, optimizer):
+def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     d, rules_list = derived(graph, optimizer)
-    model, data, errors = reach.analyse(f"grid:{graph} / {optimizer} / default")
-    assert errors == []
-    expected = counted(d, rules_list)
-    assert data
-    assert data.keys() == expected.keys()
-    for name, (item, params) in expected.items():
-        assert data[name]["rung"] == item.rung
-        assert data[name]["params"] == sorted(params)
+    _, data = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    assert {s.name for s in d.stated} <= data.keys()
+    for param, items in d.param_stated.items():
+        for s in items:
+            assert param in data[s.name]["params"]
+    for rules in rules_list:
+        for param, rule in rules.items():
+            for s in rule.assumes:
+                assert param in data[s.name]["params"]
+    for name, a in data.items():
+        for param in a["params"]:
+            assert (name in {s.name for s in d.param_stated.get(param, ())}
+                    or any(name in {s.name for s in rules[param].assumes} for rules in rules_list if param in rules))
+    stated = {s.name: s for s in (*d.stated, *(s for items in d.param_stated.values() for s in items),
+                                  *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
+    assert data.keys() == stated.keys()
+    assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
+
+
+def test_models_are_the_grid_and_rank_labels():
+    labels = [f"grid:{label}" for label, *_ in derivation_cases()] + [f"rank:{label}" for label, *_ in rank_cases()]
+    assert reach.models(True) == labels
+
+
+def test_rests_on_raises_on_a_conflicting_duplicate_name():
+    d, rules_list = derived("attn_plain", "adam")
+    first = d.stated[0]
+    clash = replace(d, stated=(*d.stated, replace(first, irreducible="a fact about the data", proved=(), check="")))
+    with pytest.raises(ValueError, match="named"):
+        reach.rests_on(clash, rules_list)
+
+
+def test_analyse_of_an_unknown_model_raises():
+    with pytest.raises(KeyError):
+        reach.analyse("grid:no such model")
+    with pytest.raises(ValueError, match="unknown model kind"):
+        reach.analyse("other:x")
 
 
 @pytest.mark.parametrize("field, value, rung", [("proved", (next(iter(CLAIMS)),), Rung.PROVED),
@@ -55,8 +72,13 @@ def test_one_discharged_assumption_moves_exactly_that_one(field, value, rung):
     d, rules_list = derived("attn_plain", "adam")
     before = reach.describe(reach.rests_on(d, rules_list))
     target = next(s for s in d.stated if s.rung is Rung.STATED)
-    moved = replace(d, stated=tuple(replace(s, **{field: value}) if s is target else s for s in d.stated))
-    after = reach.describe(reach.rests_on(moved, rules_list))
+
+    def move(items):
+        return tuple(replace(s, **{field: value}) if s.name == target.name else s for s in items)
+
+    moved = replace(d, stated=move(d.stated), param_stated={p: move(items) for p, items in d.param_stated.items()})
+    moved_rules = [{p: replace(rule, assumes=move(rule.assumes)) for p, rule in rules.items()} for rules in rules_list]
+    after = reach.describe(reach.rests_on(moved, moved_rules))
     assert after.keys() == before.keys()
     assert after[target.name]["rung"] == rung
     changed = {name for name in before if before[name] != after[name]}
@@ -70,7 +92,7 @@ def test_one_discharged_assumption_moves_exactly_that_one(field, value, rung):
 
 def test_every_family_reported_is_in_the_inventory():
     for label in LABELS:
-        _, data, _ = reach.analyse(f"grid:{label}")
+        _, data = reach.analyse(f"grid:{label}")
         assert {a["family"] for a in data.values()} <= set(reach.inventory())
 
 

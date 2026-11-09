@@ -3,6 +3,7 @@
 import pytest
 
 from tensor_engine import MUON, derive_for, parameterize
+from tensor_engine.rules_data import _stated
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import rules, traced
 
@@ -64,10 +65,7 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability(replica_
         assert serialized["law"] == Law.FRAME.value
         assert serialized["position_null"] is False
         assert serialized["population"]["outcome"] == Outcome.CONDITIONAL.value
-        assert serialized["population"]["rests_on"] == [
-            {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-             "special_cases": list(item.special_cases), "proved": list(item.proved), "check": item.check,
-             "irreducible": item.irreducible} for item in (DICTIONARY_GAP, NORMALISATION_FLOOR)]
+        assert serialized["population"]["rests_on"] == [_stated(item) for item in (DICTIONARY_GAP, NORMALISATION_FLOOR)]
 
         round_tripped = loaded.rules[name].capture
         assert renamed_loaded.rules[renamed_name].capture == round_tripped
