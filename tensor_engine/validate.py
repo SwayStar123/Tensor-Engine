@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import weakref
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -31,6 +32,7 @@ from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
+import torch.fx
 import torch.nn.functional as F
 from scipy import stats
 
@@ -825,8 +827,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
     path (forward and backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their
     intermediates are retained under ``(node, role)``."""
 
-    def __init__(self, model, inputs, stacks, reference_positions=frozenset()):
-        super().__init__(_symbolic_trace(model, inputs))
+    def __init__(self, traced_module, stacks, reference_positions=frozenset()):
+        super().__init__(traced_module)
         self.reference_positions = reference_positions
         self.values = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
@@ -988,6 +990,24 @@ def _structural_position(traced, base_positions, name):
     return base_positions[node], role
 
 
+_GRAPHS = weakref.WeakKeyDictionary()      # build function -> {(sizes, input shapes, mode): the first instance's trace}
+
+
+def _instance_graph(build: Callable, values: Mapping, model, inputs) -> torch.fx.GraphModule:
+    """The trace of ``model``, an instance of ``build(**values)``: its structure is the build's, so the first
+    instance's trace (per sizes, input shapes and mode) is copied onto each later instance (traces cost more than a
+    step at the sizes measured)."""
+    key = (tuple(sorted(values.items())), tuple(x.shape for x in inputs if isinstance(x, torch.Tensor)),
+           model.training)
+    templates = _GRAPHS.setdefault(build, {})
+    if key not in templates:
+        templates[key] = _symbolic_trace(model, inputs)
+        return templates[key]
+    graph = torch.fx.Graph()
+    graph.output(graph.graph_copy(templates[key].graph, {}))
+    return torch.fx.GraphModule(model, graph)
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
@@ -1029,7 +1049,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     traced.hold_modes(model.eval())
-                    recorder = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
+                    eval_graph = _instance_graph(build, values, model, inputs)
+                    recorder = _ModuleRecorder(eval_graph, traced.stacks, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
@@ -1047,11 +1068,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
                     opt = EngineOptimizer(groups)
+                    train_graph = None
                     for step in range(steps):
                         opt.zero_grad()
                         held.rewind()
                         traced.hold_modes(model.train())
-                        stepper = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
+                        train_graph = train_graph or _instance_graph(build, values, model, inputs)
+                        stepper = _ModuleRecorder(train_graph, traced.stacks, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if step == 0:
@@ -1066,7 +1089,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, inputs, traced.stacks, reference_positions)
+                        after = _ModuleRecorder(eval_graph, traced.stacks, reference_positions)
                         after.run(*inputs)
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(after, name, position, role)

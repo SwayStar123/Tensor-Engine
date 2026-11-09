@@ -79,7 +79,7 @@ def test_module_conformance_loss_is_not_rank_one_across_rows():
     inputs = (torch.randn(4, 8, 16),)
     positions = _node_positions(_symbolic_trace(model, inputs), traced.stacks)
     roles_at = {positions[node]: roles for node, roles in traced.loss_roles.items()}
-    recorder = _ModuleRecorder(model, inputs, traced.stacks)
+    recorder = _ModuleRecorder(_symbolic_trace(model, inputs), traced.stacks)
     recorder.run(*inputs)
     recorder.loss(roles_at).backward()
     assert torch.linalg.matrix_rank(model.out.weight.grad) > 1
