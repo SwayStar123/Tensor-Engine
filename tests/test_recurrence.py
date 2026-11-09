@@ -824,6 +824,34 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
             assert carriers == (set(graph.params) if seq != ONE else set())
 
 
+def test_use_sum_noncancellation_follows_each_use_s_own_positions():
+    """The count is a use's own positions, not the graph's ``seq``: a recorded fixed lead (4 positions) states nothing
+    in a graph whose ``seq`` grows; a block pool keeps T / block growing, so the parameters after it carry it too. A
+    head after a growing position reduction, whose uses would not sum over positions, is refused at build."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+
+    def graph(lead):
+        g = Graph(seq=Mono.of(seq=1))
+        x = g.input("x", g.dim("d", width=1), encoding="dense")
+        x.layout = ("batch", lead or g.seq, *x.dims)
+        return g, x
+
+    def carriers(g):
+        return {name for name, stated in derive_for(g, SGD).param_stated.items() if USE_SUM_NONCANCELLATION in stated}
+    g, x = graph(4)
+    g.loss(g.linear(g.act(g.linear(x, x.dims, "W_in"), "relu", "a"), g.dim("out"), "W_out"))
+    assert carriers(g) == set()
+    g, x = graph(None)
+    h = g.linear(x, x.dims, "W_in")
+    blocked = g.pool(h, g.linear(h, h.dims, "W_logits", zero_init=True), g.dim("block"), "blocked")
+    g.loss(g.linear(blocked, g.dim("out"), "W_out"))
+    assert carriers(g) == set(g.params)
+    g, x = graph(None)
+    with pytest.raises(ValueError, match="follows growing position reduction"):
+        g.linear(g.position_reduce(x, "pooled", axes=(1,)), g.dim("out"), "W_head")
+
+
 def test_a_coherent_growing_memory_conforms():
     """Without decay, over a scores' input of 4 features its values and gates also map: the engine's read exponent along
     T over the values' is the coherent 1 and the executed one over T = 32..512 is within 0.15 of the engine's (E[o^2]

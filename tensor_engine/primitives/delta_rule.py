@@ -49,8 +49,8 @@ UNCORRELATED_SCORES = Stated(
     "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis). It holds only where the query and key input's "
     "Gram C_sr across positions vanishes (e.g. i.i.d. inputs on a growing sphere, T << d); where C_sr is Theta(1) "
     "(maps of a fixed-rank input, repeated tokens, the short convolution's windows) E[a_s a_r] ~ C_sr: false. Once "
-    "trained the sums are read aligned, an upper bound attained only where that Gram of the keys' and values' input is "
-    "Theta(1) (diffuse inputs' position tangents do not align within K steps)")
+    "trained the sums are read aligned: an upper bound, attained only where the keys' and values' input's Gram is "
+    "Theta(1)")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
