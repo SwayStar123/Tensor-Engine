@@ -98,6 +98,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 101 | a residual stream's repeated (block-invariant) writes accumulate coherently, not as a CLT sum |
 | 102 | master defects: DeepSeek replica regression from #142, a latent NameError, an 80-min test, a non-settling init |
 | 103 | the fast tier back under 20 minutes without dropping coverage (shared derivations, engine hotspots, sizes) |
+| 104 | exact gate nulls from P37 and a divergence-valid drift gate from P38 |
+| 105 | attention's score scale in its rule (P36, option C) |
+| 106 | moonshots 4: p29–p35, engine triage first, then formalise the core |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
