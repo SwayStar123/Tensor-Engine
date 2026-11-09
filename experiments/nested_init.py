@@ -11,12 +11,16 @@ from experiments.release import arms
 from tensor_engine.frontend import original_parameter_name
 
 TILE = 64       # entries per seeded block, along the last dimension
+_BITS = np.random.Philox(key=0)    # re-keyed per tile: each `Philox(key=...)` gathers OS entropy it never uses
+_FRESH = _BITS.state    # a new Philox's counter, buffer and flags
 
 
 def _tile_rng(seed: int, key: str, tile: tuple[int, ...]):
-    """A counter-based generator keyed by the full 128-bit digest of (seed, key, tile)."""
+    """A counter-based generator keyed by the full 128-bit digest of (seed, key, tile), as `Philox(key=digest)` (little
+    endian). Every call re-keys one shared Philox: a generator is valid until the next call."""
     digest = hashlib.blake2b(repr((int(seed), key, tile)).encode(), digest_size=16).digest()
-    return np.random.Generator(np.random.Philox(key=int.from_bytes(digest, "little")))
+    _BITS.state = {**_FRESH, "state": {"counter": _FRESH["state"]["counter"], "key": np.frombuffer(digest, "<u8")}}
+    return np.random.Generator(_BITS)
 
 
 def _nested(p, draw, seed: int, key: str):

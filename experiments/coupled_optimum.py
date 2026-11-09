@@ -8,6 +8,7 @@ data across widths, init not nested), coupled (registered plus `RunConfig.nested
 from __future__ import annotations
 
 import argparse
+from functools import cache
 from itertools import product
 import json
 import math
@@ -352,7 +353,22 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
     a = np.asarray([math.log2(w) for w in law.widths]) - np.mean([math.log2(w) for w in law.widths])
     a /= a @ a
     hits = dict.fromkeys(("pass", "refused", "null", "null pass"), 0)
-    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), w_compared_seeds=n):
+
+    @cache
+    def optimum(k, block):    # width k's `true_optimum` on a block: a draw's blocks repeat across draws
+        return true_optimum(np.asarray(block) - centre, law.mean[k][[index[x] for x in block]])
+
+    original = collect._seed_curves
+
+    def seed_curves(*args):    # the collector's own, counting its refusals
+        try:
+            return original(*args)
+        except collect.Diverged:
+            hits["refused"] += 1
+            raise
+
+    with (mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths), w_compared_seeds=n),
+          mock.patch.object(collect, "_seed_curves", seed_curves)):
         for rep in range(reps):
             losses = (np.ravel(law.mean) + np.random.default_rng([seed, rep]).standard_normal((n + 1, len(s))) @ root.T)
             losses = losses.reshape(n + 1, *shape)
@@ -373,14 +389,7 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
                 runs += first + [row(k, lr, i) for i in range(1, n + 1) for lr in block]
                 blocks.append(block)
             passed = collect._arm21(runs, arch, arm)[0] == "PASS"
-            try:
-                collect._seed_curves(runs, arch, arm, sweep.w_compared_seeds())
-            except collect.Diverged:
-                hits["refused"] += 1
-            except ValueError:    # no interior minimum: a FAIL, not a refusal
-                pass
-            truth = sum(a_k * true_optimum(np.asarray(grid) - centre, law.mean[k][[index[x] for x in grid]])
-                        for k, (a_k, grid) in enumerate(zip(a, blocks)))
+            truth = sum(a_k * optimum(k, tuple(block)) for k, (a_k, block) in enumerate(zip(a, blocks)))
             null = abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9
             hits["pass"] += passed
             hits["null"] += null
