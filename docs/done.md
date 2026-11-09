@@ -1,4 +1,8 @@
 # Done
+- **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
+  may depend on, exact parity per certified flip (`Primitive.flip_parity`), slice-wise and joint-flip oddness; readings
+  discharged per use (`Primitive.certificates`). Symmetric activation input 123 → 11 models, uncorrelated selected
+  members 22 → 0 (6806 → 6672 stated, 34.90 → 34.22 per model); checked bitwise on 14 executed graphs.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

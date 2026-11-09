@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — A dependence analysis discharges 0.69 assumptions per model, not the estimated 1.1–1.25
+
+Task 113, `tools/assumption_reach.py` over 195 models. Discharged at the use where the graph certifies it: symmetric
+activation input 123 → 11 models (112 instances; the rest read pretrained weights or a UNet stream), uncorrelated
+selected members 22 → 0. Vanishing Z-dot stays at 26: every remaining use reads a tied, depth-tied or pretrained weight,
+whose input does depend on it. LayerNorm uncorrelated coordinates stays at 7: each normalises a residual stream or a
+group / batch statistic, whose coordinates are not odd one at a time (a stream sums writes even in each flip). The
+estimate assumed 80 % of the Z-dot uses dischargeable; #167's structural predicate had already taken them. Symmetry
+needs a growing flip (a fixed-size one is shared by a width sum) and, for a randomly drawn bias, the joint flip of the
+weight and the bias (`Facts.joint`).
+
 ## 2026-11-07 — A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well
 
 Task 96, gate 2.1 (PROTOCOL "Gate 2.1, size and power", change log 2026-11-07, drift test); corrected 2026-11-08 after
