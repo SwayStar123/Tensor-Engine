@@ -4389,13 +4389,14 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     reach it, or, where they approach it without reaching it (e.g. geometrically), `_least_fixed_point` solves it
     exactly. A growth per sweep proved constant (`_jump`) is extrapolated to the cap. A sweep outgrowing the scale cap
     raises `ScaleTooComplex` unless that solve settles the streams. Otherwise the context is unsettled and the last
-    iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it; an approach seen
-    geometric (`_ratio`) the solve refuses is so at once, not at the cap."""
+    iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it; moves seen
+    shrinking by one ratio (`_ratio`) in successive sweeps, the solve refusing, are so at once, not at the cap."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     growing = 0                 # consecutive sweeps that grew the streams' envelopes (`_pieces`)
-    geometric = 0               # consecutive sweeps moving the streams' monomials in one ratio (`_ratio`)
+    geometric = 0               # consecutive sweeps moving the streams' monomials in the same one ratio (`_ratio`)
+    last_ratio = None
     before: dict = {}
     weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})
 
@@ -4456,7 +4457,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         growing = growing + 1 if _pieces(updated) > _pieces(streams) else 0
         interior = interior + 1 if _same_on_axes(updated, streams) else 0
         ratio = None if sweeping() else _ratio(before, streams, updated)      # its reads are not uniform ones
-        geometric = geometric + 1 if ratio is not None else 0
+        geometric = 0 if ratio is None else geometric + 1 if ratio == last_ratio else 1
+        last_ratio = ratio
         before, streams = streams, updated
         if interior == INTERIOR_SWEEPS:
             # e.g. a block gain (n / L)^(1/2) stepping a stream towards its cap where n > L: its fixed point jumps at
@@ -4481,9 +4483,8 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if geometric == INTERIOR_SWEEPS:
             # observed, not proved: a piece the state does not show can still meet the iterates (`_creeping` in
             # tests/test_stream_fixed_point.py); the cap's unsettled result, without its sweeps
-            return unsettled(ctx, lambda: f"moved each monomial by {ratio} times its last move in each of "
-                                          f"{INTERIOR_SWEEPS} sweeps (a geometric approach, which reaches its limit in "
-                                          f"no finite number of sweeps): {updated}")
+            return unsettled(ctx, lambda: f"moved each monomial by the one ratio {ratio} times its last move in each "
+                                          f"of {INTERIOR_SWEEPS} sweeps (observed, not proved geometric): {updated}")
     # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
     return unsettled(ctx, lambda: f"did not reach a fixed point within {sweeps} sweeps; last state: {streams}")
 

@@ -246,12 +246,31 @@ def test_a_geometric_approach_the_solver_refuses_is_unsettled_without_the_cap_s_
     sweeps = []
 
     def writes(x, y):
-        sweeps.extend([x] if not exponents.sweeping() else [])     # `_jump`'s swept steps are not sweeps
+        if not exponents.sweeping():        # `_jump`'s swept steps are not sweeps
+            sweeps.append(x)
         return x.max(n(width=1) + x / 2), y
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     ctx, state = _swept_channels(writes, monkeypatch)
     assert len(sweeps) == solve.INTERIOR_SWEEPS + 2 and state["x"].le(n(width=2)) and state["x"] != n(width=2)
-    assert not ctx.settled and "by 1/2 times its last move" in ctx.unsettled[0]
+    assert not ctx.settled and (f"moved each monomial by the one ratio 1/2 times its last move in each of "
+                                f"{solve.INTERIOR_SWEEPS} sweeps (observed, not proved geometric)") in ctx.unsettled[0]
+
+
+_HARMONIC = [n(width=sum(Fraction(1, j) for j in range(1, k + 1))) for k in range(1, 9)]
+
+
+def _harmonic(x):
+    """Steps 1, 1/2, 1/3, ..., 1/8 up the harmonic numbers, then fixed: each move shrinks, by a ratio not constant."""
+    if x is None:
+        return _HARMONIC[0]
+    return next((b for a, b in zip(_HARMONIC, _HARMONIC[1:]) if a == x), x)
+
+
+def test_shrinking_moves_of_changing_ratio_are_not_stopped_as_geometric(monkeypatch):
+    """Moves 1/2, 1/3, 1/4, ... shrink in ratios 2/3, 3/4, ...: no one ratio, so the sweeps (solver refused) run on to
+    the fixed point H_8, settled, not unsettled as a geometric approach after `INTERIOR_SWEEPS` of them."""
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
+    assert _swept(_harmonic, monkeypatch) == (True, _HARMONIC[-1])
 
 
 def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
@@ -401,4 +420,3 @@ def test_a_primitive_rule_of_its_own_python_is_refused_on_free_axes(monkeypatch)
     assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
     d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
     assert not d.settled and "route's delta rule is its own Python, not the rule language" in d.unsettled[0]
-
