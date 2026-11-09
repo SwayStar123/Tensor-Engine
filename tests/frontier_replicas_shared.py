@@ -228,6 +228,16 @@ ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "d
 TOO_COMPLEX_SHARES = {("deepseek_v4", "adam"), ("deepseek_v41", "adam")}
 
 
+def pinned_uses(issues):
+    """The uses the leading issues name as pinned at the operator-norm bound for outgrowing the scale cap."""
+    uses = []
+    for match in map(CAPPED_ISSUE.fullmatch, map(str, issues)):
+        if match is None:
+            break
+        uses.append(match[1])
+    return uses
+
+
 def _issue(kind, op, tensor, ray, scale):
     return (f"degenerate: {kind} {op} reads its input {tensor} below its own O(1) scale on the ray {ray}: the read "
             f"(trained: init scale or change) {scale} vanishes there")
@@ -300,7 +310,7 @@ def define_tests(namespace):
         assert d.issues[:len(known)] == [_issue(*row) for row in known]
         row_coupled = d.issues[len(known):]
         if (model, optimizer) in TOO_COMPLEX_SHARES:
-            capped = [match[1] for match in map(CAPPED_ISSUE.fullmatch, map(str, row_coupled)) if match]
+            capped = pinned_uses(row_coupled)
             row_coupled = row_coupled[len(capped):]
             shares = d.assumptions.propagation
             assert capped and all(shares.share(use) == ONE for use in capped)
