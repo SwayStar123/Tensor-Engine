@@ -173,7 +173,7 @@ def _record(model, inputs, stacks, positions):
     """(the values at ``positions`` of one eval-mode pass, the number of `objective` values it executed)."""
     model.eval()
     with torch.no_grad(), _without_indexer_kl(model):
-        recorder = _ModuleRecorder(model, (inputs,), stacks,
+        recorder = _ModuleRecorder(_symbolic_trace(model, (inputs,)), stacks,
                                    frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)
     values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, *position)]
