@@ -500,20 +500,25 @@ def _sgd_limit(**kwargs):
     return g, LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, **kwargs)
 
 
-def test_default_cotangent_is_the_explicit_cross_entropy_seed():
+def test_default_cotangent_is_the_cross_entropy_gradient_over_the_logits_series():
+    """The default seed is the cross-entropy gradient expanded over the logits' series: uniform minus one-hot at order 0
+    (the logits vanish there), the softmax JVP along the logits' r^-1/2 fluctuation below it."""
     g, model = _sgd_limit(seed=3)
     name = g.loss_inputs[0].name
     default = model.train(TOKENS, TARGETS, 1)
-    assert default.values[0][(name, 0)].coef(0) is None  # logits vanish at init: the seed is uniform minus one-hot
-    logits = torch.zeros(4, 1, 8, dtype=torch.float64)
-    seed = (torch.softmax(logits, -1) - torch.nn.functional.one_hot(TARGETS, 8).to(logits.dtype)) / TARGETS.numel()
+    logits = default.values[0][(name, 0)]
+    assert logits.coef(0) is None and logits.lead == Fraction(-1, 2)
+    fluctuation = logits.coef(Fraction(-1, 2))
+    zeros = torch.zeros_like(fluctuation)
+    seed = (torch.softmax(zeros, -1) - torch.nn.functional.one_hot(TARGETS, 8).to(zeros.dtype)) / TARGETS.numel()
+    response = torch.func.jvp(lambda x: torch.softmax(x, -1), (zeros,), (fluctuation,))[1] / TARGETS.numel()
+    cotangent = default.grads[0][(name, 0)]
+    assert torch.allclose(cotangent.coef(0), seed, rtol=1e-12, atol=0)
+    assert torch.allclose(cotangent.coef(Fraction(-1, 2)), response, rtol=1e-12, atol=1e-15)
     key = ("h1", 0)
-    reference = default.movement_rms(key, 0, 1, 8)
-    assert reference > 0
     explicit = _sgd_limit(seed=3)[1].train(TOKENS, TARGETS, 1, loss_grads={name: seed})
-    assert explicit.movement_rms(key, 0, 1, 8) == pytest.approx(reference, rel=1e-9)
     other = _sgd_limit(seed=3)[1].train(TOKENS, TARGETS, 1, loss_grads={name: torch.ones_like(seed)})
-    assert other.movement_rms(key, 0, 1, 8) != pytest.approx(reference, rel=1e-3)
+    assert other.movement_rms(key, 0, 1, 8) != pytest.approx(explicit.movement_rms(key, 0, 1, 8), rel=1e-3)
 
 
 def test_explicit_cotangent_must_match_the_loss_inputs():
