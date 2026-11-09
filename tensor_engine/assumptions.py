@@ -157,6 +157,14 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
+class Rung(Choice):
+    """How far a stated assumption is discharged (`Stated.rung`)."""
+    STATED = "stated"               # taken on trust
+    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
+    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
+    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -171,7 +179,8 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity."""
+    derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
+    confirms or refutes it on the user's module; ``irreducible``: why it is a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -179,6 +188,18 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
+    proved: tuple[str, ...] = ()
+    check: str = ""
+    irreducible: str = ""
+
+    def __post_init__(self):
+        if self.irreducible and (self.proved or self.check):
+            raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+
+    @property
+    def rung(self) -> Rung:
+        return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
+                Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
 
 @dataclass(frozen=True)
