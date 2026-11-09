@@ -74,8 +74,9 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
-from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
+from .assumptions import (BOUNDARY_AVOIDANCE, BOUNDARY_AVOIDANCE_REFUTED, DEPTH_COHERENCE, EXACT_CANCELLATION,
+                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
+                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
                           ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
                           attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
@@ -2695,6 +2696,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             for name, gradient in steps.eps_gradients.items():
                 derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
+        _report_boundaries(graph, derivation)
         for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
@@ -4255,7 +4257,34 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
+    _report_boundaries(graph, derivation)
     return derivation
+
+
+def _report_boundaries(graph: Graph, derivation: Derivation) -> None:
+    """States boundary avoidance refuted (`BOUNDARY_AVOIDANCE_REFUTED`, naming the ops) for each re-selecting op whose
+    margin read (`margin_reads`) vanishes on some ray of the final scales with at least two of its ranked members
+    unselected at the base build (its ``top`` base count); `BOUNDARY_AVOIDANCE` stays only for the others."""
+    reselecting = {op.output.name: op for op in graph.ops if rules.reselects(op)}
+    if not reselecting:
+        return
+    vanishing = {read.op for read, ray in derivation.regimes().items()
+                 if read.op in reselecting and read.diagnostic and read.ratio and ray not in (None, "unknown")}
+    refuted = [name for name in vanishing if _unselected(graph, reselecting[name]) >= 2]
+    if not refuted:
+        return
+    others = any(name not in refuted for name in reselecting)
+    statement = f"{', '.join(sorted(refuted))}: {BOUNDARY_AVOIDANCE_REFUTED.statement}"
+    derivation.stated = tuple(s for s in derivation.stated if others or s is not BOUNDARY_AVOIDANCE) + (
+        replace(BOUNDARY_AVOIDANCE_REFUTED, statement=statement),)
+
+
+def _unselected(graph: Graph, op: Op) -> int:
+    """How many members of its ranked dim a re-selecting op leaves unselected at the base build (0 where its ``top``
+    base count or the dim's base size is undeclared: not decided)."""
+    members = rules.ranking_tensor(rules.ranked(op)).dims[-1].base_size
+    top = next((count.base for count in primitives.of(op).base_counts(op, graph) if count.input == "top"), None)
+    return 0 if members is None or top is None else members - top
 
 
 def _report_balls(graph: Graph, derivation: Derivation) -> None:

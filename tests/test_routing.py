@@ -896,8 +896,9 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "router's own maximality", "boundary avoidance", "balanced exposure",
+            "expert contrast", "router's own maximality", "resonant base constants", "balanced exposure",
             "aligned members"} <= names
+    assert len(names & {"boundary avoidance", "boundary avoidance refuted"}) == 1     # one route: stated or refuted
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
@@ -2250,3 +2251,49 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
     torch.testing.assert_close(torch_ops.route(s * c, v, 2, normalize), out if normalize else out * c, rtol=1e-14,
                                atol=0)
     torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)
+
+
+def _stream_router(members: int, top: int) -> Graph:
+    """A trained router reading a normalised token stream (init n^-1 against a trained scale of 1: its margin read
+    vanishes along width), N = ``members``, k = ``top``."""
+    g = Graph()
+    experts, hidden, vocab = g.dim("experts", base_size=members, experts=1), g.dim("d_model", width=1), g.dim("vocab")
+    x = g.norm(g.linear(g.input("tokens", vocab), hidden, "embed"), "ln")
+    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, hidden, "W_experts"), experts, g.dim("topk", base_size=top),
+                     "routed", normalize=False)
+    g.loss(g.linear(g.norm(routed, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def _dense_router() -> Graph:
+    """A router read straight from a dense input (init n^-1/2: Theta(1) scores at init, no vanishing margin), N = 4,
+    k = 1."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    source = g.input("source", g.dim("in", width=1), encoding="dense")
+    values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
+    routed = g.route(g.act(g.linear(source, members, "W_s"), "sigmoid", "scores"), values, members,
+                     g.dim("top", base_size=1), "routed")
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize("case, refuted", [("N=4, k=2", True), ("N=3, k=2", False), ("dense router", False)])
+def test_boundary_avoidance_is_refuted_on_a_vanishing_margin_with_two_unselected(case, refuted, optimizer):
+    """p25 / task 95: where the init margin vanishes against its trained scale (`margin_reads`, read off the final
+    scales) and N - k >= 2, two unselected members contest the k-th slot and the limiting gap is 0: boundary avoidance
+    is stated refuted, naming the op; at N = k + 1 (no forced tie) and on a router whose margin does not vanish it stays
+    stated. Every re-selecting route states the resonant base constants (not refused)."""
+    sizes = {"N=4, k=2": (4, 2), "N=3, k=2": (3, 2)}
+    graph = _dense_router() if case == "dense router" else _stream_router(*sizes[case])
+    d = derive_for(graph, optimizer)
+    vanishing = {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")}
+    assert vanishing == (set() if case == "dense router" else {"routed"})
+    names = [s.name for s in d.stated]
+    assert ("boundary avoidance refuted" in names, "boundary avoidance" in names) == (refuted, not refuted)
+    assert "resonant base constants" in names
+    if refuted:
+        statement = next(s.statement for s in d.stated if s.name == "boundary avoidance refuted")
+        assert statement.startswith("routed: on a ray where a re-selecting op's init margin vanishes")

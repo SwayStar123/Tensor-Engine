@@ -212,7 +212,7 @@ def route_flip_identity : Prop :=
     route_flip_probability_identity.{0, 0}
 
 /-- Exponent reading of `route_flip_identity` (coefficients generated from the engine).
-    Conditional: a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta `Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common to the members makes sigma over-read -/
+    Conditional: a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta `Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at init only: trained scores are not Gaussian given the seed, p25); a part common to the members makes sigma over-read -/
 def route_flip_scaling : Prop :=
   ∀ (N j r τ β : ℝ), 1 ≤ N → 0 < β →
     (N ^ j) ^ 2 * min 1 ((N ^ r / N ^ τ) ^ β) = (N ^ ((1 : ℝ) * j + ((1 : ℝ) / 2) * (β * min 0 (r - τ)))) ^ 2

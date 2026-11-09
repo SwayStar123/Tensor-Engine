@@ -727,8 +727,9 @@ ROUTE_MARGIN = Stated(
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
     "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
-    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9); a part common "
-    "to the members makes sigma over-read",
+    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at "
+    "init only: trained scores are not Gaussian given the seed, p25); a part common to the members makes sigma "
+    "over-read",
     consequence=("route_flip",))
 
 ROUTE_CROSSING = Stated(
@@ -753,13 +754,29 @@ ROUTER_MAXIMALITY = Stated(
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
     "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, not established "
-    "(training can collapse the scores onto a boundary, Counterexample A). On a ray where the init margin vanishes "
-    "against its trained scale with N - k >= 2, task 95 measured the tie surviving training on the engine's own router "
-    "(task 86's addendum); not certified from structure: unequal selection biases or a common score update keep the "
-    "margin, and a task-loss SGD probe separated the cutoff. Checked at init: a ranking zero or identical across the "
+    "(training can collapse the scores onto a boundary, Counterexample A); where the init margin vanishes against its "
+    "trained scale with N - k >= 2 it is refuted instead (`BOUNDARY_AVOIDANCE_REFUTED`). Checked at init: a ranking "
+    "zero or identical across the "
     "members at any query (the first block's included) is refused (`DegenerateInit`; with a selection bias, while the "
     "bias is equal across members). Of p25's certificates, the Gaussian contrast is checkable only at init, the "
     "analytic score difference only partly from structure, the margin exponent not at all")
+
+BOUNDARY_AVOIDANCE_REFUTED = Stated(
+    "boundary avoidance refuted",
+    "on a ray where a re-selecting op's init margin vanishes against its trained scale (`margin_reads`) and at least "
+    "two members go unselected (N - k >= 2), boundary avoidance after training is refuted with positive probability at "
+    "fixed T: steps move only selected rows, unselected members keep vanishing init scores, so the k-th slot is "
+    "contested by two of them and the limiting gap is 0 surely (measured on the engine's default router: the median "
+    "gap's slope in log d -0.46 under SGD, -0.50 under Adam, against -1/2; Theta(1)-init and E = 3 nulls ~0; 3 seeds, "
+    "d = 256..65536; task 95). The flip term saturates at min(1, step / margin), so no rule is silently wrong; a "
+    "fluctuation-resolved theorem is needed (P34). At N = k + 1 no tie is forced and `BOUNDARY_AVOIDANCE` is stated")
+
+RESONANT_BASE_CONSTANTS = Stated(
+    "resonant base constants",
+    "boundary avoidance and the margin reading take the base constants off two resonances (p25), each a choice of base "
+    "constants of codimension one, not of exponents, so stated, not refused: lr * lambda = 1 under decoupled weight "
+    "decay (the factor 1 - lr lambda annihilates the initial random component of the scores), and a base lr at which "
+    "another trained component sends the stream the scores read to 0 (every score then vanishes at every router lr)")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
