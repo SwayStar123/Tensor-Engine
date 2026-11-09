@@ -903,9 +903,8 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
-    for claim in dict.fromkeys(used):
-        if claim.unattained:
-            found |= primitives.of(op).unattained_inputs(op, claim, graph)
+    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
+        found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 
 
