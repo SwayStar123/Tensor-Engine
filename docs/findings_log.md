@@ -11,9 +11,10 @@ sphere it is false: one block with φ = sin(x^k) has a spherical Jacobian norm o
 Thm 4.1, Cor 4.2, every α > 0). Init transport along the training inputs is depth-uniform and subpolynomial in width
 (p32 Thm 2.1; hypotheses: iid moving frame, stream ε = 0, branch floor ρ > 0; constants ∝ ρ^-p, so at ρ = 1e-6, an
 inference, very large). The Duhamel reading needs only the executed streams (p32 Lemma 8.1). Trained transport does
-not follow from Adam's movement cap: the same φ gives n^((k−1)/2) along one interpolated training input after one Adam
-step (p32 Thm 5.1, α ∈ [½, 1)), for an auxiliary parameter loss (p32: not a counterexample for a loss that is a
-prescribed function of the final output). The clause stays a stated assumption.
+not follow from Adam's movement cap: the same φ gives
+n^((k−1)/2) along one interpolated training input after one Adam step at fixed large L (p32 Thm 5.1, (5.1)), and for
+α ∈ [½, 1) one block's gain is n^(a−β(k−1+α)), a = (k−1)/2, L = n^β (5.2), for an auxiliary parameter loss (p32: not a
+counterexample for a loss that is a prescribed function of the final output). The clause stays a stated assumption.
 
 ## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
 
