@@ -17,7 +17,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
-                   rescaled, unknown_gain, weight_gradient, param_axes, same_axes, suffix_axes)
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _per_statistic(op, t, reduce):
@@ -220,11 +220,12 @@ class Norm(Primitive):
 
     def law(self, op, ins, sweep):
         # its mean square over a feature group is fixed at every position; over a growing one a Gaussian stays one (its
-        # statistic a law-of-large-numbers constant); a gain drawn at init multiplies it by a random factor: not known
+        # statistic a law-of-large-numbers constant) unless a gain of unknown value multiplies it (a scale mixture)
         group = _feature_group(op)
-        if group is None or unknown_gain(op):
+        if group is None:
             return None
-        return "gaussian" if group == "growing" and ins[0] == "gaussian" else "steady"
+        known = op.param is None or unknown_value(op) is None
+        return "gaussian" if group == "growing" and ins[0] == "gaussian" and known else "steady"
 
     def own_gains(self, op):
         # divides by its input's scale, times its gain's sign; a statistic over a growing count of trailing features
@@ -267,7 +268,7 @@ class Norm(Primitive):
         return moment + over.size, None if None in sizes else eps * over.groups / math.prod(sizes)
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; gains are deterministic
+        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
     def constants(self, op, step):
         import torch

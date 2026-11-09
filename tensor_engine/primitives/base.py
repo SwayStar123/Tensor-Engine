@@ -938,9 +938,8 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
-        """The stored parameter at init, ``scale`` being its rule's init scale: entries of std = the base std (1 for
-        unit scaling, else the op's base gain) x scale, drawn from ``ctx.init_law`` (`init_law`; each group member's
-        out x in matrix is one orthogonal draw)."""
+        """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
+        scaling, else the op's base gain) x scale."""
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -1163,6 +1162,35 @@ class OwnGains:
     inexact: str | None = None
 
 
+class Passes:
+    """`OwnGains`' algebra reading only which inputs pass (a gain not None) and whether the gains read
+    the op's parameter value (``read``)."""
+    one = ONE
+    read = False
+
+    def factor(self, op):
+        return ONE
+
+    def param(self, op):
+        self.read = True
+        return ONE
+
+    def size(self, dims):
+        return ONE
+
+    def sign(self, gain):
+        return ONE
+
+    def blocks(self, op):
+        return ONE
+
+    def mul(self, *gains):
+        return None if None in gains else ONE
+
+    def div(self, gain, by):
+        return None if gain is None or by is None else ONE
+
+
 def own_first(inexact: str | None = None) -> OwnGains:
     """The first input's own component passes unchanged, the others' are dropped."""
     return OwnGains(lambda xs, y, a: (a.one,) + (None,) * (len(xs) - 1), inexact)
@@ -1210,18 +1238,13 @@ def unknown_value(op: Op) -> str | None:
     return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
 
 
-def unknown_gain(op: Op) -> str | None:
-    """What leaves a gain's value unknown at init where a traced law does (a normal or kept law; `unknown_value`): its
-    entries are then no known constant (an independent Gaussian gain times a normalised Gaussian has kurtosis 9, not
-    3). None also for a pretrained gain, which carries its loaded value, and for no parameter."""
-    return None if op.param is None or op.param.pretrained is not None else unknown_value(op)
-
-
 def refuse_unknown_gain(op: Op) -> None:
-    """Refuse a reading that takes the gain's value as known (`unknown_gain`), e.g. first-step coefficients."""
-    if unknown := unknown_gain(op):
-        raise NotImplementedError(f"{op.output.name}: its gain {op.param.name} is a {unknown} at init, read here as a "
-                                  "known value")
+    """Refuse first-step coefficients through a gain whose value is unknown at init (`unknown_value`: a random draw, a
+    kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
+    gain times a normalised Gaussian has kurtosis 9, not 3)."""
+    if op.param is not None and (unknown := unknown_value(op)):
+        raise NotImplementedError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                                  f"{unknown} at init, read as a known value")
 
 
 def constant_start(op: Op, shape, scale, ctx):

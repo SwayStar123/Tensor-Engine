@@ -67,8 +67,8 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.route import refresh_routed_support, support_stated
 from .primitives.base import unknown_value
+from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted

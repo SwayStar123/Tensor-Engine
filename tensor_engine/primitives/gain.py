@@ -103,7 +103,7 @@ class Gain(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence()     # its input times a parameter deterministic at init
+        return Dependence()     # its input times a parameter independent of it at init
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.param(op),))
@@ -122,7 +122,7 @@ class Gain(Primitive):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
 
     def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w is deterministic at init
+        return xs[0]                        # w multiplies, independent of x: x's oddness holds
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))

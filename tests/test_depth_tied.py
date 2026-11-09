@@ -374,8 +374,9 @@ def test_measured_tied_gradient_accumulation_is_coherent(alpha):
 def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
     """A pre-norm stream whose block writes ``kind``'s write: a dense input projected before the stream ("injected", the
     same vector in every block) or by each block's own matrix ("projected"), each beside the block's W norm(stream);
-    that input under a fresh dropout mask per block ("dropped"); a gain of the normalised stream ("stream"); a zero-init
-    writer ("zero"); the input shifted by a per-layer buffer ("buffer"); at the fixed multiplier ``scale``."""
+    that input under a fresh dropout mask per block ("dropped") or the block's projection under one ("dropped
+    projection"); a gain of the normalised stream ("stream"); a zero-init writer ("zero"); the input shifted by a
+    per-layer buffer ("buffer"); at the fixed multiplier ``scale``."""
     g = Graph()
     d = g.dim("d", width=1)
     c = g.input("c", g.dim("cond"), encoding="dense")
@@ -386,6 +387,7 @@ def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
              "projected": lambda: g.add(g.linear(c, d, "W_c"), rest, "w"),
              "dropped": lambda: g.add(g.dropout(g.norm(g.input("e", d, encoding="dense"), "e_norm", gain=False),
                                                 name="e_drop"), rest, "w"),
+             "dropped projection": lambda: g.dropout(rest, name="w"),
              "stream": lambda: g.gain(g.norm(h, "ln_s", gain=False), "w", dims=()),
              "zero": lambda: g.linear(g.norm(h, "ln_z", gain=False), d, "W_z", zero_init=True),
              "buffer": lambda: g.add(rest, g.offset(g.norm(g.input("e", d, encoding="dense"), "e_norm", gain=False),
@@ -399,6 +401,7 @@ def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
 
 @pytest.mark.parametrize("kind, carries, mean_zero, unproved", [
     ("injected", True, False, None), ("dropped", True, False, None), ("projected", False, True, None),
+    ("dropped projection", False, True, None),
     ("zero", False, True, None), ("stream", False, False, "the stream evolves with depth"),
     ("buffer", True, False, "offset e_shift reads a per-layer buffer")])
 def test_a_write_splits_into_its_part_identical_in_every_block_and_a_mean_zero_rest(kind, carries, mean_zero, unproved):
@@ -578,23 +581,25 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
             continue
         assert abs(p.mean()) < 4 * p.std() / len(p) ** 0.5
         assert abs(p.pow(2).mean().sqrt() / constant[name][0] - 1) < 0.1, name
-        if InitLaw(init_law) in ENTRY_KURTOSIS:
+        if InitLaw(init_law) == InitLaw.ORTHOGONAL:     # one random direction: its norm is exactly the scale's
+            assert abs(p.norm() / (constant[name][0] * len(p) ** 0.5) - 1) < 1e-4, name
+        else:
             kurtosis = ((p - p.mean()) ** 4).mean() / p.var(unbiased=False) ** 2
             assert abs(kurtosis.item() - ENTRY_KURTOSIS[InitLaw(init_law)]) < 0.4, (name, kurtosis)
 
 
 def test_a_drawn_gain_refuses_the_readings_of_a_known_value():
     """First-step coefficients read a gain as a known value, and a norm with a drawn gain has no Gaussian law (an
-    independent Gaussian gain times a normalised Gaussian has kurtosis 9)."""
+    independent Gaussian gain times a normalised Gaussian has kurtosis 9), only a steady mean square."""
     g = Graph()
     g.init_laws.update(gate="normal", ln="normal")
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     for op in (g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer):
-        with pytest.raises(NotImplementedError, match="random draw at init, read here as a known value"):
+        with pytest.raises(NotImplementedError, match="random draw at init, read as a known value"):
             of(op).first_step(op, None, None, None)
     from types import SimpleNamespace
     norm = g.tensors["ln"].producer
-    assert of(norm).law(norm, ["gaussian"], SimpleNamespace()) is None
+    assert of(norm).law(norm, ["gaussian"], SimpleNamespace()) == "steady"       # not Gaussian: a scale mixture
 
 
 @pytest.mark.parametrize("again", [True, False])
@@ -624,7 +629,10 @@ def test_a_bias_read_by_two_uses_makes_their_contraction_coherent():
     c = g.bias(g.linear(n, d, "C"), "c", zero_init=False, param_name="b")
     g.loss(g.contract(a, c, (d,), "s"))
     (found,) = init_coherence(g)
-    assert found.coherent and "b" in found.reason
+    assert found.coherent and found.reason == "operands share b"
+    a.producer.param.zero_init = True           # a zero b: the operands are odd under A and C
+    (found,) = init_coherence(g)
+    assert not found.coherent
 
 @pytest.mark.parametrize("law", [None, "normal"])
 def test_own_rows_refuse_a_gain_of_unknown_value_on_their_path(law):

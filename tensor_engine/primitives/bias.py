@@ -156,9 +156,8 @@ class Bias(Primitive):
         return d[0] or dp
 
     def init_parity(self, op, xs, sweep):
-        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read is
-        # a source of its own (`lineage` keeps its entries, so slices of it stay apart); any other b breaks x's
-        # oddness, and x's law
+        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
+        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law
         if _reread_draw(op, sweep):
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
         return provenance.par_generic(xs[0]) if _shifts(op, sweep) else xs[0]

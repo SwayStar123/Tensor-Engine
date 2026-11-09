@@ -13,7 +13,7 @@ from .graph import Graph, Op, Tensor
 from .param_geometry import param_geometry
 from .exponents import ONE
 from .primitives import differs_at_init, of
-from .primitives.base import MOVES_COORDINATES
+from .primitives.base import MOVES_COORDINATES, Passes
 from .rulelang import Flag, walk
 
 
@@ -143,35 +143,6 @@ class _Mean:
 
 MEAN_ZERO = "mean zero"
 WHOLE, ZERO_MEAN = _Mean(True, None), _Mean(False, MEAN_ZERO)
-
-
-class Passes:
-    """`primitives.base.OwnGains`' algebra reading only which inputs pass (a gain not None) and whether the gains read
-    the op's parameter value (``read``)."""
-    one = ONE
-    read = False
-
-    def factor(self, op):
-        return ONE
-
-    def param(self, op):
-        self.read = True
-        return ONE
-
-    def size(self, dims):
-        return ONE
-
-    def sign(self, gain):
-        return ONE
-
-    def blocks(self, op):
-        return ONE
-
-    def mul(self, *gains):
-        return None if None in gains else ONE
-
-    def div(self, gain, by):
-        return None if gain is None or by is None else ONE
 
 
 def _symmetric_draw(op: Op) -> bool:
