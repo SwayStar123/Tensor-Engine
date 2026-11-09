@@ -31,6 +31,7 @@ from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
 
 DATA = "data"                   # the atom of every graph input
+JOINT = "joint flip"            # the parity key `_joint` reads a candidate set's flip under
 OTHER = "@"                     # suffix: the other layers' copies of a layer-local parameter
 SWEEP_BUDGET = provenance.SWEEP_BUDGET      # a stream's facts that still change after it are unknown
 
@@ -46,6 +47,7 @@ class Facts:
     atoms: dict[str, frozenset[str] | None] = field(default_factory=dict)
     parity: dict[str, Parity] = field(default_factory=dict)
     sliced: dict[str, dict[str, frozenset[tuple]]] = field(default_factory=dict)
+    joint: dict[str, frozenset[str] | None] = field(default_factory=dict)  # a set of flips it is odd under jointly
     draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     unsettled: frozenset[str] = frozenset()  # streams whose facts did not settle within SWEEP_BUDGET
@@ -58,6 +60,10 @@ class Facts:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
         atoms = self.atoms_of(t, phase)
         return atoms is not None and atom not in atoms
+
+    def symmetric(self, t: Tensor, phase: Phase = Phase.INIT) -> bool:
+        """Whether ``t`` is odd under one certified flip or the joint flip of several: its law is symmetric."""
+        return phase is Phase.INIT and (bool(self.odd_flips(t)) or self.joint[t.name] is not None)
 
     def odd_flips(self, t: Tensor, phase: Phase = Phase.INIT) -> frozenset[str]:
         """The certified flips ``t`` is exactly odd under: its law is symmetric, also given every other atom."""
@@ -135,6 +141,7 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     for name in facts.unsettled:                        # what still changes may reach everything after its start
         for t in _after(graph, streams[name].stream):
             facts.atoms[t.name], facts.parity[t.name], facts.sliced[t.name] = None, _unknown(flips), {}
+            facts.joint[t.name] = None
     return facts
 
 
@@ -163,17 +170,17 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: frozenset, flips: frozenset) -> Facts:
     from .primitives import of
     facts = Facts(draws=draws, flips=flips)
-    atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
+    atoms, parity, sliced, joint = facts.atoms, facts.parity, facts.sliced, facts.joint
     for t in graph.tensors.values():
         if t.producer is None:
-            atoms[t.name], parity[t.name], sliced[t.name] = frozenset({DATA}), Parity(), {}
+            atoms[t.name], parity[t.name], sliced[t.name], joint[t.name] = frozenset({DATA}), Parity(), {}, None
     for op in graph.ops:
         name = op.output.name
         prim = of(op)
         own = param_atom(op, zero)
         ins = [atoms[t.name] for t in op.inputs]
         if zeros.get(name):                             # exactly zero: a function of nothing
-            atoms[name], parity[name], sliced[name] = frozenset(), Parity(), {}
+            atoms[name], parity[name], sliced[name], joint[name] = frozenset(), Parity(), {}, None
         else:
             noise = frozenset({f"noise:{name}"}) if prim.noise_channel(op) is not None else frozenset()
             atoms[name] = None if None in ins else frozenset().union(*ins, {own} - {None}, noise)
@@ -182,13 +189,39 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: fro
             parity[name] = Parity.of(prim.flip_parity(op, xs, w))
             sliced[name] = _sliced(op, prim, [None if zeros.get(t.name) else sliced[t.name] for t in op.inputs],
                                    ins, w, flips)
+            joint[name] = _joint(op, prim, [None if zeros.get(t.name) else (joint[t.name], ins[i])
+                                            for i, t in enumerate(op.inputs)],
+                                 None if w is None else (frozenset({own}) if own in flips else None, frozenset({own}) - {None}))
         if name in written:
+            joint[name] = None                          # the other layers' writes are not odd under it
             layers_atoms, layers_parity = written[name]
             atoms[name] = None if atoms[name] is None or layers_atoms is None else atoms[name] | layers_atoms
             parity[name] = par_merge(parity[name], layers_parity)
             sliced[name] = {k: v for k, v in sliced[name].items()
                             if layers_atoms is not None and k not in layers_atoms}
     return facts
+
+
+def _joint(op: Op, prim, ins: list, w) -> frozenset[str] | None:
+    """A set of certified flips the output is odd under jointly (`Facts.joint`), from each slot's (set, atoms) (None:
+    an exactly zero slot): each slot's own set, then their union, read through the op's own rule (`flip_parity`) with
+    a slot odd under the candidate where its set lies in it and it is independent of the rest, invariant where it is
+    independent of all of it."""
+    slots = [*ins, w]
+    candidates = [s for s, _ in filter(None, slots) if s is not None]
+    for flips in dict.fromkeys([*candidates, frozenset().union(*candidates)] if candidates else []):
+        def under(slot):
+            if slot is None:
+                return None
+            own, atoms = slot
+            if atoms is None:
+                return Parity.of({JOINT: 0})
+            if own is not None and own <= flips and not atoms & (flips - own):
+                return Parity.of({JOINT: -1})
+            return Parity() if not atoms & flips else Parity.of({JOINT: 0})
+        if Parity.of(prim.flip_parity(op, [under(x) for x in ins], under(w))).get(JOINT) == -1:
+            return flips
+    return None
 
 
 def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, flips: frozenset) -> dict:
@@ -270,8 +303,9 @@ def independent_of_weight(facts: Facts, op: Op) -> bool:
 
 
 def symmetric_input(facts: Facts, op: Op) -> bool:
-    """The op's input is odd under a certified flip: its law is symmetric given every other atom."""
-    return bool(facts.odd_flips(op.inputs[0]))
+    """The op's input is odd under a certified flip, or the joint flip of several: its law is symmetric given every
+    other atom."""
+    return facts.symmetric(op.inputs[0])
 
 
 def centred_members(facts: Facts, op: Op) -> bool:
