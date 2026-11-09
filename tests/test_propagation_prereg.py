@@ -16,7 +16,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CAPPED_ISSUE, CASE_KEYS, DATA, DERIVED, OLD
+from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, CASE_KEYS, DATA, DERIVED, OLD
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -75,14 +75,6 @@ SHARES_TOO_COMPLEX = {
                     "the indexers keep their None share"),
 }
 # Adam's capped uses per DeepSeek version, in contraction order
-CAPPED_USES = {
-    "deepseek_v4": [f"blocks.0.moe{i}.body.{use}" for i in (1, 2) for use in ("router.weight", "w_gate", "w_up")],
-    "deepseek_v41": ["enc.0.moe.body.router.weight", "enc.0.moe.body.w_gate", "enc.0.moe.body.w_up",
-                     "enc_collapse.fn.weight", "wkv_global.weight", "dec.0.attn.body.wkv.weight",
-                     "dec.0.moe.body.router.weight", "dec.0.moe.body.w_gate", "dec.0.moe.body.w_up"],
-}
-
-
 class _Capped:
     """Equal to the `CAPPED_ISSUE` pinning ``use``."""
     __hash__ = None

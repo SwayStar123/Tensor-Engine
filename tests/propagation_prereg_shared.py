@@ -16,3 +16,10 @@ CASE_KEYS = [key for key in sorted(DERIVED) if key not in FRONTIER_KEYS]
 CAPPED_ISSUE = re.compile(rf"{re.escape(UNSETTLED_SHARES)}read by (\S+) are not derived \(a reduced scale of \d+ "
                           rf"monomials \(more than {MAX_MONOMIALS}\)\): read as the whole change built \(the "
                           rf"operator-norm bound\)")
+# the uses pinned at the bound on the full replicas under Adam, in issue order (`CAPPED_ISSUE`)
+CAPPED_USES = {
+    "deepseek_v4": [f"blocks.0.moe{i}.body.{use}" for i in (1, 2) for use in ("router.weight", "w_gate", "w_up")],
+    "deepseek_v41": ["enc.0.moe.body.router.weight", "enc.0.moe.body.w_gate", "enc.0.moe.body.w_up",
+                     "enc_collapse.fn.weight", "wkv_global.weight", "dec.0.attn.body.wkv.weight",
+                     "dec.0.moe.body.router.weight", "dec.0.moe.body.w_gate", "dec.0.moe.body.w_up"],
+}

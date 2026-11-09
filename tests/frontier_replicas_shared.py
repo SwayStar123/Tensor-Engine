@@ -56,7 +56,7 @@ from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import CAPPED_ISSUE, DERIVED, FRONTIER_KEYS
+from tests.propagation_prereg_shared import CAPPED_ISSUE, CAPPED_USES, DERIVED, FRONTIER_KEYS
 from tests.test_mhc_depth import behind_sinkhorns, mixing_logits, upper_gradients
 
 
@@ -314,6 +314,8 @@ def define_tests(namespace):
             row_coupled = row_coupled[len(capped):]
             shares = d.assumptions.propagation
             assert capped and all(shares.share(use) == ONE for use in capped)
+            if registry(replica_tier)[model] is REPLICAS[model]:    # a reduced replica of fewer blocks pins fewer uses
+                assert capped == CAPPED_USES[model]
             # beside the pinned ones, exact shares kept: None for the uses whose input reaches parameters only through a
             # stop-gradient (the indexers)
             carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
