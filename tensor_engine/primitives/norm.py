@@ -130,9 +130,6 @@ class Norm(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def certificates(self, op):
-        return {LAYER_NORM_UNCORRELATED: _uncorrelated_features}
-
     def stated(self, op, assumptions=None):
         layer = op.attrs.get("norm_kind", "rms") == "layer"
         return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())
@@ -285,7 +282,7 @@ class Norm(Primitive):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
     def odd_slots(self, op):
-        return 0, PARAM                     # every kind is odd in x (centring and the statistic included); the gain is linear
+        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
     def constants(self, op, step):
         import torch
@@ -465,15 +462,6 @@ def radial_share(op, x, eps):
         x = x - x.mean(dims, keepdim=True)
     ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
     return eps / (ms + eps)
-
-
-def _uncorrelated_features(facts, op) -> bool:
-    """A statistic over the trailing feature dims only, whose input is odd one coordinate at a time along each
-    (`measurable.Facts.sliced_along`): flipping coordinate i's slice negates x_i alone, so E[x_i x_j] = 0 for i != j."""
-    over, x = op.attrs["over"], op.inputs[0]
-    first = len(x.dims) - len(over.extents)
-    return (over.axes is None and over.groups == 1 and op.attrs.get("channel_axis") is None and first >= 0
-            and x.dims[first:] == tuple(over.extents) and all(facts.sliced_along(x, k) for k in range(first, len(x.dims))))
 
 
 def _feature_statistics(op) -> None:

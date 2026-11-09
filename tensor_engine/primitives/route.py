@@ -37,7 +37,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .. import measurable, provenance, rulelang, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
@@ -134,8 +134,7 @@ UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
     "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
-    "weights, or outputs correlated with their scores (in training), add more coherently. Discharged where each "
-    "member's output flips alone under a certified slice flip the scores do not depend on (`measurable.centred_members`)",
+    "weights, or outputs correlated with their scores (in training), add more coherently",
     consequence=("route_forward", "route_flip"))
 
 UNCORRELATED_OWN_CHANGES = Stated(
@@ -244,9 +243,6 @@ class Route(Primitive):
             if op.attrs["normalize"]:
                 sums += (backward_sum("normaliser gradient", top, d),)
         return sums
-
-    def certificates(self, op):
-        return {UNCORRELATED_MEMBERS: measurable.centred_members}
 
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
