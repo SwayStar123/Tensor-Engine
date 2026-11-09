@@ -10,11 +10,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
+from functools import cache
 
 from .assumptions import Stated
 from .exponents import Mono
 from .graph import Dim, Op, Tensor
-from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, neg_log1m_bounds
+from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
@@ -342,7 +343,7 @@ def _h_upper(draws: Decimal, y: Decimal) -> Decimal:
     return min(ONE, UP.divide(UP.multiply(draws, expm1_bounds(y).hi), expm1_bounds(z).lo))
 
 
-def _ratio(u: float) -> float:
+def _ratio(u: float | Decimal) -> float:
     """A float at most e^u (inf only where e^u exceeds the largest float)."""
     bound = exp_bounds(Decimal(u)).lo
     ratio = float(bound)
@@ -374,17 +375,26 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
     A, B, P0, Q0 = I.of(a), I.of(b), I.of(draws.base), I.of(Fraction(covered.base) / Fraction(draws.base))
     bound = Decimal(tolerance)
 
-    def at(u: float) -> tuple[I, I]:        # (P, y) at log ratio u (P floored at 1: rounding at the ray's end)
-        P, q = P0 * exp(A * I.of(u)), Q0 * exp(B * I.of(u))
-        return I(max(P.lo, ONE), max(P.hi, ONE)), I(neg_log1m_bounds(q.lo).lo, neg_log1m_bounds(q.hi).hi)
+    @cache
+    def at(u: float | I) -> tuple[I, I]:        # (P, y); endpoint boxes intersect the exact ray's domain
+        point = start if lows and u == low else u
+        point = point if isinstance(point, I) else I.of(point)
+        P, q = P0 * exp(A * point), Q0 * exp(B * point)
+        if isinstance(u, I) or (lows and u == low):
+            P, q = I(max(P.lo, ONE), P.hi), I(q.lo, min(q.hi, ONE))
+            if P.lo > P.hi or q.lo > q.hi:
+                raise ArithmeticError("coverage endpoint enclosure misses the ray")
+        return P, I(neg_log1m_bounds(q.lo).lo, neg_log1m_bounds(q.hi).hi)
 
     def parts(P: I, y: I) -> tuple[I, I]:   # psi(P y) and a + b phi(y)
         return _psi(P * y), A + B * _phi(y)
 
-    def most(u1: float, u2: float) -> Decimal:        # an upper bound on |slope| over [u1, u2]
+    def most(u1: float, u2: float | I) -> Decimal:        # an upper bound on |slope| over [u1, u2]
         (p1, y1), (p2, y2) = at(u1), at(u2)
         P, y = I(min(p1.lo, p2.lo), max(p1.hi, p2.hi)), I(min(y1.lo, y2.lo), max(y1.hi, y2.hi))
-        psi, rate = parts(P, y)
+        # b < 0 and a + b < 0 imply d log(P y) / du = a + b phi(y) < 0.
+        z = I((p2 * y2).lo, (p1 * y1).hi) if b < 0 else P * y
+        psi, rate = _psi(z), A + B * _phi(y)
         return min((psi * rate).magnitude(), (A * psi + B * I(psi.lo, _h_upper(P.lo, y.lo))).magnitude())
 
     def departs(u: float) -> bool:
@@ -406,15 +416,22 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
         least = I(psi.lo, psi.lo)
         return rate.hi <= 0 and max((A * least + B).magnitude(), (A + B * least).magnitude()) <= bound
 
-    # the ray's ends (proposals): q <= 1 and P >= 1 as rate u <= end, an upper end for a positive rate, a lower one
-    # for a negative
-    lp0 = math.log(draws.base)
-    lq0 = math.log(covered.base) - lp0
-    lows, highs = [-math.inf], [math.inf]
-    for end, rate in ((-lq0, float(b)), (lp0, -float(a))):
+    # Enclose the exact ray ends before proposing float search points inside them.
+    lp0 = I(ln_bounds(P0.lo).lo, ln_bounds(P0.hi).hi)
+    lq0 = I(ln_bounds(Q0.lo).lo, ln_bounds(Q0.hi).hi) if Q0 != I(ONE, ONE) else I(ZERO, ZERO)
+    lows, highs = [], []
+    for end, rate in ((-lq0, b), (lp0, -a)):
         if rate:
-            (lows if rate < 0 else highs).append(end / rate)
-    low, high = max(lows), min(highs)
+            (lows if rate < 0 else highs).append(end * I.of(1 / rate))
+    lower = I(max(e.lo for e in lows), max(e.hi for e in lows)) if lows else I(-INF, -INF)
+    upper = I(min(e.lo for e in highs), min(e.hi for e in highs)) if highs else I(INF, INF)
+    low, high = float(lower.hi), float(upper.lo)
+    if math.isfinite(low) and Decimal(low) < lower.hi:
+        low = math.nextafter(low, math.inf)
+    if math.isfinite(high) and Decimal(high) > upper.lo:
+        high = math.nextafter(high, -math.inf)
+    start = I(lower.lo, Decimal(low))
+    finish = I(Decimal(high), upper.hi)
     if low == -math.inf:
         low = min(high, 0.0) - 1
         for _ in range(COVERAGE_STEPS):
@@ -425,15 +442,15 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
             return None
     u, width = low, 1.0
     for _ in range(COVERAGE_STEPS):
-        if u >= high:
-            return _ratio(high)
         if high == math.inf and holds_beyond(u):
             return math.inf
         end = min(u + width, high)
-        if most(u, end) <= bound:
+        if most(u, finish if end == high else end) <= bound:
+            if end == high:
+                return _ratio(upper.lo)
             u, width = end, 2 * width
         elif departs(u) or end - u < COVERAGE_RESOLUTION:
-            return _ratio(u)
+            return _ratio(lower.lo if lows and u == low else u)
         else:
             width = (end - u) / 2
     return None

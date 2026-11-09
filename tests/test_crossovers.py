@@ -4,6 +4,7 @@ moves and how (`Derivation.crossover_reach`)."""
 import math
 from dataclasses import replace
 from fractions import Fraction
+from time import perf_counter
 
 import mpmath as mp
 import pytest
@@ -443,8 +444,9 @@ def _first_departure(draws, covered, along, dropped, tolerance, decades=8, digit
         assert excess(grid[0]) < 0
         for left, right in zip(grid, grid[1:]):
             if excess(right) > 0:
-                return float(mp.exp(mp.findroot(excess, (left, right), solver="bisect", tol=1e-30)))
-        return float(mp.exp(high)) if high < mp.log(mp.mpf(10) ** decades) else math.inf
+                return mp.exp(mp.findroot(excess, (left, right), solver="bisect", maxsteps=4 * digits,
+                                          tol=mp.mpf(10) ** (-digits + 10)))
+        return mp.exp(high) if high < mp.log(mp.mpf(10) ** decades) else math.inf
 
 
 @pytest.mark.parametrize("draws, covered, along, dropped", [
@@ -531,8 +533,27 @@ def test_a_coverage_departure_a_hair_below_the_largest_float_is_finite():
     reported finite: the certified prefix's end is rounded down, never up to inf."""
     tolerance = 0.006428914463400074
     expected = _first_departure(2000, 1000, 2, Fraction(-1, 100), tolerance, decades=309, digits=100)
+    started = perf_counter()
     found = _coverage(2000, 1000, 2, Fraction(-1, 100)).max_ratio(tolerance)
-    assert expected < math.inf and found < math.inf and found == pytest.approx(expected, rel=1e-6)
+    elapsed = perf_counter() - started
+    with mp.workdps(100):
+        assert 0 < mp.mpf(found) <= expected < mp.mpf(float.fromhex('0x1.fffffffffffffp+1023'))
+        assert mp.mpf(found) / expected > 1 - mp.mpf('1e-12')
+    assert elapsed < 1
+
+
+@pytest.mark.parametrize("draws, covered, along, tolerance", [
+    (10, 5, Fraction(-1), 2),
+    (22, 11, Fraction(-5020873643994785, 1152921504606846976), 0.15),
+])
+def test_a_coverage_ray_endpoint_is_rounded_conservatively(draws, covered, along, tolerance):
+    """Constant q: the slope stays within tolerance until P = 1, including a ray ending just below float overflow."""
+    found = _coverage(draws, covered, along, along).max_ratio(tolerance)
+    with mp.workdps(100):
+        endpoint = mp.exp(mp.log(draws) / (-mp.mpf(along.numerator) / along.denominator))
+        assert abs(mp.mpf(along.numerator) / along.denominator) < tolerance
+        assert 0 < mp.mpf(found) <= endpoint
+        assert mp.mpf(found) / endpoint > 1 - mp.mpf('1e-14')
 
 
 def test_a_coverage_refuses_a_covered_count_that_does_not_shrink():
