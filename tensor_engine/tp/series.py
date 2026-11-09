@@ -40,11 +40,9 @@ from fractions import Fraction
 import torch
 
 WINDOW = Fraction(1)
-# Parts of different parity kept apart in one order (`Term.of`); beyond them the pair differing in the fewest keys (then
-# the weakest) merges into one of mixed parity in those keys: conservative (a moment it no longer zeroes is sampled), and
-# a source both parts are odd under stays odd. The slices of a random init (`LimitModel._slices`) carry the whole init's key as well, so a
-# merge loses only the slices' exactness, never what one source per init gives; an init holds its own slices apart
-# (`program.with_init`), at most `program.SLICES`.
+# Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
+# merges into mixed parity where they differ (conservative). Slices carry their init's key too (`LimitModel._slices`), so a merge never loses
+# what one source per init gives; an init holds its slices apart (`program.with_init`).
 MAX_PARTS = 6
 ENUMERATED_DEGREE = 8  # Explicit mixed-direction combinations are manageable through this degree.
 DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many evaluations in the degree.
@@ -134,10 +132,21 @@ def derivation_origin(*terms: tuple[Fraction, "Series", Term]) -> Origin:
 def sum_origin(*origins: Origin) -> Origin:
     return origins[0] if origins and all(origin is origins[0] for origin in origins) else Origin.MIXED
 
-def _lost(a: tuple, b: tuple) -> int:
-    """The parity keys and families on which two parts differ: what merging them (`Term.of`) makes mixed or shared."""
+def _lost(a: tuple, b: tuple, shared: dict) -> int:
+    """What merging two parts (`Term.of`) loses: each key odd in one of them only, weighted by ``shared`` (the number of
+    parts odd under it: an init's whole key, odd in all its slices, outweighs one slice's), and each other key or
+    family on which they differ, weighing one."""
     (_, p, d, _), (_, q, e, _) = a, b
-    return ((p.odd ^ q.odd) | (p.mixed ^ q.mixed)).bit_count() + (d.mask ^ e.mask).bit_count()
+    odd = p.odd ^ q.odd
+    rest = ((p.mixed ^ q.mixed) & ~(p.odd | q.odd)).bit_count() + (d.mask ^ e.mask).bit_count()
+    return rest + sum(shared[bit] for bit in _bits(odd))
+
+
+def _bits(mask: int):
+    while mask:
+        bit = mask & -mask
+        yield bit
+        mask ^= bit
 
 
 @dataclass
@@ -175,8 +184,12 @@ class Term:
         if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
             comps = [(c, p, d, float(c.detach().abs().max())) for c, p, d in comps]
             while len(comps) > bound:
-                i, j = min(itertools.combinations(range(len(comps)), 2),
-                           key=lambda ij: (_lost(comps[ij[0]], comps[ij[1]]), comps[ij[0]][3] + comps[ij[1]][3]))
+                shared: dict = {}
+                for cp in comps:
+                    for bit in _bits(cp[1].odd):
+                        shared[bit] = shared.get(bit, 0) + 1
+                i, j = min(itertools.combinations(range(len(comps)), 2), key=lambda ij: (
+                    _lost(comps[ij[0]], comps[ij[1]], shared), comps[ij[0]][3] + comps[ij[1]][3]))
                 (c1, p1, d1, _), (c2, p2, d2, _) = comps[i], comps[j]
                 c = c1 + c2
                 comps = [(c, par_merge(p1, p2), d1 | d2, float(c.detach().abs().max()))] + [

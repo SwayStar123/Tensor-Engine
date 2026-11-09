@@ -420,12 +420,12 @@ class Route(Primitive):
         within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
         degree 0, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim), times the
         route scale."""
-        from ..tp.select import NOISY_GAP, topk_mask
+        from ..tp.select import NOISY_GAP, selector_noise, topk_mask
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
         keep, ties, unresolved = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape,
-                                           noise=scores.noise and scores.noise())
+                                           noise=selector_noise(scores, model.issue, op.output.name))
         if ties:
             model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
                         "member index)")

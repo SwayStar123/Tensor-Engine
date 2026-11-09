@@ -37,8 +37,57 @@ from ..provenance import OWN, Parity, source_mask
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
 VIEW = "#"            # a source carried onto other dims by a regroup (`Layout.regrouped`)
 FOLDS = 1 << 16       # parities `Layout._folded` keeps folded (a fold is a function of the parity)
-UNREPRESENTED = "the CLT of a sum odd only under inits summed out before (x . y for x = W u, y = W v) is not represented"
+UNREPRESENTED = ("a sum odd only under random inits summed out before (as x . y for x = W u, y = W v with one W) has an "
+                 "exactly zero LLN limit, and its CLT fluctuation, correlated across coordinates by the shared draws, is not "
+                 "represented")
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
+
+
+@dataclass(frozen=True)
+class Unknown:
+    """Noise not tracked (`Node.noise`): ``where`` names the value that does not carry it."""
+    where: str
+
+
+def exact() -> Series:
+    """The noise of a value that samples no mean (an input, a parameter at init)."""
+    return Series()
+
+
+def noises(nodes) -> list | Unknown:
+    """The nodes' noises, or the first `Unknown` among them."""
+    out = []
+    for x in nodes:
+        n = x.noise()
+        if isinstance(n, Unknown):
+            return n
+        out.append(n)
+    return out
+
+
+def bound(series: list, shape: tuple) -> Series:
+    """Standard errors added linearly per order at ``shape``: a run's noises share its particles (h . h, s + s), so
+    they are not independent, and the sum bounds the root sum of squares."""
+    total: dict = {}
+    for x in series:
+        for e, t in x.terms.items():
+            n = t.coef.expand(shape)
+            total[e] = n + total[e] if e in total else n
+    return Series({e: Term(v, {}) for e, v in total.items()})
+
+
+def carried(fn, noise: Series, shape: tuple, where: str) -> Series | Unknown:
+    """``noise`` through a fixed linear map: fn of it, if fn bounds the map of any signs of it (a selection, a regroup,
+    a sum: |fn(s n)| <= fn(n)); else `Unknown`."""
+    out = Series()
+    for e, t in noise.terms.items():
+        n = t.coef.expand(shape).contiguous()
+        signs = 1 - 2 * (torch.arange(n.numel()) % 2).reshape(n.shape).to(n.dtype)
+        mapped, flipped = fn(n), fn(n * signs)
+        if bool((mapped < 0).any()) or not bool((flipped.abs() <= mapped * (1 + 1e-9) + 1e-300).all()):
+            return Unknown(where)
+        out.add_term(e, mapped, {})
+    return out
 
 
 def check_regroups(graph: Graph, base: dict) -> None:
@@ -137,11 +186,13 @@ class Layout:
         return name if keyed is None else keyed[0]
 
     def along(self, parity: dict, dims, kept) -> Parity:
-        """The part of ``parity`` that can zero a sum over the particles of ``dims``, its summands also varying along the
-        growing axes ``kept``: the sources varying along a summed dim, and those summed out before (`_masks`). A source
-        varying only along ``kept``, or of fixed size, is one draw shared by every particle (e.g. a value copied along the
-        summed dim by `expand`): its flip zeroes only the mean over draws. A regroup maps the dims of the keys it carries
-        (`regrouped`); dims are per index space (`spaces.split`). (Unregistered keys are kept.)"""
+        """The part of ``parity`` that can zero a sum over the particles of ``dims`` whose summands also vary along the
+        growing axes ``kept``: the sources whose entries vary along a summed dim, and those summed out before (`_masks`).
+        A source varying only along ``kept``, or of fixed size, is one draw shared by every particle of the sum (a weight
+        of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part odd
+        under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over draws. A
+        regroup maps the dims of the keys it carries (`regrouped`); dims are per index space (`spaces.split`).
+        (Unregistered keys are kept.)"""
         names = self._names(dims)
         folded = self._folded(parity)      # first: folding can register a view `_masks` must see
         drop, derived, summed_out = self._masks(names, self._names(kept))
@@ -154,9 +205,11 @@ class Layout:
         return frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
 
     def _masks(self, names: frozenset[str], kept: frozenset[str]) -> tuple[int, int, int]:
-        """The bits of (the sources `along` drops, every derived key, the sources summed out before). Summed out: varying
-        only along growing dims neither summed nor kept, so the summands read it through earlier sums (as W u reads u);
-        the limit's moments are deterministic functions of its moments, so a part odd under it has a zero LLN limit."""
+        """(the bits of the sources `along` drops for a sum over ``names`` with the summands varying along ``kept``, the
+        bits of every derived key, the bits of the sources summed out before). Summed out: varying along growing dims
+        that are neither summed nor kept, so the summands depend on it only through earlier sums over its entries (as
+        W u depends on u). The limit's moments are deterministic functions of such a source's moments, and a flip of it
+        is a symmetry of their law, so a part odd under it has an exactly zero LLN limit (`sum_of`)."""
         masks = self._along_masks.get((names, kept))
         if masks is None:
             varying = (*self.sources.items(), *((key, dims) for key, (_, dims) in (*self.derived.items(),
@@ -296,12 +349,13 @@ class Layout:
         return coef, power
 
     def sum_of(self, parity: dict, dims, kept) -> tuple[float, Fraction, bool]:
-        """(coefficient, power of r, CLT) turning a sum over the particles of ``dims`` of a part of this parity (summands
-        also varying along ``kept``) into the true sum: along the growing dims an odd source (`along`) varies along, a CLT
-        sum (sqrt(base / V), r^1/2: its LLN limit is exactly zero); along the others a law of large numbers (base / V,
-        r^1). Coefficient 0: odd only under sources summed out before, a zero LLN whose CLT the particle sum misses (the
-        summands share those draws: d^-1/2 (W u) . (W v) has variance 2, its particle sum 1). An odd source of unknown
-        dims splits only a sum over one growing dim."""
+        """(coefficient, power of r, CLT) turning a sum over the particles of ``dims`` of a part of this parity, whose
+        summands also vary along the growing axes ``kept``, into the true sum: along the growing dims one of its odd
+        sources (`along`) varies along, independent sign-symmetric draws, a CLT sum (sqrt(base / V), r^1/2: its LLN limit
+        is exactly zero); along the others a law of large numbers (base / V, r^1). A part odd only under sources summed out
+        before (`_masks`) has coefficient 0: its LLN limit is exactly zero, and its CLT is not the particle sum, as its
+        summands share those draws (for x = W u, y = W v with one W, d^-1/2 x . y has variance 2, its particle sum 1).
+        An odd source of unknown dims splits only a sum over one growing dim."""
         growing = [d for d in dims if isinstance(d, Dim) and self.grows(d)]
         names = self._names(growing)
         odd = Parity.of(self.along(parity, growing, kept))
@@ -340,9 +394,9 @@ class Layout:
 
 
 class Node:
-    """A tape value with its series, physical layout, mask, accumulated cotangent, and ``noise``: None, or a function
-    giving the standard errors of its orders' sampled law-of-large-numbers parts (`Tape.bilinear`) as a series, or None
-    where they are not known."""
+    """A tape value with its series, physical layout, mask, accumulated cotangent, and ``noise``: a function giving
+    the standard errors of its orders' sampled means (`Tape.bilinear`) as a series (empty: exact, `exact`), or `Unknown`
+    (the default: an op that does not carry it)."""
     __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "name", "mask", "noise")
 
     def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = "", mask: torch.Tensor | None = None):
@@ -351,7 +405,7 @@ class Node:
             label = f"{name}: " if name else ""
             raise ValueError(f"{label}TP physical rank {len(shape)} does not match axes {axes}")
         self.value, self.axes, self.shape, self.name, self.mask = value, axes, shape, name, mask
-        self.noise = None
+        self.noise = lambda: Unknown(name)
         self.clear()
 
     def clear(self) -> None:
@@ -514,6 +568,7 @@ class Tape:
             for e, t in x.terms.items():
                 out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()], t.origin)
         node = Node(out.prune(), axes, shape, name)
+        node.noise = lambda: ns if isinstance(ns := noises((a, b)), Unknown) else bound(ns, shape)
 
         def vjp(g: Series):
             return [self._summed_map(g, lambda c: self._unbroadcast(c, x.shape), _broadcast_dims(node.axes, x.axes), x.axes,
@@ -522,8 +577,7 @@ class Tape:
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
         node = Node(x.value.times(s), x.axes, x.shape, name)
-        if x.noise is not None:
-            node.noise = lambda: None if (n := x.noise()) is None else n.scale(abs(s.coef), s.exp)
+        node.noise = lambda: n if isinstance(n := x.noise(), Unknown) else n.scale(abs(s.coef), s.exp)
 
         def vjp(out: Node):     # x . g is unchanged: s x . g / s (a covered part stays covered)
             plain = [] if out.grad is None else [(out.grad.times(s), _scale(out.cotangent()))]
@@ -542,6 +596,7 @@ class Tape:
             for _, parity, _ in t.parts():
                 self.layout.keeps_derived_axes(parity, axes, name)
         node = Node(out, axes, shape, name)
+        node.noise = lambda: self._carried(fn, x, name)
         inverse = tuple((after, before) for before, after in segments)
 
         def vjp(g: Series):
@@ -563,6 +618,8 @@ class Tape:
         value = self._summed_map(x.value, fn, over, axes, name, lambda p: self.layout.collapsed(p, axes), self.fluctuations,
                                  "forward")
         node = Node(value, axes, tuple(fn(x.zeros(self.dtype)).shape), name)
+        if not any(isinstance(d, Dim) and self.layout.grows(d) for d in over):    # a sum over growing dims samples means
+            node.noise = lambda: self._carried(fn, x, name)
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
@@ -571,7 +628,15 @@ class Tape:
 
     def detach(self, x: Node, name: str = "") -> Node:
         """The same value with no gradient flowing back through it (the executor's ``detach``)."""
-        return Node(x.value, x.axes, x.shape, name, x.mask)
+        node = Node(x.value, x.axes, x.shape, name, x.mask)
+        node.noise = x.noise
+        return node
+
+    @staticmethod
+    def _carried(fn, x: Node, where: str) -> Series | Unknown:
+        """x's noise through the fixed linear map ``fn`` (`carried`)."""
+        n = x.noise()
+        return n if isinstance(n, Unknown) or n.is_zero else carried(fn, n, x.shape, where)
 
     def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
         """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
@@ -604,8 +669,7 @@ class Tape:
                                 dropped=lambda: self.dropped.add(name), unrepresented=lambda: self.unrepresented(name))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
-        if moment:
-            node.noise = lambda: self._sampled(fn, a.value, b.value, shift, moment, axes)
+        node.noise = lambda: self._bilinear_noise(fn, a, b, shift, moment, axes, shape, name)
         operands = (a, b)
 
         def pull(i: int, g: Series, other: Series | None = None) -> Series:
@@ -633,6 +697,26 @@ class Tape:
             exact = None if out.cov is None else self._weighted(fn, out, operands, weighted, pull)
             return [exact if i == weighted and exact is not None else Pull([(pull(i, g), _scale(g))]) for i in range(2)]
         return self.record(node, [a, b], vjp, exact=True)
+
+    def _bilinear_noise(self, fn, a: Node, b: Node, shift, moment: tuple, axes: tuple, shape: tuple,
+                        name: str) -> Series | Unknown:
+        """The noise of ``fn(a, b)``: its own sampled means' (`_sampled`), plus each input's noise times the other's
+        magnitude through fn (summed as a mean where fn sums over ``moment``); `Unknown` if an input's is, or if fn of
+        magnitudes can be negative (fn of them then bounds no product)."""
+        ns = noises((a, b))
+        if isinstance(ns, Unknown):
+            return ns
+        parts = [self._sampled(fn, a.value, b.value, shift, moment, axes)] if moment else []
+        coef, power = self.layout.sum_factor(moment)
+        for i, (n, other) in enumerate(((ns[0], b.value), (ns[1], a.value))):
+            for en, tn in n.terms.items():
+                for eo, to in other.terms.items():
+                    o = to.coef.abs()
+                    pushed = fn(tn.coef, o) if i == 0 else fn(o, tn.coef)
+                    if bool((pushed < 0).any()):
+                        return Unknown(name)
+                    parts.append(Series.of(pushed * coef, en + eo + Fraction(shift) + power))
+        return bound(parts, shape)
 
     def _sampled(self, fn, a: Series, b: Series, shift, moment: tuple, axes: tuple) -> Series:
         """The standard errors of the law-of-large-numbers parts of ``fn(a, b)`` summed over ``moment`` (`bilinear`):
@@ -786,8 +870,7 @@ class Tape:
                               all_orders=radial is not None, name=name, active=active)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
-        if len(inputs) == 1 and inputs[0].noise is not None and shape == inputs[0].shape:
-            node.noise = lambda: _mapped_noise(fn, inputs[0], node)
+        node.noise = lambda: _smooth_noise(fn, inputs, node)
         if radial is not None and shift != 0:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
         if radial is not None and inputs[0].value.lead == 0:
@@ -859,23 +942,26 @@ class Tape:
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
 
 
-def _mapped_noise(fn, x: Node, out: Node) -> Series | None:
-    """The noise of an entrywise map's output, to first order: each order of x's noise moved by |fn'| at x's leading
-    coefficient onto the output order it shifts (`Node.noise`); None (not known) for a map mixing entries, whose
-    derivative along the noise with alternating signs differs in size."""
-    noise = x.noise()
-    if noise is None:
-        return None
-    if x.value.is_zero or out.value.is_zero or noise.is_zero:
-        return Series()
+def _smooth_noise(fn, inputs: list, out: Node) -> Series | Unknown:
+    """The noise of a smooth map's output: none of exact inputs; of one input through an entrywise map, to first order,
+    each order of its noise moved by |fn'| at its leading coefficient onto the output order it shifts; else `Unknown`
+    (a map mixing entries: its derivative along the noise is not fn' times it, fn' its derivative along ones)."""
+    ns = noises(inputs)
+    if isinstance(ns, Unknown) or all(n.is_zero for n in ns) or out.value.is_zero:
+        return ns if isinstance(ns, Unknown) else Series()
+    x, noise = inputs[0], ns[0]
+    if len(inputs) > 1 or out.shape != x.shape or x.value.is_zero:
+        return Unknown(out.name)
     base = x.value.terms[x.value.lead].coef.expand(x.shape).contiguous()
+    slope = torch.func.jvp(fn, (base,), (torch.ones_like(base),))[1]
     signs = 1 - 2 * (torch.arange(base.numel()) % 2).reshape(base.shape).to(base.dtype)
     moved = Series()
     for e, t in noise.terms.items():
         tangent = t.coef.expand(x.shape).contiguous()
-        d, flipped = (torch.func.jvp(fn, (base,), (v,))[1].abs() for v in (tangent, tangent * signs))
-        if not torch.allclose(d, flipped):
-            return None
+        for v in (tangent, tangent * signs):
+            if not torch.allclose(torch.func.jvp(fn, (base,), (v,))[1], slope * v):
+                return Unknown(out.name)
+        d = (slope * tangent).abs()
         moved.add_term(out.value.lead + e - x.value.lead, d, {})
     return moved
 

@@ -6,7 +6,6 @@ exactly zero (an integrand odd under an init source) the sampled mean is Monte C
 factor r would turn into a spurious larger order. The limit keeps the exact zeros it can prove (parity), and what parity
 cannot prove it resolves from zero only by a calibrated test.
 """
-import functools
 import math
 from fractions import Fraction
 
@@ -14,8 +13,8 @@ import pytest
 import torch
 
 from tensor_engine.graph import Graph
-from tensor_engine.provenance import OWN, odd_product, source
-from tensor_engine.tp.series import Series, Term, bilinear, par_merge
+from tensor_engine.provenance import OWN, Parity, odd_product, par_mul, source
+from tensor_engine.tp.series import Families, Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Node, Tape
 
@@ -45,6 +44,36 @@ def test_parts_of_different_parity_stay_apart_and_each_moment_is_exactly_zero():
     merged = Series({Fraction(0): Term(g_u + g_w, {"U": 0, "W": 0})})           # what one merged parity would carry
     sampled = bilinear(inner, merged, Series.of(x, 0), moment=mean)
     assert not sampled.is_zero and sampled.terms[Fraction(0)].coef.abs().item() > 0
+
+
+def test_a_weak_even_part_is_not_merged_into_an_odd_slice():
+    """Seven slices of one init W (each odd under W and its own key, large) and one weak even part, bound six: the merge
+    joins two slices (odd under W both, `series._lost`), so the even part stays apart and its mean against an even x is
+    exactly the law-of-large-numbers term, the slices' odd moments dropped. Merging the weakest, as before, joined it to
+    a slice: mixed, its mean sampled the slice's noise (a real r^-1 term of a centred mean read as noise, then CLT)."""
+    n = 64
+    slices = [(particles(n, k) * 10, par_mul(source("W"), source(f"W[{k}]")), Families()) for k in range(7)]
+    weak, x = particles(n, 8) * 0.01 + 0.01, particles(n, 9).abs()
+    term = Term.of(slices + [(weak, Parity(), Families())])
+    assert len(term.parts()) == 6 and any(p == Parity() and torch.equal(c, weak) for c, p, _ in term.parts())
+    lln = bilinear(inner, Series({Fraction(0): term}), Series.of(x, 0), moment=mean)
+    torch.testing.assert_close(lln.coef(0), inner(weak, x))
+
+
+def test_mark_init_keeps_the_inits_parts_and_leaves_the_value_unchanged():
+    """An output after a step is its init's parts (each its own parity, here two slices) plus one change part of the
+    merged parity (`program.mark_init`: bound len(init parts) + MAX_PARTS, so the single change part never merges); the
+    series it was given is not mutated (an output's series may be shared)."""
+    from tensor_engine.tp.program import mark_init
+    a, b, c = particles(8, 1), particles(8, 2), particles(8, 3)
+    init = Series({Fraction(0): Term.of([(a, par_mul(source("W"), source("W[0]")), Families()),
+                                          (b, par_mul(source("W"), source("W[1]")), Families())])})
+    value = Series.of(a + b + c, 0, source("W"))
+    marked = mark_init(value, init)
+    parts = marked.terms[Fraction(0)].parts()
+    assert [p for _, p, _ in parts[:2]] == [p for _, p, _ in init.terms[Fraction(0)].parts()] and len(parts) == 3
+    torch.testing.assert_close(parts[2][0], c)
+    assert not value.terms[Fraction(0)].comps and torch.equal(marked.terms[Fraction(0)].coef, value.coef(0))
 
 
 def test_parts_survive_linear_maps_and_products():
@@ -509,7 +538,8 @@ def test_one_matrix_applied_to_two_independent_vectors_has_no_lln_term_and_its_c
     d^-1/2 x . y has mean 0 and variance (d^2 + d) / d^2 + Var(u.v) / d = 2 + 1/d (with independent W2: 1). The limit has
     no r^0 term (its LLN is zero: x . y is odd under E1's flip, which W sums out) and an r^-1/2 term of variance 2, whose
     between-row part the particle contraction (variance 1) lacks: the tape refuses it (`tape.UNREPRESENTED`) and keeps no
-    sampled mean. With an independent W2 the particle contraction is the r^-1/2 term."""
+    sampled mean. With an independent W2 the particle contraction is the r^-1/2 term. The second moment is the claim
+    SHARED_MATRIX_READOUT_SECOND_MOMENT (`claims/clt.py`): E F^2 = 1 + (d_out + 1) / d_in shared, 1 independent."""
     from tensor_engine.tp.program import LimitModel
     from tensor_engine.tp.tape import UNREPRESENTED
     g, der, rules, sgd = _shared_pair(shared)
@@ -561,8 +591,7 @@ def test_slices_beyond_the_cap_share_the_inits_source_and_say_so():
         assert (len(shared), "E__0[0]" in model.layout.sources) == ((0, True) if rows == SLICES else (1, False))
 
 
-@functools.cache
-def _moe_trace(steps: int):
+def _moe_trace():
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.primitives.route import moe_block
     from tensor_engine.tp.program import LimitModel
@@ -572,18 +601,50 @@ def _moe_trace(steps: int):
     tokens, targets = torch.randint(0, 16, (1, 2), generator=gen), torch.randint(0, 16, (1, 2), generator=gen)
     der = derive_for(g, SGD, init_independent_of=("depth",))
     return LimitModel(g, der, parameterize(der, SGD), SGD, base, base_lr=0.5, virtual=32, sample=256).train(
-        tokens, targets, steps)
+        tokens, targets, 2)
 
 
-def test_a_selection_decided_by_monte_carlo_noise_is_reported():
-    """moe_block's routing. At init and after one step the selection is decided by the logits' fresh-readout terms,
-    which are not sampled means: no issue. After two steps rows selected before carry an order-0 logit that samples a
-    mixed-parity mean (it falls like V^-1/2), and the deciding gap at some positions is within z standard errors of
-    those sums (`select.topk_mask`): reported."""
-    from tensor_engine.tp.select import NOISY_GAP
-    noisy = f"routed: {NOISY_GAP}"
-    assert not [i for i in _moe_trace(1).issues if i.startswith(noisy)]
-    assert [i for i in _moe_trace(2).issues if i.startswith(noisy)]
+def _self_scores(via: str) -> Graph:
+    """Scores h_i . h_j of a width-n linear h of dense inputs, a top-2 over keys selected by them directly, through an
+    add, or through a softmax over the keys."""
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W")
+    s = g.contract(h, h, over=d, name="s")
+    selector = {"direct": s, "add": g.add(s, s, "sum"), "softmax": g.softmax(s, "p", mask="none")}[via]
+    g.loss(g.keymask(s, "kept", "topk", selector=selector, count=2))
+    return g
+
+
+@pytest.mark.parametrize("via", ["direct", "add", "softmax"])
+def test_a_selection_decided_by_monte_carlo_noise_is_reported(via):
+    """h_p = W x_p, scores h_i . h_j: per row the LLN means x_i . x_j (one W slice per input feature, `_slices`, each
+    an even sampled mean |W_a|^2 of per-particle spread sqrt 2). With the rows below the 2nd and 3rd largest differ by
+    0.07 to 0.4, within z = 3.2 standard errors of those means at 64 particles (sqrt(2 / 64) per unit overlap) but not
+    at 4096: the gap is reported at 64 only, its noise carried through an add (`tape.bound`). A softmax mixes the keys,
+    so its noise is not tracked: reported in every case (`select.UNTRACKED`). Orthogonal inputs give exact zeros off
+    the diagonal (cross-slice moments): no gap issue."""
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.select import NOISY_GAP, UNTRACKED
+    g = _self_scores(via)
+    der = derive_for(g, SGD)
+    overlapping = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
+    orthogonal = torch.eye(4, dtype=torch.float64)[None]
+    expected = f"kept: {UNTRACKED} p@0" if via == "softmax" else f"kept: {NOISY_GAP}"
+    for x, virtual, reported in ((overlapping, 64, True), (overlapping, 4096, via == "softmax"),
+                                 (orthogonal, 64, via == "softmax")):
+        model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1}, virtual=virtual)
+        model.forward(torch.zeros(1, 4, dtype=torch.long), inputs={"x": x})
+        assert [i.startswith(expected) for i in model.issues] == ([True] if reported else []), (virtual, model.issues)
+
+
+def test_entries_equal_up_to_rounding_tie_in_a_selection():
+    """Two scores one rounding apart (relative 1e-14, `select.TIE`) tie for the top-1, counted as a tie, and their
+    gap is not read as a decided one."""
+    from tensor_engine.tp.select import topk_mask
+    value = Series.of(torch.tensor([[1.0, 1.0 + 1e-14, 0.5]], dtype=torch.float64))
+    assert topk_mask(value, 1, -1, (1, 3), noise=Series())[1:] == (1, 0)
 
 
 def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():
@@ -594,7 +655,7 @@ def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh
     ranked them)."""
     from tensor_engine.tp.select import topk_mask
     experts, k = 8, 2
-    trace = _moe_trace(2)
+    trace = _moe_trace()
     logits = [trace.values[t][("W_router", 0)] for t in range(3)]
     shape = tuple(logits[2].terms[logits[2].lead].coef.shape)
     used = torch.zeros(experts, dtype=torch.bool)

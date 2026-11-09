@@ -9,7 +9,7 @@ that matters, each exactly. Three approximations remain, stated where they bite:
 * an order whose coefficient samples a law-of-large-numbers sum parity cannot prove zero carries Monte Carlo noise
   (falling like V^-1/2) that can outrank the next order: given the sums' standard errors (`tape.Node.noise`), `topk_mask`
   counts the rows whose deciding gap between the k-th and (k+1)-th entries is not told from that noise
-  (`nulltest.threshold`), and the model reports them;
+  (`nulltest.threshold`), and the model reports them, or reports that the noise is not tracked (`selector_noise`);
 * orders more than `series.WINDOW` below the leading one are not kept, so an entry pair tied through every kept order is
   broken by position (the executor's ``topk`` breaks ties by an unspecified order): `topk_mask` counts the rows where
   the k-th and (k+1)-th entries tie in every kept order, and the model reports them (`LimitModel.issue`);
@@ -22,15 +22,27 @@ import torch
 
 from .nulltest import ALPHA, threshold
 from .series import Series
+from .tape import Unknown
 
 NOISY_GAP = "the selection's deciding gap is within the Monte Carlo noise of the sums it rests on"     # `topk_mask`
+TIE = 1e-10       # |gap| over the two entries' larger magnitude at or below which they tie (rounding of one value)
+UNTRACKED = "selection noise not tracked through"       # its selector's noise is `tape.Unknown`
+
+
+def selector_noise(node, issue, name: str) -> Series | None:
+    """A selector's noise for `topk_mask`, or None (untested) where it is not tracked, recorded by ``issue``."""
+    noise = node.noise()
+    if isinstance(noise, Unknown):
+        issue(f"{name}: {UNTRACKED} {noise.where}")
+        return None
+    return noise
 
 
 def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None,
               noise: Series | None = None):
     """(mask, ties, unresolved): ``mask`` (bool, ``shape``) marks, along ``dim``, the k largest entries of the series in
     lexicographic order of its coefficient arrays (highest exponent first), among the ``allowed`` entries (default all);
-    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries are equal in every kept order;
+    ``ties``: the number of rows whose k-th and (k+1)-th ranked allowed entries tie (`TIE`) in every kept order;
     ``unresolved``: of the others, the rows whose gap at the first order the two differ in is within z standard errors
     (``noise``, per order; none: not tested) of zero, z the threshold of a family of the tested rows."""
     n = shape[dim]
@@ -50,8 +62,9 @@ def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tens
     if 0 < k < n:
         last, nxt = index[..., k - 1:k], index[..., k:k + 1]
         both = ok.gather(-1, last) & ok.gather(-1, nxt)
-        gaps = torch.stack([key.gather(-1, last) - key.gather(-1, nxt) for key in keys[1:]], -1)
-        differ = gaps != 0
+        pairs = [(key.gather(-1, last), key.gather(-1, nxt)) for key in keys[1:]]
+        gaps = torch.stack([a - b for a, b in pairs], -1)
+        differ = gaps.abs() > TIE * torch.stack([torch.maximum(a.abs(), b.abs()) for a, b in pairs], -1)
         ties = int((~differ.any(-1) & both).sum())
         if noise is not None and orders:
             errors = []
