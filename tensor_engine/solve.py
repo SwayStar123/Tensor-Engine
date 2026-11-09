@@ -4294,9 +4294,9 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
                    like=None, sweeps: int | None = None, checking: bool = True):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their least fixed point. The sweeps
     reach it, or, where they approach it without reaching it (e.g. geometrically), `_least_fixed_point` solves it
-    exactly. A growth per sweep proved constant (`_jump`) is extrapolated to the cap. Otherwise the context is
-    unsettled and the last iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off
-    it."""
+    exactly. A growth per sweep proved constant (`_jump`) is extrapolated to the cap. A sweep outgrowing the scale cap
+    raises `ScaleTooComplex` unless that solve settles the streams. Otherwise the context is unsettled and the last
+    iterate no result: `parameterize` refuses it, `provenance.built_parts` reads no share off it."""
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
@@ -4350,13 +4350,11 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     for index in range(sweeps):
         try:
             ctx, fwd, change, updated = sweep(streams, checking)
-        except ScaleTooComplex as error:
-            if not streams:
+        except ScaleTooComplex:
+            # the cap is the engine's limit, not the map's: no claim that the streams do not settle
+            if not streams or (found := solved(True)) is None:
                 raise
-            cause = str(error)      # bound now: `error` is cleared when the block ends, `why` formats lazily
-            # a geometric approach adds an envelope piece per sweep until the cap
-            return unsettled(ctx, lambda: f"outgrew the scale cap ({cause}) before reaching a fixed point; last state: "
-                                          f"{streams}")
+            return found
         like = ctx
         if updated == streams:
             return ctx, fwd, change, streams

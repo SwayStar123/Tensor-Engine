@@ -8,10 +8,9 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, primitives, solve
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, exponents, fixpoint, primitives, solve
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.exponents import NotUniform, mono_max, swept
-from tensor_engine.fixpoint import Unsolved
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
@@ -85,6 +84,18 @@ def test_a_route_flip_stream_settles_at_its_least_fixed_point(monkeypatch):
 def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
     """Random route and step exponents: solved exactly, at the plain sweeps' limit."""
     assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
+
+
+def test_a_stream_outgrowing_the_scale_cap_unsolved_is_too_complex_not_unsettled(monkeypatch):
+    """Under a 3-monomial cap the route-flip stream's sweeps outgrow it at their fourth piece and the solver's swept
+    pass does too: the cap is the engine's limit, refused as such (`ScaleTooComplex`), not recorded as a stream that
+    does not settle (which `provenance.derive_propagation` would read per axis)."""
+    g, scales = routed_stream()
+    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    monkeypatch.setattr(exponents, "MAX_MONOMIALS", 3)
+    exponents._reduced.__wrapped__.cache_clear()       # forms reduced under the default cap would pass unchecked
+    with pytest.raises(ScaleTooComplex, match="a reduced scale of 4 monomials"):
+        solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
 
 
 def test_an_unsettled_derivation_s_coefficients_are_refused():
@@ -318,26 +329,3 @@ def test_a_primitive_rule_of_its_own_python_is_refused_on_free_axes(monkeypatch)
     d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
     assert not d.settled and "route's delta rule is its own Python, not the rule language" in d.unsettled[0]
 
-
-def test_a_sweep_outgrowing_the_scale_cap_is_unsettled_and_refused(monkeypatch):
-    """`_pass` raises `ScaleTooComplex` on its second call (a monkeypatch: no cheap zoo graph reaches the cap with the
-    exact solve refusing too): the context is unsettled with the cap error in its issue, and the derivation is refused."""
-    real, calls = solve._pass, []
-
-    def capped(*args, **kwargs):
-        calls.append(1)
-        if len(calls) == 2:
-            raise ScaleTooComplex("a stream outgrew the envelope cap")
-        return real(*args, **kwargs)
-    monkeypatch.setattr(solve, "_pass", capped)
-    monkeypatch.setattr(solve, "_least_fixed_point", lambda *args: (_ for _ in ()).throw(Unsolved("no solve")))
-    g, scales = slow_stream(-5)
-    d = solve.evaluate(g, scales, unsettled=True)
-    assert not d.settled
-    assert re.search(r"outgrew the scale cap \(a stream outgrew the envelope cap\) before reaching a fixed point",
-                     d.unsettled[0])
-    calls.clear()
-    with pytest.raises(solve.Unsettled, match="outgrew the scale cap"):
-        solve.evaluate(g, scales)
-    with pytest.raises(DerivationError, match=r"did not settle \(residual stream changes outgrew the scale cap"):
-        parameterize(d, ADAM)

@@ -583,31 +583,51 @@ def _vanishing(v: Scale, zetas: set[str]) -> tuple[Scale | None, Scale]:
         if not kept:
             raise NoLimit(f"onset: {v} grows as a parameter still zero vanishes (it divides by it): no limit")
         groups.append(kept)
-    at_zero = normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
-                      for g in terms])
-    return (normal(groups) if groups else None), at_zero
+    return (normal(groups) if groups else None), _at_rate_zero(v, zetas)
+
+
+def _at_rate_zero(v: Scale, zetas: set[str]) -> Scale:
+    """``v`` with the axes in ``zetas`` at rate 0."""
+    return normal([[Mono.from_dict({a: q for a, q in m.powers if a not in zetas}) for m in g]
+                   for g in (v.groups if isinstance(v, Envelope) else ((v,),))])
+
+
+def _exceeds_in_limit(excess: Scale, zetas: set[str]) -> bool:
+    """Whether a requirement's ``excess`` is above 1 as every axis in ``zetas`` grows faster than every other: a min
+    group vanishes with a monomial falling in each zeta it reads and drops every other monomial reading one (an
+    over-read); a group left empty grows."""
+    kept = []
+    for g in excess.groups if isinstance(excess, Envelope) else ((excess,),):
+        signs = [[m.get(z) for z in zetas if m.get(z)] for m in g]
+        if any(e and max(e) < 0 for e in signs):
+            continue
+        free = [m for m, e in zip(g, signs) if not e]
+        if not free:
+            return True
+        kept.append(free)
+    return bool(kept) and not normal(kept).le(ONE)
 
 
 def _forward_at(derivation, now: dict, a, zero: set[str], live: set[str]) -> dict[str, Scale]:
     """Forward scales at a state: each parameter at ``now``, those in ``zero`` exactly zero, which no exponent is: each
     is read at its steady grown part times zeta^-1 on a fresh axis of its own, and every ``live`` tensor (nonzero at the
     state) is the limit zeta -> infinity of its forward (`_vanishing`; a rule's comparison is read on every ray, the
-    zetas' included; a requirement in that limit: a still-zero parameter is exactly zero). A tensor still zero keeps
-    its forward at the steady grown parts (zeta at rate 0), the bound the steady forward reads it at: its own gradient
-    and change rows are masked by its onset; a rule multiplying by it over-reads the step (orders stay above); one
-    dividing by it (a norm of a zero input) is `Onset.eps_dominated`."""
+    zetas' included; requirements are read in that limit too). A tensor still zero keeps its forward at the steady
+    grown parts (zeta at rate 0), the bound the steady forward reads it at, where its requirements must hold as well:
+    its own gradient and change rows are masked by its onset; a rule multiplying by it over-reads the step (orders stay
+    above); one dividing by it (a norm of a zero input) is `Onset.eps_dominated`."""
     zetas = {p: f"zero[{p}]" for p in zero}
+    axes = set(zetas.values())
     at = {p: replace(s, grown=derivation.scales[p].grown - Mono.from_dict({zetas[p]: 1})) if p in zero else s
           for p, s in now.items()}
     forward, violations = forward_scales(derivation, at, a)
-    # a requirement failing only through parameters still zero reads their stand-in size, not the state
-    failed = [v.issue for v in violations if (limit := _vanishing(v.excess, set(zetas.values()))[0]) is not None
-              and not limit.le(ONE)]
+    failed = [v.issue for v in violations if _exceeds_in_limit(v.excess, axes)
+              or v.tensor not in live and not _at_rate_zero(v.excess, axes).le(ONE)]
     if failed:
         raise InvalidState("invalid forward state: " + "; ".join(failed))
     out = {}
     for t, v in forward.items():
-        limit, bound = _vanishing(v, set(zetas.values()))
+        limit, bound = _vanishing(v, axes)
         if t in live and limit is None:
             raise NoLimit(f"onset: {t} is nonzero at the state but its forward vanishes with {sorted(zero)}")
         out[t] = limit if t in live else bound

@@ -6,19 +6,18 @@ import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for)
-from tensor_engine.step_damping import Estimate, _built_deficit, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack
 from tensor_engine.onset import untrained
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
+from tensor_engine.step_damping import Estimate, _built_deficit, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
-from tensor_engine.calculus import Assignment
-from tensor_engine.errors import DerivationError
-from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_stack
-from tensor_engine.param_geometry import both_fans_grow
+from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
 from .tp_models import attention_graph, mlp_zero_readout
-from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 
 HALF = Mono.of(width=Fraction(1, 2))
 
@@ -262,16 +261,9 @@ def test_undamped_steps_reproduce_the_derivation():
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
 
 
-MUON_HIDDEN_ADAM_EDGES = Assignment([(both_fans_grow, MUON, None), (lambda _p, _g: True, ADAM, None)],
-                                    "muon_hidden_adam_edges")
-
-
 @pytest.mark.parametrize("optimizer", [ADAM, MUON, MUON_HIDDEN_ADAM_EDGES], ids=lambda o: o.name)
 def test_a_reading_at_no_one_time_that_does_not_settle_is_refused_with_its_reason(optimizer):
-    """Damping reads its steps at the init gradient scale with every parameter at its steady grown part. Through a final
-    norm the block's norm divides by the stream at its init, min(1, (inner / outer)^1/2), its writer grown: a block's
-    backward gain L^-1 (outer / inner)^1/2, above 1 where outer outgrows L^2 inner, no fixed stream gradient there.
-    No run is at that state (its start has moved by Theta(1) when the writer has grown): refused, saying so."""
+    """The init-scale reading damping sizes its steps at does not settle here: refused, saying why."""
     d = derive_for(readout_into_stack(final_norm=True), optimizer)
     assert d.settled
     with pytest.raises(DerivationError, match="a state at no one time.*residual stream gradients change by"):
