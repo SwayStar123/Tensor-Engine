@@ -53,6 +53,13 @@ CHANGE = Sum(present("MUL_DELTA", a=X, da=DX, b=VALUES, db=Change(1)), Ref("gain
 VALUES_CHANGE = Sum(present("MUL_DELTA", a=X, b=VALUES, db=Change(1)), Ref("gain"))
 
 
+def weight_gradient(how):
+    """The weights' gradient dw_i = s sum_r g_r x_ir with the values' common part read ``how``
+    (claims.COEFFICIENT_GRADIENT); aligned, Cauchy-Schwarz's bound for any g."""
+    return claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED, mean=Sum(VALUES, common_part(SUMMED, how)), noise=VALUES,
+                 factor=K)
+
+
 def annihilated(seen):
     """The change when the weights' sums over the summed dim stay fixed and the values are copies along it: the weights'
     change acts on the values' deviation ``seen`` only (claims.FIXED_SUM_ANNIHILATION)."""
@@ -126,10 +133,8 @@ class Mix(Primitive):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                        claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
-                              mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
-                        SUMMED),
+        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), weight_gradient(Str("gradient_coherence")), SUMMED,
+                        upper=weight_gradient("aligned")),
                   Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
                                                              aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
                         Var("targets_size"))))

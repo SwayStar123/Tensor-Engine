@@ -48,9 +48,9 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import op_share, routed_share, use_terms
-from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
-                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
-                        present, present_, str_eq)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Expr, Flag, If,
+                        Input, Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain,
+                        claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (ALL, LOCAL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums,
@@ -187,12 +187,22 @@ FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")
           claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
 HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)      # the change at the selection held
 DELTA = Cat(HELD, FLIP)
+
+
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
 SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
 PER_MEMBER = Sum(K, G, VALUES, SUMMED)
-D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
-    "SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER), PER_MEMBER),
-    active=TOP, total=MEMBERS), Var("output_size"))
+
+
+def scores_gradient(per_member: Expr) -> Expr:
+    """The scores' gradient from each member's ``per_member``, on the k selected of the N members."""
+    return claim("SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=per_member, normalizer=NORMALIZER),
+                                    per_member), active=TOP, total=MEMBERS)
+
+
+# the aligned sum bounds any (Cauchy-Schwarz)
+D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), scores_gradient(PER_MEMBER), Var("output_size"),
+                 upper=scores_gradient(Sum(K, G, VALUES, SumGains(Var("output_size"), "aligned"))))
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 

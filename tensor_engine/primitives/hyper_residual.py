@@ -81,9 +81,13 @@ DEPTH_BOUND = If(Flag("depth_tied"),
 
 
 def coefficient_gradient(operand, factor):
-    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), MaxOf(claim(
-        "COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, GRADIENT_MEAN), noise=operand,
-        factor=factor)), FEATURES)
+    """A coefficient's gradient over the stream's features (claims.COEFFICIENT_GRADIENT); aligned, Cauchy-Schwarz's
+    bound for any g."""
+    def read(mean):
+        return MaxOf(claim("COEFFICIENT_GRADIENT", grad=G, count=FEATURES, mean=Sum(operand, mean), noise=operand,
+                           factor=factor))
+    return Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), read(GRADIENT_MEAN), FEATURES,
+                 upper=read(common_part(FEATURES, "aligned")))
 
 
 class HyperResidual(Primitive):
