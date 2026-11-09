@@ -57,7 +57,7 @@ def one_hot_bias(g: Graph):
 def per_copy_bias(g: Graph):
     """A random per-copy bias nothing reads, on an expand's copies."""
     n, d = g.dim("n"), g.dim("d", width=1)
-    copies = g.expand(_dense(g, d), (n, d), "copies")
+    copies = g.expand(_dense(g, d), (n, d), "copies", new=(0,))
     g.bias(copies, "dead", dims=(n, d), zero_init=False)
     g.loss(g.linear(g.feature_reduce(g.act(copies, "tanh", name="act"), n, d, "mean", "mean", (2,), False),
                     g.dim("out"), "W_out"))
