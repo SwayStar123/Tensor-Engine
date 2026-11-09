@@ -1201,8 +1201,8 @@ def _weak_bulk_reads(T, n, p, bulk_rate, runs, gen):
 def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
     """Keys on p spike axes, rarely in the bulk (anisotropic): the executed read's mean square at T = 64 >> dk / h = 16
     is Lemma 12's closed form b / N M_T(1 - h b / N) (theta = 1: h = 1), within 4 standard errors of the mean (the
-    null: the sample sd of the reads over sqrt(runs)), and far below the isotropic law's saturated value from
-    `DeltaRule.predict`: the memory is longer than the random-key horizon (`EFFECTIVE_MEMORY`)."""
+    null: the sample sd of the reads over sqrt(runs)), and below half the isotropic read variance at T from
+    `DeltaRule.predict` (0.42 of it): the memory is longer than the random-key horizon (`EFFECTIVE_MEMORY`)."""
     n, p, T, runs, rate = 16, 4, 64, 5000, 0.1
     bulk = n - p
     ratio = 1 - rate / bulk
@@ -1216,7 +1216,8 @@ def test_trained_keys_may_remember_longer_than_the_isotropic_horizon():
         step = replace(ctx, seq_len=length)
         return length * of(op).predict(op, [law[s] for s in op.attrs["slots"]], step)[0] ** 2
 
-    assert exact < 0.6 * (power(T) - power(T - 1))
+    isotropic = power(T) - power(T - 1)      # the isotropic keys' read variance at T, ~ 0.98
+    assert exact < isotropic / 2             # Lemma 12's value is 0.42 of it
 
 
 def test_the_state_covariance_is_capped_whatever_the_keys():
