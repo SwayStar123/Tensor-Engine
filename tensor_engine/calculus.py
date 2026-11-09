@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
+from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
                           Stated, Structure)
 from .capture import Law
@@ -169,24 +169,32 @@ class Optimizer:
         constraint changes it, `Constraint.keeps_row_space`)."""
         return True
 
+    def column_response(self, param, geometry: ParamGeometry) -> int | None:
+        """c: the executed step's column j scales with its input's column j as x_j^c. 1: an entrywise step a positive
+        multiple of its filtered gradient (SGD); 0: an entrywise step that is Sign(G) on a rank-one gradient (Adam,
+        Lion: each entry normalised by its own history, at its attained magnitude). None: not declared (a spectral step
+        whitens its input as far as its rank reaches; a constraint leaving the row space)."""
+        transform = self.transform_for(param, geometry)
+        if not (transform.entrywise and self.capture_kept(param, geometry)):
+            return None
+        return {OneUseDirection.GRADIENT: 1, OneUseDirection.SIGN: 0}.get(transform.one_use_direction)
+
     def keeps_damping(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's executed step keeps its transform's damping (not where a constraint drops it,
         `Constraint.undamped`)."""
         return True
 
-    def assumptions_for(self, param, geometry: ParamGeometry, first_update: int | None) -> tuple:
+    def assumptions_for(self, param, geometry: ParamGeometry) -> tuple:
         """Assumptions of the complete update selected for this parameter."""
         transform = self.transform_for(param, geometry)
         kept = self.capture_kept(param, geometry)
-        assumptions = transform.assumptions_for(first_update)
+        assumptions = transform.assumes
         if not kept:
             assumptions = uncertified_capture(assumptions)
         if transform.needs_attained_step(kept) and self.keeps_damping(param, geometry):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         degree, damping = self.noise_powers(param, geometry)
-        if degree > 0:      # the gradient peak sizes a step growing with it (`lr`)
-            assumptions += (SGD_PEAK,)
-        elif degree < 0:    # largest at the smallest gradient: only its damping caps it
+        if degree < 0:      # largest at the smallest gradient: only its damping caps it
             if damping is None:
                 raise DerivationError(f"optimizer {self.name}: an undamped step of gradient degree {degree} grows "
                                       "without bound as the gradient vanishes")
@@ -494,10 +502,6 @@ class Transform:
     def entry(self, g: Mono, fi: Mono, fo: Mono) -> Mono:
         raise NotImplementedError
 
-    def assumptions_for(self, first_update: int | None) -> tuple:
-        """Assumptions applicable at a parameter's structurally derived update onset."""
-        return self.assumes
-
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
@@ -713,7 +717,7 @@ class Wrapper(Transform):
 
     @property
     def assumes(self):
-        return self.assumptions_for(None)
+        return reduced(self.inner.assumes + tuple(self.own_assumptions))
 
     @property
     def keeps_row_space(self):
@@ -740,9 +744,6 @@ class Wrapper(Transform):
         return ((self.inner.needs_attained_step(capture_kept) or imposed)
                 and not _entails_attainment(self.own_assumptions))
 
-    def assumptions_for(self, first_update):
-        return reduced(self.inner.assumptions_for(first_update) + tuple(self.own_assumptions))
-
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
 
@@ -764,13 +765,6 @@ class Wrapper(Transform):
         return self.inner.filtered(g, state.setdefault("inner", {}), betas)
 
 
-SGD_PEAK = Stated(
-    "sgd sized by its largest gradient",
-    "an update linear in the gradient is sized by the largest gradient of the run (`ParamResult.grad_peak`), so no step "
-    "exceeds the update the rules ask for. That is the init-scale gradient where a normaliser divides by an activation that "
-    "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
-    "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
-    "stable step and the maximal one cannot both be met with one lr)")
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
@@ -1156,16 +1150,9 @@ class Elementwise(Transform):
     @property
     def assumes(self):
         assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-        if self.damped and self.power == 1:
-            assumptions += (ADAM_EPS_ABOVE_NOISE,)
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
         return assumptions
-
-    def assumptions_for(self, first_update: int | None) -> tuple:
-        if first_update == 1:
-            return tuple(a for a in self.assumes if a is not ADAM_EPS_ABOVE_NOISE)
-        return self.assumes
 
     @property
     def name(self):
@@ -2559,15 +2546,12 @@ class Grafted(Transform):
 
     @property
     def assumes(self):
-        return self.assumptions_for(None)
-
-    def assumptions_for(self, first_update: int | None) -> tuple:
-        norm = uncertified_capture(self.norm.assumptions_for(first_update))
+        norm = uncertified_capture(self.norm.assumes)
         # the eps min (`eps`) is taken where the parts' eps exponents differ, read on a symbolic ray
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
-        return reduced(norm + self.direction.assumptions_for(first_update) + shared)
+        return reduced(norm + self.direction.assumes + shared)
 
     @property
     def structure(self):
@@ -3129,9 +3113,9 @@ class Assignment(Optimizer):
         output, damping = optimizer.records_for(param, geometry)
         return (output, damping) if manifold is None else (manifold.output(output), manifold.damping(damping))
 
-    def assumptions_for(self, param, geometry, first_update):
+    def assumptions_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        own = super().assumptions_for(param, geometry, first_update)
+        own = super().assumptions_for(param, geometry)
         return tuple(dict.fromkeys(own + self._manifold_stated(param, geometry, optimizer, manifold)))
 
     def noise_powers(self, param, geometry):

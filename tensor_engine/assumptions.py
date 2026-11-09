@@ -229,7 +229,16 @@ class NotDerived(ParamIssue):
 
 
 class NotMaximal(ParamIssue):
-    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
+    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
+    ``fix``: the design change that attains them."""
+
+    def __new__(cls, text: str, params: tuple[str, ...], fix: str):
+        self = super().__new__(cls, text, params)
+        self.fix = fix
+        return self
+
+    def __getnewargs__(self):
+        return str(self), self.params, self.fix
 
 
 @dataclass(frozen=True)
@@ -403,10 +412,12 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
-TRAINING_GRADIENT_LR = Stated(
-    "gradient-linear lr at the training gradient",
-    "a gradient-linear update is sized by the training-scale gradient; until training aligns the sum, lr sits below "
-    "maximal by the ratio of the init-scale to the training-scale gradient")
+SGD_PEAK = Stated(
+    "sgd sized by its largest gradient",
+    "a step linear in the gradient is sized by the larger of its init-scale and training-scale gradients "
+    "(`ParamResult.grad_peak`), so no step exceeds its derived update. Where the init-scale one is the larger (a "
+    "normaliser dividing by an activation that has not grown yet), the trained step is below the update mu the "
+    "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio")
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
@@ -455,12 +466,6 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     consequence=("forced_response_near_identity",),
 )
 
-ADAM_EPS_ABOVE_NOISE = Stated(
-    "adam_eps_above_noise",
-    "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "
-    "A retained lower-order gradient is not covered: its steps are damped by the deficit `damping` reports.",
-)
-
 # Exact arithmetic (`copies.exact_copies`, `solve.derive_for`). A zero that is a product with an exact zero (the zero-init
 # deadlock, claim `zero_gradient_fixed_point`) needs no exact-cancellation or exact-copies assumption, only the finiteness
 # and eps condition stated here.
@@ -470,7 +475,8 @@ ZERO_PRODUCTS = Stated(
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the state dtype (0 / 0 = NaN, `compounding.vanishes`); otherwise the executed state is NaN, not "
-    "the saddle.")
+    "the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
+    "suppress.")
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
@@ -754,20 +760,6 @@ ROUTE_MARGIN = Stated(
     "to the members makes sigma over-read",
     consequence=("route_flip",))
 
-ROUTE_CROSSING = Stated(
-    "route crossing",
-    "the flip term's lower side: where the margin is within the step, the step reverses the cutoff pair's order with "
-    "probability bounded below (p22 eq. 19); a step moving the members in common or away from the boundary flips less",
-    consequence=("route_flip",))
-
-EXPERT_CONTRAST = Stated(
-    "expert contrast",
-    "the flip term's lower side: the post-step members' Gram form is at least lambda > 0 on zero-sum weights over the "
-    "old and new selections A u B (claims.ROUTE_FLIP_RMS's hypothesis, p22 eq. 13), so a flip's jump is at least the "
-    "members' own scale; not checked by the engine, and impossible where the value dimension D < |A u B| - 1 (one "
-    "feature with k >= 1); identical or aligned members jump less",
-    consequence=("route_flip",))
-
 ROUTER_MAXIMALITY = Stated(
     "router's own maximality",
     "a trained parameter upstream of a route's scores is sized by its own output's Theta(1) step (the per-parameter "
@@ -845,9 +837,10 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's consumer has an update proportional to its input, so each part's trained gradient "
-    "slice scales as its RMS over the concatenation's; under a column-normalised update a diluted part's gradient and "
-    "upstream eps are over-estimated by that ratio (lazy, not unstable)")
+    "a feature concatenation's training backward reads each part's gradient slice as its consumers' updates build it "
+    "when their columns are proportional to the input's (`Optimizer.column_response` 1), an upper bound where they are "
+    "alike (0); stated where a consumer downstream declares neither (a spectral step's whitening of its input depends "
+    "on its rank), whose slices the reading is not shown to bound")
 
 
 # stated by `parameterize` for training scales on a graph with a positions axis

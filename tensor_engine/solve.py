@@ -75,10 +75,11 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
-                          TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
-                          attained_divisors, entry_name, held, name_fields, non_lazy_tensors, nondegenerate_reads,
+                          GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
+                          NORM_EPS_DOMINANCE, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
+                          Stated, Structure, attained_change_uncancelled, attained_divisors, entry_name, held,
+                          name_fields, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
@@ -422,6 +423,11 @@ class Derivation(DesiderataReport):
         if axis not in self.reach:
             self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
+
+    @property
+    def unresolved(self) -> list[str]:
+        """Its issues but the `NotMaximal` ones, whose rules are sound below their maximum."""
+        return [issue for issue in self.issues if not isinstance(issue, NotMaximal)]
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -2471,9 +2477,24 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
 
 
-def lifts_training_gradient(grad: Mono | Envelope, grad_init: Mono | Envelope) -> bool:
-    """Whether the training-scale gradient exceeds the init-scale one on some ray (not at most it on every ray)."""
-    return not grad.le(grad_init)
+def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
+    """Whether ``x`` exceeds ``y`` on some ray (is not at most it on every ray)."""
+    return not x.le(y)
+
+
+def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal | None:
+    """A step of gradient ``degree`` sized at the peak of ``r``'s two gradients is below its derived update while the
+    gradient sits at the smaller one: at init where the training one is the larger, in training where the init one is.
+    None where neither exceeds the other on any ray."""
+    when = [f"{at} by ({low} / {high})^{degree}" for at, low, high in
+            (("at init", r.grad_init, r.grad), ("in training", r.grad, r.grad_init)) if above_somewhere(high, low)]
+    if not when:
+        return None
+    return NotMaximal(f"{name}'s step, linear in its gradient, is sized at the larger of its training-scale gradient "
+                      f"{r.grad} and init-scale one {r.grad_init} (`ParamResult.grad_peak`), so it is below its derived "
+                      f"update {' and '.join(when)} on the rays where that ratio is below 1 (the decay derived from its lr "
+                      "holds the weight at the radius of the step taken)", (name,),
+                      "a step not linear in the gradient (normalised), which one gradient scale sizes")
 
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -2486,6 +2507,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
+    _concat_consumers(d, optimizer, geometry)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
@@ -2504,9 +2526,11 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    # a training gradient above the init one on some ray sizes the lr there: its reading is assumed
-                    lifted = (TRAINING_GRADIENT_LR,) if lifts_training_gradient(r.grad, r.grad_init) else ()
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + lifted
+                    if (gap := peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0])) is not None:
+                        d.issues.append(gap)
+                    # a trained step below the update the derivation reads as attained
+                    below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) else ()
+                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + below
                     d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import alignment_params, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
@@ -2515,7 +2539,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above
-    by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
+    by_param = {name: optimizer.assumptions_for(p, geometry[name])
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 + ((ZERO_PRODUCTS,) if updates[name] is not None and updates[name] > 1 else ())
                 for name, p in graph.params.items() if p.trainable}
@@ -2554,6 +2578,63 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
+
+
+def _matrix_consumers(graph: Graph, tensor: Tensor) -> set[str]:
+    """The matrix parameters first applied to ``tensor`` on each forward path from it."""
+    readers: dict[Tensor, list[Op]] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            readers.setdefault(t, []).append(op)
+    found, todo, seen = set(), [tensor], {tensor}
+    while todo:
+        for op in readers.get(todo.pop(), ()):
+            if op.param is not None and op.param.is_matrix:
+                found.add(op.param.name)
+            elif op.output not in seen:
+                seen.add(op.output)
+                todo.append(op.output)
+    return found
+
+
+def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
+    """A feature concatenation's training backward reads each part's gradient slice at G + max(0, x_i - x_cat)
+    (`concat.SLICE`): the grown part of the first matrix applied to it on each path acts on cat(xs) (a deeper weight's
+    reaches it through that matrix's transpose). Attained where each such matrix steps with column response 1 (its
+    column j proportional to the input's, `Optimizer.column_response`); where some respond 0 (columns alike: each slice
+    ~ G; a frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the
+    parameters upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat
+    has a consumer of another response."""
+    graph = d.graph
+    concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
+    undecided = False
+    for op in concats:
+        responses = {name: optimizer.column_response(graph.params[name], geometry[name])
+                     if name in d.params and d.params[name].mu is not None else 0
+                     for name in sorted(_matrix_consumers(graph, op.output))}
+        if None in responses.values():
+            undecided = True
+            continue
+        alike = [name for name, c in responses.items() if c == 0]
+        g = d.grad[op.output.name]
+        if not alike or g is None:
+            continue
+        xs = [d.trained(t.name) for t in op.inputs]
+        at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+        for t, read, alike_slice in zip(op.inputs, rules.backward(op, xs, g, None, None, d.assumptions),
+                                        rules.backward(op, xs, g, None, None, at_init)):
+            if read is None or not above_somewhere(read, alike_slice):
+                continue
+            params = tuple(sorted(name for name in upstream_params([t]) if name in d.params))
+            d.issues.append(NotMaximal(
+                f"the feature concat {op.output.name} reads its part {t.name}'s training gradient slice at {read}, "
+                f"{read - alike_slice} above a slice like the whole gradient's ({alike_slice}), which its consumers "
+                f"{', '.join(alike)} build (their update's columns are alike, or they are frozen): the "
+                "gradients upstream of that part are over-read by up to that, their eps above and gradient-linear lrs "
+                "below what they could be", params,
+                f"consumers of {op.output.name} with an input-proportional update (a step linear in the gradient)"))
+    if concats and not undecided:
+        d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
 
 
 def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
@@ -2709,7 +2790,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
-        held, by_param = _held_stated(graph, derivation)
+        held, by_param, crossed_issues = _held_stated(graph, derivation)
+        derivation.issues.extend(crossed_issues)
         derivation.stated = tuple(dict.fromkeys(
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
         for name, items in by_param.items():      # each rule rests on the statement about itself
@@ -2858,11 +2940,13 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             return derivation
 
 
-def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]]]:
+def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]],
+                                                       list[NotMaximal | NotDerived]]:
     """Every rule ``d`` returns at a per-axis product where several axes grow together, stated with the parameters it
-    applies to (also by parameter, for their rules' provenance): crossed fans' inits held (`_crossed_fans`), the other
-    solved inits held, and coupled rules or built shares whose joint value is not derived. Read from
-    `Derivation.held_inits` and the notes of `Derivation.joint_optimality_unchecked`, each of which is one of these."""
+    applies to (also by parameter, for their rules' provenance): the other solved inits held, and coupled rules or built
+    shares whose joint value is not derived; and the crossed fans' inits held (`_crossed_fans`), stable but below their
+    joint stable bound, as `NotMaximal` issues. Read from `Derivation.held_inits` and the notes of
+    `Derivation.joint_optimality_unchecked`, each of which is one of these."""
     crossed = _crossed_fans(graph)
     by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
     held_crossed: dict[str, list[str]] = {}
@@ -2897,13 +2981,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
         for param in names:
             by_param[param] = by_param.get(param, ()) + (each(param),)
 
-    crossed_text = (". Each init is held at the product of its per-axis rules, below the joint maximal init "
-                    "min(fan_in^-1/2, fan_out^1/2 / fan_in) wherever its fans grow on different axes together "
-                    "(`solve._crossed_fans`)")
-    if held_crossed:
-        add(Stated("crossed-fan inits held", reasons(held_crossed) + crossed_text),
-            lambda name: Stated("crossed-fan inits held", reasons({name: held_crossed[name]}) + crossed_text),
-            held_crossed)
+    issues = [_crossed_init_held(graph, name, d.params[name].sigma, reasons({name: why}))
+              for name, why in sorted(held_crossed.items())]
     held_text = (": where several axes grow together each init keeps the product of its per-axis rules: stable, but "
                  "its joint maximality is not checked (the joint rays' learning rates and multipliers are solved at "
                  "those inits)")
@@ -2915,7 +2994,25 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
     if kept:
         add(Stated("per-axis product kept", reasons(kept) + kept_text),
             lambda name: Stated("per-axis product kept", reasons({name: kept[name]}) + kept_text), kept)
-    return tuple(stated), by_param
+    return tuple(stated), by_param, issues
+
+
+def _crossed_init_held(graph: Graph, name: str, sigma: Mono | Envelope, why: str) -> NotMaximal | NotDerived:
+    """A crossed fan's init held at the product of its per-axis rules: each axis's exponent is at most the per-axis
+    minimum of its uses' stable bounds min(fan_in^-1/2, fan_out^1/2 / fan_in), and a sum of per-axis minima is at most
+    the minimum of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on
+    different axes together: by at most their gap, the other rows of the joint solve not being read. Not derived where
+    the held init is not below that bound."""
+    bound = mono_min((-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
+                     if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral")
+    if not sigma.le(bound):
+        return NotDerived(f"coefficients not derived: {name}'s init is held at {sigma}, the product of its per-axis "
+                          f"rules ({why}), which exceeds the largest stable init of its uses {bound} on some ray", (name,))
+    return NotMaximal(f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why}): below the largest "
+                      f"init its uses' fans keep stable, {bound} (`solve._crossed_fans`), by at most {bound - sigma} on "
+                      "the rays where its fans grow on different axes together; another binding row can hold its joint "
+                      "maximal init lower, which is not derived", (name,),
+                      f"uses of {name} whose fans grow on the same axes, or an init solved on the joint rays")
 
 
 class _UnverifiedInits(DerivationError):
@@ -4026,7 +4123,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
-HELD_KINDS = ("crossed-fan inits held", "inits held on joint rays", "per-axis product kept")   # `_held_stated`
+HELD_KINDS = ("inits held on joint rays", "per-axis product kept")   # `_held_stated`
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 

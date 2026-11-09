@@ -369,8 +369,8 @@ def _cached_engine(key, gauge):
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)
-    if derivation.issues:
-        raise RuntimeError(f"engine derivation issues: {derivation.issues}")
+    if derivation.unresolved:
+        raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
     rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced))
     for name, rule in rules.items():
