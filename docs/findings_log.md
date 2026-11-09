@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Boundary avoidance is stated refuted where the margin read vanishes with two members unselected
+
+p25 / #143's action items. `solve._report_boundaries` reads each re-selecting op's `margin_reads` regime off the final
+scales: vanishing on a ray, no selection bias and N - k >= 2 at the base build state BOUNDARY_AVOIDANCE_REFUTED (task
+95's measured tie, not proved), else BOUNDARY_AVOIDANCE, each naming its ops. Derivation golden: 15 moe /
+moe_unnormalized cases refuted (router init n^-1), the 5 init_grads ones not (init n^-1/2: no vanishing margin).
+ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
+the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

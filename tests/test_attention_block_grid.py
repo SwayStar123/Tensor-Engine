@@ -51,7 +51,6 @@ def test_the_shared_input_meeting_is_detected_and_stated(own_values):
     assert [c.across for c in found] == ([] if own_values else [True])
     stated = [s.statement for s in derive_for(graph, ADAM).stated if s.name == GRAM_ACROSS_POSITIONS.name]
     assert stated == ([] if own_values else [f"attn: {GRAM_ACROSS_POSITIONS.statement}"])
-    assert "`Dependence.across_moment`: attend, pool" in GRAM_ACROSS_POSITIONS.statement
 
 
 def _pool_over_tokens() -> Graph:

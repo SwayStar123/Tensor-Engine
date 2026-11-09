@@ -31,7 +31,7 @@ from scipy.stats import binom, poisson
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
@@ -898,7 +898,9 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
             "expert contrast", "router's own maximality", "resonant base constants", "balanced exposure",
             "aligned members"} <= names
-    assert len(names & {"boundary avoidance", "boundary avoidance refuted"}) == 1     # one route: stated or refuted
+    vanishing = any(r.diagnostic and ray not in (None, "unknown") for r, ray in d.regimes().items())
+    assert names & {"boundary avoidance", "boundary avoidance refuted"} == {
+        "boundary avoidance refuted" if vanishing else "boundary avoidance"}     # N = 4, k = 2: the margin decides
 
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
@@ -2253,16 +2255,22 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
     torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)
 
 
-def _stream_router(members: int, top: int) -> Graph:
-    """A trained router reading a normalised token stream (init n^-1 against a trained scale of 1: its margin read
-    vanishes along width), N = ``members``, k = ``top``."""
+def _stream_router(*routes: tuple[int, int], raw: bool = False, selection_bias: bool = False) -> Graph:
+    """Trained routers over a normalised token stream (init n^-1 against a trained scale of 1: their margin read
+    vanishes along width), one route ``routed{i}`` per (N, k) in ``routes``, ranking sigmoid scores (``raw``: the
+    logits, whose margin vanishes with a selection bias too)."""
     g = Graph()
-    experts, hidden, vocab = g.dim("experts", base_size=members, experts=1), g.dim("d_model", width=1), g.dim("vocab")
+    hidden, vocab = g.dim("d_model", width=1), g.dim("vocab")
     x = g.norm(g.linear(g.input("tokens", vocab), hidden, "embed"), "ln")
-    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
-    routed = g.route(scores, g.grouped(x, experts, hidden, "W_experts"), experts, g.dim("topk", base_size=top),
-                     "routed", normalize=False)
-    g.loss(g.linear(g.norm(routed, "ln_f"), vocab, "unembed"))
+    out = []
+    for i, (members, top) in enumerate(routes):
+        experts = g.dim(f"experts{i}", base_size=members, experts=1)
+        logits = g.linear(x, experts, f"W_router{i}")
+        out.append(g.route(logits if raw else g.act(logits, "sigmoid", f"scores{i}"), g.grouped(x, experts, hidden, f"W_experts{i}"), experts,
+                           g.dim(f"topk{i}", base_size=top), f"routed{i}", normalize=False,
+                           selection_bias=selection_bias))
+    total = out[0] if len(out) == 1 else g.add(*out, "routed")
+    g.loss(g.linear(g.norm(total, "ln_f"), vocab, "unembed"))
     return g
 
 
@@ -2274,26 +2282,47 @@ def _dense_router() -> Graph:
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     values = g.linear(source, (members, g.dim("hidden", width=1)), "W_values")
     routed = g.route(g.act(g.linear(source, members, "W_s"), "sigmoid", "scores"), values, members,
-                     g.dim("top", base_size=1), "routed")
+                     g.dim("top", base_size=1), "routed0")
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
 
+def _boundary(d) -> dict[str, str]:
+    """The boundary statements of ``d`` by name, each with the ops it names ("every" unnamed: it covers them all)."""
+    return {s.name: "every" if s is BOUNDARY_AVOIDANCE else s.statement.split(":")[0]
+            for s in d.stated if s.name.startswith("boundary avoidance")}
+
+
+BOUNDARY_CASES = {"N=4, k=2": ((4, 2),), "N=3, k=2": ((3, 2),), "dense router": None, "mixed": ((4, 2), (3, 2))}
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-@pytest.mark.parametrize("case, refuted", [("N=4, k=2", True), ("N=3, k=2", False), ("dense router", False)])
-def test_boundary_avoidance_is_refuted_on_a_vanishing_margin_with_two_unselected(case, refuted, optimizer):
+@pytest.mark.parametrize("case, expected", [
+    ("N=4, k=2", {"boundary avoidance refuted": "routed0"}), ("N=3, k=2", {"boundary avoidance": "every"}),
+    ("dense router", {"boundary avoidance": "every"}),
+    ("mixed", {"boundary avoidance": "routed1", "boundary avoidance refuted": "routed0"})])
+def test_boundary_avoidance_is_refuted_on_a_vanishing_margin_with_two_unselected(case, expected, optimizer):
     """p25 / task 95: where the init margin vanishes against its trained scale (`margin_reads`, read off the final
-    scales) and N - k >= 2, two unselected members contest the k-th slot and the limiting gap is 0: boundary avoidance
-    is stated refuted, naming the op; at N = k + 1 (no forced tie) and on a router whose margin does not vanish it stays
-    stated. Every re-selecting route states the resonant base constants (not refused)."""
-    sizes = {"N=4, k=2": (4, 2), "N=3, k=2": (3, 2)}
-    graph = _dense_router() if case == "dense router" else _stream_router(*sizes[case])
+    scales), no selection bias offsets the ranking and N - k >= 2, boundary avoidance is stated refuted, naming the op;
+    at N = k + 1 or where the margin does not vanish it stays stated; with both kinds of route each statement names its
+    own. Every re-selecting route states the resonant base constants (not refused); evaluate reports the same as
+    derive."""
+    routes = BOUNDARY_CASES[case]
+    graph = _dense_router() if routes is None else _stream_router(*routes)
     d = derive_for(graph, optimizer)
     vanishing = {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")}
-    assert vanishing == (set() if case == "dense router" else {"routed"})
-    names = [s.name for s in d.stated]
-    assert ("boundary avoidance refuted" in names, "boundary avoidance" in names) == (refuted, not refuted)
-    assert "resonant base constants" in names
-    if refuted:
-        statement = next(s.statement for s in d.stated if s.name == "boundary avoidance refuted")
-        assert statement.startswith("routed: on a ray where a re-selecting op's init margin vanishes")
+    assert vanishing == (set() if routes is None else {f"routed{i}" for i in range(len(routes))})
+    assert _boundary(d) == expected
+    assert _boundary(evaluate(d.graph, d.scales, d.assumptions)) == expected
+    assert "resonant base constants" in {s.name for s in d.stated}
+
+
+@pytest.mark.parametrize("selection_bias", [False, True], ids=["no bias", "selection bias"])
+def test_a_selection_bias_keeps_boundary_avoidance_stated(selection_bias):
+    """The same vanishing-margin router (raw logits, N = 4, k = 2): unequal selection biases can keep the margin, so
+    with one boundary avoidance stays stated; without, it is refuted."""
+    d = derive_for(_stream_router((4, 2), raw=True, selection_bias=selection_bias), ADAM)
+    assert {r.op for r, ray in d.regimes().items() if r.diagnostic and ray not in (None, "unknown")} == {"routed0"}
+    assert _boundary(d) == ({"boundary avoidance": "every"} if selection_bias
+                            else {"boundary avoidance refuted": "routed0"})
+

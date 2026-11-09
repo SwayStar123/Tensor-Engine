@@ -4262,29 +4262,33 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
 
 def _report_boundaries(graph: Graph, derivation: Derivation) -> None:
-    """States boundary avoidance refuted (`BOUNDARY_AVOIDANCE_REFUTED`, naming the ops) for each re-selecting op whose
-    margin read (`margin_reads`) vanishes on some ray of the final scales with at least two of its ranked members
-    unselected at the base build (its ``top`` base count); `BOUNDARY_AVOIDANCE` stays only for the others."""
+    """States boundary avoidance refuted (`BOUNDARY_AVOIDANCE_REFUTED`) for each re-selecting op whose margin read
+    (`margin_reads`) vanishes on some ray of the final scales, with no selection bias and at least two ranked members
+    unselected at the base build; where some are, each statement names the ops it covers."""
     reselecting = {op.output.name: op for op in graph.ops if rules.reselects(op)}
     if not reselecting:
         return
+    margins = {(name, rules.operands(op)[-1].name) for name, op in reselecting.items()}
     vanishing = {read.op for read, ray in derivation.regimes().items()
-                 if read.op in reselecting and read.diagnostic and read.ratio and ray not in (None, "unknown")}
-    refuted = [name for name in vanishing if _unselected(graph, reselecting[name]) >= 2]
+                 if (read.op, read.tensor) in margins and read.diagnostic and ray not in (None, "unknown")}
+    refuted = sorted(name for name in vanishing
+                     if not reselecting[name].attrs.get("selection_bias") and _unselected(graph, reselecting[name]) >= 2)
     if not refuted:
         return
-    others = any(name not in refuted for name in reselecting)
-    statement = f"{', '.join(sorted(refuted))}: {BOUNDARY_AVOIDANCE_REFUTED.statement}"
-    derivation.stated = tuple(s for s in derivation.stated if others or s is not BOUNDARY_AVOIDANCE) + (
-        replace(BOUNDARY_AVOIDANCE_REFUTED, statement=statement),)
+    kept = sorted(reselecting.keys() - set(refuted))
+    derivation.stated = tuple(s for s in derivation.stated if s is not BOUNDARY_AVOIDANCE) + tuple(
+        replace(s, statement=f"{', '.join(names)}: {s.statement}")
+        for s, names in ((BOUNDARY_AVOIDANCE, kept), (BOUNDARY_AVOIDANCE_REFUTED, refuted)) if names)
 
 
 def _unselected(graph: Graph, op: Op) -> int:
-    """How many members of its ranked dim a re-selecting op leaves unselected at the base build (0 where its ``top``
-    base count or the dim's base size is undeclared: not decided)."""
-    members = rules.ranking_tensor(rules.ranked(op)).dims[-1].base_size
+    """How many members of the dim it ranks (its ranked input's last) a re-selecting op leaves unselected at the base
+    build: that dim's base size less its ``top`` base count (`Primitive.base_counts`)."""
+    members = rules.ranked(op).dims[-1].base_size
     top = next((count.base for count in primitives.of(op).base_counts(op, graph) if count.input == "top"), None)
-    return 0 if members is None or top is None else members - top
+    if members is None or top is None:
+        raise DerivationError(f"{op.output.name}: re-selects without a base size for its ranked dim or a top count")
+    return members - top
 
 
 def _report_balls(graph: Graph, derivation: Derivation) -> None:

@@ -497,11 +497,11 @@ ASSUMPTION_DISPOSITIONS = {
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
                            "margin (p22 Theorem 14, at init only; Counterexamples A and B); replaced by its refutation "
                            "where the init margin vanishes with N - k >= 2"),
-    "boundary avoidance refuted": ("measured refutation, not proved — on a vanishing init margin with N - k >= 2 two "
-                                   "unselected members contest the k-th slot and the limiting gap is 0 (task 95, 3 "
-                                   "seeds); a fluctuation-resolved theorem is open (P34)"),
-    "resonant base constants": ("stated exclusion, not checked — the base constants avoid the codimension-one "
-                                "resonances lr * lambda = 1 and the stream collapse (p25 constructions, unverified)"),
+    "boundary avoidance refuted": ("measured, not proved — the tie survives training on a vanishing init margin with "
+                                   "N - k >= 2 on the engine's router (task 95, 3 seeds); a fluctuation-resolved "
+                                   "theorem is open (P34)"),
+    "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
+                                "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),

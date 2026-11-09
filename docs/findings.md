@@ -276,9 +276,9 @@ before they are relied on.
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
   along tokens (D^-1/4, not D^-1/2). Along width the engine's router (margin n^-1/2, step Θ(1)) re-selects a rising
   fraction, so the old "vanishing fraction" was false; whether the routed exponent 0 holds is not resolved at CPU widths
-  32-256 (+0.085, preasymptotic). Boundary avoidance on such a vanishing-margin ray with N - k >= 2 stays stated, with
-  task 95's measured caveat (the tie survives on the engine's own router); not certified: biases or a common update
-  keep the margin, a task-loss probe separated it (2026-11-06).
+  32-256 (+0.085, preasymptotic). Boundary avoidance on such a vanishing-margin ray with N - k >= 2 and no selection
+  bias is stated refuted (the tie survives on the engine's own router, task 95); not proved: a common update or a
+  Theta(1) Gram of the ranking's input can keep the margin, a task-loss probe separated it (2026-11-06, 2026-11-10).
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
@@ -543,6 +543,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Boundary avoidance is stated refuted where the margin read vanishes with two members unselected](findings_log.md#2026-11-10--boundary-avoidance-is-stated-refuted-where-the-margin-read-vanishes-with-two-members-unselected)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
 - [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)
