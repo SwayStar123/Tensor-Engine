@@ -75,11 +75,11 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
+                          GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
                           ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
-                          attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          attained_divisors, entry_name, held, name_fields, non_lazy_tensors, nondegenerate_reads,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
@@ -465,6 +465,16 @@ class Derivation(DesiderataReport):
             elif own is not None and not natural.le(own):
                 result[t.name] = own
         return result
+
+    def unattained_non_lazy(self) -> list[str]:
+        """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
+        an unattained part (`unattained_delta`): a bound, not a derived lower bound. Where the whole change is attained
+        it is derived. (An attained part above the init scale would still rest on the rest not cancelling it.)"""
+        self._structure()
+        lazy = self.lazy()
+        return [t.name for t in self.graph.tensors.values()
+                if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
+                and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -3025,10 +3035,14 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
-            applies = {"nondegenerate": any(r.enforced for r in derivation.reads),
-                       "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
-                                       if t.producer is not None and not _in_stream(t.producer))}
-            derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
+            if "non_lazy" in assumptions.desiderata:
+                unattained = derivation.unattained_non_lazy()
+                derivation.stated += (non_lazy_tensors(unattained),) if unattained else ()
+            if "nondegenerate" in assumptions.desiderata:
+                regimes = derivation.regimes()
+                unknown = [f"{r.tensor} (read by {r.op})" for r in derivation.reads
+                           if r.enforced and regimes[r] == "unknown"]
+                derivation.stated += (nondegenerate_reads(unknown),) if unknown else ()
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
