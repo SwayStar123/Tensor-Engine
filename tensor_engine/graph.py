@@ -490,11 +490,15 @@ class Graph:
 
     def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = (),
                zero_init: bool = False, group_dims: tuple[Dim, ...] = (), shared: bool = False) -> Param:
-        """A new parameter, or with ``shared`` the declared one of that name (a tied use; its dims must match)."""
+        """A new parameter, or with ``shared`` the declared one of that name (a tied use: its group, output and input
+        dims, which fix its stored shape and per-member fans, must all match)."""
         if shared and name in self.params:
             p = self.params[name]
-            if (p.out_dims, p.in_dims) != (out_dims, in_dims):
-                raise ValueError(f"shared parameter {name!r} has dims {p.shape}, not {out_dims + in_dims}")
+            declared, used = (p.group_dims, p.out_dims, p.in_dims), (group_dims, out_dims, in_dims)
+            if declared != used:
+                shown = [tuple(tuple(d.name for d in part) for part in dims) for dims in (declared, used)]
+                raise ValueError(f"shared parameter {name!r} is declared with (group, out, in) dims {shown[0]}, "
+                                 f"but this use reads it as {shown[1]}")
             return p
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (share it with linear's shared= or a builder's param_name=)")

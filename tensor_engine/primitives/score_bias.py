@@ -59,12 +59,7 @@ class ScoreBias(Bias):
                              "or -1")
         dims = graph._suffix(x, dims) if dims else ()
         stored = (rows, *dims)
-        p = graph.params.get(param_name) if param_name else None
-        if p is not None and p.out_dims != stored:
-            raise ValueError(f"score bias {name}: shared parameter {p.name!r} has shape {p.out_dims}, expected "
-                             f"{stored}")
-        if p is None:
-            p = graph._param(param_name or name, stored, zero_init=zero_init)
+        p = graph._param(param_name or name, stored, zero_init=zero_init, shared=param_name is not None)
         return graph._op(ScoreBias.kind, (x,), x.dims, name, param=p,
                          index_table=tuple(tuple(int(row) for row in keys) for keys in index),
                          uses=graph._parameter_uses(x, dims, name=name))

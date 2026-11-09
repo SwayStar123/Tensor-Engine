@@ -8,7 +8,7 @@ import torch.nn.functional as F
 import pytest
 from torch import nn
 
-from tensor_engine import ADAM, derive, parameterize, trace
+from tensor_engine import ADAM, Graph, derive, parameterize, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _symbolic_trace, stack_stream
 from tensor_engine.primitives.grouped import grouped_linear
@@ -825,6 +825,53 @@ def test_a_grouped_weight_read_twice_is_one_parameter(tied, aliases):
     traced = trace(lambda width: _TiedGroupedWeights(width, tied), TOKENS, (8, 16), {"x": "BTF"})
     assert [op.param.name for op in traced.graph.ops if op.kind == "grouped"] == ["e1.weight"] * 2
     assert traced.aliases == aliases
+
+
+def _grouped_reuse(second_group: int, reuse: str):
+    """A graph whose grouped weight W (2 members) is read again by ``reuse``: grouped with ``second_group`` members
+    of the same (out, in), or a plain linear of that (out, in)."""
+    g = Graph()
+    n, out = g.dim("n", width=1, base_size=4), g.dim("out", base_size=4)
+    x = g.input("x", (n,))
+    groups = {size: g.dim(f"g{size}", base_size=size) for size in {2, second_group}}
+    first = g.grouped(x, groups[2], out, "W")
+    second = (g.grouped(x, groups[second_group], out, "W_again", param_name="W") if reuse == "grouped" else
+              g.linear(x, out, "W_again", shared="W"))
+    return g, first, second
+
+
+@pytest.mark.parametrize("second_group, reuse", [(3, "grouped"), (2, "linear")])
+def test_a_reused_grouped_weight_read_with_other_members_is_refused(second_group, reuse):
+    """F-7: a reuse agrees on the parameter's whole declared shape, its group dims included (else the IR output and
+    the executed stack disagree)."""
+    with pytest.raises(ValueError, match=r"shared parameter 'W' is declared with \(group, out, in\)"):
+        _grouped_reuse(second_group, reuse)
+
+
+def test_a_reused_grouped_weight_read_with_its_members_is_one_parameter():
+    g, first, second = _grouped_reuse(2, "grouped")
+    assert first.producer.param is second.producer.param and second.dims == first.dims and first.producer.param.tied
+
+
+class _TiedGroupedConvs(nn.Module):
+    """One (12, 2, 3) conv weight read with 2 groups (4 -> 12 channels) and with 3 (6 -> 12)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp = nn.Conv1d(5, 4, 1, bias=False)
+        self.two = nn.Conv1d(4, 12, 3, padding=1, groups=2, bias=False)
+        self.mid = nn.Conv1d(12, 6, 1, bias=False)
+        self.three = nn.Conv1d(6, 12, 3, padding=1, groups=3, bias=False)
+        self.three.weight = self.two.weight
+        self.out = nn.Conv1d(12, width, 1, bias=False)
+
+    def forward(self, x):
+        return self.out(self.three(self.mid(self.two(self.inp(x)))))
+
+
+def test_a_conv_weight_tied_across_group_counts_is_a_frontend_error():
+    with pytest.raises(FrontendError, match="shared parameter 'two.weight' is declared with"):
+        trace(_TiedGroupedConvs, lambda _: (torch.randn(2, 5, 7),), (16, 32), {"x": "BCT"})
 
 
 class _AddAlpha(nn.Module):
