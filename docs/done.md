@@ -5,6 +5,10 @@
   (per-width argmin reaches, Bonferroni; `verdicts.optimum_drift`, `collect._arm21`), compared seeds on the whole W
   grid, calibrated through the collector. Counts re-derived (PROTOCOL change
   log 2026-11-07); the toy optimum drift is a finite-width correction (findings 2026-11-07).
+- **Audit group 7, frontend reach (task 100, 2026-11-08).** Float subtraction lowered as an addition of a negation;
+  a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
+  tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
+  MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
 - **Repeated writes accumulate coherently (task 101, 2026-11-08).** A stream write splits into its part identical in
   every block (`roles._block_means`: computed outside the block or from nothing differing, carried by exact linear own
   rules) and a rest shown mean zero by a block-local sign-symmetric draw; the first is read as one vector (L), the rest

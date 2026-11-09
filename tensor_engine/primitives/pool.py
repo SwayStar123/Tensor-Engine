@@ -32,7 +32,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from ..capture import Law, averaged
-from ..graph import Dim, Graph, Tensor, as_dims
+from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
@@ -333,7 +333,7 @@ def conformance_graph() -> Graph:
     g = Graph()
     feats, d, d2 = g.dim("feats"), g.dim("d", width=1), g.dim("d2", width=1)
     block = g.dim("block", compression=1)
-    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     plain = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled")
     overlapped = g.pool(g.linear(h, d2, "W_v2"), g.linear(h, d2, "W_z2", zero_init=True), block, "pooled_overlap",
                         overlap=True, out=(d,))

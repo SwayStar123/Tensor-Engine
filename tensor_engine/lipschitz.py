@@ -42,6 +42,8 @@ from .activations import ACTIVATIONS
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
 from .exponents import Mono
+from .graph import DENSE
+from .param_geometry import LOOKUP_ENCODINGS
 
 NORMS = ("rms", "max", "l1", "keys_l1")
 UNIT = Mono()
@@ -621,9 +623,9 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
         for t in model.graph.tensors.values():
             if t.producer is not None:
                 continue
-            if t.encoding == "dense":
+            if t.encoding == DENSE:
                 norm, size = "rms", const(given[t.name]) if t.name in given else symbol(f"|{t.name}|")
-            elif t.encoding in ("one_hot", "position_index"):
+            elif t.encoding in LOOKUP_ENCODINGS:
                 norm, size = "l1", UNIT_BOUND
             else:
                 raise ValueError(f"input {t.name}: no magnitude bound for encoding {t.encoding!r}")

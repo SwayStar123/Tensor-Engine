@@ -528,7 +528,7 @@ def test_a_hyper_residual_reads_its_branchs_identical_part_coherently():
     g = Graph()
     vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    h = g.stream(g.expand(x, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    h = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
     c = g.act(g.bias(g.linear(x, (n,), "W_post"), "S_post", zero_init=True), "sigmoid", name="C")
     b = g.sinkhorn(g.bias(g.linear(x, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B")
     branch = g.add(x, g.linear(g.act(g.linear(x, d_ff, "W_up"), "relu", name="act"), d, "W_down"), "w")
