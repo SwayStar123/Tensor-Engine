@@ -1,6 +1,7 @@
 """`tools/lean_check.py` on a tiny throwaway Lake project (two modules, no Mathlib), run with the real Lean."""
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -62,11 +63,18 @@ def test_rebuilt_dependency_makes_snapshot_stale(project, capsys):
     assert check(project, capsys) == (0, "lean_check: loaded\n")
 
 
+def incr_state(project):
+    return {p.name: p.read_bytes() for p in (project / ".lake" / "incr").iterdir()}
+
+
 def test_deleted_dependency_makes_snapshot_stale(project, capsys):
     check(project, capsys)
+    before = incr_state(project)
     (project / ".lake" / "build" / "lib" / "lean" / "A.olean").unlink()
-    subprocess.run(["lake", "build", "A"], cwd=project, check=True)
-    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+    code, out = check(project, capsys)
+    assert code == 1
+    assert out.startswith("lean_check: stale-resaved\n")
+    assert incr_state(project) == before
 
 
 def test_missing_fingerprint_saves(project, capsys):
@@ -77,36 +85,82 @@ def test_missing_fingerprint_saves(project, capsys):
 
 def test_failed_save_keeps_old_snapshot(project, capsys):
     check(project, capsys)
-    incr = project / ".lake" / "incr"
-    before = {p.name: p.read_bytes() for p in incr.iterdir()}
+    before = incr_state(project)
     (project / "B.lean").write_text("import Nope\n")
     rebuild_a(project, "def a : Nat := 1\n\ndef b : Nat := 2\n")
-    assert check(project, capsys) == (1, "lean_check: stale-resaved\n")
-    assert {p.name: p.read_bytes() for p in incr.iterdir()} == before
+    assert check(project, capsys) == (1, "lean_check: stale-resaved\nlean_check: lean left no snapshot, old one kept\n")
+    assert incr_state(project) == before
+
+
+def test_import_edit_is_handled_through_the_load_path(project, capsys):
+    check(project, capsys)
+    (project / "B.lean").write_text(GOOD_B.replace("import A", "import A\nimport Init"))
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+    (project / "B.lean").write_text(GOOD_B.replace("import A", "import Nope"))
+    assert check(project, capsys)[0] == 1
 
 
 def test_outside_formal_is_rejected(project, tmp_path_factory):
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as exit_:
         lean_check.main([str(tmp_path_factory.mktemp("elsewhere") / "C.lean")])
+    assert exit_.value.code == 2
 
 
-@pytest.mark.parametrize("flags, present, expected", [
-    ((), False, ["--incr-save"]),
-    ((), True, ["--incr-load"]),
-    (("--save",), True, ["--incr-save", "--incr-load"]),
-])
-def test_flags_passed_to_lean(project, monkeypatch, capsys, flags, present, expected):
-    if present:
-        check(project, capsys)
+def fake_lean(monkeypatch, code, files):
+    """Replace `lean` by a recorder that exits `code` after writing the `files` suffixes of the --incr-save target."""
     seen = []
-    monkeypatch.setattr(lean_check, "lean", lambda source, *f: seen.append([x.split("=")[0] for x in f]) or 0)
-    monkeypatch.setattr(lean_check, "save", lambda source, snap, load: seen.append(["--incr-save"] + ["--incr-load"] * load) or 0)
+
+    def fake(source, *flags):
+        seen.append([flag.split("=")[0] for flag in flags])
+        target = next(flag.split("=")[1] for flag in flags if flag.startswith("--incr-save"))
+        for suffix in files:
+            Path(target + suffix).write_text("[]" if suffix else "new")
+        return code
+
+    monkeypatch.setattr(lean_check, "lean", fake)
+    return seen
+
+
+@pytest.mark.parametrize("flags, expected", [((), ["--incr-save"]), (("--save",), ["--incr-save", "--incr-load"])])
+def test_save_flags(project, monkeypatch, capsys, flags, expected):
+    check(project, capsys)
+    if not flags:
+        (project / ".lake" / "incr" / "B.snap.fingerprint").unlink()
+    seen = fake_lean(monkeypatch, 0, ("", ".deps"))
     check(project, capsys, *flags)
     assert seen == [expected]
+
+
+def test_load_flag(project, monkeypatch, capsys):
+    check(project, capsys)
+    seen = []
+    monkeypatch.setattr(lean_check, "lean", lambda source, *flags: seen.append([f.split("=")[0] for f in flags]) or 0)
+    check(project, capsys)
+    assert seen == [["--incr-load"]]
+
+
+@pytest.mark.parametrize("code, files", [(2, ("", ".deps")), (0, ("",)), (0, (".deps",))])
+def test_unusable_run_keeps_old_snapshot(project, monkeypatch, capsys, code, files):
+    check(project, capsys)
+    before = incr_state(project)
+    fake_lean(monkeypatch, code, files)
+    assert check(project, capsys, "--save")[0] == (code or 1)
+    assert incr_state(project) == before
+
+
+def test_dependency_changed_during_run_is_not_fingerprinted(project, monkeypatch, capsys):
+    monkeypatch.setattr(lean_check.time, "time_ns", lambda: 0)
+    code, out = check(project, capsys)
+    assert code == 0
+    assert "snapshot not kept fresh" in out
+    assert not (project / ".lake" / "incr" / "B.snap.fingerprint").exists()
 
 
 def test_save_rolls_forward(project, capsys):
     check(project, capsys)
     (project / "B.lean").write_text(GOOD_B + "\ntheorem v : a = 1 := t\n")
+    snap = project / ".lake" / "incr" / "B.snap"
+    before = snap.read_bytes()
     assert check(project, capsys, "--save") == (0, "lean_check: saved (rolled forward)\n")
+    assert snap.read_bytes() != before
     assert check(project, capsys) == (0, "lean_check: loaded\n")
