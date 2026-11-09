@@ -15,6 +15,7 @@ not follow from Adam's movement cap: the same φ gives n^((k−1)/2)
 along one interpolated training input after one Adam step at fixed large L (p32 Thm 5.1, (5.1)); for α ∈ [½, 1) one
 block's gain is n^(a−β(k−1+α)), a = (k−1)/2, L = n^β (5.2). The loss is an auxiliary parameter loss (p32: not a
 counterexample for a loss that is a prescribed function of the final output). The clause stays a stated assumption.
+
 ## 2026-11-08 — Conformance's cross-entropy does not execute the engine's loss seed
 
 `Graph.loss` seeds every loss input with an O(1) gradient per entry (`solve._backward_sweep`). Cross-entropy at
@@ -41,7 +42,6 @@ sizes on seeds 0-5 (−0.017 ± 0.003, the varying writes' √L sum still decayi
 as an independent correction. Not derived (stated): writes reading the stream directly, nonlinear ops of varying
 inputs (relu(W x) keeps a mean), identical parts through tied matrices or hyper-residual write weights, per-layer
 buffers, pretrained per-block values (read coherently, the bound).
-
 
 ## 2026-11-08 — A tied head's own fraction fixes Gemma's init logits; its embedding init is set by non_lazy
 
