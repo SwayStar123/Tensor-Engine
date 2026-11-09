@@ -646,8 +646,11 @@ BALANCED_EXPOSURE = Stated(
     "each member of a top-k selection (a router's expert, a key mask's selected key) is selected at a fraction k / N "
     "of the positions (queries), independently across positions given the selector, so a selected member's gradient "
     "sums over 1 + Binomial(P - 1, k / N) of them (claims.ROUTED_EFFECTIVE_POSITIONS); for a router this also gives "
-    "each member's gradient the exposure k / N. A balancing bias or quantile balancing enforces it for a router; "
-    "nothing does for a learned key indexer. Selectors that specialise by sequence or domain, or pick the same keys "
+    "each member's gradient the exposure k / N. Conditional on the realised selector each member's selection "
+    "probability is ASSUMED k / N: no executed balancer establishes it (a realised router's load differs from k / N by "
+    "O(1) for finite or shared-mean token laws; a constant sign step two-cycles at a balanced router and misses the "
+    "balanced bias almost surely; one quantile sweep leaves O(1) error), and symmetry gives only E p_e = k / N. "
+    "Selectors that specialise by sequence or domain, or pick the same keys "
     "for every query, raise that count (up to P); unbalanced selection gives members different exposures (each its own "
     "lr / eps requirement), not modelled.",
     consequence=("routed_effective_positions",))

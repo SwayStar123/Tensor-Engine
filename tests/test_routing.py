@@ -2151,3 +2151,61 @@ def test_route_invariance_holds_on_the_executed_op(normalize):
     torch.testing.assert_close(torch_ops.route(s * c, v, 2, normalize), out if normalize else out * c, rtol=1e-14,
                                atol=0)
     torch.testing.assert_close(torch_ops.route(s, v * c[..., None], 2, normalize), out * c, rtol=1e-14, atol=0)
+
+
+def _population_loads(config, scores, k, experts):
+    """Each expert's selected fraction of ``scores`` under the configuration's current bias."""
+    picked = config.selection(scores, k, None).flatten()
+    return torch.bincount(picked, minlength=experts).double() / scores.shape[0]
+
+
+def test_aux_free_sign_step_two_cycles_at_a_balanced_router():
+    """E = 2, k = 1, centred Gaussian tokens: a balanced router has load 1/2, but the constant sign step then moves the
+    bias difference to +-2 gamma, whose population load is Phi(+-2 gamma / sqrt(v_d)), v_d = ||W0 - W1||^2 / d (the
+    score difference is N(0, v_d)), and the next step undoes it: the load alternates, it does not settle at 1/2."""
+    d, gamma, tokens, population = 64, 0.25, 1000, 100000
+    gen = torch.Generator().manual_seed(0)
+    weights = torch.randn(2, d, generator=gen)
+    v_d = ((weights[0] - weights[1]) ** 2).sum().item() / d
+    off = stats.norm.cdf(2 * gamma / math.sqrt(v_d))
+    config = AuxFreeBias(2, step=gamma)
+    probe = torch.randn(population, d, generator=gen) @ weights.T / math.sqrt(d)
+    loads = []
+    for _ in range(6):
+        loads.append(_population_loads(config, probe, 1, 2)[0].item())
+        x = torch.randn(tokens, d, generator=gen) @ weights.T / math.sqrt(d)
+        route(x, torch.ones(tokens, 2, 1), 1, normalize=False, configuration=config, update_state=True)
+    band = 0.01       # 6 binomial standard deviations of the population estimate
+    assert loads[0::2] == pytest.approx([0.5] * 3, abs=band)
+    for odd in loads[1::2]:
+        assert min(abs(odd - off), abs(odd - (1 - off))) < band
+        assert abs(odd - 0.5) > 0.1
+
+
+def test_one_quantile_sweep_does_not_balance_top_k():
+    """Counterexample 23's law (three score clusters with a shared Gaussian shift): one frozen-cutoff sweep leaves the
+    top-1 loads (3/8, 1/2, 1/8), not 1/3 each."""
+    gen = torch.Generator().manual_seed(0)
+
+    def tokens(n):
+        u, v, kind = (torch.rand(n, generator=gen) for _ in range(3))
+        zero = torch.zeros(n)
+        a = torch.stack([10 + u, -10 + v, zero], 1)
+        b = torch.stack([1 + u, zero, -1 - v], 1)
+        c = torch.stack([zero, 5 + u, -5 - v], 1)
+        picked = torch.where((kind < 0.25)[:, None], a, torch.where((kind < 0.5)[:, None], b, c))
+        return picked + torch.randn(n, 1, generator=gen)
+
+    config = QuantileBalancing(3)
+    sweep = tokens(100000)
+    route(sweep, torch.ones(len(sweep), 3, 1), 1, normalize=False, configuration=config, update_state=True)
+    loads = _population_loads(config, tokens(100000), 1, 3)
+    assert loads.tolist() == pytest.approx([3 / 8, 1 / 2, 1 / 8], abs=0.01)
+
+
+def test_balanced_exposure_is_assumed_not_enforced():
+    """No executed balancer establishes the selection probability k / N (the two tests above)."""
+    assert "enforces it" not in BALANCED_EXPOSURE.statement
+    assert "ASSUMED" in BALANCED_EXPOSURE.statement
+    for balancer in (AuxFreeBias, QuantileBalancing):
+        assert "does not enforce balanced exposure" in balancer.__doc__
