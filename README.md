@@ -509,11 +509,13 @@ python tools/lean_cache.py fetch                # only the download
 python tools/lean_cache.py gc                   # delete objects not written for 30 days
 ```
 
-Entries are scoped by toolchain and platform (native objects are only trusted on their own platform); an upload
-re-puts entries older than 7 days that it reuses, and runs the gc at most once a day. Without the `R2_*` variables, or
-on a store failure, `build` warns, builds locally and repeats the warning as its last output. `enableArtifactCache`
-makes Lake store build outputs in `LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own
-cache, whose trust is Mathlib's CI.
+Entries are scoped by toolchain, platform and the content of the toolchain's binaries, libraries and headers (native
+objects are only trusted on their own platform). Module mappings are published conditionally (no lost merges); the gc
+(at most once a day) expires mappings after 30 days and artifacts once no mapping names them, and an upload re-puts the
+mappings it reuses once they are 7 days old. Without the `R2_*` variables, or on a store failure, `build` warns, builds
+locally and repeats the warning as its last output. `enableArtifactCache` makes Lake store build outputs in
+`LAKE_CACHE_DIR` (hard-linked into `formal/.lake/build`). `--no-cache` still takes Mathlib from its own cache, whose
+trust is Mathlib's CI.
 
 Trust: a cached output proves no more than its uploader is trusted, i.e. anyone holding the bucket's write key. Lake
 verifies each download against its content hash (64-bit, not cryptographic: it catches corruption and truncation, not
@@ -524,10 +526,12 @@ it is not used.
 
 Edit loop on one file: `python tools/lean_check.py <file> [--save]` keeps a Lean incremental snapshot
 (`--incr-save`/`--incr-load`) in `formal/.lake/incr/` and re-elaborates from the first changed command (a one-line
-edit at the end of `Proofs/Solver/NgptAdam.lean`: 1.4 s instead of 45 s). A snapshot is discarded when any olean it
-was taken against changes or disappears, or the toolchain or Lake identity, `lakefile.toml`, `lake-manifest.json` or the
-`LEAN_`/`LAKE_`/`ELAN_` environment changes: Lean itself would load it against the new inputs and can accept a false
-proof. Only `lake build` counts as checking a module.
+edit at the end of `Proofs/Solver/NgptAdam.lean`: ~4 s instead of 45 s). Each check first runs `lake setup-file`, which
+rebuilds stale imports as `lake build` would and gives the module's Lake options. A snapshot is reused only if the
+content of every file it was taken against, the toolchain, `lakefile.toml`, `lake-manifest.json`, the
+`LEAN_`/`LAKE_`/`ELAN_` environment, the setup options and plugins are unchanged; inputs changing during a run discard
+its result (exit 3). Lean itself would load a stale snapshot and can accept a false proof. Only `lake build` counts as
+checking a module.
 
 After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.

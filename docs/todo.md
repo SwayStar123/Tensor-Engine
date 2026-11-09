@@ -163,7 +163,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   statement review per round, map follow-ups.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
 - **Lean build tooling (task 109 leftovers).** A plain `lake build` does not upload (only `lean_cache.py build`
-  does); neither tool has run on Windows (needs `R2_*` there); every warm build re-reads 2,408 module objects (~40 s).
+  does); neither tool has run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
+  re-reads 2,408 module objects (~40 s).
 
 ## Later
 
