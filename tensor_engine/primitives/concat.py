@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from fractions import Fraction
+from typing import Literal, get_args
 
 import numpy as np
 
@@ -32,6 +33,10 @@ FORWARD = Each(_share("input"))
 # slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
 # cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (stated).
 SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
+
+
+Along = Literal["features", "positions"]
+ALONG = get_args(Along)
 
 
 class Concat(Gather, Primitive):
@@ -86,10 +91,10 @@ class Concat(Gather, Primitive):
         return (*layouts[0][:axis], ("add", *(layout[axis] for layout in layouts)), *layouts[0][axis + 1:])
 
     @staticmethod
-    def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",
+    def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
                physical_axis: int | None = None, source_extent=None) -> Tensor:
         """Concatenate features or a recorded physical axis; its mean square is the parts' size-weighted one."""
-        if along not in ("features", "positions"):
+        if along not in ALONG:
             raise ValueError(f"unknown concat axis {along!r}")
         if along == "positions":
             if any(x.dims != dims for x in xs):

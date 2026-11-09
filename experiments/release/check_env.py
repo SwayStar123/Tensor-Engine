@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import resource
 import shutil
 import socket
@@ -28,7 +29,7 @@ from experiments.models.llama import LlamaBlock
 from experiments.release import arms, preprocess
 from experiments.release.config import RunConfig
 from experiments.release.sweep import (
-    DEEPSEEK_DIMS, GPUS_PER_NODE, MAX_NODES, PROTOCOL, _estimate_params, _shape, base_config,
+    DEEPSEEK_DIMS, GPUS_PER_NODE, MAX_ARRAY_SIZE, MAX_NODES, PROTOCOL, _estimate_params, _shape, base_config,
 )
 from experiments.release.train import INIT_TIMEOUT_MINUTES
 from tensor_engine import ADAM, lint
@@ -273,6 +274,20 @@ def _storage_problems(root, variant, data_present):
     return message, ([] if free >= needed else [f"not enough disk: {message}"])
 
 
+def _array_size_problems():
+    """Slurm's MaxArraySize (`scontrol show config`) against the MAX_ARRAY_SIZE the arrays are split to."""
+    try:
+        run = subprocess.run(["scontrol", "show", "config"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [f"cannot read Slurm's MaxArraySize: `scontrol show config` failed ({type(exc).__name__}: {exc})"]
+    found = re.search(r"^MaxArraySize\s*=\s*(\d+)\s*$", run.stdout, re.MULTILINE)
+    if run.returncode or not found:
+        return [f"cannot read Slurm's MaxArraySize: `scontrol show config` exit {run.returncode} names none"]
+    if int(found[1]) < MAX_ARRAY_SIZE:
+        return [f"Slurm's MaxArraySize {found[1]} is below the {MAX_ARRAY_SIZE} the arrays are split to (sweep.MAX_ARRAY_SIZE)"]
+    return []
+
+
 def _offline_problems(root, verify_data):
     problems = []
     for name in ("sources.json", preprocess.TOKENIZER, preprocess.REFERENCE):
@@ -311,8 +326,10 @@ def env_preflight(*, gpu):
 
 
 def release_preflight(variant):
-    """The login-node check: the environment plus the release inputs, their hashes and the disk estimate."""
+    """The login-node check: the environment plus Slurm's array limit, the release inputs, their hashes and the disk
+    estimate."""
     info, problems = env_preflight(gpu=False)
+    problems += _array_size_problems()
     root = _directory("RELEASE_ROOT", [])
     if root:
         problems += _offline_problems(root, verify_data=True)

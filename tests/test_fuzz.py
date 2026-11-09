@@ -18,9 +18,9 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 # the planted-mutant recipe (seed 30 at the registry it was written for), frozen: a registry change reshuffles seeds
 MUTANT_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_tanh_block.json").read_text())
 
-# seed 2 is refused (a positivity-classification family); 30 derives and exposes only width
-SEEDS = (2, 30)
-FULL_SEEDS = (2, 5, 30)     # seed 5 (width only too) adds the mismatch groups a zero band shows; its TP run is slow
+# seed 125 is refused (an imposed stream scale no parameterization honours); 30 derives and exposes only width
+SEEDS = (125, 30)
+FULL_SEEDS = (125, 5, 30)     # seed 5 (width only too) adds the mismatch groups a zero band shows; its TP run is slow
 STATUSES = {"derived", "rejected", "crashed"}
 
 
@@ -83,7 +83,7 @@ def test_sweep_accounts_for_every_recipe(swept):
     out, records, shrinks = swept
     check_records(records, SEEDS, (ADAM,), ("width",))
     statuses = {r["seed"]: r["outcomes"][0]["status"] for r in records}
-    assert statuses[2] == "rejected" and statuses[30] == "derived"
+    assert statuses[125] == "rejected" and statuses[30] == "derived"
     assert any("stats" in x for r in records for x in r["runs"])
     assert run.pending_shrinks(records, {s["key"] for s in shrinks}) == []
     refusal = next(s for s in shrinks if json.loads(s["key"])[0] == "refusal")
@@ -282,8 +282,9 @@ def test_still_mismatches_rejects_a_fire_of_another_group(monkeypatch):
 
 
 def test_still_refused_rejects_another_family_or_kind():
-    recipe = random_recipe(random.Random(2))
+    recipe = random_recipe(random.Random(125))
     outcome, = check(recipe, (ADAM,))
+    assert outcome.status == "rejected"
     builder, kind = run.blamed_kind(outcome.message, run.graph_kinds(recipe))
     family = refusal_family(outcome.message)
     assert run.still_refused(outcome.status, family, builder, kind, "adam")(recipe)

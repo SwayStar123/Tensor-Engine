@@ -28,9 +28,13 @@ elements=$(( (count + 3) / 4 ))
 if $dry; then
     echo "stage1a: $count tasks in $elements array elements"
 else
-    throttle=$(array_throttles "1:$elements")
-    job=$(sbatch --parsable --account="${ACCOUNT:?}" --array="0-$((elements - 1))$throttle" \
-        experiments/release/slurm/pack.sbatch "$list" 4)
-    echo "stage1a: $job"
+    arrays=$(array_jobs "1:$elements")
+    readarray -t arrays <<<"$arrays"
+    for array in "${arrays[@]}"; do
+        read -r _ _ offset size throttle <<<"$array"
+        job=$(sbatch --parsable --account="${ACCOUNT:?}" --array="0-$((size - 1))$throttle" \
+            experiments/release/slurm/pack.sbatch "$list" 4 "$offset")
+        echo "stage1a: $job"
+    done
 fi
 echo "collect: ${release_python[*]} -m experiments.release.collect --stage 1a --root $RELEASE_ROOT"

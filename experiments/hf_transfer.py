@@ -274,53 +274,22 @@ def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS, st
     return Fit(points, best, optimum, why, seed_optima)
 
 
-def arm_stats(axis: list[float], fits: list[Fit], tolerance: float) -> dict:
-    """Drift slope of one arm's determined optima over a sweep (axis in doublings), its two one-sided (1 - LEVEL)
-    bounds and the calibrated drift tests at tolerance τ: fixed within ±τ (TOST), falling, past ±τ (one-sided); each
-    optimum is weighted by its offset from its parabola's centre point; with fewer than MIN_SLOPE_POINTS optima no
-    test passes."""
+UNDECIDED = ("no calibrated drift test: the compared seeds 2, 3 run seed 1's best ± 1 and shifts their own losses "
+             "choose, not seed 1's whole window, and on that window 2 compared seeds have no power (release PROTOCOL "
+             "\"Gate 2.1, size and power\")")
+
+
+def arm_stats(axis: list[float], fits: list[Fit]) -> dict:
+    """One arm's optima over a sweep (axis in doublings) and their drift slope, descriptive (`verdicts.drift_slope`;
+    None with fewer than MIN_SLOPE_POINTS determined optima)."""
     found = [(a, f.optimum, f.optimum - f.best * LOG2_STEP) for a, f in zip(axis, fits) if f.optimum is not None]
-    xs, ys, offsets = ([row[i] for row in found] for i in range(3))
-    out = {"fits": fits, "determined": all(f.optimum is not None for f in fits), "slope": None,
-           "tolerance": tolerance, "bounds": None, "fixed": False, "negative": False, "drifts": False}
-    if len(xs) >= MIN_SLOPE_POINTS:
-        low, high = verdicts.drift_bounds(xs, ys, offsets)
-        out.update(slope=verdicts.drift_slope(xs, ys, offsets), bounds=[low, high], fixed=verdicts.drift_fixed(xs, ys, offsets, tolerance),
-                   negative=verdicts.drift_negative(xs, ys, offsets), drifts=low > tolerance or high < -tolerance)
-    return out
-
-
-def doublings(proxy: tuple, target: tuple, axes) -> float:
-    """D: doublings from the proxy to the transfer target, the same along every grown axis (a pair grows them
-    together)."""
-    values = {math.log2(target[i] / proxy[i]) for i in axes}
-    if len(values) != 1:
-        raise ValueError(f"the axes {list(axes)} grow by different doublings {sorted(values)} from {proxy} to {target}")
-    return values.pop()
+    slope = verdicts.drift_slope(*([row[i] for row in found] for i in range(3))) if len(found) >= MIN_SLOPE_POINTS else None
+    return {"fits": fits, "determined": all(f.optimum is not None for f in fits), "slope": slope}
 
 
 def engine_verdict(stats: dict) -> dict:
-    """The engine's optimum is determined everywhere and shown fixed within ±τ (`verdicts.drift_fixed`). A failure is
-    "undetermined", "drifts" (shown past ±τ) or "unshown" (determined, neither shown fixed nor shown drifting: too few
-    conditions or too much noise for the test)."""
-    checks = {"determined": stats["determined"], "fixed": stats["fixed"]}
-    failure = (None if all(checks.values()) else "undetermined" if not stats["determined"]
-               else "drifts" if stats["drifts"] else "unshown")
-    return {"checks": checks, "pass": failure is None, "failure": failure}
-
-
-def gate(sweep: str, arms: dict) -> dict:
-    """Gate verdict of one model and sweep; W adds SP's falling optimum (`verdicts.drift_negative`) and the reading of
-    an engine failure. "unshown" (no evidence either way) is no finding, whatever μP does. A shown or undetermined failure
-    is an engine finding if μP passes the engine's verdict, finite-size first if μP is shown to drift past ±τ."""
-    out = engine_verdict(arms["engine"])
-    if sweep == "W":
-        out["checks"]["sp_drift"] = arms["sp"]["negative"]
-        mup = arms["mup"]
-        out["reading"] = (None if out["pass"] else "unshown" if out["failure"] == "unshown"
-                          else "engine finding" if engine_verdict(mup)["pass"] else "finite-size first" if mup["drifts"] else None)
-        out["pass"] = all(out["checks"].values())
-    return out
+    """Never PASS: an optimum undetermined anywhere fails; a determined sweep is undecided (UNDECIDED)."""
+    return {"pass": None, "why": UNDECIDED} if stats["determined"] else {"pass": False, "why": "undetermined"}
 
 
 def anchor(val, centre: int, p) -> list[int]:
@@ -992,11 +961,10 @@ def analyze_model(runs: Runs, p: Protocol) -> dict:
     for sweep in p.sweeps:
         conds = conditions(p, sweep)
         axis = [math.log2(c[AXIS[sweep]]) for c in conds]
-        tau = verdicts.drift_tolerance(doublings(p.proxy, target(p, sweep), (AXIS[sweep],)))
         fits = sweep_fits(runs, p, sweep)
-        arms = {arm: arm_stats(axis, f, tau) for arm, f in fits.items()}
+        arms = {arm: arm_stats(axis, f) for arm, f in fits.items()}
         summary[sweep] = {"conditions": [list(c) for c in conds], "arms": arms,
-                          "gate": gate(sweep, arms) if len(conds) >= MIN_SLOPE_POINTS else None,   # else no slope
+                          "gate": engine_verdict(arms["engine"]) if len(conds) >= MIN_SLOPE_POINTS else None,   # else no slope
                           "complete": all(f.why != "incomplete" for arm_fits in fits.values() for f in arm_fits),
                           "design": design, **transfer_summary(runs, p, sweep, fits, design["delta"])}
         for stats in arms.values():
@@ -1005,12 +973,9 @@ def analyze_model(runs: Runs, p: Protocol) -> dict:
 
 
 def width_verdict(summary: dict) -> bool | None:
-    """'Transfers along width': both models pass the W gate; None while a model or its W sweep is incomplete, or
-    when the protocol's W sweep is too short for a gate."""
-    sweeps = [summary[m].get("W") if m in summary else None for m in MODELS]
-    if not all(w and w["complete"] and w["gate"] is not None for w in sweeps):
-        return None
-    return all(w["gate"]["pass"] for w in sweeps)
+    """'Transfers along width': False once a complete W sweep fails its gate, else None (no gate passes: UNDECIDED)."""
+    sweeps = [summary[m]["W"] for m in MODELS if "W" in summary.get(m, {})]
+    return False if any(w["complete"] and w["gate"] and w["gate"]["pass"] is False for w in sweeps) else None
 
 
 def json_safe(x):
@@ -1074,35 +1039,24 @@ def fmt(x, digits=2) -> str:
     return "n/a" if x is None else f"{x:.{digits}f}"
 
 
-def interval_text(bounds, digits=2) -> str:
-    return "n/a" if bounds is None else f"[{fmt(bounds[0], digits)}, {fmt(bounds[1], digits)}]"
-
-
 def yes(flag) -> str:
     return "n/a" if flag is None else "yes" if flag else "no"
 
 
-DRIFT_COLUMNS = ["slope", "90% interval", "fixed within ±τ", "falls"]
-
-
-def drift_cells(a: dict) -> list[str]:
-    return [fmt(a["slope"]), interval_text(a["bounds"]), yes(a["fixed"]), yes(a["negative"])]
-
-
 def _optimum_table(sweep: str, s: dict) -> list[str]:
     order = sorted(range(len(s["conditions"])), key=lambda i: s["conditions"][i][AXIS[sweep]])
-    columns = [f"d{s['conditions'][i][0]} L{s['conditions'][i][1]}" for i in order] + DRIFT_COLUMNS
+    columns = [f"d{s['conditions'][i][0]} L{s['conditions'][i][1]}" for i in order] + ["slope"]
     lines = ["| arm | " + " | ".join(columns) + " |", "|---" * (len(columns) + 1) + "|"]
     for arm, a in s["arms"].items():
         cells = [fmt(a["fits"][i]["optimum"]) if a["fits"][i]["optimum"] is not None
                  else f"({a['fits'][i]['why']})" for i in order]
-        lines.append(f"| {arm} | " + " | ".join(cells + drift_cells(a)) + " |")
+        lines.append(f"| {arm} | " + " | ".join([*cells, fmt(a["slope"])]) + " |")
     return lines
 
 
-def tolerance_line(s: dict) -> str:
-    tau = next(iter(s["arms"].values()))["tolerance"]
-    return f"Drift tolerance τ = h/(2D) = {fmt(tau, 3)} octaves per doubling; bounds one-sided 95%, residual SE"
+def verdict_text(v: dict) -> str:
+    """An `engine_verdict` as text."""
+    return f"**{'fail' if v['pass'] is False else 'undecided'}** ({v['why']})"
 
 
 def design_line(d: dict) -> str:
@@ -1169,11 +1123,9 @@ def format_summary(summary: dict) -> str:
         for sweep, s in summary[model].items():
             g = s["gate"]
             lines += [f"\n### {model} {sweep} sweep (optimum log2 lr per condition)", "", *_optimum_table(sweep, s),
-                      tolerance_line(s)]
+                      "Slope: octaves per doubling, descriptive"]
             if g:
-                lines.append(f"\nGate {sweep}: **{'pass' if g['pass'] else 'fail'}** {g['checks']}"
-                             + (f"; reading: {g['reading']}" if g.get("reading") else "")
-                             + ("" if s["complete"] else "; sweep incomplete"))
+                lines.append(f"\nGate {sweep}: {verdict_text(g)}" + ("" if s["complete"] else "; sweep incomplete"))
             elif not s["complete"]:
                 lines.append("\nSweep incomplete")
             lines += ["", f"Transfer at target d{s['target'][0]} L{s['target'][1]} (test loss):", "",

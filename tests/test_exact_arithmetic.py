@@ -17,7 +17,7 @@ from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, k
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
-from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
+from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, LOSS_INVARIANT_PARAMETER, ZERO_PRODUCTS
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, untrained
@@ -162,15 +162,29 @@ def test_a_cancelled_gradient_is_a_rounding_residue_that_adam_makes_a_full_step(
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_an_untrained_cancelled_gradient_is_a_residue_the_shipped_optimizer_never_steps(seed):
-    """The key bias of gpt (softmax shift invariance at every block: `untrained`): its executed gradient is a rounding
-    residue (relative to a live bias's, ~u in fp32 and in fp64: it scales with the format), and the engine's rules give
-    it no update, so even Adam with eps below the residue, or Lion, leaves it exactly at its init."""
-    assert {"b_k0", "b_k1"} <= cancelled(gpt(2)) & untrained(gpt(2)) and onset(gpt(2)).update["b_k0"] is None
+def test_a_cancelled_key_bias_gradient_is_a_rounding_residue_that_adam_makes_a_full_step(seed):
+    """The key bias of gpt (softmax shift invariance): onset says it never moves, but its executed gradient is a rounding
+    residue (relative to a live bias's, ~u in fp32 and in fp64: it scales with the format), and stepped like the live
+    bias, Adam with eps below the residue, or Lion, moves it by a step the size of the live bias's; eps above the residue
+    keeps it still. Hence the engine does not step it (`test_the_engine_gives_a_cancelled_parameter_no_group`)."""
+    assert {"b_k0", "b_k1"} <= cancelled(gpt(2)) and onset(gpt(2)).update["b_k0"] is None
     grad32, step32 = key_bias_step(torch.float32, seed, 1e-30, ADAM)
     grad64, _ = key_bias_step(torch.float64, seed, 1e-30, ADAM)
     assert 0 < grad32 < 2 ** 8 * U[torch.float32] and 0 < grad64 < 2 ** 8 * U[torch.float64]
-    assert step32 == 0 and key_bias_step(torch.float32, seed, 1e-30, LION)[1] == 0
+    assert step32 > 0.5
+    assert key_bias_step(torch.float32, seed, 1e-30, LION)[1] == pytest.approx(1, rel=1e-3)
+    assert key_bias_step(torch.float32, seed, 1e-3, ADAM)[1] < 1e-3
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, LION], ids=["adam", "lion"])
+def test_the_engine_gives_a_cancelled_parameter_no_group(optimizer):
+    """gpt's key biases are not stepped by the derivation (`Derivation.unstepped`), so no optimizer group holds them."""
+    graph, d = derived("gpt", optimizer)
+    assert set(d.unstepped) == {"b_k0", "b_k1"} and not set(d.unstepped) & set(d.params)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
+        {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {}))
+    names = [group["name"] for group in param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=BETAS)]
+    assert "b_q0__0" in names and not {"b_k0__0", "b_k1__0"} & set(names)
 
 
 # ----- (c) copies ---------------------------------------------------------------------------------------------------
@@ -234,7 +248,7 @@ def test_shuffled_reduction_and_stochastic_rounding_break_copies_at_unit_roundof
 
 # ----- the stated assumptions ---------------------------------------------------------------------------------------
 
-def _attention(rotated: bool) -> Graph:
+def _attention(rotated: bool, norm_after: bool = False) -> Graph:
     """One attention layer with a key bias, optionally rotated (rope) after it, which removes the shift invariance."""
     g = Graph()
     vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
@@ -244,20 +258,31 @@ def _attention(rotated: bool) -> Graph:
     k = g.rope(k, "rope", over=k.dims[-1]) if rotated else k
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",)), "probs"),
                  g.linear(h, (heads, hd), "W_v"), "att")
-    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+    merged = g.reshape(o, (d,), "merge")
+    g.loss(g.linear(g.norm(merged, "post_norm") if norm_after else merged, vocab, "unembed"))
     return g
 
 
+def test_a_key_bias_relies_on_its_own_invariance_not_on_a_norm_after_the_softmax():
+    """The key bias is invariant through the softmax's key shift; a norm downstream of the attention (whose own eps
+    dominance a gain before it would rest on) is not part of the path that produced that invariance."""
+    from tensor_engine.onset import invariant_reliance
+    assert invariant_reliance(_attention(rotated=False, norm_after=True)) == {"b_k": ()}
+    d = derive_for(_attention(rotated=False, norm_after=True), ADAM)
+    assert parameterize(d, ADAM)["b_k"].assumes == (LOSS_INVARIANT_PARAMETER,)
+
+
 def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():
-    """Cancellation: the graph and the stepped cancelled parameters' rules state it; copies computed from copies: the
-    graph. A key bias (invariant at every block: untrained, held at its init with no update for a residue to drive), a
-    rotated one, an MLP and a zero-init deadlock-free readout (class (a): no assumption) state neither. Without copies
-    a cancelled parameter is invariant at every block, so untrained: a stated cancellation comes with copies."""
+    """Cancellation at the first block's copies: the graph and the cancelled parameters' rules state it; copies computed
+    from copies: the graph. A key bias the loss ignores at every step (`untrained`) is not stepped, so it states
+    neither (its rule says why); nor do a rotated key bias, an MLP and a zero-init deadlock-free readout (class (a): no
+    assumption). Without copies a cancelled parameter is invariant at every block, so untrained: a stated cancellation
+    comes with copies."""
     unrotated = _attention(rotated=False)
     assert untrained(unrotated) == {"b_k"}
     d = derive_for(unrotated, ADAM)
-    assert "parameter b_k gets an identically zero gradient: held at its init (no step)" in d.issues
-    assert d.params["b_k"].mu is None and d.params["b_k"].grad is None
+    assert EXACT_CANCELLATION not in d.stated and EXACT_COPIES not in d.stated
+    assert parameterize(d, ADAM)["b_k"].assumes == (LOSS_INVARIANT_PARAMETER,)
     d = derive_for(conformance_graph(eps=0.0), ADAM)
     assert EXACT_CANCELLATION in d.stated and EXACT_COPIES in d.stated
     assert all(EXACT_CANCELLATION in d.param_stated[p] for p in ("W_pre", "S_pre", "W_res", "S_res"))
@@ -305,10 +330,11 @@ def _dead_scaling(optimizer, graph=None, sizes=FUSED):
 def test_lint_states_the_residues_step_by_the_update_it_goes_through():
     """Gradient-linear: ~u lr. Undamped scale-invariant (Lion): a full-size step. Adam, whose eps tracks the gradient:
     ~lr residue / eps, full-size only where eps is below the residue (~u times the terms), so not claimed outright. An
-    untrained parameter (a key bias invariant at every block) has no update: under every optimizer, nothing."""
+    unstepped parameter (a key bias invariant at every block) has no update: under every optimizer, nothing."""
     for optimizer in (SGD, LION, ADAM):
         assert _dead_scaling(optimizer, _attention(rotated=False), {"d_model": 16}).endswith(
-            "which the update turns into nothing: the parameter has no update rule (not trained)")
+            "which the update turns into nothing: the parameter has no optimizer step (frozen, or not stepped by the "
+            "derivation)")
     assert "~u lr" in _dead_scaling(SGD) and "full-size" not in _dead_scaling(SGD)
     assert "a full-size step (`exact cancellation`" in _dead_scaling(LION)
     adam = _dead_scaling(ADAM)
