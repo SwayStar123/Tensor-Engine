@@ -12,9 +12,9 @@ from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
                          ParameterRegion, ParametricAtlas, ParametricFamily,
                          RegionalCertificate, UnboundedCertificate)
-from ._parametric_affine import (_affine_combination, _affine_scale, _affine_slack, _has_symbolic_bounds,
-                                _linear_cell, _memoised_feasibility, _parameter_point, _region_failures,
-                                _region_inequalities, _strict_feasible)
+from ._parametric_affine import (_affine_combination, _affine_difference, _affine_scale, _affine_slack,
+                                 _has_symbolic_bounds, _linear_cell, _memoised_feasibility, _parameter_point,
+                                 _region_failures, _region_inequalities, _strict_feasible)
 
 def region_implies_nonnegative(region: ParameterRegion, form: Affine) -> bool:
     """Return whether a region exactly implies that an affine form is nonnegative."""
@@ -47,7 +47,7 @@ def atlas_envelope(family: ParametricFamily, atlas: ParametricAtlas, variable: i
     groups = []
     for region, chosen in selected:
         group = tuple(form for form in forms if region_implies_nonnegative(
-            region, _affine_combination(((1, form), (-1, chosen)), len(form[1]))))
+            region, _affine_difference(form, chosen)))
         if chosen not in group:
             raise ValueError(f"{family.names[variable]} has an unrepresentable regional map")
         groups.append(tuple(Mono.from_dict(dict(zip(family.parameters, form[1]))) for form in group))
@@ -197,8 +197,7 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
                 if _strict_feasible(assumptions + [(slack[1], -slack[0], True)]):
                     problems.append(f"disjunction {group} branch row {row} is not a region guard")
             for pin, item in enumerate(branch.pins):
-                difference = _affine_combination(((1, primal[item.variable]), (-1, item.value)),
-                                                 len(primal[item.variable][1]))
+                difference = _affine_difference(primal[item.variable], item.value)
                 for sign in (Fraction(1), Fraction(-1)):
                     failure = _affine_scale(sign, difference)
                     if _strict_feasible(assumptions + [(failure[1], -failure[0], True)]):
@@ -292,7 +291,7 @@ def _verify_enumerated_disjunction(
         equalities = []
         assumptions = _region_inequalities(certificate.region)
         for ours_value, theirs_value in zip(ours_values, theirs_values):
-            difference = _affine_combination(((1, ours_value), (-1, theirs_value)), len(ours_value[1]))
+            difference = _affine_difference(ours_value, theirs_value)
             if _strict_feasible(assumptions + equalities
                                 + [(difference[1], -difference[0], True)]):
                 return True

@@ -36,7 +36,7 @@ def _affine_scale(value: Fraction, form: Affine) -> Affine:
     return value * form[0], tuple(value * coefficient for coefficient in form[1])
 
 
-def _affine_combination(terms: Sequence[tuple[Fraction, Affine]], k: int) -> Affine:
+def _affine_combination(terms: Sequence[tuple[Fraction | int, Affine]], k: int) -> Affine:
     """Σ coefficient·form over the shortest of k and the forms' lengths, each entry summed as integers over a running
     common denominator and normalised once; zero coefficients and entries are skipped (most entries are zero)."""
     size = min([k] + [len(form[1]) for _, form in terms]) + 1
@@ -62,6 +62,10 @@ def _affine_combination(terms: Sequence[tuple[Fraction, Affine]], k: int) -> Aff
     values = [ZERO if not numerator else Fraction(numerator) if denominator == 1 else Fraction(numerator, denominator)
               for numerator, denominator in zip(numerators, denominators)]
     return values[0], tuple(values[1:])
+
+
+def _affine_difference(x: Affine, y: Affine) -> Affine:
+    return _affine_combination(((1, x), (-1, y)), len(x[1]))
 
 
 def _affine_slack(row: ParametricRow, forms: Sequence[Affine], k: int) -> Affine:
@@ -111,9 +115,9 @@ def _bound_cell(value: Bound, parameters: Sequence[str], point: Sequence[Fractio
     winner_index = max(range(len(minima)), key=lambda index: minima[index][1])
     winner = minima[winner_index][0]
     guards = []
-    guards.extend(_affine_combination(((1, term), (-1, winner)), len(term[1]))
+    guards.extend(_affine_difference(term, winner)
                   for term, _ in groups[winner_index])
-    guards.extend(_affine_combination(((1, winner), (-1, minimum)), len(winner[1]))
+    guards.extend(_affine_difference(winner, minimum)
                   for index, (minimum, _) in enumerate(minima) if index != winner_index)
     return tuple(dict.fromkeys(_primitive(guard) for guard in guards if any(guard[1])))
 

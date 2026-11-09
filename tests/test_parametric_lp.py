@@ -618,6 +618,8 @@ def test_affine_combination_is_the_exact_fraction_sum():
     from tensor_engine._parametric_affine import _affine_combination
 
     def entry(rng):
+        if rng.random() < 0.15:     # large coprime denominators
+            return Fraction(rng.choice([-1, 1]) * rng.randrange(1, 10**19), rng.choice([10**9 + 7, 2**61 - 1, 10**18 + 9]))
         return Fraction(rng.choice([0, 0, 0, 1, -1, 2, -3, 5]), rng.choice([1, 1, 2, 3, 4, 6]))
 
     rng = random.Random(0)

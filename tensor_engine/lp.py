@@ -583,7 +583,8 @@ def _colwise(forms: Sequence[dict[int, float]], n: int) -> tuple[np.ndarray, np.
 
 
 class Polyhedron:
-    """``rows`` over ``n`` variables; ``floats``: the rows as float (form, bound), when the caller has them."""
+    """``rows`` over ``n`` variables; ``floats``: the rows as float (form, bound), when the caller has them (kept by
+    reference: callers must not mutate them)."""
 
     def __init__(self, rows: Sequence[Row], n: int,
                  floats: Sequence[tuple[dict[int, float], float]] | None = None):
