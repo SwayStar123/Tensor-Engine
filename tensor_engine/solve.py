@@ -68,8 +68,8 @@ import numpy as np
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
-from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
-                         split_groups, violates as _violates)
+from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, _vanishing_ray, complete as _complete,
+                         enforce as _enforce, split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
@@ -4688,7 +4688,22 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                           for t in graph.tensors.values()} if noise else {},
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
                    scales=scales, evaluated_factors=dict(factors), unsettled=tuple(ctx.unsettled))
+    d.stated = _vanishing_replaced(d)
     return _settled(d, unsettled)
+
+
+def _vanishing_replaced(d: Derivation) -> tuple:
+    """``d.stated`` with each ratio read's `RegimeRead.vanishing` replacement in place of the stated it replaces where
+    that read vanishes on a ray (both while another op's read keeps it)."""
+    by_stated: dict = {}
+    for op in d.graph.ops:
+        for read in primitives.of(op).regime_reads(op):
+            if read.vanishing is not None:
+                t = read.ratio_of.name
+                kept, replacement = read.vanishing
+                vanishes = _vanishing_ray(d.forward[t] - d.trained(t) + read.gain) is not None
+                by_stated.setdefault(kept, {})[replacement if vanishes else kept] = None
+    return tuple(dict.fromkeys(r for s in d.stated for r in by_stated.get(s, (s,))))
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],

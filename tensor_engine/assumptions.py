@@ -707,13 +707,24 @@ ROUTER_MAXIMALITY = Stated(
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",
     "trained scores keep a positive selection margin almost surely (p22 Theorem 14, eq. 38): stated, not established "
-    "(training can collapse the scores onto a boundary, Counterexample A). On a ray where the init margin vanishes "
-    "against its trained scale with N - k >= 2, task 95 measured the tie surviving training on the engine's own router "
-    "(task 86's addendum); not certified from structure: unequal selection biases or a common score update keep the "
-    "margin, and a task-loss SGD probe separated the cutoff. Checked at init: a ranking zero or identical across the "
+    "(training can collapse the scores onto a boundary, Counterexample A); where the init margin vanishes against its "
+    "trained scale `two-scale selection` replaces it. Checked at init: a ranking zero or identical across the "
     "members at any query (the first block's included) is refused (`DegenerateInit`; with a selection bias, while the "
     "bias is equal across members). Of p25's certificates, the Gaussian contrast is checkable only at init, the "
     "analytic score difference only partly from structure, the margin exponent not at all")
+
+TWO_SCALE_SELECTION = Stated(
+    "two-scale selection",
+    "the ranking's init vanishes against its trained scale (the derivation's selection margin read), so a member never "
+    "selected keeps its init row and a coarse score surely 0 (task 95's surviving tie): the selection is the "
+    "lexicographic top-k of (coarse trained score, the never-selected rows' fresh readout (U_e - U_f).h / sqrt(fan_in)), "
+    "certified at fixed lr by p34 Theorem 8 given: F1 (frozen-program convergence); the fresh fields converging jointly "
+    "with it; the router input's trained RMS positive a.s. (eq. 44; it can collapse, Counterexample 7); every visited "
+    "coarse cutoff strict or its whole coarse tie class never selected (a trained row tied there needs a further scale, "
+    "Counterexample 3); row exclusion (Lemma 5: no decoupled weight decay, cross-row update or score regulariser on "
+    "never-selected rows). Stated, not established. Its lr -> 0 limit is not its lr = 0 one (Propositions 17-18: "
+    "the first nonzero lr-Taylor coefficient of the coarse contrasts selects, not the init top-k); Theorem 8 certifies "
+    "fixed lr, so this is stated, not refused (a zero router, whose fresh readout is 0, is: `DegenerateInit`)")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",

@@ -57,6 +57,7 @@ from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, S
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
+from experiments import route_flips
 from experiments.release.coord import ERROR_RATE, fit_passes, law_fit, low_side, row_law, slope_check
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
@@ -883,8 +884,10 @@ def test_derived_route_scale(normalize, alignment, scale):
 def test_moe_block_derives_and_states_its_assumptions(opt):
     d, _ = _moe_derived("sqrt_softplus", opt)
     names = {s.name for s in d.stated}
+    (ray,) = _margin_reads(d).values()
+    selection = "boundary avoidance" if ray is None else "two-scale selection"     # its init margin's regime
     assert {"spread routing weights", "uncorrelated selected members", "route margin", "route crossing",
-            "expert contrast", "router's own maximality", "boundary avoidance", "balanced exposure",
+            "expert contrast", "router's own maximality", selection, "balanced exposure",
             "aligned members"} <= names
 
 
@@ -1186,6 +1189,20 @@ def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(grap
     reads = _margin_reads(d)
     assert all(ray is None for ray in reads.values()) and bool(reads) == any(map(rules.reselects, d.graph.ops))
     assert not [issue for issue in d.diagnostic_issues() if "selection margin" in issue]
+
+
+@pytest.mark.parametrize("pinned", [False, True], ids=["engine router", "pinned gap"])
+def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
+    """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
+    member never selected keeps coarse score 0 surely and the derivation states p34 Theorem 8's lexicographic selection
+    in place of boundary avoidance; pinned to a Theta(1) gap the init does not vanish and boundary avoidance stays.
+    The trigger is the derivation's own forward and change at the ranking tensor."""
+    d = route_flips.traced_rules(pinned=pinned)[1]
+    (read, ray), = _margin_reads(d).items()
+    vanishing = not d.delta[read.tensor].le(d.forward[read.tensor])
+    assert vanishing == (ray is not None) != pinned
+    names = {s.name for s in d.stated}
+    assert ("two-scale selection" in names) == vanishing and ("boundary avoidance" in names) != vanishing
 
 
 def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
