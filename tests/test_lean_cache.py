@@ -3,11 +3,13 @@ the `lean` tests, which run the real one on a tiny throwaway Lake project."""
 import hashlib
 import http.client
 import http.server
+import io
 import json
 import os
 import re
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.error
@@ -405,7 +407,7 @@ def test_fetch_combines_the_found_mappings_and_gets_them_for_the_scope(project, 
     uploaded(store, tmp_path)
     store.delete(module_key("Main"))
     monkeypatch.setattr(project, "calls", [])
-    assert lean_cache.try_fetch() == 0
+    assert lean_cache.try_fetch()[1] is None
     assert (("exe", "cache", "get"), None) in project.calls
     [(mappings, flags, config)] = project.cache_gets
     expected = {json.dumps([h(d), a]) for m in ("Fake.A", "Fake.B") for d, a, _ in TARGETS[m]}
@@ -447,19 +449,19 @@ def test_fetch_without_credentials_warns_loudly_makes_no_request_and_fails(proje
         raise AssertionError("a request was made")
 
     monkeypatch.setattr(http.client.HTTPSConnection, "__init__", no_request)
-    assert lean_cache.try_fetch() == 1
+    assert lean_cache.try_fetch()[1]
     err = capsys.readouterr().err
-    assert "WARNING" in err and "R2_SECRET_ACCESS_KEY" in err and "will rebuild what is missing" in err
+    assert "WARNING" in err and "R2_SECRET_ACCESS_KEY" in err and "did not use the shared cache" in err
     assert project.cache_gets == []
 
 
 def test_a_store_error_or_a_failing_lake_cache_get_warns_and_fails(project, store, tmp_path, capsys, monkeypatch):
     uploaded(store, tmp_path)
     project.status["cache"] = 1
-    assert lean_cache.try_fetch() == 1
+    assert lean_cache.try_fetch()[1]
     assert "WARNING" in capsys.readouterr().err
     monkeypatch.setattr(store, "get", lambda key: (_ for _ in ()).throw(lean_cache.CacheError("GET k: HTTP 500")))
-    assert lean_cache.try_fetch() == 1
+    assert lean_cache.try_fetch()[1]
     assert "HTTP 500" in capsys.readouterr().err
 
 
@@ -476,7 +478,73 @@ def test_build_continues_when_the_fetch_fails_and_warns_when_the_upload_fails(pr
     project.status["exe"] = 1
     assert lean_cache.build([], False) == 0
     err = capsys.readouterr().err
-    assert err.count("WARNING: the Lean cache") == 2 and "HTTP 403" in err and "not shared" in err
+    assert err.count("WARNING: the Lean cache") == 4 and "HTTP 403" in err and "not shared" in err
+
+
+def broken(store, monkeypatch, *methods):
+    for method in methods:
+        monkeypatch.setattr(store, method, lambda *args, method=method: (_ for _ in ()).throw(
+            lean_cache.CacheError(f"{method} refused")))
+
+
+def build_output(project, monkeypatch, lines=3000):
+    """Everything `build` writes to stdout and stderr, interleaved in order, around a Lake that prints ``lines``."""
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", out)
+    project.mappings = project.mappings.replace(ORPHAN + "\n", "")
+    project.on_build = lambda: print("\n".join(f"lake line {i}" for i in range(lines)) + "\nBuild completed successfully")
+    assert lean_cache.build([], False) == 0
+    return out.getvalue().splitlines()
+
+
+@pytest.mark.parametrize("methods, shown", [(("get",), "did not use the shared cache"),
+                                            (("put",), "this build is not shared"),
+                                            (("get", "put"), "did not use the shared cache")])
+def test_failure_banners_are_the_last_output_after_lakes_and_claim_no_cache_use(project, store, monkeypatch, methods, shown):
+    broken(store, monkeypatch, *methods)
+    lines = build_output(project, monkeypatch)
+    last_lake = lines.index("Build completed successfully")
+    tail = lines[last_lake + 1:]
+    banners = tail[tail.index("=" * 78):]
+    assert banners[-1] == "=" * 78 and shown in "\n".join(banners)
+    assert not any(line.startswith(("lean cache:", "lean cache gc:")) for line in banners)
+    assert not any("modules fetched" in line or "modules found" in line for line in lines[last_lake:])
+
+
+def test_a_successful_build_ends_with_what_the_cache_did(project, store, monkeypatch):
+    lean_cache.build([], False)
+    lines = build_output(project, monkeypatch)
+    assert lines[-1] == "lean cache: 3 modules fetched, 0 objects uploaded"
+    assert "WARNING" not in "\n".join(lines)
+
+
+def test_a_failed_delete_of_the_build_directory_raises_and_a_missing_one_does_not(project, monkeypatch, tmp_path):
+    real = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith("A.trace"):
+            raise PermissionError("busy")
+        return real(path, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "unlink", refuse)
+        with pytest.raises(PermissionError):
+            lean_cache.build([], True)
+    assert not any(args[0] == "build" for args, _ in project.calls)
+    monkeypatch.setattr(lean_cache, "BUILD", tmp_path / "no-such-build")
+    assert lean_cache.build([], True) == 0
+
+
+@pytest.mark.parametrize("body", [b"not json\n", b'"2099-01-01"\n'])
+def test_a_garbled_or_foreign_stored_module_object_is_replaced_with_a_warning_naming_it(project, store, tmp_path,
+                                                                                         capsys, body):
+    uploaded(store, tmp_path)
+    key = module_key("Fake.A")
+    store.path(key).write_bytes(body)
+    uploaded(store, tmp_path)
+    assert f"WARNING: stored module object {key}" in capsys.readouterr().err
+    assert read_object(store.get(key))[0] == '"2026-03-17"'
 
 
 def test_a_build_that_changes_nothing_reuses_the_fetched_module_objects(project, store):
@@ -664,10 +732,10 @@ def test_a_response_without_last_modified_is_a_cache_error():
 def test_a_garbled_module_object_or_disagreeing_schemas_fail_the_fetch_loudly(project, store, tmp_path, capsys):
     uploaded(store, tmp_path)
     store.path(module_key("Fake.B")).write_bytes(b'"2026-03-17"\n{"not": "a mapping"}\n')
-    assert lean_cache.try_fetch() == 1
+    assert lean_cache.try_fetch()[1]
     assert "unreadable mappings" in capsys.readouterr().err
     store.path(module_key("Fake.B")).write_bytes(b'"2099-01-01"\n')
-    assert lean_cache.try_fetch() == 1
+    assert lean_cache.try_fetch()[1]
     assert "disagree" in capsys.readouterr().err
 
 
@@ -727,7 +795,7 @@ def test_a_second_checkout_fetches_every_module_and_rebuilds_nothing(toy, store,
     assert store.get(module_key("Toy.A")) is not None and store.get(module_key("Main")) is not None
     assert "match no module trace" not in capsys.readouterr().err        # every mapping was attributed to a module
     toy("B")
-    assert lean_cache.try_fetch() == 0
+    assert lean_cache.try_fetch()[1] is None
     assert built(build_log()) == []
 
 
@@ -750,6 +818,6 @@ def test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_m
     store.put(artifact, store.get(artifact)[:-5])
     toy("B")
     capsys.readouterr()
-    assert lean_cache.try_fetch() == 1
+    assert lean_cache.try_fetch()[1]
     assert "WARNING" in capsys.readouterr().err
     assert built(build_log()) == ["Toy.B"]

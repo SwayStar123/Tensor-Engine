@@ -245,9 +245,12 @@ def closure_digests() -> dict[str, str]:
     return {module: digest(module) for module in sources}
 
 
-def warn(what: str, error: Exception, consequence: str) -> None:
+def warn(what: str, error: Exception, consequence: str) -> str:
+    """Print the warning banner and return it, for `build` to repeat once Lake's output is done."""
     bar = "=" * 78
-    print(f"{bar}\nWARNING: the Lean cache {what} failed: {error}\n{consequence}\n{bar}", file=sys.stderr)
+    banner = f"{bar}\nWARNING: the Lean cache {what} failed: {error}\n{consequence}\n{bar}"
+    print(banner, file=sys.stderr)
+    return banner
 
 
 def fetch_mathlib() -> None:
@@ -273,8 +276,8 @@ def artifact_key(prefix: str, name: str) -> str:
     return f"{prefix}/{name.split('.')[0]}.art"
 
 
-def fetch(seen: dict | None = None) -> None:
-    """Download the cached modules; ``seen`` collects each module object's body (None: absent) for the upload."""
+def fetch(seen: dict | None = None) -> int:
+    """Download the cached modules (count returned); ``seen`` collects each module object's body (None: absent)."""
     fetch_mathlib()
     store, prefix, started = Store(), scope(), time.time()
     digests = closure_digests()
@@ -298,15 +301,16 @@ def fetch(seen: dict | None = None) -> None:
             raise CacheError(f"`lake cache get` exited {done.returncode}")
     print(f"lean cache: {len(found)} of {len(digests)} modules found, {len(digests) - len(found)} missed "
           f"({time.time() - started:.0f}s)")
+    return len(found)
 
 
-def try_fetch(seen: dict | None = None) -> int:
+def try_fetch(seen: dict | None = None) -> tuple[int, str | None]:
+    """(modules fetched, the warning banner if the fetch failed)."""
     try:
-        fetch(seen)
+        return fetch(seen), None
     except FAILURES as error:
-        warn("fetch", error, "`lake build` will rebuild what is missing (hours for a cold project).")
-        return 1
-    return 0
+        return 0, warn("fetch", error, "this build did not use the shared cache: every module not already built "
+                                       "locally was elaborated here (hours for a cold project).")
 
 
 TRACE = re.compile(r"lib/lean/(?P<lib>.+)\.trace|ir/(?P<ir>.+)\.c\.o\.(?:no)?export\.trace|bin/(?P<exe>.+?)(?:\.exe)?\.trace")
@@ -346,9 +350,15 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
     key, sent, old = f"{prefix}/modules/{digest}.jsonl", [0, 0], {}
     old_body = known[key] if key in known else store.get(key) if key in listing else None
     if old_body is not None:
-        with contextlib.suppress(CacheError):
+        try:
             old_schema, old_entries = read_object(old_body)
-            old = old_entries if old_schema == schema else {}
+        except CacheError as error:
+            print(f"WARNING: stored module object {key} is {error} and is replaced", file=sys.stderr)
+        else:
+            if old_schema == schema:
+                old = old_entries
+            else:
+                print(f"WARNING: stored module object {key} has another schema and is replaced", file=sys.stderr)
     kept = {}
     for input_hash, line in {**old, **entries}.items():
         name = json.loads(line)[1]
@@ -375,8 +385,8 @@ def cache_artifacts() -> Path:
 
 
 def upload(store, mappings: Path, digests: dict[str, str], seen: dict | None = None,
-           since: datetime | None = None) -> None:
-    """Upload the build's mappings; ``seen`` are the module objects fetched at ``since``, reused unless rewritten."""
+           since: datetime | None = None) -> tuple[int, int]:
+    """Upload the build's mappings, (objects, bytes) sent; ``seen`` are the module objects fetched at ``since``."""
     schema, entries = read_object(mappings.read_bytes())
     owners, prefix, started = trace_owners(), scope(), time.time()
     per_module, orphans = {}, []
@@ -393,8 +403,9 @@ def upload(store, mappings: Path, digests: dict[str, str], seen: dict | None = N
     with ThreadPoolExecutor(WORKERS) as pool:
         sent = list(pool.map(lambda module: upload_module(store, prefix, digests[module], schema, per_module[module],
                                                           artifacts, listing, known), per_module))
-    print(f"lean cache: uploaded {sum(n for n, _ in sent)} objects, {sum(b for _, b in sent)} bytes "
-          f"({time.time() - started:.0f}s)")
+    objects, size = sum(n for n, _ in sent), sum(b for _, b in sent)
+    print(f"lean cache: uploaded {objects} objects, {size} bytes ({time.time() - started:.0f}s)")
+    return objects, size
 
 
 def expire(store, key: str, cutoff: datetime) -> bool:
@@ -428,38 +439,49 @@ def gc_if_due(store) -> None:
         gc(store)
 
 
-def share(mappings: Path, digests: dict[str, str], seen: dict, since: datetime) -> None:
-    """Upload what a build touched, then gc if due; each failure is a loud warning."""
+def share(mappings: Path, digests: dict[str, str], seen: dict, since: datetime) -> tuple[int, list[str]]:
+    """Upload what a build touched, then gc if due: (objects uploaded, banners of the failed steps)."""
     try:
         store = Store()
-        upload(store, mappings, digests, seen, since)
+        objects, _ = upload(store, mappings, digests, seen, since)
     except FAILURES as error:
-        warn("upload", error, "this build is not shared: other machines will rebuild it.")
-        return
+        return 0, [warn("upload", error, "this build is not shared: other machines will rebuild it.")]
     try:
         gc_if_due(store)
     except FAILURES as error:
-        warn("gc", error, "expired objects stay until a later gc succeeds.")
+        return objects, [warn("gc", error, "expired objects stay until a later gc succeeds.")]
+    return objects, []
 
 
 def build(targets: list[str], no_cache: bool) -> int:
-    """`lake build` (exit status returned) with a fetch before and an upload of what it touched after."""
+    """`lake build` (exit status returned) with a fetch before and an upload of what it touched after.
+
+    The cache's failure banners are repeated after Lake's output, so the last lines never read as a cached build.
+    """
     if no_cache:
-        shutil.rmtree(BUILD, ignore_errors=True)
+        with contextlib.suppress(FileNotFoundError):
+            shutil.rmtree(BUILD)
         with tempfile.TemporaryDirectory() as cache:
             return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
     seen, since = {}, datetime.now(timezone.utc)
-    try_fetch(seen)
+    fetched, banner = try_fetch(seen)
+    banners, uploaded = [banner] if banner else [], 0
     try:
         digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
     except FAILURES as error:
-        warn("upload", error, "this build is not shared: other machines will rebuild it.")
+        banners.append(warn("upload", error, "this build is not shared: other machines will rebuild it."))
         digests = {}
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
         status = lake("build", "-o", str(mappings), *targets).returncode
         if digests and mappings.exists():
-            share(mappings, digests, seen, since)
+            uploaded, failed = share(mappings, digests, seen, since)
+            banners += failed
+    sys.stdout.flush()
+    for banner in banners:
+        print(banner, file=sys.stderr, flush=True)
+    if not banners:
+        print(f"lean cache: {fetched} modules fetched, {uploaded} objects uploaded", flush=True)
     return status
 
 
@@ -473,7 +495,7 @@ def main() -> int:
     if args.command == "build":
         return build(args.targets, args.no_cache)
     if args.command == "fetch":
-        return try_fetch()
+        return 1 if try_fetch()[1] else 0
     try:
         gc(Store())
     except FAILURES as error:

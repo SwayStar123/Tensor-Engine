@@ -4,16 +4,19 @@
 
 Edit loop only: a module counts as checked after `lake build`, never after this. Lean maps whatever dependency files
 are on disk without checking them against the snapshot, so a fingerprint of every file in `<snap>.deps` (path, inode,
-size, ctime_ns) plus the snapshot's own inode and size is stored at save time; a mismatch or a missing file forces a
-fresh save. ctime moves even when Lake hard-links an old cache artifact into place, and a dependency whose ctime is
+size, ctime_ns), the snapshot's own inode and size, and the config (hashes of lean-toolchain, lakefile.toml and
+lake-manifest.json, ELAN_TOOLCHAIN, identity of the lean binary) is stored at save time; a mismatch or a missing file
+forces a fresh save. A changed header (imports) needs no entry: Lean itself falls back to a full run. ctime moves even when Lake hard-links an old cache artifact into place, and a dependency whose ctime is
 newer than the start of the saving run is not recorded at all (the snapshot may hold the old olean). Hashing GBs of
 oleans per check would cost more than the check saves. Concurrent checks of one file are otherwise not coordinated.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -36,9 +39,21 @@ def own_rows(snap: Path) -> list:
     return [[str(f), (s := os.stat(f)).st_ino, s.st_size] for f in (snap, Path(f"{snap}.deps"))]
 
 
-def current(snap: Path) -> list | None:
+def config_identity() -> list:
+    """Hashes of the Lake config files, the elan override and the stat identity of the lean binary in use."""
+    manifest = FORMAL / "lake-manifest.json"
+    blobs = [(FORMAL / "lean-toolchain").read_bytes(), (FORMAL / "lakefile.toml").read_bytes(),
+             manifest.read_bytes() if manifest.exists() else b""]
+    files = [hashlib.sha256(blob).hexdigest() for blob in blobs]
+    sysroot = subprocess.run(["lake", "env", "printenv", "LEAN_SYSROOT"], cwd=FORMAL, capture_output=True, text=True,
+                             check=True).stdout.strip()
+    binary = os.stat(shutil.which("lean", path=str(Path(sysroot, "bin"))))
+    return [files, os.environ.get("ELAN_TOOLCHAIN"), [binary.st_ino, binary.st_size, binary.st_ctime_ns]]
+
+
+def current(snap: Path, config: list) -> list | None:
     rows = dep_rows(Path(f"{snap}.deps"))
-    return None if rows is None else rows + own_rows(snap)
+    return None if rows is None else rows + own_rows(snap) + [config]
 
 
 def lean(source: Path, *flags: str) -> int:
@@ -57,7 +72,7 @@ def stored(snap: Path) -> list | None:
         return None
 
 
-def save(source: Path, snap: Path, load: bool) -> int:
+def save(source: Path, snap: Path, load: bool, config: list) -> int:
     new = snap.with_name(f"{snap.name}.{os.getpid()}.new")
     new_deps, fp = Path(f"{new}.deps"), fingerprint_path(snap)
     start = time.time_ns()
@@ -77,7 +92,7 @@ def save(source: Path, snap: Path, load: bool) -> int:
         print("lean_check: a dependency changed during the run, snapshot not kept fresh", flush=True)
         return code
     tmp = fp.with_name(fp.name + ".tmp")
-    tmp.write_text(json.dumps(rows + own_rows(snap)))
+    tmp.write_text(json.dumps(rows + own_rows(snap) + [config]))
     os.replace(tmp, fp)
     return code
 
@@ -93,17 +108,17 @@ def main(argv: list[str]) -> int:
     snap = INCR / (".".join(source.with_suffix("").parts) + ".snap")
     snap.parent.mkdir(parents=True, exist_ok=True)
     deps = Path(f"{snap}.deps")
-    old = stored(snap)
+    old, config = stored(snap), config_identity()
     present = old is not None and deps.exists()
-    fresh = present and old == current(snap)
+    fresh = present and old == current(snap, config)
     if fresh and args.save:
         print("lean_check: saved (rolled forward)", flush=True)
-        return save(source, snap, load=True)
+        return save(source, snap, load=True, config=config)
     if fresh:
         print("lean_check: loaded", flush=True)
         return lean(source, f"--incr-load={snap}")
     print("lean_check: stale-resaved" if present else "lean_check: saved", flush=True)
-    return save(source, snap, load=False)
+    return save(source, snap, load=False, config=config)
 
 
 if __name__ == "__main__":

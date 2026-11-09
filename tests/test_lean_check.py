@@ -1,4 +1,6 @@
 """`tools/lean_check.py` on a tiny throwaway Lake project (two modules, no Mathlib), run with the real Lean."""
+import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -75,6 +77,51 @@ def test_deleted_dependency_makes_snapshot_stale(project, capsys):
     assert code == 1
     assert out.startswith("lean_check: stale-resaved\n")
     assert incr_state(project) == before
+
+
+MANIFEST = {"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "Toy", "lakeDir": ".lake"}
+
+
+def edit_toolchain_file(project, monkeypatch):
+    with (project / "lean-toolchain").open("a") as file:
+        file.write("\n")
+
+
+def set_elan_toolchain(project, monkeypatch):
+    monkeypatch.setenv("ELAN_TOOLCHAIN", (project / "lean-toolchain").read_text().strip())
+
+
+def edit_lakefile(project, monkeypatch):
+    with (project / "lakefile.toml").open("a") as file:
+        file.write("# changed\n")
+
+
+def reformat_manifest(project, monkeypatch):
+    (project / "lake-manifest.json").write_text(json.dumps(MANIFEST, indent=2))
+
+
+@pytest.mark.parametrize("change", [edit_toolchain_file, set_elan_toolchain, edit_lakefile, reformat_manifest])
+def test_changed_config_makes_snapshot_stale(project, capsys, monkeypatch, change):
+    (project / "lake-manifest.json").write_text(json.dumps(MANIFEST))
+    check(project, capsys)
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+    change(project, monkeypatch)
+    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+
+
+def test_a_lean_binary_with_another_identity_makes_snapshot_stale(project, capsys, monkeypatch):
+    check(project, capsys)
+    real = lean_check.os.stat
+
+    def stat(path, *args, **kwargs):
+        result = real(path, *args, **kwargs)
+        if Path(path).name.startswith("lean") and Path(path).parent.name == "bin":
+            return os.stat_result((*result[:6], result.st_size + 1, *result[7:]))
+        return result
+
+    monkeypatch.setattr(lean_check.os, "stat", stat)
+    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
 
 
 def test_missing_fingerprint_saves(project, capsys):
