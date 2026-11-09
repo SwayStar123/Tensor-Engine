@@ -19,7 +19,7 @@ from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit,
 from tensor_engine import rule_memo
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve
-from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, ExactRank, bounded_data,
+from tensor_engine.assumptions import (UNREACHED_PARAMETER, ExactRank, bounded_data,
                                        bounded_input_range, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
@@ -1923,7 +1923,7 @@ def test_a_parameter_read_only_detached_by_the_loss_is_not_stepped():
 
     traced = trace(DetachedFirst, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
-    assert derivation.unstepped == {"gain": (GRADIENT_CUT_PARAMETER,)}
+    assert derivation.unstepped == {"gain": ()}         # cut by structure alone: zero in any arithmetic
     assert derivation.params["gain"].mu is None and derivation.params["gain"].grad is None
     assert derivation.params["gain"].sigma is not None
 

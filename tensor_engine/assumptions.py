@@ -498,9 +498,11 @@ LOSS_INVARIANT_PARAMETER = Stated(
 
 GRADIENT_CUT_PARAMETER = Stated(
     "gradient-cut parameter",
-    "Every gradient path from the loss to the parameter is cut (a stop-gradient, a detached use) or passes a tensor "
-    "the loss ignores (`onset.gradient_free`): its gradient is exactly zero, so it is not stepped (no lr, eps, decay "
-    "or beta clocks) and keeps its init, as a frozen one.")
+    "Every gradient path from the loss to the parameter is cut (a stop-gradient, a detached use) or passes a use or "
+    "tensor the loss is invariant to (`onset.gradient_free`), some path the latter: its gradient is zero only in exact "
+    "arithmetic (a ~u residue in floats, which a scale-invariant step would make full-size, `exact cancellation`), so "
+    "it is not stepped (no lr, eps, decay or beta clocks: no step reads the residue) and keeps its init, as a frozen "
+    "one. One whose every path the graph's structure cuts (`onset.gradient_cut`) is not stepped without it.")
 
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",

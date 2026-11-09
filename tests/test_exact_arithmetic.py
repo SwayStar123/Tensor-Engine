@@ -17,11 +17,12 @@ from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, k
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
-from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, LOSS_INVARIANT_PARAMETER, ZERO_PRODUCTS
+from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
+                                       ZERO_PRODUCTS)
 from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, untrained
-from tensor_engine.parameterization import parameterize
+from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -270,6 +271,32 @@ def test_a_key_bias_relies_on_its_own_invariance_not_on_a_norm_after_the_softmax
     assert invariant_reliance(_attention(rotated=False, norm_after=True)) == {"b_k": ()}
     d = derive_for(_attention(rotated=False, norm_after=True), ADAM)
     assert parameterize(d, ADAM)["b_k"].assumes == (LOSS_INVARIANT_PARAMETER,)
+
+
+@pytest.mark.parametrize("key, value, reason", [(True, False, LOSS_INVARIANT_PARAMETER),
+                                                (True, True, GRADIENT_CUT_PARAMETER), (False, True, None)])
+def test_a_parameter_zero_by_a_cancellation_is_not_stepped_with_why_and_one_cut_by_structure_states_nothing(
+        key, value, reason):
+    """b_k as the key bias (an invariant use), as a detached value bias (a cut use) or both. Before, both left it
+    stepped on a gradient zero only by the key shift's cancellation: a ~u residue a scale-invariant step makes
+    full-size. Every path through an invariant use or a cut one: not stepped, stated as the gradient-cut case; every
+    path cut by structure: not stepped, nothing stated (zero in any arithmetic)."""
+    g = Graph()
+    vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    k = g.linear(h, (heads, hd), "W_k")
+    k = g.bias(k, "b_k") if key else k
+    v = g.linear(h, (heads, hd), "W_v")
+    if value:
+        v = g.bias(v, "b_v", param_name="b_k" if key else None)
+        v.producer.attrs["parameter_detached"] = True
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), k, over=hd, name="scores", scale=None, free_axes=("width",))
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(scores, "probs"), v, "att"), (d,), "merge"), vocab, "unembed"))
+    name = "b_k" if key else "b_v"
+    d = derive_for(g, ADAM)
+    rule = parameterize(d, ADAM)[name]
+    assert (rule.status, rule.lr) == (Status.UNSTEPPED, None)
+    assert d.unstepped[name] == ((reason,) if reason else ())
 
 
 def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():

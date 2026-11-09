@@ -3109,11 +3109,13 @@ def _same_scales(a: Derivation, b: Derivation) -> bool:
 def unstepped_graph(graph: Graph, init: dict | None
                     ) -> tuple[Graph, frozenset[str], dict[str, tuple[Stated, ...]]]:
     """The graph a derivation steps, the parameters no loss reaches (`UNREACHED_PARAMETER`), and the trainable ones
-    with an identically zero gradient it does not step (`onset.untrained`), each with why: the loss's invariance and
-    the assumptions it rests on (`LOSS_INVARIANT_PARAMETER`, `onset.invariant_reliance`), else a cut gradient path
-    (`GRADIENT_CUT_PARAMETER`). A frozen one zero at init stays zero, so the identity ops adding it
-    (`Rescaling.param_summand`) are dropped."""
-    from .onset import invariant_reliance, onset, untrained, zero_params      # cycle: onset imports solve
+    with an identically zero gradient it does not step (`onset.untrained`), each with why: nothing where the graph's
+    structure cuts every path (`onset.gradient_cut`: zero in any arithmetic); the loss's invariance and the
+    assumptions it rests on (`LOSS_INVARIANT_PARAMETER`, `onset.invariant_reliance`); else a path through a use or
+    tensor the loss is invariant to, every other cut (`GRADIENT_CUT_PARAMETER`, and what that invariance rests on). A
+    frozen one zero at init stays zero, so the identity ops adding it (`Rescaling.param_summand`) are dropped."""
+    from .onset import (eps_dominated, gradient_cut, invariances, invariant_reliance, onset, untrained,
+                        zero_params)        # cycle: onset imports solve
     reached = graph.reaching()
     unreached = frozenset(graph.params.keys() - reached.params.keys())
     graph = reached
@@ -3137,8 +3139,10 @@ def unstepped_graph(graph: Graph, init: dict | None
             _bypass(g, op)
         del g.params[name]
         g.depth_tied.discard(name)
-    return g, unreached, {name: (LOSS_INVARIANT_PARAMETER, *reliance[name]) if name in reliance
-                          else (GRADIENT_CUT_PARAMETER,) for name in ignored}
+    cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
+    return g, unreached, {name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
+                          if name in reliance else (GRADIENT_CUT_PARAMETER, *through.get(name, ()))
+                          for name in ignored}
 
 
 def _bypass(g: Graph, op: Op) -> None:

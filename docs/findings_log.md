@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-09 — A parameter zero only by a cancellation in one use and cut in another was stepped
+
+Task 110 (latent errors). The triage read `gradient-cut parameter` as a cancellation zero left without a float-residue
+caveat; that part is refuted: an unstepped parameter gets no lr (`torch_bridge` makes no group for it), so no step reads
+the ~u residue. The audit found the real gap one level down: `onset._live_gradients` dropped a parameter's invariant
+uses only when every use was invariant, so a key bias also read through a detached use (or a tensor the loss ignores)
+was stepped on a gradient zero only by the key shift's cancellation, the residue a scale-invariant step makes
+full-size, with nothing stated. Invariant uses are now dropped per use (`Invariances.null_uses`): such a parameter is
+not stepped, stated `gradient-cut parameter` with the invariance's reliance; one whose every path the graph's structure
+cuts (`onset.gradient_cut`) is not stepped and states nothing (its rule status says so).
+
 ## 2026-11-09 — The multi-stream residual now checks its grown response near identity; a depth stack's push states it
 
 Task 110 (latent errors). A residual requires each block's grown action at most L^-1 of the incoming stream change

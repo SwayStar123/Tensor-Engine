@@ -165,7 +165,7 @@ ASSUMPTION_DISPOSITIONS = {
     "entry_moments_spread": "conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance",
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
-    "gradient-cut parameter": "structural fact, not a modelling assumption — every gradient path from the loss is cut (a stop-gradient, a detached use) or passes a tensor the loss ignores (`onset.gradient_free`), so the gradient is exactly zero",
+    "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
     "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
                               "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",

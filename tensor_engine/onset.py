@@ -297,10 +297,18 @@ def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     zero = tuple(sorted(zero))
 
     def compute():
+        null = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses
         reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False),
-                                     invariant_params(graph, zero=zero), loss_ignored(graph, zero))
+                                     null, loss_ignored(graph, zero))
         return loss_read(graph) - reached
     return rule_memo.once(("gradient free", graph, zero), graph, compute)
+
+
+def gradient_cut(graph: Graph) -> frozenset[str]:
+    """The `gradient_free` parameters whose every gradient path is cut by the graph's structure (a stop-gradient, a
+    detached use), through no invariance: their gradient is zero in any arithmetic."""
+    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False))
+    return loss_read(graph) - reached
 
 
 def untrained(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
@@ -338,9 +346,9 @@ def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], null: frozenset[str] = frozenset(),
                     ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
-    """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
-    gradient is zero by invariance), and the zero flags of every tensor's loss gradient (an ``ignored`` tensor's, one
-    the loss is invariant to, is zero)."""
+    """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
+    the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
+    gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero)."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -354,7 +362,7 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], nu
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if (op.param is not None and param_zero is False and op.param.name not in null
+        if (op.param is not None and param_zero is False and op.output.name not in null
                 and not op.attrs.get("parameter_detached")):        # a detached use passes the parameter no gradient
             live.add(op.param.name)
     return live, gzero
@@ -442,7 +450,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
-    null, ignored = invariant_params(graph, zero=zero), loss_ignored(graph, zero)
+    null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses, loss_ignored(graph, zero)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
