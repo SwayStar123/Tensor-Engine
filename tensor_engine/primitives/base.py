@@ -432,6 +432,10 @@ class Primitive:
         quantity's base value with every base constant at 1, None: unknown), None: no epsilon."""
         return None
 
+    def floored(self, op: Op) -> bool | None:
+        """Whether the norm this op divides by is bounded below by a positive constant (None: it divides by none)."""
+        return None
+
     def renormalises_output(self, op: Op) -> bool:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
         by (so mean square c^2 m / (m + eps)): at least c^2 / 2 only where m >= eps (`rms_norm_output_lower`). Every

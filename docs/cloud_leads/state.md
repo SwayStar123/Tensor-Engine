@@ -4,15 +4,17 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 `docs/todo.md`. A snapshot: check it against `gh pr list` and `git log origin/master`.
 
 ## Open PRs and running leads
-- #145, #147 (task 95, moonshots 3): approved but conflicting after #141 / #148; the lead is merging master. Then golden
-  check, #145, a re-check of #147's coordinate map, #147, then task 105 (p36) and #143 (prompts).
+- #145 merged (52f068027). #147 (task 95) in a fix round: detached-query delta-rule gradient (review r5); then
+  task 105 (p36) and #143 (prompts). #159 (task 109, Lean cache) in its self-check; #155-#158 (tasks 110, 106) to review.
 - Task 102 (master defects: DeepSeek replicas, solve NameError, 80-min test_damping_regime, final-norm stack, coord SP
   arm), task 103 (fast tier under 20 min), task 104 (exact gates p37 / p38): cloud, running.
 - Task 106 (moonshots 4, p29-p35): cl-moon-4-p29, p30, p32, p34, p35 pushed; on bulbasaur (draining), whose 5h limit
   resets 19:09. Bulbasaur is removed when it closes.
-- Task 107 (Codex formalisation) and task 108 (audit groups 1, 2, 3, 5): local, resumed after the crash below at one
-  Codex run each.
+- Tasks 107 (formalisation, cl-formal-splits / -proofs / -gates) and 108 (audit groups; cl-audit-g1, g3; specs on
+  cl-audit-specs, never merge): moved to cloud Claude leads after the PC froze from RAM at ~19:45 on 2026-11-09.
+  Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
 - Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
+- Task 111 (test-result cache, on cl-fast-tier): cloud, running. Task 103's #156 is in its self-check.
 - Task 110 (fewer assumptions): cloud, running; hard proofs go to a later local Codex batch or gpt-6-pro.
 - Later: audit group 9 and F-1 (cl-audit-frontend-f1, 33 checks to recalibrate); TP reference gaps (score_bias, scan,
   unfold, feature concat, RoPE buffers) as Codex work; one plain GPU budget number for the user after task 104.
