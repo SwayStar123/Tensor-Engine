@@ -76,14 +76,15 @@ from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
-                          NORM_EPS_DOMINANCE, STATED_DESIDERATA, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
-                          Stated, Structure,
+                          NORM_EPS_DOMINANCE, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta,
+                          Coherence, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
                           attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
+                          non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
-                        freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping, without_axes)
+                        freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
+                        vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -99,8 +100,8 @@ from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
-                         copy_common, damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
-                         stated_for, along_axis)
+                         copy_common, correlated_operands, damp_propagation, derive_propagation,
+                         extrapolate_propagation, init_coherence, stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -470,6 +471,16 @@ class Derivation(DesiderataReport):
             elif own is not None and not natural.le(own):
                 result[t.name] = own
         return result
+
+    def unattained_non_lazy(self) -> list[str]:
+        """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
+        an unattained part (`unattained_delta`): a bound, not a derived lower bound. Where the whole change is attained
+        it is derived. (An attained part above the init scale would still rest on the rest not cancelling it.)"""
+        self._structure()
+        lazy = self.lazy()
+        return [t.name for t in self.graph.tensors.values()
+                if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
+                and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -3121,10 +3132,14 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
-            applies = {"nondegenerate": any(r.enforced for r in derivation.reads),
-                       "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
-                                       if t.producer is not None and not _in_stream(t.producer))}
-            derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
+            if "non_lazy" in assumptions.desiderata:
+                unattained = derivation.unattained_non_lazy()
+                derivation.stated += (non_lazy_tensors(unattained),) if unattained else ()
+            if "nondegenerate" in assumptions.desiderata:
+                regimes = derivation.regimes()
+                unknown = [f"{r.tensor} (read by {r.op})" for r in derivation.reads
+                           if r.enforced and regimes[r] == "unknown"]
+                derivation.stated += (nondegenerate_reads(unknown),) if unknown else ()
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
@@ -4866,6 +4881,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    if (means := _write_means(graph, op, fwd, OwnExponents(scales, ctx))) is not None}
     ctx.issues.extend(own_issues.values())
     ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
+    ctx.issues.extend(_across_issues(graph, fwd, assumptions))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -5150,7 +5166,6 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
-    from .provenance import correlated_operands     # cycle: provenance imports solve
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions)),
               *correlated_operands(graph)[1],
@@ -5499,6 +5514,39 @@ def _scale_free(op: Op) -> set[int]:
     its stated eps dominance, which its own eps crossover covers), so its forward scale reads none of theirs."""
     r = primitives.of(op).rescaling(op)
     return {i for i in range(len(op.inputs)) if r.degrees.get(i, 0) == 0 and not any(t.get(i) for t in r.ties)}
+
+
+def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[str]:
+    """The coherent `Dependence.across` reads left an upper bound: by their inputs' Gram (`Correlated.issue`), else by
+    their weights' logits shrinking on a ray where the count grows (the score-value covariance then falls with them, o ~
+    max(count^-beta/2, sd(logits) r^-1/2) v over an input of rank r, the first the values' common part at
+    value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds."""
+    issues, beta = [], Beta(assumptions.value_independence)
+    for c in correlated_operands(graph)[0]:
+        if c.issue and not (c.repeated_ids and beta == "0"):
+            issues.append(c.issue + _eps_uncertified(graph, fwd, c.op))
+        elif beta != "0" and c.logits is not None and (
+                ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
+            with message():
+                issues.append(f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
+                              f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
+                              f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-{beta.fraction / 2}"
+                              f" (the values' common part at value_independence {beta}), sd(logits) rank^-1/2) of the "
+                              "values': an upper bound there" + _eps_uncertified(graph, fwd, c.op))
+    return issues
+
+
+def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
+    """The ops downstream of ``name`` adding a fixed eps (`Primitive.eps_moment`), whose eps crossovers read its
+    coherent scale: where the read falls below it, their eps dominance is not certified."""
+    reached, eps = {name}, []
+    for op in graph.ops:
+        if any(t.name in reached for t in op.inputs):
+            reached.add(op.output.name)
+            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs]) is not None:
+                eps.append(op.output.name)
+    return (f"; the eps dominance of {', '.join(eps)} downstream (`{NORM_EPS_DOMINANCE.name}`), its crossovers read "
+            "at that bound, is not certified where the read falls below it") if eps else ""
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:

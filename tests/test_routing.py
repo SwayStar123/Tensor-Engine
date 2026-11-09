@@ -29,7 +29,7 @@ from scipy import stats
 from scipy.stats import binom, poisson
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
-                           derive_for, export_rules, rules)
+                           derive_for, export_rules, primitives, provenance, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
@@ -56,7 +56,7 @@ from tensor_engine import onset
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
-                                            rebase_routes, route)
+                                            rebase_routes, route, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
@@ -483,6 +483,19 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
+
+
+@pytest.mark.parametrize("growing", [False, True], ids=["fixed_experts", "growing_experts"])
+def test_spread_routing_is_stated_only_where_the_members_grow(growing):
+    """Over a fixed member count the weights' brackets are size-independent: neither the route nor a routed use
+    states spread routing; where the members grow both do."""
+    graph = topk_moe(growing, normalize=True, top=2)
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    grows = provenance.count_grows(route_op.inputs[0].dims[0].size)
+    routed = [op for op in graph.ops if "support_over" in op.attrs]
+    assert routed and all((SPREAD_ROUTING in support_stated(op)) == grows for op in routed)
+    assert (SPREAD_ROUTING in primitives.of(route_op).stated(route_op)) == grows
+    assert (SPREAD_ROUTING in derive_for(graph, ADAM).stated) == grows
 
 
 def _router_with(extra):

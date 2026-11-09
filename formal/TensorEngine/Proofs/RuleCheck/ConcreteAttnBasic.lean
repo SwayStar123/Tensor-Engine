@@ -47,6 +47,21 @@ def AttendClaims (A : Finset String) (r : String → ℝ) (qw qv qz : ChangeQ) (
     (∀ N : ℝ, 1 ≤ N → qz.1 N ≤ K * (n N ^ 2 * qw.1 N * qm N + n N * qw.1 N * qv.1 N)) ∧
     ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (G N * (chq qw c N * qv.1 N + qw.1 N * chq qv c N + chq qw c N * chq qv c N))
 
+/-- A smaller effective count weakens the claim: the values' mean part bounded at `eff` is bounded at any `eff'` of
+    no larger value (a coherent average reads `eff' = one`). -/
+theorem AttendClaims.of_eff_le {qw qv qz : ChangeQ} {keys eff eff' ag : Exp} (hv : val A r eff' ≤ val A r eff)
+    (h : AttendClaims A r qw qv qz keys eff ag) : AttendClaims A r qw qv qz keys eff' ag := by
+  obtain ⟨n, qm, G, Km, K, hn, hG, hnn, hz, hcommon, hF, hid⟩ := h
+  refine ⟨n, qm, G, Km, K, hn, hG, hnn, hz, fun N hN => ?_, hF, hid⟩
+  exact (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN hv) (hnn.2.1 N hN)).trans (hcommon N hN)
+
+/-- The claim at the values' independent count (seq) gives the coherent average's (`one`). -/
+theorem AttendClaims.coherent (hr : ∀ a, 0 ≤ r a) {qw qv qz : ChangeQ} {keys ag : Exp}
+    (h : AttendClaims A r qw qv qz keys (Attn.seq 1) ag) : AttendClaims A r qw qv qz keys one ag :=
+  h.of_eff_le (by
+    rw [val_one]; unfold Exp.val Attn.seq
+    exact Finset.sum_nonneg fun a _ => by simp only [get_cons, get_nil]; split_ifs <;> simp [hr a])
+
 /-- A reshape: claims.RESHAPE_FORWARD (the same entries). -/
 def ReshapeClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) : Prop :=
   ∃ K : ℝ, Nonneg qx.1 ∧ (∀ c, Nonneg (chq qx c)) ∧ (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2.1 ∧ Nonneg qy.2.2.2.2) ∧
@@ -68,8 +83,7 @@ def Attn.vals : List ChangeVal :=
    (one, some one, some one, none, none), (one, some one, some one, none, none), (one, some one, some one, none, none),
    (one, some one, some one, none, none),
    (Attn.seq (-1), some (Attn.seq (-1)), some (Attn.seq (-1)), none, none),
-   (Attn.seq (-1/2), some one, some one, none, none), (Attn.seq (-1/2), some one, some one, none, none),
-   (Attn.seq (-1/2), some one, some one, none, none),
+   (one, some one, some one, none, none), (one, some one, some one, none, none), (one, some one, some one, none, none),
    (one, some one, some one, none, none), (one, some one, some one, none, none),
    (Attn.width (-1/2), some one, some one, none, none)]
 
