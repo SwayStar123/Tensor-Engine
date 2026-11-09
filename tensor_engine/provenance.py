@@ -478,7 +478,8 @@ INDEPENDENT_DATA = Stated(
     "independent data coordinates",
     "operands an op reads as independent that read distinct graph inputs, or one graph input at distinct coordinates "
     "(e.g. the halves of a rotation), are taken as independent, and entries of a graph input a sum reads as "
-    "uncorrelated (no shared mean) as such: a property of the data law, not derived")
+    "uncorrelated (no shared mean) as such: a property of the data law, not derived",
+    irreducible="the joint law of the data's coordinates is the data's: the graph sees only their shapes")
 
 PRETRAINED_SOURCES = Stated(
     "pretrained weights as sources",

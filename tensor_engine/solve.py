@@ -2639,7 +2639,8 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
                  else f"Theta({mean.exponent})")
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
-                        f"structure{UPPER_BOUND_MEAN if built else ''}")
+                        f"structure{UPPER_BOUND_MEAN if built else ''}",
+                        irreducible="" if mean.training_only else "the user's declared loss/data statistic")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 

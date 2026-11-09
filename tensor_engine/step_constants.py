@@ -1061,13 +1061,16 @@ class StepConstants:
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
                             f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
                             f"spread_within={summary(law.uses.spread_within)}, spread_across={summary(law.uses.spread_across)}")
-            return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
-                          f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
+            statement = f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}"
+            if name in self.overridden_inputs:
+                return Stated("input law override", statement, irreducible="the user's declared moments of the data")
+            return Stated("dense input law", statement)
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
         betas = Stated("first-step betas",
-                       f"first steps rendered at betas={self.betas}; a momentum filter's first step reads them")
+                       f"first steps rendered at betas={self.betas}; a momentum filter's first step reads them",
+                       irreducible="the betas are the user's choice")
         return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
     @property

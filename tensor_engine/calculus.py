@@ -1352,7 +1352,8 @@ FULL_RANK_GRADIENT = Stated(
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
-    "al.'s model; the Tensor Programs limit's fixed batch).")
+    "al.'s model; the Tensor Programs limit's fixed batch).",
+    irreducible="the examples and positions per step as the fans grow are the user's batch schedule")
 
 
 def _checked_rank(owner: str, rank, block=None):
