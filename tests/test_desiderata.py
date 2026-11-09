@@ -14,12 +14,13 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
-from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
+from tensor_engine.assumptions import DESIDERATA, Coherence
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
-from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
+from tensor_engine.model_zoo.models import (attention_block, deep_transformer, mlp, prenorm_tanh_stack,
+                                            readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
 from tests.patching import patch_depth_coherence
 
@@ -64,9 +65,33 @@ def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
     assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
                          ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
-    assert {s.name for s in d.stated} >= {"non-lazy tensors", "nondegenerate reads"}
-    assert all(STATED_DESIDERATA[f] not in derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",)).stated
-               for f in DESIDERATA)
+    off = derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",))
+    assert not {s.name for s in off.stated} & set(STATED)
+
+
+STATED = ("non-lazy tensors", "nondegenerate reads")
+
+
+@pytest.mark.parametrize("graph, opens", [(deep_transformer, False), (readout_into_stack, True)],
+                         ids=["deep_transformer", "readout_stack"])
+def test_the_desiderata_are_stated_only_where_the_derived_point_leaves_them_open(graph, opens):
+    """Non-lazy tensors names covered non-lazy tensors whose change has an unattained part, never one whose change is
+    wholly attained; nondegenerate reads names exactly the enforced reads `regimes` leaves unknown, never one with an
+    attained Theta(1) alternative. ``opens``: the graph leaves some open (the statements can fire)."""
+    d = derive_for(graph(), ADAM)
+    lazy, regimes = d.lazy(), d.regimes()
+    named = {s.name: s.statement.split(": ")[0] for s in d.stated if s.name in STATED}
+    tensors = set(named["non-lazy tensors"].split(", ")) if "non-lazy tensors" in named else set()
+    assert tensors == set(d.unattained_non_lazy())
+    for t in d.graph.tensors.values():
+        if t.producer is None or d.delta[t.name] is None or t.name in lazy or t.name in d.exempt:
+            assert t.name not in tensors
+        elif d.unattained_delta.get(t.name) is None:
+            assert t.name not in tensors, t.name
+    reads = set(named["nondegenerate reads"].split("; ")) if "nondegenerate reads" in named else set()
+    assert reads == {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced and regimes[r] == "unknown"}
+    assert not reads & {f"{r.tensor} (read by {r.op})" for r in d.reads if regimes[r] is None}
+    assert bool(tensors and reads) == opens
 
 
 def _reads(d) -> list[tuple[str, str]]:

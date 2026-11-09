@@ -2,8 +2,8 @@
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, STATED_DESIDERATA,
-                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, declared_positions)
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
+                                       VANISHING_Z_DOT, declared_positions)
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -100,8 +100,6 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
     assert TESTED_USE_NONCANCELLATION in linear
-    assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
-    assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
 
 @pytest.mark.parametrize("graph", [M.tied_roundtrip(True), M.tied_roundtrip(False), M.deep_transformer(tied=True),
                                    M.deep_transformer(tied_depth=True), M.deep_transformer()],
