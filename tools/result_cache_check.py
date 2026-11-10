@@ -39,6 +39,9 @@ SWAPS = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mul
          ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.In: ast.NotIn, ast.NotIn: ast.In,
          ast.Is: ast.IsNot, ast.IsNot: ast.Is, ast.And: ast.Or, ast.Or: ast.And}
 VERIFY = re.compile(r"result cache verify: (\d+) hidden failures")
+WOULD_BE = re.compile(r"result cache verify: (\d+) would-be hits ran for real")
+# the R2 secret stays in the children's environment: it keys the variables' digests (a directory store is used)
+OWN_VARIABLES = "RESULT_CACHE_"
 
 
 def target_files() -> list[str]:
@@ -203,7 +206,7 @@ def mutate(args, pytest_args) -> int:
         shutil.copytree(args.store, store)
         if args.break_records:      # the detector must fire: records that miss the mutated files
             break_records(store, {mutant["file"] for mutant in batch})
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("R2_", "RESULT_CACHE_"))}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(OWN_VARIABLES)}
         env["RESULT_CACHE_STORE"] = str(store)
         done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", "all", "-p", "no:cacheprovider",
                                "--basetemp", str(work / "basetemp"), *pytest_args], cwd=tree, env=env,
@@ -212,9 +215,10 @@ def mutate(args, pytest_args) -> int:
         hidden = [line.strip() for line in done.stdout.splitlines() if line.strip().startswith("HIDDEN ")]
         failed = [line for line in done.stdout.splitlines() if line.startswith(("FAILED ", "ERROR "))]
         summary = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-500:]
+        would_be = int(hit[1]) if (hit := WOULD_BE.search(done.stdout)) else 0
         print(json.dumps({"batch": number, "mutants": batch, "hidden": hidden, "failed": len(failed),
-                          "summary": summary, "verified": found is not None}), flush=True)
-        if found is None:
+                          "would-be hits": would_be, "summary": summary, "verified": found is not None}), flush=True)
+        if found is None or not would_be:      # no would-be hit: the batch checked nothing
             print(done.stdout[-3000:], done.stderr[-3000:], file=sys.stderr)
             return 2
         total_hidden += int(found.group(1))
@@ -255,7 +259,7 @@ def isolate(args, pytest_args) -> int:
     files = sorted({nodeid.split("::")[0] for nodeid in full})
     sampled = random.Random(args.seed).sample(sorted(full), min(args.tests, len(full)))
     work = Path(args.work)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("R2_", "RESULT_CACHE_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(OWN_VARIABLES)}
 
     def alone(number_target):
         number, target = number_target
@@ -354,7 +358,7 @@ def decisions(store: str) -> dict[str, str]:
 
 
 def estimate_tree(tree: Path, store: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("R2_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(OWN_VARIABLES)}
     env["RESULT_CACHE_ROOT"] = str(tree)
     done = subprocess.run([sys.executable, str(ROOT / "tools" / "result_cache_check.py"), "decisions", "--store",
                            store], env=env, capture_output=True, text=True, check=True)
