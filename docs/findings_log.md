@@ -3,14 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-09 — Vanishing Z-dot was over-stated; spread routing is needed only where members grow or a sign update reads M
+## 2026-11-09 — Vanishing Z-dot was over-stated; spread routing is decided only over fixed members with positive, unbiased-selected scores
 
 Task 110. The CLT reading of W x at init is exact where W is drawn independently of x, so `vanishing Z-dot` is stated
-only where x may depend on W (pretrained, tied upstream, or depth-tied reading its block's stream). Spread routing
-weights are size-independent at fixed member count N (sqrt(sum w^2) in [k^-1/2, 1], S / s_max in [1, k], s_max / s_RMS
-in [1, N^1/2]), so the route states them only where N grows; the per-position weight-ratio premise of P_eff = Theta(M)
-moved into `routed sign coherence` (stated where M grows), and `selected-mean centering` carries its own uniformity
-premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
+only where x may depend on W (pretrained, tied upstream, or depth-tied reading a stream its block writes). Spread
+routing weights are size-independent at fixed member count N for positive scores selected without a bias (S / s_max in
+[1, k], s_max / s_RMS in [1, N^1/2], sqrt(sum w^2) in [k^-1/2, 1]), so the route states them unless all three hold: a
+bias can select scores far below their RMS (score gradient ~ n), signed scores' sum can cancel (weights ~ n); the
+per-position weight-ratio premise of P_eff = Theta(M) moved into `routed sign coherence` (stated where M grows), and
+`selected-mean centering` carries its own uniformity premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

@@ -485,17 +485,56 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
     assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
 
 
-@pytest.mark.parametrize("growing", [False, True], ids=["fixed_experts", "growing_experts"])
-def test_spread_routing_is_stated_only_where_the_members_grow(growing):
-    """Over a fixed member count the weights' brackets are size-independent: neither the route nor a routed use
-    states spread routing; where the members grow both do."""
-    graph = topk_moe(growing, normalize=True, top=2)
+def _spread_route(growing: bool, positive: bool, bias: bool, members: int, top: int) -> Graph:
+    """A routed block over ``members`` experts selecting ``top``: sigmoid scores (``positive``) or the router's signed
+    logits, selected on the scores plus a bias (``bias``) or on the scores."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    experts = g.dim("experts", base_size=members, width=1) if growing else g.dim("experts", base_size=members)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    logits = g.linear(x, experts, "router")
+    scores = g.act(logits, "sigmoid", "scores") if positive else logits
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=top), "routed",
+                     selection_bias=bias)
+    g.loss(g.linear(g.add(x, routed, "res"), vocab, "head"))
+    return g
+
+
+SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
+    "fixed": (False, True, False, 3, 2),
+    "growing": (True, True, False, 3, 2),
+    "biased": (False, True, True, 3, 2),      # Codex #167: scores (1, 1/n, 1/n), bias (-2, 0, 0)
+    "signed": (False, False, False, 2, 2),    # Codex #168: scores (1, -1 + 1/n)
+}
+
+
+@pytest.mark.parametrize("case", SPREAD_CASES)
+def test_spread_routing_is_stated_unless_its_brackets_are_decided(case):
+    """Over a fixed member count, positive scores selected without a bias keep the weights' brackets
+    size-independent: neither the route nor a routed use states spread routing. Growing members, a selection bias or
+    signed scores leave it stated by both."""
+    growing, positive, bias, members, top = SPREAD_CASES[case]
+    graph = _spread_route(growing, positive, bias, members, top)
     route_op = next(op for op in graph.ops if op.kind == "route")
-    grows = provenance.count_grows(route_op.inputs[0].dims[0].size)
+    stated = growing or not positive or bias
     routed = [op for op in graph.ops if "support_over" in op.attrs]
-    assert routed and all((SPREAD_ROUTING in support_stated(op)) == grows for op in routed)
-    assert (SPREAD_ROUTING in primitives.of(route_op).stated(route_op)) == grows
-    assert (SPREAD_ROUTING in derive_for(graph, ADAM).stated) == grows
+    assert routed and all((SPREAD_ROUTING in support_stated(op)) == stated for op in routed)
+    assert (SPREAD_ROUTING in primitives.of(route_op).stated(route_op)) == stated
+    assert (SPREAD_ROUTING in derive_for(graph, ADAM).stated) == stated
+
+
+@pytest.mark.parametrize("n", [8, 64, 512])
+def test_a_biased_or_signed_route_breaks_the_fixed_member_brackets(n):
+    """The executed route on the counterexamples above, over fixed N: a bias selecting the two scores 1/n of
+    (1, 1/n, 1/n) gives a score gradient of order n, and signed scores (1, -1 + 1/n) normalise to weights (n, 1 - n),
+    though every score is O(1) in RMS: the size-independent brackets need positive scores selected without a bias."""
+    values = torch.tensor([[[1.0], [-1.0], [0.5]]], dtype=torch.float64)
+    scores = torch.tensor([[1.0, 1 / n, 1 / n]], dtype=torch.float64, requires_grad=True)
+    out = torch_ops.route(scores, values, 2, bias=torch.tensor([-2.0, 0.0, 0.0], dtype=torch.float64))
+    out.sum().backward()
+    assert scores.grad.abs().max().item() == pytest.approx(3 * n / 8)        # (v_e - u) / S, S = 2 / n
+    signed = torch.tensor([[1.0, -1 + 1 / n]], dtype=torch.float64)
+    assert torch_ops.route(signed, values[:, :2], 2).item() == pytest.approx(2 * n - 1)
 
 
 def _router_with(extra):
@@ -2230,7 +2269,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     g.loss(g.linear(h, width, "V", shared="W"))
     op = g.ops[-2]
     op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
-                    exposure_constant=Fraction(1, 2))
+                    exposure_constant=Fraction(1, 2), support_spreads=(SPREAD_ROUTING,))
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
 
