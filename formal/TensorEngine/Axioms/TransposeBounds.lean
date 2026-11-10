@@ -7,11 +7,13 @@ import TensorEngine.Proofs.TransposeBounds
 namespace TensorEngine
 
 #print axioms transpose_sandwich_identity_holds
+#print axioms transpose_sandwich_limit_identity_holds
 #print axioms transpose_unordered_identity_holds
 #print axioms radial_share_bound_identity_holds
 #print axioms TransposeBounds.sandwich_witness
 #print axioms TransposeBounds.unordered_witness
 #print axioms TransposeBounds.radial_witness
 #print axioms TransposeBounds.separated_witness
+#print axioms TransposeBounds.sandwich_limit_witness
 
 end TensorEngine
