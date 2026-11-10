@@ -1,5 +1,5 @@
 # Done
-- **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 37:39 on a slower host).** Two process-wide
+- **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
   leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
   patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left
   torch at 2 threads (conftest restores each test's count). After each module, survivors are frozen out of GC. Engine:
