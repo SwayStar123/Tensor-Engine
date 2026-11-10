@@ -2370,7 +2370,8 @@ def test_spatial_unfold_full_model_keeps_channel_tap_storage(split):
     model.tape.backward([(actual, Series.of(seed))])
     oracle = physical.clone().requires_grad_()
     result = torch.nn.functional.unfold(oracle, 2)
-    result = result.transpose(1, 2) if not split else result.reshape(oracle.shape[0], oracle.shape[1], 4, 4).permute(order)
+    result = (result.reshape(oracle.shape[0], oracle.shape[1], 4, 4).permute(order) if split
+              else result.transpose(1, 2))
     (result * seed).sum().backward()
     torch.testing.assert_close(values[("spatial", 0)].grad.coef(0), oracle.grad)
 
@@ -2622,7 +2623,8 @@ def test_vectorized_max_pool_winners_match_torch(kind, config, tied):
 
     fn = torch.nn.functional.adaptive_max_pool2d if kind == "adaptive_max" else torch.nn.functional.max_pool2d
     output, expected = fn(value, return_indices=True, **config)
-    actual, shape, _, ties = _max_pool_winners(Series.of(value), lambda a: a, value.shape, config, kind == "adaptive_max")
+    actual, shape, _, ties = _max_pool_winners(Series.of(value), lambda a: a, value.shape, config,
+                                               kind == "adaptive_max")
     assert shape == output.shape
     torch.testing.assert_close(actual.reshape_as(expected), expected)
     assert (ties > 0) == tied      # the zeroed channel ties in every window the padding does not empty
