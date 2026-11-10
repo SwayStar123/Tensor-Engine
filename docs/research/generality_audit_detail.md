@@ -7,8 +7,11 @@ in `tests/test_generality_audit_<area>.py`.
 - **fixed**: per-tensor position counts (`positions.py`: physical layouts, else each primitive's `position_count`,
   inheriting by default). Tensor gradients are the position-summed loss's and the step averages the loss over P_loss
   positions, so a use at P_use positions reads dL/dW = (1/P_loss) sum_uses g x = (P_use / P_loss) mean_uses g x
-  (`solve._param_uses`); each loss averages over its own positions, so a use reads the P_loss of the losses it reaches
-  (`positions.loss_count`; several counts refuse: the per-use gradient cannot carry each loss's ratio). Before a block-r
+  (`solve._param_uses`), P_use the positions the loss gradient reaches (`positions.gradient_reach`: back through the
+  inputs each primitive sends a gradient to, `backward_zero`, so a stop cuts it; a selection keeps the selected
+  support, `Reshape.gradient_share`; a mixing map past a selection refuses). Each loss averages over its own positions,
+  so a use reads the P_loss of the losses it reaches (`positions.loss_fraction`; several counts refuse: the per-use
+  gradient cannot carry each loss's ratio). Before a block-r
   pool P_use / P_loss = r cancels the backward 1/r: compression^0. The noise P_eff is declared for the graph inputs'
   P_in positions: equicorrelated with K_eff = min(K, 1 / rho) (claims.EQUICORRELATED_SUM), merging P_in / P_use of them
   per use keeps min(1, rho P_in / P_use)-correlated ones, so P_eff(use) = max(min(1, P_use), P_eff P_use / P_in) for
@@ -16,7 +19,8 @@ in `tests/test_generality_audit_<area>.py`.
   (P_use > P_in) refuse a growing declaration: copies would keep P_eff, CLT-independent ones (features moved to
   positions) give P_eff P_use / P_in, and no primitive records which (reachable today only at contract's pairs; the
   frontend refuses features merged into positions). A fixed declaration needs no anchor; a growing one is stated at the
-  one upstream input count that can hold it (P_eff <= count, so P_eff(use) <= P_use), else refused. Hard uses move
+  use's own upstream input count, of several the one that can hold it (P_eff <= count, so P_eff(use) <= P_use), else
+  refused; inputs the use does not read never enter. Hard uses move
   uncapped (`positions.hard_uses`). Pool's conformance case passes with no offsets at the init gradient scale it
   measures; uniform counts derive as before.
 - **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)

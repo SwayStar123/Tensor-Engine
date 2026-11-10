@@ -88,7 +88,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   position lineage, each input its own declaration (today one declaration, refused over ambiguous input counts);
   whether added positions are copies or independent (a growing declaration read there refuses); the init forward
   averages positions as independent whatever P_eff is declared (a mean-pooled readout's backward assumes P_eff); a use
-  reaching losses of different position counts refuses. Fix: seed each loss's backward at its own 1 / P_loss
+  reaching losses of different position counts refuses; a gradient reaching part of a mixing map's positions (a
+  class token selected after attention or a scan) refuses: per-primitive `gradient_share` rules (key masks decide the
+  keys reached), and declared hard uses are not narrowed to the reached positions. Fix: seed each loss's backward at its own 1 / P_loss
   (`solve._backward_sweep` seeds) with per-use factor P_use, so such uses take the max (unblocks BERT MLM + pooled NSP).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;

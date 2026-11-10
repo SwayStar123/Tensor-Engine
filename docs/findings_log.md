@@ -39,6 +39,8 @@ mean-pooled classifiers derive. The declared P_eff describes the data's position
 r times fewer positions averages r times fewer independent terms, at least min(1, P_use) (equicorrelated positions),
 so a pool bias's P_eff is P_eff / r and a mean's readout reads one, also under the default declaration of one. Uniform
 counts derive as before (derivation golden unchanged). Position-broadcast elementwise operands stay refused.
+P_use counts only the positions the loss gradient reaches: a parameter before a one-position selection reads one
+position (as at fixed length), and a stop-gradient hides the losses past it.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
