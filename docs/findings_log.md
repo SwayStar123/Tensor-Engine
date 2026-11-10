@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Under muP an assumption's lower side is rarely unneeded: attained and upper-only terms tie
+
+Task 112 estimated about 2.5 fewer stated assumptions per model from reading lower-only assumptions upper-only
+(backward alignment, readout coherence, activation alignment, grown-map attainment). Measured on the 195 models of
+`tools/assumption_reach.py`: the upper sides are unconditional where Lean proves them (Frobenius for a grown part's
+W^T g, the aligned-sum and Cauchy-Schwarz bounds), and in the grid every backward-alignment reading is upper-free in 82
+of 140 models, activation alignment in 50 of 65. But attributing each lower side to its consumers (gradient dominance,
+non-lazy witnesses, attained-change reads, requirement bounds, tight rows; branch `w45-attribution`) discharges one
+model-family pair and reclassifies five as maximal-under (7119 -> 7113 stated): at the muP point the attained term
+almost always ties the upper-only one in exponent, so without the assumption a lower bound rests on non-cancellation,
+and a requirement's bound or a downstream witness reads it. The mechanism pays only once a non-cancellation result
+turns those ties into discharges.
+
+Dominance-aware gradient attainment (`solve.gradient_attainment`) found no gradient on the grid or the corpus that an
+upper-only path strictly dominates, but 12 models (41 parameter uses) where the attained part only ties the rest: their
+non-cancellation was assumed silently and is now stated ("attained part not cancelled", 7109 -> 7119 stated). Reading
+without an assumption gives an assumption-free safe rule (`Derivation.safe_rule`): coefficients move without backward
+alignment in 28 grid cases (Muon / HyperP eps; Adam lr where positions grow), without coefficient-gradient independence
+in 10 (init-scale gradients) and without activation alignment in 10 (`indep_act_beta_half`). The Cauchy-Schwarz upper
+readings hold tensor-wide only under product change moments (one inner product per kept index), now stated where they
+replace a reading.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

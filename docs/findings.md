@@ -12,6 +12,8 @@ An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readou
 
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at its fixed-memory point Lion now derives (B/D)^1/2 under stated certificates, as A10 measured); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
+Reading a lower-only assumption upper-only cuts almost nothing under muP: the attained term ties the upper-only one, so a lower bound still needs non-cancellation; gradient attainment is decided by dominance, and the assumption-free safe rule is reported beside the maximal one ([findings log](findings_log.md#2026-11-10--under-mup-an-assumptions-lower-side-is-rarely-unneeded-attained-and-upper-only-terms-tie)).
+
 The theory fuzzer's engine findings (2026-11-04) are fixed or stated (task 77;
 [log](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank));
 of the fixed-memory batch rules only quintic Muon's remains open (Lion, sign, `Dual`, exact-polar Muon derive under
@@ -543,6 +545,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Under muP an assumption's lower side is rarely unneeded: attained and upper-only terms tie](findings_log.md#2026-11-10--under-mup-an-assumptions-lower-side-is-rarely-unneeded-attained-and-upper-only-terms-tie)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
 - [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)

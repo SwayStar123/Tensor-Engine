@@ -94,10 +94,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them (195 models, 7296 unchecked before
   #164 / #167 / #168 / #169; triage in #155). Open, by reach:
-  - Attainment by dominance: gradient claims are certified at the returned rules (`solve.gradient_attainment`,
-    task 112 goal 2); the solve and the desiderata witnesses (`weak_params`, `Read.change_attained`) still read the
-    structural `unattained_gradients` (task 112 goal 3). A per-channel desiderata exemption blocks the upper-only move
-    for backward alignment (170) and readout coherence (151 + 25) (WIP: branch `cl-assume-attained-wip`).
+  - Lower sides (task 112): gradient attainment is decided by dominance, readings know their bound side and the
+    assumption-free safe rule is reported; per-consumer attribution (draft, branch `w45-attribution`) cuts ~1:
+    under muP attained and upper-only terms tie, so a non-cancellation result is the next lever. The solve and
+    the desiderata witnesses still read the structural `unattained_gradients`; Muon / HyperP residual stacks
+    derive no safe rule without backward alignment (unsettled: flat parts lack an operator-norm upper bound).
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
