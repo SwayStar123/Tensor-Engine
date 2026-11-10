@@ -91,23 +91,27 @@ def test_decay_coherence_is_proved_only_where_the_graph_and_step_decide_it(opt, 
     assert DECAY_EQUILIBRIUM_TANGENT not in rules["W_out"].assumes
 
 
-@dataclasses.dataclass(frozen=True)
-class _AlternatingMomentum(calculus.Identity):
-    """Heavy ball with pole -beta1: one-pole and linear, outside `decay_tangent_momentum`'s beta in [0, 1)."""
-    @classmethod
-    def variants(cls):
-        return ()       # a probe, not an executed transform: keeps `executed_transforms` (and KINDS) unchanged
+@pytest.fixture
+def negative_pole(monkeypatch):
+    """Heavy ball with pole -beta1: one-pole and linear, outside `decay_tangent_momentum`'s beta in [0, 1). Defined
+    against a copy of the transform registry, so the probe never reaches `executed_transforms` or later tests."""
+    monkeypatch.setattr(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS))
 
-    def momentum_filter(self, betas):
-        return calculus.Momentum.HEAVY_BALL.filter(-betas[0])
+    @dataclasses.dataclass(frozen=True)
+    class AlternatingMomentum(calculus.Identity):
+        def momentum_filter(self, betas):
+            return calculus.Momentum.HEAVY_BALL.filter(-betas[0])
+
+    return AlternatingMomentum()
 
 
-@pytest.mark.parametrize("transform", [Relative(calculus.Identity(), normalised=False), _AlternatingMomentum()],
-                         ids=["weight-relative", "negative-pole"])
-def test_decay_coherence_stays_stated_outside_the_theorem_step(transform):
+@pytest.mark.parametrize("probe", ["weight-relative", "negative-pole"])
+def test_decay_coherence_stays_stated_outside_the_theorem_step(probe, request):
     """A linear one-pole step the theorem does not cover keeps the stated `DECAY_EQUILIBRIUM` on a scale-invariant
     weight: an RMS(W)-scaled step (no constant eta) and a negative pole."""
     from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT
+    transform = (Relative(calculus.Identity(), normalised=False) if probe == "weight-relative"
+                 else request.getfixturevalue("negative_pole"))
     opt = calculus.Chain(transform, "probe")
     assert transform.linear
     rules = parameterize(derive_for(_norm_without_eps(0.0), opt), opt)
