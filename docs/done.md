@@ -6,6 +6,8 @@
 - **Decay equilibrium refined (P46, task 114d, 2026-11-10).** `DECAY_EQUILIBRIUM` narrowed to K_a = Theta(1) with its
   refutations; stationarity split out; proved per use for one-pole linear steps on exact one-parameter gauges
   (`DECAY_EQUILIBRIUM_TANGENT`). Claims `decay_tangent_momentum`, `decay_coherence_certificate`, `decay_radius_branches`.
+  Review fixes: i.i.d. gradients give K_a = Theta(1) only when mean zero; `decay_adam_tangent_orbit` proves its loss's
+  gradient and runs on the shipped Adam step from stationary buffers.
 - **Moving-beta step bounds (task 114d / P45, 2026-11-10).** `adam_clock_bound`, `ademamix_slow_moment` (Lean): the
   exact constant S_t, the local criterion for beta schedules, the corrected clock box, the κ ≤ 1 clock bound, AdEMAMix's
   μκ < 2 threshold and the refutation witnesses. The κ ≤ 1 bound proves `moving-beta step bound` in `sde.schedule`
