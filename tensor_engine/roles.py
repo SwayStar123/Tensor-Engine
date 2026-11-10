@@ -265,15 +265,15 @@ def write_means(graph: Graph, op: Op, buffers_differ: bool = False) -> dict[int,
 
 
 def buffered_parts(graph: Graph) -> list[str]:
-    """The stream updates whose summed writes' `write_means` change when the per-layer buffers feeding them are read as
-    differing across blocks: a part of the writes is read as identical in every block (a coherent sum, L) only
-    because the buffers' values are read as coinciding; a sign-symmetric per-block draw gives sqrt L."""
+    """The stream updates with summed writes whose inputs besides the stream (the writes, and what weighs or mixes them)
+    change their `write_means` when the per-layer buffers feeding them are read as differing across blocks: a part of
+    the writes is read as identical in every block (a coherent sum, L) only because the buffers' values are read as
+    coinciding; a sign-symmetric per-block draw gives sqrt L."""
     out = []
     for block in blocks(graph).values():
         same, differ = _block_means(graph, block, False), _block_means(graph, block, True)
-        out += [op.output.name for op in block.updates
-                if any(same.get(id(op.inputs[i]), WHOLE) != differ.get(id(op.inputs[i]), WHOLE)
-                       for i in summed_writes(op))]
+        out += [op.output.name for op in block.updates if summed_writes(op)
+                and any(same.get(id(t), WHOLE) != differ.get(id(t), WHOLE) for t in op.inputs[1:])]
     return out
 
 

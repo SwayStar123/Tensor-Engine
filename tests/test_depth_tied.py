@@ -410,19 +410,18 @@ def _weighed_sum_slope(g: Graph, d, coincide: bool) -> float:
     return math.log(ms[1] / ms[0]) / 2 / math.log(16)
 
 
-@pytest.mark.xfail(strict=True, reason="roles.buffered_parts compares only the summed writes' means and "
-                                       "roles._update_means reads buffers coinciding: a per-layer buffer in a "
-                                       "hyper-residual's write weights leaves its coherent part unstated and unreported")
 def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_reported():
-    """The writes' identical part weighed by per-layer buffers: read coherently (the bound, attained by `depth_share`
-    and the nondegenerate rows), it fades as sqrt L when the buffers are a sign-symmetric per-block draw (executed);
-    so the bound's attained reading is stated (`per-layer buffers coincide`) and the rows reported not maximal."""
+    """The writes' identical part weighed by per-layer buffers: read coherently, it is the bound the stability rows
+    read, attained only by coinciding buffers (executed); a sign-symmetric per-block draw sums it as sqrt L, the
+    attained reading `depth_share` gives. The bound's reading by the nondegenerate rows is stated (`per-layer buffers
+    coincide`) and the rows are reported not maximal."""
     g = _buffer_weighed_writes()
     d = derive_for(g, ADAM)
     op = g.tensors["res"].producer
     attained = float((of(op).depth_share(op, d).init - d.forward["stream"]).get("depth"))
-    assert abs(_weighed_sum_slope(g, d, True) - attained) < 0.1
-    assert _weighed_sum_slope(g, d, False) < attained - 0.4
+    bound = float((identical_share(op, d) - d.forward["stream"]).get("depth"))
+    assert abs(_weighed_sum_slope(g, d, True) - bound) < 0.1
+    assert abs(_weighed_sum_slope(g, d, False) - attained) < 0.1 and attained < bound - 0.4
     assert "nondegenerate" in d.assumptions.desiderata
     assert any(s.name == "per-layer buffers coincide" for s in d.stated)
     assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)

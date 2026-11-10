@@ -5850,7 +5850,8 @@ def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = Fal
     """`roles.write_means` of the stream update ``op`` not read as one vector (`Assumptions.depth_tied`) where every
     summed write carries a part identical in every block (whole writes left out of `depth_tied` too: they still add
     coherently); None otherwise. The buffers are read as differing where ``buffers_differ`` or where `depth_tied` leaves
-    out a `roles.buffered_writes` update (stated: `per-layer buffers differ`)."""
+    out a `roles.buffered_writes` update (stated: `per-layer buffers differ`); then an input weighing the writes that
+    differs per block through them (a write weight shifted by a buffer) leaves no coherent part either."""
     from . import roles             # cycle: roles imports the primitives, which import this module's readers
     tied = rules.stream_depth_tied(op, a)
     if tied and not buffers_differ:
@@ -5858,8 +5859,11 @@ def _mean_parts(graph: Graph, op: Op, a: Assumptions, buffers_differ: bool = Fal
     differ = buffers_differ or op.output.name in roles.buffered_writes(graph)
     if (found := roles.write_means(graph, op, differ)) is None:
         return None
-    writes = [found.get(id(op.inputs[i]), roles.WHOLE) for i in roles.summed_writes(op)]
-    return found if all(w.carries for w in writes) else None
+    indices = roles.summed_writes(op)
+    writes = [found.get(id(op.inputs[i]), roles.WHOLE) for i in indices]
+    weighed = differ and any(found.get(id(t), roles.WHOLE) != roles.WHOLE
+                             for i, t in enumerate(op.inputs) if i and i not in indices)
+    return found if all(w.carries for w in writes) and not weighed else None
 
 
 def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers_differ: bool = False) -> dict | None:

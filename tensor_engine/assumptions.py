@@ -812,9 +812,10 @@ SUMMED_ROUTER_UPDATE = Stated(
 FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",
     "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
-    "update) on a route whose selected count k is fixed: the init reading of the weights' change (claims."
+    "update) on a route selecting a fixed k of a fixed N members: the init reading of the weights' change (claims."
     "ROUTE_WEIGHTS_SPLIT at top = 0) is the members' term, the coherent sum over the k members up to the constant k, "
-    "an upper bound; attained only if the k members' terms do not cancel")
+    "an upper bound; attained only if the k members' terms do not cancel (along a growing N, at a fixed k, Muon's "
+    "routed change measures above it, so there the coefficients are not derived)")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",

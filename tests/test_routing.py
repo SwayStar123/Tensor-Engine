@@ -525,17 +525,19 @@ def test_spread_routing_is_stated_unless_its_brackets_are_decided(case):
 
 
 @pytest.mark.parametrize("case", ["fixed", "growing", "growing k"])
-def test_a_flat_router_update_is_refused_only_where_the_split_is_below_the_coherent_bound(case):
-    """Muon at the init reading on member-private values: over a fixed k (fixed or growing N) the split weights'
-    change, max(term - size / 2, term), is the coherent sum over the k members, a bound (stated); a k growing with
-    width splits below that sum, so the router's coefficients are not derived."""
+def test_a_flat_router_update_is_refused_unless_its_selection_is_fixed(case):
+    """Muon at the init reading on member-private values: a fixed k of fixed N members makes the split weights'
+    change, max(term - size / 2, term), the coherent sum over the k members, a bound (stated); a growing N (each
+    member's exposure k / N shrinking, `test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow`) or a
+    growing k leaves the router's coefficients not derived."""
     graph = (topk_moe(True, growing_topk=True, normalize=True, top=2) if case == "growing k"
              else _spread_route(*SPREAD_CASES[case]))
     d = derive_for(graph, MUON, Assumptions(gradient_scale="init"))
     refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
-    grows = case == "growing k"
-    assert [set(i.params) for i in refused] == ([{"gate", "embed"}] if grows else [])
-    assert (FIXED_COUNT_ROUTER_UPDATE in d.stated) == (not grows)
+    router = "gate" if case == "growing k" else "router"
+    fixed = case == "fixed"
+    assert [set(i.params) for i in refused] == ([] if fixed else [{router, "embed"}])
+    assert (FIXED_COUNT_ROUTER_UPDATE in d.stated) == fixed
 
 
 @pytest.mark.parametrize("n", [8, 64, 512])
@@ -2212,15 +2214,14 @@ def _fixed_k_growing_experts(optimizer):
     return d, routed, engine + TOL + _rise(d, "t", base, 16) + _band(routed, seeds, ratios)
 
 
-@pytest.mark.xfail(strict=True, reason="route._split_below_bound / _update_stated: a fixed k is read as making the "
-                                       "flat router update's init reading a bound (`fixed-count router update`), but "
-                                       "with N growing Muon's routed change grows ~N^0.44 above it")
-def test_a_fixed_k_flat_router_update_is_bounded_as_experts_grow():
-    """Where the derivation states `fixed-count router update` (Muon, k fixed, N growing) the routed change lies
-    within its exponent plus TOL, its finite-size factors and the slope's margin."""
+def test_a_fixed_k_flat_router_update_exceeds_its_reading_as_experts_grow():
+    """Muon with k fixed and N growing: the routed change lies above its exponent plus TOL, its finite-size factors
+    and the slope's margin, so the router's coefficients are refused (`NotDerived`), not stated as a fixed-count
+    bound."""
     d, routed, ceiling = _fixed_k_growing_experts(MUON)
-    assert FIXED_COUNT_ROUTER_UPDATE in d.stated
-    assert routed.measured <= ceiling, (routed, ceiling)
+    assert FIXED_COUNT_ROUTER_UPDATE not in d.stated
+    assert any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
+    assert routed.measured > ceiling, (routed, ceiling)
 
 
 def test_a_fixed_k_summed_router_update_is_bounded_as_experts_grow():

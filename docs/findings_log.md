@@ -7,8 +7,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Task 110. `unsplit router update` stated a reading the 2026-10-31 entry measures failing (Muon's router-only change
 above the rule beyond its finite-size factors; `test_muon_router_change_exceeds_its_rises`). The route now reports
-those parameters' coefficients `NotDerived` where the split lies below the coherent sum over the k members (k
-growing); over a fixed k the two coincide, a bound, stated `fixed-count router update`. Golden: moe / muon and
+those parameters' coefficients `NotDerived` unless the route selects a fixed k of fixed N members: there the split
+is the coherent sum over k, a bound, stated `fixed-count router update`. Along a growing N at fixed k Muon's routed
+change measures N^0.44 above the reading (unnormalised 0.52, NorMuon 0.48; Adam conforms), so that is refused too. Golden: moe / muon and
 moe / hyperp at init_grads; no rule changes.
 
 ## 2026-11-09 — A parameter zero only by a cancellation in one use and cut in another was stepped
@@ -31,7 +32,7 @@ buffers coincide` where a divisor or nondegenerate / non-lazy row reads the sum 
 buffer with a random branch is tracked too (`roles.buffered_parts`); `depth_share` reads its attained init with the
 buffers differing, so frozen blocks writing L^-1 (r_l + b_l) report their fading (executed: L^-1/2, L^0 if they
 coincide). A write left out of `depth_tied` keeps the part identical in every block whatever the buffers hold (and a
-wholly identical one stays coherent): before, `norm(c)` + b_l, or `norm(c)` alone, derived L^-1/2 and grew L^1/2.
+wholly identical one stays coherent): before, `norm(c)` + b_l, or `norm(c)` alone, derived L^-1/2 and grew L^1/2. A buffer in what weighs the writes (a hyper-residual's write weights) counts the same way.
 
 ## 2026-11-09 — Gemma 3's sandwich norms run eps-dominated at a width-constant moment: base constants, not exponents
 
