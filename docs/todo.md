@@ -81,7 +81,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Geometric stream approaches, proved.** A sweep whose monomials move by one ratio r < 1 per sweep while the exact
   solve refuses is refused unsettled after four such sweeps (`solve._ratio`, observed: a hidden piece can still meet
   the iterates). Prove it (a swept proof valid on a bounded range of t) and jump to the limit; test_damping_regime's
-  DeepSeek case still takes ~12 min (derivation 350 s, step 1's damped share iterations ~410 s).
+  DeepSeek case still takes ~13 min (derivation ~300 s, the damping report's share iterations ~400 s).
 - **coord: SP's refused rows in gate 1a.1 (user decision).** DeepSeek's SP evaluation diverges (each sweep multiplies
   the stream changes by n, proved); coord reads every row undetermined, so the arm fails 1a.1. Reporting refused SP
   rows like those resting on violated requirements needs a PROTOCOL entry.
