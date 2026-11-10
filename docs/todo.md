@@ -78,9 +78,6 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
   and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
   share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
-- **Copies-broken uses of a parameter reached at the symmetric point.** `solve._param_uses` re-reads only parameters
-  none of whose uses a gradient reaches at the copies' symmetric point; another use of the same parameter reached
-  only with the copies broken is left out of `Derivation.gradient_uses` (its exposure unchecked). Re-read per use.
 - **Geometric stream approaches, proved.** A stream approaching its fixed point geometrically while the exact solve
   refuses (its pass outgrows the 32-monomial cap) runs to the 200-sweep cap, twice per built sweep: test_damping_regime's
   DeepSeek case takes over an hour (step 1's built sweeps). An observed geometric phase can still meet a hidden piece
@@ -89,6 +86,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **coord: SP's refused rows in gate 1a.1 (user decision).** DeepSeek's SP evaluation diverges (each sweep multiplies
   the stream changes by n, proved); coord reads every row undetermined, so the arm fails 1a.1. Reporting refused SP
   rows like those resting on violated requirements needs a PROTOCOL entry.
+- **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
+  derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;

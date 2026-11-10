@@ -4421,11 +4421,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                                        derived.default)
 
         def fixed(derivation):
-            """A copy of ``derivation`` at the fixed point, each pinned share an issue (the evaluation itself, kept in
-            ``evaluations`` or a memo, carries no pin into a retry)."""
+            """A copy of ``derivation`` at the fixed point, each pinned share an issue and in its `capped_shares` (the
+            evaluation itself, kept in ``evaluations`` or a memo, carries no pin into a retry)."""
             pins = [f"{UNSETTLED_SHARES}read by {use} are not derived ({why}): read as the whole change built (the "
                     f"operator-norm bound)" for use, why in pinned.items()]
-            return _with_issues(derivation, [i for i in pins if i not in derivation.issues]), None
+            out = _with_issues(derivation, [i for i in pins if i not in derivation.issues])
+            out.capped_shares = dict(pinned)
+            return out, None
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
             try:
@@ -4841,12 +4843,20 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     params = {}
     geometry = param_geometry(graph)
     uses = _param_uses(graph, grad, acts, ctx)
+    from .onset import gradient_free, loss_ignored, loss_read, untrained            # cycle: onset imports solve
     null = set() if symmetry is None else set(graph.params) - set(uses)
-    if null:
+    missing = set() if symmetry is None else {
+        op.output.name for op in graph.ops if op.param is not None and op.param.name in uses
+        and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")} - loss_ignored(graph)
+    broken: set[str] = set()
+    if null or missing:
+        found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx)
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
-        uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
+        uses.update({name: by for name, by in found.items() if name in null})
+        # a reached parameter's uses zero there only: trained once the copies break, so their exposure is checked; the
+        # parameter's gradient stays the symmetric reading's, to which they contribute nothing
+        broken = {use for by in found.values() for use in by} & missing
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
-    from .onset import gradient_free, loss_read, untrained            # cycle: onset imports solve
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
         if name not in param_grads and name not in read:
@@ -4870,7 +4880,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
-                   gradient_uses=frozenset(use for by in uses.values() for use in by),
+                   gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),

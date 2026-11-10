@@ -322,6 +322,9 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
     result = solve._derived_propagation(Assumptions(), kept)
     assert all(d.issues == [] for d in evaluated)       # the evaluations kept (`evaluations`) carry no pin into a retry
     assert result.assumptions.propagation == Propagation((("v", None),))
+    # the pin taken at the transient quarter share stays advertised, though the fixed point's evaluation does not cap u
+    assert evaluated[-1].capped_shares == {}
+    assert result.capped_shares == {"u": "a reduced scale of 33 monomials (more than 32)"}
     assert result.issues == [f"{solve.UNSETTLED_SHARES}read by u are not derived (a reduced scale of 33 monomials (more "
                              "than 32)): read as the whole change built (the operator-norm bound)"]
     assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
