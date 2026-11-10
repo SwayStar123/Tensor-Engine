@@ -730,6 +730,12 @@ class Primitive:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         return None
 
+    def alike_map(self, op: Op) -> bool:
+        """Whether entries identically distributed along an axis (exchangeable) stay so through the op's one varying
+        slot (`measurable`): a scalar function at every place, or a symmetric statistic's normalisation. Default: the
+        former."""
+        return self.scalar_function(op) is not None
+
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
@@ -959,6 +965,17 @@ class Primitive:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
         f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
         return self.linear_inputs(op)
+
+    def flip_local(self, op: Op, dim: Dim, index: int) -> bool | str | None:
+        """Whether negating input ``index``'s slice at a coordinate of ``dim`` negates the output's entries at that
+        coordinate alone (`measurable`). Default: `local_along`, which a gradient's support reads: an uncentred
+        normalisation differs, its statistic even in each entry."""
+        return self.local_along(op, dim, index)
+
+    def uncorrelated_through(self, op: Op, alike: list[frozenset[int]]) -> frozenset[int]:
+        """The output axes along which its entries are pairwise uncorrelated given the data, from the axes of each input
+        along which that holds with equal second moments (`measurable`). Default: none."""
+        return frozenset()
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;

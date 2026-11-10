@@ -4,14 +4,16 @@ for each, a graph just outside the guard where the assumption really fails, meas
 import pytest
 import torch
 
-from tensor_engine import ADAM, measurable
+from tensor_engine import ADAM, Graph, measurable
 from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
+from tensor_engine.provenance import UNCORRELATED_COORDINATES
 from tensor_engine.solve import derive_for
+from tests.derivation_grid import GRAPHS
 from tests.test_claims_positivity import _divided
-from tests.test_measurable import build
+from tests.test_measurable import Experiment, build, negated, stored_axis
 from tests.test_routing import _fixed_route
 
 
@@ -67,3 +69,158 @@ def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():
         assert abs(nan - 0.25) <= 6 * (0.25 * 0.75 / 512) ** 0.5, (n, nan)
     route = next(op for op in graph().ops if op.kind == "route")
     assert SPREAD_ROUTING in of(route).stated(route)
+
+
+HEADS, FEATURES = 2048, 8        # independent heads: one forward draws HEADS independent copies of each operand
+
+
+def _scores(copy: bool = False, centred: bool = False, random_gain: bool = False) -> Graph:
+    """q . k per head, each operand rms-normed (``centred``: layer-normed; ``random_gain``: the query's gain a random
+    draw) then rotated by rope over its features; ``copy``: the features are FEATURES / 2 rotated entries, each
+    repeated (the operand is concat(x, x))."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, half = g.dim("heads"), g.dim("head_dim"), g.dim("half")
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    own = half if copy else head_dim
+    if random_gain:
+        g.init_laws["q_gain"] = "normal"
+
+    def operand(c):
+        x = g.norm(g.linear(h, (heads, own), f"W_{c}"), f"{c}_norm", over=(own,), gain_dims=(own,),
+                   kind="layer" if centred and c == "q" else "rms",
+                   **({"param_name": "q_gain"} if random_gain and c == "q" else {}))
+        x = g.rope(x, f"{c}_rope", over=own)
+        return g.concat([x, x], (heads, head_dim), f"{c}_copy") if copy else x
+    q, k = operand("q"), operand("k")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    v = g.linear(h, (heads, head_dim), "W_v")
+    g.loss(g.linear(g.attend(g.softmax(scores, "probs"), v, "attn"), vocab, "unembed"))
+    return g
+
+
+def _operands(graph, heads: int = HEADS):
+    """(graph, model, facts, recorded tensors, inputs) of one forward of the shipped model."""
+    sizes = {"vocab": 8, "d_model": 16, "heads": heads, "head_dim": FEATURES, "half": FEATURES // 2}
+    model, inputs = build(graph, sizes, batch=2, seq=3)
+    with torch.no_grad():
+        recorded = model(None, record=True, inputs=inputs)[1]
+    return model, measurable.analyse(model.graph), {name: value[0] for name, value in recorded.items()}, inputs
+
+
+def _off_diagonal(x: torch.Tensor) -> float:
+    """N times the mean squared correlation between distinct features of x (batch, position, head, feature), over its
+    HEADS independent heads and the positions after the first (its rotation is the identity). Null: independent
+    features have E c^2 = 1 / N, so the statistic is 1, with sd about sqrt(2 / pairs) = 0.13 over the 112 pairs and
+    cells; the checks take 2 for it, and at least 10 for a correlation."""
+    x = x[:, 1:]
+    cov = torch.einsum("bsha,bshc->bsac", x, x) / x.shape[2]
+    scale = cov.diagonal(dim1=-2, dim2=-1).sqrt()
+    corr = cov / (scale.unsqueeze(-1) * scale.unsqueeze(-2))
+    return corr[..., ~torch.eye(x.shape[-1], dtype=torch.bool)].pow(2).mean().item() * x.shape[2]
+
+
+def _rotated_pair(x: torch.Tensor) -> float:
+    """The mean |correlation| of the entries rope rotates together (i, i + F / 2) over the heads, after position 0. Null:
+    sqrt(2 / (pi N)) = 0.018 for N = 2048 independent heads; the checks take 0.05 for it, at least 0.1 for a
+    correlation."""
+    x = x[:, 1:]
+    first, second = x.chunk(2, -1)
+    corr = (first * second).mean(2) / (first.pow(2).mean(2) * second.pow(2).mean(2)).sqrt()
+    return corr.abs().mean().item()
+
+
+def _second_moment_ratio(recorded: dict) -> float:
+    """The contraction's second moment over heads, E (sum_i q_i k_i)^2, of the executed operands, over the uncorrelated
+    reading sum_i E q_i^2 E k_i^2 (E: the mean over heads), averaged over the query and key positions. Null 1 (and k for
+    k copies of every entry), each cell's estimate carrying the relative sd sqrt(2 / N) = 0.031 of a mean square of
+    a CLT sum: the checks take 20% (6 sd)."""
+    q, k = recorded.get("q_copy", recorded["q_rope"]), recorded.get("k_copy", recorded["k_rope"])
+    second = torch.einsum("bshd,bthd->bsth", q, k).pow(2).mean(-1)
+    return (second / torch.einsum("bsd,btd->bst", q.pow(2).mean(2), k.pow(2).mean(2))).mean().item()
+
+
+def _states_uncorrelated(graph) -> bool:
+    return any(s.name == UNCORRELATED_COORDINATES.name for s in derive_for(graph, ADAM).stated)
+
+
+def test_rotated_operands_are_certified_uncorrelated_and_measured_so():
+    """norm -> rope over the features of a linear map's rows: the entries are uncorrelated (a slice of the map negates
+    one entry, the norm and the rotation of equal-moment pairs keep the diagonal covariance), so the engine does not
+    state `UNCORRELATED_COORDINATES`, on the deep modern model too, and the executed operands' correlations are
+    within their null (`_off_diagonal`, `_rotated_pair`) and the contraction's second moment is its uncorrelated
+    reading's (`_second_moment_ratio`)."""
+    for graph in (_scores(), GRAPHS["deep_modern_tied_pos"]()):
+        facts = measurable.analyse(graph)
+        for name in ("q_rope", "k_rope"):
+            t = graph.tensors[name]
+            assert measurable.uncorrelated_along(facts, t, t.dims.index(graph.dims["head_dim"])), name
+        assert not _states_uncorrelated(graph)
+    _, _, recorded, _ = _operands(_scores())
+    for name in ("q_rope", "k_rope"):
+        assert _off_diagonal(recorded[name]) <= 2 and _rotated_pair(recorded[name]) <= 0.05, name
+    assert abs(_second_moment_ratio(recorded) - 1) <= 0.2
+
+
+def test_rotated_operand_follows_its_slice_bit_for_bit():
+    """The fact is one slice of W_q's rows: negating row e negates entry e of the normed query alone, and the rotated
+    query is exactly the shipped rope of that (entries e and its pair partner change, the rest bit-identical);
+    negating both rows of a rotated pair negates both rotated entries alone."""
+    model, facts, _, inputs = _operands(_scores(), heads=4)
+    graph, exp = model.graph, Experiment(model, inputs)
+    rope = graph.tensors["q_rope"].producer
+    axis = graph.tensors["q_rope"].dims.index(graph.dims["head_dim"])
+    ((_, (side, j), _),) = [f for f in facts.sliced["q_norm"]["W_q"] if f[0] == axis]
+    stored, lead = stored_axis(model, "W_q", side, j), exp.base["q_norm"][0].dim() - 2
+    row, partner = 1, 1 + FEATURES // 2
+    where = torch.zeros_like(exp.base["q_norm"][0], dtype=torch.bool)
+    where.select(lead + axis, row).fill_(True)
+    single = exp.negate("W_q", None, stored, row)
+    assert negated(exp.base["q_norm"][0], single["q_norm"][0], where)
+    assert torch.equal(single["q_rope"][0], of(rope).run(rope, [single["q_norm"][0]], None, None))
+    changed = (single["q_rope"][0] != exp.base["q_rope"][0]).any(0).any(0).any(0).nonzero().flatten().tolist()
+    assert changed == [row, partner], changed
+
+    def pair(params):
+        params["W_q__0"].select(stored, row).neg_()
+        params["W_q__0"].select(stored, partner).neg_()
+    both = exp.run(pair)
+    where.select(lead + axis, partner).fill_(True)
+    assert negated(exp.base["q_rope"][0], both["q_rope"][0], where)
+
+
+def test_copy_control_a_repeated_entry_is_stated_and_multiplies_the_second_moment():
+    """concat(x, x) of rotated entries (each read twice): no slice negates one entry, so the engine states
+    `UNCORRELATED_COORDINATES`; the executed pair (i, i + F / 2) are equal (correlation 1, `_rotated_pair`) and the
+    contraction's second moment is 2 times the uncorrelated reading (k = 2 copies, `_second_moment_ratio`), where the
+    graph without the copy is at 1."""
+    graph = _scores(copy=True)
+    assert _states_uncorrelated(graph)
+    _, facts, recorded, _ = _operands(graph)
+    assert not measurable.uncorrelated_along(facts, graph.tensors["q_copy"], 1)
+    assert _rotated_pair(recorded["q_copy"]) == 1 and _off_diagonal(recorded["q_copy"]) >= 10
+    assert abs(_second_moment_ratio(recorded) / 2 - 1) <= 0.2
+
+
+def test_unequal_moment_control_a_random_gain_rotates_a_correlated_pair():
+    """A random gain before the rotation: entries stay uncorrelated but their second moments g_i^2 differ within a pair,
+    so the rotated pair has covariance cs (g_a^2 - g_b^2) E x^2 (equal moments are what keeps it zero), measured at
+    least 0.1 against the null 0.018 (`_rotated_pair`); the engine states the reading (the gain's entries are
+    not alike) while the key, with no gain draw, is certified."""
+    graph = _scores(random_gain=True)
+    _, facts, recorded, _ = _operands(graph)
+    assert _states_uncorrelated(graph)
+    assert not measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
+    assert measurable.uncorrelated_along(facts, graph.tensors["k_rope"], 1)
+    assert _rotated_pair(recorded["q_rope"]) >= 0.1 and _rotated_pair(recorded["k_rope"]) <= 0.05
+
+
+def test_centring_control_a_layer_norm_correlates_the_entries():
+    """LayerNorm's centring subtracts the mean of every entry, so negating one entry moves them all (no slice) and the
+    engine states the reading; executed, the normed entries have correlation -1 / (F - 1) and the rotated ones are
+    correlated (`_off_diagonal` at least 10), where the rms-normed key is at its null."""
+    graph = _scores(centred=True)
+    _, facts, recorded, _ = _operands(graph)
+    assert _states_uncorrelated(graph)
+    assert not measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
+    assert _off_diagonal(recorded["q_rope"]) >= 10 and _off_diagonal(recorded["k_rope"]) <= 2

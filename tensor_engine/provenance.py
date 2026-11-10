@@ -586,7 +586,8 @@ UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
     "at several of them (`Dependence.uncorrelated`): a rotation of each pair keeps them uncorrelated, a copy does not "
-    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is not derived")
+    "(k copies multiply a contraction's second moment by k); lineage cannot tell them apart, so it is stated unless "
+    "`measurable` certifies the operand's coordinates uncorrelated (slices through the rotation)")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -649,6 +650,7 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
+    from . import measurable        # cycle: measurable reads provenance
     from .primitives import of
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
@@ -748,8 +750,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, dim in dependence.uncorrelated:
             t = op.inputs[i]
-            repeated = lineage.repeated_along(lineages[t.name], t.dims.index(dim), dim.base_size)
-            if repeated:
+            axis = t.dims.index(dim)
+            repeated = lineage.repeated_along(lineages[t.name], axis, dim.base_size)
+            if repeated and not measurable.uncorrelated_along(measurable.analyse(graph, init), t, axis):
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(repeated)})")
         for i in dependence.layers:
             t = op.inputs[i]
