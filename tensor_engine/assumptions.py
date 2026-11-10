@@ -456,10 +456,9 @@ VANISHING_Z_DOT = Stated(
 
 UNDRAWN_INIT_READING = Stated(
     "undrawn init read as a draw",
-    "The random-matrix readings of W at init (the CLT reading of W x, its transpose's of the gradient) read W as an "
-    "i.i.d. zero-mean draw. Stated where W's init is not one (a constant, or a module's tensor kept: "
-    "`init_law.base_law`): a constant W gives W x = c sum_j x_j, which inputs of nonzero mean grow by sqrt(fan_in) "
-    "over that reading.",
+    "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
+    "random-matrix readings at init read it as one; a constant W x = c sum_j x_j exceeds them by sqrt(fan_in) on "
+    "inputs of nonzero mean.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
@@ -1152,36 +1151,27 @@ class SpectralProbe:
 DESIDERATA = ("non_lazy", "nondegenerate")
 
 def desideratum_outcomes(open_members, failed) -> str:
-    """The members a desideratum statement names: ``open_members`` hold only through an unattained bound, ``failed``
-    the derived point violates (`DesiderataReport.unmet`): a failure, never a discharge."""
+    """"open: ...; failed: ...": members holding only through an unattained bound, and members the derived point
+    violates."""
     return " ".join(f"{label}: {'; '.join(sorted(members))}." for label, members in
                     (("open", open_members), ("failed", failed)) if members)
 
 
 def nondegenerate_reads(open_reads, failed) -> Stated:
-    """The enforced reads the derived point does not make nondegenerate (`DesiderataReport.regimes`): ``open_reads``
-    "unknown" (no attained alternative of scale Theta(1)), ``failed`` vanishing on a ray (`degenerate`); each a
-    description."""
+    """Enforced reads `regimes` leaves "unknown" (open) or finds vanishing (failed)."""
     return Stated(
         "nondegenerate reads",
         f"{desideratum_outcomes(open_reads, failed)} Each input an op reads against an O(1) scale of its own "
-        "(`rules._regime`: a bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale "
-        "Theta(1) (its init scale or its change per step, whichever is larger), so the op is not linearised in "
-        "training. Enforced as a disjunction over the exact init scale (or its terms) and the change terms; on the "
-        "derived point an open read reaches Theta(1) only through an unattained bound and a failed one vanishes, so "
-        "it is stated, not derived.")
+        "(`rules._regime`: an activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1), "
+        "so the op is not linearised in training; not derived here.")
 
 
 def non_lazy_tensors(open_names, failed) -> Stated:
-    """The tensors the derived point does not make non-lazy: ``open_names`` non-lazy only through a change with an
-    unattained part (`Derivation.unattained_non_lazy`, `Derivation.exempt_non_lazy`), ``failed`` lazy
-    (`Derivation.lazy`)."""
+    """Tensors non-lazy only through an unattained bound (open) or `Derivation.lazy` (failed)."""
     return Stated(
         "non-lazy tensors",
         f"{desideratum_outcomes(open_names, failed)} Each changes under its own parameters' updates at least as much "
-        "as its init scale, so the layer is not asymptotically linear in its parameters. On the derived point an open "
-        "tensor reaches that scale only through a change with an unattained part (`Derivation.unattained_delta`) and "
-        "a failed one stays below it, so it is stated, not derived.")
+        "as its init scale (the layer is not linear in its parameters); not derived here.")
 
 
 @dataclass(frozen=True)

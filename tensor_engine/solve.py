@@ -1089,8 +1089,8 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
 
 
 def _decide_desiderata(graph: Graph, d: Derivation) -> None:
-    """Per enabled desideratum that applies: state its open and failed members (`non_lazy_tensors`,
-    `nondegenerate_reads`), record a failure as FAILED and an obligation with neither as DERIVED (`Decided`)."""
+    """State each applying desideratum's open and failed members; record FAILED if any failed, DERIVED if none is
+    open."""
     covered = [t.name for t in graph.tensors.values()
                if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
     regimes = d.regimes()

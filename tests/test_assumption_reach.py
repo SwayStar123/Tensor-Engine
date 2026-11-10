@@ -56,8 +56,10 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     assert data.keys() == stated.keys()
     assert analysed["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in d.decided]
     # no check runs at this head: every assumption but a declared irreducible fact is unchecked, and each failure
+    # not stated besides
     assert reach.unchecked(analysed) == (sum(1 for s in stated.values() if s.rung is not Rung.IRREDUCIBLE)
-                                         + sum(o.outcome is Decision.FAILED for o in d.decided))
+                                         + sum(o.outcome is Decision.FAILED and o.name not in stated
+                                               for o in d.decided))
 
 
 def test_models_are_the_grid_and_rank_labels():
@@ -290,6 +292,9 @@ def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
     counts = reach.counts(data)
     assert (counts["derived"], counts["bounded"], counts["failed"]) == (1, 1, 1)
     assert reach.unchecked(data) == reach.unchecked(plain) + 1
+    stated_failure = Decided(d.stated[0].name, Decision.FAILED, "a failure still stated")
+    assert reach.unchecked(reach.assess(replace(d, decided=(stated_failure,)), rules_list, MODEL, {})) == \
+        reach.unchecked(plain)      # counted once, as the statement
 
 
 def test_a_derived_or_bounded_obligation_replaces_an_inventory_assumption():

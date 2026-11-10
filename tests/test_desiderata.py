@@ -130,7 +130,7 @@ HALF_DEPTH = [case for case in derivation_cases()
 def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, assumptions):
     """A read the derived point makes vanish on a ray (`degenerate`: the half-depth stacks' softmax scores) and a lazy
     tensor are failures, not discharges: each desideratum's statement names them failed, the derivation records each
-    as FAILED (never DERIVED), and the reach tool counts both the statement and the failure unchecked."""
+    as FAILED (never DERIVED), and the reach tool counts each failure unchecked once."""
     d = derive_for(make(), optimizer, assumptions)
     degenerate = {f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
     lazy = set(d.lazy())
@@ -142,12 +142,13 @@ def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, ass
     assert failures == {"nondegenerate reads": "; ".join(sorted(degenerate)),
                         **({"non-lazy tensors": "; ".join(sorted(lazy))} if lazy else {})}
     assert not {o.name for o in d.decided if o.outcome is Decision.DERIVED} & set(names)
-    assessed = reach.assess(d, [])
+    assessed = reach.assess(d, [], "grid:" + label, {})
     counts = reach.counts(assessed)
     assert counts["failed"] == len(names) and counts["derived"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
-    assert counts["unchecked"] == (sum(a["status"] != "irreducible" for a in assessed["stated"].values())
-                                   + len(names))
-    assert reach.unchecked({"stated": {name: assessed["stated"][name] for name in names}, "decided": []}) == len(names)
+    assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED for a in assessed["stated"].values())
+    assert all(assessed["stated"][name]["status"] not in reach.DISCHARGED for name in names)
+    alone = {"stated": {name: assessed["stated"][name] for name in names}, "decided": assessed["decided"]}
+    assert reach.unchecked(alone) == len(names)
 
 
 def _width_checks(graph, derivation=None, **options):

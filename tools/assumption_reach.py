@@ -184,12 +184,14 @@ def heaviest_first(labels: list[str]) -> list[str]:
 
 
 def counts(data: dict) -> dict[str, int]:
-    """A model's assumptions, each status, each decision and the unchecked count."""
+    """A model's assumptions, each status, each decision and the unchecked count (a failure still stated counts once)."""
     statuses = [a["status"] for a in data["stated"].values()]
     outcomes = [o["outcome"] for o in data["decided"]]
+    unstated_failures = sum(o["outcome"] == Decision.FAILED.value and o["name"] not in data["stated"]
+                            for o in data["decided"])
     return {"assumptions": len(statuses), **{s: statuses.count(s) for s in STATUSES},
             **{d.value: outcomes.count(d.value) for d in Decision},
-            "unchecked": sum(s not in DISCHARGED for s in statuses) + outcomes.count(Decision.FAILED.value)}
+            "unchecked": sum(s not in DISCHARGED for s in statuses) + unstated_failures}
 
 
 def unchecked(data: dict) -> int:
