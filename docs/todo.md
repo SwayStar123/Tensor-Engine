@@ -102,13 +102,17 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     under muP attained and upper-only terms tie, so a non-cancellation result is the next lever. The solve and
     the desiderata witnesses still read the structural `unattained_gradients`; Muon / HyperP residual stacks
     derive no safe rule without backward alignment (unsettled: flat parts lack an operator-norm upper bound).
-  - P48 (task 114e): structure certifies 11 of 1549 `attained part not cancelled` uses; the rest are training-scale
-    ties (P48 6.4, 6.11), each needing a data statistic checked on the user's module:
+  - P48 (task 114e): structure certifies 1 `attained part not cancelled` use (Mixtral gate/up, disjoint support).
+    Init innovation (`NONCANCEL_INNOVATION`, proved) needs a proved lower bound for a backward cotangent through
+    premised ops; none exists. The rest are training-scale ties (P48 6.4, 6.11), each needing a data statistic
+    checked on the user's module:
     - residual skip + branch: the branch's backward correlates with the skip cotangent at >= -rho, rho < 1;
     - fan-out to several trained linears: pairwise cross moments of the W_i^T g_i at >= -rho;
     - gates and products: a small-ball bound on the gate.
     Exact zero sums (`Primitive.fixed_sums`, `ZeroSum`) pass only Add, Bias and a scalar Scale; the forward reads a
     reduction as zero only directly after the norm.
+    Soundness: ATTAINS ('norm', 'backward', 'rms_norm_backward', 0, ...) -> `rms_norm_backward_lower_init` is read for
+    LayerNorm too, whose centring that claim does not prove (a cotangent constant across the centred axes is annihilated).
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs

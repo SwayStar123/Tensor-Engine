@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — The init-innovation certificate needs a proved cotangent lower bound no real model has; deleted
+
+P48 (task 114e). The innovation lemma floors a sum at a*_t, the cotangent's size along the backward path; the engine
+read that size, so it is proved only where the path from the loss is exact without premises (`_exact_path`). After
+that fix the kind certified only toy graphs (no grid, zoo or corpus use), so it was deleted with `matrix_input`.
+Reach is 1 use: Mixtral's fused gate/up chunks (disjoint support). `NONCANCEL_INNOVATION` stays a proved research claim.
+
 ## 2026-11-10 — A mean over a gainless LayerNorm's centred axes is identically zero; the engine read it Θ(1) and certified through it
 
 P48 break-it (task 114e). mean(LN(y)) over the axes a gainless LayerNorm centres is 0 for every y, so W_a reading y

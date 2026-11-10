@@ -211,11 +211,6 @@ class Linear(Primitive):
     def certificates(self, op):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
 
-    def matrix_input(self, op, index):
-        # y = factor W x (or W^T x: an iid matrix's transpose is one) from x, the input W multiplies (grouped:
-        # per member); a convolution repeats its kernel over positions, a lookup reads a table row: no iid matrix
-        return index == 0 and "kernel" not in op.attrs and "embedding" not in op.attrs
-
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,

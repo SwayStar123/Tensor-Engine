@@ -54,7 +54,7 @@ from .assumptions import BroadcastMean, Propagation, Stated, Structure
 from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
-from .graph import Graph, Op, Param, Tensor, along_scale
+from .graph import Graph, Param, Tensor, along_scale
 from .param_geometry import is_lookup_input
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -934,18 +934,6 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
 
 # ----- the regimes backward readings rest on, given to the parameters whose gradients pass them --------------------
 
-def backward_reads(op: Op, assumptions, scales: dict) -> list[tuple[Stated, ...] | None]:
-    """Per input of ``op``, the regimes its backward reading rests on (None: no gradient reaches it), read at unit
-    tensor scales: the regimes read and the flow do not depend on them."""
-    from . import rules
-    from .claims.core import claims_used, regimes_read
-    p = scales[op.param.name] if op.param is not None else None
-    with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
-        grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-    return [None if grad is None else tuple(dict.fromkeys(r for index, r in regimes if index == i))
-            for i, grad in enumerate(grads)]
-
-
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
     """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
@@ -956,9 +944,12 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
     flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
-    for op in graph.ops:
-        flows[op] = [(t.name, regimes) for t, regimes in zip(op.inputs, backward_reads(op, assumptions, scales))
-                     if regimes is not None]
+    for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
+        p = scales[op.param.name] if op.param is not None else None
+        with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
+            grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
+        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index == i)))
+                     for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         if op.param is not None and op.param.trainable:
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
                 rules.param_activation(op, [ONE] * len(op.inputs), assumptions)

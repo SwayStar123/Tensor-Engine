@@ -107,15 +107,14 @@ NONCANCEL_DISJOINT_SUPPORT = Claim(
 
 NONCANCEL_INNOVATION = Claim(
     name="noncancel_innovation",
-    used_by=("noncancellation._innovation: once per init-gradient contribution that is a transposed use of a "
-             "random matrix used once, F the rest of the sum, read with `netsor_transpose_master_theorem`"),
+    used_by=("research claim: P48 §1.2's innovation lemma, read by no rule: the engine has no proved lower bound for "
+             "a backward cotangent through premised ops, which a*_t > 0 needs (todo P48)"),
     statement=("Innovation lemma. Let xi ~ N(0, I_k) (`Programs.stdPi k`, the law of `Programs.phiT`'s xi), t a "
                "coordinate, a real, and F square-integrable with F(x) = F(y) whenever x and y agree off coordinate "
                "t. Then E[(a xi_t + F(xi))^2] = a^2 + E[F(xi)^2] >= a^2 (the sum as executed: `Ops.biasAdd`). In the "
                "NETSOR-transpose limit a transposed use's output is Z_t = b* x~^s(Z) + a*_t xi_t; with F its b* term "
                "plus the siblings (pseudo-Lipschitz, none depending on xi_t), the sum's empirical second moment is "
-               ">= a*_t^2 - eps in probability for every eps > 0. a*_t > 0 is the engine's attained reading, not this "
-               "lemma's. `noncancel_innovation_witness`: an F reading xi_t can cancel it."),
+               ">= a*_t^2 - eps in probability for every eps > 0. `noncancel_innovation_witness`: an F reading xi_t can cancel it."),
     terms=(),
     lean_identity="""∀ (k : ℕ) (t : Fin k) (a : ℝ) (F : (Fin k → ℝ) → ℝ),
   MemLp F 2 (Programs.stdPi k) →

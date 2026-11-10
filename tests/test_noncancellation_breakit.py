@@ -1,6 +1,5 @@
-"""Adversarial cases for `noncancellation`'s certificates, each executed through `GraphModel`: a graph that passed the
-first guard while its co-leading contributions cancel (now refused), and per kind a graph just outside it whose
-contributions cancel, on which `attained part not cancelled` stays stated."""
+"""Adversarial cases for `noncancellation`'s certificates, each executed through `GraphModel`: graphs whose co-leading
+contributions cancel, one just outside the disjoint-support guard; on each `attained part not cancelled` stays stated."""
 from fractions import Fraction as F
 
 import pytest
@@ -67,26 +66,25 @@ def depth_decay(g: Graph, d, optimizer) -> float:
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
-def test_an_innovation_below_the_peak_on_some_ray_does_not_floor_the_sum(optimizer):
-    """The innovation lemma floors the sum at the certified contribution's size, here L^-1/2 below the peak: where the
-    peak's readers cancel, h's gradient is W_cond's alone. Executed, ||sum||^2 / max ||contribution||^2 falls ~ 1/L, so
-    a certificate must not stand: none does, and h's statement stays."""
+def test_the_conditioned_stack_stays_stated(optimizer):
+    """h's co-leading readers may cancel (`test_the_conditioned_stack_cancels_executed`): nothing certified, h's
+    statement stays."""
     d = derive_for(conditioned_stack(), optimizer, INIT)
     assert ("grad", "h") not in d.noncancelled
     assert h_statement(d)
 
 
 def test_the_conditioned_stack_cancels_executed():
-    """The counterexample's measurement alone: the peak's readers cancel, and the sum falls below the largest
-    contribution as depth grows."""
+    """The peak's readers cancel, so h's gradient is W_cond's alone, L^-1/2 below the peak: executed,
+    ||sum||^2 / max ||contribution||^2 falls ~ 1/L."""
     g = conditioned_stack()
     d = derive_for(g, ADAM, INIT)
     assert depth_decay(g, d, ADAM) < 0.25
 
 
-def test_innovation_control_a_zero_writer_stays_stated():
-    """Just outside the innovation guard (W_cond zero at init, no random draw): no certificate, h's statement stays;
-    executed, y_b's and y_c's contributions cancel and W_cond's is 0: h's gradient vanishes."""
+def test_a_zero_writer_stack_stays_stated():
+    """W_cond zero at init: no certificate, h's statement stays; executed, y_b's and y_c's contributions cancel and
+    W_cond's is 0: h's gradient vanishes."""
     g = conditioned_stack("zero")
     d = derive_for(g, ADAM, INIT)
     assert d.noncancelled == {} and h_statement(d)
@@ -126,39 +124,8 @@ def test_support_control_one_region_read_twice_stays_stated(width):
     assert bool(a.ne(0).any()) and torch.equal(a + b, total) and not bool(total.any())
 
 
-def worst_seed_ratio(shared: bool, width: int) -> float:
-    """Over every loss seed at once (h's gradient is linear in the readouts' seeds): the least
-    ||sum||^2 / sum_i ||contribution_i||^2, a generalized eigenvalue, executed on `two_readers` at init."""
-    from tests.test_noncancellation import two_readers
-    g = two_readers(shared=shared)
-    d = derive_for(g, ADAM, INIT)
-    torch.manual_seed(0)
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 6, "hidden": 8, "mid": 8, "out": 3},
-                                                          {"width": width}, {})).double()
-    outs, recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(1, 2, 6, dtype=torch.double)})
-    flat, h = torch.cat([o.reshape(-1) for o in outs]), recorded["h"][0]
-    columns = {side: [] for side in "ab"}
-    for j in range(flat.numel()):
-        ys = [recorded[f"W_{side}"][0] for side in "ab"]
-        grads = torch.autograd.grad(flat[j], ys, retain_graph=True)
-        for side, y, gy in zip("ab", ys, grads):
-            columns[side].append(torch.autograd.grad(y, h, gy, retain_graph=True)[0].reshape(-1))
-    a, b = (torch.stack(columns[side]).T for side in "ab")
-    whole, parts = (a + b).T @ (a + b), a.T @ a + b.T @ b
-    inverse = torch.linalg.inv(torch.linalg.cholesky(parts))
-    return float(torch.linalg.eigvalsh(inverse @ whole @ inverse.T)[0])
-
-
-def test_no_loss_seed_cancels_the_certified_innovation():
-    """Adversarial seeds (any loss, e.g. one reusing the forward outputs): at the certified site the worst seed's
-    energy ratio stays bounded away from 0 and rises with width; one shared W (the control, uncertified) reaches 0."""
-    certified = [worst_seed_ratio(False, w) for w in (4, 16)]
-    assert 0.5 < certified[0] < certified[1]
-    assert worst_seed_ratio(True, 16) < 1e-9
-
-
 def centred_mean_readers(bias: bool = False, reshape: bool = False) -> Graph:
-    """h = W x read by W_a and by W_b twice (one weight, so not qualifying), each output normalised over ``mid`` and
+    """h = W x read by W_a and by W_b twice (one weight), each output normalised over ``mid`` and
     averaged over it into the loss; W_a's norm is a LayerNorm (``bias``: then a bias; ``reshape``: then an identity
     reshape), W_b's RMS. mean(LayerNorm(y)) is 0 identically (mean(b) with the bias), so W_a sends h exactly 0, which
     the engine read as co-leading."""
@@ -203,7 +170,7 @@ def test_the_centred_mean_readers_cancel_executed(width, bias):
 
 @pytest.mark.parametrize("bias", [False, True])
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_an_innovation_whose_output_gradient_is_annihilated_does_not_floor_the_sum(optimizer, bias):
+def test_a_reader_whose_output_gradient_is_annihilated_leaves_h_stated(optimizer, bias):
     """The loss ignores W_a's output (its centred mean is fixed, `Primitive.fixed_sums`): W_a is not stepped and sends
     h nothing, so only the tied W_b, W_c read h and its warning stays."""
     d = derive_for(centred_mean_readers(bias), optimizer, INIT)
@@ -213,7 +180,7 @@ def test_an_innovation_whose_output_gradient_is_annihilated_does_not_floor_the_s
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_an_innovation_read_through_a_reshape_whose_sum_is_fixed_does_not_floor_the_sum(optimizer):
+def test_a_reader_through_a_reshape_whose_sum_is_fixed_leaves_h_stated(optimizer):
     """An identity reshape between W_a's LayerNorm and its mean: W_a still sends h exactly 0 (executed), while W_b's and
     W_c's contributions cancel, so h's gradient vanishes; its warning stays."""
     d = derive_for(centred_mean_readers(reshape=True), optimizer, INIT)

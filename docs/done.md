@@ -1,8 +1,9 @@
 # Done
 - **P48 acted on (task 114e, 2026-11-10).** Non-cancellation certificates at gradient sums (`noncancellation.py`):
-  disjoint support and init innovation (the top of the fresh innovations, an envelope), Lean claims, break-it rounds
-  (two guards narrowed; the forward kind deleted: no reach under its sound guard). `random backward independence`
-  scoped to one pass at init (P48 6.4). Reach 1549 -> 1538 uses; no coefficient moves. `lean_cache` builds with
+  disjoint support (reach: 1 use, Mixtral's fused gate/up), Lean claims, break-it rounds. The forward and init
+  innovation kinds were deleted: neither reached a real model under its sound guard (innovation needs a proved
+  cotangent lower bound along the backward path). `random backward independence` scoped to one pass at init (P48
+  6.4); no coefficient moves. `lean_cache` builds with
   `LAKE_RESTORE_ARTIFACTS`, so `lake env lean` tools see modules Lake reused from its cache.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's

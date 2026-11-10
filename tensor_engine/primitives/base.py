@@ -723,11 +723,6 @@ class Primitive:
         axis whole (`noncancellation`). None: not known (default)."""
         return None
 
-    def matrix_input(self, op: Op, index: int) -> bool:
-        """Whether the op is exactly a fixed scalar times W applied to input ``index`` (forward W x, gradient W^T g), W
-        its own parameter as one iid matrix: a NETSOR (⊤) use of W (`noncancellation`). Default: no."""
-        return False
-
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
         ``along`` is what a sum over a growing count reads (`assumptions.subgaussian_input`'s induction); bounded data
@@ -1333,21 +1328,13 @@ def draw(op: Op, shape, std: float, ctx):
 def unknown_value(op: Op) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
     law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
+    from . import of
     p = op.param
     if p.pretrained is not None:
         return "pretrained value"
-    if random_draw(op):
-        return "random draw"
-    return None if p.zero_init or p.init_law in (None, "const") else f"{p.init_law} init"
-
-
-def random_draw(op: Op) -> bool:
-    """Whether ``op``'s parameter starts as a fresh draw of the codegen law (Gaussian by default; another states its
-    cover, `init_law.stated`) or a traced normal one: not pretrained, zero, constant or a constant parameter's ones."""
-    from . import of
-    p = op.param
-    return (p.pretrained is None and not p.zero_init and p.init_law in (None, "normal")
-            and not (p.init_law is None and of(op).constant_param))
+    if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
+        return None
+    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
 
 
 def refuse_unknown_gain(op: Op) -> None:
