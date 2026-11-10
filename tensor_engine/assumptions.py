@@ -181,8 +181,10 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
-    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent."""
+    ``proved``: claims proving it from weaker premises in the rule's setting (each lists this name in
+    `Claim.discharges`). ``check``: the `validate` function that confirms or refutes it on the user's module (its
+    ``checks`` attribute lists this name); `rung` raises on a reference that fails either. ``irreducible``: why it is
+    a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -198,8 +200,21 @@ class Stated:
         if self.irreducible and (self.proved or self.check):
             raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
 
+    def _validate_evidence(self) -> None:
+        from . import validate
+        from .claims import CLAIMS
+        for name in self.proved:
+            if name not in CLAIMS:
+                raise ValueError(f"{self.name}: proved names {name!r}, not a registered claim")
+            if self.name not in CLAIMS[name].discharges:
+                raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
+        if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
+            raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
+                             "assumption")
+
     @property
     def rung(self) -> Rung:
+        self._validate_evidence()
         return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 

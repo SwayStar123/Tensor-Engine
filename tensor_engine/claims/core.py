@@ -274,7 +274,7 @@ class Claim:
     sum of the terms' nonnegative ``power``-th powers, so a dropped term only lowers the local slope), "bound",
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
-    ``crossover`` reads these.
+    ``crossover`` reads these. ``discharges``: names of the `Stated` assumptions the claim proves (`Stated.proved`).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -299,6 +299,7 @@ class Claim:
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    discharges: tuple[str, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
