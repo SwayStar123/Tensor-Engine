@@ -185,11 +185,13 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     (`verdicts.DRIFT_LEVELS`: slope 0.006, gap 0.024, sign 0.005, joint 0.015).
   - **Level.** A diverged run's loss is a missing value of its latent Gaussian loss (completion set: all of ℝ; a
     divergence certifies no bound: `train.py` marks a run diverged at its first non-finite training loss and records no
-    bound on its final loss). m*_k has E S′(m*_k) = 0 (interior, or a kink with left slope ≤ 0 ≤ right: the piece on
-    the reach's side carries the condition and a knot is kept by either of its pieces) or ±E S′(m*_k) ≤ 0 (at the end on
-    its side), and E S(m*_k) ≤ E S(x) at every x. A t whose support every seed observes equals the latent test, so it
+    bound on its final loss). m*_k has E S′(m*_k) = 0 (interior), one-sided slopes signed at a kink (left ≤ 0 ≤ right at a knot: the piece
+    before the knot in the reach's direction carries the condition, and the reach keeps a point any piece keeps), or
+    ±E S′(m*_k) ≤ 0 (at the end on its side); and E S(m*_k) ≤ E S(x) at every x. A t whose support every seed observes equals the latent test, so it
     cuts m* with probability ≤ its level (P38, Theorem 3); a sign count is at most the latent count, dominated by
-    Bin(n, ½); E T(m*) ≤ 0 at the true m*, so the joint t rejects it with probability ≤ 0.015. U < θ only if m* is
+    Bin(n, ½); E T(m*) ≤ 0 in the box whose piece per width is the one before m*_k in direction sign(σa_k), so the
+    joint t rejects m* with probability ≤ 0.015 (conservative at a knot and at a dropped end, where a box bounds both
+    pieces or both terms: power only, open). U < θ only if m* is
     excluded: P ≤ 0.006 + 0.024 + 0.005 + 0.015 = 0.05 at any curves (non-convex, several wells, an argmin at a grid
     end or a knot), any covariance across widths and lrs, any divergence (at random or depending on the losses), and
     every n ≥ 2. Where runs diverge, θ rests on latent means no data identify (P38, Counterexample 1): the gate bounds
@@ -247,7 +249,9 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
     0.0100 of 2000 draws per side; the joint t alone missed 0.041–0.048 at 0.05 on correlated quadratics). The joint t
     across widths buys most of the no-divergence power (cubic 16-seed pass 0.12 → 0.60 on the not-a-knot spline), the
     local estimand the divergence power (mnar 0.95 at 31 instead of 123) and some more (cubic 0.79); its price is the
-    double well, whose minimum near a knot the C⁰ interpolant reads less well (quartic 42 instead of 30). At 16 seeds a
+    double well, whose minimum near a knot the C⁰ interpolant reads less well (quartic 42 instead of 28 with the first
+    gate and 30 with the joint t on the not-a-knot spline). The mnar and diverge counts' searches were not monotone near
+    the count (Monte Carlo). At 16 seeds a
     diverged run still costs power: the pieces reading it are cut by signs only (≈ 2 diverged compared seeds per width
     under the diverge law keep the top pieces). #148's column: its table (change log 2026-11-09); the first gate's:
     the per-width t and sign reaches on the not-a-knot spline (change log 2026-11-09, divergence-valid drift gate).

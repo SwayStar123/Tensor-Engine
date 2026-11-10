@@ -85,11 +85,11 @@ Bonferroni gate before the joint t; "joint": not-a-knot with the joint t; "local
 | cubic | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.84 / 1.00; 39 | 0.00 / 0.00 / 0.00 / 0.03 / 0.60 / 0.99 / 1.00; 26 | 0.004 / 0.002 / 0.000 | 0.00 / 0.00 / 0.00 / 0.04 / 0.79 / 1.00 / 1.00 | 21 |
 | quartic (double well; local: wells placed by their own argmins, estimand θ ±0.150 at the ±τ laws) | 0.00 / 0.00 / 0.00 / 0.00 / 0.36 / 0.98 / 1.00; 28 | 0.00 / 0.00 / 0.00 / 0.01 / 0.42 / 0.98 / 1.00; 30 | 0.000 / 0.000 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.03 / 0.74 / 1.00 | 42 |
 | edge (seed 1's best on the grid edge) | 0.00 / 0.00 / 0.00 / 0.00 / 0.12 / 0.94 / 1.00; 34 | 0.00 / 0.00 / 0.00 / 0.01 / 0.57 / 0.99 / 1.00; 24 | 0.003 / 0.007 / 0.003 | 0.00 / 0.00 / 0.00 / 0.02 / 0.68 / 1.00 / 1.00 | 23 |
-| diverge | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06; > 256 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.01 / 0.05; > 256 | 0.004 / 0.002 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.36 / 0.98 | between 33 and 64 |
+| diverge | 0.00 / 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.06; > 256 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.01 / 0.05; > 256 | 0.004 / 0.002 / 0.000 | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.36 / 0.98 | 58 [58, 60] |
 | mnar | 0.00 / 0.00 / 0.00 / 0.00 / 0.01 / 0.04 / 0.22; 123 | 0.00 / 0.00 / 0.00 / 0.01 / 0.05 / 0.02 / 0.21; 128 | 0.004 / 0.002 / 0.000 | 0.00 / 0.00 / 0.00 / 0.01 / 0.19 / 0.97 / 1.00 | 31 |
 
 Interpolation error of the argmin against a smooth curve (max over 41 sub-grid shifts |d| ≤ h/2 of the curve read at
-the grid; octaves): not-a-knot / C⁰ local: CPU toy widths 32, 64, 128 0.074 / 0.075, 0.040 / 0.059, 0.015 / 0.028 (natural-spline curves through its seed means); double well 0.029 / 0.097; 1 + 2u² + cu³ + 0.3u⁴ 0.001 / 0.018. The C⁰ interpolant's argmin jumps across a knot where the two adjacent cubics' slopes
+the grid; octaves): not-a-knot / C⁰ local: CPU toy widths 32, 64, 128 0.074 / 0.076, 0.040 / 0.059, 0.015 / 0.028 (natural-spline curves through its seed means); double well 0.029 / 0.097; 1 + 2u² + cu³ + 0.3u⁴ 0.001 / 0.018. The C⁰ interpolant's argmin jumps across a knot where the two adjacent cubics' slopes
 there have opposite signs the wrong way round (on the double well at a knot: from 0.40 to 0.61 as the curve shifts
 by 0.05), so it cannot express a smooth drift there; a C¹ Hermite interpolant with 5-point slopes has the not-a-knot
 spline's accuracy (0.010 on the double well) but reads the top point from the middle piece on, and its divergence
