@@ -960,8 +960,8 @@ def program_outside(graph: Graph) -> str | None:
     laws), read through a value map or a ball, an op outside (`Primitive.outside_program`)."""
     from . import measurable
     from .primitives import of
-    off = [f"{d.name} grows along {', '.join(d.size.axes)}" for t in graph.tensors.values() for d in t.dims
-           if set(d.size.axes) - {TP_AXIS}]
+    dims = [d for t in graph.tensors.values() for d in t.dims] + [d for p in graph.params.values() for d in p.shape]
+    off = [f"{d.name} grows along {', '.join(d.size.axes)}" for d in dims if set(d.size.axes) - {TP_AXIS}]
     off += [f"{t.name}, a graph input, grows" for t in graph.tensors.values() if t.producer is None and grows(t.dims)]
     off += [f"the graph's {name} count grows along {', '.join(count.axes)}" for name, count in
             (("key", graph.seq), ("position", graph.positions), ("use", graph.uses)) if count != ONE]
@@ -1093,12 +1093,12 @@ def backward_regimes(graph: Graph, assumptions, scales: dict, optimizer=None) ->
         if reached == entering:
             break
         entering = reached
-    reached = [(op, t, regimes) for op in graph.ops if op.output.name in live
-               for t, regimes in flows[op] if regimes and upstream[t]]
-    lower = random_backward_uncancelled(f"{op.output.name} ({op.param.name})" for op, _, regimes in reached
+    read = [(op, t, regimes) for op in graph.ops if op.output.name in live
+            for t, regimes in flows[op] if regimes and upstream[t]]
+    lower = random_backward_uncancelled(f"{op.output.name} ({op.param.name})" for op, _, regimes in read
                                         if TRANSPOSE_UNORDERED in regimes)
     out: dict[str, tuple[Stated, ...]] = {}
-    for op, t, regimes in reached:
+    for op, t, regimes in read:
         for name in sorted(upstream[t]):
             out[name] = tuple(dict.fromkeys(out.get(name, ()) + tuple(
                 lower if r is TRANSPOSE_UNORDERED else r for r in regimes)))
