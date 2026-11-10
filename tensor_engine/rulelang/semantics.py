@@ -442,7 +442,9 @@ def _eval_Under(node, env) -> list:
     if node.upper is None:
         _premises(node.stated, count, env)
         return evaluate(node.e, env)
-    if _named(node.stated, count, env):
+    # read without: the upper bound whatever the count, so a graph and its single-axis restriction read alike (``e``
+    # can differ from it even where the count is fixed)
+    if _named(node.stated, None, env):
         return evaluate(node.upper, env)
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)
@@ -633,8 +635,9 @@ def regime_reads(rs: RuleSet, op) -> tuple:
     p = None if op.param is None else rules.ParamScales(ONE, ONE, ONE)
     env = _Env(rs, "forward", op, [ONE] * len(op.inputs), [], None, p, recorder, lambda: recorder.assumptions,
                lambda: recorder.factor(op))
-    for effect in effects:
-        evaluate(effect, env)
+    with unlogged():        # a declaration on unit scales, not a reading the derivation rests on
+        for effect in effects:
+            evaluate(effect, env)
     marked = [(n, (_regime_input(n, op), n.what)) for n in walk(rs.forward) if isinstance(n, Regime)]
     divisors = {key for n, key in marked if n.divisor}
     desiderata = {key for n, key in marked if n.desideratum}
