@@ -141,7 +141,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - moving-beta step bounds (P45): proved only for Adam's step at constant betas (a proved group refuses edits);
     no beta schedule (a warmup) can be declared, and `ademamix slow-moment bound` is never discharged; `adamDirS`,
     `ademamixDir`, `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0,
-    P45 R8 / R6 and P47's L^p bound are not in Lean.
+    P45 R8 / R6 and P47's L^p bound are not in Lean. The TP limit calculator (`tp.program.LimitModel`, `tp.compare`)
+    still takes its own `base_eps` / `betas`, matched to the rules' base only by its callers.
   - entailment (task 118): restate `orthogonal_flat_spectrum` as the reading ||O||_F^2 ~ r it feeds and prove it from
     the saturated branch (the spectrum itself is not implied); `unit_row_moment` => attained step magnitude in Lean.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,

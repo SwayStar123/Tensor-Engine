@@ -67,7 +67,7 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class BaseHyperparameters:
-    """The base betas and eps every param group scales (defaults: those the shipped optimizer executes): a derivation
+    """The base betas and eps every param group scales (default (0.9, 0.99), 1e-12; `Optimizer.with_base`): a derivation
     records them on its stepped rules and `torch_bridge.param_groups` renders only from there (an undamped step does
     not read eps)."""
     betas: tuple[float, float] = (0.9, 0.99)
@@ -3083,11 +3083,17 @@ class Assignment(Optimizer):
     manifold or None); the first match wins. The optimizer is an unconstrained descriptor (a `Chain`; its vector
     rule applies to vectors); a manifold keeps the parameter on a sphere where it can (`Constraint.holds`: a matrix
     with a nonzero init), and is ignored elsewhere. On the manifold the lr and noise powers are the manifold's, there
-    is no weight decay, and eps is the optimizer's."""
+    is no weight decay, and eps is the optimizer's. Its base is the one its optimizers share (one per param group
+    set, as `param_groups` renders); different ones are refused, never silently replaced."""
 
     def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Constraint | None]],
                  name: str):
         self.rules, self.name = list(rules), name
+        bases = {optimizer.base for _, optimizer, _ in self.rules}
+        if len(bases) > 1:
+            raise ValueError(f"assignment {name!r}: its optimizers declare different bases {sorted(map(str, bases))}")
+        if bases:
+            self.base = bases.pop()
 
     def _update(self, param, geometry: ParamGeometry) -> tuple[Optimizer, Constraint | None]:
         for applies, optimizer, manifold in self.rules:

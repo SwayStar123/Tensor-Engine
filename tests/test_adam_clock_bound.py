@@ -12,15 +12,17 @@ import torch
 
 from tensor_engine import Mono
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, Rung
-from tensor_engine.calculus import ADAM, BaseHyperparameters, Chain, Elementwise, Sphere
+from tensor_engine.calculus import ADAM, LION, Assignment, BaseHyperparameters, Chain, Elementwise, Sphere
 from tensor_engine.claims import ADAM_CLOCK_BOUND
 from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND, AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.parameterization import Status, parameterize
+from tensor_engine.relative import LAMB, started_matrices
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import PROVED_STEP_BOUND, EngineOptimizer
+from tensor_engine.validate import _rebased
 
 
 def _steps(transform, gradients, betas, eps=0.0):
@@ -437,6 +439,18 @@ def test_a_sphere_runs_its_directions_base_and_refuses_an_edge_that_declares_ano
     assert {rule.base for rule in rules.values() if rule.status is Status.STEPPED} == {declared.base}
 
 
+def test_an_assignment_runs_its_optimizers_shared_base_and_refuses_different_ones():
+    declared = ADAM.with_base((0.8, 0.95), 1e-6)
+    assignment = Assignment([(lambda param, geometry: param.is_matrix, declared, None),
+                             (lambda param, geometry: True, LION.with_base((0.8, 0.95), 1e-6), None)], "shared")
+    rules = parameterize(derive_for(mlp(depth=1), assignment), assignment)
+    assert {rule.base for rule in rules.values() if rule.status is Status.STEPPED} == {declared.base}
+    assert started_matrices(LAMB.with_base((0.8, 0.95), 1e-6)).base == declared.base
+    with pytest.raises(ValueError, match="declare different bases"):
+        Assignment([(lambda param, geometry: param.is_matrix, declared, None),
+                    (lambda param, geometry: True, ADAM, None)], "mixed")
+
+
 def test_a_base_without_eps_is_refused():
     with pytest.raises(TypeError):
         ADAM.with_base((0.9, 0.999))
@@ -556,9 +570,8 @@ def test_a_proved_group_with_a_rendered_beta2_of_zero_is_refused():
 def test_validate_rebases_only_eps_to_another_positive_value():
     """`validate`'s measurement replaces the rules' base eps; the betas and the sign of eps are what the schedule's
     claims were derived at, so changing either is refused."""
-    from tensor_engine.validate import _rebased
     rules, _, _ = _shipped(ADAM)
-    assert _bound_rungs(rules) and set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
     rebased = _rebased(rules, BaseHyperparameters(ADAM.base.betas, 1e-6))
     assert {rule.base.eps for rule in rebased.values() if rule.base is not None} == {1e-6}
     for base in (BaseHyperparameters(ADAM.base.betas, 0.0), BaseHyperparameters((0.9, 0.81), ADAM.base.eps)):

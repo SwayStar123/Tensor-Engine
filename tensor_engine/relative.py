@@ -158,6 +158,6 @@ def started_matrices(chain: Chain) -> Assignment:
     """``chain``'s weight-relative step on the matrices it can start from (a nonzero init); vectors and zero-initialised
     matrices run its inner transform. A choice, not the papers' (their TeX rescales every layer and is silent on a zero
     weight), as implementations commonly make it."""
-    inner = Chain(chain.transform.inner)
+    inner = Chain(chain.transform.inner).with_base(chain.base.betas, chain.base.eps)
     return Assignment([(lambda param, geometry: param.is_matrix and not param.zero_init, chain, None),
                        (lambda param, geometry: True, inner, None)], f"{chain.name}_matrices")

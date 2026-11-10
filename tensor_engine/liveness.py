@@ -24,9 +24,9 @@ import torch
 
 from . import roles
 from .assumptions import Stated
+from .calculus import BaseHyperparameters
 from .exponents import ONE
 from .graph import Dim
-from .calculus import BaseHyperparameters
 from .parameterization import Rule, Status
 from .primitives import of
 from .primitives.base import ALL, ANY

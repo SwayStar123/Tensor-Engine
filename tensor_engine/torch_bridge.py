@@ -10,8 +10,8 @@ from typing import Callable, Collection, Mapping
 
 import torch
 
-from .calculus import BaseHyperparameters
 from .assumptions import MOVING_BETA_STEP_BOUND, Rung
+from .calculus import BaseHyperparameters
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .sde import Undetermined
@@ -73,12 +73,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             index, beta = invalid[0]
             raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         group["betas"] = betas
-        proved = False
-        if any(a.name == MOVING_BETA_STEP_BOUND.name and a.rung is Rung.PROVED for a in rule.assumes):
-            if rule.one_minus_beta1 != rule.one_minus_beta2:     # the proof is for one clock (`adam_clock_bound` (e))
-                raise ValueError(f"{name}: its moving-beta step bound is proved for one beta clock, but the factors "
-                                 f"differ: {rule.one_minus_beta1} vs {rule.one_minus_beta2}")
-            proved = True
+        proved = any(a.name == MOVING_BETA_STEP_BOUND.name and a.rung is Rung.PROVED for a in rule.assumes)
+        if proved and rule.one_minus_beta1 != rule.one_minus_beta2:    # proved for one clock (`adam_clock_bound` (e))
+            raise ValueError(f"{name}: its moving-beta step bound is proved for one beta clock, but the factors "
+                             f"differ: {rule.one_minus_beta1} vs {rule.one_minus_beta2}")
         if rule.eps is not None:
             group["eps"] = base.eps * rule.eps.value(ratios)
         if proved:
