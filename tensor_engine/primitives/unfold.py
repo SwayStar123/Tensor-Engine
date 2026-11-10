@@ -17,6 +17,7 @@ class Unfold(Reshape):
     claims = ()
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
     lineage = Primitive.lineage             # taps gather channels across positions: spread, not a regrouping
+    read_region = Primitive.read_region     # windows of a stride, padding and dilation: no fixed fraction at every size
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 

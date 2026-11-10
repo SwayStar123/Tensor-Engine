@@ -2,6 +2,7 @@
 (``operation="table"``: output row i sums table[i, j] times input position j, e.g. a graph's segment sum or a dense
 fixed adjacency), the reduction a one-row table is."""
 import math
+from fractions import Fraction
 from typing import Literal, get_args
 
 from ..assumptions import Stated
@@ -182,6 +183,17 @@ class PositionReduce(Primitive):
         if op.attrs["operation"] == "table":     # an input position is read by the rows with a nonzero entry for it
             return [_tabled(op, out, transpose=True) > 0], None
         return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
+
+    def read_region(self, op, index):
+        # a table's backward sends input position j table[:, j] . g: zero outside its nonzero columns' span, of the
+        # table's column count (the executed axis's extent, or `_tabled` fails); a mean or sum reads every position
+        layout = op.inputs[0].physical_layout
+        if op.attrs["operation"] != "table" or layout is None:
+            return None
+        table = op.attrs["table"]
+        read = [j for j in range(len(table[0])) if any(row[j] for row in table)]
+        n, axis = len(table[0]), op.attrs["reduce_axes"][0] % len(layout)
+        return {axis - len(layout): (Fraction(read[0], n), Fraction(read[-1] + 1, n))}
 
     def run(self, op, xs, w, ctx):
         if op.attrs["operation"] == "table":

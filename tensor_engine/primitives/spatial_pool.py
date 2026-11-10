@@ -94,6 +94,7 @@ class SpatialPool(Reshape):
 
     claims = ()                             # no reshape claim: a pool is not a regrouping
     lineage = Primitive.lineage             # channel by channel over positions (untracked), not a regrouping
+    read_region = Primitive.read_region     # windows of a stride (adaptive: of the extent): no fixed fraction
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
