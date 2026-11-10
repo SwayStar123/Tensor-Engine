@@ -75,7 +75,7 @@ for the per-head RoPE query, and no action for the shared RoPE key ([finding](fi
 
 An average over a growing count (attention, MLA's fixed-size kv latent along seq, pool, delta rule, a zero-query depth
 read) whose operands meet at init is a coherent (LLN) sum: their cross moment at one position does not vanish with the
-count (for the delta rule the across-position fourth moment ~ n C_sr²; E[(q·k_s)v_s] itself is 0), so a normalised
+count (for the delta rule, with independent random maps, the across-position fourth moment ~ n C_sr²; E[(q·k_s)v_s] itself is 0), so a normalised
 average is Θ(1) in it and an unnormalised sum gains it (the Cauchy–Schwarz upper bound, as
 executed; its constant refuses). Over a growing d, or a fixed-size input behind a growing map, lineage sees no meeting:
 missed, off along seq once T ≫ d ([findings_log](findings_log.md#2026-11-03--an-average-over-a-growing-count-whose-operands-meet-is-a-coherent-sum)).
