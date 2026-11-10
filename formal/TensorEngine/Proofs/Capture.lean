@@ -288,33 +288,46 @@ theorem capture_frame_identity_holds : capture_frame_identity := by
     v0 = c / (1 + c) once ‖g‖_F > 0; with it `orthogonalise_quad_ge` keeps (17/25)² v0² of the normalised action.
     At g = 0, eps = 0 the clause holds and the floor fails. -/
 theorem attained_damping_floor_identity_holds : attained_damping_floor_identity := by
-  refine ⟨fun m n k eps c g heps hc hF => ?_, fun h => ?_⟩
-  swap
+  have main : ∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c →
+      0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) →
+      (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ↔
+        c / (1 + c) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)) ∧
+      (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) → ∀ u : Fin n → ℝ,
+        (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
+          ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2) := by
+    intro m n k eps c g heps hc hF
+    set F : ℝ := Real.sqrt (∑ i, ∑ l, g i l ^ 2) with hFdef
+    have hFeps : 0 < F + eps := by linarith
+    have hc1 : 0 < 1 + c := by linarith
+    have hiff : c * eps ≤ F ↔ c / (1 + c) ≤ F / (F + eps) := by
+      rw [div_le_div_iff₀ hc1 hFeps]
+      constructor <;> intro h <;> nlinarith
+    refine ⟨hiff, fun h u => ?_⟩
+    have hvF : c / (1 + c) * (F + eps) ≤ F := (le_div_iff₀ hFeps).1 (hiff.1 h)
+    have hkey : (c / (1 + c)) ^ 2 * (F + eps) ^ 2 ≤ F ^ 2 := by
+      rw [← mul_pow]
+      exact pow_le_pow_left₀ (by positivity) hvF 2
+    have hsq : F ^ 2 = ∑ i, ∑ l, g i l ^ 2 :=
+      Real.sq_sqrt (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _)
+    have hKA : 0 ≤ (17 / 25 : ℝ) ^ 2 * ∑ i, (∑ l, g i l * u l) ^ 2 := by positivity
+    have hS : 0 < ∑ i, ∑ l, g i l ^ 2 := by rw [← hsq]; positivity
+    have hq := Capture.orthogonalise_quad_ge k eps heps g u
+    rw [← hFdef] at hq
+    refine le_trans ?_ hq
+    rw [div_le_div_iff₀ hS (by positivity)]
+    calc (17 / 25 : ℝ) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) * (F + eps) ^ 2
+        = ((17 / 25 : ℝ) ^ 2 * ∑ i, (∑ l, g i l * u l) ^ 2) * ((c / (1 + c)) ^ 2 * (F + eps) ^ 2) := by ring
+      _ ≤ ((17 / 25 : ℝ) ^ 2 * ∑ i, (∑ l, g i l * u l) ^ 2) * F ^ 2 := mul_le_mul_of_nonneg_left hkey hKA
+      _ = _ := by rw [hsq]
+  refine ⟨main, fun h => ?_, fun k => ?_⟩
   · have := h 1 1 0 1 (fun _ _ => 0) le_rfl one_pos (by simp)
     norm_num at this
-  set F : ℝ := Real.sqrt (∑ i, ∑ l, g i l ^ 2) with hFdef
-  have hFeps : 0 < F + eps := by linarith
-  have hc1 : 0 < 1 + c := by linarith
-  have hiff : c * eps ≤ F ↔ c / (1 + c) ≤ F / (F + eps) := by
-    rw [div_le_div_iff₀ hc1 hFeps]
-    constructor <;> intro h <;> nlinarith
-  refine ⟨hiff, fun h u => ?_⟩
-  have hvF : c / (1 + c) * (F + eps) ≤ F := (le_div_iff₀ hFeps).1 (hiff.1 h)
-  have hkey : (c / (1 + c)) ^ 2 * (F + eps) ^ 2 ≤ F ^ 2 := by
-    rw [← mul_pow]
-    exact pow_le_pow_left₀ (by positivity) hvF 2
-  have hsq : F ^ 2 = ∑ i, ∑ l, g i l ^ 2 :=
-    Real.sq_sqrt (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _)
-  have hKA : 0 ≤ (17 / 25 : ℝ) ^ 2 * ∑ i, (∑ l, g i l * u l) ^ 2 := by positivity
-  have hS : 0 < ∑ i, ∑ l, g i l ^ 2 := by rw [← hsq]; positivity
-  have hq := Capture.orthogonalise_quad_ge k eps heps g u
-  rw [← hFdef] at hq
-  refine le_trans ?_ hq
-  rw [div_le_div_iff₀ hS (by positivity)]
-  calc (17 / 25 : ℝ) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) * (F + eps) ^ 2
-      = ((17 / 25 : ℝ) ^ 2 * ∑ i, (∑ l, g i l * u l) ^ 2) * ((c / (1 + c)) ^ 2 * (F + eps) ^ 2) := by ring
-    _ ≤ ((17 / 25 : ℝ) ^ 2 * ∑ i, (∑ l, g i l * u l) ^ 2) * F ^ 2 := mul_le_mul_of_nonneg_left hkey hKA
-    _ = _ := by rw [hsq]
+  · have hF : Real.sqrt (∑ i : Fin 1, ∑ l : Fin 1, ((fun _ _ => (1 : ℝ)) : Fin 1 → Fin 1 → ℝ) i l ^ 2) = 1 := by
+      simp
+    have hb := (main 1 1 k (1 / 2) 1 (fun _ _ => 1) (by norm_num) one_pos (by rw [hF]; norm_num)).2
+      (by rw [hF]; norm_num) (fun _ => 1)
+    refine ⟨by rw [hF]; norm_num, by rw [hF]; norm_num, lt_of_lt_of_le ?_ hb⟩
+    norm_num
 
 /-- Σ_{j < N} j ρ^j ≤ ρ / (1 - ρ)², the partial sums of the derivative of the geometric series. -/
 private theorem sum_mul_geometric_le {ρ : ℝ} (h0 : 0 ≤ ρ) (h1 : ρ < 1) (N : ℕ) :
