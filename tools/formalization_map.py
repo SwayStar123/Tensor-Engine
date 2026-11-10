@@ -495,8 +495,11 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
-                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); task 95 measured the tie "
-                           "surviving on a vanishing ray with N - k >= 2, not certified from structure"),
+                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); neither established nor "
+                           "refuted in general: task 95 measured the tie on a vanishing ray with N - k >= 2 on p25's "
+                           "model, and #177's reviews found guarded graphs keeping the cutoff"),
+    "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
+                                "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
