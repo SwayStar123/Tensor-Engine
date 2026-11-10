@@ -1,6 +1,6 @@
-/- Gaussian second moments of the executed relu6, gelu_tanh, hardswish and sin: the analysis behind the claims
-   act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower and act_sin_lower (`Proofs/ActLower.lean`), whose
-   statements AbsInt's moment witnesses read (`AbsInt/Kinds/ActMore.lean`). -/
+/- Second moments of the executed relu6 and sin (Gaussian) and gelu_tanh and hardswish (any symmetric law: their
+   pairing bounds): the analysis behind the claims act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower and
+   act_sin_lower (`Proofs/ActLower.lean`), whose statements AbsInt's moment witnesses read (`AbsInt/Kinds/ActMore.lean`). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.ActLower.Gaussian
@@ -80,31 +80,6 @@ theorem gauss_relu6_le (v : NNReal) : ∫ z, Ops.relu6 z ^ 2 ∂gaussianReal 0 v
     relu6_sq_le_relu).trans_eq (by rw [gaussian_relu_sq, mul_comm])
 
 /-! ### `z s(z)` activations with `s(z) + s(−z) = 1`, `s ∈ [0, 1]` -/
-
-/-- `λ v/4 ≤ E φ(Z)² + λ² · 0 · v²` and `E φ(Z)² ≤ v/2` on `N(0, v)` when `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (symmetry
-    of `N(0, v)`). -/
-theorem gauss_pair_sq {φ : ℝ → ℝ} (hm : Measurable φ) (hlo : ∀ z, z ^ 2 / 2 ≤ φ z ^ 2 + φ (-z) ^ 2)
-    (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ z ^ 2) :
-    (∀ l : ℝ, 0 ≤ l → l ≤ 1 → ∀ v : NNReal,
-      l * (1 / 4) * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v + l ^ 2 * 0 * (v : ℝ) ^ 2) ∧
-    ∀ v : NNReal, ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ 1 / 2 * v := by
-  have hsq : ∀ z, φ z ^ 2 ≤ 1 * z ^ 2 := fun z => by nlinarith [hhi z, sq_nonneg (φ (-z))]
-  have key : ∀ v : NNReal,
-      (v : ℝ) / 4 ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ (v : ℝ) / 2 := fun v => by
-    have hI := (gauss_sq_le hm hsq v).1
-    have hneg : Integrable (fun z => φ (-z) ^ 2) (gaussianReal 0 v) :=
-      (gauss_sq_le (hm.comp measurable_neg) (fun z => by rw [← neg_sq z]; exact hsq (-z)) v).1
-    have hs := integral_symmetrize v (fun z => φ z ^ 2) (hm.pow_const 2) hI
-    have hv := integral_sq_gauss v
-    have l := integral_mono ((integrable_sq_gauss v).div_const 2) (hI.add hneg) hlo
-    have u := integral_mono (hI.add hneg) (integrable_sq_gauss v) hhi
-    simp only [Pi.add_apply] at l u
-    rw [integral_div, hv] at l
-    rw [hv] at u
-    constructor <;> linarith
-  refine ⟨fun l _ hl1 v => ?_, fun v => by linarith [(key v).2]⟩
-  have hv : (0 : ℝ) ≤ v := v.2
-  nlinarith [(key v).1]
 
 /-- `z²/2 ≤ z² (s² + (1 − s)²) ≤ z²` for `s ∈ [0, 1]`. -/
 theorem pair_bounds {z s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) :
@@ -204,13 +179,13 @@ lemma rpow_sq_le_one {N ξ : ℝ} (hN : 1 ≤ N) (hξ : ξ ≤ 0) : (N ^ ξ) ^ 2
   have h0 : 0 ≤ N ^ ξ := Real.rpow_nonneg (by linarith) ξ
   nlinarith
 
-/-- `λ a v ≤ E φ(Z)² + λ² b v²` (`λ ∈ [0, 1]`) and `E φ(Z)² ≤ hi v` at `v = (N^ξ)²`: `(λ a − λ² b) v ≤ E φ(Z)²`
-    when `b = 0` or `v ≤ 1` (`N ≥ 1`, `ξ ≤ 0`). -/
+/-- `λ a v ≤ E φ(Z)² + λ² b v²` (`λ ∈ [0, 1]`) and `E φ(Z)² ≤ hi v` at `v = (N^ξ)² ≤ 1` (`N ≥ 1`, `ξ ≤ 0`):
+    `(λ a − λ² b) v ≤ E φ(Z)²`. -/
 theorem quad_scaling {φ : ℝ → ℝ} {a b hi lo : ℝ} (l : ℝ) (hl0 : 0 ≤ l) (hl1 : l ≤ 1) (hb : 0 ≤ b)
     (hlo : lo = l * a - l ^ 2 * b)
     (hq : ∀ l : ℝ, 0 ≤ l → l ≤ 1 → ∀ v : NNReal,
       l * a * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v + l ^ 2 * b * (v : ℝ) ^ 2)
-    (hup : ∀ v : NNReal, ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ hi * v) {N ξ : ℝ} (hv : b = 0 ∨ 1 ≤ N ∧ ξ ≤ 0) :
+    (hup : ∀ v : NNReal, ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ hi * v) {N ξ : ℝ} (hN : 1 ≤ N) (hξ : ξ ≤ 0) :
     lo * (N ^ (1 * ξ)) ^ 2 ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal ∧
       ∫ z, φ z ^ 2 ∂gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal ≤ hi * (N ^ ξ) ^ 2 := by
   have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
@@ -219,11 +194,18 @@ theorem quad_scaling {φ : ℝ → ℝ} {a b hi lo : ℝ} (l : ℝ) (hl0 : 0 ≤
   rw [Real.coe_toNNReal _ hw0] at h1 h2
   rw [one_mul, hlo]
   refine ⟨?_, h2⟩
-  have hsq : l ^ 2 * b * ((N ^ ξ) ^ 2) ^ 2 ≤ l ^ 2 * b * (N ^ ξ) ^ 2 := by
-    rcases hv with rfl | ⟨hN, hξ⟩
-    · simp
-    have hw1 := rpow_sq_le_one hN hξ
-    exact mul_le_mul_of_nonneg_left (by nlinarith) (by positivity)
+  have hw1 := rpow_sq_le_one hN hξ
+  have hsq : l ^ 2 * b * ((N ^ ξ) ^ 2) ^ 2 ≤ l ^ 2 * b * (N ^ ξ) ^ 2 :=
+    mul_le_mul_of_nonneg_left (by nlinarith) (by positivity)
   nlinarith
+
+/-- A symmetric-law bound `lo E z² ≤ E φ(Z)² ≤ hi E z²` at `E z² = (N^ξ)²`. -/
+theorem sym_scaling {φ : ℝ → ℝ} {lo hi : ℝ}
+    (h : ∀ μ : Measure ℝ, μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+      lo * ∫ z, z ^ 2 ∂μ ≤ ∫ z, φ z ^ 2 ∂μ ∧ ∫ z, φ z ^ 2 ∂μ ≤ hi * ∫ z, z ^ 2 ∂μ) {N ξ : ℝ} (μ : Measure ℝ)
+    (hμ : μ.map (fun z => -z) = μ) (hz : Integrable (fun z : ℝ => z ^ 2) μ) (hv : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2) :
+    lo * (N ^ (1 * ξ)) ^ 2 ≤ ∫ z, φ z ^ 2 ∂μ ∧ ∫ z, φ z ^ 2 ∂μ ≤ hi * (N ^ ξ) ^ 2 := by
+  rw [one_mul, ← hv]
+  exact h μ hμ hz
 
 end TensorEngine.ActLower
