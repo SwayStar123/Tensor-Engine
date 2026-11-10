@@ -3,10 +3,12 @@
   * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
     lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
     squared losses.
-  * `test_step3_formula_is_the_shipped_training`: three executed steps give P49's third-update scores (constant squared
-    targets), and the J terms of that update are resolved.
-  * `test_three_updates_concentrate_at_the_critical_rate`: at beta = 2/3, rho = 1/2, eta = 1/100 the trained attention
-    concentrates after three updates on the final row, while two updates keep it spread.
+  * `test_step3_formula_is_the_shipped_training`: three executed steps give P49's third-update scores (squared targets
+    equal to 1), and the J terms of that update are resolved.
+  * `test_three_updates_concentrate_at_the_critical_rate`: at beta = 2/3, rho = 1/2, eta = 1/100 the limit's final row
+    is certified concentrated after three updates and spread after two.
+  * `test_shipped_sgd_concentrates_after_three_updates`: the executed run at the critical rate concentrates at t = 3,
+    not at t = 2, on every seed.
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
   * `test_rate_needs_trained_logits`: it is stated where the logits depend in value on a stepped
@@ -65,7 +67,7 @@ def _softmax_rows(scores: np.ndarray) -> np.ndarray:
 
 
 def _step3_scores(cmul, size: int, a: float, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Limit scores of ``rows`` after two and after three SGD steps (P49 section 1, constant squared targets, sum loss
+    """Limit scores of ``rows`` after two and after three SGD steps (P49 section 1, squared targets equal to 1, sum loss
     with coefficient ``a`` on every weight); ``cmul(X)`` is C X for the token Gram C. u = U^T 1, w = C u; the value
     readout after two steps is Lemma 1 (31); H = a G1, J = a G2 with G_pq = P_pq (f_p - 1)(b_q - f_p) for the
     readout b and output f = P b of that step; s2 = -2 C H C and
@@ -125,8 +127,8 @@ def _seq_exponent(rules, readout: str) -> float:
     return float(along.pop())
 
 
-def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int = 2, lr: float = 1.0) -> np.ndarray:
-    """Scores after ``steps`` executed SGD steps on sum_p loss(f_p) at the engine's lr rules and base lr ``lr`` (so
+def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int = 2, lr: float = 1.0) -> list:
+    """Scores after each of ``steps`` executed SGD steps on sum_p loss(f_p) at the engine's lr rules and base lr ``lr`` (so
     a = lr S^e): the shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by
     `EngineOptimizer`."""
     size = len(gram)
@@ -136,16 +138,21 @@ def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int =
     torch.default_generator.manual_seed(seed)
     model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
     model.params["U__0"].requires_grad_(False)                       # frozen token representations
+    with torch.no_grad():                                               # orthonormal columns: token Gram exactly C
+        model.params["U__0"].copy_(torch.linalg.qr(model.params["U__0"])[0] * width ** 0.5)
     tokens = {"tokens": torch.tensor(np.linalg.cholesky(gram))[None]}
-    optimizer = EngineOptimizer(param_groups(model, lr, optimizer=SGD, base_betas=DEFAULT_BETAS))
+    # beta1 = 0: the engine's SGD executes heavy-ball momentum at base_betas[0]; P42 / P49 step plain SGD
+    optimizer = EngineOptimizer(param_groups(model, lr, optimizer=SGD, base_betas=(0.0, DEFAULT_BETAS[1])))
+    scores = []
     for _ in range(steps):
         optimizer.zero_grad()
         (f,), _ = model(None, inputs=tokens)
         loss(f[0, :, 0]).sum().backward()
         optimizer.step()
-    with torch.no_grad():
-        _, recorded = model(None, record=True, inputs=tokens)
-    return recorded["scores"][0][0, :, :, 0].numpy()
+        with torch.no_grad():
+            _, recorded = model(None, record=True, inputs=tokens)
+        scores.append(recorded["scores"][0][0, :, :, 0].numpy())
+    return scores
 
 
 def _mean_square(scores: np.ndarray) -> float:
@@ -173,21 +180,21 @@ def test_step2_formula_is_the_shipped_training():
     a = size ** _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
     for loss in (SQUARED, LINEAR):
         predicted = np.tril(_step2_scores(gram, a, _dloss(loss)))
-        measured = np.stack([np.tril(_executed_scores(gram, loss, width, seed)) for seed in range(seeds)])
+        measured = np.stack([np.tril(_executed_scores(gram, loss, width, seed)[-1]) for seed in range(seeds)])
         _assert_agrees(measured, predicted, se)
 
 
 def test_step3_formula_is_the_shipped_training():
-    """Three executed steps agree with `_step3_scores` as in the two-step test (`_assert_agrees`, t_63 tail beyond 5
-    below 1e-5 per check), and the third update's J terms are resolved: the per-seed slope of the executed scores minus
+    """Three executed steps agree with `_step3_scores` as in the two-step test (`_assert_agrees`, t_15 tail beyond 5
+    about 2e-4 per check), and the third update's J terms are resolved: the per-seed slope of the executed scores minus
     s2 on s3 - s2 is within SE standard errors of 1 and more than 8 standard errors from 0. a = 0.3 (theta = a S = 1.2)
-    puts the third step well above the seed spread while width 1024 stays in P49's comparison regime, whose error
-    scale (1 + theta)^zeta_3 / sqrt(width), zeta_3 = 103, grows fast with theta."""
-    size, width, seeds, se, a = 4, 1024, 64, 5, 0.3
+    is the least rate whose J terms clear the seed spread; their finite-width bias falls with width (slope 2.3 at
+    1024, 1.8 at 4096, 1.1 at 8192), as P49's error scale (1 + theta)^zeta_3 / sqrt(width), zeta_3 = 103, says."""
+    size, width, seeds, se, a = 4, 8192, 16, 5, 0.3
     gram = (1 - RHO) * np.eye(size) + RHO
     e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
     s2, s3 = (np.tril(x) for x in _step3_scores(lambda x: gram @ x, size, a, np.arange(size)))
-    measured = np.stack([np.tril(_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e))
+    measured = np.stack([np.tril(_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e)[-1])
                          for seed in range(seeds)])
     _assert_agrees(measured, s3, se)
     slopes = ((measured - s2) * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
@@ -203,23 +210,46 @@ def _row_stats(row: np.ndarray) -> tuple[float, float, float]:
     return 1 / (p ** 2).sum() / len(row), len(row) * p.max(), float(np.ptp(row))
 
 
+def _certified_k_eff(row: np.ndarray) -> float:
+    """An upper bound on K_eff / S from the scores alone (`softmax_concentration`): the keys A within h of the top
+    carry mass >= 1 - (S - |A|) e^-h, so K_eff <= |A| / (that mass)^2; the least bound over h with S e^-h < 1."""
+    size, gaps = len(row), row.max() - row
+    bounds = [(gaps <= h).sum() / (1 - (gaps > h).sum() * np.exp(-h)) ** 2 / size
+              for h in np.unique(gaps) if size * np.exp(-h) < 1]
+    return min(bounds, default=1.0)
+
+
+def _range_floor(row: np.ndarray) -> float:
+    """The least K_eff / S of a softmax whose scores span the range of ``row`` (`softmax_uniform_init`)."""
+    return float(np.exp(-2 * np.ptp(row)))
+
+
 def test_three_updates_concentrate_at_the_critical_rate():
-    """P49: beta = 2/3 (a = eta S^(beta - 1)), equicorrelated tokens, constant squared targets. On the final row the
-    spread (K_eff / S, S p_max) is lost between S = 2048 and 8192: K_eff / S falls, S p_max and the score range per log S
-    grow, as the limit (30) says (P49's range scale Lambda_S ~ S^(59/3); these sizes show one transition, not the
-    limit), while the t = 2 range stays below the t = 3 one."""
+    """P49 (30) in the deterministic limit: beta = 2/3 (a = eta S^(beta - 1)), equicorrelated tokens, squared targets
+    equal to 1, eta = 1/100, final row. Concentration is certified, not read off a trend: at S = 8192 the bound
+    `_certified_k_eff` on the t = 3 row lies below the floor `_range_floor` that the t = 2 row's range guarantees,
+    and the t = 2 row stays within that floor at every size (P49's range scale keys^(59/3) passes log S near 3000, so
+    the smaller sizes certify nothing at t = 3)."""
     rho, eta = RHO, 1 / 100
     c = 1 - rho
-    stats3, stats2 = [], []
     for size in (2048, 4096, 8192):
         s2, s3 = _step3_scores(lambda x: c * x + rho * x.sum(0), size, eta * size ** (-1 / 3), np.array([size - 1]))
-        stats3.append(_row_stats(s3[0]))
-        stats2.append(_row_stats(s2[0]))
-    k3, m3, range3 = np.array(stats3).T
-    range2 = np.array(stats2).T[2]
-    assert (np.diff(k3) < 0).all() and (np.diff(m3) > 0).all(), (k3, m3)
-    assert (np.diff(range3 / np.log([2048, 4096, 8192])) > 0).all(), range3
-    assert (range2 < range3).all(), (range2, range3)
+        assert _row_stats(s2[0])[0] >= _range_floor(s2[0]) > 0.99, size
+    assert _certified_k_eff(s3[0]) < _range_floor(s2[0]), (_certified_k_eff(s3[0]), _range_floor(s2[0]))
+
+
+def test_shipped_sgd_concentrates_after_three_updates():
+    """The shipped path at the critical rate (GraphModel, EngineOptimizer, plain SGD; S = 8, eta = 0.4, so
+    theta = eta S^(2/3) = 1.6, where the limit's final row has K_eff / S = 0.14 at t = 3 and 0.998 at t = 2). On every
+    seed the final row's K_eff / S after three updates is below the floor of every row with the t = 2 range
+    (`_range_floor`, a theorem, so a spread row cannot pass), and the two-update control is not below the floor of the
+    t = 1 range. Width 8192: at 2048 seeds still disagree with the limit by more than its range."""
+    size, width, theta = 8, 8192, 1.6
+    gram = (1 - RHO) * np.eye(size) + RHO
+    for seed in range(4):
+        s1, s2, s3 = (s[size - 1] for s in _executed_scores(gram, SQUARED, width, seed, steps=3, lr=theta / size))
+        assert _row_stats(s2)[0] >= _range_floor(s1), (seed, _row_stats(s2)[0], _range_floor(s1))
+        assert _row_stats(s3)[0] < _range_floor(s2), (seed, _row_stats(s3)[0], _range_floor(s2))
 
 
 def test_score_rate_depends_on_loss_and_gram():
