@@ -9,6 +9,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)) ([log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-one-step-uniform-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
+Over growing heads the exponents read head averages, which converge; maxima over heads grow polylogarithmically
+(`head-averaged scores`, [log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
+
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
 An EMA of gap (B/D)^a (a ≤ 1) sets lr ∝ (B/D)^((1+a)/2) for sign-like readouts (measured −0.785 vs −3/4 at a = 1/2; the finite-K excess is attributed to finite memory, [log](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion)), (B/D)^1/2 for a normalised linear one (Adam), B^1/2 (B/D)^(1/2+a) for heavy ball; Lion's class follows its readout ([log](findings_log.md#2026-11-06--an-ema-clock-between-fixed-and-slow-sets-the-lr-through-its-accumulated-covariance-lions-β1-decides-its-class)).
@@ -548,6 +551,8 @@ before they are relied on.
 
 - [Spread attention's derivative needs an exact noncancellation condition; one-step uniform convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-one-step-uniform-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)
 - [No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys)
+- [Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic](findings_log.md#2026-11-10--fully-trained-head-score-maxima-are-polylogarithmic-at-every-fixed-step-stable-queries-are-not-automatic)
+- [Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)
 - [Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention](findings_log.md#2026-11-09--attentions-across-meeting-is-in-its-init-moments-rho-term-refusing-it-dropped-unit-gauge-attention)
 - [A grid-read optimum's shape bias makes per-seed drift tests over-pass more as seeds grow; a score t on spline optima can test the wrong well](findings_log.md#2026-11-07--a-grid-read-optimums-shape-bias-makes-per-seed-drift-tests-over-pass-more-as-seeds-grow-a-score-t-on-spline-optima-can-test-the-wrong-well)
 - [Gate 1a.1's confidence-bounded seed count covers the shipped gate's count but needs a pilot of about 48 seeds](findings_log.md#2026-11-07--gate-1a1s-confidence-bounded-seed-count-covers-the-shipped-gates-count-but-needs-a-pilot-of-about-48-seeds)

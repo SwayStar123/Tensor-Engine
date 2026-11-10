@@ -29,6 +29,22 @@ P42 (pro_answers_compare/P42.md) against the engine's attention readings over a 
 - **Not stated by the engine, so unchanged:** an unconditional discharge of spread from the Gram (F4), its persistence
   from a spread init (F8), and the conditional tail estimate (no such text in tensor_engine/).
 Tests: tests/test_spread_attention.py.
+## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
+
+pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) replaces `HEAD_AVERAGED_SCORES`' "H^o(1) otherwise" for
+fully trained SGD at t ≥ 3 by the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
+Its new counterexample: SG is not automatic, a raw query-history Gram eigenvalue is positive but O_P(1/n)
+(`test_stable_query_hypothesis_is_not_automatic`). Open: the optimal powers (5 ≤ k_t* ≤ k_t) and tail orders.
+
+## 2026-11-10 — Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically
+
+P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` (now `HEAD_AVERAGED_SCORES`) literally:
+maxima over heads of scores, score changes and shares grow polylogarithmically, also from changes alone with a linear
+backward signal, and the smallest weight over heads is a power H^-β, not H^-o(1). `trained_attention_heads_finding`'s
+√(2 ln HT) init maximum was wrong (a product of Gaussians). Head averages, what the exponents read, converge; the
+assumption now states that and the maxima (`tests/test_head_score_tails.py`). Not stated by the engine: exact
+conditional independence of head blocks, one-hot equivalence including P_00; maximality of a_X = 1 rests on the stated
+`unit loss gradient per coordinate`, which P43's a_X = 5/4 example (ℓ'(f_0) → 0) violates. Open: the positions axis.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

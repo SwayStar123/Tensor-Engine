@@ -20,7 +20,7 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_heads_concentration`: the deterministic finding (`oneRow`: a bounded change of the input puts the whole output
     into one head, H times the average share, inside the operator-norm event) and its numerical counterpart: an Adam-trained
     block with H heads of fixed head_dim has a head share that grows only like a logarithm, the per-head score maxima
-    saturate; with bounded heads the share is at most H;
+    grow slowly (polylogarithmically: P43, `test_head_score_tails.py`); with bounded heads the share is at most H;
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
@@ -321,7 +321,7 @@ def test_heads_concentration():
     change whose image lies entirely in head 0 (H times the average share). (2) Adam-trained blocks: with a bounded number of
     heads the head share is at most H (deterministic: `headSup_of_heads_le`); with H growing heads of fixed head_dim the
     share of the large change channels grows only like a logarithm (the maxima of heavy-tailed head norms), and the per-head
-    score maxima saturate: no polynomial concentration, so the engine's rules are not contradicted (the theorem needs the
+    score maxima grow slowly: no polynomial concentration, so the engine's rules are not contradicted (the theorem needs the
     per-head conditions as hypotheses all the same)."""
     for H, Dn, s in ((1, 4, 0.7), (3, 5, 0.3), (8, 8, 1.0)):
         n = H * Dn

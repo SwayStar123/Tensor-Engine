@@ -173,11 +173,14 @@ TRAINED_ATTENTION_HEADS_FINDING = Claim(
                "share is at most H <= beta times the average, the condition is derived (`headSup_of_heads_le`); (b) "
                "with H -> infinity heads of fixed head_dim the theorem takes `HeadSup` and the uniform bounds on |S|, "
                "|dS| as hypotheses; at Gaussian init they hold with probability -> 0 for any N-independent constants "
-               "(the maximum over H T i.i.d. heads' scores grows like sqrt(2 ln(H T)); the exponents of the engine "
-               "are scalings up to such logarithmic factors, which the Upper-bound form cannot absorb); "
+               "(a head's score is a sum of D products of Gaussians, so its maximum over H T heads and keys grows like "
+               "ln(H T) at kappa = 1, ln(H T) / sqrt(D) for scores scaled by D^-1/2 (P43), not sqrt(2 ln(H T)); the "
+               "exponents of the engine are scalings up to such logarithmic factors, which the Upper-bound form cannot "
+               "absorb); "
                "(c) numerically (tests/test_claims_trained_attention.py) an Adam-trained block does NOT show "
                "polynomial concentration: the max/mean head share of dq, dk, dv grows like a logarithm (about 3 to 15 "
-               "from 8 to 512 heads) and max |dS|, |S| over heads and keys saturate. So the engine's rules are not "
+               "from 8 to 512 heads) and max |dS|, |S| over heads and keys grow at most 4x from 8 to 64 heads "
+               "(P43: polylogarithmic under SGD). So the engine's rules are not "
                "contradicted for heads-growing blocks; their trained-network soundness is proved here only on events "
                "with the per-head conditions. Whether the softmax change rule ms(dP) <= ms(dS) / T^2 survives an "
                "adversarial one-head concentration is not decided here: a concentrated head saturates its own row, "
@@ -296,12 +299,12 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
     name="rule_model_attn_plain_adam_trained",
     used_by=("solve.evaluate on the behaviour dump's `attn_plain` (heads growing at a fixed head_dim, `Attn.ops`) + Adam: "
              "no gradient independence, no assumed actions; the per-head conditions are the stated assumption "
-             "`uniform head scores`"),
+             "`head-averaged scores`"),
     statement=(_ATTN_STATEMENT + "Head structure: heads H ~ N^(width 1) at fixed head_dim (D ~ N^0), kappa ~ N^0 "
                "(`derive_for`: factor 1), contraction aligned gain 1. For a growing number of heads the per-head "
                "conditions `HeadSup` (no head carries more than beta times the average share of q, k, v and of their "
                "changes) and the uniform bounds M0, M1 on |S|, |dS| are HYPOTHESES (`RandHyps.head`, `hM0`, `hM1`), "
-               "the engine's stated `uniform head scores` (`assumptions.UNIFORM_HEAD_SCORES`): "
+               "the engine's stated `head-averaged scores` (`assumptions.HEAD_AVERAGED_SCORES`): "
                "they are not implied by the operator-norm event (`trained_attention_heads_finding`) and at "
                "Gaussian init they hold with probability -> 0 for N-independent constants, so on this variant the "
                "theorem is a statement on an event whose probability is not controlled; numerically the engine's "
@@ -325,13 +328,13 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
     name="rule_model_attn_plain_adam_trained_natural",
     used_by=("the natural form of `rule_model_attn_plain_adam_trained` (heads growing, Adam and Gaussian init): `Cond` "
-             "derived, the per-head conditions still hypotheses (the engine's stated `uniform head scores`)"),
+             "derived, the per-head conditions still hypotheses (the engine's stated `head-averaged scores`)"),
     statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_plain_adam_trained` with `Cond` DERIVED as in "
                "`rule_model_attn_hd_adam_trained_natural` (`AdamNet`, `GaussInit`, `Struct`, E a measurable event inside "
                "the operator-norm event of the six init matrices and the lower-bound event): the operator-norm, "
                "entry-bound and gain hypotheses follow; what remains for the heads-growing block beyond the "
                "base-point claims is the per-head conditions `HeadSup` on E and the uniform bounds M0, M1 on |S|, "
-               "|dS| (the engine's stated `uniform head scores`; `trained_attention_heads_finding`: not implied by "
+               "|dS| (the engine's stated `head-averaged scores`; `trained_attention_heads_finding`: not implied by "
                "the operator-norm event; at Gaussian init "
                "they hold with probability -> 0 for N-independent constants as H -> infinity). " + _NOT_COVERED),
     terms=(),
