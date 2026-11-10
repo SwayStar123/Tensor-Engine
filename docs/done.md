@@ -3,6 +3,9 @@
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
   damping-floor and rank-window texts sharpened. Lean areas StepShare (5) and SignStein (8), cited as special cases.
+- **Lean build cache on R2 (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
+  artifact cache module by module through a private bucket (signing proxy for `lake cache get`, SigV4 uploads, 30-day
+  gc); the git-branch store is gone. Fresh VM to full build 4181 s -> 248-333 s, to a one-leaf check 689 s -> 79 s.
 - **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
   leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
   patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left
