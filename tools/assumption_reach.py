@@ -1,5 +1,7 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
-on it and its ladder rung. The headline is the count still unchecked (rung STATED); computed, never hand-kept.
+on it and its ladder rung. The headline is the count still unchecked (rung STATED); computed, never hand-kept. A coefficient whose capture
+obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as `derivation_rests_on`
+exports); it is reported undetermined instead.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -8,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from functools import cache
@@ -67,6 +68,9 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
     for param, items in derivation.param_stated.items():
         for item in items:
             add(item, param)
+    for param, capture in derivation.capture.items():
+        for item in capture.stated:
+            add(item, param)
     for rules in rules_list:
         for param, rule in rules.items():
             for item in rule.assumes:
@@ -79,6 +83,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
             for name, (item, params) in found.items()}
 
 
+@cache
 def _corpus_cases() -> dict:
     from tests.test_community_model_corpus import CASES
     return {case.name: case for case in CASES if case.expected is None}
@@ -113,6 +118,15 @@ def models(golden_only: bool) -> list[str]:
     return grid if golden_only else grid + [f"corpus:{name}" for name in _corpus_cases()]
 
 
+def heaviest_first(labels: list[str]) -> list[str]:
+    """Corpus models (traced, slowest) first, then the grid by graph size, so the pool's tail is the cheap models."""
+    def size(label: str) -> int:
+        kind, name = label.split(":", 1)
+        return {"grid": lambda: len(_grid_cases()[name][0]().ops),
+                "rank": lambda: len(_rank_cases()[name][0]().ops)}.get(kind, lambda: 1 << 30)()
+    return sorted(labels, key=size, reverse=True)
+
+
 def unchecked(data: dict) -> int:
     return sum(1 for a in data.values() if a["rung"] == Rung.STATED)
 
@@ -129,14 +143,14 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
-    reach: dict[str, dict] = defaultdict(lambda: {"rungs": set(), "models": set(), "params": 0})
+    reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in inventory()}
     for model, data in dump.items():
         for a in data.values():
             entry = reach[a["family"]]
             entry["rungs"].add(a["rung"])
             entry["models"].add(model)
-            entry["params"] += len(a["params"])
-    return reach
+            entry["pairs"].update((model, param) for param in a["params"])
+    return {name: {**e, "params": len(e["pairs"])} for name, e in reach.items()}
 
 
 def report(dump: dict[str, dict], golden_only: bool) -> str:
@@ -145,10 +159,10 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     out += [f"- {k}: {v:.2f}" if isinstance(v, float) else f"- {k}: {v}" for k, v in headline(dump).items()]
     reach = family_reach(dump)
     rows = sorted(reach.items(), key=lambda kv: (-len(kv[1]["models"]), -kv[1]["params"], kv[0]))
-    out += ["", "## Families", "", "params: distinct parameters resting on it per model, summed over models "
-            "(derivation-level statements count 0).", ""]
+    out += ["", "## Families", "", "params: distinct (model, parameter) pairs resting on it "
+            "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
-                  [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
+                  [[f, ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
     out += ["", "## Models", ""]
     out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:])],
                   [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["rung"] == r) for r in RUNGS[1:])]
@@ -180,9 +194,10 @@ def main(argv=None) -> None:
     parser.add_argument("--json", type=Path, help="write the per-model data here")
     parser.add_argument("--compare", type=Path, help="print a before/after table against this earlier --json file")
     args = parser.parse_args(argv)
+    inventory()  # the AST scan runs once here, not once per forked worker
+    labels = models(args.golden_only)
     with ProcessPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(analyse, models(args.golden_only)))
-    dump = dict(results)
+        dump = dict(pool.map(analyse, heaviest_first(labels)))
     if args.json:
         args.json.write_text(json.dumps(dump, indent=1, sort_keys=True), encoding="utf-8")
     if args.compare:

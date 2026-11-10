@@ -63,6 +63,7 @@ class Sinkhorn(Primitive):
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
         "iterations)")
     assumes = (BOUNDED_LOGITS,)
+    normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
     built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
     def axis_links(self, op):
@@ -121,10 +122,11 @@ class Sinkhorn(Primitive):
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def stated(self, op, assumptions=None):
+        own = super().stated(op, assumptions)
         if op.attrs["eps"] == 0:
-            return self.assumes
+            return own
         decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
-        return self.assumes + (POSITIVE_EPS_TRANSFER, *_copy_defect(op, decay))
+        return own + (POSITIVE_EPS_TRANSFER, *_copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
