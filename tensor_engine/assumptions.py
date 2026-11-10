@@ -866,13 +866,15 @@ SPREAD_ATTENTION = Stated(
     "K_eff = 1 / sum_k p_k^2 is Theta(keys) supports only the aggregate reading (weights ~1/keys on average). The "
     "per-entry readings, weights -keys and the softmax derivative v - keys (the softmax and sink_softmax rules), need "
     "every weight in [a/keys, b/keys] with a, b > 0 fixed, i.e. a score range bounded independently of the scaling "
-    "axes; the derivative's lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v|. "
-    "With a sink (K_eff = O(1)) the per-entry readings under-estimate but the W_q / W_k lrs hold unless "
-    "1 - max p -> 0. Training over a growing key count does not preserve it: trained scores reach their fixed-keys "
-    "limits only for realizable normalised Grams (PSD, unit diagonal, rank <= width), losses with |l'(0)| <= 1 and a "
-    "common Lipschitz constant L on l', and keys ~ width^gamma below a threshold that falls with the step count, and "
-    "converged scores need not spread (findings 2026-11-10 \"Spread attention's derivative\" and \"Trained "
-    "attention at the critical keys rate\")",
+    "axes; the derivative's lower bound also needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v| with "
+    "eps > 0 fixed independently of the scaling axes. With a sink (K_eff = O(1)) the per-entry readings "
+    "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
+    "Training over a growing key count need not preserve it. For ordinary attention on frozen tokens under "
+    "simultaneous plain SGD at a fixed rate exponent and fixed T, realizable normalised Grams (PSD, unit diagonal, "
+    "rank <= width), losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', and keys ~ width^gamma below a "
+    "threshold that falls with T are sufficient for the trained scores to reach their fixed-keys limits (not "
+    "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
+    "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
     special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
 
 KEY_COUNT_SCORE_RATE = Stated(

@@ -15,8 +15,8 @@ folded into `SPREAD_ATTENTION`.
   T >= 3, the final executed row concentrates in probability along keys = n^(3 / (8 zeta_T)), where the scores converge.
   The engine stated no such discharge; the keys^-1/3 normalisation (P42) holds for two steps only.
   Tests: the shipped plain SGD (momentum off: the engine's SGD executes heavy-ball at base_betas[0], which the first
-  harness left at 0.9) resolves the limit's third update at width 8192 (present, its sign; its coefficient only to
-  1.03 +- 0.19, so not x0.8 vs x1.25), and at S = 8, theta = 1.6 its final row's K_eff drops after the third update,
+  harness left at 0.9) resolves the limit's third update at width 8192 (paired increment: present, its sign; its
+  coefficient only to 1.04 +- 0.18, so not x0.8 vs x1.25), and at S = 8, theta = 1.6 its final row's K_eff drops after the third update,
   not the second, on every seed: a finite-size drop, not an executed refutation of asymptotic spread.
 - **Comparison theorem for every fixed T.** At beta = 2/3, over realizable normalised Grams (PSD, unit diagonal,
   rank <= width) and losses with |l'(0)| <= 1 and a common Lipschitz constant L on l', the scores' error after T

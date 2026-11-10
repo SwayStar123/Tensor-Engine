@@ -173,7 +173,10 @@ SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamm
 # the hypotheses SPREAD_ATTENTION's readings and its trained persistence rest on (P42 open, P49)
 SPREAD_HYPOTHESES = ("every weight in [a/keys, b/keys]", "a score range bounded independently of the scaling axes",
                      "noncancelling", "realizable normalised Grams (PSD, unit diagonal, rank <= width)",
-                     "|l'(0)| <= 1 and a common Lipschitz constant L on l'", "converged scores need not spread")
+                     "|l'(0)| <= 1 and a common Lipschitz constant L on l'", "converged scores need not spread",
+                     "eps > 0 fixed independently of the scaling axes", "sharpness learned through q.k is not covered",
+                     "frozen tokens", "simultaneous plain SGD", "fixed T", "are sufficient",
+                     "not necessary: identical tokens")
 # P42 open §3: the per-entry derivative reading's premise, and the aggregate one K_eff gives (test_spread_attention.py
 # executes the counterexample)
 DERIVATIVE_PREMISE = ("K_eff = Theta(keys)", "supports only the aggregate reading", "every weight in [a/keys, b/keys]",

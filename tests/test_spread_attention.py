@@ -3,8 +3,8 @@
   * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
     lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
     squared losses.
-  * `test_step3_update_is_resolved_in_the_shipped_training`: three executed steps resolve P49's third update (present,
-    its sign), not its coefficient.
+  * `test_step3_update_is_resolved_in_the_shipped_training`: the paired executed third increment resolves P49's third
+    update (present, its sign), not its coefficient; a run omitting it is rejected.
   * `test_three_updates_concentrate_at_the_critical_rate`: at beta = 2/3, rho = 1/2, eta = 1/100 the limit's final row
     is certified concentrated after three updates and spread after two.
   * `test_shipped_sgd_k_eff_drops_at_the_third_update`: at fixed S the executed run's K_eff drops at t = 3, not at
@@ -126,10 +126,11 @@ def _seq_exponent(rules, readout: str) -> float:
     return float(along.pop())
 
 
-def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int = 2, lr: float = 1.0) -> list:
+def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int = 2, lr: float = 1.0,
+                     omit_last: bool = False) -> list:
     """Scores after each of ``steps`` executed SGD steps on sum_p loss(f_p) at the engine's lr rules and base lr ``lr`` (so
     a = lr S^e): the shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by
-    `EngineOptimizer`."""
+    `EngineOptimizer`; ``omit_last`` steps the optimizer on zeroed gradients at the last step."""
     size = len(gram)
     graph = _engine_graph()
     derivation = derive_for(graph, SGD)
@@ -143,10 +144,12 @@ def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int =
     # beta1 = 0: the engine's SGD executes heavy-ball momentum at base_betas[0]; P42 / P49 step plain SGD
     optimizer = EngineOptimizer(param_groups(model, lr, optimizer=SGD, base_betas=(0.0, DEFAULT_BETAS[1])))
     scores = []
-    for _ in range(steps):
+    for step in range(steps):
         optimizer.zero_grad()
         (f,), _ = model(None, inputs=tokens)
         loss(f[0, :, 0]).sum().backward()
+        if omit_last and step == steps - 1:
+            optimizer.zero_grad(set_to_none=False)
         optimizer.step()
         with torch.no_grad():
             _, recorded = model(None, record=True, inputs=tokens)
@@ -184,23 +187,31 @@ def test_step2_formula_is_the_shipped_training():
 
 
 def test_step3_update_is_resolved_in_the_shipped_training():
-    """What the executed third update shows about P49's formula at a reachable width, and no more. The per-seed slope m
-    of the executed scores minus s2 on s3 - s2 (`_step3_scores`) fits the third update's coefficient. Settings frozen
-    from pilot seeds 0-15 (width 8192, a = 0.3, theta = a S = 1.2: m = 1.10 +- 0.14; at 1024 and 4096 it was
-    2.3 and 1.8); asserted on fresh seeds 16-47 (1.03 +- 0.19). A coefficient kappa is accepted iff
-    |m - kappa| < SE standard errors: the update is present (kappa = 0 rejected) and the controls with its sign flipped
-    or tripled are rejected, while x0.8 and x1.25 (and x0.5) pass: this width does not resolve the coefficient, and the
-    band is a t-band on the seed mean, not calibrated against the finite-width error's law."""
+    """What the executed third update shows about P49's formula at a reachable width, and no more. Per seed, the paired
+    third increment (executed scores after three steps minus after two, same run, so the two-step finite-width error
+    cancels) is projected on s3 - s2 (`_step3_scores`): its slope m fits the third update's coefficient. Settings
+    frozen from pilot seeds 0-15 (width 8192, a = 0.3, theta = a S = 1.2: m = 1.10 +- 0.13); asserted on fresh seeds
+    16-47 (1.04 +- 0.18). A coefficient kappa is accepted iff |m - kappa| < SE standard errors: the update is present
+    (kappa = 0 rejected) and has its sign (-1 and x3 rejected), while x0.8 and x1.25 (and x0.5) pass, so this width
+    does not resolve the coefficient; the band is a t-band on the seed mean, not calibrated against the finite-width
+    error's law. Executed control: the same runs with the third step on zeroed gradients must be rejected at kappa = 1."""
     size, width, se, a = 4, 8192, 5, 0.3
     gram = (1 - RHO) * np.eye(size) + RHO
     e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
     s2, s3 = (np.tril(x) for x in _step3_scores(lambda x: gram @ x, size, a, np.arange(size)))
-    measured = np.stack([np.tril(_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e)[-1])
-                         for seed in range(16, 48)])
-    slopes = ((measured - s2) * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
-    error = slopes.std(ddof=1) / math.sqrt(len(slopes))
-    accepted = {kappa: abs(slopes.mean() - kappa) < se * error for kappa in (0, 1, -1, 3)}
-    assert accepted == {0: False, 1: True, -1: False, 3: False}, (slopes.mean(), error)
+
+    def slopes(seeds, omit_last=False):
+        runs = [_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e, omit_last=omit_last)
+                for seed in seeds]
+        increments = np.stack([np.tril(run[2] - run[1]) for run in runs])
+        values = (increments * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
+        return values.mean(), values.std(ddof=1) / math.sqrt(len(values))
+
+    m, error = slopes(range(16, 48))
+    accepted = {kappa: abs(m - kappa) < se * error for kappa in (0, 1, -1, 3)}
+    assert accepted == {0: False, 1: True, -1: False, 3: False}, (m, error)
+    m, error = slopes(range(16, 20), omit_last=True)
+    assert not abs(m - 1) < se * error, (m, error)
     assert SPREAD_ATTENTION in derive_for(_engine_graph(), SGD).stated     # the graph whose training concentrates
 
 
