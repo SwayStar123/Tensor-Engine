@@ -382,8 +382,7 @@ class Residual(Primitive):
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if _normalized(op):
-            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), torch_ops.NORMALIZED_EPS,
-                                                 len(op.output.dims))
+            return torch_ops.normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):

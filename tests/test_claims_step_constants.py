@@ -328,9 +328,10 @@ def test_the_data_law_is_an_explicit_structural_input():
     from tensor_engine.assumptions import DataLaw
     law = DataLaw.from_counts([4, 3, 2, 1])
     assert law.tokens == pytest.approx((0.4, 0.3, 0.2, 0.1)) and law.targets == law.tokens
-    (statement,) = law.statements()
-    assert "collision probability 0.3" in statement.statement
-    assert "uniform" in DataLaw().statements()[0].statement
+    statement, independence = law.statements()
+    assert "collision probability 0.3" in statement.statement and statement.irreducible
+    assert independence.name == "independent tokens and targets" and not independence.irreducible
+    assert "uniform" in DataLaw().statements()[0].statement and not DataLaw().statements()[0].irreducible
     assert DataLaw.from_counts([1, 1], [3, 1]).targets == pytest.approx((0.75, 0.25))
 
 
