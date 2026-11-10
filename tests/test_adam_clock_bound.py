@@ -19,7 +19,7 @@ from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import PROVED_STEP_BOUND, EngineOptimizer
 
 
 def _steps(transform, gradients, betas, eps=0.0):
@@ -439,11 +439,57 @@ def test_the_engine_optimizer_refuses_groups_outside_the_clock_domain(betas, eps
         optimizer.step()
 
 
-def test_the_proof_is_in_real_arithmetic_an_underflowing_eps_executes_past_the_bound():
-    """Pinned gap (`MOVING_BETA_STEP_BOUND`'s statement): in fp32 at eps 1e-30, g = 1e-25 has g^2 = 1e-50 below the smallest
-    subnormal, so V = 0 and the step is m_hat / eps, far past kappa^-1/2, while the rule's bound is PROVED."""
+def _stated_groups(eps, dtype):
+    """The same model and betas with no declared base, so the bound is only stated and groups carry no floor."""
+    graph = mlp(depth=1)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM, training=TRAINING)
+    model = GraphModel(graph, d, rules, Shape(BASE, _ratios(4.0), {})).to(dtype)
+    return rules, model, param_groups(model, 1e-3, eps, optimizer=ADAM, base_betas=(0.9, 0.999))
+
+
+def test_an_eps_below_the_dtype_floor_is_refused_where_the_bound_is_proved_and_runs_where_it_is_stated():
+    """fp32 at eps 1e-30, g = 1e-25: g^2 = 1e-50 underflows, V = 0 and the step is m_hat / eps, far past kappa^-1/2."""
     rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-30), dtype=torch.float32)
     assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    assert all(group[PROVED_STEP_BOUND] for group in groups)
+    with pytest.raises(ValueError, match="underflows"):
+        EngineOptimizer(groups)
+    rules, model, groups = _stated_groups(1e-30, torch.float32)
+    assert set(_bound_rungs(rules).values()) == {Rung.STATED}
+    assert not any(PROVED_STEP_BOUND in group for group in groups)
     a, b = groups[0]["betas"]
-    got = _run(model, groups, [1e-25] * 3)
-    assert got > 1e3 * ((1 - b) / (1 - a)) ** -0.5
+    assert _run(model, groups, [1e-25] * 3) > 1e3 * ((1 - b) / (1 - a)) ** -0.5
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_at_the_eps_floor_an_underflowing_gradient_stays_within_the_bound(dtype):
+    """At eps = sqrt(tiny) / (1 - b2) (rendered) the executed step on g^2 below tiny is within kappa^-1/2."""
+    probe = _shipped(ADAM.with_base((0.9, 0.999), 1.0), dtype=dtype)[2]
+    b2 = probe[0]["betas"][1]
+    base_eps = math.sqrt(torch.finfo(dtype).tiny) / (1 - b2) / probe[0]["eps"]
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), base_eps), dtype=dtype)
+    assert all(_clock_hypotheses(group) for group in groups)
+    a, b = groups[0]["betas"]
+    g = math.sqrt(torch.finfo(dtype).tiny) / 8
+    assert torch.tensor(g, dtype=dtype) ** 2 < torch.finfo(dtype).tiny
+    assert _run(model, groups, [g] * 3) <= (1 + 1e-2) * ((1 - b) / (1 - a)) ** -0.5
+
+
+def test_a_later_dtype_conversion_below_the_floor_is_refused_at_the_step():
+    """eps 1e-8 clears fp32's floor (~4e-16 at the rendered b2) but not fp16's (sqrt(tiny) = 8e-3): `.half()` after
+    construction is caught at the step."""
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8), dtype=torch.float32)
+    optimizer = EngineOptimizer(groups)
+    model.half()
+    for p in model.params.values():
+        p.grad = torch.ones_like(p)
+    with pytest.raises(ValueError, match="underflows"):
+        optimizer.step()
+
+
+def test_equal_betas_at_zero_stay_stated_as_adam_direction_bound_c_needs_b_positive():
+    """`adam_direction_bound` (c) is for 0 < b: at equal base betas 0 the bound is not dropped."""
+    scale = TrainingScale(Mono.of(tokens=-1))
+    assert MOVING_BETA_STEP_BOUND in schedule(Elementwise(), scale, betas=(0.0, 0.0), eps=1e-8).assumes
+    assert MOVING_BETA_STEP_BOUND not in schedule(Elementwise(), scale, betas=(0.9, 0.9), eps=1e-8).assumes

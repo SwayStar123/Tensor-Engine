@@ -10,6 +10,7 @@ from typing import Callable, Collection, Mapping
 
 import torch
 
+from .assumptions import MOVING_BETA_STEP_BOUND, Rung
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .sde import Undetermined
@@ -18,8 +19,8 @@ from .roles import stream_sides
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float] | None = None, optimizer=None,
-                 graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
+                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float] | None = None,
+                 optimizer=None, graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
@@ -42,6 +43,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     rendered from it alone: ``base_betas`` and ``base_eps`` must be omitted, and a given ``optimizer`` must declare the
     same base. A rule without one needs ``base_betas`` (and no ``optimizer`` base).
     """
+    from .torch_optim import PROVED_STEP_BOUND
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
     given_betas, given_eps = base_betas, base_eps
@@ -74,6 +76,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             index, beta = invalid[0]
             raise ValueError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
         group["betas"] = betas
+        if any(a.name == MOVING_BETA_STEP_BOUND.name and a.rung is Rung.PROVED for a in rule.assumes):
+            if rule.one_minus_beta1 != rule.one_minus_beta2:     # the proof is for one clock (`adam_clock_bound` (e))
+                raise ValueError(f"{name}: its moving-beta step bound is proved for one beta clock, but the factors "
+                                 f"differ: {rule.one_minus_beta1} vs {rule.one_minus_beta2}")
+            group[PROVED_STEP_BOUND] = True
         if rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
         no_decay = base_weight_decay is None or rule.weight_decay is None

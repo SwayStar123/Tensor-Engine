@@ -933,7 +933,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # both readings below are theorems of Adam's executed step (`adam_direction_bound` (c), `adam_clock_bound` (e)) at a
     # base eps > 0 (at eps = 0 the executed 0/0 of a zero state and gradient is nan where Lean reads 0)
     adam_damped = eps is not None and eps > 0 and data.transform.step_form is StepForm.ADAM
-    equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1] > 0
+    equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1] > 0     # (c) needs b > 0
     if data.second_moment_normalised and second_moves and not (equal_betas and adam_damped):
         # equal betas: S_t = 1; adam_clock_bound (e): one clock keeps kappa = (1 - b2)/(1 - b1) < 1 of base betas
         # 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and `torch_bridge.param_groups` renders only betas in [0, 1): h <= 1

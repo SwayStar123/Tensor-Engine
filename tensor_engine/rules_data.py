@@ -11,7 +11,7 @@ from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
-from .calculus import DecayRadius
+from .calculus import BaseHyperparameters, DecayRadius
 from .parameterization import Gauge, MultiplierFree, Rule, Status, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
@@ -74,6 +74,15 @@ def _load_stated(item, where: str) -> Stated:
                          "and the claim-name lists consequence, special_cases and proved")
     return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
                   proved=tuple(item["proved"]), check=item["check"], irreducible=item["irreducible"])
+
+
+def _load_base(data, name: str) -> BaseHyperparameters | None:
+    if data is None:
+        return None
+    try:
+        return BaseHyperparameters(tuple(data["betas"]), data["eps"])
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"{name}.base: malformed base ({error!r})") from None
 
 
 def _rational(value, field: str) -> Fraction:
@@ -361,6 +370,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "shape": rule.shape,
             "status": rule.status.value,
             "plain_step": rule.plain_step,
+            "base": None if rule.base is None else {"betas": list(rule.base.betas), "eps": rule.base.eps},
             "gradient_coupled_l2": rule.gradient_coupled_l2,
             "exposure": {"scale": _mono_data(rule.exposure.scale),
                          "constant": {"numerator": rule.exposure.constant.numerator,
@@ -538,7 +548,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             exposure=exposure,
                             role=role,
                             plain_step=parameter["plain_step"],
-                            status=rule_status)
+                            status=rule_status, base=_load_base(parameter["base"], name))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

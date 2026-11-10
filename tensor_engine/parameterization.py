@@ -100,7 +100,7 @@ class Rule:
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
-    # the base betas and eps its schedule's claims were derived at (`Optimizer.with_base`); `param_groups` renders only these
+    # the base betas and eps its schedule was derived at (`Optimizer.with_base`); `param_groups` renders from these
     base: BaseHyperparameters | None = field(default=None, kw_only=True)
 
 

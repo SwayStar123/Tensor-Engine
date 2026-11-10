@@ -809,3 +809,20 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+def test_a_rules_declared_base_round_trips_and_keeps_its_proved_bound():
+    from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, Rung
+    from tensor_engine.sde import TrainingScale
+    optimizer = ADAM.with_base((0.9, 0.999), 1e-8)
+    graph = mlp(depth=1)
+    derivation = derive_for(graph, optimizer)
+    training = TrainingScale.weak_force()
+    rules = parameterize(derivation, optimizer, training=training)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=optimizer, training=training,
+                                           base_sizes={"width": 8, "batch": 1, "tokens": 1})))
+    loaded = load_rules(data).rules
+    assert {n: r.base for n, r in loaded.items()} == {n: r.base for n, r in rules.items()}
+    assert all(r.base.betas == (0.9, 0.999) and r.base.eps == 1e-8 for r in loaded.values())
+    rungs = {s.rung for r in loaded.values() for s in r.assumes if s.name == MOVING_BETA_STEP_BOUND.name}
+    assert rungs == {Rung.PROVED}
