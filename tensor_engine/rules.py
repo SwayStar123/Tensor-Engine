@@ -351,8 +351,9 @@ def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ..
         return None
     if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
         return ()
-    return ({Structure.SIGN: SIGN_UPDATE_OPERATOR, Structure.INDEPENDENT: INDEPENDENT_UPDATE_OPERATOR}
-            .get(how, FRACTIONAL_UPDATE_OPERATOR),)
+    if not isinstance(how, Structure):
+        return (FRACTIONAL_UPDATE_OPERATOR,)
+    return ({Structure.SIGN: SIGN_UPDATE_OPERATOR, Structure.INDEPENDENT: INDEPENDENT_UPDATE_OPERATOR}[how],)
 
 
 @gain_helper

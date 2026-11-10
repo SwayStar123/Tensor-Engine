@@ -23,7 +23,7 @@ def normalized_update_operator_scaling : Prop :=
     N ^ f = (N ^ (((1 : ℝ) / 2) * f)) ^ 2 ∧ (N ^ f) ^ 2 / N ^ o = (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * o)) ^ 2
 
 /-- Deterministic, any normed spaces E (stream) and F (hidden), init maps W1: E -> F, W2: F -> E, updates eta_i U_i, gates D, D0: F -> F (D at the trained point, D0 at init) with ||D|| <= beta: the branch Jacobian change J_full = (W2 + eta2 U2) D (W1 + eta1 U1) - W2 D0 W1 has ||J_full|| <= beta (|eta2| q2 g1 + |eta1| g2 q1 + |eta1 eta2| q1 q2) + g2 g1 ||D - D0|| (q_i = ||U_i||, g_i = ||W_i||: init factors, e.g. 1 + sqrt(h/n) for a Gaussian n -> h -> n branch); ||D - D0|| <= 2 beta when ||D0|| <= beta too; a diagonal gate whose entries are M-Lipschitz in the pre-activation z changes by at most M max|z - z0|. Scalar witness that the gate term is first order: for phi = sin on w2 sin(w1 x), x = 1, it is w2 (cos(w1 + e) - cos w1) w1, of derivative -w2 w1 sin w1 at e = 0 (nonzero at w1 = w2 = 1). With RMS norms on E, F the norms are the ||.||_R ones.
-    Used by: assumptions.GROWN_MAP_NEAR_IDENTITY (special case: the block bound its full-Jacobian reading needs). -/
+    Used by: no rule reads it: a special case of assumptions.GROWN_MAP_NEAR_IDENTITY (the block bound it needs). -/
 def grown_block_jacobian_identity : Prop :=
   (∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
       (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) (η1 η2 β : ℝ), ‖D‖ ≤ β →
@@ -36,7 +36,7 @@ def grown_block_jacobian_identity : Prop :=
   ∃ w1 w2 : ℝ, w2 * w1 * Real.sin w1 ≠ 0
 
 /-- Deterministic, normed spaces as in claims.GROWN_BLOCK_JACOBIAN at a fixed input, L >= 1, s >= 1 (s = sqrt(h) for hidden width h): |eta1| q1 <= 1 / (L s), |eta2| q2 <= 1 / L, init operators <= G, |kappa| <= kappa0, ||D|| <= beta and ||D - D0|| <= M s |eta1| q1 R (M-Lipschitz phi', input RMS R) give ||kappa J_full|| <= kappa0 (beta (2G + 1) + G^2 M R) / L. Split: if kappa J (J_full without the sandwiched gate term W2 (D - D0) W1) is <= B / L, a K / L bound on kappa J_full forces kappa times the gate term <= (K + B) / L. A 1/L budget on the first layer alone does not suffice (tanh counterexample, `tests/test_grown_map.py`).
-    Used by: assumptions.GROWN_MAP_NEAR_IDENTITY (special case: sufficient step budgets; the gate term's split). -/
+    Used by: no rule reads it: a special case of assumptions.GROWN_MAP_NEAR_IDENTITY (sufficient step budgets the engine does not check; the gate term's split). -/
 def grown_step_certificate_identity : Prop :=
   (∀ {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
       (W1 U1 : E →L[ℝ] F) (W2 U2 : F →L[ℝ] E) (D D0 : F →L[ℝ] F) (η1 η2 κ κ0 β G M R s L : ℝ),
@@ -51,7 +51,7 @@ def grown_step_certificate_identity : Prop :=
       ‖κ • W2.comp ((D - D0).comp W1)‖ ≤ (K + B) / L
 
 /-- Block maps A_l^(L) = I + kappa J_full (claims.GROWN_BLOCK_JACOBIAN) with ||D|| <= beta and |kappa| (beta (|eta2| q2 g1 + |eta1| g2 q1 + |eta1 eta2| q1 q2) + g2 g1 ||D - D0||) <= K / L for EVERY depth L >= 1 and block l < L, one fixed K >= 0: the forced response u_(l+1) = A_l u_l + d_l has ||u_m|| <= sqrt(2) e^K sqrt(||u_0||^2 + L sum ||d_l||^2) for all m <= L. Not covered: that the bounds hold at once over all depths (individual high-probability bounds do not give that event), and the sizes of g_i and ||D - D0||, which the engine does not compute.
-    Used by: assumptions.GROWN_MAP_NEAR_IDENTITY (special case: its hypothesis, with p = -1, from per-block bounds holding simultaneously over depths; then claims.FORCED_RESPONSE_NEAR_IDENTITY). -/
+    Used by: no rule reads it: a special case of assumptions.GROWN_MAP_NEAR_IDENTITY (its hypothesis from per-block bounds holding at every depth at once; then claims.FORCED_RESPONSE_NEAR_IDENTITY). -/
 def grown_depth_certificate_identity : Prop :=
   ∀ {E F : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [NormedAddCommGroup F] [NormedSpace ℝ F]
     (W1 U1 : ℕ → ℕ → E →L[ℝ] F) (W2 U2 : ℕ → ℕ → F →L[ℝ] E) (D D0 : ℕ → ℕ → F →L[ℝ] F)

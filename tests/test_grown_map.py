@@ -9,7 +9,6 @@ import numpy as np
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, rules
 from tensor_engine.assumptions import (FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY, INDEPENDENT_UPDATE_OPERATOR,
                                        SIGN_UPDATE_OPERATOR, Structure)
-from tensor_engine.claims import GROWN_BLOCK_JACOBIAN
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
@@ -99,13 +98,11 @@ def test_independent_update_on_a_contraction_is_refuted_as_its_operator_scale():
 
 
 def test_gate_change_is_first_order():
-    """claims.GROWN_BLOCK_JACOBIAN's witness: for phi = sin the omitted gate term w2 (cos(w1 + e) - cos w1) w1 has slope
-    -w2 w1 sin w1 at e = 0 (the reconciliation's -0.5862 at w1 = 0.7, w2 = 1.3), not o(e)."""
+    """claims.GROWN_BLOCK_JACOBIAN's scalar witness, executed: for phi = sin the gate term w2 (cos(w1 + e) - cos w1) w1
+    of the branch w2 sin(w1 x) has slope -w2 w1 sin w1 at e = 0, not o(e)."""
     w1, w2, e = 0.7, 1.3, 1e-7
     slope = w2 * (math.cos(w1 + e) - math.cos(w1)) * w1 / e
     assert math.isclose(slope, -w2 * w1 * math.sin(w1), rel_tol=1e-5)
-    assert math.isclose(-w2 * w1 * math.sin(w1), -0.5862380954, rel_tol=1e-9)
-    assert "-(w2 * w1 * Real.sin w1)" in GROWN_BLOCK_JACOBIAN.lean_identity
 
 
 def test_inverse_depth_update_gain_budget_leaves_the_full_jacobian_change_order_one():

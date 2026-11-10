@@ -49,7 +49,7 @@ _BLOCK = """
 
 GROWN_BLOCK_JACOBIAN = Claim(
     name="grown_block_jacobian",
-    used_by="assumptions.GROWN_MAP_NEAR_IDENTITY (special case: the block bound its full-Jacobian reading needs)",
+    used_by="no rule reads it: a special case of assumptions.GROWN_MAP_NEAR_IDENTITY (the block bound it needs)",
     statement=("Deterministic, any normed spaces E (stream) and F (hidden), init maps W1: E -> F, W2: F -> E, updates "
                "eta_i U_i, gates D, D0: F -> F (D at the trained point, D0 at init) with ||D|| <= beta: the branch "
                "Jacobian change J_full = (W2 + eta2 U2) D (W1 + eta1 U1) - W2 D0 W1 has ||J_full|| <= beta (|eta2| q2 g1 "
@@ -73,7 +73,8 @@ GROWN_BLOCK_JACOBIAN = Claim(
 
 GROWN_STEP_CERTIFICATE = Claim(
     name="grown_step_certificate",
-    used_by="assumptions.GROWN_MAP_NEAR_IDENTITY (special case: sufficient step budgets; the gate term's split)",
+    used_by=("no rule reads it: a special case of assumptions.GROWN_MAP_NEAR_IDENTITY (sufficient step budgets the "
+             "engine does not check; the gate term's split)"),
     statement=("Deterministic, normed spaces as in claims.GROWN_BLOCK_JACOBIAN at a fixed input, L >= 1, s >= 1 (s = "
                "sqrt(h) for hidden width h): |eta1| q1 <= 1 / (L s), |eta2| q2 <= 1 / L, init operators <= G, |kappa| "
                "<= kappa0, ||D|| <= beta and ||D - D0|| <= M s |eta1| q1 R (M-Lipschitz phi', input RMS R) give "
@@ -99,8 +100,8 @@ GROWN_STEP_CERTIFICATE = Claim(
 
 GROWN_DEPTH_CERTIFICATE = Claim(
     name="grown_depth_certificate",
-    used_by=("assumptions.GROWN_MAP_NEAR_IDENTITY (special case: its hypothesis, with p = -1, from per-block bounds "
-             "holding simultaneously over depths; then claims.FORCED_RESPONSE_NEAR_IDENTITY)"),
+    used_by=("no rule reads it: a special case of assumptions.GROWN_MAP_NEAR_IDENTITY (its hypothesis from per-block "
+             "bounds holding at every depth at once; then claims.FORCED_RESPONSE_NEAR_IDENTITY)"),
     statement=("Block maps A_l^(L) = I + kappa J_full (claims.GROWN_BLOCK_JACOBIAN) with ||D|| <= beta and |kappa| "
                "(beta (|eta2| q2 g1 + |eta1| g2 q1 + |eta1 eta2| q1 q2) + g2 g1 ||D - D0||) <= K / L for EVERY depth L "
                ">= 1 and block l < L, one fixed K >= 0: the forced response u_(l+1) = A_l u_l + d_l has ||u_m|| <= "
