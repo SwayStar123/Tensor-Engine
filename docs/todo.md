@@ -105,6 +105,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
   - Muon's spectrum statements (task 120) stay at growing fans: a plain lr reads only the operator norm, but the
     entry scale feeds trained scales and crossovers with no recorded bound side (#180's `Under.upper_rests_on`).
+    Once #180 lands: its Muon / HyperP safe rule's flat parts read `muon_operator_norm` / `muon_frobenius_bound`.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
