@@ -190,10 +190,7 @@ def test_position_reduce_audit_fixed_kernel_pool_rejects_growing_spatial_dims(ki
         graph.spatial_pool(spatial, "pooled", {"kind": kind, "kernel_size": 2})
 
 
-@pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
-@pytest.mark.parametrize("intervening", ["none", "activation", "linear", "add"])
-@pytest.mark.parametrize("explicit_shape", [False, True])
-def test_position_reduce_rejects_unverified_pool_output(kind, intervening, explicit_shape):
+def _pooled(kind, intervening):
     graph = Graph()
     channels = graph.dim("channels")
     x = graph.input("x", channels, encoding="dense")
@@ -205,15 +202,31 @@ def test_position_reduce_rejects_unverified_pool_output(kind, intervening, expli
         pooled = graph.linear(pooled, graph.dim("mapped"), "linear")
     elif intervening == "add":
         pooled = graph.add(pooled, pooled, "add")
+    return graph, pooled
+
+
+@pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
+@pytest.mark.parametrize(("intervening", "explicit_shape"),
+                         [(i, True) for i in ("none", "activation", "linear", "add")] + [("linear", False)])
+def test_position_reduce_rejects_unverified_pool_output(kind, intervening, explicit_shape):
+    graph, pooled = _pooled(kind, intervening)    # a conflicting shape, or a layout the linear loses
     before = len(graph.ops)
-    # a recorded pool layout is verified, so its default reduction hits the channel axis; a conflicting shape or a
-    # layout lost by an intervening op stays unverified
-    verified = pooled.physical_layout is not None and not explicit_shape
-    message = ("feature-axis reduction is not represented in output dimensions" if verified
-               else "unverified reduction layout.*" + pooled.name)
-    with pytest.raises(ValueError, match="mean:.*" + message):
+    with pytest.raises(ValueError, match="mean:.*unverified reduction layout.*" + pooled.name):
         graph.position_reduce(pooled, "mean", keepdim=True,
-                            input_shape=("batch", Mono(), *pooled.dims) if explicit_shape else None)
+                              input_shape=("batch", Mono(), *pooled.dims) if explicit_shape else None)
+    assert len(graph.ops) == before
+
+
+@pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
+@pytest.mark.parametrize("intervening", ["none", "activation", "add"])
+@pytest.mark.parametrize(("axes", "message"), [((1,), "feature-axis reduction is not represented"),
+                                               ((2, 3), "reduced axes must be verified position axes")])
+def test_position_reduce_rejects_verified_pool_output(kind, intervening, axes, message):
+    graph, pooled = _pooled(kind, intervening)
+    assert pooled.physical_layout is not None
+    before = len(graph.ops)
+    with pytest.raises(ValueError, match="mean:.*" + message):
+        graph.position_reduce(pooled, "mean", axes=axes, keepdim=True)
     assert len(graph.ops) == before
 
 

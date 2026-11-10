@@ -74,8 +74,9 @@ def test_fixed_spatial_maps_reference_rows_are_compares(kind):
     assert names <= {row.name for row in result.rows if row.quantity == "forward"}
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
 @pytest.mark.parametrize("kind", ["max", "adaptive_max"])
-def test_tied_spatial_maxima_reference_runs_through_training(kind):
+def test_tied_spatial_maxima_reference_runs_through_training(kind, optimizer):
     graph = Graph()
     width = graph.dim("width", width=1)
     hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
@@ -89,7 +90,7 @@ def test_tied_spatial_maxima_reference_runs_through_training(kind):
     tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
     graph.loss(graph.linear(tokens, graph.dim("out"), "W_out"))
     base = {"in": 16, "width": 16, "out": 8}
-    d = derive_in_limit_regime(graph, SGD, base)
+    d = derive_in_limit_regime(graph, optimizer, base)
     result = run(d, base, **CHEAP)
     assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
     assert any(row.name == "pool" and row.quantity == "forward" for row in result.rows)
@@ -962,3 +963,26 @@ def test_gemmas_init_logits_agree_with_the_limit(name, optimizer):
     result = limit_reference(d, base, base_depth=base_depth, lr=base_lr(g, optimizer), **SETTINGS)
     assert result.applicable, result.out_of_reach
     assert result.kinds[("forward", "logits")][0] == "agree"
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+@pytest.mark.parametrize("kind", ["avg", "max"])
+def test_spatial_pool_inside_a_depth_stack_reference_runs_through_training(kind, optimizer):
+    graph = Graph()
+    d, d_ff = graph.dim("d_model", width=1), graph.dim("d_ff", width=1)
+    embedded = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), d, "W_e")
+    stream = graph.stream(embedded, "stream", depth=Mono.of(depth=1))
+    hidden = graph.linear(graph.norm(stream, "ln"), d_ff, "W_a")
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", d_ff, 2, 2), source_batch_axis=0)
+    pooled = graph.spatial_pool(spatial, "pool", {"kind": kind, "kernel_size": 2})
+    tokens = graph.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, d_ff), source_batch_axis=0)
+    branch = graph.linear(graph.act(tokens, "relu", name="act"), d, "W_b")
+    out = graph.residual(stream, branch, "res")
+    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"))
+    base = {"in": 16, "d_model": 16, "d_ff": 16, "out": 8}
+    d = derive_in_limit_regime(graph, optimizer, base, base_depth={"stream": 2})
+    result = run(d, base, base_depth={"stream": 2}, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, {"stream": 2}, **CHEAP))
+    assert any(row.name == "pool" and row.quantity == "forward" for row in result.rows)
