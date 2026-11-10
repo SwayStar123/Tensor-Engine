@@ -26,8 +26,8 @@ Independence and zero covariance are separate predicates: atoms decide the first
 (X^2 is even in X yet depends on it). A symmetric law is certified entry by entry, by slices growing along every axis
 the tensor grows along: a flip reaching it through a fixed-size quantity (a fixed-size draw, a scalar contraction of a
 growing one, a per-head gain under width scaling) is shared by every term of a width average, which it does not make
-symmetric. Init only: a reading discharged here must be one
-the rules read at init alone (`Primitive.certificates`); nothing here sets a coefficient.
+symmetric. Init only: a reading discharged here must be one the rules read at init alone; nothing here sets a
+coefficient.
 """
 from __future__ import annotations
 
