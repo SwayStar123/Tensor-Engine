@@ -48,7 +48,9 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize, torch_ops
+from tensor_engine import ADAM, Mono, derive_for, parameterize, torch_ops
+from tensor_engine.exponents import mono_max
+from tensor_engine.provenance import across_overlaps
 from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
                                   TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
@@ -109,7 +111,8 @@ def test_scales_are_the_derived_rules(grow):
     """`Scales` is stated with the engine's derived scales: init std width^-1/2 and lr width^-1 for W_q, W_k, W_v, W_o, the
     embedding / norm gains at init 1 and lr 1, the unembedding at init and lr width^-1; and the forward exponents are those
     of `Attn.vals` (heads) / `AttnHd.vals` (head_dim): the scores width^0 resp. width^-1/2, attention weights seq^-1,
-    the attention output, merge and W_o 1 (q, k and v of one token input, read coherent), logits width^-1/2."""
+    the attention output, merge and W_o `max_read` (q, k and v of one token input), logits width^-1/2; the Lean model
+    records the coherent end 1, an upper bound of it."""
     d, rules = _derived(grow)
     val = lambda m, n: m.value({"width": float(n), "seq": float(SEQ)})   # noqa: E731
     for name, init, lr in (("embed", 0.0, 0.0), ("ln", 0.0, 0.0), ("ln_f", 0.0, 0.0), ("W_q", -0.5, -1.0),
@@ -118,9 +121,19 @@ def test_scales_are_the_derived_rules(grow):
         assert math.isclose(val(r.init_std, 64), 64 ** init) and math.isclose(val(r.lr, 64), 64 ** lr), name
     fwd = {k: str(v) for k, v in d.forward.items()}
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
-    assert (fwd["probs"], fwd["attn"], fwd["merge"], fwd["W_o"], fwd["unembed"]) == (
-        "seq^-1", "1", "1", "1", "n^(-1/2)")
+    read = max_read(d, grow)
+    assert (fwd["probs"], d.forward["attn"], d.forward["merge"], d.forward["W_o"], fwd["unembed"]) == (
+        "seq^-1", read, read, read, "n^(-1/2)")
     assert str(d.factors["scores"]) == ("1" if grow == "heads" else "n^-1")
+
+
+def max_read(d, grow):
+    """The attention output's derived read (P36, `Assumptions.across_overlaps`): the values' common part seq^-1/2 or
+    sd(scores) P^1/2 over the lookup's d_model features, below the Lean model's recorded upper bound 1."""
+    overlap = dict(across_overlaps(attention_block(grow=grow)))["attn"]
+    read = mono_max([Mono.of(seq="-1/2"), d.forward["scores"] + overlap])
+    assert read.le(Mono())
+    return read
 
 
 class Block:

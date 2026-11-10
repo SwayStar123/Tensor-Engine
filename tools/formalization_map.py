@@ -725,7 +725,7 @@ RESEARCH_AREA_REASONS = {
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
     "AttentionScale": ("p36's linearised attention moment m + lambda A on the executed ops, behind attention's "
-                       "forward rule max(m, lambda P) (task 105); no rule reads it yet"),
+                       "forward rule max(m, lambda P) (task 105), which cites it (B1 remainder bound (9) proved)"),
 }
 
 
