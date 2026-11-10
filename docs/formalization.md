@@ -520,6 +520,13 @@ Since done (`docs/done.md`):
   backward homogeneity for every primitive; a real branched enforcement; that S still contains the exact set once an enforced
   solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
   scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
+- [x] Previous-solve fixed point (task 117, 2026-11-10; `fixed_point_certificate`, `Proofs/Solver/FixedPoint.lean`):
+  `lower_feasible` (under `frozen_reads._monotone`'s sign table, a point feasible for the formal build at reads t >= 0 is
+  feasible at t = 0 with each moving minimum lowered to its value there) and `contains_sound` (the final solve's
+  constraints are formal ones at t = 0, a substituted minimum's first piece checked least); per derivation where
+  `greatest` holds, `Solver.<Name>.fixed_point_greatest` (`TransformerAdam`, `AttentionScaledAdam`,
+  `AttentionUnitScoresAdam`, `AdapterPinnedAdam`; `decide +kernel`) and `fixed_point_rejects_flipped`. Not covered:
+  that the formal build is each concrete build at reads <= 1 (`solve.formal`'s sweep, the exempt choices).
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived

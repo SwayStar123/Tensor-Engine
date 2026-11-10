@@ -15,12 +15,14 @@ formal build at reads 1, that solve maximised over a set holding every self-cons
 returned point is the lexicographically greatest fixed point, so a fixed point any other start reaches is no greater
 (lower ones may exist); a start that changes the pins themselves is not covered. Exempt from the sweep, by argument
 only: `_LPContext.saturate` takes x over min(x, cap), and `_proved` leaves a read unheld, only where that is proved at
-every read, so either answer is exact there (`solve.formal`).
+every read, so either answer is exact there (`solve.formal`). The argument and the corpus's data are checked in Lean
+(`claims.solver_certificates`, formal/TensorEngine/Proofs/Solver/FixedPoint.lean).
 """
 from __future__ import annotations
 
 from collections import Counter
 from contextlib import ExitStack
+from dataclasses import dataclass
 
 from . import rule_memo, solve
 from .claims.core import captured_regimes, claim_reads, claims_used
@@ -37,9 +39,23 @@ def mismatched(names, known: dict, returned: dict) -> dict:
 
 def greatest(graph, assumptions, known: dict, zero, grown, built: solve.Build) -> bool:
     """Whether ``built``, the final solve's build at ``known``, is certified to hold every self-consistent point."""
+    system = formal_system(graph, assumptions, known, zero, grown, built)
+    return system is not None and holds(system, built)
+
+
+@dataclass(frozen=True)
+class Formal:
+    """The formal build (each read on its own formal axis) and the exact minimums whose pieces read those axes."""
+    build: solve.Build
+    axes: frozenset
+    touched: dict
+
+
+def formal_system(graph, assumptions, known: dict, zero, grown, built: solve.Build) -> Formal | None:
+    """The formal build of ``built``'s reads, or None where the reads are not all at 1 or it cannot be made."""
     names = built.known_read
     if {v.owner for v in built.frozen_reads} != names or not all(_same(known.get(name), ONE) for name in names):
-        return False
+        return None
     axes = {name: f"read {name}" for name in names}
     formal_axes = frozenset(axes.values())
     reads = {**known, **{name: Mono.of(**{axis: -1}) for name, axis in axes.items()}}
@@ -50,10 +66,16 @@ def greatest(graph, assumptions, known: dict, zero, grown, built: solve.Build) -
             with solve.formal(formal_axes):     # every branch alike at every read <= 1: it is each concrete build
                 formal = solve._build(graph, assumptions, reads, zero, grown)
         except NotUniform:
-            return False
+            return None
     if not formal.known_read <= names or {v.owner for v in formal.frozen_reads} != names:
-        return False
+        return None
     touched = {m: pieces for m, pieces in formal.pieces.items() if any(_moves(p, formal_axes) for p in pieces)}
+    return Formal(formal, formal_axes, touched)
+
+
+def holds(system: Formal, built: solve.Build) -> bool:
+    """Whether the formal system tightens as reads fall and, at reads 1, holds each constraint of ``built``."""
+    formal, formal_axes, touched = system.build, system.axes, system.touched
     if not _monotone(formal.rows, _splits(formal), formal_axes, touched):
         return False
     rows, splits = _at_one(formal, formal_axes, touched, built)

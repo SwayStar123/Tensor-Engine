@@ -9,7 +9,9 @@
    by kernel evaluation), `Solver.<Name>.lex_max`: each of its lexicographic solves is a lexicographic
    maximum over the reals; `Solver.<Name>.unique`: per solve, which objectives are at their maximum alone
    independently of other objectives, which compete (a certified witness; some unbounded alone, a certified ray), and the
-   reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`). -/
+   reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`);
+   `Solver.<Name>.fixed_point_greatest`: its previous-solve fixed point, `frozen_reads.greatest`'s argument
+   (`fixed_point_certificate_identity_holds`, Proofs/Solver/FixedPoint.lean). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Solver
 import TensorEngine.Proofs.Solver.AttentionScaledAdam
@@ -846,6 +848,9 @@ theorem envelope_certificate_identity_holds : envelope_certificate_identity := b
     exact ⟨u, List.mem_of_getElem? hu,
       (uniqueness_certificate_identity_holds u (List.all_eq_true.mp hus u (List.mem_of_getElem? hu))).1, h.1, h.2⟩
 
+theorem fixed_point_certificate_identity_holds : fixed_point_certificate_identity :=
+  fun c h => Solver.fixedPointCheck_sound c h
+
 /-! ### The certified derivations (`claims.solver_certificates.CERTIFIED`) -/
 
 theorem Solver.MlpSgd.lex_max : ∀ u ∈ Solver.MlpSgd.uniqueness,
@@ -987,3 +992,15 @@ theorem Solver.AdapterPinnedAdam.lex_max : ∀ u ∈ Solver.AdapterPinnedAdam.un
 theorem Solver.AdapterPinnedAdam.unique : ∀ u ∈ Solver.AdapterPinnedAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u
     (List.all_eq_true.mp Solver.AdapterPinnedAdam.unique_checks u hu)
+
+theorem Solver.TransformerAdam.fixed_point_greatest : Solver.TransformerAdam.fixedPoint.Sound :=
+  fixed_point_certificate_identity_holds _ Solver.TransformerAdam.fixed_point_check
+
+theorem Solver.AttentionScaledAdam.fixed_point_greatest : Solver.AttentionScaledAdam.fixedPoint.Sound :=
+  fixed_point_certificate_identity_holds _ Solver.AttentionScaledAdam.fixed_point_check
+
+theorem Solver.AttentionUnitScoresAdam.fixed_point_greatest : Solver.AttentionUnitScoresAdam.fixedPoint.Sound :=
+  fixed_point_certificate_identity_holds _ Solver.AttentionUnitScoresAdam.fixed_point_check
+
+theorem Solver.AdapterPinnedAdam.fixed_point_greatest : Solver.AdapterPinnedAdam.fixedPoint.Sound :=
+  fixed_point_certificate_identity_holds _ Solver.AdapterPinnedAdam.fixed_point_check

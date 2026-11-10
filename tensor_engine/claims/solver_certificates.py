@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
-from .. import solve
+from .. import frozen_reads, solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var
 from ..lp import TOL, combination, rational, solve_exact
@@ -34,6 +34,8 @@ class LexSolve:
     parameter_reads: tuple = ()     # names of the parameters ops read so
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
     pruning: solve.Pruning | None = None
+    # the final solve's formal build and build where `frozen_reads.greatest` certified its frozen reads
+    fixed_point: tuple[frozen_reads.Formal, solve.Build] | None = None
 
 
 # ----- capture -------------------------------------------------------------------------------------
@@ -53,13 +55,21 @@ def capture(run) -> list[LexSolve]:
 
     def recording_solve(*args, couplings=False, **kwargs):
         state["final"] = couplings
+        state["fixed_point"] = None
         calls.clear()
         derivation = solve_(*args, couplings=couplings, **kwargs)
         state["derivation"] = derivation
         return derivation
 
+    def recording_greatest(graph, assumptions, known, zero, grown, built):
+        system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
+        held = system is not None and frozen_reads.holds(system, built)
+        state["fixed_point"] = (system, built) if held else None
+        return held
+
     with (mock.patch.object(solve, "_solve_axis", recording_axis),
-          mock.patch.object(solve, "_solve", recording_solve)):
+          mock.patch.object(solve, "_solve", recording_solve),
+          mock.patch.object(frozen_reads, "greatest", recording_greatest)):
         run()
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
     # on an axis where it violated one: kept (`Derivation.enforced`) only if its point satisfied them exactly, and then it
@@ -88,6 +98,7 @@ def capture(run) -> list[LexSolve]:
         call.desiderata = tuple(dict.fromkeys((*call.desiderata, *pruning.before)))
         call.pruning = pruning
         call.loss, call.reads, call.parameter_reads = loss, reads, parameter_reads
+        call.fixed_point = state["fixed_point"]
     return list(seen.values())
 
 
@@ -735,6 +746,187 @@ def _lean_envelope(k: int, env: EnvelopeRule) -> str:
             f"  samples := [{samples}]\n")
 
 
+# ----- the previous-solve fixed point ------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class FRow:
+    """``expr <= 0`` as exact data (Lean's `Solver.FRow`): variable, scaling-axis, formal-read-axis and uninterpreted
+    (envelope) coefficients, each index -> coefficient."""
+    form: dict
+    base: dict
+    reads: dict
+    kappa: dict
+
+    def sub(self, k: Fraction, other: "FRow") -> "FRow":
+        """``self - k * other``."""
+        def minus(a: dict, b: dict) -> dict:
+            out = dict(a)
+            for i, c in b.items():
+                out[i] = out.get(i, Fraction(0)) - k * c
+            return {i: c for i, c in out.items() if c != 0}
+        return FRow(*(minus(getattr(self, f), getattr(other, f)) for f in ("form", "base", "reads", "kappa")))
+
+    def neg(self) -> "FRow":
+        return FRow({}, {}, {}, {}).sub(Fraction(1), self)
+
+
+@dataclass
+class FixedPointCertificate:
+    """`frozen_reads.greatest`'s system as exact data (field meanings as in Lean's `Solver.FixedPoint`)."""
+    names: list[str]
+    axes: list[str]
+    reads: list[str]
+    kappa: list[str]
+    rows: list[FRow]
+    splits: list[list[FRow]]
+    minima: list[tuple[int, list[FRow], bool]]      # (variable, its piece rows, the final solve reads its first piece)
+    bounds: list[int]
+    solved_rows: list[tuple[FRow, int | None]]      # with the index of its formal row (None: nonpositive)
+    solved_splits: list[list[FRow]]
+
+    @property
+    def vars(self) -> list[int]:
+        return [m for m, _, _ in self.minima]
+
+    @property
+    def formal_rows(self) -> list[FRow]:
+        return self.rows + [q for _, pieces, _ in self.minima for q in pieces]
+
+    @property
+    def formal_splits(self) -> list[list[FRow]]:
+        return self.splits + [[q.neg() for q in pieces] for _, pieces, _ in self.minima]
+
+    def substitute(self, r: FRow) -> FRow:
+        for m, pieces, substituted in self.minima:
+            if substituted and pieces:
+                r = r.sub(r.form.get(m, Fraction(0)), pieces[0])
+        return r
+
+
+def _same_at0(a: FRow, b: FRow) -> bool:
+    d = a.sub(Fraction(1), b)
+    return not d.form and not d.base and not d.kappa
+
+
+def _nonpositive_at0(bounds, r: FRow) -> bool:
+    return (all(c > 0 and i in bounds for i, c in r.form.items()) and all(c <= 0 for c in r.base.values())
+            and not r.kappa)
+
+
+def fixed_point(system: frozen_reads.Formal, built: solve.Build) -> FixedPointCertificate:
+    """The certificate of ``system``, the formal build `greatest` certified ``built`` against."""
+    formal, touched = system.build, system.touched
+    owner = {piece: m for m, pieces in touched.items() for piece in pieces}
+    own = {frozenset(-piece for piece in pieces) for pieces in touched.values()}
+    formal_splits, solved_splits = frozen_reads._splits(formal), frozen_reads._splits(built)
+    exprs = ([e for e, _ in formal.rows] + [a for d in formal_splits for a in d.alternatives]
+             + [e for e, _ in built.rows] + [a for d in solved_splits for a in d.alternatives])
+    index = {v: i for i, v in enumerate(dict.fromkeys(v for e in exprs for v, _ in e.coeffs))}
+    reads = sorted(system.axes)
+    axes = sorted({a for e in exprs if isinstance(e.const, Mono) for a in e.const.axes} - system.axes)
+    kappa = list(dict.fromkeys(e.const for e in exprs if not isinstance(e.const, Mono)))
+
+    def row(expr: Affine) -> FRow:
+        const = expr.const
+        if not isinstance(const, Mono):
+            if const.axes & system.axes:
+                raise ValueError(f"an envelope constant reads a formal read: {expr}")
+            return FRow({index[v]: c for v, c in expr.coeffs}, {}, {}, {kappa.index(const): Fraction(1)})
+        return FRow({index[v]: c for v, c in expr.coeffs},
+                    {axes.index(a): const.get(a) for a in const.axes if a not in system.axes},
+                    {reads.index(a): const.get(a) for a in const.axes if a in system.axes}, {})
+
+    kept = {v for e, _ in built.rows for v, _ in e.coeffs}
+    bounds = sorted({index[e.coeffs[0][0]] for e, _ in formal.rows
+                     if e not in owner and len(e.coeffs) == 1 and e.coeffs[0][1] == 1 and e.const == Mono()})
+    cert = FixedPointCertificate(
+        [_name(v) for v in index], axes, reads, [str(o) for o in kappa],
+        [row(e) for e, _ in formal.rows if e not in owner],
+        [[row(a) for a in d.alternatives] for d in formal_splits if frozenset(d.alternatives) not in own],
+        [(index[m], [row(p) for p in pieces], m not in kept) for m, pieces in touched.items()], bounds, [],
+        [[row(a) for a in d.alternatives] for d in solved_splits])
+    candidates = [cert.substitute(r) for r in cert.formal_rows]
+    for expr, why in built.rows:
+        r = row(expr)
+        k = None if _nonpositive_at0(bounds, r) else next(
+            (k for k, f in enumerate(candidates) if _same_at0(r, f)), None)
+        if k is None and not _nonpositive_at0(bounds, r):
+            raise ValueError(f"the final solve's row {expr} ({why}) is no formal row at reads 1")
+        cert.solved_rows.append((r, k))
+    return cert
+
+
+def fixed_point_problems(c: FixedPointCertificate) -> list[str]:
+    """What Lean's `Solver.fixedPointCheck` rejects in ``c``, in exact arithmetic (empty: it accepts)."""
+    vars_ = c.vars
+
+    def tightens(r: FRow) -> bool:
+        return all(e >= 0 for e in r.reads.values()) and all(x >= 0 for i, x in r.form.items() if i in vars_)
+
+    def grows(m: int, q: FRow) -> bool:
+        return (all(e <= 0 for e in q.reads.values()) and all(i == m or i not in vars_ for i in q.form)
+                and q.form.get(m, 0) == 1)
+
+    problems = []
+    if len(set(vars_)) != len(vars_):
+        problems.append("a minimum's variable repeats")
+    problems += [f"row {k} loosens as a read falls" for k, r in enumerate(c.rows) if not tightens(r)]
+    problems += [f"split {k} loosens as a read falls" for k, d in enumerate(c.splits) if not all(map(tightens, d))]
+    problems += [f"minimum {c.names[m]}: a piece shrinks as a read falls or reads another minimum"
+                 for m, pieces, _ in c.minima if not all(grows(m, q) for q in pieces)]
+    problems += [f"bound {c.names[i]} has no row" for i in c.bounds
+                 if not any(_same_at0(r, FRow({i: Fraction(1)}, {}, {}, {})) for r in c.rows)]
+    problems += [f"minimum {c.names[m]}: its first piece is not its least"
+                 for m, pieces, substituted in c.minima if substituted and not (
+                     pieces and all(_nonpositive_at0(c.bounds, p.sub(Fraction(1), pieces[0])) for p in pieces[1:]))]
+    formal = c.formal_rows
+    for r, k in c.solved_rows:
+        if not (_nonpositive_at0(c.bounds, r) if k is None else
+                k < len(formal) and _same_at0(r, c.substitute(formal[k]))):
+            problems.append(f"solved row {r} is not its formal row {k}")
+    for d in c.solved_splits:
+        if not (any(_nonpositive_at0(c.bounds, a) for a in d) or any(
+                all(any(_same_at0(b, c.substitute(a)) for b in d) for a in split) for split in c.formal_splits)):
+            problems.append("a solved split is no formal one")
+    return problems
+
+
+def _lean_frow(r: FRow) -> str:
+    return f"⟨{_form(r.form)}, {_form(r.base)}, {_form(r.reads)}, {_form(r.kappa)}⟩"
+
+
+def _lean_frows(rows: list[FRow]) -> str:
+    return "[" + ", ".join(map(_lean_frow, rows)) + "]"
+
+
+def _lean_fixed_point(c: FixedPointCertificate) -> str:
+    problems = fixed_point_problems(c)
+    if problems:
+        raise ValueError(f"invalid fixed-point certificate: {problems}")
+    lines = [f"/-- The previous-solve fixed point (`frozen_reads.greatest`). Axes w: [{', '.join(c.axes)}]; reads t: "
+             f"[{', '.join(c.reads)}]; uninterpreted constants κ: [{_comment(', '.join(c.kappa))}]. -/",
+             "def fixedPoint : FixedPoint where",
+             "  names := [" + ", ".join(f'"{n}"' for n in c.names) + "]",
+             "  rows := [" + ",\n    ".join(map(_lean_frow, c.rows)) + "]",
+             "  splits := [" + ", ".join(map(_lean_frows, c.splits)) + "]",
+             "  minima := [" + "".join(
+                 f"\n    ⟨{m}, {_lean_frows(pieces)}, {'true' if s else 'false'}⟩"
+                 f"{',' if k < len(c.minima) - 1 else ''}  -- {c.names[m]}"
+                 for k, (m, pieces, s) in enumerate(c.minima)) + "\n  ]",
+             f"  bounds := {c.bounds}",
+             "  solvedRows := [" + ",\n    ".join(
+                 f"({_lean_frow(r)}, {'none' if k is None else f'some {k}'})" for r, k in c.solved_rows) + "]",
+             "  solvedSplits := [" + ", ".join(map(_lean_frows, c.solved_splits)) + "]"]
+    return ("\n".join(lines) + "\n\nset_option maxRecDepth 100000 in\n"
+            "/-- Kernel evaluation of the fixed-point checker. -/\n"
+            "theorem fixed_point_check : fixedPointCheck fixedPoint = true := by decide +kernel\n\n"
+            "set_option maxRecDepth 100000 in\n"
+            "/-- Negative control: every piece's read exponents negated (pieces that shrink as reads fall). -/\n"
+            "theorem fixed_point_rejects_flipped : fixedPointCheck { fixedPoint with minima := fixedPoint.minima.map "
+            "fun m => { m with pieces := m.pieces.map fun q => { q with reads := smul (-1) q.reads } } } = false := "
+            "by decide +kernel\n\n")
+
+
 def _sparse(point: list[Fraction]) -> str:
     """A point as Lean's `dense n [(i, v), ...]` (its non-zero entries; the rest read as 0)."""
     entries = ", ".join(f"({i}, {_qs(v)})" for i, v in enumerate(point) if v != 0)
@@ -866,6 +1058,7 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
         if problems:
             raise ValueError(f"{name} {u.label}: invalid uniqueness certificate: {problems}")
     _uniqueness_controls(uniqueness)      # raises if the checker's negative controls are not rejected
+    fixed = calls[0].fixed_point if calls else None
     body = "\n".join(_lean_cert(cert, call) + "\n" + _lean_pruning(k, call)
                      for k, (cert, call) in enumerate(zip(certs, calls)))
     rendered_searches = [_lean_search(k, search) for k, search in enumerate(derivation.certificates)
@@ -879,10 +1072,12 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
     return (f"/- GENERATED by `python -m tensor_engine.claims.solver_certificates --write`: LP certificates and\n"
             f"   uniqueness data (fixed-pivot bounds, symmetries, trade-offs, face bounds) of "
             f"{description}, one per `_solve_axis`\n"
-            "   call of its final `_solve`. Do not edit. -/\n"
-            "import TensorEngine.Proofs.Solver.Pruning\n\n"
+            "   call of its final `_solve`"
+            + (", and its previous-solve fixed point (`frozen_reads.greatest`)" if fixed else "") + ". Do not edit. -/\n"
+            f"import TensorEngine.Proofs.Solver.{'FixedPoint' if fixed else 'Pruning'}\n\n"
             f"namespace TensorEngine.Solver.{name}\n\nopen TensorEngine.Solver\n\n"
             f"{body}\n"
+            + (_lean_fixed_point(fixed_point(*fixed)) if fixed else "")
             + (f"def searches : List SearchCertificate := [{', '.join(label for _, label in rendered_searches)}]\n\n"
                "set_option maxRecDepth 100000 in\n"
                "/-- Kernel evaluation of every retained exhaustive union search. -/\n"
