@@ -76,23 +76,25 @@ def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:
 
 def _lower_sides(d, grads, axis: str, unattained: dict) -> dict[tuple[str, str], Bound]:
     """The changes of ``d`` attained along ``axis`` (not in ``unattained``) and the gradients of ``grads`` attained only
-    through an assumption ``d`` reads only upper-free (`Derivation.lower_uses`): upper bounds where it fails."""
+    through an assumption ``d`` reads only upper-free (`Derivation.lower_uses`) and does not state for them: upper
+    bounds, its failure the open side."""
     out = {}
     weak = gradient_attainment(grads)[0]
-    for name in sorted(d.lower_uses):
+    stated = {s.name for s in d.stated}
+    for name in sorted(set(d.lower_uses) - stated):
         parts, rested = lower_parts(d, frozenset({name})), lower_parts(grads, frozenset({name}))
-        stated = next(s for use, _ in parts.rested.sides + rested.rested.sides for s in use.stated if s.name == name)
+        assumption = next(s for use, _ in parts.rested.sides + rested.rested.sides for s in use.stated if s.name == name)
         why = f"attained only through `{name}`'s lower side, read only upper-free (`lower_sides`)"
         for tensor, delta in d.delta.items():
             if delta is None or ("delta", tensor) in unattained or ("delta", tensor) in out:
                 continue
             floor, rest = parts.attained.get(tensor), parts.unattained.get(tensor)
             if tensor in parts.unattained and (floor is None or floor.get(axis) < delta.get(axis)):
-                out["delta", tensor] = Bound(UPPER, why, stated, floor if floor is not None and (
+                out["delta", tensor] = Bound(UPPER, why, assumption, floor if floor is not None and (
                     rest is None or rest.get(axis) < floor.get(axis)) else None)
         for key, lanes in rested.grad.items():
             if key not in weak and key not in out and dominance(*lanes) == 2:
-                out[key] = Bound(UPPER, why, stated)
+                out[key] = Bound(UPPER, why, assumption)
     return out
 
 
