@@ -2641,8 +2641,8 @@ def _count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) 
 
 
 def _raw_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) -> tuple[Mono, ...] | None:
-    """An upper bound on a per-example count's scale, the max of these terms (negative powers kept: a divisor's scale
-    is exact only unclamped): of a layout entry or `count_value` expression ("batch" is one per example, "infer", a
+    """An upper bound on a per-example count's scale, the max of these terms, negative powers kept (a divisor needs
+    its exact scale, not a clamped one): of a layout entry or `count_value` expression ("batch" is one per example, "infer", a
     batch axis that may hold merged positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a
     remainder, a slice of a growing count from a start or to a stop it does not bound, a divisor that is a sum, a
     convolution whose window grows)."""

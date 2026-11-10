@@ -921,6 +921,8 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
         ("floordiv", g.seq, Mono.of(seq=1, width=-1)),))), MLP_PARAMS),
     "T // (T // width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("floordiv", g.seq, ("floordiv", g.seq, Mono.of(width=1))),))), MLP_PARAMS),
+    "(T // width)[:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", ("floordiv", g.seq, Mono.of(width=1)), None, -1, None),))), MLP_PARAMS),
     "T // T[::width]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
         ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
     "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
