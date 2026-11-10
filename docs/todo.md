@@ -98,8 +98,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
   Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
-  alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
-  (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
+  alone. Training symmetries (task 122) discharge no trained reading: the loss has no flip negating one routed member
+  (trained members correlate, executed) or one LayerNorm coordinate (centring), and the paired activations are not odd.
+  Open: split uncorrelated selected members (ROUTE_FORWARD at init, the flip term at trained scale) and LayerNorm
+  uncorrelated coordinates (first step only) into per-phase readings; trained and cotangent dependence; per-position
   atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
   bias: the UNet); the 26 Z-dot uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
   Spread routing over fixed members needs a score floor at a positive constant; a softmax or a sigmoid of unbounded
