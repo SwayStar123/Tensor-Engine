@@ -178,7 +178,7 @@ def _w_in_steps(monkeypatch, width, steps=4, batch=32, seed=0):
     return rows
 
 
-def test_executed_w_in_has_frobenius_theta_one_at_every_width(monkeypatch):
+def test_executed_w_in_frobenius_lies_between_the_capture_and_the_bound(monkeypatch):
     runs = {w: _w_in_steps(monkeypatch, w) for w in (64, 256, 1024)}
     for width, rows in runs.items():
         for frobenius, operator, kappa, r in rows:

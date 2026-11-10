@@ -28,7 +28,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
                                  "TensorEngine.Proofs.UpdateActions.Statements")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "Rules.Actions.nsIter_opBound", "Rules.Actions.orthogonalise_frobenius", "Rules.Actions.exists_orth_diag", "Rules.Actions.actions_of_opBound",
+    "Rules.Actions.nsIter_opBound", "Rules.Actions.orthogonalise_frobenius", "Rules.Actions.exists_orth_diag",
+    "Rules.Actions.actions_of_opBound",
     "Rules.Actions.actions_of_frobenius", "Rules.Actions.actions_of_directions", "Rules.Actions.actions_of_adam",
     "Rules.Actions.actions_of_lion", "Rules.Actions.actions_of_muon", "Rules.Actions.actions_of_sgd",
     "Rules.Actions.actions_of_sign_coherent", "Rules.Actions.EQ_linRV_coherent_le",
@@ -321,7 +322,8 @@ SGD_ACTIONS = Claim(
     lean_identity="Rules.Actions.SgdActionsStatement",
 )
 
-CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, MUON_FROBENIUS_BOUND, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
+CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, MUON_FROBENIUS_BOUND, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION,
+          SIGN_GAUSSIAN_MODEL,
           UPDATE_GAINS_COVER,
           ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)
 

@@ -28,8 +28,8 @@ import torch
 from tensor_engine import ADAM, LION, MUON, SGD, Mono, rules
 from tensor_engine.calculus import Orthogonal
 from tensor_engine.claims import (ADAM_ACTIONS, ADAM_DIRECTION_BOUND, BOUNDED_MATRIX_ACTION, MUON_ACTIONS,
-                                  MUON_FROBENIUS_BOUND, MUON_OPERATOR_NORM, SGD_ACTIONS, SIGN_COHERENT_ACTIONS, SIGN_GAUSSIAN_MODEL, SIGN_ROW_ACTION,
-                                  UPDATE_GAINS_COVER)
+                                  MUON_FROBENIUS_BOUND, MUON_OPERATOR_NORM, SGD_ACTIONS, SIGN_COHERENT_ACTIONS,
+                                  SIGN_GAUSSIAN_MODEL, SIGN_ROW_ACTION, UPDATE_GAINS_COVER)
 from tensor_engine.claims.updates import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
@@ -106,8 +106,8 @@ def _sequences(rng, T):
 # ----- the claims' statements --------------------------------------------------------------------------------------
 
 def test_claims_statements():
-    claims = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, MUON_FROBENIUS_BOUND, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
-              UPDATE_GAINS_COVER,
+    claims = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, MUON_FROBENIUS_BOUND, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION,
+              SIGN_GAUSSIAN_MODEL, UPDATE_GAINS_COVER,
               ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)
     for claim in claims:
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
