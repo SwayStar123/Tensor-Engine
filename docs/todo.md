@@ -92,8 +92,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
-- **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them (195 models, 7296 unchecked before
-  #164 / #167 / #168 / #169; triage in #155). Open, by reach:
+- **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them over 195 models: 7382 unchecked at
+  master, 6593 after #167 / #164 / #168 / #169 (triage in #155). Open, by reach:
   - Attainment by the dominating path: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
     it, whatever dominates (`COEFFICIENT_GRADIENT`, `SINKHORN_STEP_DERIVATIVE`, `ROUTE_FLIP` too). It blocks the
     upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
