@@ -59,7 +59,8 @@ from tools import test_select
 
 ROOT = Path(__file__).parent.parent
 CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
-CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
+CHANGED_SELECTION = pytest.StashKey[list]()
+FREEZING = pytest.StashKey[bool]()      # whether this run freezes survivors (`module_boundary`): nothing was frozen     # --changed-since: the test files to collect
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
@@ -452,6 +453,7 @@ def merged_times(table, seconds, ran):
 
 
 def pytest_configure(config):
+    config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
@@ -501,23 +503,27 @@ def pytest_runtest_protocol(item, nextitem):
     with prebuild.running(item):
         result = yield
     if nextitem is None or nextitem.module is not item.module:
-        module_boundary()
+        module_boundary(item.config)
     return result
 
 
 def pytest_unconfigure(config):
-    gc.unfreeze()       # `module_boundary`'s freezes end with the run (a nested run's caller collects again)
+    if config.stash.get(FREEZING, False):
+        gc.unfreeze()       # `module_boundary`'s freezes end with the run
 
 
-def module_boundary():
+def module_boundary(config):
     """A module's end: cached values and a failure's frames dropped, every cyclic garbage collected (also among
-    survivors of earlier boundaries since released, e.g. an outer test's at a nested run's), the survivors frozen out
-    of later collections, the freed pages returned."""
+    survivors of earlier boundaries since released), the survivors frozen out of later collections where the run
+    freezes (`FREEZING`), the freed pages returned."""
     sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None
     cached.clear()
-    gc.unfreeze()
+    freezing = config.stash[FREEZING]
+    if freezing:
+        gc.unfreeze()
     gc.collect()
-    gc.freeze()
+    if freezing:
+        gc.freeze()
     release_freed_memory()
 
 
