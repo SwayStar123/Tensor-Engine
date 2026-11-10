@@ -175,7 +175,7 @@ class Keymask(Primitive):
         return [False] + [True] * (len(op.inputs) - 1), None
 
     def gradient_share(self, op, index, reach, inputs, output):
-        return reach.within(masked_support(op.output), op.output.name)     # a masked score gets none
+        return reach.within(masked_support(op.output, output), op.output.name)     # a masked score gets none
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)                       # the scores, or the selector (a changed selection)

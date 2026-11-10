@@ -156,7 +156,7 @@ class SinkSoftmax(Primitive):
     def gradient_share(self, op, index, reach, inputs, output):
         if reach.share != ONE:
             return super().gradient_share(op, index, reach, inputs, output)
-        return masked_support(op.inputs[0])     # a logit at -inf has weight 0 and gets no gradient
+        return masked_support(op.inputs[0], inputs[0])     # a logit at -inf has weight 0 and gets no gradient
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return d[0] or dp

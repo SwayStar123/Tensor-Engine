@@ -563,3 +563,26 @@ def test_a_temperature_before_a_fixed_window_reads_like_at_a_fixed_length(gradie
         assert actual.params[name].grad == expected.params[name].grad
         assert actual.params[name].mu == expected.params[name].mu
     assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+def _uncontracted(length: Mono) -> Graph:
+    """A learned temperature on pair scores no contraction counts (a graph input), windowed, softmaxed and attended."""
+    graph = Graph(seq=length)
+    head = graph.dim("head", width=1)
+    scores = graph.input("scores", head, encoding="dense")
+    scores.layout = ("batch", length, length, head)
+    values = graph.input("values", head, encoding="dense")
+    masked = graph.keymask(graph.gain(scores, "temperature", ()), "window", "window", count=4)
+    graph.loss(graph.linear(graph.attend(graph.softmax(masked, "probs", mask="none"), values, "attended"),
+                            graph.dim("out"), "W_o"))
+    return graph
+
+
+def test_a_mask_over_uncontracted_scores_at_fixed_positions_reaches_them_all():
+    """At a fixed count every shown support is Theta(all) of it, with no contraction to count it out of; at a growing
+    one the mask's share needs the scores' pair counts, so it refuses."""
+    fixed = _uncontracted(Mono())
+    bind(fixed)
+    assert fixed.tensors["temperature"].producer.attrs["loss_ratio"] == ONE
+    with pytest.raises(ValueError, match="have no contraction to count them out of"):
+        bind(_uncontracted(Mono.of(length=1)))

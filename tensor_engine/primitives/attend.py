@@ -190,7 +190,7 @@ class Attend(Primitive):
         logits = weights_logits(weights)
         if reach.share != ONE or index == 1 and logits is None and visible_counts(weights, ZERO) is not None:
             return super().gradient_share(op, index, reach, inputs, output)
-        return FULL if index == 0 or logits is None else Reach.of(masked_support(logits).keys)
+        return FULL if index == 0 or logits is None else Reach.of(masked_support(logits, inputs[0]).keys)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or d[1]                     # dP v1 + P0 dv
