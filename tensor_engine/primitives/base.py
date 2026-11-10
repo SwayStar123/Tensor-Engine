@@ -699,6 +699,13 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
+    def read_region(self, op: Op, index: int) -> dict[int, tuple[Fraction, Fraction]] | None:
+        """A superset of the coordinates of input ``index`` the output depends on (so of the support of every gradient
+        the op sends it), exact at every size: per executed axis counted from the end (-1 the last), the half-open
+        fraction [lo, hi) of its extent n whose indices [round(lo n), round(hi n)) are read, every other axis whole
+        (`noncancellation`). None: not known (default)."""
+        return None
+
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
         ``along`` is what a sum over a growing count reads (`assumptions.subgaussian_input`'s induction); bounded data
