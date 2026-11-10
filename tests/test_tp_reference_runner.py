@@ -17,7 +17,6 @@ from experiments import tp_reference as runner
 from experiments.fuzz.graphs import random_recipe
 from experiments.fuzz.run import RETRIED, Undecided, _map, read_lines, timed_record
 from experiments.timed import Overtime, WorkerLost, timed_call
-from tests.synthetic_worker import _synthetic_worker
 from experiments.tp_reference import (format_summary, generic_bases, shrink_tasks, still_real, summary,
                                       verdict_family)
 from tensor_engine import ADAM, SGD, Graph, Mono
@@ -25,6 +24,7 @@ from tensor_engine.primitives import of
 from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.tp.reference import POSITIONS
 from tensor_engine.tp.tape import check_regroups
+from tests.synthetic_worker import _synthetic_worker
 
 
 def _row(quantity, name, kind, verdict, op_kind="act"):
@@ -224,7 +224,7 @@ def hang_seconds():
     """A deadline that outlasts the worker's startup on this machine now (three times a measured clean run)."""
     start = time.monotonic()
     timed_call(_synthetic_worker, ("startup",), 120)
-    return max(3.0, 3 * (time.monotonic() - start))
+    return max(5.0, 3 * (time.monotonic() - start))
 
 
 def _nested_timed_worker(args):
