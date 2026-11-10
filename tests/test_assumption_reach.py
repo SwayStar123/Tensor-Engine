@@ -1,0 +1,198 @@
+"""The assumption-reach tool (`tools/assumption_reach.py`) counts what a derivation rests on, by rung and family."""
+import json
+from dataclasses import replace
+from functools import cache
+
+import pytest
+
+from tensor_engine import derive_for, parameterize
+from tensor_engine.assumptions import Rung, Stated
+from tensor_engine.claims import CLAIMS
+from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
+                                   rank_cases)
+from tools import assumption_reach as reach
+
+MODELS = [(graph, optimizer) for graph in ("mlp2_relu", "attn_plain") for optimizer in ("sgd", "adam")]
+CAPTURE_MODELS = [("mlp2_relu", "muon")]
+LABELS = [f"{graph} / {optimizer} / default" for graph, optimizer in MODELS]
+
+
+@cache
+def derived(graph, optimizer):
+    d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer], ASSUMPTIONS["default"])
+    return d, [parameterize(d, OPTIMIZERS[optimizer], gauge, ts) for gauge, ts in RULE_SETTINGS]
+
+
+def by_rung(data):
+    return {rung: sum(1 for a in data.values() if a["rung"] == rung) for rung in Rung}
+
+
+@pytest.mark.parametrize("graph, optimizer", MODELS + CAPTURE_MODELS)
+def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
+    d, rules_list = derived(graph, optimizer)
+    _, data = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    assert {s.name for s in d.stated} <= data.keys()
+    for param, items in d.param_stated.items():
+        for s in items:
+            assert param in data[s.name]["params"]
+    for rules in rules_list:
+        for param, rule in rules.items():
+            for s in rule.assumes:
+                assert param in data[s.name]["params"]
+    for param, capture in d.capture.items():
+        for s in capture.stated:
+            assert param in data[s.name]["params"]
+    for name, a in data.items():
+        for param in a["params"]:
+            assert (name in {s.name for s in d.param_stated.get(param, ())}
+                    or (param in d.capture and name in {s.name for s in d.capture[param].stated})
+                    or any(name in {s.name for s in rules[param].assumes} for rules in rules_list if param in rules))
+    stated = {s.name: s for s in (*d.stated, *(s for items in d.param_stated.values() for s in items),
+                                  *(s for capture in d.capture.values() for s in capture.stated),
+                                  *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
+    assert data.keys() == stated.keys()
+    assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
+
+
+def test_models_are_the_grid_and_rank_labels():
+    labels = [f"grid:{label}" for label, *_ in derivation_cases()] + [f"rank:{label}" for label, *_ in rank_cases()]
+    assert reach.models(True) == labels
+
+
+def test_rests_on_raises_on_a_conflicting_duplicate_name():
+    d, rules_list = derived("attn_plain", "adam")
+    first = d.stated[0]
+    clash = replace(d, stated=(*d.stated, replace(first, irreducible="a fact about the data", proved=(), check="")))
+    with pytest.raises(ValueError, match="named"):
+        reach.rests_on(clash, rules_list)
+
+
+def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(reach, "models", lambda golden_only: [f"grid:{label}" for label in LABELS[:2]])
+    path = tmp_path / "reach.json"
+    reach.main(["--golden-only", "--jobs", "1", "--json", str(path)])
+    dump = json.loads(path.read_text(encoding="utf-8"))
+    assert dump.keys() == {f"grid:{label}" for label in LABELS[:2]}
+    for model, data in dump.items():
+        assert data == reach.analyse(model)[1]
+    out = capsys.readouterr().out
+    assert "corpus: skipped (--golden-only)" in out
+    assert all(f"| {model} |" in out for model in dump)
+    reach.main(["--golden-only", "--jobs", "1", "--compare", str(path)])
+    assert f"| unchecked | {reach.headline(dump)['unchecked']} | {reach.headline(dump)['unchecked']} |" in \
+        capsys.readouterr().out
+
+
+def test_heaviest_first_puts_the_larger_graph_first_and_keeps_every_model():
+    graphs = {label: len(GRAPHS[label.split(" / ")[0]]().ops) for label in LABELS}
+    ordered = reach.heaviest_first([f"grid:{label}" for label in LABELS])
+    assert sorted(ordered) == sorted(f"grid:{label}" for label in LABELS)
+    sizes = [graphs[model.removeprefix("grid:")] for model in ordered]
+    assert sizes == sorted(sizes, reverse=True)
+
+
+def test_analyse_of_an_unknown_corpus_case_raises():
+    with pytest.raises(KeyError):
+        reach.analyse("corpus:no such case")
+
+
+def test_analyse_of_an_unknown_model_raises():
+    with pytest.raises(KeyError):
+        reach.analyse("grid:no such model")
+    with pytest.raises(ValueError, match="unknown model kind"):
+        reach.analyse("other:x")
+
+
+@pytest.mark.parametrize("field, value, rung", [("proved", (next(iter(CLAIMS)),), Rung.PROVED),
+                                                ("check", "conformance", Rung.CHECKED),
+                                                ("irreducible", "a fact about the data", Rung.IRREDUCIBLE)])
+def test_one_discharged_assumption_moves_exactly_that_one(field, value, rung):
+    d, rules_list = derived("attn_plain", "adam")
+    before = reach.describe(reach.rests_on(d, rules_list))
+    target = next(s for s in d.stated if s.rung is Rung.STATED)
+
+    def move(items):
+        return tuple(replace(s, **{field: value}) if s.name == target.name else s for s in items)
+
+    moved = replace(d, stated=move(d.stated), param_stated={p: move(items) for p, items in d.param_stated.items()})
+    moved_rules = [{p: replace(rule, assumes=move(rule.assumes)) for p, rule in rules.items()} for rules in rules_list]
+    after = reach.describe(reach.rests_on(moved, moved_rules))
+    assert after.keys() == before.keys()
+    assert after[target.name]["rung"] == rung
+    changed = {name for name in before if before[name] != after[name]}
+    assert changed == {target.name}
+    expected = by_rung(before)
+    expected[Rung.STATED] -= 1
+    expected[rung] += 1
+    assert by_rung(after) == expected
+    assert reach.unchecked(after) == reach.unchecked(before) - 1
+
+
+def test_every_family_reported_is_in_the_inventory():
+    for label in LABELS:
+        _, data = reach.analyse(f"grid:{label}")
+        assert {a["family"] for a in data.values()} <= set(reach.inventory())
+
+
+def test_an_instance_matching_no_family_raises():
+    with pytest.raises(ValueError, match="matches no family"):
+        reach.describe({"no such assumption anywhere": (Stated("no such assumption anywhere", "s"), [])})
+
+
+def test_prefix_instances_resolve_to_their_longest_family():
+    prefixes = [n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK)]
+    assert prefixes
+    for prefix in prefixes:
+        assert reach.family(prefix.removesuffix(reach.PREFIX_MARK) + "some tensor") in prefixes
+
+
+def test_compare_reports_the_difference_of_two_dumps():
+    dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
+    before = {"m": dumps[0], "gone": dumps[1]}
+    after = {"m": {name: dict(a, rung=Rung.PROVED.value) for name, a in dumps[0].items()}, "new": dumps[1]}
+    text = reach.compare(before, after)
+    assert f"| m | {reach.unchecked(before['m'])} | {reach.unchecked(after['m'])} |" in text
+    assert f"| gone | {reach.unchecked(before['gone'])} | - |" in text
+    assert f"| new | - | {reach.unchecked(after['new'])} |" in text
+    h0, h1 = reach.headline(before), reach.headline(after)
+    assert f"| unchecked | {h0['unchecked']} | {h1['unchecked']} |" in text
+    assert h1["unchecked"] < h0["unchecked"]
+    for name, family in reach.family_reach(before).items():
+        assert f"| {name} | {len(family['models'])} | " in text
+
+
+def test_capture_premises_are_attributed_to_their_parameters():
+    d, _ = derived("mlp2_relu", "muon")
+    assert d.capture
+    _, data = reach.analyse("grid:mlp2_relu / muon / default")
+    for param, capture in d.capture.items():
+        assert capture.stated
+        for s in capture.stated:
+            assert param in data[s.name]["params"]
+
+
+def dump_of(*entries):
+    """{model: {assumption: described}} from (model, assumption, parameters) triples, all in one inventory family."""
+    name = next(n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK))
+    dump = {}
+    for model, instance, params in entries:
+        dump.setdefault(model, {})[name.removesuffix(reach.PREFIX_MARK) + instance] = {
+            "rung": Rung.STATED.value, "family": name, "params": params}
+    return name, dump
+
+
+def test_family_parameters_are_distinct_per_model():
+    name, dump = dump_of(("m", "first", ["shared"]), ("m", "second", ["shared", "other"]), ("n", "first", ["shared"]))
+    assert reach.family_reach(dump)[name]["params"] == 2 + 1
+
+
+def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
+    name, dump = dump_of(("m", "first", ["p"]))
+    rows = reach.family_reach(dump)
+    assert rows.keys() == set(reach.inventory())
+    assert all(not e["models"] and not e["params"] for f, e in rows.items() if f != name)
+    text = reach.report(dump, True)
+    unexercised = [f for f in reach.inventory() if f != name]
+    assert unexercised
+    for f in unexercised:
+        assert f"| {f} | unexercised | 0 | 0 |" in text
