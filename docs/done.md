@@ -7,7 +7,7 @@
 - **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
   may depend on, exact parity per certified flip (`Primitive.flip_parity`) and slice-wise oddness; init-only readings
   discharged per use (`Primitive.certificates`). Symmetric activation input 123 → 13 models, spread routing 20 → 22 (the
-  fixed-member bracket now needs a positive score floor): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
+  fixed-member bracket now needs scores floored at a positive constant and capped): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
   slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
   its energy spread at two widths (4 graphs), not as an exchangeability test.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
