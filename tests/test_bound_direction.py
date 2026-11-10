@@ -6,7 +6,8 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, rules
-from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, COEFFICIENT_GRADIENT_INDEPENDENCE, Stated
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                                       Stated)
 from tensor_engine.claims.core import (LOWER_MARK, bound_sides, lower_marks, reading_at, reading_without,
                                        regimes_read)
 from tensor_engine.claims.streammix import COEFFICIENT_GRADIENT

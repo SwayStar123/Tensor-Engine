@@ -527,7 +527,8 @@ def test_mlp_entry_provenance():
     assert {name: {coefficient: set(dependencies) for coefficient, dependencies in entries.items()}
             for name, entries in loaded.provenance.items()} == mlp_dependencies
     assert mlp_data["provenance"]["method"] == "single-toggle ablation"
-    assert mlp_data["provenance"]["stated_items"] == "assumption:without where a reading uses its upper side, else global"
+    assert mlp_data["provenance"]["stated_items"] == (
+        "assumption:without where a reading uses its upper side, else global")
     assert any(label.startswith("assumption:init_coherent:")
                for label in mlp_data["provenance"]["requires"])
 

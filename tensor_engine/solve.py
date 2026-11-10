@@ -2502,8 +2502,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     from .provenance import memoized     # cycle: provenance imports solve
     with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
         d = _derive_for(graph, optimizer, assumptions, init_independent_of, init)
-    return _read_without(d, assumptions, partial(_called_without, derive_for, assumptions, graph=graph,
-                                                 optimizer=optimizer, init_independent_of=init_independent_of, init=init))
+    rederive = partial(_called_without, derive_for, assumptions, graph=graph, optimizer=optimizer,
+                       init_independent_of=init_independent_of, init=init)
+    return _read_without(d, assumptions, rederive)
 
 
 def _read_without(d: Derivation, assumptions: Assumptions, rederive: Callable) -> Derivation:
