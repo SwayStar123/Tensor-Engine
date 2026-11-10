@@ -3,16 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-10 — Fixed-K Newton-Schulz: the upper half is proved for every input, the saturated premise fails past a^(2K)
+## 2026-11-10 — Fixed-K Newton-Schulz: the saturated-branch premise is false past rank a^(2K), proved
 
-Task 120. `muon_frobenius_bound`: the executed quintic has ||O||_F^2 <= (121/100)^2 min(m, n) and, rank-free,
-<= a^(2K) (a = 3.4445; 2.35e5 at K = 5) for every input, so at most a^(2K) / lo^2 directions sit in the band: the
-saturated branch's Theta(1) fraction of r is false past r of order a^(2K) (a flat spectrum leaves the band near
-r = 4.4e5). A plain Muon matrix's lr reads only the operator norm (r cancels between entry and flat gain); its entry
-scale still feeds trained scales and crossovers, where nothing records the bound side, so the lower half stays stated
-except at a fixed stored fan and counted rank, where kappa_in <= ||O||_F^2 makes the stated capture entail it
-(a read `ExactRank` below a fixed vocab is not fixed: ||O||_F^2 grows with width there, measured; a fused step held
-slice by slice needs every slice in the band, which fails under a dominant slice, measured on mHC's projection).
+Task 120, `muon_frobenius_bound` (Lean, the op's exact-real instance). For every input, ||O||_F^2 <= a^(2K)
+(a = 3.4445; 2.35e5 at K = 5), so at most a^(2K) / lo^2 directions can sit in the band: a Theta(1) fraction of r is
+impossible past r of order a^(2K) (a flat spectrum leaves the band near r = 4.4e5). Also ||O||_F^2 <= 1.21^2 min(m, n):
+at a fixed stored fan and counted rank the stated capture entails both spectrum statements. Elsewhere they stay: an
+entry scale read by trained scales records no bound side; a read rank growing below a fixed vocab and a fused step
+held slice by slice each broke a first draft (measured).
+
 ## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
 
 P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),

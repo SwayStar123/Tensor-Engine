@@ -105,7 +105,8 @@ MUON_OPERATOR_NORM = Claim(
                "the transposed case is the same iterate), and the scalar orbit bound p^k(s) <= 121/100 on [0, 1] "
                "(p(t) = a t + b t^3 + c t^5, the upper half of `spectral_entry_scale`'s orbit bounds) bounds every "
                "eigenvalue d_j = s_j^2. An upper bound only: it does not say the singular values are near 1 (small ones "
-               "come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`)."),
+               "come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`). Exact "
+               "real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py)."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
@@ -126,7 +127,9 @@ MUON_FROBENIUS_BOUND = Claim(
                "of the normalised input (sum <= 1) one step maps d to phi(d) = d (a + b d + c d^2)^2, so ||O||_F^2 = "
                "Sum phi^k(d); (a) is phi^k(d) <= 1.21^2 over min(m, n) eigenvalues (the step commutes with "
                "transposition), (b) is p(s) <= a s on [0, 1.21] (b + c s^2 <= 0), hence phi^k(d) <= a^(2k) d. Upper "
-               "bounds only."),
+               "bounds only, in exact real arithmetic (the op's real instance): the float iteration torch runs (its "
+               "dtype and matmul accumulation order) matches it to rounding only, checked by "
+               "tests/test_lean_differential_updates.py, not proved."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
