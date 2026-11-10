@@ -2,8 +2,8 @@
 random graphs, under SGD and Adam (the default `derive_for` derivation) and Muon (`derive_in_limit_regime`).
 
 One JSON line per attempt in ``records.jsonl`` under ``--out``. A resume repeats only the attempts a deadline or a lost
-worker cut short (`fuzz.run.RETRIED`): every other outcome is final for its code, settings and optimizer. Summaries use
-one observation per run identity.
+worker cut short (`fuzz.run.RETRIED`, which includes a native crash or OOM kill) on every resume; an in-worker
+exception is final for its code, settings and optimizer. Summaries use one observation per run identity.
 
     python -m experiments.tp_reference run --out results/tp_reference --workers 2
     python -m experiments.tp_reference summarize --out results/tp_reference
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import json
 import random
 import re
@@ -21,6 +22,8 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import asdict
 from pathlib import Path
+
+import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
@@ -166,21 +169,25 @@ def tasks(sources, seeds) -> list[tuple[str, str]]:
     return out
 
 
-# what determines a run's result: the engine, the sweep's modules, and the zoo's and corpus's graph definitions
-SOURCES_HASHED = ("experiments/tp_reference.py", "experiments/regroup_bases.py", "experiments/tp_engine_check.py",
-                  "experiments/fuzz/graphs.py", "experiments/fuzz/run.py", "experiments/fuzz/shrink.py",
-                  "experiments/fuzz/gate.py", "tools/desiderata_scan.py", "tests/tp_models.py",
-                  "tests/test_community_model_corpus.py", "pyproject.toml")
+LAZY_SOURCES = ("tools.desiderata_scan", "tests.test_community_model_corpus")     # imported by `zoo` and `corpus`
+
+
+def first_party_files(root: Path, modules) -> list[Path]:
+    """Source files of the modules defined under ``root`` (a relative ``__file__`` is no source)."""
+    files = {Path(f).resolve() for m in modules if (f := getattr(m, "__file__", None)) and f.endswith(".py")
+             and Path(f).is_absolute()}
+    return sorted(f for f in files if f.is_relative_to(root) and f.is_file())
 
 
 def code_identity() -> str:
-    """Hash the contents (uncommitted changes included) of the engine and of `SOURCES_HASHED`."""
+    """Hash torch's version, pyproject.toml and the contents (uncommitted changes included) of every first-party
+    module loaded once the graph sources are imported."""
     root, digest = Path(__file__).resolve().parents[1], hashlib.sha256()
-    engine = (p for p in (root / "tensor_engine").rglob("*") if p.is_file() and p.suffix in (".py", ".json"))
-    for path in sorted(engine, key=lambda p: p.relative_to(root).as_posix()):
+    for name in LAZY_SOURCES:
+        importlib.import_module(name)
+    digest.update(torch.__version__.encode() + b"\0" + (root / "pyproject.toml").read_bytes() + b"\0")
+    for path in first_party_files(root, list(sys.modules.values())):
         digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
-    for name in SOURCES_HASHED:
-        digest.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
     return digest.hexdigest()
 
 

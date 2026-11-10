@@ -108,7 +108,7 @@ class _Overtime(TimeoutError):
 
 
 class WorkerLost(RuntimeError):
-    """A disposable worker died without reporting (killed, or exited before its result): infrastructure, not the task."""
+    """A disposable worker died without reporting (killed, or exited early): infrastructure, not the task."""
 
 
 class Undecided(Exception):
@@ -289,9 +289,9 @@ def still_refused(status: str, family: str, builder: str | None, op_kind: str | 
 
 def budgeted_shrink(recipe: Recipe, fails, budget: int) -> dict:
     """`shrink_recipe` with at most ``budget`` predicate calls (later calls count as passing; "exhausted" if any was
-    refused). `Undecided` stops the shrink; a candidate whose predicate raises anything else counts as passing, counted in ``predicate_errors`` with the first
-    message; one that raises on ``recipe`` itself is "crashed". The minimal recipe is confirmed once, outside the
-    budget."""
+    refused). `Undecided` stops the shrink; a candidate whose predicate raises anything else counts as passing,
+    counted in ``predicate_errors`` with the first message; one that raises on ``recipe`` itself is "crashed". The
+    minimal recipe is confirmed once, outside the budget."""
     calls, errors, first_error, cut = 0, 0, None, False
 
     def test(candidate: Recipe) -> bool:

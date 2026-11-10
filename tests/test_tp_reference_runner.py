@@ -1,10 +1,13 @@
 """`experiments.tp_reference`'s summary: real rows grouped by (quantity, op kind, verdict family), open rows one by
 one, out-of-reach entries and failed runs by reason family, row kinds per (source, optimizer)."""
+import ctypes
 import json
 import math
 import multiprocessing
 import os
 import random
+import subprocess
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,11 +56,13 @@ def test_summary_groups_real_rows_and_reasons():
         {"source": "fuzz", "graph": "4", "optimizer": "adam", "status": "out_of_reach", "rows": [], "out_of_reach": [
             {"name": "s9", "kind": "score_bias", "reason": "op kind 'score_bias' has no limit rule",
              "triage": "unsupported", "where": ""}]},
-        {"source": "corpus", "graph": "m", "optimizer": "muon", "status": "timed_out", "reason": "over the 1 s deadline"},
+        {"source": "corpus", "graph": "m", "optimizer": "muon", "status": "timed_out",
+         "reason": "over the 1 s deadline"},
     ]
     s = summary(records)
     assert dict(s["real"]) == {
-        ("forward", "act", "TP smaller"): ["zoo/a/sgd: h1 step 0 engine 0 TP -1/2", "zoo/a/sgd: h2 step 0 engine 0 TP -1/2"],
+        ("forward", "act", "TP smaller"): ["zoo/a/sgd: h1 step 0 engine 0 TP -1/2",
+                                           "zoo/a/sgd: h2 step 0 engine 0 TP -1/2"],
         ("forward", "linear", "TP LARGER"): ["zoo/a/sgd: W step 0 engine 0 TP -1/2"]}
     assert dict(s["kinds"]) == {("zoo", "sgd", "real"): 3, ("zoo", "sgd", "onset"): 1,
                                 ("zoo", "sgd", "nondegeneracy"): 1, ("zoo", "sgd", "bound"): 1,
@@ -77,7 +82,8 @@ def test_generic_bases_read_the_graph():
     g = Graph()
     vocab, d, one = g.dim("vocab"), g.dim("d", width=1), g.dim("one", base_size=1)
     h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
-    h = g.add(h, g.linear(g.input("pos", g.dim("ctx", base_size=4), encoding="position_index"), d, "pos_embed"), "with_pos")
+    pos = g.input("pos", g.dim("ctx", base_size=4), encoding="position_index")
+    h = g.add(h, g.linear(pos, d, "pos_embed"), "with_pos")
     g.loss(g.linear(g.linear(h, one, "squeeze"), vocab, "head"))
     assert generic_bases(g) == ({"vocab": 8, "d": 16, "one": 1, "ctx": 4}, {"stream": 2})
 
@@ -125,7 +131,8 @@ def test_generic_bases_split_a_dim_over_its_declared_part():
     """A reshape splitting a dim into (heads, head_dim) with head_dim declared: heads is the entries over head_dim."""
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim", base_size=4)
-    g.loss(g.linear(g.reshape(g.linear(g.input("x", g.dim("in")), d, "W"), (heads, head_dim), "split"), g.dim("out"), "V"))
+    split = g.reshape(g.linear(g.input("x", g.dim("in")), d, "W"), (heads, head_dim), "split")
+    g.loss(g.linear(split, g.dim("out"), "V"))
     base = generic_bases(g)[0]
     assert base["heads"] * base["head_dim"] == base["d"] and base["head_dim"] == 4
     check_regroups(g, base)
@@ -219,7 +226,7 @@ def _synthetic_worker(mode, marker=None):
     if marker is not None:
         Path(marker).write_text(str(os.getpid()))
     if mode == "hang":
-        time.sleep(120)  # native wait: the parent must terminate it
+        ctypes.CDLL(None).sleep(120)  # one native call no signal handler interrupts: the parent must terminate it
     if mode == "refuse":
         raise ValueError("synthetic failure")
     if mode == "crash":
@@ -236,7 +243,7 @@ def hang_seconds():
     """A deadline that outlasts the worker's startup on this machine now (three times a measured clean run)."""
     start = time.monotonic()
     _timed_call(_synthetic_worker, ("startup",), 120)
-    return max(5.0, 3 * (time.monotonic() - start))
+    return max(15.0, 3 * (time.monotonic() - start))
 
 
 def _nested_timed_worker(args):
@@ -428,24 +435,60 @@ def test_run_identity_includes_optimizer_and_settings_but_not_the_deadline():
     assert identity != runner.run_identity("other", settings, ADAM)
 
 
-def test_code_identity_tracks_what_determines_a_result_only(tmp_path, monkeypatch):
-    files = {"experiments/tp_reference.py": "# runner\n", "tests/tp_models.py": "# fixtures\n", "pyproject.toml": "# deps\n",
-             "tensor_engine/core.py": "# engine\n", "tensor_engine/data.json": "[]",
-             "tests/test_other.py": "# a test\n", "tools/other.py": "# a tool\n", "experiments/other.py": "# unrelated\n"}
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(exist_ok=True)
-        (tmp_path / name).write_text(text)
+def test_first_party_files_are_the_loaded_modules_under_the_root_only(tmp_path):
+    inside, other = tmp_path / "pkg" / "a.py", tmp_path.parent / "elsewhere.py"
+    inside.parent.mkdir()
+    inside.write_text("")
+    modules = [SimpleNamespace(__file__=str(inside)), SimpleNamespace(__file__=str(other)),
+               SimpleNamespace(__file__=str(tmp_path / "data.so")), SimpleNamespace()]
+    assert runner.first_party_files(tmp_path.resolve(), modules) == [inside.resolve()]
+
+
+def test_code_identity_hashes_the_lazily_imported_sources():
+    root = Path(runner.__file__).resolve().parents[1]
+    runner.code_identity()
+    loaded = {p.relative_to(root).as_posix() for p in runner.first_party_files(root, list(sys.modules.values()))}
+    assert {"tests/cached.py", "tests/tp_models.py", "tools/desiderata_scan.py"} <= loaded
+
+
+def test_code_identity_changes_with_a_hashed_file_and_torch(tmp_path, monkeypatch):
+    source = tmp_path / "module.py"
+    source.write_text("# a\n")
+    (tmp_path / "pyproject.toml").write_text("# deps\n")
     monkeypatch.setattr(runner, "__file__", str(tmp_path / "experiments" / "tp_reference.py"))
-    monkeypatch.setattr(runner, "SOURCES_HASHED", ("experiments/tp_reference.py", "tests/tp_models.py", "pyproject.toml"))
+    monkeypatch.setattr(runner, "first_party_files", lambda root, modules: [source])
     original = runner.code_identity()
-    for unrelated in ("tests/test_other.py", "tools/other.py", "experiments/other.py"):
-        (tmp_path / unrelated).write_text("# edited\n")
-        assert runner.code_identity() == original, unrelated
-    for relevant in ("tensor_engine/core.py", "tensor_engine/data.json", "experiments/tp_reference.py",
-                     "tests/tp_models.py", "pyproject.toml"):
-        before = runner.code_identity()
-        (tmp_path / relevant).write_text("# edited\n")
-        assert runner.code_identity() != before, relevant
+    source.write_text("# b\n")
+    edited = runner.code_identity()
+    assert edited != original
+    monkeypatch.setattr(runner.torch, "__version__", "0.0.0")
+    assert runner.code_identity() != edited
+
+
+_COVERAGE_PROBE = """
+import sys
+from pathlib import Path
+from experiments import tp_reference as r
+root = Path(r.__file__).resolve().parents[1]
+r.code_identity()
+hashed = set(r.first_party_files(root, list(sys.modules.values())))
+for source, names in (("corpus", r.corpus()), ("zoo", r.zoo()), ("fuzz", ["1"])):
+    for name in list(names)[:int(sys.argv[1])]:
+        try:
+            r.graph_of(source, name)
+        except Exception:       # a frontend refusal still imported what it needed
+            pass
+after = set(r.first_party_files(root, list(sys.modules.values())))
+print(*sorted(p.relative_to(root).as_posix() for p in after - hashed))
+"""
+
+
+def test_hashed_sources_cover_every_module_the_graph_sources_import():
+    """A module first imported while a graph is built (traced) must already be hashed by `code_identity`."""
+    root = Path(runner.__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", _COVERAGE_PROBE, "6"], cwd=root, capture_output=True, text=True,
+                          check=True, timeout=900)
+    assert done.stdout.strip() == "", f"modules imported after the identity was taken: {done.stdout}"
 
 
 @pytest.mark.parametrize("status", RETRIED + ("crashed",))
