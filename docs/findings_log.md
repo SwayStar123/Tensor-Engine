@@ -48,6 +48,7 @@ backward signal, and the smallest weight over heads is a power H^-β, not H^-o(1
 assumption now states that and the maxima (`tests/test_head_score_tails.py`). Not stated by the engine: exact
 conditional independence of head blocks, one-hot equivalence including P_00; maximality of a_X = 1 rests on the stated
 `unit loss gradient per coordinate`, which P43's a_X = 5/4 example (ℓ'(f_0) → 0) violates. Open: the positions axis.
+
 ## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
 
 #177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
