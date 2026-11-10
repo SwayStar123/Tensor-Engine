@@ -3,16 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; one-step uniform convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)
+## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)
 
 P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
 - **Noncancellation.** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
   two-sided derivative needs |v - mean v| >= eps |v| exactly. Spread does not give it (constant v), nor does
   repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)). Replaces the old clause.
-- **Uniform convergence.** Under a common Lipschitz bound on the loss derivatives, after one step the fixed-keys limits
-  hold uniformly over keys <= width^gamma iff gamma < 1/(2 beta) (beta the averaged-loss score rate, 1 at the derived
-  rate; sharp over all realizable Grams, not per family). For T >= 2 only gamma < 1/(2 beta e_T) is proved, with
-  e_T = T + (8T+2)(7^T-1)/6 (e_2 = 146).
+- **Uniform convergence.** For beta > 0 (the averaged-loss score rate, 1 at the derived rate), after T = 1 SGD step
+  the fixed-keys limits hold uniformly over realizable normalised Grams and over losses with |l'(0)| <= 1 and
+  a common Lipschitz constant L on l', over keys <= width^gamma, iff gamma < 1/(2 beta), the boundary excluded
+  (antipodal tokens). Sharp over that class, not for each model; beta <= 0 is not covered. For T >= 2 only
+  gamma < 1/(2 beta e_T) is proved, with e_T = T + (8T+2)(7^T-1)/6 (e_2 = 146).
 - **Conditional tail, refuted:** two steps at the equicorrelated critical rate give conditional score variance
   Omega(S/n), not polylog(n)/n (not stated by the engine).
 
@@ -43,9 +44,13 @@ bounded initial readout norm; S = 2 gives 2 at t = 1); 39 and 189 at t = 3, 4 ar
 
 P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` (now `HEAD_AVERAGED_SCORES`) literally:
 maxima over heads of scores, score changes and shares grow polylogarithmically, also from changes alone with a linear
-backward signal, and the smallest weight over heads is a power H^-β, not H^-o(1). `trained_attention_heads_finding`'s
+backward signal. The smallest weight over heads in row p is, at init, H^(-beta_p + o_P(1)), not H^-o(1); after t
+steps it is at least (p + 1)^-1 exp(-O_P(ln^k_t H)), with -log P_min = Theta_P(ln^3 H) at t = 1 and Theta_P(ln^5 H) at
+t = 2 in the attaining examples. All at fixed positions S, d and T, on frozen tokens, under canonical-rate SGD. `trained_attention_heads_finding`'s
 √(2 ln HT) init maximum was wrong (a product of Gaussians). Head averages, what the exponents read, converge; the
-assumption now states that and the maxima (`tests/test_head_score_tails.py`). Not stated by the engine: exact
+assumption now states that and the maxima (`tests/test_head_score_tails.py`). `rule_model_attn_plain_adam_trained`
+(+ natural, `head_share_sup`) keep N-independent `HeadSup`, M0, M1: refuted at growing heads, so no longer cited as
+this assumption; their polylog-in-H restatement is open. Not stated by the engine: exact
 conditional independence of head blocks, one-hot equivalence including P_00; maximality of a_X = 1 rests on the stated
 `unit loss gradient per coordinate`, which P43's a_X = 5/4 example (ℓ'(f_0) → 0) violates. Open: the positions axis.
 

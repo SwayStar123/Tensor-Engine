@@ -16,7 +16,7 @@ def head_softmax_extremes_identity : Prop :=
         (nhds (1 / (G.card : ℝ)))
 
 /-- A realisation satisfying `Cond` whose every head's share of q, k, v and their changes (squared norm over D ms) is at most beta (`ShareSup beta`) satisfies `HeadSup beta`. Not covered: a bound on beta for Adam (P43 bounds score-change shares under canonical-rate SGD only); `HeadSup` stays a hypothesis.
-    Used by: the per-head conditions `HeadSup` of `rule_model_attn_plain_adam_trained` (heads growing), which the engine states as assumptions.HEAD_AVERAGED_SCORES. -/
+    Used by: the per-head conditions `HeadSup` of `rule_model_attn_plain_adam_trained` (heads growing), a hypothesis with an N-independent beta that P43 refutes there (the max share grows polylogarithmically). -/
 def head_share_sup_identity : Prop :=
   ∀ (A : Finset String) (r : String → ℝ) (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ) (N β : ℝ),
     0 < Rules.TrainedAttn.NW A r N → ∀ I : Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N),

@@ -298,17 +298,19 @@ TRAINED_ATTENTION_GAUSSIAN_EVENT = Claim(
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
     name="rule_model_attn_plain_adam_trained",
     used_by=("solve.evaluate on the behaviour dump's `attn_plain` (heads growing at a fixed head_dim, `Attn.ops`) + Adam: "
-             "no gradient independence, no assumed actions; the per-head conditions are the stated assumption "
-             "`head-averaged scores`"),
+             "no gradient independence, no assumed actions; conditional on N-independent per-head bounds that P43 "
+             "refutes at growing heads, so it does not verify the rule, which reads head averages instead"),
     statement=(_ATTN_STATEMENT + "Head structure: heads H ~ N^(width 1) at fixed head_dim (D ~ N^0), kappa ~ N^0 "
                "(`derive_for`: factor 1), contraction aligned gain 1. For a growing number of heads the per-head "
                "conditions `HeadSup` (no head carries more than beta times the average share of q, k, v and of their "
-               "changes) and the uniform bounds M0, M1 on |S|, |dS| are HYPOTHESES (`RandHyps.head`, `hM0`, `hM1`), "
-               "the engine's stated `head-averaged scores` (`assumptions.HEAD_AVERAGED_SCORES`): "
-               "they are not implied by the operator-norm event (`trained_attention_heads_finding`) and at "
-               "Gaussian init they hold with probability -> 0 for N-independent constants, so on this variant the "
-               "theorem is a statement on an event whose probability is not controlled; numerically the engine's "
-               "exponents hold up to logarithmic factors (tests/test_claims_trained_attention.py). Conclusion: "
+               "changes) and the uniform bounds M0, M1 on |S|, |dS| are HYPOTHESES (`RandHyps.head`, `hM0`, `hM1`) "
+               "with constants independent of N. They are stronger than the engine's premise, which bounds only "
+               "head averages, and P43 refutes them at growing heads: at Gaussian init the max |S| over heads grows like "
+               "ln H / sqrt D, so the event has probability -> 0 (under canonical-rate SGD the trained maxima grow like "
+               "ln^3 H and ln^5 H after one and two steps) and the theorem does not certify the rule; restating them "
+               "as polylog-in-H bounds is open. They are not implied by the operator-norm event "
+               "(`trained_attention_heads_finding`); numerically the engine's exponents hold up to logarithmic "
+               "factors (tests/test_claims_trained_attention.py). Conclusion: "
                "`Realised`, `BaseFwd` and `ChangeR` for every tensor of the evaluation of `Attn.ops`. " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
@@ -328,15 +330,15 @@ RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
 RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
     name="rule_model_attn_plain_adam_trained_natural",
     used_by=("the natural form of `rule_model_attn_plain_adam_trained` (heads growing, Adam and Gaussian init): `Cond` "
-             "derived, the per-head conditions still hypotheses (the engine's stated `head-averaged scores`)"),
+             "derived, the N-independent per-head bounds still hypotheses, refuted at growing heads by P43"),
     statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_plain_adam_trained` with `Cond` DERIVED as in "
                "`rule_model_attn_hd_adam_trained_natural` (`AdamNet`, `GaussInit`, `Struct`, E a measurable event inside "
                "the operator-norm event of the six init matrices and the lower-bound event): the operator-norm, "
                "entry-bound and gain hypotheses follow; what remains for the heads-growing block beyond the "
                "base-point claims is the per-head conditions `HeadSup` on E and the uniform bounds M0, M1 on |S|, "
-               "|dS| (the engine's stated `head-averaged scores`; `trained_attention_heads_finding`: not implied by "
-               "the operator-norm event; at Gaussian init "
-               "they hold with probability -> 0 for N-independent constants as H -> infinity). " + _NOT_COVERED),
+               "|dS|, with N-independent constants (stronger than the engine's head averages and refuted by P43 at "
+               "growing heads: the event has probability -> 0; `trained_attention_heads_finding`: not implied by the "
+               "operator-norm event). " + _NOT_COVERED),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

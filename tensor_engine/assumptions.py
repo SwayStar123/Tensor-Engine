@@ -868,9 +868,13 @@ SPREAD_ATTENTION = Stated(
     "Gaussian scores give a largest weight keys^(-1+o(1))). With a sink (K_eff = O(1)) the per-entry readings "
     "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
     "The two-sided derivative needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v|. With keys ~ "
-    "width^gamma, one-step uniform convergence holds iff gamma < 1 / (2 beta), beta the scores' averaged-loss lr "
-    "exponent along keys; for T >= 2 steps only gamma < 1 / (2 beta e_T) is proved, e_T a T-dependent exponent "
-    "(e_2 = 146) (P42)",
+    "width^gamma and beta > 0 the scores' averaged-loss lr exponent along keys (P42, SGD on frozen tokens): after "
+    "T = 1 step the fixed-keys limits hold uniformly over realizable normalised Grams (PSD, unit diagonal) and over "
+    "losses with bounded initial loss derivatives |l'(0)| <= 1 and a common Lipschitz constant L on l' iff "
+    "gamma < 1 / (2 beta), the boundary excluded (antipodal tokens fail there). A threshold for that class, not for "
+    "each model (sharpness is not shown per Gram family; without a common L the class fails below it); beta <= 0 is "
+    "not covered. For T >= 2 steps only gamma < 1 / (2 beta e_T) is proved, e_T = T + (8T + 2)(7^T - 1) / 6 "
+    "(e_2 = 146)",
     special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
 
 KEY_COUNT_SCORE_RATE = Stated(
@@ -895,8 +899,11 @@ HEAD_AVERAGED_SCORES = Stated(
     "O_P(ln^k_t H) with k_1 = 3 and k_2 = 5, both attained by examples (t = 1 at a bounded initial readout norm), "
     "k_t = 3 (5^(t-1) + 1) / 2 for t >= 3, not known sharp (2t + 1 given stable raw-query Grams or frozen output "
     "layers); with a positive mean change the max / mean share is O_P(ln^(2 k_t) H), changes alone included. The "
-    "smallest weight over heads is H^-beta, beta = max_qr sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens, so no "
-    "per-head softmax constant is uniform")
+    "smallest weight over heads in a causal row p is, at init, H^(-beta_p + o_P(1)), beta_p = max_{q,r <= p} "
+    "sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens, so no per-head softmax constant is uniform; after t steps it is "
+    "at least (p + 1)^-1 exp(-O_P(ln^k_t H)), and in the attaining examples -log P_min = Theta_P(ln^3 H) at t = 1 and "
+    "Theta_P(ln^5 H) at t = 2. P43's results hold at fixed positions S, d and T, on frozen tokens of Gram C, under "
+    "canonical-rate SGD with Lipschitz loss derivatives")
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",

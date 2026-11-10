@@ -43,13 +43,16 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
+import re
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize, torch_ops
-from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
+from tensor_engine import ADAM, assumptions, derive_for, parameterize, torch_ops
+from tensor_engine.assumptions import HEAD_AVERAGED_SCORES, Stated
+from tensor_engine.claim_readers import used_by_references
+from tensor_engine.claims import (CLAIMS, RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
                                   TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
                                   TRAINED_ATTENTION_GAUSSIAN_EVENT, TRAINED_ATTENTION_GAUSSIAN_WITNESS,
@@ -680,3 +683,24 @@ def test_probability_bound_exceeds_monte_carlo(T, H, widths):
     assert fails[widths[-1]][0] <= 0.05
     if (T, H) == (2, 2):
         assert fails[200][1] < 0.6                                              # nontrivial proved mass at N = 200
+
+
+def _cited_assumptions(text):
+    """The stated assumptions a claim's prose cites: `assumptions.NAME` references and backticked stated names."""
+    stated = {key: value for key, value in vars(assumptions).items() if isinstance(value, Stated)}
+    dotted = {stated[ref.rpartition(".")[2]] for ref in used_by_references(text)
+              if ref.startswith("assumptions.") and ref.rpartition(".")[2] in stated}
+    named = {value.name: value for value in stated.values()}
+    return dotted | {named[name] for name in re.findall(r"`([^`]+)`", text) if name in named}
+
+
+def test_fixed_head_bounds_are_not_the_head_averaged_premise():
+    """A claim taking a per-head bound with an N-independent constant (`HeadSup`, |S| <= M0) does not cite
+    `head-averaged scores`, which P43 restricts to head averages; the heads-growing graph, which reaches the rule,
+    states the averaged premise."""
+    fixed = [claim for claim in CLAIMS.values()
+             if "HeadSup" in claim.lean_identity or "S hd s| ≤ M0" in claim.lean_identity]
+    assert {RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL} <= set(fixed)
+    for claim in fixed:
+        assert HEAD_AVERAGED_SCORES not in _cited_assumptions(claim.used_by + claim.statement), claim.name
+    assert HEAD_AVERAGED_SCORES in _derived("heads")[0].stated

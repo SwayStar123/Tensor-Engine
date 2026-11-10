@@ -101,6 +101,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
   P42/P43 (114c): open are the positions axis of `head-averaged scores`, the optimal k_t, T >= 2 spread
   convergence, and any `spread attention` discharge (its premises are data and loss facts the graph can't decide).
+  `rule_model_attn_plain_adam_trained`'s N-independent `HeadSup`, M0, M1 (refuted at growing heads) as polylog-in-H bounds.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

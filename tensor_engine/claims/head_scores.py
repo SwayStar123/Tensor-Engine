@@ -32,8 +32,8 @@ HEAD_SOFTMAX_EXTREMES = Claim(
 
 HEAD_SHARE_SUP = Claim(
     name="head_share_sup",
-    used_by=("the per-head conditions `HeadSup` of `rule_model_attn_plain_adam_trained` (heads growing), which the "
-             "engine states as assumptions.HEAD_AVERAGED_SCORES"),
+    used_by=("the per-head conditions `HeadSup` of `rule_model_attn_plain_adam_trained` (heads growing), a hypothesis "
+             "with an N-independent beta that P43 refutes there (the max share grows polylogarithmically)"),
     statement=("A realisation satisfying `Cond` whose every head's share of q, k, v and their changes (squared norm "
                "over D ms) is at most beta (`ShareSup beta`) satisfies `HeadSup beta`. Not covered: a bound on "
                "beta for Adam (P43 bounds score-change shares under canonical-rate SGD only); `HeadSup` stays a "
