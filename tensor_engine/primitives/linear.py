@@ -388,6 +388,10 @@ class Linear(Primitive):
         # through a fixed-size sum whose sign the parities do not follow: mixed
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
+    def backward_parity(self, op, g, xs, p):
+        # J = W whatever the input: W^T g flips with W and g only
+        return [provenance.par_mul(g, p), *super().backward_parity(op, g, xs, p)[1:]]
+
     def change_coherence(self, op, trained, assumptions, zero):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None

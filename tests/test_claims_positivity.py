@@ -1008,6 +1008,38 @@ def test_structural_lower_entry_needs_every_condition():
     assert attainment.gated(plain, attains(*plain), lambda: pytest.fail("not needed")) == ("exact", "")
 
 
+# ----- the norm backward's structural side condition (P39: a consumer's backward built from its own output) -----------
+
+NORM_BACKWARD_KEYS = [key for key in ATTAINS if key[:2] == ("norm", "backward")]
+
+
+def _norm_feeding(readout: str) -> Graph:
+    """y = RMSNorm(W_in x) read by square matrices: "own output" (P39's two-consumer witness, a loss on A y and on B y)
+    or "fresh" (W y -> tanh -> a fixed-size readout V, the Tensor Programs readout)."""
+    g = Graph()
+    d_in, n, classes = g.dim("in"), g.dim("hidden", width=1), g.dim("classes")
+    y = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "n", gain=False)
+    if readout == "own output":
+        g.loss(g.linear(y, n, "A"))
+        g.loss(g.linear(y, n, "B"))
+    else:
+        g.loss(g.linear(g.act(g.linear(y, n, "W"), "tanh", name="t"), classes, "V"))
+    return g
+
+
+@pytest.mark.parametrize("readout", ["own output", "fresh"])
+def test_the_norm_backward_lower_bound_is_read_only_where_the_gradient_is_odd_against_the_output(readout):
+    """`rms_norm_backward_lower_init` is read where the gradient at the norm's output is odd under a random flip that
+    leaves the output even (a fresh readout V: the radial share vanishes in the width limit); a loss on the consumers'
+    own outputs (P39's witness, share 3/4 in `test_transpose_bounds`) gets no lower bound."""
+    g = _norm_feeding(readout)
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    norm = next(op for op in g.ops if op.kind == "norm")
+    for key in NORM_BACKWARD_KEYS:
+        how, reason = attainment.gated(key, attains(*key), lambda: init.met(norm))
+        assert how == ("lower" if readout == "fresh" else "upper_only"), (key, reason)
+
+
 def test_normalized_residual_stack_keeps_its_lower_bound_over_depth():
     """The executed op over 32 layers from Gaussian init (per-layer branch norm(W h), W fresh): every cross-moment
     hypothesis holds at width 1024 and ms stays >= a = 1/2, the claim's depth-uniform bound."""
