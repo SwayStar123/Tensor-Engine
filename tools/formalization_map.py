@@ -238,8 +238,9 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
-    "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
-    "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
+    "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
+    "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
+    "polylogarithmically",
     "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
     "orthogonal to the weight; training gradients depend on W",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
@@ -517,7 +518,8 @@ ASSUMPTION_DISPOSITIONS = {
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
-    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys)",
+    "spread attention": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
+    "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
     "spread feature softmax": "conditional modelling assumption — O(1) logits put a factor e^{sigma sqrt(2 ln N)} on "
                               "the largest weights; sharp logits violate the 1/N weights",
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
@@ -724,6 +726,9 @@ RESEARCH_AREA_REASONS = {
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
+    "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
+                   "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
+    "SpreadAttention": "deterministic cores of P42 (repeated-key spread, derivative noncancellation) on the executed softmax; special cases of `spread attention`, no rule computes from them",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
