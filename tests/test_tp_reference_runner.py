@@ -18,7 +18,8 @@ import torch
 from experiments import tp_reference as runner
 from experiments.fuzz.graphs import random_recipe
 from experiments.fuzz.run import RETRIED, Undecided, WorkerLost, _map, _Overtime, _timed_call, read_lines, timed_record
-from experiments.tp_reference import generic_bases, shrink_tasks, still_real, summary, verdict_family
+from experiments.tp_reference import (format_summary, generic_bases, shrink_tasks, still_real, summary,
+                                      verdict_family)
 from tensor_engine import ADAM, SGD, Graph, Mono
 from tensor_engine.primitives import of
 from tensor_engine.torch_ops import ENCODINGS
@@ -71,8 +72,9 @@ def test_summary_groups_real_rows_and_reasons():
     assert s["short"] == {"zoo/a/sgd": 4}
     assert s["open"] == ["zoo/a/sgd: grad g step 0 engine 0 TP -1/2: open: rests on 'm'; the limit ...",
                          "zoo/a/sgd: forward y step 0 engine 0 TP -1/2: checked from above only"]
-    assert dict(s["reach"]) == {("unsupported", "score_bias", "op kind '_' has no limit rule"): 2,
-                                ("timed_out", "", "over the N s deadline"): 1}
+    assert dict(s["reach"]) == {("unsupported", "score_bias", "op kind '_' has no limit rule"): 2}
+    assert dict(s["cut_short"]) == {("timed_out", "over the 1 s deadline"): ["corpus/m/muon"]}
+    assert "x1 timed_out | over the 1 s deadline: corpus/m/muon" in format_summary(s)
     assert dict(s["status"]) == {("zoo", "sgd", "ran"): 2, ("fuzz", "adam", "out_of_reach"): 2,
                                  ("corpus", "muon", "timed_out"): 1}
 
@@ -304,6 +306,11 @@ def test_timed_record_classifies_by_the_exception_type(mode, status, message):
         assert record["message"] == message
 
 
+def test_a_deadline_must_be_positive():
+    with pytest.raises(ValueError, match="positive"):
+        _timed_call(_synthetic_worker, ("retry",), 0)
+
+
 def test_timed_record_reports_a_deadline_as_timed_out():
     record = timed_record(_synthetic_worker, ("hang",), 0.01)
     assert record["status"] == "timed_out" and "0.01 s deadline" in record["reason"]
@@ -524,9 +531,10 @@ def test_a_shrink_stops_undecided_and_is_retried(tmp_path, monkeypatch):
 def test_summary_does_not_count_duplicate_successful_rows():
     record = {"source": "zoo", "graph": "a", "optimizer": "sgd", "status": "ran", "run_id": "a",
               "rows": [_row("forward", "h", "real", "TP smaller")]}
-    records = [record, record, {**record, "status": "timed_out", "rows": []}]
+    cut = {**record, "status": "timed_out", "rows": [], "reason": "over the 1 s deadline"}
+    records = [record, record, cut]
     assert dict(summary(records)["kinds"]) == {("zoo", "sgd", "real"): 1}
-    records.append({**record, "run_id": "new-code", "status": "timed_out", "rows": []})
+    records.append({**cut, "run_id": "new-code"})
     assert dict(summary(records)["kinds"]) == {}
     assert dict(summary(records)["status"]) == {("zoo", "sgd", "timed_out"): 1}
     records.append({**record, "run_id": "new-code"})

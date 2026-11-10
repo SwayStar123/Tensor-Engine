@@ -117,6 +117,23 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   A random bias whose entries another use reads is a parity source (`provenance.reread_params`): sound, but slices of
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
+  Zoo sweep blockers (stack, 231 runs, 162 ran; each a missing piece, none a `limit_reference` verdict):
+  - G10 width-growing graph inputs (14): hdit `fourier` (adam, sgd), `lookup_mlp*` and `prenorm_attention_block` `x`
+    refused at `program.py` (no particle draw for an input with a width-growing dim);
+  - G4 concat along features (3, `cat_norm`): `concat.limit` runs only `along="positions"`;
+  - a dim growing like width^p, p not 0 or 1 (3, `slow_stream`'s `mid`, p = 1/2): `tape.py` takes only fixed or
+    linear dims;
+  - InvalidState (4: `readout_into_stack`, `two_stage_stack` under Adam and Muon; SGD runs): the derivation's stream
+    sweep stops unconverged (below, "stream least fixed points");
+  - copy-sum CLT self-correlation (2, `topk_moe_growing_experts` Adam, SGD): `tape.py` refuses a sum reading one source
+    through two slots, the fluctuation correlated with its own summands has no exponent or parity rule;
+  - Muon rank regime (3 gaps in 1 run, `topk_moe_growing_experts`): the limit's counted rank (R <= tBP) still differs
+    from the derivation's r^±1 for the growing-expert group after `derive_in_limit_regime`;
+  - `merge` base uses (1, `hdit` Muon): rank 'auto' needs base uses the zoo graph does not declare, and `generic_bases`
+    derives none;
+  - 120 s deadline (38 runs, 2 workers): `deep_transformer_*` variants, `multi_stream*`,
+    `transformer_glu`, `transformer_qk_norm`, and SGD of `transformer_plain`, `transformer_head_dim`,
+    `dropout_attention*`, `untied_unit_logits`: cost, not a theory gap.
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
