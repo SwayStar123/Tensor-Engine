@@ -6,6 +6,9 @@ import TensorEngine.Proofs.SchedulesWd
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Comp
+import Mathlib.Analysis.Calculus.Deriv.Inv
+import Mathlib.Analysis.Calculus.Deriv.Pow
+import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 
 open Filter Topology
 
@@ -341,8 +344,28 @@ theorem adam_orbit_steps (a η ε β₁ β₂ κ H b : ℝ) (hε : 0 < ε) (hH :
     | linear_combination hbeq
     | linear_combination -hbeq
 
+/-- The loss log(y²/x²)/2: partial derivatives -1/x and 1/y, invariant under common rescaling. -/
+theorem adam_loss (x y : ℝ) (hx : x ≠ 0) (hy : y ≠ 0) :
+    HasDerivAt (fun x' : ℝ => Real.log (y ^ 2 / x' ^ 2) / 2) (-1 / x) x ∧
+    HasDerivAt (fun y' : ℝ => Real.log (y' ^ 2 / x ^ 2) / 2) (1 / y) y ∧
+    ∀ s : ℝ, s ≠ 0 → Real.log ((s * y) ^ 2 / (s * x) ^ 2) / 2 = Real.log (y ^ 2 / x ^ 2) / 2 := by
+  have hx2 : x ^ 2 ≠ 0 := pow_ne_zero 2 hx
+  have hy2 : y ^ 2 ≠ 0 := pow_ne_zero 2 hy
+  refine ⟨?_, ?_, fun s hs => ?_⟩
+  · have h := (((hasDerivAt_const x (y ^ 2)).div (hasDerivAt_pow 2 x) hx2).log
+      (div_ne_zero hy2 hx2)).div_const 2
+    convert h using 1
+    simp only [Pi.div_apply]
+    field_simp
+    ring
+  · have h := (((hasDerivAt_pow 2 y).div_const (x ^ 2)).log (div_ne_zero hy2 hx2)).div_const 2
+    convert h using 1
+    field_simp
+    ring
+  · rw [mul_pow, mul_pow, mul_div_mul_left _ _ (pow_ne_zero 2 hs)]
+
 theorem adam_orbit : decay_adam_tangent_orbit_identity :=
-  ⟨adam_roots, fun a η ε β₁ β₂ κ H b _ _ hε _ _ _ _ hH hb hκ hHeq hbeq t =>
+  ⟨adam_loss, adam_roots, fun a η ε β₁ β₂ κ H b _ _ hε _ _ _ _ hH hb hκ hHeq hbeq t =>
     adam_orbit_steps a η ε β₁ β₂ κ H b hε hH hb hκ hHeq hbeq t⟩
 
 theorem radius_identity : decay_radius_branches_identity :=
