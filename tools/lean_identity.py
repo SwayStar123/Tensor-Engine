@@ -1,8 +1,10 @@
 """Identify what a Lean run reads by content, and give Lean tools an environment without the store credentials.
 
-A file's identity is the sha256 of its bytes. A memo maps its stat (inode, size, mtime, ctime) to that hash only to skip
-re-reading unchanged files: any rewrite moves mtime, so the memo can only miss a rewrite that forges timestamps. The
-memo lives in `formal/.lake/digests.json`, shared by every tool that digests files.
+A file's identity is the sha256 of its bytes. On POSIX a memo maps its stat (inode, size, mtime, ctime) to that hash to
+skip re-reading unchanged files: ctime is the inode change time, set by the kernel on every write and not settable by
+user code, so no replacement, timestamp-preserving or not, keeps the key. On Windows st_ctime is the creation time, so
+there is no such key and every file is hashed in full. The memo lives in `formal/.lake/digests.json`, shared by every
+tool that digests files. Toolchains must be elan's (immutable): `elan_sysroot` refuses any other.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from urllib.parse import urlsplit, urlunsplit
 LIBRARY = re.compile(r".*\.(so(\.\d+)*|dll|dylib|a|lib)")      # shared and static libraries of the toolchain
 PROXIES = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")
 REPORT = "import os; print(os.environ['LEAN']); print(os.environ['LEAN_SYSROOT'])"
+STAT_KEY_SOUND = os.name != "nt"      # see the module docstring
 
 
 def tool_env(proxy_credentials: bool = False) -> dict[str, str]:
@@ -69,16 +72,31 @@ def outside(root: Path, skip: Path):
 
 
 def file_digest(path: Path, memo: dict[str, list]) -> str:
-    """sha256 of ``path``'s bytes; ``memo`` (path -> [stat identity, hash]) is read and updated."""
+    """sha256 of ``path``'s bytes; ``memo`` (path -> [stat identity, hash]) is read and updated where it is sound."""
     stat = os.stat(path)
     key = [stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
     cached = memo.get(str(path))
-    if cached is not None and cached[0] == key:
+    if STAT_KEY_SOUND and cached is not None and cached[0] == key:
         return cached[1]
     with open(path, "rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     memo[str(path)] = [key, digest]
     return digest
+
+
+class ToolchainError(Exception):
+    """The toolchain is not one elan installed, so its immutability cannot be assumed."""
+
+
+def elan_sysroot(files: list[Path]) -> Path:
+    """The sysroot of `compiler_files`, checked to be an elan-installed toolchain: a real directory directly under
+    `$ELAN_HOME/toolchains` (`elan toolchain link` makes a symlink there, to a mutable build)."""
+    sysroot = files[0].parent.parent
+    home = Path(os.environ.get("ELAN_HOME") or Path.home() / ".elan")
+    toolchains = Path(os.path.realpath(home / "toolchains"))
+    if sysroot.is_symlink() or Path(os.path.realpath(sysroot)).parent != toolchains:
+        raise ToolchainError(f"{sysroot} is not a toolchain elan installed under {toolchains}: refusing to trust it")
+    return sysroot
 
 
 def compiler_digest(formal: Path, memo: dict[str, list]) -> str:

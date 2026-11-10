@@ -1,7 +1,9 @@
 """`tools/lean_identity.py`: content digests with a memo, the credential-free environment, the compiler files."""
 import json
+import os
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -103,3 +105,31 @@ def test_compiler_files_list_lean_and_its_shared_library(tmp_path):
     names = [path.name for path in lean_identity.compiler_files(tmp_path)]
     assert names[0] in ("lean", "lean.exe")
     assert any(name.startswith(("libleanshared", "leanshared")) for name in names)
+
+
+def test_without_a_sound_stat_key_a_timestamp_preserving_replacement_is_rehashed(tmp_path, monkeypatch):
+    """Windows: st_ctime is the creation time, so a replacement can keep every stat field the memo is keyed on."""
+    path, memo = tmp_path / "A.olean", {}
+    path.write_bytes(b"old!")
+    old = lean_identity.file_digest(path, memo)
+    path.write_bytes(b"new!")
+    memo[str(path)][0] = [*memo[str(path)][0][:2], os.stat(path).st_mtime_ns, os.stat(path).st_ctime_ns]   # key kept
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", False, raising=False)
+    assert lean_identity.file_digest(path, memo) != old
+
+
+def toolchain(home, name="leanprover--lean4---v4.34.1"):
+    sysroot = home / "toolchains" / name
+    (sysroot / "bin").mkdir(parents=True)
+    return [sysroot / "bin" / "lean"]
+
+
+def test_an_elan_toolchain_is_accepted_and_a_linked_or_foreign_one_refused(tmp_path, monkeypatch):
+    home = tmp_path / "elan"
+    monkeypatch.setenv("ELAN_HOME", str(home))
+    assert lean_identity.elan_sysroot(toolchain(home)) == home / "toolchains" / "leanprover--lean4---v4.34.1"
+    build = toolchain(tmp_path / "elsewhere")[0].parent.parent
+    (home / "toolchains" / "linked").symlink_to(build, target_is_directory=True)        # `elan toolchain link`
+    for files in ([home / "toolchains" / "linked" / "bin" / "lean"], [build / "bin" / "lean"]):
+        with pytest.raises(lean_identity.ToolchainError, match="not a toolchain elan installed"):
+            lean_identity.elan_sysroot(files)
