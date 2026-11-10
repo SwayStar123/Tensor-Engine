@@ -2,8 +2,8 @@
 softmax (`Ops.causalSoftmaxRow`, `Ops.causalSoftmaxBackRow`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/SpreadAttention.lean`; proofs in
-`formal/TensorEngine/Proofs/SpreadAttention.lean`. `assumptions.SPREAD_ATTENTION` lists the first as a special case and
-the second as a consequence; neither discharges it (the repeated-key frequency is a property of the data, the backward
+`formal/TensorEngine/Proofs/SpreadAttention.lean`. `assumptions.SPREAD_ATTENTION` lists both as special cases; neither
+discharges it (the repeated-key frequency is a property of the data, the backward
 signal's noncancellation one of the loss).
 """
 from __future__ import annotations
@@ -27,16 +27,16 @@ SOFTMAX_REPEATED_KEY_SPREAD = Claim(
     statement=("Executed causal row q, K = q + 1 unmasked keys, P its weights. (1) Repeated keys (P42 F6): if keys of "
                "one class (cls j = cls k) get equal scores and every class present among the unmasked keys has at "
                "least delta K members (delta > 0), then every weight is at most 1 / (delta K) and K_eff = 1 / sum_k "
-               "P_k^2 >= delta K, at any scores, so at every width, step and lr when the classes are token types "
-               "whose scores the network cannot tell apart (identical tokens without positional encoding). No lower bound on each weight follows. (2) A score "
-               "range at most 2M on the unmasked keys gives K_eff >= e^{-2M} K (the weights' bounds are "
+               "P_k^2 >= delta K, at any scores. No lower bound on each weight follows. (2) A score range at most "
+               "2M on the unmasked keys gives K_eff >= e^{-2M} K (the weights' bounds are "
                "`softmax_uniform_init`). (3) Witness and sharpness: K = 2m keys in two types of m, scores t and 0, "
                "satisfy (1)'s hypotheses with delta = 1/2 for every t; their weights are e^t / (m (e^t + 1)) and "
                "1 / (m (e^t + 1)), and for every c < 1 some t puts every first-type weight above c / (delta K): the "
                "constant 1 in (1) cannot be lowered."),
     terms=(),
     lean_identity=f"""
-(∀ {{α : Type}} [DecidableEq α] (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (cls : Fin T → α) (δ : ℝ), 0 < δ →
+(∀ {{α : Type}} [DecidableEq α] (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (cls : Fin T → α) (δ : ℝ),
+    0 < δ →
     (∀ j k, j ≤ q → k ≤ q → cls j = cls k → s j = s k) →
     (∀ k, k ≤ q → δ * {_K} ≤ ((Finset.univ.filter fun j => j ≤ q ∧ cls j = cls k).card : ℝ)) →
     (∀ k, Ops.causalSoftmaxRow q s k ≤ 1 / (δ * {_K})) ∧
@@ -58,7 +58,7 @@ SOFTMAX_REPEATED_KEY_SPREAD = Claim(
 
 SOFTMAX_DERIVATIVE_NONCANCELLATION = Claim(
     name="softmax_derivative_noncancellation",
-    used_by=("assumptions.SPREAD_ATTENTION (consequence: the softmax derivative's two-sided reading v - keys given "
+    used_by=("assumptions.SPREAD_ATTENTION (special case: the softmax derivative's two-sided reading v - keys given "
              "per-weight bounds and the output gradient's noncancellation; P42 open item 3)"),
     statement=("Executed causal row q, K = q + 1 unmasked keys, P its weights, v the backward signal, mean v and "
                "norms over the unmasked keys, J v = `Ops.causalSoftmaxBackRow`. (17) If every unmasked weight is in "
@@ -68,9 +68,9 @@ SOFTMAX_DERIVATIVE_NONCANCELLATION = Claim(
                "|J v|^2 >= (c0/K)^2 |v|^2 forces |v - mean v|^2 >= (c0/b)^2 |v|^2, so noncancellation is necessary "
                "and sufficient for the two-sided exponent v - keys under spread weights. Spread alone does not give "
                "it: a constant signal has J v = 0 at any scores; and with K = 2m keys in two types of m (scores t, "
-               "0; the repeated-key hypotheses of `softmax_repeated_key_spread` with delta = 1/2, every weight <= "
-               "2/K) and v = +-1 by type (mean v = 0), |J v|^2 = (4 delta' (1 - delta'))^2 |v|^2 / K^2, delta' = "
-               "1 / (e^t + 1) the second type's mass, below (c/K)^2 |v|^2 for every c > 0 at some t."),
+               "0; every weight <= 2/K) and v = +-1 by type (mean v = 0), |J v|^2 = (4 delta' (1 - delta'))^2 "
+               "|v|^2 / K^2, delta' = 1 / (e^t + 1) the second type's mass, below (c/K)^2 |v|^2 for every c > 0 "
+               "at some t."),
     terms=(),
     lean_identity=f"""
 (∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (a b : ℝ), 0 ≤ a →
@@ -83,7 +83,8 @@ SOFTMAX_DERIVATIVE_NONCANCELLATION = Claim(
   (∀ (T : ℕ) (q : Fin T) (s v : Fin T → ℝ) (b c0 : ℝ), 0 < b →
     (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ b / {_K}) →
     (c0 / {_K}) ^ 2 * {_NRM} ≤ {_DS} → (c0 / b) ^ 2 * {_NRM} ≤ {_DEV}) ∧
-  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (c : ℝ) (k : Fin T), Ops.causalSoftmaxBackRow q s (fun _ => c) k = 0) ∧
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (c : ℝ) (k : Fin T),
+    Ops.causalSoftmaxBackRow q s (fun _ => c) k = 0) ∧
   ∀ (m : ℕ) (q : Fin (2 * m)), (q : ℕ) + 1 = 2 * m →
     (∀ t : ℝ,
       (∀ k, Ops.causalSoftmaxRow q {_TWO} k ≤ 2 / {_K}) ∧
@@ -92,7 +93,8 @@ SOFTMAX_DERIVATIVE_NONCANCELLATION = Claim(
         = (4 * (Real.exp t / (Real.exp t + 1)) * (1 / (Real.exp t + 1))) ^ 2 / {_K} ^ 2
           * ∑ k, (if k ≤ q then {_SIGN} k ^ 2 else 0)) ∧
     ∀ c : ℝ, 0 < c → ∃ t : ℝ,
-      ∑ k, Ops.causalSoftmaxBackRow q {_TWO} {_SIGN} k ^ 2 < (c / {_K}) ^ 2 * ∑ k, (if k ≤ q then {_SIGN} k ^ 2 else 0)
+      ∑ k, Ops.causalSoftmaxBackRow q {_TWO} {_SIGN} k ^ 2
+        < (c / {_K}) ^ 2 * ∑ k, (if k ≤ q then {_SIGN} k ^ 2 else 0)
 """,
 )
 
