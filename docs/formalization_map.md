@@ -284,7 +284,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - tested-use noncancellation — conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action; special case proved: `SignStein.sign_sum_second_moment` (cited), `SignStein.sign_sum_small_ball` (cited), `SignStein.sign_sum_coherent` (cited). At `assumptions.TESTED_USE_NONCANCELLATION`, `rules.TESTED_USE_NONCANCELLATION`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (225):
+*(c) Explicit assumption, nothing proved* (226):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -349,6 +349,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - entry_moments_spread — conditional modelling assumption, not proved: an entrywise-normalised flat update stays flat; checked by width conformance. At `update_norms.ENTRY_MOMENTS_SPREAD`
 - entry_reweight_aligned — conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input. At `update_norms.ENTRY_REWEIGHT_ALIGNED`
 - exact cancellation — conditional numerical regime, not proved: the Lean statements are over ℝ; executed in floats a cancelled gradient is a rounding residue (tests/test_exact_arithmetic.py). At `assumptions.EXACT_CANCELLATION`, `solve.EXACT_CANCELLATION`, `tp.compare.EXACT_CANCELLATION`
+- exact fixed sum — conditional numerical regime, not proved: a gainless LayerNorm's centred entries sum to 0 over ℝ; executed, the reduction is a rounding residue (tests/test_noncancellation_breakit.py). At `primitives.feature_reduce.FIXED_SUM_READ`
 - exact polar factor monotone — proved on paper (a nuclear-norm subgradient; the executed rank cut's slack bounded), not formalised; read as data by the fixed-memory certificate. At `newton_schulz.POLAR_MONOTONICITY`
 - exact polar unit spectrum — exact by linear algebra for the SVD polar factor (unit singular values on the input's rank above the float rank cut), not formalised; no Lean op executes it. At `newton_schulz.EXACT_POLAR_SPECTRUM`
 - exact zero products — conditional numerical regime, not proved: the Lean statements are over ℝ; an exact zero product stays 0 in floats only while values are finite and no eps vanishes in the state dtype (tests/test_exact_arithmetic.py). At `assumptions.ZERO_PRODUCTS`, `onset.ZERO_PRODUCTS`, `solve.ZERO_PRODUCTS`
