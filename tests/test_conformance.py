@@ -2063,3 +2063,20 @@ def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
 
     _, rules, _, _ = _measure_with_edit(widen)
     assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))
+
+
+def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
+    """A small allowance needs ~2e6 seeds: the scan finds the first count whose margin is within it, never building
+    an array of more than 2^16 counts."""
+    lengths = []
+    arange = np.arange
+
+    def recorded(*args, **kwargs):
+        out = arange(*args, **kwargs)
+        lengths.append(out.size)
+        return out
+    monkeypatch.setattr(np, "arange", recorded)
+    check, level, allowance = _check(0.0), 0.05, 6.5e-5
+    n = check.seeds_needed(allowance, level)
+    assert check.margin(level, n) <= allowance < check.margin(level, n - 1) and n > 10**6
+    assert max(lengths) <= 2**16

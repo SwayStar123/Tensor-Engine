@@ -47,7 +47,7 @@ from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from .frontend import (_MULTIPLIERS, _manual_seed, _symbolic_trace, child_path, set_multiplier_values, stack_member,
+from .frontend import (_MULTIPLIERS, _symbolic_trace, child_path, set_multiplier_values, stack_member,
                         stack_stream)
 from .fused_reference import REFERENCES
 
@@ -224,13 +224,13 @@ class Check:
         if self.margin(level) <= allowance:
             return None
         start = self.seeds + 1
-        while True:    # `margin` at each n from start up, a doubling block at a time
-            n = np.arange(start, 2 * start)
+        while True:    # `margin` at each n from start up, a block of at most `SCAN_BLOCK` counts at a time
+            n = np.arange(start, start + min(start, SCAN_BLOCK))
             hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)
                                   <= allowance)
             if hits.size:
                 return int(n[hits[0]])
-            start *= 2
+            start = int(n[-1]) + 1
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
@@ -356,6 +356,7 @@ class ConformanceCase:
 # estimate from S seeds has relative sd sqrt(2 / (S - 1)) (0.43 at 12); a 95% chi-square upper bound on it,
 # (S - 1) / chi2_0.05(S - 1), would be 2.4x at 12 seeds (1.46x at 48). A run left underpowered still fails (`off`).
 POWER_MARGIN = 1.25
+SCAN_BLOCK = 1 << 16    # `Check.seeds_needed`'s counts per vectorised step (memory, not the result)
 
 
 def powered_seeds(needed: int) -> int:
@@ -1355,7 +1356,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    _manual_seed(int(seed))
+    torch.default_generator.manual_seed(int(seed))     # the CPU's alone: a caller's CUDA draws stay as they are
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     return model, _draw_inputs(model, batch, seq, data)
 
@@ -1420,7 +1421,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
-        _manual_seed(int(seed))
+        torch.default_generator.manual_seed(int(seed))
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))
