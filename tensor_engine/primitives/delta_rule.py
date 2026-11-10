@@ -44,14 +44,13 @@ from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradi
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
-    "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across the positions s they "
-    "weight, and the sums over the key and value channels are sums of independent mean-zero terms, so all three "
-    "sums are CLT sums (claims.DELTA_RULE_READOUT_MOMENT's hypothesis). That holds only where the query and key "
-    "input's Gram C_sr across positions vanishes (e.g. i.i.d. inputs on a growing sphere, T << d); keys and values of "
-    "one input are read coherent (`Dependence.across`). Once trained they are read aligned: an upper bound, attained "
-    "only where the keys' and values' input's Gram is Theta(1). With q and k one tensor the key sum is read aligned at "
-    "every position: exact at its own (claims.DELTA_RULE_SELF_READ), and at the others while the keys' Gram across "
-    "positions is Theta(1), an upper bound for keys reading only inputs whose features grow")
+    "at init the delta rule's scores q_t . Phi(t, s) k_s are pairwise uncorrelated across positions and its key and "
+    "value channel sums sum independent mean-zero terms: CLT sums (claims.DELTA_RULE_READOUT_MOMENT). Independent "
+    "random maps of one input still meet across positions, n sum_{s, r} w_s w_r C_sr^2 through its Gram C "
+    "(claims.DELTA_RULE_SHARED_PROJECTION), and a shared map at each position: read coherent (`Dependence.across`, "
+    "`.pairs`). Trained, they are read aligned, an upper bound attained where the read's terms align. With q and k one "
+    "tensor the key sum is read aligned: exact at its own position (claims.DELTA_RULE_SELF_READ), at the others while "
+    "the keys' Gram is Theta(1)")
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",

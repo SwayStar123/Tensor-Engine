@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from scipy import stats
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import FrontendError
@@ -826,30 +826,134 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
             assert carriers == (set(graph.params) if seq != ONE else set())
 
 
-def test_use_sum_noncancellation_follows_each_use_s_own_positions():
-    """The count is a use's own positions, not the graph's ``seq``: a recorded fixed lead (4 positions) states nothing
-    in a graph whose ``seq`` grows; a block pool keeps T / block growing, so the parameters after it carry it too. A
-    head after a growing position reduction, whose uses would not sum over positions, is refused at build."""
+def _use_graph(dims, lead=None, seq=Mono.of(seq=1)):
+    """A graph input of ``dims`` (name, growth) with position entries ``lead`` (a function of the graph; None: the
+    default layout)."""
+    g = Graph(seq=seq)
+    x = g.input("x", tuple(g.dim(name, **grows) for name, grows in dims), encoding="dense")
+    if lead is not None:
+        x.layout = ("batch", *lead(g), *x.dims)
+    return g, x
+
+
+def _use_mlp(g, x, over=None):
+    g.loss(g.linear(g.act(g.linear(x, g.dim("h"), "W_in", over=over), "relu", "a"), g.dim("out"), "W_out"))
+    return g
+
+
+def _use_channels(grows, length):
+    g, x = _use_graph((("c", grows),))
+    x.layout = ("batch", *x.dims, length(g))
+    return _use_mlp(g, x)
+
+
+def _use_heads(grows):
+    g, x = _use_graph((("heads", grows), ("d", {})), seq=ONE)
+    return _use_mlp(g, x, over=x.dims[-1:])
+
+
+def _use_pool():
+    g, x = _use_graph((("d", {"width": 1}),))
+    h = g.linear(x, x.dims, "W_in")
+    blocked = g.pool(h, g.linear(h, h.dims, "W_logits", zero_init=True), g.dim("block", seq=Fraction(1, 2)), "blocked")
+    g.loss(g.linear(blocked, g.dim("out"), "W_out"))
+    return g
+
+
+def _use_pairs(keys):
+    g, x = _use_graph((("heads", {}), ("d", {"width": 1})), seq=ONE)
+    d = x.dims[-1]
+    q, k = (g.linear(x, d, f"W_{c}", over=(d,)) for c in "qk")
+    g.loss(g.bias(g.contract(q, k, d, "scores", keys=keys, queries=ONE), "b"))
+    return g
+
+
+class _ConvRead(nn.Module):
+    def __init__(self, width, batch, length=16):
+        super().__init__()
+        self.batch, self.length = batch, length
+        self.c1, self.c2 = nn.Conv1d(width, width, 3, padding=1), nn.Conv1d(width, width, 3, stride=2, padding=1)
+        self.l = nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.l(self.c2(torch.relu(self.c1(x))).transpose(1, 2))
+
+
+class _SlicedRead(nn.Module):
+    def __init__(self, width, batch, select):
+        super().__init__()
+        self.batch, self.select = batch, select
+        self.a, self.b = nn.Linear(width, width), nn.Linear(width, width)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)[:, self.select]))
+
+
+def _traced_conv(length):
+    axes = {"width": (8, 16), "batch": (2, 4)} | ({"length": length} if length else {})
+    return trace(_ConvRead, lambda m: (torch.randn(m.batch, m.c1.in_channels, m.length),), None, {"x": "BCT"},
+                 axes=axes).graph
+
+
+def _traced_slice(select):
+    return trace(lambda width, batch: _SlicedRead(width, batch, select), lambda m: (torch.randn(m.batch, 6, m.a.in_features),),
+                 None, {"x": "BTF"}, axes={"width": (8, 16), "batch": (2, 4)}).graph
+
+
+MLP_PARAMS = {"W_in", "W_out"}
+USE_COUNTS = {   # graph -> the parameters that sum over a count per example not known to stay fixed
+    "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.seq), MLP_PARAMS),
+    "channel-first, growing channels, fixed length": (lambda: _use_channels({"width": 1}, lambda g: 4), set()),
+    "fixed lead under a growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))), set()),
+    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))), MLP_PARAMS),
+    "fixed mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))), set()),
+    "quotient below one times a growing count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))), MLP_PARAMS),
+    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
+                        set()),
+    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
+                           MLP_PARAMS),
+    "strided slice, no layout": (lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
+        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=slice(None, None, 2))), MLP_PARAMS),
+    "growing heads": (lambda: _use_heads({"width": 1}), {"W_in"}),
+    "fixed heads": (lambda: _use_heads({}), set()),
+    "pool over a growing block": (_use_pool, {"W_in", "W_logits", "blocked_bias", "W_out"}),
+    "pairs over growing keys": (lambda: _use_pairs(Mono.of(seq=1)), {"b"}),
+    "pairs over fixed keys": (lambda: _use_pairs(ONE), set()),
+    "traced conv, transpose, linear: fixed length": (lambda: _traced_conv(None), set()),
+    "traced conv, transpose, linear: growing length": (lambda: _traced_conv((16, 32)), {
+        "c1.weight", "c1.bias", "c2.weight", "c2.bias", "l.weight", "l.bias"}),
+    "traced int slice": (lambda: _traced_slice(slice(None, 4)), set()),
+    "traced slice from a start": (lambda: _traced_slice(slice(1, None)), set()),
+}
+
+
+@pytest.mark.parametrize("case", USE_COUNTS, ids=list(USE_COUNTS))
+def test_use_sum_noncancellation_follows_each_use_s_own_counts(case):
+    """The count is each use's own, per example, on the public `derive` path as on `derive_for`'s: its layout's
+    position entries wherever its features sit, exact count expressions (a product, a slice bounded by its stop, a
+    pool's T / block with a block growing as T^1/2), a pairwise tensor's query x key pairs, its growing broadcast copies
+    (heads: W_in's; W_out contracts them), and a position change no layout records: stated where a count may grow, read
+    fixed where none of the graph's does."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    build, expected = USE_COUNTS[case]
+    g = build()
+    found = [{name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
+             for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD))]
+    assert found == [expected] * 3
 
-    def graph(lead):
-        g = Graph(seq=Mono.of(seq=1))
-        x = g.input("x", g.dim("d", width=1), encoding="dense")
-        x.layout = ("batch", lead or g.seq, *x.dims)
-        return g, x
 
-    def carriers(g):
-        return {name for name, stated in derive_for(g, SGD).param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-    g, x = graph(4)
-    g.loss(g.linear(g.act(g.linear(x, x.dims, "W_in"), "relu", "a"), g.dim("out"), "W_out"))
-    assert carriers(g) == set()
-    g, x = graph(None)
-    h = g.linear(x, x.dims, "W_in")
-    blocked = g.pool(h, g.linear(h, h.dims, "W_logits", zero_init=True), g.dim("block"), "blocked")
-    g.loss(g.linear(blocked, g.dim("out"), "W_out"))
-    assert carriers(g) == set(g.params)
-    g, x = graph(None)
+def test_an_unknown_count_atom_is_refused():
+    """A count atom other than "batch", an int, a dim, a scale or an expression is refused, not read as fixed."""
+    from tensor_engine.solve import _count_scale
+    with pytest.raises(ValueError, match="unknown count 'rows'"):
+        _count_scale(Graph(), "rows")
+
+
+def test_a_head_after_a_growing_position_reduction_is_refused():
+    """A head after a growing position reduction, whose uses would not sum over positions, is refused at build."""
+    g, x = _use_graph((("d", {"width": 1}),))
     with pytest.raises(ValueError, match="follows growing position reduction"):
         g.linear(g.position_reduce(x, "pooled", axes=(1,)), g.dim("out"), "W_head")
 

@@ -682,9 +682,11 @@ TESTED_USE_NONCANCELLATION = Stated(
 
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
-    "A gradient summed over a growing count of uses per example keeps a fixed fraction of one use's "
-    "(`rules.param_activation`; a sign-like update's action: `TESTED_USE_NONCANCELLATION`). A joint-law assumption: a "
-    "degenerate data law can cancel it exactly (`test_recurrence`), so the derived step is a bound.")
+    "A parameter's gradient averaged over its uses per example, a count that grows or is not known not to (positions, "
+    "broadcast copies), keeps a fixed fraction of one use's: the scale `rules.param_activation` assigns the mean, so "
+    "their sum grows as the count (a sign-like update's action: `TESTED_USE_NONCANCELLATION`). A joint-law "
+    "assumption: a degenerate data law cancels it, so the derived step is a bound.")
+
 
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",

@@ -68,7 +68,7 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.base import unknown_value
+from .primitives.base import contracted_pairs, unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -93,7 +93,7 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, param_geometry, use_norm
+from .param_geometry import ParamGeometry, param_geometry, sequence_uses, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -2518,7 +2518,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
-                              *_copy_param_stated(d).items(), *_use_sum_stated(graph, d).items()):
+                              *_copy_param_stated(d).items()):
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
@@ -2627,52 +2627,123 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
-def _count_grows(graph: Graph, axis) -> bool | None:
-    """Whether a lead axis's count grows (a layout entry or `graph.count_value` expression); None: not known (a traced
-    extent of no recorded scale, a slice or a remainder)."""
+def _count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) -> tuple[Mono, ...] | None:
+    """An upper bound on a per-example count's scale, the max of these terms, each without negative powers (a count is
+    at least one): of a layout entry or `count_value` expression ("batch" is one per example, "infer", a batch axis
+    that may hold merged positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a
+    remainder, a slice of a growing count from a start or to a stop it does not bound, a divisor that is a sum, a
+    convolution whose window grows)."""
     from .graph import Dim
-    if axis is None:
-        axis = graph.seq
-    if isinstance(axis, Dim):
-        axis = axis.size
-    if isinstance(axis, Mono):
-        return any(power > 0 for _, power in axis.powers)
-    if not isinstance(axis, tuple):
-        return False                                    # "batch" or an exact extent
-    if axis[0] == "input":
-        scale = graph.position_extents.get(axis[1:], (None, None))[1]
-        return None if scale is None else _count_grows(graph, scale)
-    kind, *args = axis
-    grows = [_count_grows(graph, arg) for arg in args]
-    if kind in ("add", "mul"):
-        return True if True in grows else None if None in grows else False
-    if kind in ("floordiv", "conv", "pool") and not any(g is not False for g in grows[1:]):
-        return grows[0]
-    return None
-
-
-def _positions_grow(graph: Graph, t: Tensor) -> bool | None:
-    """Whether ``t``'s positions per example grow: its recorded layout's lead axes, else those of the input an op
-    keeping positions reads first, a graph input's ``seq`` (the default layout, `validate._lead_entries`); None after
-    a position change no layout records, or an axis `_count_grows` does not know."""
-    while t.physical_layout is None:
-        if t.producer is None or not t.producer.inputs:
-            return _count_grows(graph, graph.seq)
-        if primitives.of(t.producer).position_map(t.producer).changes:
+    if count is None:
+        count = graph.seq
+    if isinstance(count, Dim):
+        count = count.size
+    if isinstance(count, Mono):
+        return (Mono.from_dict({axis: power for axis, power in count.powers if power > 0}),)
+    if count == "infer":
+        return inferred
+    if count == "batch" or _is_int(count):
+        return (ONE,)
+    if not isinstance(count, tuple):
+        raise ValueError(f"unknown count {count!r}")
+    if count[0] == "input":
+        scale = graph.position_extents.get(count[1:], (None, None))[1]
+        return None if scale is None else _count_scale(graph, scale)
+    kind, *args = count
+    if kind == "slice":
+        source, start, stop, step = args
+        scale = _count_scale(graph, source, inferred)
+        nonnegative = [_is_int(bound) and bound >= 0 for bound in (start, stop)]
+        if scale == (ONE,) or nonnegative[1] or (_is_int(start) and start < 0 and stop is None):
+            return (ONE,)                                   # a fixed count, or at most |start| or stop of it
+        if not (start is None or nonnegative[0]) or not (stop is None or _is_int(stop)):
             return None
+        args, kind = (source, ONE if step is None else step), "floordiv"
+    scales = [_count_scale(graph, arg, inferred) for arg in args]
+    if None in scales:
+        return None
+    if kind == "add":
+        return tuple(dict.fromkeys(term for scale in scales for term in scale))
+    if kind == "mul":
+        return tuple(dict.fromkeys(sum(terms, ONE) for terms in itertools.product(*scales)))
+    if kind in ("conv", "pool") and all(scale == (ONE,) for scale in scales[1:2] + scales[3:]):
+        scales = [scales[0], scales[2]]             # (source + O(1)) // stride + 1
+    elif kind != "floordiv":
+        return None
+    source, divisor = scales
+    if len(divisor) != 1:
+        return None
+    return tuple(dict.fromkeys(_count_scale(graph, term - divisor[0])[0] for term in source))
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _grows(scale: tuple[Mono, ...] | None) -> bool:
+    """Whether a `_count_scale` may grow (None: not known, so it may)."""
+    return scale is None or any(term.powers for term in scale)
+
+
+def _no_count_grows(graph: Graph) -> bool:
+    """Whether no position count of ``graph`` may grow: its ``seq``, ``positions`` and per-example ``uses``, its traced
+    extents (`Graph.position_extents`), its contractions' key and query counts and its recorded layouts' position
+    entries (an inferred batch axis holds only positions some other entry counts)."""
+    counts = [graph.seq, graph.positions, graph.uses - Mono.of(batch=graph.uses.get("batch")),
+              *(("input", *key) for key in graph.position_extents),
+              *(op.attrs[side] for op in graph.ops for side in ("keys", "queries") if side in op.attrs)]
+    leads = [_layout_lead(t) for t in graph.tensors.values() if t.physical_layout is not None]
+    return None not in leads and not any(_grows(_count_scale(graph, count, (ONE,))) for count in counts + leads)
+
+
+def _layout_lead(t: Tensor) -> tuple | None:
+    """The position entries of ``t``'s recorded layout as one product: all but one entry per feature dim
+    (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
+    None where it does not place every feature dim."""
+    lead = list(t.physical_layout)
+    for dim in t.dims:
+        if dim not in lead:
+            return None
+        lead.remove(dim)
+    return ("mul", *lead)
+
+
+def _lead_scale(graph: Graph, t: Tensor, counts_fixed: bool) -> tuple[Mono, ...] | None:
+    """An upper bound on the scale of ``t``'s positions per example: its recorded layout's (`_layout_lead`), a pairwise
+    tensor's query x key pairs (`contracted_pairs`), else those of the first input of the op making it, a graph
+    input's ``seq`` (the default layout, `validate._lead_entries`). A position change with no recorded layout, and an
+    inferred batch axis, are fixed where ``counts_fixed`` (`_no_count_grows`) and the change does not shrink the
+    features (which a regroup could move into positions); else None."""
+    while t.physical_layout is None:
+        pairs = contracted_pairs(t)
+        if pairs is not None:
+            return _count_scale(graph, ("mul", *(("add", *((side,) if isinstance(side, Mono) else
+                                                          (m for group in side.groups for m in group)))
+                                                  for side in (pairs.queries, pairs.keys))))
+        if t.producer is None or not t.producer.inputs:
+            return _count_scale(graph, graph.seq)
+        if primitives.of(t.producer).position_map(t.producer).changes:
+            x = t.producer.inputs[0]
+            shrinks = any(power > 0 for _, power in (x.size - t.size).powers)
+            return (ONE,) if not shrinks and counts_fixed else None
         t = t.producer.inputs[0]
-    grows = [_count_grows(graph, axis) for axis in t.physical_layout[:len(t.physical_layout) - len(t.dims)]]
-    return True if True in grows else None if None in grows else False
+    lead = _layout_lead(t)
+    return None if lead is None else _count_scale(graph, lead, (ONE,) if counts_fixed else None)
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
-    """`USE_SUM_NONCANCELLATION` on each parameter a use of which gets a gradient at a growing count of positions per
-    example (its inputs' or output's, `_positions_grow`); a count not known states nothing (undetermined)."""
+    """`USE_SUM_NONCANCELLATION` on each trained parameter one use of which sums its gradient over a count per example
+    not known to stay fixed: its inputs' or output's positions (`_lead_scale`) or its broadcast copies and declared
+    uses (`param_geometry.sequence_uses`). An unknown count states it (a premise stated, never dropped)."""
     result: dict[str, tuple[Stated, ...]] = {}
+    counts_fixed = _no_count_grows(graph)
     for op in graph.ops:
-        if op.param is None or op.attrs.get("parameter_detached") or d.grad.get(op.output.name) is None:
+        if (op.param is None or not op.param.trainable or op.attrs.get("parameter_detached")
+                or d.grad.get(op.output.name) is None):
             continue
-        if any(_positions_grow(graph, t) for t in (*op.inputs, op.output)):
+        scales = [_lead_scale(graph, t, counts_fixed) for t in (*op.inputs, op.output)]
+        scales.append(_count_scale(graph, sequence_uses(op)))
+        if any(_grows(scale) for scale in scales):
             result[op.param.name] = (USE_SUM_NONCANCELLATION,)
     return result
 
@@ -2748,8 +2819,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         _report_balls(graph, derivation)
         for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
-        for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
+        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items()):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', use sums'
         held, by_param = _held_stated(graph, derivation)
         derivation.stated = tuple(dict.fromkeys(
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))

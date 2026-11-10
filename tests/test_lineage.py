@@ -1484,6 +1484,23 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
         model.predicted_rms(8)
 
 
+def test_a_delta_rule_whose_keys_and_values_share_a_map_meets_them_at_each_position():
+    """Keys and values from one map (k_s = v_s = W x_s) meet at each position, not only across positions through the
+    input's Gram (`UNCORRELATED_SCORES`, `COHERENT_AVERAGE` restrict E[(q . k_s) v_s] = 0 to independent maps): the
+    pair is recorded as met at the same coordinates of that map (`Dependence.pairs`), read coherent."""
+    from tensor_engine.exponents import Mono
+    from tensor_engine.graph import Graph
+    g = Graph(seq=Mono.of(seq=1))
+    d, dk = g.dim("d", width=1), g.dim("dk", width=1)
+    x = g.input("x", d, encoding="dense")
+    k = g.linear(x, dk, "W_k")
+    o = g.delta_rule(g.linear(x, dk, "W_q"), k, g.linear(x, dk, "v", shared="W_k"), None, None, "o", erase=False)
+    g.loss(g.linear(o, g.dim("out"), "W_out"))
+    found = correlated_operands(g)[0]
+    assert [(c.reason.split(", averaged")[0], c.across, c.growing) for c in found] == [
+        ("reads W_k and v as independent at init, but both read 'W_k' at the same coordinates", False, ("seq",))]
+
+
 def _weighted_read(kind: str, zero_logits: bool = False, shared: bool = True):
     """Attention over keys growing along seq, or a pool over a block growing along compression; weights and values are
     maps of one fixed-size input h (``zero_logits``: the pool's logits map starts at zero; not ``shared``: the values

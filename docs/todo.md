@@ -82,6 +82,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
   scores' scale and the Gram's width part (a rule-language input), then the attention constants; position_reduce a
   nonnegative op's mean. → findings 2026-11-08, P36 (#143)
+- **(C) Delta-rule diffuse read (p29).** Keys and values of one growing-feature input read max(√M, M/√d) (p29 Lemma 9),
+  the engine M (an issue). Needs the score-scale floor's Gram width part (item above) and the spherical identity cited
+  in `delta_rule_shared_projection` proved.
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.
