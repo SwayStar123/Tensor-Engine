@@ -361,6 +361,73 @@ def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported
     assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
 
 
+def _buffer_weighed_writes() -> Graph:
+    """A multi-stream residual writing L^-1 C_l (norm(c) + W r) (W frozen, per block), its write weights C_l = L^-1 V e
+    + b_l (V depth-tied) shifted by a per-layer buffer: the writes' part identical in every block is weighed by it."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    x = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "stream",
+                 depth=Mono.of(depth=1))
+    e = g.norm(g.input("e", g.dim("ein"), encoding="dense"), "e_n", gain=False)
+    mixing = g.sinkhorn(g.bias(g.linear(e, (n, n), "W_res"), "S_res", zero_init=True), n, n, "B")
+    weights = g.offset(g.scale(g.linear(e, (n,), "V"), Mono.of(depth=-1), "C_scaled"), "C", table="shift")
+    weights.producer.attrs.update(buffer="shift", buffer_axis=-1, physical_rank=3)
+    g.tie_depth("W_res", "V")
+    r = g.linear(g.norm(g.input("r", g.dim("rin"), encoding="dense"), "r_n", gain=False), d, "W")
+    w = g.add(g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False), r, "w")
+    x = g.hyper_residual(x, mixing, weights, w, "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(g.mix(g.input("p", n, encoding="dense"), x, n, "collapse"), "ln_f"), vocab, "head"))
+    g.freeze("W")
+    return g
+
+
+def _weighed_sum_slope(g: Graph, d, coincide: bool) -> float:
+    """The executed blocks' write sum's RMS over 4 seeds, its log-slope along depth (L = 16 .. 256), the write weights'
+    buffers (one value over the streams: the uniform mixing keeps only their mean) drawn per block (sign-symmetric) or
+    one draw shared by every block."""
+    import math
+    import torch
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    ms = []
+    for depth in (16, 256):
+        total = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            shape = Shape({"vocab": 16, "d": 256, "n": 4, "ein": 8, "rin": 8}, AxisRatios({"depth": depth}),
+                          {"stream": 1})
+            model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            draws = torch.Generator().manual_seed(seed)
+            shared = torch.randn(1, dtype=torch.float64, generator=draws).expand(4)
+            for layer in range(depth):
+                setattr(model, model._fixed_buffer_names["shift", layer],
+                        shared if coincide else torch.randn(1, dtype=torch.float64, generator=draws).expand(4))
+            inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(g, shape, 4, 2).items()}
+            _, recorded = model(None, record=True, inputs=inputs)
+            total += (recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().item()
+        ms.append(total)
+    return math.log(ms[1] / ms[0]) / 2 / math.log(16)
+
+
+@pytest.mark.xfail(strict=True, reason="roles.buffered_parts compares only the summed writes' means and "
+                                       "roles._update_means reads buffers coinciding: a per-layer buffer in a "
+                                       "hyper-residual's write weights leaves its coherent part unstated and unreported")
+def test_a_buffer_in_the_write_weights_makes_the_coherent_part_a_bound_and_is_reported():
+    """The writes' identical part weighed by per-layer buffers: read coherently (the bound, attained by `depth_share`
+    and the nondegenerate rows), it fades as sqrt L when the buffers are a sign-symmetric per-block draw (executed);
+    so the bound's attained reading is stated (`per-layer buffers coincide`) and the rows reported not maximal."""
+    g = _buffer_weighed_writes()
+    d = derive_for(g, ADAM)
+    op = g.tensors["res"].producer
+    attained = float((of(op).depth_share(op, d).init - d.forward["stream"]).get("depth"))
+    assert abs(_weighed_sum_slope(g, d, True) - attained) < 0.1
+    assert _weighed_sum_slope(g, d, False) < attained - 0.4
+    assert "nondegenerate" in d.assumptions.desiderata
+    assert any(s.name == "per-layer buffers coincide" for s in d.stated)
+    assert any(isinstance(i, NotMaximal) and i.startswith("res: the per-layer") for i in d.issues)
+
+
 def _two_streams(b_first: bool) -> Graph:
     """Stream ``sb`` adds the normalised ``sb`` itself (its own evolving write ``res_b``); stream ``sa`` adds a projection
     of ``res_b`` shared across depth, so ``res_b`` is an op of ``sa``'s block. Both streams start from parameter-free
