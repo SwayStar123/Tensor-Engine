@@ -1288,6 +1288,22 @@ def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
         assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 
 
+def test_a_dropped_parameter_s_weight_scale_is_zero():
+    """gpt's key biases are zero at init with an identically zero gradient, so the derivation drops them
+    (`solve.unstepped_graph`): their weight scale is zero (None), as their measured norms are, not "no derived rule"."""
+    graph = models.gpt()
+    d = derive(graph)
+    dropped = {name for name in d.unstepped if name not in d.params}
+    assert dropped == {"b_k0", "b_k1"}
+    model = build(graph, HEADS, derivation=d)
+    certificate = L.certify(model, SEQ)
+    scales, norms = G.weight_scales(certificate, d), L.weight_norms(certificate, model)
+    symbols = [s for s, (_, op, _) in certificate.weights.items() if op.param.name in dropped]
+    assert symbols
+    for symbol in symbols:
+        assert scales[symbol] is None and norms[symbol] == 0, (symbol, scales[symbol], norms[symbol])
+
+
 def test_growth_reads_the_claims(monkeypatch):
     """`claims.RESIDUAL_PRODUCT` gives the product of a stream's blocks' factors and `claims.GROWTH_ALGEBRA` combines
     the exponents: changing either changes the derived growth."""
