@@ -163,11 +163,12 @@ def in_null(found):
 
 
 def candidates(fit):
-    """A mixed ``fit``'s candidate functionals: per extreme ray w of the polar cone of its numerical cone in Z = Mᵀy
-    (cross-section [low, high]: w = (−high, 1), (low, −1)), its weights less the certified `polar_support` of c = M w
-    plus POLAR_MARGIN of c's terms on M's amplitude column (e_W / v_W), so c' = M w' has c'·f < 0 on every atom: exact
-    (Fractions of M's floats). From the family and the map, fixed by design, alone: no data (`record`). The −K side's
-    are their negatives."""
+    """A mixed ``fit``'s candidate functionals (K's, −K's), weights w in Z = Mᵀy. K's: per extreme ray of the polar
+    cone of its numerical cone (cross-section [low, high]: w = (−high, 1), (low, −1)), its weights less the certified
+    `polar_support` of c = M w plus POLAR_MARGIN of c's terms on M's amplitude column (e_W / v_W), so c' = M w' has
+    c'·f < 0 on every atom: exact (Fractions of M's floats). −K's (polar to −K, c·f ≥ 0 on K): their negatives and
+    the amplitude e₀ (c = e_W / v_W, positive on every atom; inside −K's polar cone, where the extreme rays are weak).
+    From the family and the map, fixed by design, alone: no data (`record`)."""
     return _candidates(json.dumps([fit["map"], fit["mix"], fit["ratios"]]))
 
 
@@ -186,7 +187,8 @@ def _candidates(key):
         terms = sum(abs(float(x)) * (r / ratios[-1]) ** lead for x, r in zip(c, ratios))
         shift = max(polar_support(c, fit, BUDGET * terms, math.inf), 0) + Fraction(POLAR_MARGIN * terms)
         found.append((w[0] - shift / gate[-1][0], *w[1:]))
-    return tuple(found)
+    amplitude = (Fraction(1), *(Fraction(0) for _ in gate[0][1:]))
+    return tuple(found), (*(tuple(-x for x in w) for w in found), amplitude)
 
 
 def standardized(x):
@@ -196,19 +198,17 @@ def standardized(x):
 
 
 def gap_bounds(deltas, seeds, gamma):
-    """(lower, upper) exact one-sided (1 − ``gamma``) confidence bounds on each standardized mean of ``deltas``
-    (observed at ``seeds`` seeds: √n δ̂ is a noncentral t_{n − 1}(√n δ))."""
+    """The exact one-sided (1 − ``gamma``) lower confidence bound on each standardized mean of ``deltas`` (observed at
+    ``seeds`` seeds: √n δ̂ is a noncentral t_{n − 1}(√n δ))."""
     root = math.sqrt(seeds)
-    return ([nct_lower(root * g, seeds - 1, gamma) / root for g in deltas],
-            [-nct_lower(-root * g, seeds - 1, gamma) / root for g in deltas])
+    return [nct_lower(root * g, seeds - 1, gamma) / root for g in deltas]
 
 
-def chosen(weights, lower, upper):
-    """(gaps, functionals): per side the candidate (``weights``) of the best bound, K's the largest ``lower`` end
-    (its weights), −K's the smallest ``upper`` end (minus its weights)."""
-    plus = max(range(len(weights)), key=lambda j: lower[j])
-    minus = min(range(len(weights)), key=lambda j: upper[j])
-    return [lower[plus], -upper[minus]], [list(weights[plus]), [-x for x in weights[minus]]]
+def chosen(sides, lowers):
+    """(gaps, functionals): per side (`candidates`' K and −K weights, ``sides``) the candidate of the largest lower
+    bound (``lowers``, per side)."""
+    best = [max(range(len(lower)), key=lower.__getitem__) for lower in lowers]
+    return [lower[j] for lower, j in zip(lowers, best)], [list(side[j]) for side, j in zip(sides, best)]
 
 
 def record(fit, functionals):
@@ -223,18 +223,20 @@ def decay_bound(fit, gamma):
     the decay model (`decay_factor`) every gate statistic is a pilot one's of x_s = linear in d ⊙ y_s, so the pilot's
     x_s bound it exactly (Gaussian seeds). An exact law: λ = μᵀΣ⁻¹μ of x_s = Mᵀ diag(d) y_s (p coordinates), its
     lower bound inverting the noncentral F of the pilot's own Hotelling T² (`ncf_lower`); unresolved at 0. A mix: each
-    `candidates` functional's standardized gap δ = E x / sd x of x_s = (c ⊙ d)·y_s, bounded both ways at gamma / 4
-    (`gap_bounds`; with the −K side's, four one-sided bounds, Bonferroni); powered where per side the best bound
-    (`chosen`) is positive (``gaps``, ``functionals``), unpowered where both candidates' upper bounds are ≤ 0 (every
-    polar functional's mean is ≤ 0: the decayed mean is in K, to the numerical cone's accuracy), else unresolved (each
-    bound's sign, and so the pilot size resolving them, from the central t)."""
+    `candidates` functional's (K's two, −K's three) standardized gap δ = E x / sd x of x_s = (c ⊙ d)·y_s bounded
+    below at gamma / 5 (`gap_bounds`; five one-sided bounds, Bonferroni; a K candidate's upper bound is minus its
+    negative's lower one); powered where per side the best bound (`chosen`) is positive (``gaps``, ``functionals``),
+    unpowered where both K candidates' upper bounds are ≤ 0 (every polar functional's mean is ≤ 0: the decayed mean is
+    in K, to the numerical cone's accuracy), else unresolved (each bound's sign, and so the pilot size resolving them,
+    from the central t). A ``planned`` fit (`at_pilot`) reads the means at its law curve instead of its seeds'."""
     n = fit["df"] + 1
     ys = np.asarray(fit["samples"], dtype=float) * decay_factor(fit)
+    centre_y = decay_factor(fit) * np.asarray(fit["curve"], dtype=float) if fit.get("planned") else ys.mean(axis=0)
     mapping = np.asarray(fit["map"], dtype=float)
     if "mix" not in fit:
         x = ys @ mapping
         p = x.shape[1]
-        centre, cov = x.mean(axis=0), np.atleast_2d(np.cov(x, rowvar=False, ddof=1))
+        centre, cov = centre_y @ mapping, np.atleast_2d(np.cov(x, rowvar=False, ddof=1))
         if np.linalg.eigvalsh(cov)[0] <= p * np.finfo(float).eps * np.trace(cov):
             return None, "the decayed row's lack-of-fit coordinates do not vary over the seeds", None
         lam = float(centre @ np.linalg.solve(cov, centre))
@@ -249,32 +251,38 @@ def decay_bound(fit, gamma):
             return {"lambda": bound, "p": p, "estimate": lam, "unpowered": False}, None, None
         return (None, f"the decayed row's noncentrality's lower bound is 0 (λ̂ {lam:.3g} per seed)",
                 smallest(lambda k: statistic(k) > stats.f.isf(gamma, p, k - p), n, CAP))
-    weights = candidates(fit)
-    c = np.array([mapping @ np.array([float(x) for x in w]) for w in weights])
-    deltas = standardized(ys @ c.T)
-    if deltas is None:
-        return None, "a candidate functional's decayed values do not vary over the seeds", None
+    sides = candidates(fit)
+    deltas = []
+    for side in sides:
+        x = ys @ np.array([mapping @ np.array([float(v) for v in w]) for w in side]).T
+        sd = x.std(axis=0, ddof=1)
+        if not (sd > 0).all():
+            return None, "a candidate functional's decayed values do not vary over the seeds", None
+        deltas.append((centre_y @ np.array([mapping @ np.array([float(v) for v in w]) for w in side]).T) / sd)
+    inside = max(-deltas[1][:len(sides[0])])     # K's candidates' gaps are minus the −K side's first ones
     if gamma is None:
-        gaps, functionals = chosen(weights, deltas, deltas)
-        if max(deltas) <= 0 or min(gaps) > 0:
-            unpowered = bool(max(deltas) <= 0)
+        gaps, functionals = chosen(sides, deltas)
+        if inside <= 0 or min(gaps) > 0:
+            unpowered = bool(inside <= 0)
             return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
                      "estimate": None if unpowered else min(gaps) ** 2}, None, None)
-        return None, f"its decayed row is undetectable along the candidates (gaps {_listed(deltas)} per seed)", None
+        return None, f"its decayed row is undetectable along the candidates (gaps {_listed(deltas[0])} per seed)", None
+    share = gamma / (len(sides[0]) + len(sides[1]))      # each one-sided bound's, Bonferroni
 
-    def resolves(k):    # each bound's sign at k seeds, from the central t: lower > 0 ⇔ √k δ̂ > t_{k − 1}(1 − γ / 4)
-        edge = t_isf(gamma / 4, k - 1) / math.sqrt(k)
-        return max(deltas) < -edge or min(deltas) < -edge < edge < max(deltas)
+    def resolves(k):    # each bound's sign at k seeds, from the central t: lower > 0 ⇔ √k δ̂ > t_{k − 1}(1 − share)
+        edge = t_isf(share, k - 1) / math.sqrt(k)
+        return inside < -edge or (max(deltas[0]) > edge and max(deltas[1]) > edge)
 
     if not resolves(n):
-        resolvable = max(deltas) > 0 > min(deltas) or max(deltas) < 0
-        return (None, f"the decayed row's region straddles its null set's boundary (candidate gaps {_listed(deltas)} "
-                      "per seed)", smallest(resolves, n, CAP) if resolvable else None)
-    lower, upper = gap_bounds(deltas, n, gamma / 4)
-    gaps, functionals = chosen(weights, lower, upper)
-    unpowered = bool(max(upper) <= 0)
+        resolvable = (max(deltas[0]) > 0 and max(deltas[1]) > 0) or inside < 0
+        return (None, f"the decayed row's region straddles its null set's boundary (candidate gaps "
+                      f"{_listed(deltas[0])}; {_listed(deltas[1])} per seed)",
+                smallest(resolves, n, CAP) if resolvable else None)
+    lowers = [gap_bounds(side, n, share) for side in deltas]
+    gaps, functionals = chosen(sides, lowers)
+    unpowered = bool(min(lowers[1][:len(sides[0])]) >= 0)    # every K candidate's upper bound ≤ 0
     return ({"gaps": None if unpowered else gaps, "functionals": functionals, "unpowered": unpowered,
-             "estimate": None if unpowered else min(chosen(weights, deltas, deltas)[0]) ** 2}, None, None)
+             "estimate": None if unpowered else min(chosen(sides, deltas)[0]) ** 2}, None, None)
 
 
 def _listed(values):
@@ -445,21 +453,23 @@ def seed_count(rows, level, confidence=CONFIDENCE):
             "slope_spreads": [spread for _, spread in spreads]}, effects
 
 
-def at_pilot(rows, n):
+def at_pilot(rows, n, planned=True):
     """``rows`` with their estimates read as from a pilot of ``n`` seeds: each standardized statistic kept (a / spread
     and a slope's spread through their standard errors over √n; the decay's from the recorded seeds) and inverted at
-    ``n`` (each fit's df n − 1)."""
+    ``n`` (each fit's df n − 1). Planning rule (``planned``): the decay's means are read at the fitted law curve times
+    d, the estimate under a correct engine, not the seeds' noisy mean (no coverage is claimed for a plan: the gate's
+    count, from its own pilot, is the guarantee); else at the seeds' mean, as that count reads them."""
     return [{**row, "slope": row["slope"] and {**row["slope"], "seeds": n,
                                                "se": row["slope"]["se"] * math.sqrt(row["slope"]["seeds"] / n)},
-             "low_side": [{**fit, "df": n - 1, "se": fit["se"] * math.sqrt((fit["df"] + 1) / n)}
+             "low_side": [{**fit, "df": n - 1, "se": fit["se"] * math.sqrt((fit["df"] + 1) / n), "planned": planned}
                           for fit in row["low_side"]]}
             for row in rows]
 
 
-def expected_count(rows, level, n):
+def expected_count(rows, level, n, planned=True):
     """The count a pilot of ``n`` seeds is expected to give: `seed_count`'s bound on ``rows``' estimates read at that
-    size (`at_pilot`)."""
-    return seed_count(at_pilot(rows, n), level)
+    size (`at_pilot`, ``planned``)."""
+    return seed_count(at_pilot(rows, n, planned), level)
 
 
 def pilot_size(rows, level, start, step=2 ** 0.25):

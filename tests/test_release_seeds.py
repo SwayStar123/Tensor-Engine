@@ -706,12 +706,13 @@ def test_the_bound_powers_each_test_at_its_exact_confidence_bounds():
     assert found["slope_spreads"][0] == pytest.approx(seeds.upper_spread(spread, n - 1, gamma))
 
 
-def test_a_mix_bounds_each_candidates_gap_both_ways_and_records_each_sides_best():
-    """A mix's decay region (`seeds.decay_bound`): each `seeds.candidates` functional c (fixed by the family and the
-    map: another pilot's are the same; certified polar, `coord.recorded_polar`) has its decayed gap δ = E x / sd x,
-    x = (c ⊙ d)·y, bounded both ways exactly at γ / 4 (γ = `seeds.region_gamma`: the mix takes a share of 1 −
-    CONFIDENCE); the K side records the candidate of the larger lower bound, the −K side minus the one of the smaller
-    upper bound, and the gaps are those bounds (the −K side's negated)."""
+def test_a_mix_bounds_each_candidates_gap_below_and_records_each_sides_best():
+    """A mix's decay region (`seeds.decay_bound`): each `seeds.candidates` functional c (K's two, −K's their negatives
+    and the amplitude e₀; fixed by the family and the map: another pilot's are the same; certified polar,
+    `coord.recorded_polar`) has its decayed gap δ = E x / sd x, x = (c ⊙ d)·y, bounded below exactly at γ / 5 (γ =
+    `seeds.region_gamma`: the mix takes a share of 1 − CONFIDENCE; five one-sided bounds, Bonferroni); each side
+    records the candidate of the largest lower bound, and the gaps are those bounds. The amplitude is −K's best here
+    (its gap tens of times the extreme rays')."""
     rng = np.random.default_rng(17)
     (row,) = coord.judge([_mixed_row("x", _decay_runs(rng, 200, 0.0, 0.001), 0.5)], 0)
     fit = row["low_side"][0]
@@ -719,21 +720,26 @@ def test_a_mix_bounds_each_candidates_gap_both_ways_and_records_each_sides_best(
     assert gamma == pytest.approx((1 - seeds.CONFIDENCE) / 2)
     found, why, _ = seeds.decay_bound(fit, gamma)
     assert why is None and found["unpowered"] is False
-    weights = seeds.candidates(fit)
+    sides = seeds.candidates(fit)
+    assert [len(side) for side in sides] == [2, 3]
+    assert [tuple(-x for x in w) for w in sides[0]] == list(sides[1][:2]) and sides[1][2] == (1, 0)
     other = _mixed_row("x", _decay_runs(rng, 50, 0.1, 0.001), 0.5)["low_side"][0]
-    assert seeds.candidates(other) == weights and coord.recorded_polar(fit | seeds.record(fit, found["functionals"]))
-    n = 200
-    t = []
-    for w in weights:
-        x = np.asarray(fit["samples"]) @ (np.asarray(fit["map"]) @ np.array([float(v) for v in w]) *
-                                          seeds.decay_factor(fit))
-        t.append(math.sqrt(n) * x.mean() / x.std(ddof=1))
-    assert max(abs(v) for v in t) < seeds.NCT_SCIPY / 2      # scipy's noncentral t is exact here: an independent check
-    lower = [brentq(lambda nc: stats.nct.sf(v, n - 1, nc) - gamma / 4, v - 20, v + 20) / math.sqrt(n) for v in t]
-    upper = [brentq(lambda nc: stats.nct.cdf(v, n - 1, nc) - gamma / 4, v - 20, v + 20) / math.sqrt(n) for v in t]
-    plus, minus = int(np.argmax(lower)), int(np.argmin(upper))
-    assert found["gaps"] == pytest.approx([lower[plus], -upper[minus]], rel=1e-8)
-    assert found["functionals"] == [list(weights[plus]), [-v for v in weights[minus]]]
+    assert seeds.candidates(other) == sides and coord.recorded_polar(fit | seeds.record(fit, found["functionals"]))
+    n, share = 200, gamma / 5
+    lowers = []
+    for side in sides:
+        lowers.append([])
+        for w in side:
+            x = np.asarray(fit["samples"]) @ (np.asarray(fit["map"]) @ np.array([float(v) for v in w]) *
+                                              seeds.decay_factor(fit))
+            t = math.sqrt(n) * x.mean() / x.std(ddof=1)     # `seeds.nct_cdf` checked on its own beyond scipy's range
+            width = 10 * (1 + abs(t) / math.sqrt(n - 1))      # past the bound: t's spread at its noncentrality
+            lowers[-1].append(brentq(lambda nc: 1 - seeds.nct_cdf(t, n - 1, nc) - share, t - width, t + width)
+                              / math.sqrt(n))
+    best = [int(np.argmax(lower)) for lower in lowers]
+    assert best[1] == 2 and lowers[1][2] > 10 * max(lowers[1][:2])
+    assert found["gaps"] == pytest.approx([lower[j] for lower, j in zip(lowers, best)], rel=1e-8)
+    assert found["functionals"] == [list(side[j]) for side, j in zip(sides, best)]
 
 
 def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_that_would():
@@ -767,18 +773,18 @@ def test_a_row_unresolved_at_the_small_pilot_is_resolved_by_the_pilot_size_it_na
     """`coord.PILOT_SIZES`' rule: a decayed row unresolved at `coord.pilot_seeds`' size names a pilot size; its
     estimates read at that size (`seeds.at_pilot`: the standardized statistics kept) bound it, one seed short they do
     not. At the named size the bound is near 0, so its count is far above one from a pilot four times larger, which is
-    finite and above the plug-in."""
+    finite and above the plug-in. Read at the seeds' own means (``planned`` False), as the gate's count reads them."""
     rows = _unresolved()
     small = len(rows[0]["rms"]["100"])
     n, (reason,) = _count(rows, seeds.CONFIDENCE)
     assert n is None and "lower bound is 0" in reason
     needed = int(reason.rsplit("a pilot of ", 1)[1].split()[0])
     assert needed > small
-    _, short = _count(seeds.at_pilot(rows, needed - 1), seeds.CONFIDENCE)
+    _, short = _count(seeds.at_pilot(rows, needed - 1, False), seeds.CONFIDENCE)
     assert ["lower bound is 0" in r for r in short] == [True]
-    at_needed, found = _count(seeds.at_pilot(rows, needed), seeds.CONFIDENCE)
+    at_needed, found = _count(seeds.at_pilot(rows, needed, False), seeds.CONFIDENCE)
     assert at_needed is not None or not any("lower bound is 0" in r for r in found)
-    larger = _count(seeds.at_pilot(rows, 4 * needed), seeds.CONFIDENCE)[0]
+    larger = _count(seeds.at_pilot(rows, 4 * needed, False), seeds.CONFIDENCE)[0]
     assert _count(rows)[0] < larger < (seeds.CAP if at_needed is None else at_needed)
 
 
@@ -786,7 +792,7 @@ def test_the_expected_count_at_the_pilots_own_size_is_its_count():
     rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
     level = coord.test_level(coord.n_row_tests(rows))
     found = seeds.seed_count(rows, level)
-    assert found[0] is not None and seeds.expected_count(rows, level, 30) == found
+    assert found[0] is not None and seeds.expected_count(rows, level, 30, planned=False) == found
 
 
 def test_the_pilot_size_minimises_pilot_plus_count():
@@ -807,11 +813,12 @@ def test_the_pilot_size_minimises_pilot_plus_count():
 
 
 def test_the_pilot_size_skips_the_sizes_leaving_a_region_unresolved():
-    """`seeds.pilot_size` scans from the size the unresolved row names (one seed short it is still unresolved,
+    """`seeds.pilot_size` scans from the size the unresolved row names under its planning reading (`seeds.at_pilot`
+    at the pilot's own size; one seed short it is still unresolved, as in
     `test_a_row_unresolved_at_the_small_pilot_is_resolved_by_the_pilot_size_it_names`): no smaller size is evaluated,
     and the minimiser has a count."""
     rows = _unresolved()
-    (reason,) = _count(rows, seeds.CONFIDENCE)[1]
+    (reason,) = _count(seeds.at_pilot(rows, len(rows[0]["rms"]["100"])), seeds.CONFIDENCE)[1]
     needed = int(reason.rsplit("a pilot of ", 1)[1].split()[0])
     level = coord.test_level(coord.n_row_tests(rows))
     found = seeds.pilot_size(rows, level, len(rows[0]["rms"]["100"]))
@@ -894,11 +901,12 @@ def test_a_pilot_classing_the_decay_inside_k_still_bounds_it():
     bound = 0.998 * _boundary(truth)
     truth = _with_bound(truth, bound)
     _, mu, cov, _ = seeds.decayed(truth)
-    weights = [np.array([float(v) for v in w]) for w in seeds.candidates(truth)]
-    gaps = [float(w @ mu / math.sqrt(w @ cov @ w)) for w in weights]
+    sides = [[np.array([float(v) for v in w]) for w in side] for side in seeds.candidates(truth)]
+    gaps = [[float(w @ mu / math.sqrt(w @ cov @ w)) for w in side] for side in sides]
+    weights = sides[0]
     level = coord.test_level(2)
-    assert not seeds.in_null(seeds.decayed(truth)) and 0 < max(gaps)
-    assert seeds.directional_power([max(gaps), -min(gaps)], seeds.CAP, level) < coord.POWER
+    assert not seeds.in_null(seeds.decayed(truth)) and 0 < max(gaps[0])
+    assert seeds.directional_power([max(gaps[0]), max(gaps[1])], seeds.CAP, level) < coord.POWER
     c = np.asarray(truth["map"]) @ np.array(weights).T            # widths x candidates, in y
     decayed = law * seeds.decay_factor(truth)
     sigma = 0.02 ** 2 * CORRELATION * np.outer(decayed, decayed)    # `_decay_runs`' covariance of RMS², decayed

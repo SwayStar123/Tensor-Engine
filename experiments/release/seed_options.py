@@ -21,8 +21,8 @@ from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
 from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
                     law_arguments, low_side, n_row_tests, pilot_seeds, slope_check, test_level)
-from .seeds import (CAP, CONFIDENCE, POWER, conformance_count, decay_bound, decayed, estimate, in_null, margin_power,
-                    pilot_size, record, region_gamma, seed_count)
+from .seeds import (CAP, CONFIDENCE, POWER, conformance_count, decay_bound, decayed, estimate, expected_count, in_null,
+                    margin_power, pilot_size, record, region_gamma, seed_count)
 
 SPLITS = (1.0, 0.9, 0.5)    # (b): the rows' tests' share of ERROR_RATE (1.0: the registered split of one family)
 NOISE = (1.0, 0.25, 0.5)    # (c): the seed-noise variance factor
@@ -212,13 +212,17 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, cap=CAP):
 
 def print_pilot_size(pilot, rows, conformance, out):
     """`seeds.pilot_size` of the pilot's ``rows`` at the registered level (their tests and ``conformance``'s), from
-    `coord.pilot_seeds`' size, written to ``out`` and printed."""
+    `coord.pilot_seeds`' size (its planning reading, `seeds.at_pilot`), with ``sampled``: the count at that size read
+    at the seeds' own means (what the gate's bound would be if the confidence pilot reproduced these estimates),
+    written to ``out`` and printed."""
     level = test_level(n_row_tests(rows) + (0 if conformance is None else conformance["tests"]))
     judge_at(rows, level)
     start = len(pilot_seeds(len(pilot["widths"])))
     found = pilot_size(rows, level, start)
-    out.write_text(json.dumps({"level": level, "pilot_seeds": len(pilot["seeds"]), "start": start, **(found or {})},
-                              indent=1) + "\n")
+    sampled = found and expected_count(rows, level, found["n"], planned=False)
+    sampled = sampled and (sampled[0] and sampled[0]["n"], None if sampled[0] else sampled[1])
+    out.write_text(json.dumps({"level": level, "pilot_seeds": len(pilot["seeds"]), "start": start, **(found or {}),
+                               "sampled": sampled}, indent=1) + "\n")
     name = f"{pilot['arch']} (arms {sorted({row['arm'] for row in rows})}, level {level:.3g})"
     if found is None:
         print(f"{name}: no pilot size up to {CAP} gives a count")
@@ -228,6 +232,8 @@ def print_pilot_size(pilot, rows, conformance, out):
           f"{found['first']} seeds")
     print("  totals on the grid: " + ", ".join(f"{m}: {found['totals'][m]}" for m in found["grid"]))
     print("  totals refined: " + ", ".join(f"{m}: {t}" for m, t in found["totals"].items() if m not in found["grid"]))
+    print(f"  at {n} seeds read at the seeds' own means (the gate's bound, were they reproduced): count {sampled[0]}"
+          + ("" if sampled[1] is None else f" ({'; '.join(sampled[1])})"))
     return 0
 
 
