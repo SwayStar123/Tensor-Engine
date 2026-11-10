@@ -1,5 +1,8 @@
 """P42 (pro_answers_compare/P42.md, pro_answers_open/P42.md) against the engine's softmax readings.
 
+  * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
+    lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
+    squared losses.
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
   * `test_gaussian_scores_spread_without_c_over_keys`: Gaussian scores keep K_eff ~ keys while keys p_max grows.
@@ -17,8 +20,14 @@ from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.softmax import softmax
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.validate import _ratios_of
+from tests.test_claims_attention_limit import _engine_graph
 
 RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
+D64 = torch.float64
+SQUARED, LINEAR = (lambda f: (f - 1) ** 2 / 2), (lambda f: -f)
 
 
 def _step2_scores(gram: np.ndarray, a: float, dloss) -> np.ndarray:
@@ -33,9 +42,62 @@ def _step2_scores(gram: np.ndarray, a: float, dloss) -> np.ndarray:
     return -2 * a * gram @ d @ gram
 
 
+def _dloss(loss) -> callable:
+    def derivative(f: np.ndarray) -> np.ndarray:
+        x = torch.tensor(f, dtype=D64, requires_grad=True)
+        return torch.autograd.grad(loss(x).sum(), x)[0].numpy()
+    return derivative
+
+
+def _seq_exponent(rules, readout: str) -> float:
+    """The seq exponent of the one lr that every attention weight shares (P42 trains all of them at one lr)."""
+    along = {dict(rules[name].lr.powers).get("seq", 0) for name in ("W_q", "W_k", "W_v", "W_o", readout)}
+    assert len(along) == 1
+    return float(along.pop())
+
+
+def _executed_scores(gram: np.ndarray, loss, width: int, seed: int) -> np.ndarray:
+    """Scores after two executed SGD steps on sum_p loss(f_p) at the engine's lr rules (base lr 1, so a = S^e): the
+    shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by `EngineOptimizer`."""
+    size = len(gram)
+    graph = _engine_graph()
+    derivation = derive_for(graph, SGD)
+    shape = Shape({"d_in": size, "d_model": 1, "head_dim": 1, "heads": 1, "out": 1}, _ratios_of({"width": width, "seq": size}), {})
+    torch.default_generator.manual_seed(seed)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    model.params["U__0"].requires_grad_(False)                       # frozen token representations
+    tokens = {"tokens": torch.tensor(np.linalg.cholesky(gram))[None]}
+    optimizer = EngineOptimizer(param_groups(model, 1.0, optimizer=SGD, base_betas=DEFAULT_BETAS))
+    for _ in range(2):
+        optimizer.zero_grad()
+        (f,), _ = model(None, inputs=tokens)
+        loss(f[0, :, 0]).sum().backward()
+        optimizer.step()
+    with torch.no_grad():
+        _, recorded = model(None, record=True, inputs=tokens)
+    return recorded["scores"][0][0, :, :, 0].numpy()
+
+
 def _mean_square(scores: np.ndarray) -> float:
     """(1/S^2) sum_{q <= p} s_pq^2."""
     return float((np.tril(scores) ** 2).sum() / len(scores) ** 2)
+
+
+def test_step2_formula_is_the_shipped_training():
+    """Over seeds, the executed scores (entries q <= p) agree with the formula's limit within SE standard errors of the
+    seed mean, for the two losses of the rate counterexample, entry by entry and in the per-seed slope of the measured
+    on the predicted scores (it pools the entries, so it resolves a rescaled update the entry bands do not). Width 1024
+    leaves an O(1/width) shift, far below the seed spread; a t_23 tail beyond 5 has probability 5e-5 per check."""
+    size, width, seeds, se = 4, 1024, 24, 5
+    gram = (1 - RHO) * np.eye(size) + RHO
+    a = size ** _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
+    for loss in (SQUARED, LINEAR):
+        predicted = np.tril(_step2_scores(gram, a, _dloss(loss)))
+        measured = np.stack([np.tril(_executed_scores(gram, loss, width, seed)) for seed in range(seeds)])
+        error = measured.std(0, ddof=1) / math.sqrt(seeds)
+        assert (np.abs(measured.mean(0) - predicted) < se * np.maximum(error, 1e-12)).all()
+        slopes = (measured * predicted).sum((1, 2)) / (predicted ** 2).sum()
+        assert abs(slopes.mean() - 1) < se * slopes.std(ddof=1) / math.sqrt(seeds), slopes.mean()
 
 
 def test_score_rate_depends_on_loss_and_gram():
@@ -46,9 +108,7 @@ def test_score_rate_depends_on_loss_and_gram():
     rules = parameterize(d, SGD)
     # P42's network trains every weight at one lr; the engine's sum-loss rule is it at fixed keys
     # (tests/test_claims_attention_limit.py::test_program_is_sgd)
-    along = {dict(rules[name].lr.powers).get("seq", 0) for name in ("W_q", "W_k", "W_v", "W_o", "unembed")}
-    assert len(along) == 1
-    e = float(along.pop())          # a = S^e; P42's beta (averaged loss) is 1 + e
+    e = _seq_exponent(rules, "unembed")   # a = S^e; P42's beta (averaged loss) is 1 + e
     c = 1 - RHO
     squared = (lambda f: f - 1, 6 * (1 + e) - 4, 2511 / 4 * RHO ** 4 * c ** 4)       # (l', growth, limit)
     linear = (lambda f: -np.ones_like(f), 4 * e, 31 / 16 * (6 * RHO * c ** 2) ** 2)
@@ -82,16 +142,19 @@ def _expected_max(keys: int) -> float:
 
 
 def _finite_key_bias(keys: int, sigma: float) -> tuple[float, float]:
-    """Exact O(1/k) delta-method biases of K_eff / k = (mean w)^2 / mean(w^2) and of -log(mean w), w = e^(sigma Z),
-    from the lognormal moments mu_m = E w^m = e^(m^2 sigma^2 / 2)."""
+    """Exact O(1/k) delta-method expectation biases of K_eff / k = (mean w)^2 / mean(w^2) and of -log(mean w),
+    w = e^(sigma Z), from the lognormal moments mu_m = E w^m = e^(m^2 sigma^2 / 2); the neglected remainder is the
+    third-order delta-method terms, O(k^-2)."""
     m1, m2, m3, m4 = (math.exp(m * m * sigma ** 2 / 2) for m in (1, 2, 3, 4))
     k_eff = ((m2 - m1 ** 2) / m2 - 2 * m1 * (m3 - m1 * m2) / m2 ** 2 + m1 ** 2 * (m4 - m2 ** 2) / m2 ** 3) / keys
     return k_eff, (m2 - m1 ** 2) / (2 * m1 ** 2 * keys)
 
 
 def test_gaussian_scores_spread_without_c_over_keys():
-    """Per draw: K_eff / k -> e^(-sigma^2) and log(k p_max) = sigma max_k Z - sigma^2 / 2 + O(1/k); each mean is
-    checked within 4 standard errors of its limit plus `_finite_key_bias` (sample sd / sqrt(draws)), and log(k p_max) grows without bound."""
+    """Per draw: K_eff / k -> e^(-sigma^2) and log(k p_max) = sigma max_k Z - sigma^2 / 2 + (log-normaliser fluctuation,
+    O_P(k^-1/2) per draw). The mean over draws has a shift from the limit, the O(1/k) expectation bias of
+    `_finite_key_bias` (remainder O(k^-2)). Each mean is checked within 4 standard errors (sample sd / sqrt(draws), which
+    covers the fluctuation) of its limit plus that shift, and log(k p_max) grows without bound."""
     gen, draws = torch.Generator().manual_seed(0), 128
     sigma = math.sqrt(1 - RHO)
     logs = []

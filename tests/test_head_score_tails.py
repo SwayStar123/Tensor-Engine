@@ -6,6 +6,7 @@ coordinate, independent across positions for orthogonal tokens, equal for identi
 is checked against its exact law: its CDF value (1 - p(max))^H, p the exact one-head tail, lies in [ALPHA, 1 - ALPHA]."""
 from __future__ import annotations
 
+import functools
 import math
 
 import pytest
@@ -38,11 +39,17 @@ def _scores(q, k):
     return torch_ops.contract(q, k, 1, q.shape[-1] ** -0.5)
 
 
+@functools.cache
+def _chi_grid(d):
+    """The quadrature nodes and chi-law weights of |q| (built once per d)."""
+    u = torch.linspace(1e-9, 40.0, 400001, dtype=D64)
+    return u, u ** (d - 1) * torch.exp(-u ** 2 / 2) / (2 ** (d / 2 - 1) * math.gamma(d / 2))
+
+
 def _tail(t, d, spread=1.0):
     """P(|c q.k| > t) for q, k iid N(0, I_d) and c = sqrt(spread / d): given |q| = u the product is N(0, spread u^2 / d);
     quadrature over the chi law of u."""
-    u = torch.linspace(1e-9, 40.0, 400001, dtype=D64)
-    chi = u ** (d - 1) * torch.exp(-u ** 2 / 2) / (2 ** (d / 2 - 1) * math.gamma(d / 2))
+    u, chi = _chi_grid(d)
     return torch.trapezoid(torch.erfc(t * math.sqrt(d / spread) / (u * math.sqrt(2))) * chi, u).item()
 
 
@@ -109,7 +116,7 @@ def _changes(H, seed):
     q, k, v, b = _heads(H, 1, 2, seed)
     q.requires_grad_(True)
     (attend(causal_softmax(_scores(q, k)), v)[0, 1] * b).sum().backward()
-    causal = torch.ones(2, 2, 1, dtype=D64).tril()
+    causal = torch.ones(2, 2, dtype=D64).tril()[:, :, None]
     return ((_scores(q.detach() - q.grad, k) - _scores(q.detach(), k))[0] * causal).pow(2).sum((0, 1))
 
 
