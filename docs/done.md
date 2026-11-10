@@ -1,6 +1,6 @@
 # Done
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
-  (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
+  (reach per family, unchecked per model; checks land with #168); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
