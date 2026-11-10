@@ -1,5 +1,5 @@
 # Done
-- **TP limits for indexed score bias, grouped position softmax, masked score maps (G1/G6/G14, 2026-11-10).** `score_bias`, grouped `feature_softmax`, and key-masked bias/offset/scale/reshape/expand have limit rules; masks propagate through `Tape.add`/`scale`; an empty masked group, a non-finite offset or a non-positive scale refuses.
+- **TP limits for indexed score bias, grouped position softmax, masked score maps (G1/G6/G14, 2026-11-10).** `score_bias`, grouped `feature_softmax`, and key-masked bias/offset/scale/reshape/expand have limit rules; masks propagate through `Tape.add`/`scale`; an empty masked softmax group or row, a non-finite offset or a non-positive scale refuses.
 - **TP limit G31 (2026-11-10).** `experiments/tp_reference.py`: one exact solver for every regroup's base sizes (`experiments/regroup_bases.py`); resume repeats only cut-short attempts, keyed on a hash of the imported first-party code; `--skip` and lost workers are recorded; a shrink never decides on a comparison that did not run.
 - **TP limit G28/G30 (2026-11-10).** A fixed `Mono` route top runs at its integer reference count (`executed_k` refuses a non-integer or out-of-range count); preflight checks transforms only for stepped parameters (rule `lr`), after op gaps.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false

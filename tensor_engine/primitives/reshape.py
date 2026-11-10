@@ -472,7 +472,7 @@ class Reshape(Gather, Primitive):
     def limit(self, op, model, xs, layer, name):
         from ..tp.tape import regroup
         fn = model.fn(op)
-        if op.inputs[0].physical_layout is None and xs[0].axes[:3] == ("B", "P", "K"):
+        if op.inputs[0].physical_layout is None and xs[0].pairwise:
             if "physical_index" in op.attrs:
                 raise NotImplementedError(f"{name}: a pairwise tensor's physical index requires a physical layout")
             if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):

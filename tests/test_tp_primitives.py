@@ -231,9 +231,33 @@ def test_group_softmax_refuses_the_executors_nan_empty_group():
         of(op).limit(op, model, [node], 0, "p")
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_key_softmax_refuses_a_fully_masked_row():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    g = Graph()
+    feature = g.dim("feature")
+    probabilities = g.softmax(pairwise_scores(g, feature), "p", mask="none")
+    g.loss(probabilities)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, {"feature": 4, "channel": 2}, virtual=2, sample=8)
+    values = torch.randn(2, 3, 4, 4, dtype=torch.float64)
+    mask = torch.zeros_like(values, dtype=torch.bool)
+    node = Node(Series.of(values), ("B", "P", "K", feature), values.shape, "x", mask)
+    op = probabilities.producer
+    of(op).limit(op, model, [node], 0, "p")                 # every row has visible keys
+    mask[:, 1] = True
+    assert torch.isnan(of(op).run(op, [values.masked_fill(mask, float("-inf"))], None, model.ctx)).any()
+    with pytest.raises(NotImplementedError, match="fully masked softmax row.*NaNs"):
+        of(op).limit(op, model, [node], 0, "p")
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
 @pytest.mark.parametrize("per_head", [False, True])
-def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per_head):
+@pytest.mark.parametrize("tied", [False, True], ids=["one-read", "tied-reads"])
+def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per_head, tied):
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.tp.program import LimitModel
 
@@ -244,6 +268,9 @@ def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per
     scores = g.keymask(scores, "masked", "window", count=2)
     index = ((0, -1, 1), (1, 0, 1), (0, 1, 0))
     biased = g.score_bias(scores, "biased", rows, index, (heads,) if per_head else (), param_name="table")
+    if tied:        # the table read again at other pairs (two depth blocks of a tied stack): its gradient sums both
+        biased = g.score_bias(biased, "again", rows, ((1, 1, 0), (-1, 0, 1), (0, 1, 1)),
+                              (heads,) if per_head else (), param_name="table")
     p = g.softmax(biased, "probabilities", mask="none")
     g.loss(g.reshape(g.attend(p, v, "attended"), (classes,), "logits"))
     base = {"heads": 2, "channel": 2, "classes": 4, "rows": 3}
@@ -289,6 +316,33 @@ def test_score_bias_limit_training(optimizer):
         # the gradient falls like 1/r, below the default floor at r = 32: compare it at its own scale
         gradient = [(key, err, tol) for key, err, tol in cmp.errors(ratio, {"grad biased"}, floor=0) if key[0] == 0]
         assert gradient and all(abs(err) <= tol for _, err, tol in gradient)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, MUON], ids=lambda o: o.name)
+def test_depth_tied_score_table_is_one_parameter_read_by_every_block(optimizer):
+    from tensor_engine.tp.program import LimitModel
+
+    g = Graph()
+    feats, d, rows = g.dim("feats"), g.dim("d_model", width=1), g.dim("rows", base_size=3)
+    heads, head_dim, classes = g.dim("heads", width=1), g.dim("head_dim"), g.dim("classes")
+    h = g.stream(g.linear(g.input("x", feats, encoding="dense"), d, "embed"), "stream", depth=Mono.of(depth=1))
+    q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, head_dim, "scores", scale=None, free_axes=("width",))
+    biased = g.score_bias(scores, "biased", rows, ((0, -1, 1), (1, 0, 1), (2, 1, 0)), (heads,), zero_init=False,
+                          param_name="rel")
+    attended = g.reshape(g.attend(g.softmax(biased, "probs"), v, "attn"), (d,), "merge")
+    g.loss(g.linear(g.residual(h, g.linear(attended, d, "W_o"), "res"), classes, "W_out"))
+    g.tie_depth("rel")
+    derivation = derive_for(g, optimizer)
+    base = {"feats": 4, "d_model": 4, "heads": 2, "head_dim": 2, "rows": 3, "classes": 3}
+    model = LimitModel(g, derivation, parameterize(derivation, optimizer), optimizer, base, {"stream": 3}, virtual=4,
+                       sample=8)
+    op = next(op for op in g.ops if op.kind == "score_bias")
+    assert model.param(op, 0) is model.param(op, 1) is model.param(op, 2)
+    trace = model.train(torch.zeros(2, 3, dtype=torch.long), torch.zeros(2, 3, dtype=torch.long), 1,
+                        inputs={"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0),
+                                                 dtype=torch.float64)})
+    assert "rel__1" not in model.params and "rel__0" in trace.updates[0]
 
 
 @pytest.mark.parametrize("kind", ["bias", "offset", "scale", "reshape", "gather", "expand", "concat"])

@@ -93,8 +93,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   message, dependency-ordered, prior results as givens.
 
 ## Next: engine theory and correctness
-
 - TP limit: a width-varying `Mono` route top (growing-member limit) is refused, not derived.
+- TP limit, open after G1/G6/G14 (all refused): a score table over growing positions (the pairs per table row as a
+  function of the length: the index table is a stated function of the length, `ScoreBias.score_bias`; the tape's
+  positions are fixed), a grouped softmax over a growing axis (`group_softmax` takes fixed extents), pairwise reshape or
+  select through a physical layout, a masked op without a limit rule, an empty masked softmax group or row (NaNs in
+  execution).
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
@@ -115,8 +119,6 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   through a depth-tied matrix (no carrying rule), a per-layer buffer; a hyper-residual's per-block write weights and
   an added constant (a bias, a table: read at its op's output scale) bound the identical part from above. `Primitive.init`
   draws a graph-built "const"-law random-kind parameter (a const bias) as Gaussian; the split is unchecked against TP.
-  Open in the G1/G6/G14 limits: a score table over growing positions (row-exposure law), pairwise reshape or select
-  through a physical layout (refused), a masked op without a limit rule (refused), grouped softmax with a growing group axis.
   A random bias whose entries another use reads is a parity source (`provenance.reread_params`): sound, but slices of
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
