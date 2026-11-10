@@ -531,11 +531,12 @@ def _marker_value(value):
 
 
 def outcome_of(phases: dict) -> str | None:
-    """A test's stored outcome: failed, passed (setup, call and teardown all passed), or None (skipped, xfail or
-    interrupted: not stored)."""
+    """A test's stored outcome: failed, passed (setup, call and teardown passed; an expected failure that failed counts
+    as a pass), or None (skipped or interrupted: not stored, a skip may rest on what the record cannot see)."""
     if "failed" in phases.values():
         return "failed"
-    return "passed" if phases == {"setup": "passed", "call": "passed", "teardown": "passed"} else None
+    return "passed" if phases.get("call") in ("passed", "xfail") and phases.keys() == {"setup", "call", "teardown"} \
+        and phases["setup"] == phases["teardown"] == "passed" else None
 
 
 def fixturedefs(item):

@@ -9,8 +9,8 @@ A record is a set of pieces (`tests.source_index`), each with its content hash:
     os.environ wrapped);
   * what other frames left behind and this one read, as that frame's pieces: a module's import, a fixture's setup, the
     configure and collection hooks, an `functools.lru_cache` entry or `functools.cached_property` it read, a module
-    global or fixture value (`_fingerprint`, three levels deep; what cannot be seen whole charges every frame that may
-    have changed it) changed in an earlier frame, a file or variable an earlier frame wrote.
+    global or fixture value (`_fingerprint`, four levels deep) changed in an earlier frame, a file or variable an
+    earlier frame wrote.
 What cannot be recorded makes the test untrackable (a flag): a subprocess (unless declared, `declared`), the network,
 the clock or a file time read by repository code, an unseeded random source, a file outside the repository and the
 installed system that no frame of this process wrote. A frame's flags reach every frame that reads what it left.
@@ -26,6 +26,7 @@ import functools
 import hashlib
 import importlib
 import hmac
+import itertools
 import os
 import random
 import site
@@ -53,7 +54,7 @@ DISABLE = sys.monitoring.DISABLE
 SIZED = 4096
 IMMUTABLE = (str, bytes, int, float, complex, bool, type(None), range, fractions.Fraction, decimal.Decimal, type(...),
              enum.Enum)
-DEPTH = 3
+DEPTH = 4
 NODES = 20000      # values one fingerprint visits
 ARRAY_BYTES = 1 << 20
 CONTAINERS = (bytearray, dict, list, set, collections.deque, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
@@ -438,38 +439,39 @@ class Recorder:
 
     def _settle(self, files=None):
         """Charge the module-state changes since the last settle to the frame running now: in the modules whose code
-        ran in an open frame (``files``: in those), and the repository modules those hold."""
+        ran in an open frame (``files``: in those) and the repository modules those hold, transitively."""
         top = self.stack[-1] if self.stack else None
         if len(sys.modules) != self.module_count:
             self.module_count = len(sys.modules)
             self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
                                if (rel := relative(getattr(m, "__file__", None) or ""))}
         ran = set().union(*(frame.files for frame in self.stack)) if files is None else files
-        names, pending = set(), {relative(name) for name in ran}
+        names, pending = set(), {relative(name) for name in ran} - OWN
         while pending:      # the modules held, and the ones those hold (a submodule through its package)
             names |= pending
-            pending = set().union(*(self._held_modules(rel) for rel in pending)) - names
+            pending = set().union(*(self._held_modules(rel) for rel in pending)) - names - OWN
+        memo = {}       # nothing runs while settling: an object reached again has the same fingerprint
         for rel in names:
             namespace = self.namespaces.get(rel)
             for name, value in list(namespace.items()) if namespace is not None else ():
                 # the import system's (a submodule bound to its package, __loader__, __spec__, ...) is no state
                 if type(value) is not ModuleType and not (name.startswith("__") and name.endswith("__")):
-                    self._compare(top, rel, name, value)
+                    self._compare(top, rel, name, value, memo)
         for owner, value in list(self.watched.items()):
-            self._compare(top, owner, "", value)
+            self._compare(top, owner, "", value, memo)
 
     def watch(self, owner: str, value):
         """Track a higher-scope fixture's value from now (its first user's changes to it count)."""
         self.watched[owner] = value
         with self.quiet():
-            self._compare(None, owner, "", value)
+            self._compare(None, owner, "", value, {})
 
-    def _compare(self, top, owner, name, value):
+    def _compare(self, top, owner, name, value, memo):
         """Charge ``top`` with a change of ``owner``'s global ``name`` (or watched value) since the last look."""
         try:
-            now = id(value), _fingerprint(value)
+            now = id(value), hash(_fingerprint(value, memo))     # a hash: kept fingerprints would burden the collector
         except (RuntimeError, TypeError):       # resized while read (another thread), or not iterable after all
-            now = id(value), object()
+            now = id(value), next(_TOKENS)
         owners = self.owners.setdefault(id(value), set())
         owners.add(owner)
         seen = self.state.get((owner, name))
@@ -917,46 +919,65 @@ def _initializing(namespace) -> bool:
     return bool(getattr(namespace.get("__spec__"), "_initializing", False))
 
 
-def _fingerprint(value, depth=DEPTH, budget=None):
-    """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep:
-    a container's or tuple's items (keys too), an object's, a class's or slots' attributes, a function's closure cells, a
-    tensor's in-place version, an array's bytes. What cannot be seen whole (deeper, more than ``SIZED`` items or
-    ``NODES`` values in all, a larger array) is a fresh token each look, so every frame that may have changed it is
-    charged. C types without attributes (descriptors, patterns, locks) count as values."""
+def _fingerprint(value, memo, depth=DEPTH, budget=None):
+    """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep: a
+    container's or tuple's items (keys too), an object's or slots' attributes, a repository class's attributes but its
+    methods, a function's closure cells, a tensor's in-place version, an array's bytes. Past ``DEPTH`` levels or
+    ``NODES`` values an object counts by identity; a container of more than ``SIZED`` items by its items' identities;
+    a larger array is a new token each look (every frame that may have changed it is charged). C types without
+    attributes (descriptors, patterns, locks), classes from outside the repository and the recorder's own functions
+    and classes (its cache wrappers: their entries are fills) count as values."""
     kind = _kind(type(value))
-    if kind == "value":
+    if kind == "value" or _opaque(value):
         return id(value)
-    budget = budget if budget is not None else [NODES]
+    key = id(value), depth
+    if key not in memo:
+        memo[key] = _fingerprint_of(kind, value, memo, depth, budget if budget is not None else [NODES])
+    return memo[key]
+
+
+def _fingerprint_of(kind, value, memo, depth, budget):
     budget[0] -= 1
     if depth == 0 or budget[0] < 0:
-        return object()
+        return id(value)
     if kind in ("container", "tuple"):
-        if len(value) > SIZED:
-            return object()
         pairs = value.items() if isinstance(value, (dict, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)) \
             else ((0, item) for item in value) if isinstance(value, (set, frozenset)) else enumerate(value)
-        return tuple((id(key), _fingerprint(item, depth - 1, budget)) for key, item in pairs)
+        if len(value) > SIZED:
+            return tuple((id(key), id(item)) for key, item in pairs)
+        return tuple((id(key), _fingerprint(item, memo, depth - 1, budget)) for key, item in pairs)
     if kind == "function":
-        return id(value), tuple(_fingerprint(cell.cell_contents, depth - 1, budget)
+        return id(value), tuple(_fingerprint(cell.cell_contents, memo, depth - 1, budget)
                                 for cell in value.__closure__ or () if cell.cell_contents is not cell)
     if kind == "tensor":
         return id(value), value._version
     if kind == "array":
         return (value.shape, str(value.dtype), hashlib.sha256(value.tobytes()).hexdigest()[:20]) \
-            if value.nbytes <= ARRAY_BYTES else object()
+            if value.nbytes <= ARRAY_BYTES else next(_TOKENS)
     if kind == "slots":
-        return tuple(_fingerprint(getattr(value, name, None), depth - 1, budget)
+        return tuple(_fingerprint(getattr(value, name, None), memo, depth - 1, budget)
                      for cls in type(value).__mro__ for name in cls.__dict__.get("__slots__", ()))
-    attributes = vars(value)
+    attributes = [(name, item) for name, item in list(vars(value).items())
+                  if not (isinstance(value, type) and isinstance(item, types.FunctionType))]     # methods: code
     if len(attributes) > SIZED:
-        return object()
-    return tuple((name, _fingerprint(item, depth - 1, budget)) for name, item in list(attributes.items()))
+        return tuple((name, id(item)) for name, item in attributes)
+    return tuple((name, _fingerprint(item, memo, depth - 1, budget)) for name, item in attributes)
+
+
+def _opaque(value) -> bool:
+    """A function or class of the recorder's own files, or a class defined outside the repository."""
+    if isinstance(value, types.FunctionType):
+        return value.__code__.co_filename in OWN_FILES
+    if not isinstance(value, type):
+        return False
+    home = getattr(sys.modules.get(value.__module__), "__file__", None) or ""
+    return home in OWN_FILES or relative(home) is None
 
 
 @functools.cache
 def _kind(kind: type) -> str:
-    """How a value of type ``kind`` is fingerprinted (`_fingerprint`)."""
-    if issubclass(kind, IMMUTABLE) or issubclass(kind, (ModuleType, types.BuiltinFunctionType, types.MethodType,
+    """How a value of type ``kind`` is fingerprinted (`_fingerprint`); an instance of the recorder's own: a value."""
+    if getattr(sys.modules.get(kind.__module__), "__file__", None) in OWN_FILES or issubclass(kind, IMMUTABLE) or issubclass(kind, (ModuleType, types.BuiltinFunctionType, types.MethodType,
                                                          functools.partial, property, staticmethod, classmethod)):
         return "value"
     if issubclass(kind, CONTAINERS):
@@ -976,6 +997,7 @@ def _kind(kind: type) -> str:
 
 
 _MISSING = object()
+_TOKENS = itertools.count()     # what cannot be seen whole: a new value each look
 
 
 def _tracked_property(recorder):

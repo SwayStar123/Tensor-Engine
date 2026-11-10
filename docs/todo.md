@@ -78,7 +78,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   Result cache (task 111): recording costs a cold run ~40 %; an untrackable test or a rerun reruns its whole file. Open:
   under xdist, state a reused file would have left in its worker is out of reach (per-file processes would close it);
   unpatched fresh randomness and clocks (`RandomState()`, unseeded `PCG64`, `Generator.seed`, `datetime.now`); variables
-  read by native or import-time code outside `NATIVE`; `DirEntry.stat` / `fstat` times.
+  read by native or import-time code outside `NATIVE`; `DirEntry.stat` / `fstat` times; existence checks outside the
+  repository (`shutil.which`); module state deeper than four levels or past the node budget, and methods' closure
+  cells, compare by identity (a fresh token there charged every frame and coupled every test).
   → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)

@@ -988,6 +988,25 @@ def test_x():
     assert "result cache: untrackable: 1 reads a file time" in second.out
 
 
+
+def test_an_expected_failure_is_reused_and_a_skip_is_not(tmp_path):
+    # an xfail that fails is an outcome like a pass; a skip may rest on what the record cannot see (a tool on PATH)
+    project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/test_x.py": '''\
+import pytest
+
+
+@pytest.mark.xfail(strict=True)
+def test_expected():
+    assert 1 == 2
+
+
+def test_plain():
+    pass
+''', "sample_tests/test_s.py": "import pytest\n\n\ndef test_skip():\n    pytest.skip('no tool')\n"})
+    assert run(project).why == "3 no record"
+    again = run(project)
+    assert (again.ran, again.cached, again.why) == (1, 2, "1 no record")
+
 # ---- review 3: each case hid a plain failure behind a cached pass (`change` is made after the recording run)
 def _utime(seconds):
     return lambda root, outside: os.utime(root / "sample_tests/data.txt", (seconds, seconds))
