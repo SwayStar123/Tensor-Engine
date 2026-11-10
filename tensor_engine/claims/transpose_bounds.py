@@ -2,7 +2,8 @@
 unordered bounds and the radial share of a norm's output gradient (`Core.lean`), and the ordered sandwich for the
 engine's limit row map, the real-ratio recursion `VardimReal.Spec.stage`, with its finite-width reading
 (`Limit.lean`, `Width.lean`). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
-no rule reads them yet."""
+no rule reads them yet. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic step, an abstract inequality not
+tied to `VardimReal.execute`."""
 from __future__ import annotations
 
 import math
@@ -14,9 +15,15 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit", "T
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
                                    "TransposeBounds.radial_witness", "TransposeBounds.separated_witness",
-                                   "TransposeBounds.sandwich_limit_witness")
+                                   "TransposeBounds.sandwich_limit_witness",
+                                   "TransposeBounds.sandwich_limit_reuse_witness", "TransposeBounds.event_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
+
+
+def _sandwich(_, rho, projected):
+    """‖Z‖² / ‖X‖² = rho + rho² P / ‖X‖², `projected` = P / ‖X‖²."""
+    return rho + rho ** 2 * projected
 
 TRANSPOSE_SANDWICH = Claim(
     name="transpose_sandwich",
@@ -32,7 +39,7 @@ TRANSPOSE_SANDWICH = Claim(
                "loss |W y|² / 2 at ρ = 4, where the Z-dot term's mean square is ρ times the CLT term's. That the "
                "engine's limit row map has this form is `transpose_sandwich_limit`."),
     terms=(),
-    evaluator=lambda _, rho, projected: rho + rho ** 2 * projected,     # ‖Z‖² / ‖X‖², projected = P / ‖X‖²
+    evaluator=_sandwich,
     lean_identity=_SPACE + """ {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (ρ : ℝ),
   Orthonormal ℝ ξ → Orthonormal ℝ dir → (∀ t, inner ℝ H (dir t) = 0) → ‖H‖ ^ 2 = ρ * ‖X‖ ^ 2 →
   ‖H + ρ • ∑ t, inner ℝ (ξ t) X • dir t‖ ^ 2 = ρ * ‖X‖ ^ 2 + ρ ^ 2 * ∑ t, inner ℝ (ξ t) X ^ 2 ∧
@@ -48,28 +55,23 @@ TRANSPOSE_SANDWICH = Claim(
 
 TRANSPOSE_SANDWICH_LIMIT = Claim(
     name="transpose_sandwich_limit",
-    used_by=("RANDOM_BACKWARD_INDEPENDENCE (special case: linear_backward_random's init reading under the "
-             "chronology guard, task 121); read by no rule yet"),
-    statement=("The ordered sandwich for the engine's limit row map (P39, Q1): VardimReal.Spec.stage, the real-ratio "
-               "recursion that tp/gaussian.py's GaussianMatrix samples (hat covariance t E[X X'] within an oriented "
-               "class, Z-dot term γ⁻¹ G⁺ b over the opposite uses) and whose class averages are the width limit of "
-               "the executed program (VardimReal.execute, the engine's linear / linearT, factor n_in^-1/2). For a "
-               "pseudo-Lipschitz moment-free program (VardimReal.PLProgram), positive class ratios ρ_c, and a "
-               "transposed use k of matrix w such that among w's uses before k no forward use follows a transposed "
-               "one, with r = hatScale k = fan_out / fan_in: in L² of the limit hats (TransposeBounds.hatLaw) the "
-               "use's row is Z = H + r Σ_t ⟨ξ_t, X⟩ dir_t, H its hat, X its input, ξ an orthonormal basis of the span "
-               "of w's earlier forward hats, dir orthonormal in the span of their inputs (zero pivots allowed), "
-               "H ⟂ every dir_t and ‖H‖² = r ‖X‖², the hypotheses of transpose_sandwich. Hence E Z² = r E X² + r² P, "
-               "P = Σ_t ⟨ξ_t, X⟩² ≤ E X², and r E X² ≤ E Z² ≤ r (1 + r) E X² (E Z², E X²: realLimit of u_k² on k's "
-               "output class and of the input's square on its input class). At finite width, with n_c(m)/m → ρ_c, "
-               "the executed class averages of those two tests (the output's mean square ‖g^k‖² / n_out and, the "
-               "program being moment-free, the input's ‖x̃^k‖² / n_in) converge in probability to E Z² and E X² "
-               "(netsor_master_vardim_real_pl). Witness (TransposeBounds.sandwich_limit_witness): tanhSpec, "
-               "A tanh 1 then Aᵀ tanh(1 + Z_0) at r = 1/√2, has r E X² < E Z². Not covered: moment feedback "
-               "(RMSNorm, LayerNorm inside the program), a transposed use preceded by a forward reuse after a "
-               "transposed one (transpose_unordered), ratios growing with width, trained matrices."),
+    used_by=("RANDOM_BACKWARD_INDEPENDENCE (special case); read by no rule: no shipped graph meets its hypotheses "
+             "(moment-free, all classes growing; docs/todo.md)"),
+    statement=("The ordered sandwich for the engine's limit row map (P39, Q1): VardimReal.Spec.stage, the recursion "
+               "test_claims_vardim_real checks tp/gaussian.py's GaussianMatrix against (one program), whose class "
+               "averages are the width limit of VardimReal.execute (linear / linearT with W's fan-in, "
+               "n_source^-1/2, in both orientations). Guard: a pseudo-Lipschitz moment-free program, positive class "
+               "ratios, and a transposed use k of a matrix none of whose forward uses before k follows a transposed "
+               "one. Then k's limit row has transpose_sandwich's form at r = fan_out / fan_in, so r E X² ≤ E Z² ≤ "
+               "r (1 + r) E X²; at finite width (n_c(m) / m → ρ_c) the executed ‖g^k‖² / n(outputClass k) and "
+               "‖x̃^k‖² / n(inputClass k) converge in probability to E Z² and E X², and leave "
+               "[r ‖x̃^k‖² / n(inputClass k) - ε, r (1 + r) ‖x̃^k‖² / n(inputClass k) + ε] with probability → 0 for "
+               "every ε > 0. Witnesses (TransposeBounds.sandwich_limit_witness, sandwich_limit_reuse_witness): "
+               "r E X² < E Z² at k = 1 (r = 1/√2) and at k = 2 after two forward uses of a square A, one on a "
+               "non-constant input. Not covered: moment feedback (RMSNorm, LayerNorm inside the program), a forward "
+               "reuse after a transposed one (transpose_unordered), ratios growing with width, trained matrices."),
     terms=(),
-    evaluator=lambda _, rho, projected: rho + rho ** 2 * projected,     # E Z² / E X², projected = P / E X²
+    evaluator=_sandwich,
     lean_identity="""
 ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) (ρ : C → ℝ) {T : ℕ} {L : ℝ} {p : ℕ},
   VardimReal.PLProgram S T L p → (∀ c, 0 < ρ c) → ∀ {k : ℕ} (hk : k < T), S.tr k = true →
@@ -103,13 +105,24 @@ TRANSPOSE_SANDWICH_LIMIT = Claim(
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.inputClass k)
         fun u : Fin T → ℝ => S.rowInput u k ^ 2)
-      (S.realLimit ρ (S.inputClass k) (fun u : Fin T → ℝ => S.rowInput u k ^ 2))
+      (S.realLimit ρ (S.inputClass k) (fun u : Fin T → ℝ => S.rowInput u k ^ 2)) ∧
+    ∀ ε > 0, Tendsto (fun m => VardimReal.law S (n m) {W |
+      VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.outputClass k)
+          (fun u => u ⟨k, hk⟩ ^ 2) <
+        S.hatScale ρ k * VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.inputClass k)
+          (fun u : Fin T → ℝ => S.rowInput u k ^ 2) - ε ∨
+      S.hatScale ρ k * (1 + S.hatScale ρ k) *
+          VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.inputClass k)
+            (fun u : Fin T → ℝ => S.rowInput u k ^ 2) + ε <
+        VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) (S.outputClass k)
+          (fun u => u ⟨k, hk⟩ ^ 2)}) atTop (𝓝 0)
 """,
 )
 
 TRANSPOSE_EVENT_CORE = Claim(
     name="transpose_event_core",
-    used_by="RANDOM_BACKWARD_INDEPENDENCE (the deterministic step of P51's depth-uniform init sandwich); read by no rule",
+    used_by=("read by no rule: the deterministic step of P51's depth-uniform init sandwich, an abstract inequality "
+             "whose normalisation and events are not tied to VardimReal.execute"),
     statement=("The deterministic core of P51 Theorem 1A (refereed constants), x = t / d: T the matrix, S the span of "
                "its forward inputs, y = Tᵀ δ (⟨s, y⟩ = ⟨T s, δ⟩ on S), on the event of Lemma 3 for the forward "
                "table (‖T s‖ ≤ (√ρ + 2 √x) ‖s‖ on S) and for the fresh transpose table Ξ (|‖P_S^⊥ Ξ c‖² - (1 - q) "
@@ -119,7 +132,9 @@ TRANSPOSE_EVENT_CORE = Claim(
                "x ≤ ε² / (1024 (1 + ρ)) with 0 < ε ≤ 1, makes both errors at most ε. Not formalised: Lemma 2 "
                "(adaptive Gaussian conditioning: the representation and the fresh table's law), Lemma 3 (the "
                "chi-square Gram tail with its 1/4-net, probability 2·9^r e^-u) and the union bound over sources and "
-               "sites, so the event's probability 1 - δ is P51's, unformalised."),
+               "sites, so the event's probability 1 - δ is P51's, unformalised. Witness "
+               "(TransposeBounds.event_witness): ℝ², S = span e₀, ρ = 1, x = q = 1/2500 (condition (1.3) at "
+               "ε = 1), δ = c = 1, both p and P_S^⊥ Ξ c nonzero."),
     terms=(),
     lean_identity="""
 (∀ {F G K : Type} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G] [InnerProductSpace ℝ G]
@@ -147,7 +162,8 @@ TRANSPOSE_UNORDERED = Claim(
                "q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used "
                "transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), "
                "1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower "
-               "constant, 0 for h >= 1, is approached only as programs lengthen (P39, witnessed for square W). Not formalised: the limit row map's form."),
+               "constant, 0 for h >= 1, is approached only as programs lengthen (P39, witnessed for square W). Not "
+               "formalised: the limit row map's form."),
     terms=(),
     # (lower, upper) bounds of ‖Z‖² / ‖X‖²
     evaluator=lambda _, q, h: (q * max(1 - math.sqrt(h), 0) ** 2, q * (1 + math.sqrt(h)) ** 2),
@@ -169,10 +185,11 @@ RADIAL_SHARE_BOUND = Claim(
                "to y, to D_j and to the earlier consumers' sum, and ‖D_j‖² ≤ ρ_j ‖H_j‖² (the ordered sandwich), "
                "then share ≤ 1 - Π_j (1 + ρ_j)^-1, so the norm's backward keeps at least Π_j (1 + ρ_j)^-1 of its "
                "bound (`rms_norm_backward`: one square consumer, 1/2). (3) Separated: H ⟂ y, D with ‖D‖² ≤ R ‖H‖² "
-               "gives share ≤ R / (1 + R), the sum bound (R = Σ_j ρ_j for the summed consumers), which needs every consumer's forward directions and y "
-               "independent of every consumer's transpose Gaussians. Witnesses: `TransposeBounds.radial_witness`, the "
-               "limit of P39's two square consumers, attains 3/4 = 1 - 1/4 > 2/3 = R / (1 + R) (under ordering alone "
-               "the sum bound fails); `TransposeBounds.separated_witness` attains R / (1 + R) at R = 1. "
+               "gives share ≤ R / (1 + R), the sum bound (R = Σ_j ρ_j for the summed consumers), which needs every "
+               "consumer's forward directions and y independent of every consumer's transpose Gaussians. Witnesses: "
+               "`TransposeBounds.radial_witness`, the limit of P39's two square consumers, attains 3/4 = 1 - 1/4 > "
+               "2/3 = R / (1 + R) (under ordering alone the sum bound fails); `TransposeBounds.separated_witness` "
+               "attains R / (1 + R) at R = 1. "
                "Not formalised: that the limit row map supplies these orthogonalities. Hypotheses of the limit "
                "reading (P39): a finite Gaussian-init Tensor Program of fixed length, a fixed consumer set at fixed "
                "aspect ratios, width limit; the executed cos^2(g, y) converges to the limit share only for positive "
@@ -181,7 +198,8 @@ RADIAL_SHARE_BOUND = Claim(
                "covariance E[xi X] is E[xi^3] = 0) leaves it ~1/n."),
     terms=(),
     # the product bound over the consumers' ratios, or the separated bound R / (1 + R)
-    evaluator=lambda _, ratios=None, R=None: R / (1 + R) if R is not None else 1 - math.prod(1 / (1 + r) for r in ratios),
+    evaluator=lambda _, ratios=None, R=None: (R / (1 + R) if R is not None
+                                              else 1 - math.prod(1 / (1 + r) for r in ratios)),
     lean_identity=_SPACE + """,
   (∀ (y x d a : E) (ρ : ℝ), 0 < ρ → inner ℝ a y = 0 → inner ℝ a x = 0 → inner ℝ a d = 0 →
     ‖d‖ ^ 2 ≤ ρ * ‖a‖ ^ 2 →
