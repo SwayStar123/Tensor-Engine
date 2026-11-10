@@ -689,7 +689,7 @@ def _integers(samples):
 def exact_hotelling(fit):
     """A lower bound (a Fraction) on Hotelling's T² of an exact-law ``fit``'s null E y ∈ span(X) (X's rows r^x at its
     ratios and exponents, each recorded value read as exact), or None where its covariance's enclosure stays singular
-    (no certified rejection). The annihilator is enclosed, not rounded: Bᵀ = [−X₂X₁⁻¹, I] (X₁ the first k widths'
+    (`lack_of_fit`: undetermined). The annihilator is enclosed, not rounded: Bᵀ = [−X₂X₁⁻¹, I] (X₁ the first k widths'
     rows) annihilates X exactly, and T² is the same for every exact annihilator and unchanged by a fixed per-width
     normaliser or a common scale of y; the seeds' sums and scatter are exact from the recorded floats, B in `iv`,
     raised through HOTELLING_BITS until the bound is within 2⁻⁴⁰ of the upper one."""
