@@ -1166,8 +1166,8 @@ class Assumptions:
         re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
         modelling choice, not derived.
     without: names of `Stated` assumptions read without: a reading resting on one reads its upper bound free of it
-        (`rulelang.Under.upper`, `Claim.upper_terms`) or raises `errors.NoUpperReading`, as does a derivation still
-        stating one. Default (): none.
+        (`rulelang.Under.upper`, `Claim.upper_terms`), unattained (`claims.core.read_upper`: what rests on it is an
+        upper bound), or raises `errors.NoUpperReading`, as does a derivation still stating one. Default (): none.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
