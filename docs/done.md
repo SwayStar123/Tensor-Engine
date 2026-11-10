@@ -3,6 +3,37 @@
   (#151) and write-mean (#154) readings in the sweep (`Rules/SplitForward.lean`, `GOp.split`); the differential sends solve's
   split per op and compares exactly. `splitForward_sound`, and the split hypothesis from `linear_init_coherent` /
   `sum_of_mean_plus_noise` on the executed ops for any scale list, with fair-sign witnesses.
+- **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
+  loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
+  exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
+  becomes a check as `PRIMITIVES` is built.
+- **P49 acted on (task 114f, 2026-11-10).** `spread attention` restated to its sufficient conditions. Theory (P49): in
+  the limit, spread at the critical keys rate fails at t = 3; convergence at zeta_T. Executed, at fixed S and finite
+  width: the third update resolved in sign only, and a finite-size K_eff drop, neither a refutation of asymptotic
+  spread. Lean `softmax_score_comparison`, `softmax_concentration` on the executed softmax; no discharge.
+- **P42 / P43 acted on (task 114c, 2026-11-10).** `key-count score rate` stated where keys grow; `spread attention`
+  and `head-averaged scores` (was `uniform head scores`) corrected to the reconciled results; Lean `SpreadAttention`,
+  `HeadScores` on the executed softmax; no discharge.
+- **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
+  (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
+- **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
+  (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
+  is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
+  damping-floor and rank-window texts sharpened. Lean areas StepShare (5) and SignStein (8), cited as special cases.
+- **Lean build cache on R2 (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
+  artifact cache module by module through a private bucket (signing proxy for `lake cache get`, SigV4 uploads, 30-day
+  gc); the git-branch store is gone. Fresh VM to full build 4181 s -> 248-333 s, to a one-leaf check 689 s -> 79 s.
+- **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
+  leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
+  patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left
+  torch at 2 threads (conftest restores each test's count). After each module, survivors are frozen out of GC. Engine:
+  step results reused across restarted share iterations, one rule memo scope per `derive_for`, `onset.orders`' shared
+  start, frontend graph-check and trace overhead; tools: test_select / claim_readers parse once per file; verdicts'
+  scipy.special power; per-class file times for the scheduler; within-file repeated derivations shared. DeepSeek V4
+  replica mhc cases (Adam, dual, hyperp) to slow: `test_mhc_depth` traces V4's own mHC block (fused gate and mixing
+  projection, MLP body) under every frontier optimizer; the replica's attention and MoE bodies stay covered fast by
+  the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
+  reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
@@ -360,7 +391,7 @@
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
 - **Lean statement audit (2026-11-01, task 58).** 27 must-fix / 12 should-fix adjudicated against the code: 9 already
   covered, 3 false positives, 3 moot (#58), the rest fixed. The engine now states the premise behind each upper bound
-  it reads as attained (gradient-free steps, delta-rule write/erasure paths, centred pooled values, uniform head scores,
+  it reads as attained (gradient-free steps, delta-rule write/erasure paths, centred pooled values, head-averaged scores,
   decay equilibrium, first-step coherence ratios). New Lean: Muon / learned-gain α = ½ under HDEPTH on the prop channel,
   nonzero Muon and HDEPTH witnesses, L2 = RMS training, the composed Newton–Schulz divided difference, Lipschitz for
   every routed activation, Adafactor's factored homogeneity; stated product change moments and the moving-beta step

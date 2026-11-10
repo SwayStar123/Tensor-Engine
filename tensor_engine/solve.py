@@ -99,7 +99,7 @@ from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
-from .parametric_verify import atlas_envelope, verify_atlas
+from .parametric_verify import atlas_envelope
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
@@ -392,6 +392,12 @@ class Derivation(DesiderataReport):
     @property
     def settled(self) -> bool:
         return not self.unsettled
+
+    @property
+    def dropped(self) -> frozenset[str]:
+        """The unstepped parameters `unstepped_graph` drops: zero at init with an identically zero gradient (loss
+        invariance or a cut path, e.g. a stop_gradient); a nonzero-init one is kept, frozen."""
+        return frozenset(name for name in self.unstepped if name not in self.params and name not in self.unreached)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -925,9 +931,8 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
-    for claim in dict.fromkeys(used):
-        if claim.unattained:
-            found |= primitives.of(op).unattained_inputs(op, claim, graph)
+    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
+        found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 
 
@@ -2035,7 +2040,7 @@ def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
 
 def _exact_rows(rows, index: dict[Var, int], weights) -> list:
     """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
-    return [(exact, bound) for exact, bound, *_ in _row_forms(rows, index, weights)]
+    return [(exact, bound) for exact, bound, _, _ in _row_forms(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -2327,7 +2332,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     forms = _row_forms([expr for expr, _ in rows], index, weights)
-    exact_rows = [(exact, bound) for exact, bound, *_ in forms]
+    exact_rows = [(exact, bound) for exact, bound, _, _ in forms]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
@@ -2348,7 +2353,7 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
             lower[index[v]] = upper[index[v]] = float(value)
     lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
     lp.row_lower_ = np.full(len(rows), -inf)
-    lp.row_upper_ = np.array([bound for *_, bound in forms])
+    lp.row_upper_ = np.array([bound for _, _, _, bound in forms])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
     model = highspy.Highs()
@@ -2459,7 +2464,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         transform selected from parameter geometry; no role or name selects a rule.
     """
     from .provenance import memoized     # cycle: provenance imports solve
-    with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
+    # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
+    # readings of it after (`onset.orders`' recurrence repeats its rule calls)
+    with memoized(dict(init or {})), rule_memo.scope():
         return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
 
 
@@ -3898,9 +3905,6 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 if not floated:
                     raise
                 return None, str(error)
-            problems = verify_atlas(family, atlas)
-            if problems:
-                raise CertificateValidationError("parametric atlas: " + "; ".join(problems))
             try:
                 with _memoised_feasibility():       # the variables' envelopes ask the same region questions
                     rendered = {v: atlas_envelope(family, atlas, index[v]) for v in candidates}
@@ -4365,6 +4369,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         return final(assumptions)
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
+    stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
+    unread = {}         # final -> a copy of its result at the default shares before `implied` (which can append notes)
 
     def iterate(step, shares):
         """(the derivation at the fixed point, None), or (the last derivation, why the shares are not derived)."""
@@ -4373,10 +4379,15 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def evaluate(current):
             if current not in evaluations:
-                if id(current) not in assumed:
-                    assumed[id(current)] = (current, replace(assumptions, propagation=current))
-                result = step(assumed[id(current)][1])
-                evaluations[current] = (result, implied(result) if result.settled else None)
+                key = step, tuple((use, exact_key(share)) for use, share in current.shares), exact_key(current.default)
+                if key not in stepped:
+                    if id(current) not in assumed:
+                        assumed[id(current)] = (current, replace(assumptions, propagation=current))
+                    result = step(assumed[id(current)][1])
+                    if step is final and key[1:] == ((), ONE):           # the final step at the default shares, exactly
+                        unread[step] = _own_copy(result)
+                    stepped[key] = (result, implied(result) if result.settled else None)
+                evaluations[current] = stepped[key]
             return evaluations[current]
 
         for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -4423,7 +4434,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     if why is None:
         return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
-        derivation = final(replace(assumptions, propagation=Propagation()))
+        derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm bound)")
     return derivation
 
@@ -4496,7 +4507,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         kept: it is tried once outside a proof). A cheaper solve of the changes that moved, the others held, filters
         first: its refusal refuses, its solution is discarded (the sweep's monotonicity in the held changes is
         unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it is the least rests
-        on the certified extraction (`rules._certified`, `exponents.free`) and `fixpoint`'s elimination. Inside an
+        on the certified extraction (`exponents.free` over rule-set rules) and `fixpoint`'s elimination. Inside an
         enclosing proof (`swept`) a ``final`` refusal refuses that proof: a slice could solve."""
         if refusal:
             return None

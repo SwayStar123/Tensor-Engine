@@ -108,6 +108,11 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 111 | test-result cache: rerun only the tests whose executed code changed |
 | 112 | dominance-aware attainment: drop what a reading only needs for its unused side |
 | 113 | measurable dependence and sign-flip symmetry, decided from the graph |
+| 114 | act on P39-P47 (a: P39, P44; b: P40, P41; c: P42, P43; d: P45-P47): correct, formalise, discharge |
+| 116 | smaller Lean modules: split the largest generated and hand-written proof files |
+| 117 | exact certificates for the solver's own output (held inits, previous-solve fixed point, exchange midpoint) |
+| 118 | proved entailment between assumptions; optimizer betas in the descriptor for the schedule discharge |
+| 119-122 | rest of the Fable analysis: schedule limits, orthogonalised operator bound, backward chronology (P51), training symmetries |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -168,6 +173,20 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - tests that test what they claim;
   - code quality and bloat, including overlong docs.
   Fix every must-fix item and re-review. Discard items whose only concern is breakage or compatibility.
+- **Assumption-removal bar.** Any change that stops stating an assumption somewhere is a soundness claim, and most first
+  drafts of one have been false. Before you open the PR:
+  - **List every removal** in the PR body: the family, the guard that decides it, the theorem, derivation, bound or
+    check behind it, and how the graph or descriptor decides each of its hypotheses at the use.
+  - **Break it first.** A subagent that has not seen your reasoning tries to build a graph that passes the guard but
+    violates the assumption: shared or tied parameters, depth stacks, several streams, scans, detach, masks, biases,
+    every optimizer transform. It runs each attempt through the shipped ops (torch), never a hand formula. Every
+    counterexample it finds becomes a regression test, and the guard is narrowed until none survive.
+  - **Executed negative control** per family: a graph just outside the guard where the assumption really fails,
+    measured through shipped ops, on which the engine must still state it.
+  - **Failures are not removals.** A failed desideratum, an unmeasured or empty check, or an undeclared data fact stays
+    counted as unchecked. Report the counts split into derived, bounded, checked (confirmed), declared irreducible, and
+    failed.
+  - When in doubt, keep the statement. A removal that saves a little is never worth one that is false.
 - **Never end a turn waiting for a background job** (a build, a test run, a subagent, a Codex task). Its
   completion notice often doesn't wake a cloud or headless session, and the task sits idle for hours. Run long jobs in
   the foreground with the longest timeout, or wait in a foreground loop (`until <done-check>; do sleep 60; done`),
@@ -182,9 +201,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
 - **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
-  fetch the Mathlib cache (`lake exe cache get` in `formal/`). Then:
+  build only through `python tools/lean_cache.py build [targets]` (Mathlib cache, the shared module cache on R2, `lake
+  build`, upload; a fresh VM restores the full build in ~4 min). Then:
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
-  - build `lake build rulecheck`;
+  - build `rulecheck` (`python tools/lean_cache.py build rulecheck`);
   - run `python tools/lean_imports.py --write` after moving declarations.
   - `TwoStepCert` (formal/lakefile.toml) is a non-default library: the two-step certificate's checker and data and the
     claim proved from it (≈ 1.1 CPU-h); `lake build TwoStepCert` builds it, the train via that claim's lean test.
