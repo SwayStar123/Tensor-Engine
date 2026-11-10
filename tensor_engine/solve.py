@@ -5519,9 +5519,13 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
     own: dict[Tensor, dict] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
-        if op.param is target.param:      # one entry of the weight times one input entry: its CLT sum without fan_in
-            selects = is_lookup_input(op.inputs[0])
-            own[op.output] = {fwd[op.output] + (ONE if selects else read_fans(op)[0] * Fraction(-1, 2)): frozenset()}
+        if op.param is target.param:      # one entry of the weight times one input entry: its CLT reading without
+            if is_lookup_input(op.inputs[0]):                                   # sqrt(fan_in); a lookup sums nothing
+                own[op.output] = {fwd[op.output]: frozenset()}
+                continue
+            clt = (_remainder(op, [fwd[t] for t in op.inputs], algebra.scales[op.param.name], algebra.ctx)
+                   if reads_own_row(op, algebra.ctx.assumptions) else [fwd[op.output]])   # a coherent forward's part
+            own[op.output] = {term + read_fans(op)[0] * Fraction(-1, 2): frozenset() for term in clt}
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"

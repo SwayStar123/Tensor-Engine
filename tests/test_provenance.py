@@ -1292,3 +1292,30 @@ def test_a_sum_over_copies_of_a_source_is_coherent(axis, varying):
     assert [c.coherent for c in init_coherence(g) if c.op == "out"] == [not varying]
     d = derive_for(g, ADAM)
     assert d.forward["out"] == d.forward["A"] + d.forward["B"] - (Mono.of(width=Fraction(1, 2)) if varying else ONE)
+
+
+def test_a_coherent_use_carries_one_entry_of_its_rows():
+    """y = W x, z = W^T y (its Z-dot diagonal read coherent), t = W z read coherent (given): z_j = sum_i W_ij y_i
+    carries row i of W with coefficient y_i, so its own component is one entry of W times one entry of y, whatever
+    z's own (coherent) reading is."""
+    g = Graph()
+    n, m = g.dim("n", inner=1), g.dim("m", width=1, inner=1)
+    y = g.linear(g.input("x", n, encoding="dense"), m, "W")
+    z = g.linear(y, n, "z", shared="W")
+    t = g.linear(z, m, "t", shared="W")
+    g.loss(g.linear(t, g.dim("classes"), "head"))
+    d = derive_for(g, ADAM, Assumptions(init_coherent=(z, t)))
+    assert d.own_fractions["t"].fraction == d.params["W"].sigma + d.forward["W"] - d.forward["z"]
+
+
+def test_a_contraction_of_two_operands_with_a_mean_is_coherent():
+    """a . b over d of relu(W_a x) and relu(W_b x): both have a nonzero mean, so the sum is coherent (LLN) with no
+    copy along d."""
+    g = Graph()
+    h, d = g.dim("h", base_size=2), g.dim("d", width=1)
+    x = g.input("x", g.dim("feats"), encoding="dense")
+    a, b = (g.act(g.linear(x, (h, d), "W_" + k), "relu", name=k) for k in "ab")
+    g.loss(g.linear(g.contract(a, b, d, "s"), g.dim("classes"), "head"))
+    prov = init_provenance(g)
+    assert not any(prov.copies.get(k) for k in "ab") and not provenance.zero_mean("a", prov)
+    assert [c.coherent for c in prov.contractions if c.op == "s"] == [True]

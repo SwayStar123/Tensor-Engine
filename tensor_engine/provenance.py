@@ -500,18 +500,16 @@ def repeated_along(t: Tensor, over, out: InitProvenance) -> list[str]:
                    for k in lineage.repeated_along(out.lineage[t.name], t.dims.index(dim), dim.base_size)})
 
 
-def copied_terms(operands, axes, out: InitProvenance) -> bool | None:
-    """For a sum over each operand's ``axes`` (positions; only growing dims read): None where no operand is an exact
-    copy along them (`copies.exact_axes`), else whether every term has a common part: each operand a copy along them
-    or of a possibly nonzero mean (copies of one draw add up whatever the parities say; one copy times a mean-zero
-    operand is that operand's own sum)."""
+def copied_terms(operands, axes, out: InitProvenance) -> bool:
+    """Whether a sum over each operand's ``axes`` (positions; only growing dims read) has a common part in every term
+    through copies: some operand an exact copy along them (`copies.exact_axes`) and each a copy or of a possibly
+    nonzero mean (copies of one draw add up whatever the parities say; one copy times a mean-zero operand is that
+    operand's own sum)."""
     def copy(t, positions):
         growing = [a for a in positions if grows((t.dims[a],))]
         return bool(growing) and set(growing) <= out.copies.get(t.name, frozenset())
     copied = [copy(t, positions) for t, positions in zip(operands, axes)]
-    if not any(copied):
-        return None
-    return all(c or not zero_mean(t.name, out) for c, t in zip(copied, operands))
+    return any(copied) and all(c or not zero_mean(t.name, out) for c, t in zip(copied, operands))
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:

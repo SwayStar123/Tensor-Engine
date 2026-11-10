@@ -172,7 +172,7 @@ class Contract(Primitive):
         pa, pb = (provenance.summed_parity(p, sweep.out, op.attrs["over"]) for p in (xs[0], apart))
         summed = tuple(range(len(op.output.dims), len(a.dims)))
         copied = provenance.copied_terms((a, b), (summed, summed), sweep.out)
-        coherent = not provenance.odd_product(pa, pb) or bool(copied)
+        coherent = not provenance.odd_product(pa, pb) or copied
         if a is b:
             reason = "an operand with itself"
         elif copied:

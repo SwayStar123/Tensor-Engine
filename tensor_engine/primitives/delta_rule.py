@@ -476,7 +476,7 @@ class DeltaRule(Primitive):
             return provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
         pq, pk = (provenance.summed_parity(s[slot], sweep.out, q.dims[-1:]) for slot in ("q", "k"))
         copied = provenance.copied_terms((q, k), ((len(q.dims) - 1,), (len(k.dims) - 1,)), sweep.out)
-        coherent = q is k or not provenance.odd_product(pq, pk) or bool(copied)
+        coherent = q is k or not provenance.odd_product(pq, pk) or copied
         if q is k:
             reason = "an operand with itself"
         elif copied:
