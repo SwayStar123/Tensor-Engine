@@ -7,11 +7,12 @@ on disk without checking them against the snapshot, so every call runs `lake set
 `lake build`) and a snapshot is loaded only if its stored fingerprint equals the current one: the content (sha256,
 memoised in `.lake/digests.json`) of its dependencies, the import artifacts and the plugins/dynlibs `setup-file` names,
 the Lean flags from the lakefile's `leanOptions`, the compiler, lean-toolchain, lakefile.toml, lake-manifest.json, the
-LEAN_/LAKE_/ELAN_ environment and the snapshot file. Anything else (or a missing or malformed fingerprint) is a fresh
-save. `moreLeanArgs` / `weakLeanArgs` cannot be reproduced and are refused. Lean runs without the R2_* credentials, one
-check per file at a time (lock file). If the compiler or an import changed while Lean ran, the result is discarded
-(exit 3, nothing published): after a load by dependency content; after a save, a dependency the old snapshot also
-named must have kept its content, and a new one must be an import artifact named before the run or lie in the
+LEAN_/LAKE_/ELAN_ environment and the sha256 of the snapshot file and its `.deps` (read in full, never memoised;
+rechecked after a load). Anything else (or a missing or malformed fingerprint) is a fresh save. `moreLeanArgs` /
+`weakLeanArgs` cannot be reproduced and are refused. Lean runs without the R2_* credentials, one check per file at a
+time (lock file). If the compiler, an import or (after a load) the snapshot changed while Lean ran, the result is
+discarded (exit 3, nothing published): after a load by dependency content; after a save, a dependency the old snapshot
+also named must have kept its content, and a new one must be an import artifact named before the run or lie in the
 toolchain. The toolchain must be elan's (`ToolchainError`: refused, exit 2): immutable, so new files in it are not
 hashed, only the compiler is, before and after the run. Not covered: environment outside LEAN_/LAKE_/ELAN_ (PATH,
 LD_LIBRARY_PATH, ...), files read while elaborating (`include_str`, `#eval` with IO), and a file changed and restored
@@ -119,8 +120,16 @@ def deps_paths(deps: Path) -> list[str] | None:
     return [p for entry in doc for p in entry.values()]
 
 
-def own_rows(snap: Path) -> list:
-    return [[str(f), (s := os.stat(f)).st_ino, s.st_size, s.st_mtime_ns] for f in (snap, Path(f"{snap}.deps"))]
+def own_hashes(snap: Path) -> list[str] | None:
+    """sha256 of the snapshot and its `.deps`, always read in full (never the stat memo); None when one is gone."""
+    try:
+        hashes = []
+        for path in (snap, Path(f"{snap}.deps")):
+            with open(path, "rb") as handle:
+                hashes.append(hashlib.file_digest(handle, "sha256").hexdigest())
+        return hashes
+    except FileNotFoundError:
+        return None
 
 
 def config_identity(memo: dict) -> list:
@@ -186,6 +195,7 @@ def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: 
         if code not in (0, 1) or not made or paths is None:
             print("lean_check: lean left no snapshot, old one kept", flush=True)
             return code or 1
+        own = own_hashes(new)       # of the bytes about to be published: a rename keeps them
         fp.unlink(missing_ok=True)      # written last: an interrupted save leaves no valid snapshot
         os.replace(new_deps, deps)
         os.replace(new, snap)
@@ -194,7 +204,7 @@ def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: 
             leftover.unlink()
     tmp = fp.with_name(f"{fp.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps({"deps": after, "own": own_rows(snap), "config": config, **setup}), encoding="utf-8")
+        tmp.write_text(json.dumps({"deps": after, "own": own, "config": config, **setup}), encoding="utf-8")
         os.replace(tmp, fp)
     finally:
         tmp.unlink(missing_ok=True)
@@ -209,14 +219,16 @@ def run(source: Path, snap: Path, roll: bool, memo: dict, sysroot: Path) -> int:
     deps = Path(f"{snap}.deps")
     paths = deps_paths(deps) if snap.exists() else None
     now = None if paths is None else digests(paths, memo)
-    current = None if now is None else {"deps": now, "own": own_rows(snap), "config": config, **setup}
+    own = own_hashes(snap) if now is not None else None
+    current = None if own is None else {"deps": now, "own": own, "config": config, **setup}
     old = read_json(Path(f"{snap}.fingerprint"))
     present = current is not None and isinstance(old, dict) and old.keys() == current.keys()
     fresh = present and old == current
     if fresh and not roll:
         print("lean_check: loaded", flush=True)
         code = lean(source, *setup["args"], f"--incr-load={snap}")
-        if config_identity(memo) != config or digests(now, memo) != now or digests(named, memo) != named:
+        if (config_identity(memo) != config or digests(now, memo) != now or digests(named, memo) != named
+                or own_hashes(snap) != own):
             print(DISCARDED, flush=True)
             return 3
         return code

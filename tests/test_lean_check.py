@@ -20,20 +20,34 @@ GOOD_B = "import A\n\ntheorem t : a = 1 := rfl\n\ntheorem u : a + 1 = 2 := rfl\n
 
 
 @pytest.fixture(scope="session")
-def toolchain_memo(tmp_path_factory):
-    """The real toolchain's digests, hashed once per session (each toy project would re-hash ~1 GB otherwise)."""
-    folder = tmp_path_factory.mktemp("memo")
-    shutil.copy(FORMAL / "lean-toolchain", folder / "lean-toolchain")
-    with lean_identity.memoised(folder) as memo:
-        lean_identity.compiler_digest(folder, memo)
-    return (folder / ".lake" / "digests.json").read_text(encoding="utf-8")
+def toolchain_digests():
+    """Digests of the immutable toolchain's files, shared by every test (each would re-hash ~1 GB otherwise), whether
+    or not the stat memo is usable."""
+    return {}
+
+
+@pytest.fixture(params=[True, False], ids=["stat-memo", "no-stat-memo"])
+def memo_mode(request, monkeypatch):
+    """Both ways `lean_identity` digests files (Windows has no sound stat key); used by the tests that depend on it."""
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", request.param)
+    return request.param
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch, toolchain_memo):
+def project(tmp_path, monkeypatch, toolchain_digests):
+    real = lean_identity.file_digest
+    toolchains = Path(os.environ.get("ELAN_HOME") or Path.home() / ".elan") / "toolchains"
+
+    def digest(path, memo):
+        if Path(path).is_relative_to(toolchains):
+            if str(path) not in toolchain_digests:
+                toolchain_digests[str(path)] = real(path, memo)
+            return toolchain_digests[str(path)]
+        return real(path, memo)
+
+    monkeypatch.setattr(lean_identity, "file_digest", digest)
     shutil.copy(FORMAL / "lean-toolchain", tmp_path / "lean-toolchain")
     (tmp_path / ".lake").mkdir()
-    (tmp_path / ".lake" / "digests.json").write_text(toolchain_memo, encoding="utf-8")
     (tmp_path / "lakefile.toml").write_text('name = "Toy"\n[[lean_lib]]\nname = "A"\n[[lean_lib]]\nname = "B"\n[[lean_lib]]\nname = "C"\n')
     (tmp_path / "lake-manifest.json").write_text(json.dumps(MANIFEST))
     (tmp_path / "A.lean").write_text("def a : Nat := 1\n")
@@ -50,9 +64,10 @@ def check(project, capsys, *flags):
     return code, capsys.readouterr().out
 
 
-def test_first_run_saves_then_loads(project, capsys):
+def test_first_run_saves_then_loads(project, capsys, memo_mode):
     assert check(project, capsys) == (0, "lean_check: saved\n")
     assert check(project, capsys) == (0, "lean_check: loaded\n")
+    assert (project / ".lake" / "digests.json").exists() == memo_mode
 
 
 def test_edit_is_rechecked_through_the_load_path(project, capsys):
@@ -274,7 +289,7 @@ def keep_creation_time(monkeypatch, path):
     monkeypatch.setattr(os, "stat", stat)
 
 
-def test_same_size_rewrite_of_a_dependency_olean_makes_snapshot_stale(project, capsys, monkeypatch):
+def test_same_size_rewrite_of_a_dependency_olean_makes_snapshot_stale(project, capsys, monkeypatch, memo_mode):
     olean = project / ".lake" / "build" / "lib" / "lean" / "A.olean"
     rebuild_a(project, "def a : Nat := 3\n")
     other = olean.read_bytes()
@@ -419,12 +434,39 @@ def test_setup_flags_are_part_of_the_identity(project, monkeypatch, capsys):
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
 
 
-def test_snapshot_file_mtime_is_part_of_the_identity(project, capsys):
+def rewrite_in_place(path, change):
+    """``path`` with ``change`` applied to its bytes at the same size, inode and mtime."""
+    stat = path.stat()
+    data = bytearray(path.read_bytes())
+    change(data)
+    with open(path, "r+b") as file:
+        file.write(data)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert (path.stat().st_ino, path.stat().st_size, path.stat().st_mtime_ns) == (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+
+
+def flip_last_byte(data):
+    data[-1] ^= 1
+
+
+def test_same_size_rewrite_of_the_snapshot_keeping_its_mtime_is_rejected(project, capsys, memo_mode):
     check(project, capsys)
-    snap = incr_file(project)
-    stat = snap.stat()
-    os.utime(snap, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    rewrite_in_place(incr_file(project), flip_last_byte)
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+
+
+def test_same_size_rewrite_of_the_deps_keeping_its_mtime_is_rejected(project, capsys):
+    check(project, capsys)
+    rewrite_in_place(Path(f"{incr_file(project)}.deps"), lambda data: data.__setitem__(slice(3, 4), b"X"))
+    assert json.loads(Path(f"{incr_file(project)}.deps").read_bytes())      # still a valid manifest
+    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+
+
+def test_snapshot_modified_during_a_load_discards_the_result(project, monkeypatch, capsys):
+    check(project, capsys)
+    monkeypatch.setattr(lean_check, "lean", changing_lean(lambda: rewrite_in_place(incr_file(project), flip_last_byte)))
+    assert check(project, capsys) == (3, "lean_check: loaded\n" + RACE_MESSAGE)
 
 
 def test_snapshots_of_foo_slash_bar_and_foo_dot_bar_differ():
