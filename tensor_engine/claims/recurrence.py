@@ -420,14 +420,14 @@ SHORTCONV_WINDOW = Claim(
     terms=((("sigma", F(1)), ("taps", F(1)), ("x", F(1))), (("sigma", F(1)), ("taps", F(1, 2)), ("x", F(1)))),
     counts=("taps",),                   # (2) is a Cauchy-Schwarz bound: no constants
     terms_kind="bound",
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (K : ℕ) (s : ℝ) (w u : Fin K → Ω → ℝ),
   (∀ j, MemLp (w j) 2) → (∀ j, MemLp (u j) 2) →
   (∀ j j', j ≠ j' → ∫ ω, w j ω * w j' ω = 0) →
   (∀ j, ∫ ω, (w j ω) ^ 2 = s ^ 2) →
   IndepFun (fun ω j => w j ω) (fun ω j => u j ω) →
-  ∫ ω, (∑ j, w j ω * u j ω) ^ 2 = s ^ 2 * ∑ j, ∫ ω, (u j ω) ^ 2 ∧
-  ∀ ω, (∑ j, w j ω * u j ω) ^ 2 ≤ (∑ j, (w j ω) ^ 2) * ∑ j, (u j ω) ^ 2
+  ∫ ω, (∑ j, w j ω * u j ω) ^ 2 = s ^ 2 * ∑ j, ∫ ω, (u j ω) ^ 2) ∧
+∀ (K : ℕ) (w u : Fin K → ℝ), (∑ j, w j * u j) ^ 2 ≤ (∑ j, w j ^ 2) * ∑ j, u j ^ 2
 """,
     lean_scaling="""
 ∀ (N σ t ξ : ℝ), 0 < N →

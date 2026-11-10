@@ -203,14 +203,14 @@ def delta_rule_backward_decay_scaling : Prop :=
     Used by: the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward (the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and delta (a change of the input or of the weights through the same window).
     Read by (generated): primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.shortconv.ShortConv.rule_set.backward. -/
 def shortconv_window_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s : ℝ) (w u : Fin K → Ω → ℝ),
     (∀ j, MemLp (w j) 2) → (∀ j, MemLp (u j) 2) →
     (∀ j j', j ≠ j' → ∫ ω, w j ω * w j' ω = 0) →
     (∀ j, ∫ ω, (w j ω) ^ 2 = s ^ 2) →
     IndepFun (fun ω j => w j ω) (fun ω j => u j ω) →
-    ∫ ω, (∑ j, w j ω * u j ω) ^ 2 = s ^ 2 * ∑ j, ∫ ω, (u j ω) ^ 2 ∧
-    ∀ ω, (∑ j, w j ω * u j ω) ^ 2 ≤ (∑ j, (w j ω) ^ 2) * ∑ j, (u j ω) ^ 2
+    ∫ ω, (∑ j, w j ω * u j ω) ^ 2 = s ^ 2 * ∑ j, ∫ ω, (u j ω) ^ 2) ∧
+  ∀ (K : ℕ) (w u : Fin K → ℝ), (∑ j, w j * u j) ^ 2 ≤ (∑ j, w j ^ 2) * ∑ j, u j ^ 2
 
 /-- Exponent reading of `shortconv_window_identity` (coefficients generated from the engine). -/
 def shortconv_window_scaling : Prop :=

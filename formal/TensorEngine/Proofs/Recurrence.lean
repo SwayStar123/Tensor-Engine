@@ -358,8 +358,8 @@ theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scal
 /-! ### shortconv_window -/
 
 theorem shortconv_window_identity_holds : shortconv_window_identity := by
+  refine ⟨?_, fun K w u => Finset.sum_mul_sq_le_sq_mul_sq Finset.univ w u⟩
   intro Ω _ _ K s w u hwL2 huL2 horth hvar hind
-  refine ⟨?_, fun ω => Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun j => w j ω) (fun j => u j ω)⟩
   -- E[(w_j w_j')(u_j u_j')] = E[w_j w_j'] E[u_j u_j'] (the tap vector and the window vector are independent)
   have hprod : ∀ j j', ∫ ω, (w j ω * w j' ω) * (u j ω * u j' ω)
       = (∫ ω, w j ω * w j' ω) * ∫ ω, u j ω * u j' ω := by
