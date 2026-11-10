@@ -1,6 +1,10 @@
-"""The training map commutes exactly with a loss symmetry (task 122), and no loss symmetry covers a routed member."""
+"""The training map commutes exactly with a loss symmetry (task 122), and no loss symmetry covers a routed member.
+
+The bit-for-bit test verifies the premise only: the executed training map commutes with loss symmetries, as the init
+parity facts of `measurable` need when carried to trained weights. No engine rule reads it."""
 import pytest
 import torch
+from scipy.stats import t as student
 
 from tensor_engine.calculus import ADAM, Chain, executed_transforms
 from tensor_engine.model_zoo import models as M
@@ -9,7 +13,7 @@ from tensor_engine.primitives.route import UNCORRELATED_MEMBERS, UNCORRELATED_OW
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import _mean_loss
+from tensor_engine.validate import _mean_loss      # no public mean loss: the one validate's measurements train with
 
 BETAS, LR, EPS = (0.9, 0.99), 1e-2, 1e-8
 SIZES = {"in": 8, "hidden": 16, "out": 4}
@@ -80,7 +84,7 @@ def test_an_odd_activation_hidden_flip_commutes_with_every_executed_transform_bi
 def test_a_non_odd_activation_flip_is_no_symmetry_so_trained_runs_differ():
     """gelu is not odd: g changes the loss, so the trained parameters are not related by g."""
     plain, flipped = _mlp_runs("gelu", ADAM)
-    assert any(not torch.equal(plain[k], flipped[k]) for k in plain)
+    assert not torch.equal(plain["W_out__0"], flipped["W_out__0"])
 
 
 def _member_cosine(model, tokens):
@@ -96,7 +100,10 @@ def _member_cosine(model, tokens):
     return (a * b).sum(-1).mean().item()
 
 
-def _moe_cosines(build, graph, tokens, steps, seeds=6):
+SEEDS, LEVEL = 6, 1e-3
+
+
+def _moe_cosines(build, graph, tokens, steps, seeds=SEEDS):
     """Seed mean and standard error of `_member_cosine` after ``steps`` Adam steps toward one shared target."""
     target = torch.zeros_like(tokens)
     cosines = []
@@ -118,7 +125,9 @@ def _moe_cosines(build, graph, tokens, steps, seeds=6):
 def test_trained_selected_members_correlate_while_the_engine_still_states_them_uncorrelated():
     """No loss symmetry negates one routed member's output alone (the route sums w_e v_e), so nothing carries the init
     parity to the trained members: at init the cosine is 0 in expectation exactly (negating one independent member's
-    weights negates it and keeps the init law), so its seed mean lies within 3 standard errors of 0; after 10 Adam steps
+    weights negates it and keeps the init law), so its seed mean over the SEEDS independent seeds, over its standard
+    error, is (approximately) Student t with SEEDS - 1 degrees of freedom and lies within that law's two-sided
+    1 - LEVEL quantile of 0 (a false failure with probability LEVEL); after 10 Adam steps
     toward one shared target it is positive at over 10 standard errors, while the route still states the readings."""
     graph = moe_block()
     sizes = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
@@ -126,7 +135,7 @@ def test_trained_selected_members_correlate_while_the_engine_still_states_them_u
     tokens = torch.randint(0, sizes["vocab"], (2, 8), generator=torch.Generator().manual_seed(1))
     init, init_se = _moe_cosines(build, graph, tokens, steps=0)
     trained, trained_se = _moe_cosines(build, graph, tokens, steps=10)
-    assert abs(init) < 3 * init_se
+    assert abs(init) < student.ppf(1 - LEVEL / 2, SEEDS - 1) * init_se
     assert trained > 10 * trained_se
     stated = {s.name for s in derivation.stated}
     assert {UNCORRELATED_MEMBERS.name, UNCORRELATED_OWN_CHANGES.name} <= stated

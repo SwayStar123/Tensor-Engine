@@ -173,13 +173,13 @@ class Norm(Primitive):
     def flip_local(self, op, dim, index):
         # out_i = g_i x_i / r(x) with r even in each entry (rms, l2): negating x_i negates out_i alone, whatever ``over``;
         # centring moves every entry of its group
-        if couples_slots(op):
-            return None
+        if couples_slots(op) or op.attrs.get("clamp"):
+            return None             # the clamped l2 form (``F.normalize``) is not covered by the sign-flip claim
         uncentred = op.attrs.get("norm_kind", "rms") in ("rms", "l2")
         return uncentred or dim not in op.attrs["over"].extents
 
     def alike_map(self, op):
-        return not couples_slots(op)        # a symmetric statistic divides every entry of a group alike
+        return not couples_slots(op)        # divides every entry of a group alike; a varying gain is excluded by `keeps`
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or

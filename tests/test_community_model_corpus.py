@@ -517,8 +517,8 @@ def test_rotary_models_do_not_state_uncorrelated_coordinates(name):
 
 @pytest.mark.slow
 def test_a_llama_query_row_negates_one_entry_after_the_view_and_its_rotated_pair():
-    """Negating row r of q_proj negates entry (r // F, r % F) of the viewed query alone (the grid fact over
-    (heads, head_dim)), changes exactly that entry's rotated pair (i, i + F / 2) at the position-dependent angles, and
+    """Negating row r of q_proj negates entry (r // F, r % F) of the viewed query alone (so its head_dim entries
+    are uncorrelated), changes exactly that entry's rotated pair (i, i + F / 2) at the position-dependent angles, and
     negating both rows of a pair negates both rotated entries alone, bit for bit through the traced model."""
     from tests.test_measurable import Experiment, build, copies, negated, stored_axis
     require_pinned("transformers")
@@ -527,7 +527,7 @@ def test_a_llama_query_row_negates_one_entry_after_the_view_and_its_rotated_pair
     model, inputs = build(graph, base, batch=2, seq=3)
     exp, facts = Experiment(model, inputs), measurable.analyse(model.graph)
     q, features = "model.model.layers.0.self_attn.q_proj.weight", model.graph.tensors["view"].dims[1].base_size
-    assert facts.grids["view"][q] == {((0, 1), ("out_dims", 0), True, True)}
+    assert measurable.uncorrelated_along(facts, model.graph.tensors["view"], 1)
     assert measurable.uncorrelated_along(facts, model.graph.tensors["q_embed"], 1)
     stored, key = stored_axis(model, q, "out_dims", 0), copies(model, q)[0]
     row, partner = features + 1, features + 1 + features // 2

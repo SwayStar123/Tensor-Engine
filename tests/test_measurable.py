@@ -21,6 +21,7 @@ Exactness: negation and equal-operand arithmetic are bitwise under IEEE rounding
 comparisons are `torch.equal`, except that a structural -inf (a masked score) is a position, not a value, and stays
 -inf when the entries around it are negated.
 """
+import math
 from dataclasses import replace
 
 import pytest
@@ -116,9 +117,10 @@ def case(request):
     return make_case(request.param, GRAPHS[request.param]())
 
 
-def make_case(name, graph):
-    """(graph name, experiment, facts, layers of each tensor's block (None: outside), layers of each local parameter)."""
-    model, inputs = build(graph)
+def make_case(name, graph, base=None):
+    """(graph name, experiment, facts, layers of each tensor's block (None: outside), layers of each local parameter),
+    the model at ``base`` sizes."""
+    model, inputs = build(graph, base)
     graph = model.graph
     layers = {op.output.name: None if op not in model.in_block else model.shape.blocks(graph, model.in_block[op])
               for op in graph.ops}
@@ -235,6 +237,65 @@ def test_slices(case):
                         checked += 1
     print(f"slices {name}: slice claims checked {checked}")
     assert checked, name
+
+
+def grid_entries(base: torch.Tensor, lead: int, axes: tuple, regrouped: bool, index: int) -> torch.Tensor:
+    """The entries one parameter-slice ``index`` indexes: coordinate ``index`` of each of ``axes``, or (regrouped) the
+    row-major unravelling of ``index`` over their extents."""
+    where = torch.zeros(base.shape, dtype=torch.bool)
+    sizes = [base.shape[lead + k] for k in axes]
+    coords = ([index] * len(axes) if not regrouped else
+              [int(c) for c in torch.unravel_index(torch.tensor(index), sizes)])
+    idx = [slice(None)] * base.dim()
+    for k, c in zip(axes, coords):
+        idx[lead + k] = c
+    where[tuple(idx)] = True
+    return where
+
+
+def check_grids(case) -> int:
+    """Negating a parameter slice negates exactly the entries of every grid fact it indexes (torch.equal on the rest),
+    and every uncorrelated axis is an axis of a grid, one an entry copy keeps from an input's, or one a rotation
+    keeps of an input's alike grid."""
+    name, exp, facts, layers, local = case
+    model, checked = exp.model, 0
+    for flip, (side, j) in sorted({(f, pair) for per in facts.grids.values() for f, els in per.items()
+                                   for _, pair, _, _ in els}):
+        axis = stored_axis(model, flip, side, j)
+        extent = model.params[copies(model, flip)[0]].shape[axis]
+        for layer in range(local[flip]) if flip in local else [None]:
+            for index in sorted({0, extent - 1}):
+                rec = exp.negate(flip, layer, axis, index)
+                for tname, i in flip_records(layers, layer):
+                    base, new = exp.base[tname][i], rec[tname][i]
+                    lead = base.dim() - len(model.graph.tensors[tname].dims)
+                    for axes, pair, _, regrouped in sorted(facts.grids[tname].get(flip, ())):
+                        if pair == (side, j):
+                            sizes = [base.shape[lead + k] for k in axes]
+                            assert sizes == [extent] * len(sizes) or regrouped and math.prod(sizes) == extent, \
+                                (name, tname, axes)
+                            assert negated(base, new, grid_entries(base, lead, axes, regrouped, index)), \
+                                (name, flip, layer, index, tname, i, axes)
+                            checked += 1
+    for tname, axes in facts.uncorrelated.items():
+        op = model.graph.tensors[tname].producer
+        grid = {k for els in facts.grids[tname].values() for a, _, _, _ in els for k in a}
+        if op is None:
+            assert not axes, (name, tname)
+            continue
+        copy, rotated = of(op).entry_maps(op)
+        links = of(op).links(op)
+        alike = {k for els in facts.grids[op.inputs[0].name].values() for a, _, like, _ in els if like for k in a}
+        copied = {s[1] for axis in facts.uncorrelated[op.inputs[0].name] for s in links.get(("in", 0, axis), ())
+                  if s[0] == "out"} if copy else set()
+        assert axes <= grid | copied | (rotated & alike), (name, tname, axes)
+    return checked
+
+
+def test_grids(case):
+    checked = check_grids(case)
+    print(f"grids {case[0]}: grid claims checked {checked}")
+    assert checked, case[0]
 
 
 def test_primitives_are_deterministic_unless_noisy():

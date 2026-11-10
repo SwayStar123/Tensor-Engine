@@ -10,21 +10,17 @@ this layer's. Per tensor the analysis keeps
 * ``parity``: under each *certified flip* (negating a parameter drawn from a sign-symmetric law with a growing
   dimension: its law is unchanged and it is independent of every other atom) whether the tensor is exactly odd (-1),
   unknown (0) or invariant (absent), at every width (`Primitive.flip_parity`; `provenance.Parity` is the algebra);
-* ``sliced``: per certified flip, the (axis, parameter axis, alike) along which negating the parameter's slice e negates
-  the tensor's entries at index e and leaves the rest unchanged (a positional coordinate map: `Primitive.axis_links`
-  and `Primitive.flip_local`); a slice fact implies odd parity. ``alike``: the entries along the axis are also
-  identically distributed given the rest (a parameter axis indexing the output alone, as a linear map's rows, carried
-  by one scalar function per place of that one varying slot), so no few entries hold the energy;
-* ``grids``: per flip, the (axes, parameter axis, alike, regrouped) along which negating the parameter's slice
-  negates exactly the entries at one coordinate of each of ``axes`` (``sliced``: the single-axis ones no regroup
-  made). A row-major regroup of whole blocks of axes (`Primitive.regroups`: a fused projection's rows split into
-  heads and head_dim) turns a grid over a block into one over its output axes; they are never read as ``sliced``.
+* ``grids``: per flip, the (axes, parameter axis, alike, regrouped) along which negating the parameter's slice negates
+  exactly the entries at one coordinate of each of ``axes`` and leaves the rest unchanged (a positional coordinate map:
+  `Primitive.axis_links`, `Primitive.flip_local`). A row-major regroup of whole blocks of axes (`Primitive.regroups`)
+  turns a grid over a block into one over its output axes. ``alike``: the entries are also identically distributed
+  given the rest (a parameter axis indexing the output alone, through one scalar function per place of the one varying
+  slot, `Primitive.alike_map`), so no few entries hold the energy;
+* ``sliced``: the single-axis grids no regroup made, as (axis, parameter axis, alike); a slice fact implies odd parity;
 * ``uncorrelated``: the axes along which entries differing along them alone are pairwise uncorrelated given the data:
-  an axis of a grid (negating entry e alone, law and data unchanged, gives E[t_a t_b] = 0), one an entry copy keeps
-  in place (`Primitive.entry_copy`: a layout, a repeat along another axis), or a rotation of fixed pairs
-  (`Primitive.uncorrelated_through`) of alike grid entries, which keeps the covariance diagonal (equal second moments
-  within a pair). An uncentred normalisation passes a grid (`Primitive.flip_local`; its gain must be one known value
-  for the entries to stay alike); a copy along the axis is no grid.
+  an axis of a grid (negating entry e alone gives E[t_a t_b] = 0), one an entry copy keeps in place, or one a rotation
+  of fixed pairs of alike grid entries keeps diagonal (equal second moments within a pair), both from
+  `Primitive.entry_maps`.
 
 Independence and zero covariance are separate predicates: atoms decide the first, an odd product (`par_mul`) the second
 (X^2 is even in X yet depends on it). A symmetric law is certified entry by entry, by slices growing along every axis
@@ -197,11 +193,11 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: di
     return facts
 
 
-def _record(facts: Facts, name: str, grids: dict | None = None, uncorrelated: frozenset[int] = frozenset()):
-    """Store ``name``'s facts: ``sliced`` is the grids along one axis the ops carried alone (not regrouped)."""
-    grids = grids or {}
-    facts.grids[name], facts.uncorrelated[name] = grids, uncorrelated
-    facts.sliced[name] = {flip: single for flip, els in grids.items()
+def _record(facts: Facts, name: str, found: dict | None = None, uncorrelated: frozenset[int] = frozenset()):
+    """Store ``name``'s facts (``found``: its grids)."""
+    found = found or {}
+    facts.grids[name], facts.uncorrelated[name] = found, uncorrelated
+    facts.sliced[name] = {flip: single for flip, els in found.items()
                           if (single := frozenset((a[0], pair, alike) for a, pair, alike, regrouped in els
                                                   if len(a) == 1 and not regrouped))}
 
@@ -211,47 +207,49 @@ def _grid_axes(grids: dict, alike_only: bool) -> frozenset[int]:
                      for k in axes)
 
 
-def _uncorrelated(facts: Facts, op: Op, prim, grids: dict) -> frozenset[int]:
-    """The axes of ``grids``, or those a rotation carries from its inputs' alike ones (module docstring)."""
-    carried = prim.uncorrelated_through(op, [facts.uncorrelated[t.name] for t in op.inputs],
-                                        [_grid_axes(facts.grids[t.name], True) for t in op.inputs])
-    return carried | _grid_axes(grids, False)
+def _uncorrelated(facts: Facts, op: Op, prim, found: dict) -> frozenset[int]:
+    """The axes of ``found`` (the output's grids), those an entry copy keeps, those a rotation keeps of alike grid ones."""
+    copy, rotated = prim.entry_maps(op)
+    carried = _grid_axes(found, False)
+    if copy:
+        links = prim.links(op)
+        carried |= {s[1] for axis in facts.uncorrelated[op.inputs[0].name] for s in links.get(("in", 0, axis), ())
+                    if s[0] == "out"}
+    if rotated:
+        carried |= rotated & _grid_axes(facts.grids[op.inputs[0].name], True)
+    return frozenset(carried)
+
+
+def _carry(op: Op, prim, links: dict, slot: int, axes: tuple) -> list[tuple[tuple, bool]]:
+    """The output axes (and whether a regroup moved them) of an input grid's axes: each kept in place (linked and local)
+    or in a whole regrouped block; none where an axis is neither, or a block is partly in the grid."""
+    regroups = prim.regroups(op)
+    blocks = [b for b in regroups if set(b[0]) & set(axes)]
+    if any(not set(b[0]) <= set(axes) for b in blocks):
+        return []
+    moved = {k for b in blocks for k in b[1]}
+    options = [[s[1] for s in links.get(("in", slot, axis), ()) if s[0] == "out"]
+               if prim.flip_local(op, op.inputs[slot].dims[axis], slot) is True else []
+               for axis in axes if not any(axis in b[0] for b in blocks)]
+    return [(tuple(sorted({*chosen, *moved})), bool(blocks)) for chosen in itertools.product(*options)
+            if len({*chosen, *moved}) == len(chosen) + len(moved)]
 
 
 def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool, flips: frozenset) -> dict:
-    """The output's grid facts (module docstring) under ``flips`` (those it is odd under) from its inputs' (None: an
-    exactly zero input) and its parameter's parity ``w`` (None: none, or zero; ``varies``: it is not one known value).
-    An input's entries stay alike where it is the op's only varying slot and the op is one scalar function per place
-    or a sum (`Primitive.alike_map`, `Primitive.flip_sum`). Through a sum (`Primitive.flip_sum`)
-    every nonzero term must carry the grid to the output; otherwise exactly one odd slot (`Primitive.odd_slots`)
-    reads the flip and carries it: an input locally (`Primitive.flip_local`) along each axis of the grid (a regroup
-    of whole axes: `Primitive.regroups`), the parameter where the output axis is linked to one of its axes (each
-    output entry then reads its own slice only)."""
-    from .primitives.base import PARAM, linked_slots
+    """The output's grid facts under ``flips`` (those it is odd under) from its inputs' (None: an exactly zero input)
+    and its parameter's parity ``w`` (None: none, or zero; ``varies``: it is not one known value). Through a sum
+    (`Primitive.flip_sum`) every nonzero term must carry the grid; otherwise exactly one odd slot
+    (`Primitive.odd_slots`) reads the flip and carries it, an input along its grid (`_carry`), the parameter where an
+    output axis is linked to one of its axes. An input's entries stay alike where it is the only varying slot of one
+    scalar function per place or a sum."""
+    from .primitives.base import PARAM
     if not any(ins_ for ins_ in ins if ins_) and (w is None or not any(v == -1 for v in w.values())):
         return {}                                       # nothing sliced reaches it and its parameter is no flip
-    try:
-        links = linked_slots(op, prim.axis_links(op))
-    except NotImplementedError:                         # positions not derived (an unrecorded layout): no slice facts
-        return {}
+    links = prim.links(op)
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     keeps = (len(nonzero) - (w is not None and not varies) == 1
              and (prim.flip_sum or prim.alike_map(op)))
-    regroups = prim.regroups(op)
-
-    def carry(slot: int, axes: tuple) -> list[tuple[tuple, bool]]:
-        """The output axes (and whether a regroup moved them) of an input grid's axes: each kept in place (linked and
-        local) or in a whole regrouped block; none where an axis is neither, or a block is partly in the grid."""
-        blocks = [b for b in regroups if set(b[0]) & set(axes)]
-        if any(not set(b[0]) <= set(axes) for b in blocks):
-            return []
-        moved = {k for b in blocks for k in b[1]}
-        options = [[s[1] for s in links.get(("in", slot, axis), ()) if s[0] == "out"]
-                   if prim.flip_local(op, op.inputs[slot].dims[axis], slot) is True else []
-                   for axis in axes if not any(axis in b[0] for b in blocks)]
-        return [(tuple(sorted({*chosen, *moved})), bool(blocks)) for chosen in itertools.product(*options)
-                if len({*chosen, *moved}) == len(chosen) + len(moved)]
 
     out: dict[str, set] = {}
     for flip in flips:
@@ -270,7 +268,7 @@ def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool,
             else:
                 found = {(to, pair, alike and keeps, regrouped or moved)
                          for axes, pair, alike, regrouped in ins[slot].get(flip, ())
-                         for to, moved in carry(slot, axes)}
+                         for to, moved in _carry(op, prim, links, slot, axes)}
             carried = found if carried is None else carried & found
         if carried:
             out[flip] = carried

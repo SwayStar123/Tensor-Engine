@@ -978,22 +978,18 @@ class Primitive:
         Default: none."""
         return ()
 
-    def entry_copy(self, op: Op) -> bool:
-        """Whether each output entry is one input 0 entry unchanged (a rearrangement, selection or repeat)."""
-        return False
+    def entry_maps(self, op: Op) -> tuple[bool, frozenset[int]]:
+        """How input 0's entries reach the output's, for uncorrelatedness (`measurable`): whether each output entry is
+        one of them unchanged (a rearrangement, selection or repeat), and the output axes along which fixed pairs of
+        entries are rotated. Default: neither."""
+        return False, frozenset()
 
-    def uncorrelated_through(self, op: Op, uncorrelated: list[frozenset[int]], alike: list[frozenset[int]]
-                             ) -> frozenset[int]:
-        """The output axes along which its entries are pairwise uncorrelated given the data (entries differing along
-        the axis alone), from the axes of each input along which that holds (``alike``: with equal second moments)
-        (`measurable`). Default: those an entry copy keeps in place."""
-        if not self.entry_copy(op):
-            return frozenset()
+    def links(self, op: Op) -> dict:
+        """`linked_slots` of `axis_links`; empty where positions are not derived (an unrecorded layout)."""
         try:
-            links = linked_slots(op, self.axis_links(op))
+            return linked_slots(op, self.axis_links(op))
         except NotImplementedError:
-            return frozenset()
-        return frozenset(s[1] for axis in uncorrelated[0] for s in links.get(("in", 0, axis), ()) if s[0] == "out")
+            return {}
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;

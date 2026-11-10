@@ -252,8 +252,8 @@ class Reshape(Gather, Primitive):
                  tuple(q for q in range(len(y.dims)) if q not in {q for _, q in kept}))
         return (block,) if all(block) else ()
 
-    def entry_copy(self, op):
-        return True
+    def entry_maps(self, op):
+        return True, frozenset()    # entry for entry: `axis_links` unlinks every axis a regroup changed
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")

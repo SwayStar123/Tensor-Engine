@@ -13,7 +13,7 @@ from tensor_engine.provenance import UNCORRELATED_COORDINATES
 from tensor_engine.solve import derive_for
 from tests.derivation_grid import GRAPHS
 from tests.test_claims_positivity import _divided
-from tests.test_measurable import Experiment, build, copies, negated, stored_axis
+from tests.test_measurable import Experiment, build, check_grids, copies, make_case, negated, stored_axis
 from tests.test_routing import _fixed_route
 
 
@@ -74,31 +74,35 @@ def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():
 HEADS, FEATURES = 2048, 8        # independent heads: one forward draws HEADS independent copies of each operand
 
 
-def _scores(copy: str | None = None, split: bool = False, centred: bool = False, random_gain: bool = False) -> Graph:
-    """q . k per head, each operand rms-normed (``centred``: layer-normed; ``random_gain``: the query's gain a random
-    draw) then rotated by rope over its features. ``split``: the map's rows are one axis regrouped into (heads,
-    features), as a projection's output is viewed. ``copy``: the features are FEATURES / 2 rotated entries, each
+def _scores(copy: str | None = None, split: bool = False, centred: bool = False, random_gain: str | None = None,
+            partial: bool = False) -> Graph:
+    """q . k per head, each operand rms-normed (``centred``: layer-normed; ``random_gain``: "q" or "k", that operand's
+    gain a random draw) then rotated by rope over its features. ``split``: the map's rows are one axis regrouped into
+    (heads, features), as a projection's output is viewed. ``partial``: the normed (heads, head_dim) map is regrouped
+    into (heads2, head_dim2), neither axis kept (a regroup of a block partly in a grid). ``copy``: the features are FEATURES / 2 rotated entries, each
     repeated: concat(x, x) ("concat") or each entry twice in a row ("repeat", `repeat_interleave`)."""
     g = Graph()
     vocab, d, rows = g.dim("vocab"), g.dim("d_model", width=1), g.dim("rows")
     heads, head_dim, half = g.dim("heads"), g.dim("head_dim"), g.dim("half")
     h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
     own = half if copy else head_dim
+    heads2, head_dim2 = (g.dim("heads2"), g.dim("head_dim2")) if partial else (heads, head_dim)
     if random_gain:
-        g.init_laws["q_gain"] = "normal"
+        g.init_laws[f"{random_gain}_gain"] = "normal"
 
     def operand(c):
         x = g.linear(h, rows if split else (heads, own), f"W_{c}")
         x = g.reshape(x, (heads, own), f"{c}_view") if split else x
         x = g.norm(x, f"{c}_norm", over=(own,), gain_dims=(own,), kind="layer" if centred and c == "q" else "rms",
-                   **({"param_name": "q_gain"} if random_gain and c == "q" else {}))
-        x = g.rope(x, f"{c}_rope", over=own)
+                   **({"param_name": f"{c}_gain"} if random_gain == c else {}))
+        x = g.reshape(x, (heads2, head_dim2), f"{c}_regroup") if partial else x
+        x = g.rope(x, f"{c}_rope", over=head_dim2 if partial else own)
         if copy == "repeat":
             return g.expand(x, (heads, head_dim), f"{c}_copy", new=())
         return g.concat([x, x], (heads, head_dim), f"{c}_copy") if copy else x
     q, k = operand("q"), operand("k")
-    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
-    v = g.linear(h, (heads, head_dim), "W_v")
+    scores = g.contract(q, k, over=head_dim2, name="scores", scale=None, free_axes=("width",))
+    v = g.linear(h, (heads2, head_dim2), "W_v")
     g.loss(g.linear(g.attend(g.softmax(scores, "probs"), v, "attn"), vocab, "unembed"))
     return g
 
@@ -106,7 +110,7 @@ def _scores(copy: str | None = None, split: bool = False, centred: bool = False,
 def _operands(graph, heads: int = HEADS):
     """(graph, model, facts, recorded tensors, inputs) of one forward of the shipped model."""
     sizes = {"vocab": 8, "d_model": 16, "heads": heads, "head_dim": FEATURES, "half": FEATURES // 2,
-             "rows": heads * FEATURES}
+             "heads2": 2 * heads, "head_dim2": FEATURES // 2, "rows": heads * FEATURES}
     model, inputs = build(graph, sizes, batch=2, seq=3)
     with torch.no_grad():
         recorded = model(None, record=True, inputs=inputs)[1]
@@ -226,7 +230,7 @@ def test_unequal_moment_control_a_random_gain_rotates_a_correlated_pair():
     so the rotated pair has covariance cs (g_a^2 - g_b^2) E x^2 (equal moments are what keeps it zero), measured at
     least 0.1 against the null 0.018 (`_rotated_pair`); the engine states the reading (the gain's entries are
     not alike) while the key, with no gain draw, is certified."""
-    graph = _scores(random_gain=True)
+    graph = _scores(random_gain="q")
     _, facts, recorded, _ = _operands(graph)
     assert _states_uncorrelated(graph)
     assert not measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
@@ -243,3 +247,46 @@ def test_centring_control_a_layer_norm_correlates_the_entries():
     assert _states_uncorrelated(graph)
     assert not measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
     assert _off_diagonal(recorded["q_rope"]) >= 10 and _off_diagonal(recorded["k_rope"]) <= 2
+
+
+def test_unequal_moment_control_on_the_key_side_alone():
+    """The random gain on the key only: the key's rotated pairs are correlated (measured at least 0.1 against the null
+    0.018) and the engine states the reading, the query (no gain draw) is certified and at its null."""
+    graph = _scores(random_gain="k")
+    _, facts, recorded, _ = _operands(graph)
+    assert _states_uncorrelated(graph)
+    assert not measurable.uncorrelated_along(facts, graph.tensors["k_rope"], 1)
+    assert measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
+    assert _rotated_pair(recorded["k_rope"]) >= 0.1 and _rotated_pair(recorded["q_rope"]) <= 0.05
+
+
+def test_partial_regroup_control_is_stated_though_the_executed_operand_is_at_its_null():
+    """A normed (heads, head_dim) map regrouped into (heads2, head_dim2), neither axis kept: a slice's grid is partly in
+    the regrouped block, so no grid reaches the rotation and the engine states the reading (conservative: independent
+    rows stay uncorrelated, and the executed operands are at their null, `_off_diagonal`)."""
+    graph = _scores(partial=True)
+    _, facts, recorded, _ = _operands(graph)
+    assert _states_uncorrelated(graph)
+    assert not measurable.uncorrelated_along(facts, graph.tensors["q_rope"], 1)
+    assert all(_off_diagonal(recorded[n]) <= 2 for n in ("q_rope", "k_rope"))
+
+
+def test_depth_tied_projection_control_is_stated_where_the_tied_weight_reaches_the_stream():
+    """W_q shared by every layer of the deep modern model (`Graph.tie_depth`): the stream the deeper layers read
+    depends on the tied draw, so no slice of it negates one query entry alone and the engine states the reading, where
+    the untied model is certified."""
+    untied = GRAPHS["deep_modern_tied_pos"]()
+    tied = GRAPHS["deep_modern_tied_pos"]()
+    tied.tie_depth("W_q")
+    assert not _states_uncorrelated(untied)
+    assert _states_uncorrelated(tied)
+    assert not measurable.uncorrelated_along(measurable.analyse(tied), tied.tensors["q_rope"], 1)
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["rows", "split rows"])
+def test_the_operand_grids_negate_exactly_their_entries(split):
+    """The grid facts of the rotated operands, including the regrouped one, by executed negation of the slice."""
+    sizes = {"vocab": 8, "d_model": 16, "heads": 4, "head_dim": FEATURES, "half": FEATURES // 2, "rows": 4 * FEATURES}
+    case = make_case("scores", _scores(split=split), sizes)
+    regrouped = [e for per in case[2].grids.values() for els in per.values() for e in els if e[3]]
+    assert bool(regrouped) is split and check_grids(case) > 0
