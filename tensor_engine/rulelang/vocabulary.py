@@ -123,7 +123,7 @@ def fixes_sums(op, index: int, attr: str) -> bool:
     if axis is None:
         return False
     producer = op.inputs[index].producer
-    return producer is not None and axis.name in of(producer).fixed_sums(producer)
+    return producer is not None and frozenset({axis.name}) in of(producer).fixed_sums(producer)
 
 
 def _feature_size(env, index):

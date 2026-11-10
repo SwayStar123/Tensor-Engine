@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — A mean over a gainless LayerNorm's centred axes is identically zero; the engine read it Θ(1) and certified through it
+
+P48 break-it (task 114e). mean(LN(y)) over the axes a gainless LayerNorm centres is 0 for every y, so W_a reading y
+gets no gradient through it; the engine derived it Θ(1), and `noncancellation._innovation` floored h's gradient at W_a's
+derived read while the tied siblings cancelled it (executed: W_a's part 0, h's gradient 0). Fix: `Primitive.fixed_sums`
+(axis sets with an exact joint sum; Norm declares its centred dims at 0) and a `ZeroSum` invariance kind that a
+reduction grants its input and Add / Bias pass; an op fixing a covered sum makes the loss ignore its operands. W_a is
+now loss-invariant and unstepped; a reduction covering a zero sum is a structural zero. A subset of the centred axes,
+or a gain, is not zero; a bias after the norm keeps y ignored (all executed through `GraphModel`).
+
 ## 2026-11-10 — Structure certifies co-leading gradients only at disjoint reads and fresh init transposed uses; the residual skip + branch tie is not graph-decidable
 
 P48 (task 114e). `noncancellation.py` discharges `attained part not cancelled` at gradient sums where co-leading

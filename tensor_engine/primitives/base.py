@@ -237,8 +237,19 @@ LOCAL = "local"            # beside ANY: only every small one (gradient identica
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
-ALL = frozenset({ANY, SCALE, POSITION, KEYS})
+ALL = frozenset({ANY, SCALE, POSITION, KEYS})      # with every `ZeroSum` (implied by ANY)
 SHIFTS = frozenset({POSITION, KEYS})
+
+
+@dataclass(frozen=True)
+class ZeroSum:
+    """Adding a change whose sum over these feature dims (names, each once in the tensor) is 0 in every slice of the
+    rest: a reduction over them reads none of it."""
+    axes: frozenset[str]
+
+
+def zero_sums(kinds: frozenset) -> frozenset[ZeroSum]:
+    return frozenset(k for k in kinds if isinstance(k, ZeroSum))
 
 
 def passes(out: frozenset, kinds=()) -> frozenset:
@@ -863,9 +874,10 @@ class Primitive:
     # axes (`axis_links`) take identical slices to identical slices: `copy_flow`'s default holds for it too
     carries_copies: bool = False
 
-    def fixed_sums(self, op: Op) -> frozenset[str]:
-        """Axes whose sum is exactly input-independent in the executed output."""
-        return frozenset()
+    def fixed_sums(self, op: Op) -> dict[frozenset[str], float]:
+        """Sets of the output's axes (dim names, each once in it) whose joint sum, in every slice of the rest, is exactly
+        that value whatever the inputs and parameter (in exact arithmetic)."""
+        return {}
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
@@ -907,20 +919,24 @@ class Primitive:
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
-        those of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the axes (positions) along which
-        each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
-        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
-        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
-        operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
-        all), and the rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
-        holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
-        (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
-        what ``out`` carries."""
+        those of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`, `ZeroSum`) and the axes (positions)
+        along which each input's slices are identical (``copies``): an operand whose every change is one of the output's
+        invariances (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient.
+        Default: an ignored output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it):
+        a kind listed for an operand at out={o} means every change of that kind to it changes the output by an o-change
+        (at out=∅: not at all), and the rule at ``out`` is the union of the rules at each single kind of it. `ALL`
+        with `LOCAL`: this holds of small changes only (locally constant), which `liveness` and the gradient readers
+        take and finite ones (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local;
+        `operand_invariances` adds what ``out`` carries."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input
-        passes it, and a homogeneous one-entry parameter (nonzero degree) is `ALL` (zero gradient wherever nonzero)."""
+        passes it, and a homogeneous one-entry parameter (nonzero degree) is `ALL` (zero gradient wherever nonzero);
+        and what `fixed_sums` implies: where it ignores a `ZeroSum` over a superset of a fixed sum's axes, every
+        operand is `ALL` (each change of them keeps that sum)."""
+        if any(axes <= k.axes for k in zero_sums(out) for axes in self.fixed_sums(op)):
+            return [ALL] * (len(op.inputs) + (op.param is not None))
         kinds = self.invariance(op, out, copies)
         if SCALE not in out:
             return kinds

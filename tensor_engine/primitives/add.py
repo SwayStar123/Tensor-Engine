@@ -9,7 +9,7 @@ from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence, Primitive,
                    Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
-                   union_restrictions, visible_keys, same_axes)
+                   union_restrictions, visible_keys, same_axes, zero_sums)
 from .dependence import pointwise
 
 
@@ -96,7 +96,8 @@ class Add(Primitive):
         return own_sum()
 
     def invariance(self, op, out, copies):
-        return [passes(out, SHIFTS)] * len(op.inputs)       # a shift of one summand is a shift of the sum
+        # a shift of one summand is a shift of the sum (a zero sum: of one with the sum's dims)
+        return [passes(out, SHIFTS | (zero_sums(out) if t.dims == op.output.dims else set())) for t in op.inputs]
 
     def forward_zero(self, op, z, pz):
         return all(z)

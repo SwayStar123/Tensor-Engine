@@ -14,7 +14,8 @@ from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail, feature_axis)
+                   ZeroSum, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
+                   feature_axis)
 
 
 ALIGNED_CHANGES = Stated(
@@ -22,6 +23,23 @@ ALIGNED_CHANGES = Stated(
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
     "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)",
     consequence=("equicorrelated_sum",))
+
+
+FIXED_SUM_READ = Stated(
+    "exact fixed sum",
+    "a feature reduction over all the axes of a sum its input's producer fixes at 0 (`Primitive.fixed_sums`: a "
+    "gainless LayerNorm's centred entries) is read as a structural zero (`forward_zero`). It holds in exact "
+    "arithmetic; executed, it is a ~u rounding residue, which a later normaliser whose eps is below its square makes "
+    "full-size.")
+
+
+def fixed_values(op) -> list[float]:
+    """The sums its input's producer fixes (`Primitive.fixed_sums`) over axis sets the reduction sums over whole: its
+    output is constant."""
+    from . import of
+    producer = op.inputs[0].producer
+    over = {dim.name for dim in op.attrs["over"]}
+    return [] if producer is None else [v for axes, v in of(producer).fixed_sums(producer).items() if axes <= over]
 
 
 def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
@@ -178,16 +196,22 @@ class FeatureReduce(Primitive):
         return Dependence(along=tuple((0, dim) for dim in op.attrs["over"]))     # `predict`'s CLT sum
 
     def invariance(self, op, out, copies):
-        return [passes(out)]
+        # a change summing to 0 over the reduced dims leaves every output entry unchanged
+        dims, over = op.inputs[0].dims, op.attrs["over"]
+        once = all(dims.count(d) == 1 for d in over)
+        return [passes(out) | ({ZeroSum(frozenset(d.name for d in over))} if once else set())]
+
+    def stated(self, op, assumptions=None):
+        return super().stated(op, assumptions) + ((FIXED_SUM_READ,) if fixed_values(op) else ())
 
     def forward_zero(self, op, z, pz):
-        return z[0]
+        return z[0] or 0.0 in fixed_values(op)
 
     def backward_zero(self, op, z, pz):
         return [False], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
+        return any(d) and not fixed_values(op)
 
     def init_parity(self, op, xs, sweep):
         # over a growing dim: coherent (an LLN sum) if the entries may share a nonzero mean (no flip of a random source

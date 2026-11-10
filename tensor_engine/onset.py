@@ -28,7 +28,7 @@ from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witne
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, LOCAL, PARAM, passes
+from .primitives.base import ANY, LOCAL, PARAM, passes, zero_sums
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -309,11 +309,13 @@ def untrained(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 
 def _joined(kinds: list[frozenset]) -> frozenset:
-    """A tensor's invariances from its uses': those of every use, `LOCAL` if any use's is only local."""
+    """A tensor's invariances from its uses': those of every use (an ignoring one's include every `ZeroSum`), `LOCAL` if
+    any use's is only local."""
     if not kinds:
         return frozenset()
-    every = frozenset.intersection(*kinds)
-    return every | frozenset.union(*kinds) & {LOCAL} if ANY in every else every
+    joined = frozenset.union(*kinds)
+    every = frozenset.intersection(*(k | zero_sums(joined) if ANY in k else k for k in kinds))
+    return every | joined & {LOCAL} if ANY in every or zero_sums(every) else every
 
 
 def block_null(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:

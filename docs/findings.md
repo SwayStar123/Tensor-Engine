@@ -546,6 +546,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A mean over a gainless LayerNorm's centred axes is identically zero; the engine read it Θ(1) and certified through it](findings_log.md#2026-11-10--a-mean-over-a-gainless-layernorms-centred-axes-is-identically-zero-the-engine-read-it-θ1-and-certified-through-it)
 - [Structure certifies co-leading gradients only at disjoint reads and fresh init transposed uses; the residual skip + branch tie is not graph-decidable](findings_log.md#2026-11-10--structure-certifies-co-leading-gradients-only-at-disjoint-reads-and-fresh-init-transposed-uses-the-residual-skip--branch-tie-is-not-graph-decidable)
 - [Random backward independence was proved for one pass at init only; training reuse breaks its ordered constant](findings_log.md#2026-11-10--random-backward-independence-was-proved-for-one-pass-at-init-only-training-reuse-breaks-its-ordered-constant)
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)

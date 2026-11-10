@@ -170,7 +170,7 @@ class Sinkhorn(Primitive):
     def fixed_sums(self, op):
         # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
         exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
-        return frozenset({op.attrs["rows"].name}) if op.attrs["eps"] == 0 and exact else frozenset()
+        return {frozenset({op.attrs["rows"].name}): 1.0} if op.attrs["eps"] == 0 and exact else {}
 
     def mixing_bound(self, op, source, composition_depth=None):
         if source != op.attrs["rows"].name:

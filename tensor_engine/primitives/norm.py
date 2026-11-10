@@ -261,6 +261,13 @@ class Norm(Primitive):
     def eps_dominated(self, op, z):
         return z[0]
 
+    def fixed_sums(self, op):
+        # a layer norm without a gain centres its one statistic over its trailing dims: their entries sum to exactly 0
+        over, dims = op.attrs["over"], op.inputs[0].dims
+        centred = (op.attrs.get("norm_kind", "rms") == "layer" and op.param is None and over.axes is None
+                   and over.groups == 1 and all(dims.count(d) == 1 for d in over.extents))
+        return {frozenset(d.name for d in over.extents): 0.0} if centred else {}
+
     def unit_l2_over(self, op):
         over = op.attrs["over"]
         unit = (op.attrs.get("norm_kind", "rms") == "l2" and op.param is None and over.groups == 1

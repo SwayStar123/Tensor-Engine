@@ -6,8 +6,9 @@ from fractions import Fraction as F
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Propagation, derive_for
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Propagation, derive_for, primitives
 from tensor_engine.exponents import Mono
+from tensor_engine.onset import loss_ignored
 from tensor_engine.parameterization import parameterize
 from tensor_engine.solve import gradient_attainment
 from tensor_engine.torch_model import GraphModel, Shape
@@ -156,23 +157,24 @@ def test_no_loss_seed_cancels_the_certified_innovation():
     assert worst_seed_ratio(True, 16) < 1e-9
 
 
-def centred_mean_readers() -> Graph:
+def centred_mean_readers(bias: bool = False) -> Graph:
     """h = W x read by W_a and by W_b twice (one weight, so not qualifying), each output normalised over ``mid`` and
-    averaged over it into the loss; W_a's norm is a LayerNorm, W_b's RMS. mean(LayerNorm(y)) is 0 identically, so W_a
-    sends h exactly 0 while the engine reads its contribution co-leading."""
+    averaged over it into the loss; W_a's norm is a LayerNorm (``bias``: then a bias), W_b's RMS. mean(LayerNorm(y)) is
+    0 identically (mean(b) with the bias), so W_a sends h exactly 0, which the engine read as co-leading."""
     g = Graph()
     k, mid = g.dim("k", base_size=2), g.dim("mid", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "h")
     for side, kind in (("a", "layer"), ("b", "rms"), ("c", "rms")):
         y = g.linear(h, (k, mid), f"W_{side}", shared="W_b" if side == "c" else None)
         z = g.norm(y, f"z_{side}", gain=False, kind=kind, over=(mid,))
+        z = g.bias(z, "b", zero_init=False) if bias and side == "a" else z
         g.loss(g.feature_reduce(z, (mid,), (k,), f"m_{side}", "mean", (-1,), False))
     return g
 
 
-def centred_mean_parts(width: int, optimizer) -> tuple[torch.Tensor, list[torch.Tensor]]:
+def centred_mean_parts(width: int, optimizer, bias: bool) -> tuple[torch.Tensor, list[torch.Tensor]]:
     """h's gradient and its contributions (W_a, W_b, W_c) at init, the loss seeding m_c with m_b's seed negated."""
-    g = centred_mean_readers()
+    g = centred_mean_readers(bias)
     d = derive_for(g, optimizer, INIT)
     torch.manual_seed(width)
     model = GraphModel(g, d, parameterize(d, optimizer), Shape({"in": 6, "hidden": 8, "mid": 8, "k": 2},
@@ -186,21 +188,66 @@ def centred_mean_parts(width: int, optimizer) -> tuple[torch.Tensor, list[torch.
     return torch.autograd.grad(loss, h)[0], parts
 
 
+@pytest.mark.parametrize("bias", [False, True])
 @pytest.mark.parametrize("width", [1, 4])
-def test_the_centred_mean_readers_cancel_executed(width):
+def test_the_centred_mean_readers_cancel_executed(width, bias):
     """The counterexample's measurement alone: W_a's contribution is exactly 0, W_b's and W_c's cancel, so h's
     gradient vanishes while the largest contribution does not."""
-    total, (a, b, c) = centred_mean_parts(width, ADAM)
+    total, (a, b, c) = centred_mean_parts(width, ADAM, bias)
     assert float(a.abs().max()) < 1e-6 * float(b.abs().max()) and float(b.abs().max()) > 0
     assert float(total.norm()) < 1e-6 * float(b.norm())
 
 
-@pytest.mark.xfail(strict=True, reason="`_innovation` floors the sum at the qualifying read's derived attained size; "
-                   "here W_a's output gradient lies in LayerNorm's centring null space (mean(LN(y)) is 0 identically, "
-                   "derived Theta(1) by `FeatureReduce.init_parity`), so its executed contribution is 0 while the "
-                   "siblings W_b, W_c (one tied weight) cancel: the certificate drops h's only warning")
+@pytest.mark.parametrize("bias", [False, True])
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_an_innovation_whose_output_gradient_is_annihilated_does_not_floor_the_sum(optimizer):
-    d = derive_for(centred_mean_readers(), optimizer, INIT)
+def test_an_innovation_whose_output_gradient_is_annihilated_does_not_floor_the_sum(optimizer, bias):
+    """The loss ignores W_a's output (its centred mean is fixed, `Primitive.fixed_sums`): W_a is not stepped and sends
+    h nothing, so only the tied W_b, W_c read h and its warning stays."""
+    d = derive_for(centred_mean_readers(bias), optimizer, INIT)
+    assert not d.params["W_a"].param.trainable and d.params["W_a"].mu is None
     assert ("grad", "h") not in d.noncancelled
     assert h_statement(d)
+
+
+def centred_readout(over: int, reduced: int, after: str | None) -> Graph:
+    """y = W x on (k, j, mid), a gainless LayerNorm over its last ``over`` dims (``after``: then a "gain" or "bias"),
+    averaged over its last ``reduced`` dims into the loss."""
+    g = Graph()
+    dims = (g.dim("k", base_size=2), g.dim("j", base_size=3), g.dim("mid", width=1))
+    y = g.linear(g.input("x", g.dim("in"), encoding="dense"), dims, "W")
+    z = g.norm(y, "z", gain=after == "gain", kind="layer", over=dims[-over:])
+    if after == "bias":
+        z = g.bias(z, "b", zero_init=False)
+    g.loss(g.feature_reduce(z, dims[-reduced:], dims[:-reduced], "m", "mean", tuple(range(-reduced, 0)), False))
+    return g
+
+
+@pytest.mark.parametrize("over, reduced, after, zero, ignored", [
+    (1, 1, None, True, True), (1, 2, None, True, True), (2, 2, None, True, True),   # covers the centred axes
+    (2, 1, None, False, False),                                     # a subset of them: not zero
+    (1, 1, "gain", False, False),                                   # a gain breaks the centring
+    (1, 1, "bias", False, True)])                                   # a bias adds mean(b): y still unread
+def test_a_reduction_over_centred_axes_is_zero_executed(over, reduced, after, zero, ignored):
+    """Where the engine reads mean(LayerNorm(y)) as zero, and the loss as ignoring y, executed through `GraphModel` at
+    two widths with every parameter at a generic value it is 0 to rounding, and y's gradient is; elsewhere they are of
+    the size of the normalised entries and their gradient."""
+    g = centred_readout(over, reduced, after)
+    m = g.tensors["m"]
+    assert primitives.of(m.producer).forward_zero(m.producer, [False], None) is zero
+    assert ("W" in loss_ignored(g)) is ignored
+    d = derive_for(g, ADAM, INIT)
+    assert d.params["W"].param.trainable is not ignored
+    for width in (1, 4):
+        torch.manual_seed(width)
+        shape = Shape({"in": 6, "mid": 8, "k": 2, "j": 3}, {"width": width}, {})
+        model = GraphModel(g, d, parameterize(d, ADAM), shape)
+        with torch.no_grad():
+            for w in model.parameters():
+                w.normal_()
+        (out,), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(2, 4, 6)})
+        z = recorded["z"][0]
+        y, normalised = torch.autograd.grad((out * torch.randn_like(out)).sum(), (recorded["W"][0], z))
+        value = float(out.detach().abs().max() / z.detach().abs().max())
+        gradient = float(y.abs().max() / normalised.abs().max())
+        assert (value < 1e-6) is zero and (value > 1e-3) is not zero, value
+        assert (gradient < 1e-6) is ignored and (gradient > 1e-3) is not ignored, gradient

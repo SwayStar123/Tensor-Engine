@@ -11,7 +11,7 @@ from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcas
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
                    param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
-                   suffix_axes)
+                   suffix_axes, zero_sums)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -141,7 +141,7 @@ class Bias(Primitive):
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
+        return [passes(out, SHIFTS | zero_sums(out)), ALL if invisible else passes(out)]
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz
