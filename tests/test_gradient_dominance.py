@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+import torch
+from torch import nn
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, rules
 from tensor_engine.assumptions import (Assumptions, GradientScale, attained_part_uncancelled,
@@ -87,7 +89,8 @@ def test_a_rule_not_additive_in_the_gradient_puts_its_whole_result_in_the_rest(m
 def test_copies_split_their_centered_parts_and_only_the_structural_cut_has_no_attained_part():
     """mHC's streams start as copies (centered parts along the copy axis): the parts make up every gradient
     (`gradient_parts` checks), the gradients with no attained part are exactly the structural pre-pass's, and the
-    stream's parameters below the cut mixing tie at fixed depth."""
+    stream's output's two consumers (the head's mixing weights and the collapse it mixes) co-lead, so every parameter
+    below it ties (`solve._summed_rest`)."""
     from tensor_engine import copies
     from tensor_engine.primitives.hyper_residual import conformance_graph
     g = conformance_graph()
@@ -98,10 +101,12 @@ def test_copies_split_their_centered_parts_and_only_the_structural_cut_has_no_at
     assert {name for (q, name), (a, _) in parts.items() if q == "grad" and a is None} == {t.name for t in weak_tensors}
     weak, tied = gradient_attainment(d)
     assert {name for q, name in weak if q == "param"} == weak_params
-    assert {name for q, name in tied if q == "param"} == {"embed", "ln", "W_up", "W_down"}
-    for key in (k for k in tied if k[0] == "param"):       # the cut rest: a depth factor below
+    assert parts["grad", "res"][1] == parts["grad", "res"][0]
+    assert {name for q, name in tied if q == "param"} == {"embed", "ln", "W_up", "W_down", "W_pre", "S_pre", "W_post",
+                                                          "S_post"}
+    for key in (k for k in tied if k[0] == "param"):
         attained, rest = parts[key]
-        assert rest.le(attained) and rest.get("depth") < attained.get("depth")
+        assert rest == attained
 
 
 def test_a_residual_stream_s_zero_init_branch_ties_the_gradients_it_shares_at_fixed_depth():
@@ -159,4 +164,95 @@ def test_parts_that_do_not_make_up_the_derivation_s_gradients_are_refused(monkey
         return [None if v is None else v + Mono.of(width=1) for v in out] if op.output.name == "W_b" else out
     monkeypatch.setattr(rules, "backward", moved)
     with pytest.raises(DerivationError, match="do not make up the derivation's gradients"):
+        gradient_parts(replace(d, grad_parts=None))
+
+
+class _Cancelled(nn.Module):
+    """``shared``: head(W x + u - W x), W's two uses' cotangents cancel; else head(h + (u - h)), h = W x, h's two
+    consumers' cotangents cancel. Either way W's executed gradient is exactly zero."""
+
+    def __init__(self, width: int, shared: bool):
+        super().__init__()
+        self.width, self.shared = width, shared
+        self.W, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+
+    def forward(self, x, u):
+        if self.shared:
+            return self.head(self.W(x) + u - self.W(x))
+        h = self.W(x)
+        return self.head(h + (u - h))
+
+
+class _Dominated(nn.Module):
+    """head(W x + W x' / width): W's second use is a width factor below its first."""
+
+    def __init__(self, width: int, second: bool = True):
+        super().__init__()
+        self.width, self.second = width, second
+        self.W, self.head = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+
+    def forward(self, x, x2):
+        return self.head(self.W(x) + (self.W(x2) / self.width if self.second else 0))
+
+
+def _inputs(module) -> tuple:
+    return torch.randn(4, 16), torch.randn(4, module.width) if isinstance(module, _Cancelled) else torch.randn(4, 16)
+
+
+def _derived(build):
+    from tensor_engine.frontend import trace
+    return derive_for(trace(build, _inputs, (16, 32), {"x": "BF", "u": "BF", "x2": "BF"}).graph, ADAM)
+
+
+def _w_grad(module) -> torch.Tensor:
+    torch.manual_seed(0)
+    module(*_inputs(module)).square().sum().backward()
+    return module.W.weight.grad
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["one_use_two_consumers", "two_uses"])
+def test_co_leading_attained_contributions_that_cancel_are_not_certified_attained(shared):
+    """Both backward paths into W are attained and co-lead, and torch's W.grad is exactly zero: W's gradient is tied
+    (stated not cancelled at W), never certified attained."""
+    torch.manual_seed(0)
+    assert torch.count_nonzero(_w_grad(_Cancelled(32, shared))) == 0
+    d = _derived(lambda w: _Cancelled(w, shared))
+    attained, rest = gradient_parts(d)["param", "W.weight"]
+    assert attained is not None and rest == attained
+    weak, tied = gradient_attainment(d)
+    assert ("param", "W.weight") in tied and ("param", "W.weight") not in weak
+    (uncancelled,) = [s for s in d.stated if s.name == "attained part not cancelled"]
+    assert "W.weight's gradient" in uncancelled.statement and uncancelled in d.param_stated["W.weight"]
+
+
+def test_a_strictly_dominant_use_of_a_shared_weight_stays_attained():
+    """W's second use is a width factor below its first (in torch too: its share of W.grad falls with width): W's
+    gradient is attained, with no rest and nothing stated at W."""
+    torch.manual_seed(0)
+    shares = []
+    for w in (16, 256):
+        both, first = _w_grad(_Dominated(w)), _w_grad(_Dominated(w, second=False))
+        shares.append(((both - first).norm() / both.norm()).item())
+    assert shares[1] < shares[0] / 4
+    d = _derived(_Dominated)
+    assert gradient_parts(d)["param", "W.weight"] == (d.params["W.weight"].grad, None)
+    weak, tied = gradient_attainment(d)
+    assert ("param", "W.weight") not in weak | tied
+    assert not any(s.name == "attained part not cancelled" for s in d.param_stated.get("W.weight", ()))
+
+
+def test_a_gradient_parts_rerun_that_does_not_settle_is_refused(monkeypatch):
+    """Mocked (no natural graph settles whole but not split): a split re-run that unsettles its own context is
+    refused, though the derivation itself settled."""
+    from tensor_engine import solve
+    from tensor_engine.errors import DerivationError
+    d = derive_for(_gated(), ADAM)
+    assert d.settled
+    real = solve._gradients
+
+    def unsettling(graph, scales, ctx, *rest):
+        ctx.unsettle("a split stream did not settle")
+        return real(graph, scales, ctx, *rest)
+    monkeypatch.setattr(solve, "_gradients", unsettling)
+    with pytest.raises(DerivationError, match="re-run did not settle"):
         gradient_parts(replace(d, grad_parts=None))

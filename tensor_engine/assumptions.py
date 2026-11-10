@@ -270,7 +270,8 @@ def attained_divisors(names) -> Stated:
 
 
 def attained_part_uncancelled(uses) -> Stated:
-    """Reads of an attained change or gradient part whose rest is not shown strictly smaller; ``uses``: each read."""
+    """Reads of an attained change or gradient part whose rest (co-leading attained contributions included) is not shown
+    strictly smaller; ``uses``: each read."""
     return Stated("attained part not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change or gradient as a lower bound "
                   "of the whole, its rest not shown strictly below it on every axis; where the rest cancels it, the "
