@@ -1,5 +1,6 @@
 /- Proofs of the SignFlip claims (`tensor_engine/claims/sign_flip.py`). -/
 import TensorEngine.Generated.SignFlip
+import TensorEngine.Proofs.AdamPositions.Witness
 
 namespace TensorEngine
 

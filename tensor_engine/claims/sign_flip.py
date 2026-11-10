@@ -10,7 +10,7 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "SignFlip"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamPositions.Witness", "TensorEngine.OpsReal.Norm")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.IdentDistrib", "TensorEngine.Ops.Norm", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
