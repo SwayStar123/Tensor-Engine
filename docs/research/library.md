@@ -173,7 +173,7 @@ T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position ta
   - Conflicts are computed per infeasible ray (stacked fused qkv without o: 25 filters, ~33 s, 2 distinct).
   - `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
   - Previous-solve fixed point stated where `frozen_reads.greatest` does not certify it; open: enforced desiderata,
-    MoE's attained-change rows, reads below 1, `readout_into_stack(final_norm=True)` (inexact off the axes, an issue).
+    MoE's attained-change rows, reads below 1, `readout_into_stack(final_norm=True)` (inexact off the axes, named in the statement).
   - Exchange ties are split at their midpoint by probing every depth level (derive_for on hdit 3.0 → 6.5 s):
     detect them from the main solve's duals instead. Exchanges are checked only at the final coupled solves,
     resting on an exchange moving no stream (asserted). Automorphic ties take the

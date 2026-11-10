@@ -6,7 +6,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-10 — The held reads' fixed point is exact only on the axes after coupled rules
 
 Task 117. `readout_into_stack(final_norm=True)` (Adam, Muon, HyperP, nGPT) reads mid.res at outer^-1/2 while the coupled
-rules give min(1, inner^1/2 outer^-1/2): equal on each axis, larger inside the cone; now an issue. Elsewhere in the grid
+rules give min(1, inner^1/2 outer^-1/2): equal on each axis, larger inside the cone; now named in the stated fixed point. Elsewhere in the grid
 every held read is 1 at the returned point. Argument behind `frozen_reads.greatest`: if the build with the reads on
 formal axes is uniform in them (`saturate` / `_proved` decide by a swept `solve._proof`) and monotone, a point meeting
 the rows at its own reads (each <= 1) meets them at reads 1, so holding the reads cuts no self-consistent point; under
