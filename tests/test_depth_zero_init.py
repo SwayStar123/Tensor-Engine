@@ -373,7 +373,7 @@ def _propagation_coherence(depth, seed, zero_init):
     )
     model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
     initial_weights = [model.params[f"W_b__{layer}"].detach().clone() for layer in range(depth)]
-    groups = param_groups(model, 1.0, optimizer=SGD, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1.0, optimizer=SGD)
     optimizer = torch.optim.SGD(
         [{"params": group["params"], "lr": group["lr"]} for group in groups]
     )

@@ -135,7 +135,7 @@ def updates(case_name: str, name: str, trained: tuple[str, ...], measured: str, 
     derivation, rules = _derived(case_name, name)
     torch.manual_seed(seed)
     model = GraphModel(case.graph(), derivation, rules, Shape(case.base, {"width": width / BASE_WIDTH}, {})).double()
-    groups = param_groups(model, base_lr, 1e-12, optimizer=PRESETS[name], base_betas=(0.9, 0.99))
+    groups = param_groups(model, base_lr, optimizer=PRESETS[name])
     optimizer = EngineOptimizer([g for g in groups if g["name"].rsplit("__", 1)[0] in trained])
     (group,) = (g for g in groups if g["name"] == f"{measured}__0")
     weight = model.params[f"{measured}__0"]

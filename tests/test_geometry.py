@@ -16,11 +16,12 @@ from . import references as ref
 HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
 
 
-def derived(preset: str):
+def derived(preset: str, optimizer=None):
     geometry = PRESETS[preset]
+    optimizer = optimizer or geometry.optimizer
     graph = deep_transformer(stream=geometry.stream)
-    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
-    return graph, d, parameterize(d, geometry.optimizer, geometry.gauge)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return graph, d, parameterize(d, optimizer, geometry.gauge)
 
 
 @pytest.mark.parametrize("preset", sorted(PRESETS))
@@ -84,11 +85,12 @@ def test_unit_gauge_keeps_stored_weights_at_unit_scale():
 @pytest.mark.parametrize("preset", sorted(PRESETS))
 def test_every_preset_trains_and_keeps_its_spheres(preset):
     geometry = PRESETS[preset]
-    graph, d, rules = derived(preset)
+    optimizer = geometry.optimizer.with_base((0.9, 0.99), 1e-8)
+    graph, d, rules = derived(preset, optimizer)
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}), unit=geometry.unit)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=optimizer)
     opt = EngineOptimizer(groups)
     tokens = torch.randint(0, 32, (2, 8))
     radii = {}

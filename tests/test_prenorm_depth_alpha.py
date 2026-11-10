@@ -13,7 +13,6 @@ from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
 from tensor_engine.graph import Op, Tensor
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from experiments.prenorm_depth_alpha import (
-    BASE_EPS,
     BASE_LR,
     BISECTION_ARMS,
     _external_setup,
@@ -79,7 +78,7 @@ def _reference_kappas():
     """Direct definition of the two coherence channels for a tiny fixed case."""
     model, x = build_case(0.5, 3, 3, 19)
     optimizer = EngineOptimizer(
-        param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)),
+        param_groups(model, BASE_LR, optimizer=ADAM),
     )
 
     def block_output(selected_model, layer, value):
@@ -181,8 +180,7 @@ def test_imposed_alpha_reaches_derived_and_executed_rules(alpha, lr_depth, eps_d
 
 def test_gained_experiment_uses_engine_groups_and_exact_split():
     model, _ = build_case(0.5, 64, 16, 0)
-    expected = {group["name"]: group for group in param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM,
-                                                               base_betas=(0.9, 0.99))}
+    expected = {group["name"]: group for group in param_groups(model, BASE_LR, optimizer=ADAM)}
     executed = {group["name"]: group for group in _groups(model, 16, 0.5, "engine")}
     assert executed.keys() == expected.keys()
     for name in expected:

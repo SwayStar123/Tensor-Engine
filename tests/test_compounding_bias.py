@@ -6,8 +6,7 @@ import numpy as np
 import pytest
 import torch
 from scipy import special
-
-from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.calculus import BaseHyperparameters
 from tensor_engine import ADAM, SGD, TrainingScale, derive_for
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
                                        exponents, flush_gradient, freezes, onsets, ratchet_path,
@@ -83,7 +82,7 @@ def test_optimizer_states_follow_the_model(dtype, shipped):
     gen = torch.Generator().manual_seed(2)
     p = torch.zeros(320, dtype=dtype, requires_grad=True)
     opt = (torch.optim.Adam([p], lr=1e-3, betas=betas, foreach=False) if shipped == "torch"
-           else EngineOptimizer([dict(params=[p], direction="adam", lr=1e-3, betas=betas, eps=DEFAULT_EPS)]))
+           else EngineOptimizer([dict(params=[p], direction="adam", lr=1e-3, betas=betas, eps=BaseHyperparameters().eps)]))
     m = v = [Fraction(0)] * 320
     m_gain = f32(0.1) if shipped == "torch" else Fraction(float(torch.tensor(0.1, dtype=dtype)))
     m_execution = Execution.LERP if shipped == "torch" else Execution.TWO_STEP

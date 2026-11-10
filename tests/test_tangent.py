@@ -9,11 +9,9 @@ import pytest
 import torch
 from scipy.linalg import null_space
 from scipy.optimize import linprog, minimize
-
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Stiefel, derive_for, parameterize
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
-from tensor_engine.calculus import LION, TANGENT_STEP, Assignment, MemoryClass, Orthogonal, executed_transforms
+from tensor_engine.calculus import Assignment, BaseHyperparameters, executed_transforms, LION, MemoryClass, Orthogonal, TANGENT_STEP
 from tensor_engine.max_norm import plan, within_uses
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, norm_value, param_geometry
@@ -350,7 +348,7 @@ def test_executed_steps_are_unit_tangent_steps_and_stay_on_the_manifold(constrai
     (dict(direction="adam"), "LMO of no `UnitBall`"),
     (dict(sphere=False, constraint=None), "needs a manifold"),
     (dict(sphere=False, constraint="spectral_ball"), "spectral_ball needs sphere=False and step='raw'"),
-    (dict(step="raw", tangent_gap=1e-2, eps=DEFAULT_EPS), r"\['tangent_gap'\] apply to step='tangent' only"),
+    (dict(step="raw", tangent_gap=1e-2, eps=BaseHyperparameters().eps), r"\['tangent_gap'\] apply to step='tangent' only"),
 ])
 def test_invalid_tangent_groups_raise(group, match):
     p = torch.nn.Parameter(torch.randn(4, 3, **DOUBLE))
@@ -438,8 +436,8 @@ def _tied_step(manifold, rows, cols, seed, **extra):
     graph, assignment, rules = _tied_rules(manifold)
     generator = torch.Generator().manual_seed(seed)
     table = torch.nn.Parameter(torch.randn(rows, cols, generator=generator, **DOUBLE))
-    (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
-                                   optimizer=assignment, graph=graph, base_betas=(0.9, 0.99))
+    (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0,
+                                   optimizer=assignment, graph=graph)
     optimizer = EngineOptimizer([{**group, **extra}], momentum=0.0)
     w, steps, retract = table.detach().clone(), [], optimizer._retract
     table.grad = torch.randn(rows, cols, generator=generator, **DOUBLE)
@@ -540,8 +538,8 @@ def test_a_tied_matrix_whose_gradient_has_no_tangent_part_takes_a_zero_step(mani
     stays on its manifold."""
     graph, assignment, rules = _tied_rules(manifold)
     table = torch.nn.Parameter(point())
-    (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
-                                   optimizer=assignment, graph=graph, base_betas=(0.9, 0.99))
+    (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0,
+                                   optimizer=assignment, graph=graph)
     optimizer = EngineOptimizer([group], momentum=0.0)
     w, steps, retract = table.detach().clone(), [], optimizer._retract
     table.grad = gradient(w)
@@ -566,7 +564,8 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
     uses), and one executed step is tangent and in every use's ball."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     graph = deep_transformer(tied=True)
-    tangent, raw = _assignment(DUAL, Stiefel(step="tangent")), _assignment(DUAL, Stiefel(step="raw"))
+    tangent = _assignment(DUAL, Stiefel(step="tangent")).with_base((0.9, 0.99), 1e-8)
+    raw = _assignment(DUAL, Stiefel(step="raw"))
     derivation = derive_for(graph, tangent)
     rules = parameterize(derivation, tangent)
     n = Mono.of(width=1)
@@ -578,7 +577,7 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
                   {"stream": 1})
     torch.manual_seed(3)
     model = GraphModel(graph, derivation, rules, shape).double()
-    (group,) = [x for x in param_groups(model, 0.02, 1e-8, optimizer=tangent, base_betas=(0.9, 0.99))
+    (group,) = [x for x in param_groups(model, 0.02, optimizer=tangent)
                 if x["name"].startswith("embed")]
     (p,) = group["params"]
     assert (group["step"], group["constraint"], group["lr"]) == ("tangent", "stiefel", 0.02 * 2.0)
@@ -634,7 +633,7 @@ def test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order():
     from tensor_engine.validate import _draw_inputs
 
     graph = mlp(2, biases=False)
-    assignment = _assignment(MUON, Stiefel(step="tangent"))
+    assignment = _assignment(MUON, Stiefel(step="tangent")).with_base((0.9, 0.99), 1e-8)
     derivation = derive_for(graph, assignment)
     rules = parameterize(derivation, assignment)
     n = Mono.of(width=1)
@@ -644,7 +643,7 @@ def test_derived_tangent_muon_executes_on_stiefel_and_descends_at_first_order():
     def build():
         torch.manual_seed(0)
         model = GraphModel(graph, derivation, rules, Shape({d: 8 for d in graph.dims}, {"width": 2.0}, {})).double()
-        groups = param_groups(model, 0.02, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
+        groups = param_groups(model, 0.02, optimizer=assignment)
         assert {(g["step"], g["constraint"]) for g in groups} == {("tangent", "stiefel")}
         return model, EngineOptimizer(groups)
 

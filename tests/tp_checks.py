@@ -18,7 +18,7 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import Structure
-from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, counted_rank
+from tensor_engine.calculus import FLAT_SPECTRUM, BaseHyperparameters, Orthogonal, counted_rank
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, NEWTON_SCHULZ_STEPS,
                                          orthogonal_saturated_branch, spectrum_status)
@@ -133,6 +133,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``)."""
+    optimizer = optimizer.with_base((0.9, 0.99), BaseHyperparameters().eps if eps is None else eps)
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
@@ -141,8 +142,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     out = Comparison(issues=traces[0].issues, ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
     for r in ratios:
         fins = [finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
-                                    targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s,
-                                    inputs=inputs)
+                                    targets, steps, base_depth=base_depth, base_lr=lr, seed=s, inputs=inputs)
                 for s in range(finite_seeds)]
         for t in range(steps + 1):
             for key in fins[0]["values"][t]:

@@ -11,11 +11,10 @@ from scipy import stats
 from torch.func import functional_call
 
 import experiments.duration_gamma_probes as P
-from experiments.duration_gamma import setup
+from experiments.duration_gamma import _optimizer, setup
 from experiments.duration_gamma_probes import (adam_metric, curvature, decay, fit_power, gauss, half_gradients, horizons,
                                                 lanczos, mean_ci, slope_q, spectral_q, top_eigenvalue)
 from tensor_engine.calculus import StepForm
-from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -38,8 +37,8 @@ def one_thread():
 def stepped(preset, betas=(0.9, 0.99), decayed=False):
     """The sweep's model in float64 and its optimizer after one step, with ratios and a token batch; ``decayed``: every
     other group takes coupled weight decay."""
-    model, _ = setup({**KEY, "preset": preset})
-    groups = param_groups(model.double(), 1.0, 1e-12, optimizer=PRESETS[preset].optimizer, base_betas=betas)
+    model, _ = setup({**KEY, "preset": preset}, betas)
+    groups = param_groups(model.double(), 1.0, optimizer=_optimizer(preset, betas))
     for g in groups[::2] if decayed else ():
         g["weight_decay"] = 0.1
     ratios, opt = [g["lr"] for g in groups], EngineOptimizer(groups)

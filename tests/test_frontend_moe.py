@@ -163,8 +163,7 @@ def test_dual_steps_each_traced_member_by_its_own_gradient():
     rules = parameterize(d, DUAL)
     torch.manual_seed(0)
     model = _MoE(16, dispatch="scattered", normalize=False, softmax=True).double()
-    groups = {g["name"]: g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, 1e-12, optimizer=DUAL,
-                                                        base_betas=(0.9, 0.99))}
+    groups = {g["name"]: g for g in traced.param_groups(model, rules, {"width": 16}, 1e-3, optimizer=DUAL)}
     model(torch.randint(0, 32, (4, 16))).square().mean().backward()       # 128 slots: every member selected
     for name in ("up", "down"):
         assert param_geometry(traced.graph)[name].norm.kind == "spectral"

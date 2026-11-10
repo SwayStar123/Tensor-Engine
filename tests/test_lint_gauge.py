@@ -173,7 +173,7 @@ def test_per_parameter_rates_weight_the_conserved_quantity():
     exactly sum_p v_p eta_p ||g_p||^2; the unweighted sum moves at first order, -2 sum_p v_p eta_p <theta_p, g_p>."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-    from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+    from tensor_engine.torch_optim import EngineOptimizer
     graph = prenorm()
     for op in graph.ops:
         if op.kind == "norm":
@@ -184,7 +184,7 @@ def test_per_parameter_rates_weight_the_conserved_quantity():
     torch.manual_seed(0)
     model = GraphModel(graph, derivation, parameterize(derivation, SGD),
                        Shape({n: 8 for n in graph.dims}, {"width": 4.0, "depth": 2.0}, {"stream": 2})).double()
-    groups = param_groups(model, 0.05, optimizer=SGD, base_betas=DEFAULT_BETAS)
+    groups = param_groups(model, 0.05, optimizer=SGD)
     (logits,), _ = model(torch.randint(0, 8, (4, 3)))
     loss_fn([logits], torch.randint(0, 8, (4, 3))).backward()
     copies = {g["name"]: (vector[g["name"].rsplit("__", 1)[0]], g["lr"], g["params"][0]) for g in groups

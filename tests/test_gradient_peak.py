@@ -18,6 +18,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, rule
 from tensor_engine.assumptions import TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, GradientScale, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
@@ -157,6 +158,7 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compar
 def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=SEEDS_PER_SET, positions=4,
                      first_seed=0) -> float:
     """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
+    optimizer = optimizer.with_base((0.9, 0.99), BASE_EPS)
     g = normalised_projection()
     d = derive_for(g, optimizer)
     if not peak:

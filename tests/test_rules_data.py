@@ -317,7 +317,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         load_rules(data)
     with pytest.raises(ValueError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
-                     {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99))
+                     {"width": 1, "batch": 1, "tokens": 1}, 1.0)
 
 
 @pytest.mark.parametrize("optimizer,training,reason", [
@@ -354,6 +354,18 @@ def test_fixed_beta_assumption_reaches_rules_export(optimizer):
         assert data["parameters"][name]["rests_on"] == [_stated(item) for item in rule.assumes]
 
 
+def test_a_stepped_rule_must_carry_its_base_betas_and_eps():
+    derivation = derive(mlp())
+    optimizer = ADAM.with_base((0.8, 0.95), 1e-6)
+    rules = parameterize(derivation, optimizer)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=optimizer, base_sizes={"width": 32})))
+    assert data["parameters"]["W_h1"]["base"] == {"betas": [0.8, 0.95], "eps": 1e-6}
+    assert load_rules(data).rules["W_h1"].base == optimizer.base
+    data["parameters"]["W_h1"]["base"] = None
+    with pytest.raises(ValueError, match="W_h1.base: a stepped rule must record its base"):
+        load_rules(data)
+
+
 @pytest.mark.parametrize(
     "build,example,layouts",
     [(MLP, lambda m: (torch.randn(2, 32),), {"x": "BF"}),
@@ -364,7 +376,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 20
+    assert data["schema_version"] == 21
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
