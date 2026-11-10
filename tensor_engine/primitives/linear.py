@@ -211,6 +211,13 @@ class Linear(Primitive):
     def certificates(self, op):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
 
+    def transposed_input(self, op, index):
+        # dx = factor W^T dy (a grouped use: the stacked members' W^T, or each member's own), a width-indexed vector
+        # where the summed side grows; a convolution's matrix repeats its kernel over positions, a lookup reads a table
+        # row: neither is one iid matrix
+        return ("kernel" not in op.attrs and "embedding" not in op.attrs
+                and provenance.count_grows(total_size(summed_side(op))))
+
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
