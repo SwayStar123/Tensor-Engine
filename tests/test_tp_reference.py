@@ -59,16 +59,17 @@ def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
     assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
 
 
-@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "clamped", "zero_clamped"])
+@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "clamped", "zero_clamped", "zero_batch_positions",
+                                     "zero_grouped"])
 def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
     graph = Graph()
     width = graph.dim("width", width=1)
-    h = graph.linear(graph.input("x", graph.dim("in")), width, "W_in", zero_init=variant == "zero_clamped")
-    if variant == "batch_positions":
+    h = graph.linear(graph.input("x", graph.dim("in")), width, "W_in", zero_init=variant.startswith("zero"))
+    if variant.endswith("batch_positions"):
         over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
     else:
         over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3),
-                            groups=2 if variant == "grouped" else 1)
+                            groups=2 if variant.endswith("grouped") else 1)
     clamped = "clamped" in variant
     h = graph.norm(h, "norm", over=over, kind="l2" if clamped else "layer", clamp=clamped,
                    eps=100.0 if clamped else 1e-5)
@@ -78,7 +79,7 @@ def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
     result = run(d, base, **CHEAP)
     assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
     observed = {(row.quantity, row.name) for row in result.rows}
-    moved = "delta" if variant == "zero_clamped" else "forward"      # a zero-initialised input's norm is zero at init
+    moved = "delta" if variant.startswith("zero") else "forward"      # a zero-initialised input's norm is zero at init
     assert {(moved, "norm"), ("grad", "W_in")} <= observed
 
 
