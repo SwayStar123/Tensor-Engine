@@ -10,7 +10,10 @@
   solve.py NameError was not reachable (the lambda ran inside its except block). Exposures are read over the uses a
   gradient reaches (`Derivation.trained_uses`): a weight's gradient-free use no longer refuses it; `Linear.sum_rule`
   reads its use's output gradient (`ParamResult.grad` replaces grad_out / activation); pretraining refuses a
-  gradient-free target as never trained.
+  gradient-free target as never trained. Review round 2: a capped share is the bound without negating its change;
+  damping keeps its steps' bound reasons and reads their changes as bounds; refusals carry their message; a use zero at
+  the copies' symmetric point is read copies-broken at the init scale only (at the training scale it gets no gradient
+  all run).
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
