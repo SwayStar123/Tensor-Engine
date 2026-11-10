@@ -244,11 +244,10 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "(E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and "
                "independent of x and delta) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), "
                "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
-               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these hypotheses, the "
-               "rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
+               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these "
+               "hypotheses, the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
                "(n >= 2). At init u need not be uncorrelated (delta built from W applied to the normalised output, "
-               "e.g. a loss on it): the share can be Theta(1), and the width-limit constant is at least prod_w (1 + fan_out_w / "
-               "fan_in_w)^-1 over the consuming matrices, each used forward before transposed (`radial_share_bound`). "
+               "e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. "
                "In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
                "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
@@ -278,8 +277,9 @@ L2_NORM_BACKWARD_LOWER_INIT = Claim(
     statement=("The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, "
                "S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed "
                "x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence "
-               ">= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained at init with constant "
-               "1 - 1/n; an upper bound only in training (radial gradients)."),
+               ">= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained with constant 1 - 1/n under "
+               "these hypotheses; at init u need not be uncorrelated (see `rms_norm_backward_lower_init`); an upper "
+               "bound only in training (radial gradients)."),
     terms=L2_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
@@ -1201,8 +1201,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'cancel'),
     ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
-        ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
-         ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
+        ("upper_only: through the stream's RMS norm (radial cancellation in training; at init the factor of"
+         ' rms_norm_backward_lower_init, or radial_share_bound\'s where u is built from the output)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
     # the max of the gain gradient's coherent and noise terms: each needed
     **{('residual', 'param_activation', 'gain_param_gradient', 0, role):

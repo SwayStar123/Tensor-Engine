@@ -11,7 +11,7 @@ AREA = "TransposeBounds"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Core",)
 LEAN_OPENS = ("Finset",)
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
-                                   "TransposeBounds.radial_witness")
+                                   "TransposeBounds.radial_witness", "TransposeBounds.separated_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
@@ -25,8 +25,8 @@ TRANSPOSE_SANDWICH = Claim(
                "Then Z = H + ρ Σ_t ⟨ξ_t, X⟩ dir_t, the use with its Z-dot term, has ‖Z‖² = ρ ‖X‖² + ρ² P with "
                "P = Σ_t ⟨ξ_t, X⟩² ≤ ‖X‖² (Bessel): ρ ‖X‖² ≤ ‖Z‖² ≤ ρ (1 + ρ) ‖X‖², within [1, 1 + ρ] of the CLT "
                "size. For ρ > 0 the Z-dot term vanishes iff every ⟨ξ_t, X⟩ = 0, the lower bound is attained iff "
-               "so, the upper iff X = Σ_t ⟨ξ_t, X⟩ ξ_t. Witness (`TransposeBounds.sandwich_witness`): ρ = 2, X = ξ, "
-               "the Z-dot term's mean square is twice the CLT term's (it can exceed it for every ρ > 1). Not "
+               "so, the upper iff X = Σ_t ⟨ξ_t, X⟩ ξ_t. Witness (`TransposeBounds.sandwich_witness`): the limit of the "
+               "loss |W y|² / 2 at ρ = 4, where the Z-dot term's mean square is ρ times the CLT term's. Not "
                "formalised: that the limit row map has this form (H independent of the forward directions, zero-pivot "
                "Gaussians not meeting X); fixed aspect ratio, width limit."),
     terms=(),
@@ -50,9 +50,10 @@ TRANSPOSE_UNORDERED = Claim(
                "Gaussians and directions (orthonormal), X the use's input, H its Gaussian part with ‖H‖² = q ‖X‖² "
                "(q = 1 forward, fan_out / fan_in transposed; h = n_in / n_out), with no orthogonality between H and "
                "the directions. Then Z = H + √(q h) Σ_t ⟨ξ_t, X⟩ dir_t has q (1 - √h)_+² ‖X‖² ≤ ‖Z‖² ≤ "
-               "q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): q = h = 1, the Z-dot term cancels "
-               "the CLT term (‖Z‖² = 0) or doubles its RMS. So without the ordering a square matrix's Z-dot term can "
-               "cancel its CLT term; the upper side holds in any order. Not formalised: the limit row map's form."),
+               "q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used "
+               "transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), "
+               "1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower "
+               "constant 0 is approached only as programs lengthen. Not formalised: the limit row map's form."),
     terms=(),
     lean_identity=_SPACE + """ {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (q h : ℝ),
   Orthonormal ℝ ξ → Orthonormal ℝ dir → 0 ≤ q → 0 ≤ h → ‖H‖ ^ 2 = q * ‖X‖ ^ 2 →
@@ -73,8 +74,9 @@ RADIAL_SHARE_BOUND = Claim(
                "then share ≤ 1 - Π_j (1 + ρ_j)^-1, so the norm's backward keeps at least Π_j (1 + ρ_j)^-1 of its "
                "bound (`rms_norm_backward`: one square consumer, 1/2). (3) Separated: H ⟂ y, D with ‖D‖² ≤ R ‖H‖² "
                "gives share ≤ R / (1 + R), the sum bound, which needs every consumer's forward directions and y "
-               "independent of every consumer's transpose Gaussians. Witness (`TransposeBounds.radial_witness`): two "
-               "square consumers attain 3/4 = 1 - 1/4 > 2/3 = R / (1 + R): under ordering alone the sum bound fails. "
+               "independent of every consumer's transpose Gaussians. Witnesses: `TransposeBounds.radial_witness`, the "
+               "limit of P39's two square consumers, attains 3/4 = 1 - 1/4 > 2/3 = R / (1 + R) (under ordering alone "
+               "the sum bound fails); `TransposeBounds.separated_witness` attains R / (1 + R) at R = 1. "
                "Not formalised: that the limit row map supplies these orthogonalities; fixed consumer set, fixed "
                "aspect ratios, width limit."),
     terms=(),

@@ -1,7 +1,7 @@
 """P39 (`claims.transpose_bounds`) on the executed ops at init (`torch_ops.linear`, `torch_ops.norm`, autograd): the
 ordered sandwich's upper end, a transposed use cancelled below its CLT size once its matrix's uses are out of order,
 and the radial share of a norm's output gradient at the product bound. Each limit is checked within five standard
-errors over independent draws, and the statement it replaced lies outside them."""
+errors over independent draws and, where a replaced statement predicted otherwise, that prediction outside them."""
 import math
 
 import pytest
@@ -9,7 +9,7 @@ import torch
 
 from tensor_engine import torch_ops
 
-TRIALS, WIDTH = 32, 512
+TRIALS, WIDTH, EPS = 32, 512, 1e-12
 
 
 def _within(samples: list[float], limit: float, refuted: float | None = None) -> None:
@@ -56,7 +56,7 @@ def test_a_transposed_use_after_its_matrix_was_used_transposed_and_forward_leave
     """A square W used transposed in the forward pass (x0 = W^T 1, a tied use), then forward (h = W x0), loss
     |h - c|^2 / 2: the gradient W^T (h - c) over its CLT size tends to ((2 - c)^2 + 1) / ((1 - c)^2 + 1) (P39's
     limit row map). c = 2 cancels it to 1/2, below the ordered lower end 1; c = 0 gives 5/2, above the ordered upper end
-    1 + rho = 2, within the unordered bound (1 + 1)^2 (`transpose_unordered`)."""
+    1 + rho = 2 (`transpose_unordered`)."""
     generator, ratios = torch.Generator().manual_seed(1), []
     for _ in range(TRIALS):
         w = _weight(generator, WIDTH, WIDTH)
@@ -80,7 +80,7 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
     for _ in range(TRIALS):
         a, b = _weight(generator, WIDTH, WIDTH), _weight(generator, WIDTH, WIDTH)
         x = torch.randn(WIDTH, generator=generator, dtype=torch.float64, requires_grad=True)
-        y = torch_ops.norm(x, (-1,))
+        y = torch_ops.norm(x, (-1,), eps=EPS)
         loss = (_linear(y, a).pow(2) / 2).sum()
         if consumers == 2:
             with torch.no_grad():
@@ -89,6 +89,6 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
             loss = loss + (by.pow(2) / 4).sum() - (by * _linear(pilot, b)).sum() / 2
         u, dx = torch.autograd.grad(loss, (y, x))
         shares.append(torch.dot(u, y).item() ** 2 / (u.pow(2).sum().item() * y.pow(2).sum().item()))
-        kept.append(_ms(dx) * (_ms(x) + 1e-12) / _ms(u))
-    _within(shares, bound, refuted=2 / 3 if consumers == 2 else None)
+        kept.append(_ms(dx) * (_ms(x) + EPS) / _ms(u))
+    _within(shares, bound, refuted=2 / 3 if consumers == 2 else 1 / WIDTH)
     _within(kept, 1 - bound, refuted=1 - 1 / WIDTH)

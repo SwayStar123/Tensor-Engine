@@ -12,5 +12,6 @@ namespace TensorEngine
 #print axioms TransposeBounds.sandwich_witness
 #print axioms TransposeBounds.unordered_witness
 #print axioms TransposeBounds.radial_witness
+#print axioms TransposeBounds.separated_witness
 
 end TensorEngine

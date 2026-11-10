@@ -239,32 +239,44 @@ noncomputable def e (i : Fin 4) : EuclideanSpace ℝ (Fin 4) := EuclideanSpace.s
 lemma inner_e (i j : Fin 4) : ⟪e i, e j⟫ = if i = j then 1 else 0 := by
   simp [e, EuclideanSpace.inner_single_left, PiLp.single_apply]
 
-lemma orthonormal_e0 : Orthonormal ℝ (fun _ : Fin 1 => e 0) := by
-  rw [orthonormal_iff_ite]; intro i j; fin_cases i; fin_cases j; rw [inner_e]; simp
+lemma orthonormal_e (i : Fin 4) : Orthonormal ℝ (fun _ : Fin 1 => e i) := by
+  rw [orthonormal_iff_ite]; intro j k; fin_cases j; fin_cases k; rw [inner_e]; simp
 
-/-- ρ = 2, X in the forward Gaussians' span: the correction's mean square is twice the CLT term's. -/
-theorem sandwich_witness : ∃ (ξ dir : Fin 1 → EuclideanSpace ℝ (Fin 4)) (X H : EuclideanSpace ℝ (Fin 4)),
-    Orthonormal ℝ ξ ∧ Orthonormal ℝ dir ∧ (∀ t, ⟪H, dir t⟫ = 0) ∧ ‖H‖ ^ 2 = 2 * ‖X‖ ^ 2 ∧ ‖X‖ = 1 ∧
-    ‖(2 : ℝ) • ∑ t, ⟪ξ t, X⟫ • dir t‖ ^ 2 = 2 * ‖H‖ ^ 2 ∧
-    ‖H + (2 : ℝ) • ∑ t, ⟪ξ t, X⟫ • dir t‖ ^ 2 = 2 * (1 + 2) * ‖X‖ ^ 2 := by
-  refine ⟨fun _ => e 0, fun _ => e 0, e 0, e 1 + e 2, orthonormal_e0, orthonormal_e0, ?_, ?_, ?_, ?_, ?_⟩
+/-- The loss |W y|² / 2 at ρ = 4 in the limit: y = e0, the forward Gaussian ξ = e1 (X = the forward output), the
+transposed use's fresh Gaussian e2. The upper end: the Z-dot term's mean square is ρ times the CLT term's. -/
+theorem sandwich_witness :
+    Orthonormal ℝ (fun _ : Fin 1 => e 1) ∧ Orthonormal ℝ (fun _ : Fin 1 => e 0) ∧
+    (∀ _ : Fin 1, ⟪(2 : ℝ) • e 2, e 0⟫ = 0) ∧ ‖(2 : ℝ) • e 2‖ ^ 2 = 4 * ‖e 1‖ ^ 2 ∧ ‖e 1‖ = 1 ∧
+    ‖(4 : ℝ) • ∑ _t : Fin 1, ⟪e 1, e 1⟫ • e 0‖ ^ 2 = 4 * ‖(2 : ℝ) • e 2‖ ^ 2 ∧
+    ‖(2 : ℝ) • e 2 + (4 : ℝ) • ∑ _t : Fin 1, ⟪e 1, e 1⟫ • e 0‖ ^ 2 = 4 * (1 + 4) * ‖e 1‖ ^ 2 := by
+  refine ⟨orthonormal_e 1, orthonormal_e 0, ?_, ?_, ?_, ?_, ?_⟩
   all_goals try simp only [← real_inner_self_eq_norm_sq, Fin.sum_univ_one, inner_add_left, inner_add_right,
     real_inner_smul_left, real_inner_smul_right, inner_e]
   all_goals first
     | done
     | (simp (config := { decide := true }) [e] <;> norm_num)
 
-/-- q = h = 1 (a square matrix, uses in any order): the correction cancels the CLT term, or doubles its RMS. -/
-theorem unordered_witness : ∃ (ξ dir : Fin 1 → EuclideanSpace ℝ (Fin 4)) (X H H' : EuclideanSpace ℝ (Fin 4)),
-    Orthonormal ℝ ξ ∧ Orthonormal ℝ dir ∧ ‖H‖ ^ 2 = 1 * ‖X‖ ^ 2 ∧ ‖H'‖ ^ 2 = 1 * ‖X‖ ^ 2 ∧ ‖X‖ = 1 ∧
-    ‖H + √(1 * 1) • ∑ t, ⟪ξ t, X⟫ • dir t‖ ^ 2 = 0 ∧
-    ‖H' + √(1 * 1) • ∑ t, ⟪ξ t, X⟫ • dir t‖ ^ 2 = 1 * (1 + √1) ^ 2 * ‖X‖ ^ 2 := by
-  refine ⟨fun _ => e 0, fun _ => e 0, e 0, -e 0, e 0, orthonormal_e0, orthonormal_e0, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals try simp only [← real_inner_self_eq_norm_sq, Fin.sum_univ_one, inner_add_left, inner_add_right,
-    inner_neg_left, inner_neg_right, real_inner_smul_left, real_inner_smul_right, inner_e, mul_one, Real.sqrt_one]
-  all_goals first
-    | done
-    | (simp (config := { decide := true }) [e] <;> norm_num)
+/-- P39's out-of-order program in the limit (square W: x0 = Wᵀ1, h = W x0, the transposed use on X = h - c), basis
+1 = e0, the uses' Gaussians e1, e2, e3: the forward use's Gaussian e2 and input direction e1, X = (1 - c) e0 + e2, its
+Gaussian part H = (1 - c) e1 + e3. c = 2 cancels the CLT size to half; c = 0 gives 5/2, above the ordered 1 + ρ = 2. -/
+theorem unordered_witness (c : ℝ) :
+    Orthonormal ℝ (fun _ : Fin 1 => e 2) ∧ Orthonormal ℝ (fun _ : Fin 1 => e 1) ∧
+    ‖(1 - c) • e 1 + e 3‖ ^ 2 = 1 * ‖(1 - c) • e 0 + e 2‖ ^ 2 ∧
+    ‖(1 - c) • e 1 + e 3 + √(1 * 1) • ∑ _t : Fin 1, ⟪e 2, (1 - c) • e 0 + e 2⟫ • e 1‖ ^ 2
+      = ((2 - c) ^ 2 + 1) / ((1 - c) ^ 2 + 1) * ‖(1 - c) • e 0 + e 2‖ ^ 2 := by
+  have hX : ‖(1 - c) • e 0 + e 2‖ ^ 2 = (1 - c) ^ 2 + 1 := by
+    simp only [← real_inner_self_eq_norm_sq, inner_add_left, inner_add_right, real_inner_smul_left,
+      real_inner_smul_right, inner_e]
+    simp (config := { decide := true }); ring
+  refine ⟨orthonormal_e 2, orthonormal_e 1, ?_, ?_⟩
+  · rw [hX]
+    simp only [← real_inner_self_eq_norm_sq, inner_add_left, inner_add_right, real_inner_smul_left,
+      real_inner_smul_right, inner_e]
+    simp (config := { decide := true }); ring
+  · rw [hX, div_mul_cancel₀ _ (by positivity)]
+    simp only [← real_inner_self_eq_norm_sq, Fin.sum_univ_one, inner_add_left, inner_add_right,
+      real_inner_smul_left, real_inner_smul_right, inner_e, mul_one, Real.sqrt_one]
+    simp (config := { decide := true }); ring
 
 /-- Two square consumers (ρ ≡ 1) attain the product bound 3/4, above the sum bound R/(1 + R) = 2/3. -/
 theorem radial_witness : ∃ (y : EuclideanSpace ℝ (Fin 4)) (H D : ℕ → EuclideanSpace ℝ (Fin 4)),
@@ -288,5 +300,12 @@ theorem radial_witness : ∃ (y : EuclideanSpace ℝ (Fin 4)) (H D : ℕ → Euc
       simp (config := { decide := true })
       norm_num
     rw [this]; norm_num
+
+/-- The separated bound attained: R = 1, H = e1 ⟂ y = e0, D = e0 gives share 1/2 = R / (1 + R). -/
+theorem separated_witness : ⟪e 1, e 0⟫ = 0 ∧ ⟪e 1, e 0⟫ = 0 ∧ ‖e 0‖ ^ 2 ≤ 1 * ‖e 1‖ ^ 2 ∧
+    share (e 0) (e 1 + e 0) = 1 / (1 + 1) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  all_goals simp only [share, ← real_inner_self_eq_norm_sq, inner_add_left, inner_add_right, inner_e]
+  all_goals simp (config := { decide := true })
 
 end TensorEngine.TransposeBounds

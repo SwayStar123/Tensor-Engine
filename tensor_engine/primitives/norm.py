@@ -76,9 +76,9 @@ class Norm(Primitive):
                       "output gradient times the gain over the input's RMS (exact in exponent); a consumer reading the "
                       "output's magnitude at a higher order than its direction (a loss on it) breaks this: "
                       "over-estimate, stable. At init, in the width limit, with the output feeding a fixed set of "
-                      "matrices w each used forward before transposed, the share is at most 1 - prod_w (1 + fan_out_w / "
-                      "fan_in_w)^-1 (sharp), not ~1/n: a consumer's backward built from its own forward output (a "
-                      "loss on W y) makes it Theta(1) (one square consumer: up to 1/2; P39; Lean: the algebraic core)",
+                      "matrices w each used forward before transposed, the share is at most 1 - prod_w (1 + "
+                      "fan_out_w / fan_in_w)^-1 (sharp), not ~1/n: a consumer's backward built from its own forward "
+                      "output (a loss on W y) makes it Theta(1) (P39; Lean: the algebraic core)",
                       special_cases=("radial_share_bound",)))
 
     def axis_links(self, op):
