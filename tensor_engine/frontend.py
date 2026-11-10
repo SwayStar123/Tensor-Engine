@@ -6585,6 +6585,8 @@ class _Builder:
                     raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
         if x.physical_axes is None:
             x = self.materialize_layout(node, x, node.args[0], force=True)
+        elif x.tensor.physical_layout is None:
+            x.tensor.layout = tuple(self.physical_shape(node.args[0], x.axes))
         kernel = config["kernel_size"]
         taps = self.dim(*([math.prod(kernel)] * len(self.records)))
         output_feature = self.dim(*self.sizes(node, 1))
@@ -6608,7 +6610,8 @@ class _Builder:
                                  {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
         output.producer.attrs["physical_identity"] = True
-        output.layout = ("batch", output_feature, gathered.physical_layout[-1])
+        if gathered.physical_layout is not None:
+            output.layout = ("batch", output_feature, gathered.physical_layout[-1])
         self.traced.tensor_nodes[gathered.name] = node.name
         return Value(output, [Axis("batch"), Axis("feat", output_feature),
                               Axis("pos", runtime_position=position)],

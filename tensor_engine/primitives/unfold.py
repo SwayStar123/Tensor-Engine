@@ -32,9 +32,12 @@ class Unfold(Reshape):
 
     def axis_links(self, op):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
-        before = op.inputs[0].physical_layout or ("batch", None, *op.inputs[0].dims)
-        after = self.output_layout(op)
         config = op.attrs["unfold"]
+        before = op.inputs[0].physical_layout or (None if config["kind"] == "spatial" else
+                                                  ("batch", None, *op.inputs[0].dims))
+        after = self.output_layout(op)
+        if before is None or after is None:
+            raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
         if config["kind"] == "tensor":
             kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
             return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
@@ -43,8 +46,11 @@ class Unfold(Reshape):
     def output_layout(self, op):
         # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the
         # window count and appends the taps (extents in the language of `Reshape.run`'s physical shapes)
-        layout = op.inputs[0].physical_layout or ("batch", None, *op.inputs[0].dims)
         config, taps = op.attrs["unfold"], op.output.dims[-1]
+        layout = op.inputs[0].physical_layout or (None if config["kind"] == "spatial" else
+                                                  ("batch", None, *op.inputs[0].dims))
+        if layout is None:
+            return None
         if config["kind"] == "tensor":
             axis, size, step = config["dimension"], config["size"], config["step"]
             axis %= len(layout)
@@ -53,7 +59,7 @@ class Unfold(Reshape):
             windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
             return (*layout[:axis], windows, *layout[axis + 1:], taps)
         if len(layout) != 4 or layout[0] != "batch" or tuple(expanded(layout)[1:2]) != op.inputs[0].dims:
-            raise ValueError(f"{op.output.name}: spatial unfold requires verified batch/channel/spatial storage")
+            return None
         extents = [("conv", layout[2 + a], *(_pair(config.get(k, d))[a] for k, d in EXTENT_DEFAULTS.items()))
                    for a in range(2)]
         windows = ("mul", *extents)

@@ -1306,6 +1306,22 @@ def test_spatial_unfold_full_model_keeps_channel_tap_storage(split):
     torch.testing.assert_close(values[("spatial", 0)].grad.coef(0), oracle.grad)
 
 
+def test_spatial_unfold_without_verified_storage_is_refused():
+    from tensor_engine.tp.program import LimitModel
+
+    graph = Graph()
+    width, taps = graph.dim("width", width=1), graph.dim("taps", base_size=4)
+    hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    windows = graph.unfold(hidden, (width, taps), "windows", {"kind": "spatial", "kernel_size": 2})
+    graph.loss(graph.linear(windows, graph.dim("out"), "W_out"))
+    derivation = derive_for(graph, SGD)
+    with pytest.raises(NotImplementedError, match="windows: the unfold's executed layouts are not recorded"):
+        model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                           {"in": 16, "width": 2, "taps": 4, "out": 2}, virtual=1)
+        tokens, _, inputs = data(positions=9, dense=3)
+        model.forward(tokens, inputs=inputs)
+
+
 def test_traced_merged_spatial_unfold_limit_matches_executed_storage():
     from torch import nn
 
@@ -1316,21 +1332,19 @@ def test_traced_merged_spatial_unfold_limit_matches_executed_storage():
     class Windows(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.projection = nn.Linear(3, width, bias=False)
+            self.projection = nn.Conv2d(3, width, 1, bias=False)
             self.head = nn.Linear(4 * width, 2, bias=False)
 
         def forward(self, x):
-            hidden = self.projection(x).transpose(1, 2)
-            image = hidden.reshape(hidden.shape[0], hidden.shape[1], 3, 3)
-            return self.head(torch.nn.functional.unfold(image, 2).transpose(1, 2))
+            return self.head(torch.nn.functional.unfold(self.projection(x), 2).transpose(1, 2))
 
-    traced = trace(Windows, lambda _: (torch.randn(2, 9, 3),), (4, 8), {"x": "BTF"})
+    traced = trace(Windows, lambda _: (torch.randn(2, 3, 3, 3),), (4, 8), {"x": "BCHW"})
     graph = traced.graph
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        dict(traced.base_sizes), virtual=1)
-    tokens, _, inputs = data(positions=9, dense=3)
-    values = model.forward(tokens, inputs=inputs)
+    tokens, _, _ = data(positions=9)
+    values = model.forward(tokens, inputs={"x": torch.randn(2, 3, 3, 3)})
     gather = next(op for op in graph.ops if op.kind == "unfold")
     view = next(op for op in graph.ops if op.inputs == (gather.output,))
     source = values[(gather.inputs[0].name, 0)]
