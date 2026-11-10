@@ -1,4 +1,8 @@
 # Done
+- **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
+  (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
+  is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
+  damping-floor and rank-window texts sharpened. Lean areas StepShare (5) and SignStein (8), cited as special cases.
 - **Lean build cache on R2 (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
   artifact cache module by module through a private bucket (signing proxy for `lake cache get`, SigV4 uploads, 30-day
   gc); the git-branch store is gone. Fresh VM to full build 4181 s -> 248-333 s, to a one-leaf check 689 s -> 79 s.
