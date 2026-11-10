@@ -10,8 +10,8 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import (bare, direction_active, effect_regimes, gradient_of, growing, held_regimes, log_regimes,
-                           read_two_sided, read_under, read_upper_free, reading_at, reading_without)
+from ..claims.core import (direction_active, effect_regimes, gradient_of, growing, held_regimes, log_regimes,
+                           read_side, read_under, reading_at, reading_without, unlogged, unmarked)
 from ..errors import DerivationError, NoUpperReading
 from ..exponents import ONE, Envelope, Mono, mono_max
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -439,28 +439,41 @@ def _eval_Under(node, env) -> list:
     if node.over is not None:
         with _unrecorded():
             count = _one(evaluate(node.over, env), "summed count")
-    if growing(count) and (named := sorted({r.name for r in node.stated} & set(env.without()))):
-        if node.upper is None:
-            raise NoUpperReading(f"{env.op.kind} {env.op.output.name}: no reading without {', '.join(named)}")
+    if node.upper is None:
+        _premises(node.stated, count, env)
+        return evaluate(node.e, env)
+    if _named(node.stated, count, env):
         return evaluate(node.upper, env)
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)
     if not direction_active():
         return terms
-    if node.upper is not None:
-        with bare(), _unrecorded():
-            upper = evaluate(node.upper, env)
-        if _at_most(upper, terms):
-            return read_upper_free(node.stated, terms, count)
-    read_two_sided(node.stated, count)
-    return terms
+    with unlogged(comparison=True), _unrecorded():
+        upper = evaluate(node.upper, env)
+        upper_free = _at_most(upper, [unmarked(t) for t in terms])      # a nested mark is no part of the comparison
+    return read_side(node.stated, terms, count, upper_free)
+
+
+def _named(stated: tuple, count, env) -> list[str]:
+    """The names of ``stated`` the rules are read without (`Assumptions.without`), where ``count`` grows."""
+    return sorted({r.name for r in stated} & set(env.without())) if growing(count) else []
+
+
+def _premises(stated: tuple, count, env) -> None:
+    """Read ``stated``, which no reading bounds without: logged with both sides, refused without one of them."""
+    if named := _named(stated, count, env):
+        raise NoUpperReading(f"{env.op.kind} {env.op.output.name}: no reading without {', '.join(named)}")
+    read_under(*stated, over=count)
+    read_side(tuple(stated), [], count, False)
 
 
 def _at_most(upper: list, terms: list) -> bool:
-    """Whether the max of ``upper`` is at most that of ``terms`` on every ray: exactly for scales; for `Affine` terms,
-    where each term of ``upper`` is below one of ``terms`` by a constant (else not shown: False)."""
+    """Whether the max of ``upper`` is at most that of ``terms`` on every ray: exactly for scales, by a constant
+    difference for `Affine` terms (else not shown: False)."""
+    if not upper:
+        return True
     if all(isinstance(t, (Mono, Envelope)) for t in upper + terms):
-        return not upper or bool(terms) and mono_max(upper).le(mono_max(terms))
+        return bool(terms) and mono_max(upper).le(mono_max(terms))
     return all(any(rules.below_by_constant(u, t) for t in terms) for u in upper)
 
 
@@ -480,10 +493,11 @@ def _eval_OnTestedInput(node, env) -> list:
             fan_in = _one(evaluate(node.fan_in, env), "fan_in")
             positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)
-        read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed))
+        _premises(rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed), None, env)
         return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
-    read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
+    _premises(rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)),
+              None, env)
     return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
 
 
@@ -663,5 +677,5 @@ def param_activation(rs: RuleSet, op, xs: list, a, factor=ONE):
 
 
 def _sited(env):
-    """The site of ``env``'s readings in an open `lower_marks` or `bound_sides` block (`claims.core.reading_at`)."""
+    """The site of ``env``'s readings in an open `bound_sides` block (`claims.core.reading_at`)."""
     return reading_at(env.op.output.name, env.direction) if direction_active() else contextlib.nullcontext()

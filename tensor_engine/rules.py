@@ -230,8 +230,8 @@ def stream_depth_tied(op, assumptions) -> bool:
 
 
 def below_by_constant(a, b) -> bool:
-    """Whether ``a`` is at most ``b`` on every ray, shown through their difference: also for `Affine` terms that differ
-    by a constant (the same unknowns in each); other `Affine` pairs are not shown (False)."""
+    """Whether ``a`` is at most ``b`` on every ray, through their difference: scales or `Affine` terms in any mix, an
+    `Affine` difference shown only when constant (the same unknowns in each; else False)."""
     diff = b - a
     if isinstance(diff, Affine):
         if diff.coeffs:
