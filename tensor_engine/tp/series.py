@@ -380,14 +380,17 @@ class Saturated(RuntimeError):
 
 
 def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: torch.Tensor):
-    """Clamped slices and one unclamped mask per input-leading order. Compare the full squared-norm
-    polynomial before truncating: a threshold tie can be decided by a product below the retained window."""
+    """Clamped slices and one unclamped mask per input-leading order. Compare the full squared-norm polynomial
+    before truncating (a tie can be decided below the retained window). ||x|| == eps is clamped, the executed op's
+    convention (`clamp_min` passes no gradient at its threshold, VJP g/eps): a tie undecided to the last order too."""
+    if eps < 0:
+        raise ValueError(f"an L2 clamp at a negative epsilon ({eps})")
     squared = {}
     for ea, ta in x.terms.items():
         for eb, tb in x.terms.items():
             e = ea + eb + factor.exp
             squared[e] = squared.get(e, 0) + factor.coef * square_sum(ta.coef * tb.coef)
-    squared[Fraction(0)] = squared.get(Fraction(0), torch.zeros_like(square_sum(like))) - max(eps, 0.0) ** 2
+    squared[Fraction(0)] = squared.get(Fraction(0), torch.zeros_like(square_sum(like))) - eps ** 2
     tied = torch.ones_like(squared[Fraction(0)], dtype=torch.bool)
     above = torch.zeros_like(tied)
     for _, coefficient in sorted(squared.items(), reverse=True):

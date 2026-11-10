@@ -418,6 +418,10 @@ class Norm(Primitive):
         grows = [d for d in over if isinstance(d, Dim) and model.layout.grows(d)]
         coef, power = model.layout.sum_factor(grows)
         lead = xs[0].value.lead
+        grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
+        if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
+            raise ValueError(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
+                             f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx)
@@ -438,9 +442,7 @@ class Norm(Primitive):
             from .. import torch_ops
             def gain(a, w):
                 channel = op.attrs.get("channel_axis")
-                if channel is not None:
-                    w = w.reshape([w.numel() if k == channel % a.dim() else 1 for k in range(a.dim())])
-                return torch_ops.gain(a, w)
+                return torch_ops.gain(a, w if channel is None else torch_ops.channel_gain(w, channel, a.dim()))
             out = model.tape.bilinear(gain, out, model.param(op, layer), axes, name=name)
         return out
 
