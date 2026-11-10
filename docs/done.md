@@ -14,6 +14,10 @@
   damping keeps its steps' bound reasons and reads their changes as bounds; refusals carry their message; a use zero at
   the copies' symmetric point is read copies-broken at the init scale only (at the training scale it gets no gradient
   all run).
+- **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
+  loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
+  exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
+  becomes a check as `PRIMITIVES` is built.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
