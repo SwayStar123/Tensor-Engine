@@ -1,4 +1,8 @@
 # Done
+- **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
+  (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
+  is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
+  damping-floor and rank-window texts sharpened. Lean areas StepShare (5) and SignStein (8), cited as special cases.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

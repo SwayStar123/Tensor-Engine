@@ -539,7 +539,7 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     op.attrs["probed_effective_positions"] = ((1000.0, 0.01), (7.0, 19.0))
     after = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
     assert before == after
-    assert any("Finite-size joint-gradient P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
+    assert any("Finite-size joint-gradient covariance P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
 
     assert before.lr == Mono.of(width=-1)
 
