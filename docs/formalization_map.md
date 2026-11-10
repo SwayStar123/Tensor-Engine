@@ -55,22 +55,22 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 332036 lines); **claim-count share: 21%** (213 of 1037 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332036 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37572 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29592 of 332086 lines); **claim-count share: 21%** (213 of 1037 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332086 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37585 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 29536 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 29587 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 46353 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 45981 | 13.8% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100112 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 100111 | 30.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106691 | 32.1% | none (research) |
 | unreached | 3036 | 0.9% | none (no root uses it) |
 
@@ -116,7 +116,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | ResidualLimit | 2229 | 13% | research | 0 / 7 | - | 138 (0) |
 | NormLimit | 2179 | 0% | research | 0 / 9 | - | 176 (0) |
 | StableDegree | 2031 | 0% | research | 0 / 9 | - | 154 (0) |
-| StreamMix | 1925 | 85% | rule | 11 / 11 | primitives | 229 (0) |
+| StreamMix | 1928 | 85% | rule | 11 / 11 | primitives | 231 (0) |
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | ProgramsAS | 1889 | 0% | research | 0 / 16 | - | 336 (0) |
 | Solver | 1867 | 0% | extra | 0 / 3 | - | 19164 (19148) |
@@ -124,7 +124,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | UpdateActions | 1611 | 57% | rule model | 0 / 10 | - | 66 (0) |
 | RuleModel | 1540 | 99% | rule model | - | - | 968 (0) |
-| Recurrence | 1490 | 29% | extra | 11 / 13 | primitives | 203 (0) |
+| Recurrence | 1490 | 29% | extra | 11 / 13 | primitives | 204 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 491 (0) |
 | Elementwise | 1376 | 77% | rule | 37 / 42 | activations, assumptions, constants, min_width, primitives | 618 (0) |
@@ -161,8 +161,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: AdamNet, Attention, AttentionAdam, AttentionHeads, AttentionLimit, AttnBall, Blocks, CLT, NetLaw, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack, TransformerAdam, Vardim, VardimPL | 368 | 58% | rule | - | - | 0 (0) |
 | PostFilter | 363 | 0% | research | 0 / 9 | - | 88 (0) |
 | Compression | 346 | 100% | rule | 7 / 7 | primitives | 119 (0) |
+| Linear | 313 | 83% | rule | 7 / 8 | own_rows, primitives, rulelang, rules | 159 (0) |
 | shared: Steps, TrainedRules | 295 | 0% | research | - | - | 0 (0) |
-| Linear | 292 | 82% | rule | 7 / 8 | own_rows, primitives, rulelang, rules | 156 (0) |
 | UpdateNorms | 281 | 100% | rule | 6 / 6 | calculus, update_norms | 107 (0) |
 | PositionPairing | 280 | 0% | research | 0 / 8 | - | 71 (0) |
 | shared: AdamPositions, AdamSde, AdamSdeLimit, AdamSdeVariants, AttentionLimit, AttnBall, Calculus, Capture, DepthRay, MuonBatch, MuonLimit, NetLaw, Pairing, PositionPairing, PostFilter, RuleCheck, ShiftExp, StepConstants, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, UpdateActions, Updates | 279 | 100% | rule | - | - | 0 (0) |
@@ -170,7 +170,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: BlockDepthTwo, DepthRay, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
 | shared: Calculus, TrainedRules, UpdateActions | 259 | 100% | rule | - | - | 0 (0) |
 | Updates | 243 | 100% | rule | 5 / 6 | newton_schulz, rules | 104 (0) |
-| Attention | 234 | 78% | rule | 10 / 10 | primitives | 244 (0) |
+| Attention | 236 | 79% | rule | 10 / 10 | primitives | 245 (0) |
 | shared: Blocks, Steps, TrainedRules, Vardim | 229 | 0% | extra | - | - | 0 (0) |
 | shared: Elementwise, Positivity, RuleCheck, TrainedRules | 193 | 83% | rule | - | - | 0 (0) |
 | shared: DepthRay, Steps, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, Vardim, VardimPL, VardimUniform | 192 | 90% | rule | - | - | 0 (0) |
@@ -182,7 +182,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Calculus, Pairing, RuleCheck, StepConstants, TrainedRules, TrainedStack, UpdateActions, Updates | 138 | 100% | rule | - | - | 0 (0) |
 | shared: Composition, Steps, TrainedRules | 130 | 0% | cited | - | - | 0 (0) |
 | AbsInt | 130 | 100% | rule model | 0 / 64 | - | 256 (0) |
-| Sums | 121 | 79% | rule | 3 / 3 | primitives, rules, tp | 49 (0) |
+| Sums | 126 | 79% | rule | 3 / 3 | primitives, rules, tp | 55 (0) |
 | shared: ActLower, CLT, Coefficients, Elementwise, Positivity, Programs, RatesPair, RuleCheck, ShiftExp, TrainedRules, TrainingNoAtom | 118 | 0% | extra | - | - | 0 (0) |
 | shared: AdamNet, Attention, AttentionAdam, AttentionHeads, AttentionLimit, AttnBall, Blocks, CLT, Compression, DepthMix, HyperDepth, Linear, NetLaw, Positivity, RuleBundles, RuleCheck, SinkhornSensitivity, StepConstants, Steps, StreamMix, Sums, TrainedDeep, TrainedRules, TrainedStack, TransformerAdam, Vardim, VardimPL | 93 | 100% | rule | - | - | 0 (0) |
 | shared: ActLower, CLT, Coefficients, DepthRay, Elementwise, ErfBridge, LrTransfer, NormAdam, Positivity, PostFilter, Programs, RatesPair, RuleCheck, ShiftExp, TrainedRules, TrainedStack, TrainingNoAtom, TransformerAdam, VardimPL | 87 | 66% | rule | - | - | 0 (0) |
@@ -195,6 +195,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: BlockDepthTwo, DepthRay, LrTransfer, RuleCheck, Universality | 25 | 0% | cited | - | - | 0 (0) |
 | MuonLimit | 23 | 0% | research | 0 / 9 | - | 134 (0) |
 | shared: AttnBall, Pairing, Positivity, RuleCheck, VardimPL, VardimPoincare | 21 | 0% | extra | - | - | 0 (0) |
+| shared: Attention, AttnBall, HyperDepth, Positivity, Recurrence, RuleBundles, RuleCheck, SinkhornSensitivity, StreamMix, Sums, TrainedDeep, TrainedRules, TrainedStack | 19 | 100% | rule | - | - | 0 (0) |
 | Stability | 15 | 0% | research | 0 / 4 | - | 69 (0) |
 | shared: AttnBall, TrainedAttention | 15 | 60% | rule model | - | - | 0 (0) |
 | Soundness | 10 | 0% | research | 0 / 4 | - | 16 (0) |
@@ -227,7 +228,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-474 of 3233 theorem roots.
+474 of 3235 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -278,7 +279,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (229):
+*(c) Explicit assumption, nothing proved* (227):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
