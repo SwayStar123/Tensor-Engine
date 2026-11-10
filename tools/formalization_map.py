@@ -719,6 +719,7 @@ RESEARCH_AREA_REASONS = {
     "AttentionHeads": "growing-head limit research, not a shipped rule",
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
                    "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
+    "SpreadAttention": "deterministic cores of P42 (repeated-key spread, derivative noncancellation) on the executed softmax; special cases of `spread attention`, no rule computes from them",
     "Blocks": "block Tensor Programs research, not a shipped rule",
     "Universality": "init-law universality research (non-Gaussian and Haar init limits); `init_law.stated` cites it, no rule computes from it",
     "BlockDepthTwo": "two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it",
