@@ -10,6 +10,7 @@
     `test_depth_read_states_the_rate`, `test_sinkhorn_states_the_rate_over_a_growing_count`: so do pooling over a growing
     block, a feature softmax, a sink softmax (trained sink only), a depth read and Sinkhorn (not at a fixed count).
   * `test_gaussian_scores_spread_without_c_over_keys`: Gaussian scores keep K_eff ~ keys while keys p_max grows.
+  * `test_derivative_reading_needs_every_weight_bounded`: K_eff ~ keys does not give the per-entry derivative.
   * `test_derivative_needs_noncancellation`: the executed backward's two-sided bound and its counterexamples.
 """
 from __future__ import annotations
@@ -22,13 +23,14 @@ import torch
 
 from experiments.attn_step2 import closed_form
 from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
+from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE, SPREAD_ATTENTION
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.softmax import softmax
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import _ratios_of
+from tests.test_assumptions import DERIVATIVE_PREMISE
 from tests.test_claims_attention_limit import _engine_graph
 
 RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
@@ -186,6 +188,24 @@ def _vjp(scores: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     s = scores.clone().view(1, 1, -1).requires_grad_(True)
     (softmax(s, "none")[0, 0] @ v).backward()
     return s.grad.view(-1)
+
+
+def test_derivative_reading_needs_every_weight_bounded():
+    """p_1 = k^-1/2, the rest uniform, v = e_1: K_eff / k > 1/2 and v is noncancelling, yet k |J v| / |v| >= sqrt(k) - 1
+    (exactly: (J v)_1 = p_1 (1 - p_1)) grows, so `SPREAD_ATTENTION` names the two-sided weight bounds, not K_eff."""
+    text = " ".join(SPREAD_ATTENTION.statement.split())
+    assert [s for s in DERIVATIVE_PREMISE if s not in text] == []
+    for keys in (2 ** 8, 2 ** 12, 2 ** 16):
+        top = keys ** -0.5
+        weights = torch.full((keys,), (1 - top) / (keys - 1), dtype=torch.float64)
+        weights[0] = top
+        scores = weights.log()
+        p = softmax(scores.view(1, 1, -1), "none").view(-1)
+        assert torch.allclose(p, weights, rtol=1e-12, atol=0)
+        v = torch.zeros(keys, dtype=torch.float64)
+        v[0] = 1
+        assert 1 / p.square().sum().item() / keys > 0.5 and (v - v.mean()).norm().item() >= 0.5 * v.norm().item()
+        assert keys * _vjp(scores, v).norm().item() / v.norm().item() >= (math.sqrt(keys) - 1) * (1 - 1e-12)
 
 
 def test_derivative_needs_noncancellation():
