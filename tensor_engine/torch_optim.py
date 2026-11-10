@@ -64,14 +64,14 @@ def validate_proved_step_bound(group):
     """The floating-point side of `adam_clock_bound` (e), which is proved in real arithmetic: rendered beta2 > 0
     (kappa h < 1) and eps >= sqrt(tiny) / (1 - beta2) in every dtype of the group (derivation: docs/findings_log.md)."""
     name = group.get("name", "")
-    if group["betas"][1] <= 0:
+    if not group["betas"][1] > 0:
         raise ValueError(f"param group {name!r}: a proved step bound needs the rendered beta2 > 0, got {group['betas']}")
     if group.get("eps") is None:
         raise ValueError(f"param group {name!r}: a proved step bound needs the group's eps")
     for p in group["params"]:
         dtypes = {p.dtype, *([p.grad.dtype] if p.grad is not None else [])}
         floor = max(math.sqrt(torch.finfo(dtype).tiny) for dtype in dtypes) / (1 - group["betas"][1])
-        if group["eps"] < floor:
+        if not group["eps"] >= floor:
             raise ValueError(f"param group {name!r}: eps {group['eps']} is below sqrt(tiny) / (1 - beta2) = "
                              f"{floor} in {sorted(map(str, dtypes))}: g^2 underflows in the second moment, "
                              "outside the proved step bound")

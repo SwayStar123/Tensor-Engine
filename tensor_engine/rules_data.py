@@ -89,7 +89,7 @@ def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[De
         child, parent = (_load_stated(item.get(key), f"{where}.{key}") for key in ("child", "parent"))
         if parent not in assumes:
             raise ValueError(f"{where}: parent {parent.name!r} is not in the parameter's rests_on")
-        if child in assumes:
+        if child.name in {s.name for s in assumes}:
             raise ValueError(f"{where}: child {child.name!r} is dropped yet in the parameter's rests_on")
         claim = CLAIMS.get(item["claim"])
         if claim is None or (parent.name, child.name) not in claim.entails:
@@ -98,7 +98,9 @@ def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[De
         # `Stated.deduplicates`: a parent proved, checked or irreducible drops the child only if its claims discharge it
         discharged = any(child.name in CLAIMS[n].discharges for n in parent.proved if n in CLAIMS)
         if (parent.proved or parent.check or parent.irreducible) and not discharged:
-            raise ValueError(f"{where}: parent {parent.name!r} is {'proved' if parent.proved else 'checked or irreducible'} without claims discharging {child.name!r}, so the child is orphaned")
+            how = "proved" if parent.proved else "checked or irreducible"
+            raise ValueError(f"{where}: parent {parent.name!r} is {how} without claims discharging {child.name!r}, so "
+                             "the child is orphaned")
         records.append(Deduplicated(child, parent, item["claim"]))
     return tuple(records)
 

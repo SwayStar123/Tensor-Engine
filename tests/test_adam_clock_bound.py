@@ -506,10 +506,10 @@ def test_equal_betas_are_proved_and_bounded_by_one_and_refused_below_the_floor()
         _shipped(ADAM.with_base((0.9, 0.9), 1e-30), dtype=torch.float32)
 
 
-def test_param_groups_refuse_an_eps_below_the_floor():
-    """The groups are documented for torch.optim.AdamW, so `param_groups` itself enforces what the bound needs."""
-    with pytest.raises(ValueError, match="underflows"):
-        _shipped(ADAM.with_base((0.9, 0.999), 1e-30), dtype=torch.float32)
+def test_param_groups_refuse_a_rendered_beta2_of_zero():
+    """Equal base betas 1/2 at half the tokens render (0, 0): kappa h = 1, outside `adam_clock_bound` (e)."""
+    with pytest.raises(ValueError, match="rendered beta2 > 0"):
+        _shipped(ADAM.with_base((0.5, 0.5), 1e-8), tokens=0.5)
 
 
 def test_a_proved_group_with_a_rendered_beta2_of_zero_is_refused():
