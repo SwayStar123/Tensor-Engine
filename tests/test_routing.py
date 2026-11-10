@@ -1183,7 +1183,10 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     uncancelled = solve._uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1")}
     (stated,) = [s for s in d.stated if s.name == "attained part not cancelled"]
-    assert stated == attained_part_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled])
+    tied = sorted(name for q, name in solve.gradient_attainment(d)[1] if q == "param")
+    assert tied      # co-leading attained gradient contributions (`solve._summed_rest`) join the same statement
+    assert stated == attained_part_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
+                                               + [f"{name}'s gradient (read by eps, update)" for name in tied])
     assert all(stated in d.param_stated[name] for name in ("router1", "up1"))
 
 

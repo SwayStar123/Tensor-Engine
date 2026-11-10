@@ -1133,8 +1133,13 @@ def _gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, 
     paths = _attained_paths(graph, d.assumptions, {n for n, p in graph.params.items() if p.zero_init})
     ctx, fwd, change, _ = _sweep(graph, d.scales, d.assumptions, d.evaluated_factors)
     grad, uses, _, _ = _gradients(graph, d.scales, ctx, fwd, change, paths)
-    parts = ({("grad", t.name): v for t, v in grad.items()}
-             | {("param", name): tuple(_top(list(lane)) for lane in zip(*values)) for name, values in uses.items()})
+    if not ctx.settled:
+        raise DerivationError(f"no gradient parts: their re-run did not settle ({'; '.join(ctx.unsettled)})")
+    parts = {("grad", t.name): v for t, v in grad.items()}
+    for name, values in uses.items():
+        attained, rest = zip(*values)
+        top = _top(list(attained))
+        parts["param", name] = top, _summed_rest(list(attained), top, _top(list(rest)))
     whole = ({("grad", name): v for name, v in d.grad.items()}
              | {("param", name): r.grad for name, r in d.params.items() if r.grad is not None})
     wrong = sorted(f"{q} {name}" for (q, name), v in parts.items()
@@ -1146,8 +1151,9 @@ def _gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, 
 
 def gradient_attainment(d: Derivation) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """(weak, tied) keys of `gradient_parts`: weak where the rest is not at most the attained part on every ray (or there
-    is none), tied where it is but not strictly below it (`_strictly_below`): a lower bound if the rest does not cancel
-    it. Every other gradient is attained. Tensor-gradient verdicts reach the statements only through parameters'."""
+    is none), tied where it is but not strictly below it (`_strictly_below`; co-leading attained contributions join the
+    rest, `_summed_rest`): a lower bound if the rest does not cancel it. Every other gradient is attained.
+    Tensor-gradient verdicts reach the statements only through parameters'."""
     weak, tied = set(), set()
     for key, (attained, rest) in gradient_parts(d).items():
         if rest is None:
@@ -6253,17 +6259,22 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     if seeds is None:
         seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
     for t, values in seeds.items():
-        contributions[t][0].extend(values)
+        contributions[t][0].extend([v] for v in values)
         for a in axes(t):
-            parts.setdefault((t, a), [[] for _ in range(n)])[0].extend(values)
+            parts.setdefault((t, a), [[] for _ in range(n)])[0].extend([v] for v in values)
     grad: dict[Tensor, tuple] = {}
     centered: dict[tuple, tuple] = {}
 
     def lanes(t: Tensor, found: list[list], typical) -> tuple:
-        values = tuple(_top(found[k] + ([typical[k]] if typical is not None else [])) for k in range(n))
-        if split is not None and t in split.unattained:      # the structural pre-pass bounds the attained part
+        """Per lane, the top of its contributions (each a consumer's terms) and the stream's ``typical`` value (the
+        same stream gradient its skip already carries, not another summand: `_summed_rest` reads the contributions)."""
+        values = tuple(_top([v for terms in found[k] for v in terms] + ([typical[k]] if typical is not None else []))
+                       for k in range(n))
+        if split is None:
+            return values
+        if t in split.unattained:      # the structural pre-pass bounds the attained part
             return None, _top(values)
-        return values
+        return values[0], _summed_rest([_top(terms) for terms in found[0]], values[0], values[1])
 
     def call(op: Op, g, out: dict) -> tuple[list, list]:
         p = scales[op.param.name] if op.param else None
@@ -6301,10 +6312,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
                     continue
                 gains = repeated.get((id(op), i))
-                contributions[t][k].extend([gx] if gains is None else [gx + gain for gain in gains])
+                contributions[t][k].append([gx] if gains is None else [gx + gain for gain in gains])
                 for a, c in cx.items():
                     if c is not None:
-                        parts.setdefault((t, a), [[] for _ in range(n)])[k].extend(
+                        parts.setdefault((t, a), [[] for _ in range(n)])[k].append(
                             [c] if gains is None else [c + gain for gain in gains])
     for t in graph.tensors.values():
         if t.producer is None:
@@ -6333,6 +6344,17 @@ def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: Attained
         for lane, value in zip(lanes, (*a, *r)):
             lane.append(value)
     return [lanes[:2], lanes[2:]]
+
+
+def _summed_rest(attained: list, top, rest):
+    """The rest of a sum whose attained contributions are ``attained`` (their top ``top``): with ``top`` added unless
+    one of them is strictly above every other (`_strictly_below`): co-leading ones may cancel, so their sum is a lower
+    bound only if they do not (`gradient_attainment`'s tie; the general theorem is pending, prompt P48)."""
+    kept = [v for v in attained if v is not None]
+    if len(kept) < 2 or any(all(_strictly_below(o, c) for j, o in enumerate(kept) if j != i)
+                            for i, c in enumerate(kept)):
+        return rest
+    return _top([rest, top])
 
 
 def _top(values: list) -> Mono | Envelope | None:
