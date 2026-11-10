@@ -395,3 +395,48 @@ def test_a_one_hot_gains_energy_is_one_entry():
         x = x[(x != 0).any(-1)]
         assert torch.allclose(x.pow(2).sum(-1).pow(2) / (size * x.pow(4).sum(-1)), torch.full((len(x),), 1 / size,
                                                                                             dtype=x.dtype))
+
+
+def _allocations():
+    """(label, graph builder) of every way a parameter's storage keys are drawn: a first use outside a block then
+    inside, inside then outside, two streams of different depths, depth-tied sharing, a scan in a block, tied and
+    transposed reuse (the grid's tied head), and every executed grid graph."""
+    from tests import test_measurable_traps as T
+    built = [(f"outside first {o}", lambda o=o: T._split_storage(o)[0]) for o in (True, False)]
+    built += [(f"two streams {o}", lambda o=o: T._shared_across_streams(o)[0]) for o in (True, False)]
+    built += [(f"inside first {o}", lambda o=o: T._inside_first(o)) for o in (True, False)]
+    built += [("depth-tied", T._tied_across_depth), ("scan", T._scanned_block)]
+    return built + [(name, GRAPHS[name]) for name in EXECUTED]
+
+
+@pytest.mark.parametrize("label, make", _allocations(), ids=[label for label, _ in _allocations()])
+def test_parameter_values_cover_every_copy_execution_draws(label, make, monkeypatch):
+    """`GraphModel.initial_params` itself, observed: the op drawing each stored key (wrapping `GraphModel._init`) at every
+    combination of 1 to 3 blocks per stream. The analysis' value of a parameter (`measurable._values`, which does not
+    know the depths and so reads every copy a block could draw) is known only if every drawn copy is, and a random
+    draw only if every drawn copy is one: may-dependence and flips never miss a copy. Each case with a parameter drawn
+    per layer draws more than one copy of it."""
+    from tensor_engine.primitives.base import unknown_value
+    from itertools import product
+    drawing = []
+    original = GraphModel._init
+    monkeypatch.setattr(GraphModel, "_init", lambda self, op: drawing.append(op) or original(self, op))
+    streams = list(roles.blocks(make()))
+    per_layer = any(op.param is not None and op.param.name not in make().depth_tied
+                    for block in roles.blocks(make()).values() for op in block.ops)
+    multi = False
+    for depths in product((1, 2, 3), repeat=len(streams)):
+        drawing.clear()
+        model, _ = build(make(), base_depth=dict(zip(streams, depths)))
+        keys = list(model.params.keys())
+        assert len(drawing) == len(keys), label
+        kinds: dict[str, set] = {}
+        for key, op in zip(keys, drawing):
+            kinds.setdefault(key.rsplit("__", 1)[0], set()).add(unknown_value(op))
+        graph = model.graph
+        values = measurable._values(graph, measurable.provenance.zero_params(graph, {}), roles.blocks(graph))
+        for name, drawn in kinds.items():
+            assert values[name] is not None or drawn == {None}, (label, depths, name, drawn)
+            assert values[name] != "random draw" or drawn == {"random draw"}, (label, depths, name, drawn)
+        multi |= any(len([k for k in keys if k.startswith(f"{n}__")]) > 1 for n in kinds)
+    assert multi == per_layer, label

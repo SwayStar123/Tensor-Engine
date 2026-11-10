@@ -409,3 +409,63 @@ def test_each_storage_copy_is_drawn_where_execution_draws_it(gain_first):
     f = measurable.analyse(g)
     assert "b" in f.atoms[inside.name] and not f.independent(inside, "b")
     assert "b" not in f.draws and "b" not in f.flips
+
+
+def _shared_across_streams(gain_first: bool):
+    """b read in two streams' blocks, not depth-tied (a gain's ones in one, a random bias in the other; ``gain_first``:
+    the gain's stream first). Execution draws each (b, layer) key at the first use reaching it, so a deeper second stream
+    draws further copies under the second use's law (`GraphModel.initial_params`)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    s1 = g.stream(g.input("x", d, encoding="dense"), "s1", Mono.of(depth=1))
+    first = g.gain(s1, "a", (d,), param_name="b") if gain_first else g.bias(s1, "a", zero_init=False, param_name="b")
+    s2 = g.stream(g.residual(s1, first, "r1"), "s2", Mono.of(depth=1))
+    second = g.bias(s2, "branch", zero_init=False, param_name="b") if gain_first else g.gain(s2, "branch", (d,),
+                                                                                              param_name="b")
+    _finish(g, g.norm(g.residual(s2, second, "r2"), "n"), g.dim("vocab"))
+    return g, first, second
+
+
+@pytest.mark.parametrize("gain_first", [True, False])
+def test_a_deeper_stream_draws_further_copies_of_a_shared_parameter(gain_first):
+    """With s1 two blocks deep and s2 three, the first use draws b__0, b__1 and the second b__2 under its own law: b is an
+    atom at both uses (neither reads as independent of it) and no flip (its copies do not share one law)."""
+    g, first, second = _shared_across_streams(gain_first)
+    f = measurable.analyse(g)
+    assert all("b" in f.atoms[t.name] and not f.independent(t, "b") for t in (first, second))
+    assert "b" not in f.draws and "b" not in f.flips
+
+
+def _inside_first(gain_first: bool):
+    """b's first use inside a repeated block (it draws every layer's copy), a later use outside reading copy 0."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.input("x", d, encoding="dense"), "s", Mono.of(depth=1))
+    inner = g.gain(s, "inner", (d,), param_name="b") if gain_first else g.bias(s, "inner", zero_init=False,
+                                                                               param_name="b")
+    r = g.residual(s, inner, "r")
+    outer = g.bias(r, "outer", zero_init=False, param_name="b") if gain_first else g.gain(r, "outer", (d,),
+                                                                                          param_name="b")
+    _finish(g, g.norm(outer, "n"), g.dim("vocab"))
+    return g
+
+
+def _tied_across_depth():
+    """b depth-tied in a block and read again outside: one copy, drawn by its first use."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.input("x", d, encoding="dense"), "s", Mono.of(depth=1))
+    r = g.residual(s, g.bias(s, "inner", zero_init=False, param_name="b"), "r")
+    _finish(g, g.norm(g.gain(r, "outer", (d,), param_name="b"), "n"), g.dim("vocab"))
+    g.tie_depth("b")
+    return g
+
+
+def _scanned_block():
+    """A scan inside a repeated block, its parameters each drawn per layer."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.input("x", d, encoding="dense"), "s", Mono.of(depth=1))
+    c = g.scan(g.linear(s, d, "W"), "c", "sum", 1)
+    _finish(g, g.norm(g.residual(s, g.bias(c, "bc", zero_init=False), "r"), "n"), g.dim("vocab"))
+    return g

@@ -71,22 +71,22 @@ def analyse(graph: Graph, init: dict | None = None) -> Facts:
 
 
 def _values(graph: Graph, zero: frozenset, blocks) -> dict[str, str | None]:
-    """Each parameter's value at init, read where execution draws each of its storage copies
-    (`GraphModel.initial_params`): copy 0 at its first use, the other layers' copies at its first use inside a repeated
-    block (none where depth-tied). `unknown_value`'s kind where the copies agree, None where every copy is known (zero,
-    or a constant), "mixed init" where they differ: an atom, but no draw of one law."""
+    """Each parameter's value at init over every storage copy execution may draw (`GraphModel.initial_params` draws
+    each unseen (parameter, layer) key at the first use reaching it): copy 0 at its first use, and, the depths unknown
+    here, further copies at any use inside a repeated block (a deeper stream reaches new layers; a depth-tied parameter
+    has copy 0 only). `unknown_value`'s kind where all these agree, None where every one is known (zero, or a
+    constant), "mixed init" where they differ: an atom, but no draw of one law."""
     from .primitives.base import unknown_value
     inside = {id(op) for block in blocks.values() for op in block.ops}
-    first: dict[str, Op] = {}
-    layers: dict[str, Op] = {}
+    drawing: dict[str, list[Op]] = {}
     for op in graph.ops:
         if op.param is not None:
-            first.setdefault(op.param.name, op)
-            if id(op) in inside and op.param.name not in graph.depth_tied:
-                layers.setdefault(op.param.name, op)
+            uses = drawing.setdefault(op.param.name, [])
+            if not uses or id(op) in inside and op.param.name not in graph.depth_tied:
+                uses.append(op)
     values = {}
-    for name, op in first.items():
-        kinds = {unknown_value(o) for o in (op, layers.get(name)) if o is not None}
+    for name, ops in drawing.items():
+        kinds = {unknown_value(o) for o in ops}
         values[name] = None if name in zero else kinds.pop() if len(kinds) == 1 else "mixed init"
     return values
 
