@@ -868,6 +868,14 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
     "(`solve._concat_built`): slices the reading is not shown to bound")
 
 
+# stated by `solve._state_uncontracted_concats` (the concat's backward at any gradient scale)
+CONTRACTED_CONCAT_AXIS = Stated(
+    "contracted concat axis",
+    "a feature concatenation's backward reads each part's gradient slice from the whole gradient (at init alike, in "
+    "training as `INPUT_PROPORTIONAL_UPDATE` reads it): that holds where every reader contracts the joined axis "
+    "against a weight, whose parts mix the rows; a reader passing the axis through (a position-wise op, a matrix over "
+    "another axis) leaves each part's slice to the downstream rows' gradients, which can differ by any power")
+
 # stated by `parameterize` for training scales on a graph with a positions axis
 PER_TOKEN_POSITIONS = Stated(
     "per-token positions",

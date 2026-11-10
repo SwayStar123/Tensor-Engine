@@ -14,8 +14,8 @@ from scipy import stats
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, solve, torch_ops, validate)
-from tensor_engine.assumptions import (INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale,
-                                       NotMaximal)
+from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions,
+                                       GradientScale, NotMaximal)
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
@@ -1459,8 +1459,6 @@ def _row_weighted_reader() -> Graph:
 ADAM_W = calculus.Assignment([(lambda p, _: p.name == "W", ADAM, None), (lambda p, _: True, SGD, None)], "Adam W")
 
 
-@pytest.mark.xfail(strict=True, reason="solve._concat_built decides on a matrix reader that does not contract the "
-                   "concat's joined axis: its parts W^T delta_r follow the rows' output gradients, not alike")
 @pytest.mark.parametrize("optimizer,init", [(SGD, None), (ADAM_W, None), (SGD, {"W": "zero"})],
                          ids=["sgd", "adam-reader", "zero-sgd-reader"])
 def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init):
@@ -1473,6 +1471,21 @@ def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init):
     (measured,) = _step_change_slopes(graph, optimizer, d, ("W_c",))
     assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
     assert INPUT_PROPORTIONAL_UPDATE in d.stated
+
+
+@pytest.mark.parametrize("scale", [GradientScale.INIT, GradientScale.TRAINING], ids=lambda s: s.value)
+def test_a_reader_passing_the_joined_axis_states_it_at_every_gradient_scale(scale):
+    """The slice reading needs readers contracting the joined axis at init too: W over out passes the rows through,
+    so `CONTRACTED_CONCAT_AXIS` is stated (on W_c) at either scale, and it really fails: measured, W_c's change per
+    step grows with width above the engine's delta. A head contracting the joined axis (the diluted concat's W_out)
+    states nothing."""
+    graph = _row_weighted_reader()
+    d = derive_for(graph, SGD, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
+    assert CONTRACTED_CONCAT_AXIS in d.stated and CONTRACTED_CONCAT_AXIS in d.param_stated["W_c"]
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
+    assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
+    head = derive_for(_one_head(), SGD, Assumptions(gradient_scale=scale), init_independent_of=("depth",))
+    assert CONTRACTED_CONCAT_AXIS not in head.stated
 
 
 MUON_W = calculus.Assignment([(lambda p, _: p.name == "W", MUON, None), (lambda p, _: True, SGD, None)], "Muon W")
