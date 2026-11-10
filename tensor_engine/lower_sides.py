@@ -18,6 +18,7 @@ import copy
 from . import copies, rules
 from .assumptions import GradientScale, NotMaximal, Stated
 from .exponents import ONE, mono_max
+from .provenance import backward_regimes
 from .solve import (Derivation, _noise_channels, _strictly_below, _uncancelled_reads, dominance, gradient_parts,
                     gradient_readers, lower_parts, upstream_params)
 
@@ -34,8 +35,11 @@ def state_lower_sides(d: Derivation, optimizer=None, geometry=None, restate=lamb
     if not names:
         return
     readers = gradient_readers(d, d.params, optimizer, geometry)
-    if not d.settled or copies.flows(d.graph) or _noise_channels(d.graph):
-        needs = {name: {("unsplit", "the evaluation")} for name in names}
+    if not d.settled or copies.flows(d.graph) or _noise_channels(d.graph):     # stated as read: every gradient reading it
+        reading = backward_regimes(d.graph, d.assumptions, d.scales, upper_free=True)
+        needs = {name: {("unsplit", "the evaluation")} | {("gradient", p) for p in readers
+                                                          if name in {s.name for s in reading.get(p, ())}}
+                 for name in names}
     else:
         needs = _needs(d, base, names, readers)
     for name in sorted(names):
@@ -92,9 +96,10 @@ def _statuses(d: Derivation, parts, readers: dict) -> dict[tuple, int]:
             return 2
         rest = parts.unattained[name]
         return 0 if rest is None or _strictly_below(rest, part) else 1
-    if d.assumptions.gradient_scale == GradientScale.TRAINING:
+    if d.assumptions.gradient_scale == GradientScale.TRAINING:      # an op's input, read at its trained scale
+        read = {t.name for op in d.graph.ops for t in op.inputs}
         for name, delta in d.delta.items():
-            if delta is not None and not delta.le(d.forward[name]):     # read at its change where it outgrows its init
+            if name in read and delta is not None and not delta.le(d.forward[name]):     # its change outgrows its init
                 part = parts.attained.get(name)
                 trained = mono_max([d.forward[name], delta])
                 out["trained", name] = change(name, trained if part is None or not trained.le(

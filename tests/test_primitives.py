@@ -417,7 +417,7 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     w = g.stop_gradient(g.linear(h, n, "W"), "w_detached")
     g.loss(g.add(g.linear(g.act(w, "tanh", "t"), out, "R"), g.linear(h, out, "Q", zero_init=True), "sum"))
     d = derive_for(g, ADAM)
-    assert backward_regimes(g, d.assumptions, d.scales) == {
+    assert backward_regimes(g, d.assumptions, d.scales, upper_free=True) == {
         "V": (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))}
     assert _carriers(g) == set()
 

@@ -448,7 +448,7 @@ def _eval_Under(node, env) -> list:
     # can differ from it even where the count is fixed)
     if _named(node.stated, None, env):
         _premises(node.upper_rests_on, count, env)
-        return read_side(node.stated, evaluate(node.upper, env), count, True)
+        return evaluate(node.upper, env)
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)
     if not direction_active():

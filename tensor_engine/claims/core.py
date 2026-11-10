@@ -482,7 +482,7 @@ class Claim:
     def _read_regime(self, inputs: Mapping[str, Mono] | None, read: tuple[int, ...], out: list | None = None):
         """``out``, the terms ``read`` (by index; None for a `coef` read): log `regime` where one rests on it, gated on
         the read's ``over`` count (a `coef` read has none to gate on), and give an open `bound_sides` its side, those
-        terms marked where upper-free. Read without it (`reading_without`): not logged where upper-free, else raises."""
+        terms marked where upper-free. Read without it (`reading_without`): nothing where upper-free, else raises."""
         if self.regime is None:
             return out
         resting = [k for k, i in enumerate(read) if self.regime_terms is None or i in self.regime_terms]
@@ -492,10 +492,11 @@ class Claim:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
                              "read `exponent`")
         over, upper_free = self._over(inputs), {read[k] for k in resting} <= set(self.upper_terms)
-        if self.regime.name not in _WITHOUT.get():
-            read_under(self.regime, over=over)
-        elif growing(over) and not upper_free:
-            raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
+        if self.regime.name in _WITHOUT.get():
+            if growing(over) and not upper_free:
+                raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
+            return out
+        read_under(self.regime, over=over)
         if out is None or not direction_active():
             return out
         out = list(out)
