@@ -496,7 +496,7 @@ class Route(Primitive):
 
 
 
-ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spread")
 
 
 def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
@@ -536,7 +536,7 @@ def refresh_routed_support(graph: Graph) -> None:
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
-            for attr in ROUTED_ATTRS + ("private_input", "support_spread"):
+            for attr in ROUTED_ATTRS + ("private_input",):
                 op.attrs.pop(attr, None)
     for over in groups:
         carried = carried_selections(graph, over)
@@ -548,9 +548,8 @@ def refresh_routed_support(graph: Graph) -> None:
                 raise ValueError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
                                  f"and {over}: nested routing is not derived")
             op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                               route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+                                               route.attrs["exposure_constant"], bool(spreads(route)))))
             op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
-            op.attrs["support_spread"] = bool(spreads(route))      # whether its route states SPREAD_ROUTING
     for op in graph.ops:
         if op.kind == Route.kind:
             op.attrs["member_values"] = member_values(op)

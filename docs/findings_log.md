@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy
+
+Codex review of #179 (and of #167, independently). (1) Over a fixed member count the spread-routing bracket
+s_max / RMS(scores) >= 1 needs the selected maximum to be the global one: under a selection bias, scores (1/n, 1/n, 1)
+with bias (2, 2, 0) select S = 2/n and the normalised route's score gradient grows as n (5, 50, 500 at n = 10, 100,
+1000, executed); signed scores rank a small top the same way. It is now dropped only for an unbiased selection of
+scores with a derived nonnegative floor. (2) A growing count of slice flips does not spread the energy: a random gain
+on a one-hot position input is one draw, and hardswish of it is all zero with probability Phi(-3) at every width. The
+symmetry certificate now needs entries alike in law along the sliced axis (a linear map's rows). Neither changes the
+measured count (6696): no shipped model hit either case.
+
 ## 2026-11-09 — A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25
 
 Task 113, `tools/assumption_reach.py` over 195 models. Symmetric activation input 123 → 13 models (110 instances; the

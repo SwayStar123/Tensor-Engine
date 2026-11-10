@@ -2229,7 +2229,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     g.loss(g.linear(h, width, "V", shared="W"))
     op = g.ops[-2]
     op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
-                    exposure_constant=Fraction(1, 2))
+                    exposure_constant=Fraction(1, 2), support_spread=True)
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
 
