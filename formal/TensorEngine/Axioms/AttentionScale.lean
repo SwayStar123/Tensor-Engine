@@ -10,8 +10,10 @@ namespace TensorEngine
 #print axioms attention_score_scale_moment_identity_holds
 #print axioms AttentionScale.linCoef_eq
 #print axioms AttentionScale.linCoef_bounds
+#print axioms AttentionScale.attend_softmax_remainder
 #print axioms AttentionScale.attention_linearized_moment
 #print axioms AttentionScale.attention_linearized_comparable
 #print axioms AttentionScale.attention_linearized_witness
+#print axioms AttentionScale.attention_linearized_witness_masked
 
 end TensorEngine
