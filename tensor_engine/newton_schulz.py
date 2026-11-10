@@ -171,10 +171,10 @@ def orthogonal_saturated_branch() -> Stated:
         "square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At "
         "fixed K beside a growing r this is a finite-range premise, false past r of order a^(2K) = "
         f"{NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g} for every input: ||O||_F^2 <= a^(2K) (`muon_frobenius_bound` (b)) "
-        "holds at most a^(2K) / lo^2 directions in the band (a flat spectrum leaves it near r = 4.4e5); polar is "
+        "holds at most a^(2K) / lo^2 directions in the band; polar is "
         "asymptotically exact only with K >~ log r / (2 log a). Past it the derived rule is "
-        "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`). At a fixed stored fan the certified capture "
-        "entails it (`Orthogonal.capture_entailed`).",
+        "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`). At a fixed stored fan and counted rank the "
+        "certified capture entails it (`Orthogonal.capture_entailed`).",
         consequence=("muon_operator_norm", "muon_frobenius_bound", "newton_schulz_spectral", "newton_schulz_band",
                      "muon_rank_cap"), special_cases=("rank_window",))
 
