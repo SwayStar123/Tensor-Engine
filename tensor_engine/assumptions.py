@@ -183,7 +183,8 @@ class Stated:
 
     ``proved``: claims proving it from weaker premises in the rule's setting (each lists this name in
     `Claim.discharges`). ``check``: the `validate` function that confirms or refutes it on the user's module (its
-    ``checks`` attribute lists this name); `rung` raises on a reference that fails either. ``irreducible``: why it is a fact of the user's data or intent."""
+    ``checks`` attribute lists this name); `rung` raises on a reference that fails either. ``irreducible``: why it is
+    a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
