@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — The Lean ordered sandwich reaches no engine graph: the loss end is outside the moment-free class
+
+Task 121. `transpose_sandwich_limit` proves P39's ordered sandwich on the engine's limit row map, at finite width too,
+for a moment-free pseudo-Lipschitz program whose classes all grow. Every graph fails it at the loss: a fixed-size loss
+input is a moment read whose gradient feeds back (ratio 0), a growing one has no gradient the IR gives. So random
+backward independence stays stated on all 195 models (1867 uses), as do the trained reading (P48 §6.4, 2/5) and the
+radial share (P51 Theorem 1B unformalised). P51's tied embedding/unembedding (T, Tᵀ, T, Tᵀ: ratios 5/2, 14/5 above the
+ordered end 2) and P39's alternation (2/terms) are executed controls (`tests/test_backward_chronology.py`).
+
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
 P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
