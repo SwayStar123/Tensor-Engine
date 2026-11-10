@@ -684,7 +684,6 @@ RESEARCH_AREA_REASONS = {
     "Gaussian": "probability infrastructure, not a shipped rule",
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
     "ActLower": "activation pairing lower bounds read only through the attainment table (`claims.positivity.ATTAINS`), which the reader scan skips",
-    "SignFlip": "the init sign-flip symmetry facts `measurable` reads: slice flip, norm oddness, RoPE pair rotation",
     "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",

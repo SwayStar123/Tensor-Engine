@@ -21,7 +21,7 @@ from tensor_engine.assumptions import Stated
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
-from tests.patching import patch_claim
+from tests.patching import patch_claim, without_facts
 from tools.lean_import_closure import reachable_project_modules
 
 GENERATED = claims.generated_files()
@@ -202,6 +202,62 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(rope, [n], None, ctx) == [n * 3]
     assert rules.delta(rope, [n], [n / 2], None, ctx) == [n * F(3, 2)]
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
+
+
+def _normed_rows(**norm):
+    """A linear map's rows (one weight row per feature) normalised over its features."""
+    from tensor_engine import Graph
+    g = Graph()
+    d = g.dim("d_model", width=1)
+    g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "W"), "n", over=(d,), **norm)
+    return g
+
+
+NORM_KINDS = {"rms_odd_in_slice": {}, "l2_odd_in_slice": {"kind": "l2"},
+              "l2_clamp_odd_in_slice": {"kind": "l2", "clamp": True}}
+
+
+@pytest.mark.parametrize("fact", NORM_KINDS)
+def test_norm_flip_reads_the_fact_of_its_kind(monkeypatch, fact):
+    """A norm passes a slice flip (and its output's entries stay uncorrelated) only through the fact of its kind."""
+    from tensor_engine import measurable
+    from tensor_engine.claims import sign_flip
+    from tensor_engine.primitives import of
+    assert set(sign_flip.NORM_ODD_IN_SLICE.facts) == set(NORM_KINDS)
+
+    def passes(**norm):
+        graph = _normed_rows(**norm)
+        op = graph.tensors["n"].producer
+        out = graph.tensors["n"]
+        return (of(op).flip_local(op, graph.dims["d_model"], 0) is True,
+                measurable.uncorrelated_along(measurable.analyse(graph), out, 0))
+
+    assert all(passes(**kind) == (True, True) for kind in NORM_KINDS.values())
+    patch_claim(monkeypatch, sign_flip, "NORM_ODD_IN_SLICE", without_facts(sign_flip.NORM_ODD_IN_SLICE, fact))
+    assert {name: passes(**kind) == (False, False) for name, kind in NORM_KINDS.items()} == {
+        name: name == fact for name in NORM_KINDS}
+
+
+@pytest.mark.parametrize("claim, fact", [("SLICE_FLIP_ZERO_CROSS_MOMENT", "flip_zero_cross_moment"),
+                                         ("ROPE_PAIR_ZERO_CROSS_MOMENT", "rotation_keeps_zero_cross_moments")])
+def test_sign_flip_facts_discharge_uncorrelated_coordinates(monkeypatch, claim, fact):
+    """The deep modern model's rotated queries and keys are certified uncorrelated through the slice fact (their grids)
+    and the rotation fact (RoPE keeps them): without either, the engine states `UNCORRELATED_COORDINATES` again."""
+    from tensor_engine import ADAM
+    from tensor_engine.claims import sign_flip
+    from tensor_engine.provenance import UNCORRELATED_COORDINATES
+    from tensor_engine.solve import derive_for
+    from tests.derivation_grid import GRAPHS
+
+    def stated():
+        derivation = derive_for(GRAPHS["deep_modern_tied_pos"](), ADAM)
+        return any(s.name == UNCORRELATED_COORDINATES.name for s in derivation.stated)
+
+    original = getattr(sign_flip, claim)
+    assert original.facts.keys() >= {fact}
+    assert not stated()
+    patch_claim(monkeypatch, sign_flip, claim, without_facts(original, fact))
+    assert stated()
 
 
 def _softplus_mlp():

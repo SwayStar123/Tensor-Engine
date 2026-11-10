@@ -76,6 +76,10 @@ end SignFlip
 theorem slice_flip_zero_cross_moment_identity_holds : slice_flip_zero_cross_moment_identity :=
   ⟨SignFlip.slice_flip, SignFlip.slice_flip_witness⟩
 
+theorem slice_flip_zero_cross_moment_flip_zero_cross_moment_holds :
+    slice_flip_zero_cross_moment_flip_zero_cross_moment :=
+  slice_flip_zero_cross_moment_identity_holds.1
+
 namespace SignFlip
 
 lemma sq_flip {n : ℕ} (x : Fin n → ℝ) (S : Finset (Fin n)) (j : Fin n) :
@@ -95,16 +99,31 @@ theorem norm_odd (n : ℕ) (eps : ℝ) (g x : Fin n → ℝ) (S : Finset (Fin n)
     (Ops.rmsnorm eps x' i = if i ∈ S then -Ops.rmsnorm eps x i else Ops.rmsnorm eps x i) ∧
     (Ops.rmsnormGain eps g x' i = if i ∈ S then -Ops.rmsnormGain eps g x i else Ops.rmsnormGain eps g x i) ∧
     (Ops.l2norm eps x' i = if i ∈ S then -Ops.l2norm eps x i else Ops.l2norm eps x i) ∧
-    (Ops.l2normGain eps g x' i = if i ∈ S then -Ops.l2normGain eps g x i else Ops.l2normGain eps g x i) := by
+    (Ops.l2normGain eps g x' i = if i ∈ S then -Ops.l2normGain eps g x i else Ops.l2normGain eps g x i) ∧
+    (Ops.l2normClamp eps x' i = if i ∈ S then -Ops.l2normClamp eps x i else Ops.l2normClamp eps x i) ∧
+    (Ops.l2normClampGain eps g x' i =
+      if i ∈ S then -Ops.l2normClampGain eps g x i else Ops.l2normClampGain eps g x i) := by
   intro x'
-  by_cases h : i ∈ S
-  · simp [x', h, Ops.rmsnormGain, Ops.l2normGain, Ops.rmsnorm, Ops.l2norm, meanSquare_flip, sumSq_flip]
-  · simp [x', h, Ops.rmsnormGain, Ops.l2normGain, Ops.rmsnorm, Ops.l2norm, meanSquare_flip, sumSq_flip]
+  by_cases h : i ∈ S <;>
+    simp [x', h, Ops.rmsnormGain, Ops.l2normGain, Ops.rmsnorm, Ops.l2norm, Ops.l2normClampGain, Ops.l2normClamp,
+      meanSquare_flip, sumSq_flip, neg_div, neg_mul]
 
 end SignFlip
 
 theorem norm_odd_in_slice_identity_holds : norm_odd_in_slice_identity :=
   fun n eps g x S i => SignFlip.norm_odd n eps g x S i
+
+theorem norm_odd_in_slice_rms_odd_in_slice_holds : norm_odd_in_slice_rms_odd_in_slice :=
+  fun n eps g x S i => ⟨(norm_odd_in_slice_identity_holds n eps g x S i).1,
+    (norm_odd_in_slice_identity_holds n eps g x S i).2.1⟩
+
+theorem norm_odd_in_slice_l2_odd_in_slice_holds : norm_odd_in_slice_l2_odd_in_slice :=
+  fun n eps g x S i => ⟨(norm_odd_in_slice_identity_holds n eps g x S i).2.2.1,
+    (norm_odd_in_slice_identity_holds n eps g x S i).2.2.2.1⟩
+
+theorem norm_odd_in_slice_l2_clamp_odd_in_slice_holds : norm_odd_in_slice_l2_clamp_odd_in_slice :=
+  fun n eps g x S i => ⟨(norm_odd_in_slice_identity_holds n eps g x S i).2.2.2.2.1,
+    (norm_odd_in_slice_identity_holds n eps g x S i).2.2.2.2.2⟩
 
 namespace SignFlip
 
@@ -235,5 +254,12 @@ theorem rope_pair_zero_cross_moment_identity_holds : rope_pair_zero_cross_moment
     fun hL => MemLp.integrable_sq (by simpa using hL 2)
   exact ⟨NoiseSpace 2 2, inferInstance, inferInstance, noise 2 2 0 0, noise 2 2 0 1, noise 2 2 1 0, noise 2 2 1 1,
     m00.1, sq hL0, sq hL1, m00.2, by rw [hv0, hv1], hv0, m02.1, m03.1, m12.1, m13.1, m02.2, m03.2, m12.2, m13.2⟩
+
+universe u v
+
+theorem rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments_holds :
+    rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments.{u, v} :=
+  ⟨rope_pair_zero_cross_moment_identity_holds.{u, v, 0, 0}.1,
+    rope_pair_zero_cross_moment_identity_holds.{u, v, 0, 0}.2.1⟩
 
 end TensorEngine

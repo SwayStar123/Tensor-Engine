@@ -7,7 +7,12 @@ import TensorEngine.Proofs.SignFlip
 namespace TensorEngine
 
 #print axioms slice_flip_zero_cross_moment_identity_holds
+#print axioms slice_flip_zero_cross_moment_flip_zero_cross_moment_holds
 #print axioms norm_odd_in_slice_identity_holds
+#print axioms norm_odd_in_slice_rms_odd_in_slice_holds
+#print axioms norm_odd_in_slice_l2_odd_in_slice_holds
+#print axioms norm_odd_in_slice_l2_clamp_odd_in_slice_holds
 #print axioms rope_pair_zero_cross_moment_identity_holds
+#print axioms rope_pair_zero_cross_moment_rotation_keeps_zero_cross_moments_holds
 
 end TensorEngine

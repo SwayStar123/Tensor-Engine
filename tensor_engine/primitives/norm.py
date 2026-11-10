@@ -9,7 +9,7 @@ from typing import Literal, get_args
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
 from ..capture import Law
-from ..claims import CENTRED_MEAN_SQUARE
+from ..claims import CENTRED_MEAN_SQUARE, NORM_ODD_IN_SLICE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
@@ -171,13 +171,15 @@ class Norm(Primitive):
         return dim not in op.attrs["over"].extents
 
     def flip_local(self, op, dim, index):
-        # out_i = g_i x_i / r(x) with r even in each entry (rms, l2): negating x_i negates out_i alone, whatever ``over``
-        # (claims.NORM_ODD_IN_SLICE); centring moves every entry of its group, so only a dim outside ``over`` (whole
-        # groups negated) is local, not formalised
-        if couples_slots(op) or op.attrs.get("clamp"):
-            return None             # the clamped l2 form (``F.normalize``) is not covered by the sign-flip claim
-        uncentred = op.attrs.get("norm_kind", "rms") in ("rms", "l2")
-        return uncentred or dim not in op.attrs["over"].extents
+        # out_i = g_i x_i / r(x) with r even in each entry: negating x_i negates out_i alone, whatever ``over``, for the
+        # kinds with an odd-in-slice fact; centring moves every entry of its group, so only a dim outside ``over``
+        # (whole groups negated) is local, not formalised
+        if couples_slots(op):
+            return None
+        kind = op.attrs.get("norm_kind", "rms")
+        if f"{kind}{'_clamp' if op.attrs.get('clamp') else ''}_odd_in_slice" in NORM_ODD_IN_SLICE.facts:
+            return True
+        return kind == "layer" and dim not in op.attrs["over"].extents
 
     def alike_map(self, op):
         return not couples_slots(op)        # divides every entry of a group alike; a varying gain is excluded by `keeps`

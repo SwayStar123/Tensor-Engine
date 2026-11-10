@@ -36,6 +36,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import provenance
+from .claims import SLICE_FLIP_ZERO_CROSS_MOMENT
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
 
@@ -210,12 +211,13 @@ def _grid_axes(grids: dict, alike_only: bool) -> frozenset[int]:
 def _uncorrelated(facts: Facts, op: Op, prim, found: dict) -> frozenset[int]:
     """The axes of ``found`` (the output's grids), those an entry copy keeps, those a rotation keeps of alike grid ones."""
     copy, rotated = prim.entry_maps(op)
-    carried = _grid_axes(found, False)
+    flipped = "flip_zero_cross_moment" in SLICE_FLIP_ZERO_CROSS_MOMENT.facts     # a flipped slice: zero cross moments
+    carried = _grid_axes(found, False) if flipped else frozenset()
     if copy:
         links = prim.links(op) or {}
         carried |= {s[1] for axis in facts.uncorrelated[op.inputs[0].name] for s in links.get(("in", 0, axis), ())
                     if s[0] == "out"}
-    if rotated:
+    if rotated and flipped:
         carried |= rotated & _grid_axes(facts.grids[op.inputs[0].name], True)
     return frozenset(carried)
 
@@ -312,8 +314,7 @@ def independent_of_weight(facts: Facts, op: Op) -> bool:
 
 
 def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:
-    """``t``'s entries along ``axis`` are pairwise uncorrelated given the data (`Facts.uncorrelated`;
-    claims.SLICE_FLIP_ZERO_CROSS_MOMENT)."""
+    """``t``'s entries along ``axis`` are pairwise uncorrelated given the data (`Facts.uncorrelated`)."""
     return axis in facts.uncorrelated[t.name]
 
 

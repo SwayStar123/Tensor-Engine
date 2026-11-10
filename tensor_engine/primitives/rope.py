@@ -5,6 +5,7 @@ import math
 
 from .. import lineage, rulelang
 from ..capture import Law
+from ..claims import ROPE_PAIR_ZERO_CROSS_MOMENT
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
@@ -35,8 +36,9 @@ class Rope(Primitive):
         return dim != op.attrs["over"]          # rotates pairs within ``over``
 
     def entry_maps(self, op):
-        # rotates fixed pairs within ``over`` (claims.ROPE_PAIR_ZERO_CROSS_MOMENT)
-        return False, frozenset({op.output.dims.index(op.attrs["over"])})
+        # rotates fixed pairs within ``over``: they keep zero cross moments where equal in second moment
+        kept = "rotation_keeps_zero_cross_moments" in ROPE_PAIR_ZERO_CROSS_MOMENT.facts
+        return False, frozenset({op.output.dims.index(op.attrs["over"])} if kept else ())
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
