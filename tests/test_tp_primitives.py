@@ -707,7 +707,7 @@ def test_scan_limit_values_and_vjps(fn, axis, noncanonical, orders):
     assert actual.shape == shape and actual.name == "prefix@0"
     seed = torch.linspace(-1, 1, 32, dtype=torch.float64).reshape(shape)
     if orders == "separated" and fn == "prod":
-        # a gradient row mixing prefixes of orders further apart than the window is truncated by design: read the last only
+        # a gradient row mixing prefixes further apart than the window is truncated by design: read the last only
         seed = seed * torch.zeros(shape[axis]).index_fill_(0, torch.tensor([-1]), 1).reshape(
             [-1 if i == axis % 3 else 1 for i in range(3)])
     model.tape.backward([(actual, Series.of(seed))])
@@ -743,8 +743,8 @@ def test_scan_prod_gradient_truncation_error_shrinks_at_the_window_rate():
         executed_input = series_at(value, ratio).detach().requires_grad_()
         gradient, = torch.autograd.grad(executed_input.cumprod(1), executed_input, seed)
         errors.append(((series_at(node.grad, ratio) - gradient).abs() / gradient.abs()).flatten())
-    # rows 0 and 1 drop terms two or more orders below their leading one: the relative error falls like r^-2 (a factor 16
-    # per width factor of 4, up to the polynomial's O(1) coefficients); rows 2 and 3 keep every order
+    # rows 0 and 1 drop terms two or more orders below their lead: the relative error falls like r^-2 (a factor 16 per
+    # width factor of 4, up to O(1) coefficients); rows 2 and 3 keep every order
     for row in range(2):
         assert errors[1][row] < errors[0][row] / 8 and errors[2][row] < errors[1][row] / 8
     assert max(e[2:].max() for e in errors) < 1e-12
@@ -1079,6 +1079,11 @@ def test_mono_route_executes_an_integer_count_and_dim_count_above_members_is_ref
 
     ctx = SimpleNamespace(size=lambda d: 8, ratios={"width": 2})
     assert executed_k(mono_route(Mono.of(width=1)), ctx) == 6
+    ctx = SimpleNamespace(size=lambda d: 64, ratios={"width": 512.0})
+    assert executed_k(mono_route(Mono.of(width=Fraction(1, 3))), ctx) == 24      # 512 ** (1/3) is not exactly 8
+    ctx = SimpleNamespace(size=lambda d: 64, ratios={"width": 7.0})              # 3 * 7 ** (1/3) = 5.74
+    with pytest.raises(ValueError, match="not an integer"):
+        executed_k(mono_route(Mono.of(width=Fraction(1, 3))), ctx)
     g = Graph()
     over, feature = g.dim("members", base_size=4), g.dim("feature")
     routed = g.route(g.input("scores", over, encoding="dense"), g.input("values", (over, feature), encoding="dense"),
