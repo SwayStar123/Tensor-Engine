@@ -273,8 +273,9 @@ class Do(Expr):
 class Under(Expr):
     """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
     count of the sum they are statements about, if they are. ``upper``: an upper bound of ``e`` resting on none of them
-    (possibly larger): ``e`` at least it is upper-free (`claims.core.read_side`), and read without any of them
-    (`Assumptions.without`) the reading is ``upper``. Lean reads ``e``: its model states no assumptions."""
+    (possibly larger), read from the claim proving it: ``e`` at least it is upper-free (`claims.core.read_side`), and
+    read without any of them (`Assumptions.without`) the reading is ``upper``. Lean reads ``e``: its model states no
+    assumptions."""
     stated: tuple
     e: Expr
     over: Expr | None = None
@@ -450,13 +451,15 @@ def aligned_gain(size: Expr, how) -> Expr:
 
 def gradient_reading(stated: tuple, read, over: Expr, coherent=Str("gradient_coherence"), aligned="aligned") -> Under:
     """``read(coherent)``, a sum over ``over`` of a gradient's terms, resting on ``stated``; its upper bound is
-    ``read(aligned)``, the aligned sum (Cauchy-Schwarz, for any gradient)."""
+    ``read(aligned)``, the aligned sum: Cauchy-Schwarz bounds each inner product by its own slices' mean squares, for
+    any gradient; read tensor-wide it needs the slices' mean squares uncorrelated (`product change moments`)."""
     return Under(stated, read(coherent), over, upper=read(aligned))
 
 
 def activation_gains(size: Expr) -> Expr:
     """The gains of a sum of ``size`` activation changes at `Assumptions.activation_alignment`, resting on
-    `ACTIVATION_ALIGNMENT` where ``size`` grows; the aligned gain bounds any sum (the triangle inequality)."""
+    `ACTIVATION_ALIGNMENT` where ``size`` grows; the aligned gain bounds any sum (claims.EQUICORRELATED_SUM's
+    (sum x)^2 <= K sum x^2)."""
     return Under((ACTIVATION_ALIGNMENT,), SumGains(size, Str("activation_alignment")), over=size,
                  upper=SumGains(size, "aligned"))
 

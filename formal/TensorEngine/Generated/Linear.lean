@@ -164,13 +164,16 @@ def linear_backward_random_scaling : Prop :=
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
       = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * f + (1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2
 
-/-- The gradient through the accumulated (grown) part of a weight, modelled as the rank-one 'aligned' matrix W_ij = a_i x_j built from an input direction x and an output direction a (`Ops.linearT`): (linearT k W g)_j = k x_j sum_i a_i g_i exactly, for every a, x, g. When the output direction is aligned with the incoming gradient (a_i = c g_i: training has correlated the accumulated updates' output side with the backward signal; this alignment is an assumption, not derived) the sum is coherent: (linearT k W g)_j = k c x_j sum_i g_i^2. With m = N^f outputs, g of RMS N^g and c x_j of scale N^u (so W's entries c g_i x_j have scale grown = u + g), the gradient's exponent is grown + f + g + factor: the update action with the fans swapped (fan_out replaces fan_in).
+/-- The gradient through the accumulated (grown) part of a weight, modelled as the rank-one 'aligned' matrix W_ij = a_i x_j built from an input direction x and an output direction a (`Ops.linearT`): (linearT k W g)_j = k x_j sum_i a_i g_i exactly, for every a, x, g. When the output direction is aligned with the incoming gradient (a_i = c g_i: training has correlated the accumulated updates' output side with the backward signal; this alignment is an assumption, not derived) the sum is coherent: (linearT k W g)_j = k c x_j sum_i g_i^2. With m = N^f outputs, g of RMS N^g and c x_j of scale N^u (so W's entries c g_i x_j have scale grown = u + g), the gradient's exponent is grown + f + g + factor: the update action with the fans swapped (fan_out replaces fan_in). Without the alignment it is an upper bound (`upper_terms`): for every W, ms(linearT k W g) <= k^2 m^2 ms(W) ms(g) (Frobenius: Cauchy-Schwarz per column; ms the mean square, of W over its m n entries), i.e. rms(W^T g) <= |k| fan_out rms(W) rms(g).
     Used by: rules.backward (linear, grown part with aligned update structure: acts on g like an update on x).
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def linear_backward_aligned_identity : Prop :=
-  ∀ (m n : ℕ) (k : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (c : ℝ) (j : Fin n),
+  (∀ (m n : ℕ) (k : ℝ) (a g : Fin m → ℝ) (x : Fin n → ℝ) (c : ℝ) (j : Fin n),
     Ops.linearT k (fun i j' => a i * x j') g j = k * (x j * ∑ i, a i * g i) ∧
-    Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)
+    Ops.linearT k (fun i j' => c * g i * x j') g j = k * (c * x j * ∑ i, g i ^ 2)) ∧
+  ∀ (m n : ℕ) (k : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ),
+    (∑ j, Ops.linearT k W g j ^ 2) / n
+      ≤ k ^ 2 * (m : ℝ) ^ (2 * (1 : ℝ)) * ((∑ i, ∑ j, W i j ^ 2) / ((m : ℝ) * n)) * ((∑ i, g i ^ 2) / m)
 
 /-- Exponent reading of `linear_backward_aligned_identity` (coefficients generated from the engine).
     Conditional (terms [0] bound it without; attained under): A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output side does not relate to g as its input side relates to the tested input. -/

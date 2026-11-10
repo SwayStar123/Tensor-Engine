@@ -70,8 +70,10 @@ COEFFICIENT_GRADIENT = Claim(
              "(dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates)"),
     statement=("The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for "
                "a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, "
-               "second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and "
-               "(sum_c g_c mu_c)^2 <= (sum_c g_c^2)(sum_c mu_c^2) (Cauchy-Schwarz, equality iff aligned). Exponent "
+               "second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and for "
+               "every g, v (e.g. the mean): (s sum_c g_c v_c)^2 <= s^2 K^2 ms(g) ms(v) (Cauchy-Schwarz, equality iff "
+               "aligned; per inner product, tensor-wide where the slices' mean squares are uncorrelated: `product "
+               "change moments`). Exponent "
                "reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: "
                "max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the "
                "aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g "
@@ -86,15 +88,17 @@ COEFFICIENT_GRADIENT = Claim(
                 "alignment, and it is measured absent (L^-1/2 below the exponent along depth, `hyper_residual`'s "
                 "case). Not derived: Cauchy-Schwarz plus that measurement. Where a use fails is its primitive's "
                 "`unattained_inputs`"),
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
   (∀ c, MemLp (ξ c) 2) →
   (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
   (∀ c, ∫ ω, ξ c ω = 0) →
   (∀ c, ∫ ω, (ξ c ω) ^ 2 = σ ^ 2) →
   ∫ ω, (s * ∑ c, g c * (μ c + ξ c ω)) ^ 2
-      = s ^ 2 * ((∑ c, g c * μ c) ^ 2 + (∑ c, g c ^ 2) * σ ^ 2) ∧
-    (∑ c, g c * μ c) ^ 2 ≤ (∑ c, g c ^ 2) * ∑ c, μ c ^ 2
+      = s ^ 2 * ((∑ c, g c * μ c) ^ 2 + (∑ c, g c ^ 2) * σ ^ 2)) ∧
+∀ (K : ℕ) (s : ℝ) (g v : Fin K → ℝ),
+  (s * ∑ c, g c * v c) ^ 2
+    ≤ s ^ 2 * ((K : ℝ) ^ (2 * {c0_count}) * ((∑ c, g c ^ 2) / K) * ((∑ c, v c ^ 2) / K))
 """,
     lean_scaling="""
 ∀ (N t γ m σ κ : ℝ), 0 < N →
