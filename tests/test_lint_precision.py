@@ -484,7 +484,7 @@ def test_batch_statistics_need_declared_uses():
     g = batch_norm_graph(uses=Mono())
     d = derive_for(g, ADAM)
     (op,) = [op for op in g.ops if op.output.name == "nrm"]
-    with pytest.raises(ValueError, match="nrm: the gain's weight gradient sums B terms, fewer than the B seq"):
+    with pytest.raises(ValueError, match="nrm: the weight gradient sums B hard terms, fewer than the B seq batch / position slots"):
         op_errors(d, op, BF16, "nearest")
 
 
