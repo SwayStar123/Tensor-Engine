@@ -110,6 +110,38 @@ def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule
     assert all(any("refused for the test" in own for own in _sampled_statements(rule)) for rule in rules.values())
 
 
+def test_sampled_rules_above_the_probe_cap_rest_every_rule_without_evaluating_products(monkeypatch):
+    """Above `MAX_SAMPLED_PROBES` joint points no product point is evaluated: every sampled rule is read by every rule
+    (owners undecided, the cap as the reason), and each rule's exported assumptions state it, saying why."""
+    from tensor_engine import solve
+    real_scales, products = solve._returned_scales, []
+
+    def returned_scales(s, sigma, mu):
+        if isinstance(mu, Mono) and s.mu is not None and not isinstance(s.mu, Mono):   # a sampled rule's product
+            products.append(mu)
+        return real_scales(s, sigma, mu)
+
+    monkeypatch.setattr(solve, "_returned_scales", returned_scales)
+    uncapped = derive_for(moe_block(), ADAM)
+    sampled = [k for k, v in uncapped.coupled.items() if v.kind is Checked.SAMPLED]
+    assert sampled and products
+    products.clear()
+    cap = 2 ** len(sampled) - 1
+    monkeypatch.setattr(solve, "MAX_SAMPLED_PROBES", cap)
+    d = derive_for(moe_block(), ADAM)
+    assert not products
+    why = f"its {len(sampled)} sampled rules' {2 ** len(sampled)} joint points exceed the {cap} evaluated"
+    for label in sampled:
+        verdict = d.coupled[label]
+        assert verdict.owners is None and verdict.reason.endswith(f"every rule reads it: {why}")
+    rules = parameterize(d, ADAM)
+    exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"experts": 8, "granularity": 2, "width": 64})
+    for name, rule in rules.items():
+        (own,) = _sampled_statements(rule)
+        assert own.count(why) == len(sampled) and all(label in own for label in sampled)
+        assert own in {item["statement"] for item in exported["parameters"][name]["rests_on"]}
+
+
 def test_an_unsettled_product_point_rests_every_rule_on_the_sampled_rule(monkeypatch):
     """Where the point with a sampled rule at its per-axis product evaluates but does not settle, its last iterate is
     no reading: every rule states the sampled rule, saying why."""
