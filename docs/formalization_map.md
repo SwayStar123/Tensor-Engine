@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 332510 lines); **claim-count share: 20%** (213 of 1041 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332510 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37639 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29541 of 332493 lines); **claim-count share: 20%** (213 of 1041 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332493 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37636 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -69,8 +69,8 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 46270 | 13.9% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100295 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| cited | 46258 | 13.9% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| extra | 100290 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106693 | 32.1% | none (research) |
 | unreached | 3036 | 0.9% | none (no root uses it) |
 
@@ -169,8 +169,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Steps | 265 | 0% | research | 0 / 7 | - | 128 (0) |
 | shared: BlockDepthTwo, DepthRay, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
 | shared: Calculus, TrainedRules, UpdateActions | 259 | 100% | rule | - | - | 0 (0) |
-| HeadScores | 253 | 0% | extra | 0 / 2 | - | 21 (0) |
 | Updates | 243 | 100% | rule | 5 / 6 | newton_schulz, rules | 104 (0) |
+| HeadScores | 236 | 0% | extra | 0 / 2 | - | 18 (0) |
 | Attention | 234 | 78% | rule | 10 / 10 | primitives | 244 (0) |
 | shared: Blocks, Steps, TrainedRules, Vardim | 229 | 0% | extra | - | - | 0 (0) |
 | SpreadAttention | 221 | 0% | cited | 0 / 2 | - | 46 (0) |

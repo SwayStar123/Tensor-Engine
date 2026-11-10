@@ -128,6 +128,9 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   P_max <= 1/(delta K), K_eff >= delta K (sharp; `softmax_repeated_key_spread`, special case of SPREAD_ATTENTION); weights
   in [a/K, b/K] give a/K |v - mean v| <= |J v| <= b/K |v - mean v|, so the two-sided derivative needs noncancellation
   (necessary and sufficient; constant and two-type counterexamples: `softmax_derivative_noncancellation`)
+- [x] head scores (P43, `HeadScores`, `head_softmax_extremes`): causal weights P_k = P_j e^(s_k - s_j), so a row of score
+  range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
+- [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)

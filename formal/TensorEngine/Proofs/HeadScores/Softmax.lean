@@ -1,8 +1,7 @@
-/- Deterministic softmax cores of P43 (`claims/head_scores.py`): a causal row's weights against its score gaps,
-   tied keys (identical tokens) and the attainment of the tied bound. -/
+/- Deterministic softmax cores of P43 (`claims/head_scores.py`): a causal row's weights against its score gaps and
+   the attainment of the tied bound. -/
 import Mathlib.Analysis.SpecialFunctions.Exp
 import TensorEngine.Proofs.Attention
-import TensorEngine.Proofs.SpreadAttention
 
 open Finset Filter Topology
 
@@ -24,18 +23,6 @@ theorem weight_le_exp_gap {T : ℕ} (q : Fin T) (s : Fin T → ℝ) {j k : Fin T
   calc causalSoftmaxRow q s j * Real.exp (s k - s j) ≤ 1 * Real.exp (s k - s j) :=
         mul_le_mul_of_nonneg_right (softmax_uniform_init_identity_holds.2.1 T q s j).2 (Real.exp_pos _).le
     _ = Real.exp (s k - s j) := one_mul _
-
-/-- Keys tied with at least r unmasked keys (equal scores, P42's repeated keys with the scores as classes): every
-    weight is at most 1 / r and Σ_k P_k² ≤ 1 / r, so K_eff ≥ r. -/
-theorem tied_keys {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (r : ℕ) (hr : 0 < r)
-    (hG : ∀ k, k ≤ q → r ≤ (univ.filter fun j => j ≤ q ∧ s j = s k).card) :
-    (∀ k, causalSoftmaxRow q s k ≤ 1 / (r : ℝ)) ∧ ∑ k, causalSoftmaxRow q s k ^ 2 ≤ 1 / (r : ℝ) := by
-  have hK : (0 : ℝ) < ((q : ℕ) : ℝ) + 1 := by positivity
-  have hδ : (r : ℝ) / (((q : ℕ) : ℝ) + 1) * (((q : ℕ) : ℝ) + 1) = r := div_mul_cancel₀ _ hK.ne'
-  have h := (softmax_repeated_key_spread_identity_holds.1 T q s s (r / (((q : ℕ) : ℝ) + 1)) (by positivity)
-    (fun _ _ _ _ h => h) fun k hk => by rw [hδ]; exact_mod_cast hG k hk).1
-  rw [hδ] at h
-  exact ⟨h, causalSoftmaxRow_sq_sum_le q s _ h⟩
 
 /-- A group G of unmasked keys at score c, the other keys at 0: each key of G has weight e^c / (|G| e^c + K - |G|). -/
 theorem group_weight {T : ℕ} (q : Fin T) (G : Finset (Fin T)) (hG : ∀ j ∈ G, j ≤ q) (c : ℝ) {k : Fin T}
@@ -79,22 +66,17 @@ theorem group_weight_tendsto {T : ℕ} (q : Fin T) (G : Finset (Fin T)) (hG : �
   have hd : 0 < (G.card : ℝ) * Real.exp c + ((((q : ℕ) : ℝ) + 1) - G.card) := by positivity
   field_simp
 
-/-- Witness: tokens A A B B (scores 0, 0, 1, 1 in row q = 3), a nonconstant row of range 1: every weight is at most
-    1 / 2, K_eff ≥ 2, and the low key's weight is at most e^{-1}. -/
+/-- Witness: tokens A A B B (scores 0, 0, 1, 1 in row q = 3), a row of range 1: the low key's weight is e^{-1} times
+    the high key's, so at most e^{-1}. -/
 theorem tied_witness :
     let s : Fin 4 → ℝ := fun j => (((![0, 0, 1, 1] : Fin 4 → ℕ) j : ℕ) : ℝ)
-    (∀ k, causalSoftmaxRow 3 s k ≤ 1 / 2) ∧ ∑ k, causalSoftmaxRow 3 s k ^ 2 ≤ 1 / 2 ∧
-      causalSoftmaxRow 3 s 0 ≤ Real.exp (-1) ∧ s 3 - s 0 = 1 := by
+    causalSoftmaxRow 3 s 0 = causalSoftmaxRow 3 s 3 * Real.exp (-1) ∧ causalSoftmaxRow 3 s 0 ≤ Real.exp (-1) := by
   intro s
-  have hs : ∀ j k, s j = s k ↔ (![0, 0, 1, 1] : Fin 4 → ℕ) j = (![0, 0, 1, 1] : Fin 4 → ℕ) k :=
-    fun j k => Nat.cast_inj
   have h31 : s 3 - s 0 = 1 := by simp [s]
-  have ht := tied_keys (3 : Fin 4) s 2 two_pos fun k _ => by
-    simp_rw [hs]
-    fin_cases k <;> decide
-  push_cast at ht
-  refine ⟨ht.1, ht.2, ?_, h31⟩
+  have hr := weight_ratio (3 : Fin 4) s (j := 3) (k := 0) le_rfl (Fin.zero_le _)
   have h := weight_le_exp_gap (3 : Fin 4) s (j := 3) (k := 0) le_rfl (Fin.zero_le _)
-  rwa [h31] at h
+  rw [h31] at h
+  rw [show s 0 - s 3 = -1 by linarith] at hr
+  exact ⟨hr, h⟩
 
 end TensorEngine.HeadScores

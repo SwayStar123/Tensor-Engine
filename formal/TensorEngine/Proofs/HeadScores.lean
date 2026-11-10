@@ -8,7 +8,6 @@ namespace TensorEngine
 theorem head_softmax_extremes_identity_holds : head_softmax_extremes_identity :=
   ⟨fun q s _ _ hj hk => HeadScores.weight_ratio q s hj hk,
     fun q s _ _ hj hk => HeadScores.weight_le_exp_gap q s hj hk,
-    fun q s r hr hG => HeadScores.tied_keys q s r hr hG,
     fun q G _ hG hk => HeadScores.group_weight_tendsto q G hG hk⟩
 
 theorem head_share_sup_identity_holds : head_share_sup_identity :=
