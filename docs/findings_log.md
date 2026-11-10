@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Structure certifies co-leading gradients only at disjoint reads and fresh init transposed uses; the residual skip + branch tie is not graph-decidable
+
+P48 (task 114e). Two certificates now discharge `attained part not cancelled` at a sum of co-leading attained gradient
+contributions (`noncancellation.py`): disjoint support (every consumer reads a pairwise disjoint fixed-fraction region:
+exact, any scale; Lean `noncancel_disjoint_support`) and, at init-gradient readings only, a transposed use of an untied
+Gaussian nn matrix whose contribution is a top on every ray (its NETSOR⊤ innovation floors the sum; Lean
+`noncancel_innovation` with `netsor_transpose_master_theorem`; `random backward independence` stays stated). A break-it
+pass refuted the first innovation guard: a read co-leading but below the peak on the depth ray floors nothing there
+(executed ratio 0.73 -> 0.05 over L = 1..64). Reach: 1549 -> 1538 parameter uses, 155 models unchanged: every model
+keeps a residual skip + branch or fan-out tie at training scale, which P48 (6.4, 6.11; referee table) shows structure
+cannot decide. The tie's remaining reach needs data or law facts, not a graph certificate.
+
 ## 2026-11-10 — Random backward independence was proved for one pass at init only; training reuse breaks its ordered constant
 
 P48 (task 114e). `random backward independence` said it was proved for a matrix used at most once forward and once

@@ -102,9 +102,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     under muP attained and upper-only terms tie, so a non-cancellation result is the next lever. The solve and
     the desiderata witnesses still read the structural `unattained_gradients`; Muon / HyperP residual stacks
     derive no safe rule without backward alignment (unsettled: flat parts lack an operator-norm upper bound).
-  - P48 (gpt-6-pro, open; `results/pro_prompts/P48_coleading_gradient_noncancellation.md`): co-leading attained
-    gradient contributions do not cancel; until then they tie (`solve._summed_rest`) and rest on `attained part not
-    cancelled`.
+  - P48 (task 114e): disjoint-support and init innovation certificates (`noncancellation.py`) cut 11 of 1549 uses;
+    the rest are residual skip + branch and fan-out ties at training scale, not graph-decidable (P48 6.4, 6.11).
+    Open: `tools/lean_imports.py` needs Batteries' oleans the module cache does not unpack.
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
