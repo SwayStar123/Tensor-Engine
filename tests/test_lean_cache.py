@@ -207,6 +207,8 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(lean_cache, "FORMAL", formal)
     monkeypatch.setattr(lean_cache, "BUILD", build)
     compiler(tmp_path, monkeypatch, b"lean")
+    (build.parent / "compiler.json").write_text(      # the traces above were made by this compiler
+        json.dumps({"toolchain": "fake", "compiler": lean_identity.compiler_digest(formal, {})}))
     for name in lean_cache.CREDENTIALS:
         monkeypatch.setenv(name, "x")
     fake = FakeLake(cache)
@@ -1422,6 +1424,29 @@ def rewrite_in_place(store, key, data):
     os.utime(store.path(key), ns=(stamp, stamp))
 
 
+def test_gc_counts_a_module_object_that_vanished_during_its_repair_as_deleted_not_kept(store, capsys):
+    scope, x, y = "lake/t/p/c", h("aa"), h("bb")
+    key = put_module(store, scope, "1" * 16, [y], 20)
+    store.put(f"{scope}/{x}.art", b"artifact")
+    store.age(f"{scope}/{x}.art", 5)
+    before, reads = store.read(key), []
+
+    def uploader(kind, name):
+        if kind == "delete" and name == f"{scope}/{x}.art":     # a module object naming it appears
+            store.on = vanisher
+            rewrite_in_place(store, key, before.replace(y.encode(), x.encode()))
+
+    def vanisher(kind, name):
+        if kind == "get" and name == key:
+            reads.append(name)
+            if len(reads) == 2:                                 # the repair's read: another gc deleted it
+                store.path(key).unlink()
+    store.on = uploader
+    lean_cache.gc(store)
+    remaining = list(store.list(""))
+    assert f"kept {len(remaining)} objects ({sum(size for _, _, size, _ in remaining)} bytes)" in capsys.readouterr().out
+
+
 def test_gc_notices_a_module_object_rewritten_with_the_same_time_and_size_by_its_etag(store, capsys):
     scope, x, y = "lake/t/p/c", h("aa"), h("bb")
     key = put_module(store, scope, "1" * 16, [y], 20)
@@ -1574,49 +1599,46 @@ def test_a_successful_build_records_the_toolchain_and_compiler_it_ran_with(proje
     assert lean_cache.scope().split("/")[3] == record(project)["compiler"][:16]
 
 
-def test_a_toolchain_changed_in_place_is_refused_before_building(project, store, tmp_path, monkeypatch):
+def test_a_toolchain_changed_in_place_is_refused_before_building_naming_every_path_to_delete(
+        project, store, tmp_path, monkeypatch):
     assert lean_cache.build([], False) == 0
     project.calls.clear()
     store.calls.clear()
     compiler(tmp_path, monkeypatch, b"the same toolchain name, other binaries")
-    with pytest.raises(SystemExit, match="immutable"):
+    with pytest.raises(SystemExit, match="immutable") as refused:
         lean_cache.build([], False)
-    assert project.calls == [] and store.calls == []
+    assert all(str(path) in str(refused.value) for path in (lean_cache.BUILD, project.cache, "compiler.json"))
+    assert [args[0] for args, _ in project.calls] == ["env"] and store.calls == []
 
 
-def test_a_toolchain_switch_clears_the_new_toolchains_lake_caches_outputs_and_artifacts_and_the_build(
-        project, store, tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("LAKE_CACHE_DIR", raising=False)
+def test_a_toolchain_switch_clears_only_the_build_and_leaves_the_shared_lake_cache(project, store, tmp_path,
+                                                                                    monkeypatch, capsys):
     assert lean_cache.build([], False) == 0
-    old, new = project.cache, tmp_path / "new-cache"
-    for cache in (old, new):
-        for name in ("artifacts", "outputs", "other"):
-            (cache / name).mkdir(parents=True, exist_ok=True)
-    project.cache = new                                         # `lake env` now resolves the new toolchain's cache
+    for name in ("artifacts", "outputs", "other"):
+        (project.cache / name).mkdir(exist_ok=True)
+    before = sorted(path for path in project.cache.rglob("*"))
     compiler(tmp_path, monkeypatch, b"lean", "nightly")         # same bytes: the directory name decides
     seen = []
-    project.on_build = lambda: seen.append([(new / name).exists() for name in ("artifacts", "outputs", "other")]
-                                           + [lean_cache.BUILD.exists()])
+    project.on_build = lambda: seen.append(lean_cache.BUILD.exists())
     capsys.readouterr()
     assert lean_cache.build([], False) == 0
-    assert seen == [[False, False, True, False]]
-    assert all((old / name).exists() for name in ("artifacts", "outputs", "other"))
+    assert seen == [False] and sorted(path for path in project.cache.rglob("*")) == before
     assert "toolchain changed" in capsys.readouterr().out
     assert record(project)["toolchain"] == "nightly"
 
 
-def test_a_switch_with_lake_cache_dir_set_is_refused_without_deleting_anything(project, store, tmp_path, monkeypatch):
+def test_a_build_directory_without_a_record_has_unknown_provenance_and_is_cleared(project, store, capsys):
+    (lean_cache.BUILD.parent / "compiler.json").unlink()
+    seen = []
+    project.on_build = lambda: seen.append(lean_cache.BUILD.exists())
     assert lean_cache.build([], False) == 0
-    monkeypatch.setenv("LAKE_CACHE_DIR", str(project.cache))
-    compiler(tmp_path, monkeypatch, b"lean", "nightly")
-    project.calls.clear()
-    with pytest.raises(SystemExit, match="LAKE_CACHE_DIR"):
-        lean_cache.build([], False)
-    assert project.calls == [] and lean_cache.BUILD.exists() and (project.cache / "artifacts").exists()
+    assert seen == [False] and "no compiler record" in capsys.readouterr().out
+    assert record(project)["toolchain"] == "fake"
 
 
 def test_the_record_exists_before_the_build_so_a_failed_build_keeps_it(project, store):
     project.status["build"] = 1
+    (lean_cache.BUILD.parent / "compiler.json").unlink()
     seen = []
     project.on_build = lambda: seen.append((lean_cache.BUILD.parent / "compiler.json").exists())
     assert lean_cache.build([], False) == 1

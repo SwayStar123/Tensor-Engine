@@ -10,8 +10,9 @@ used, so a stale or missing entry costs a rebuild, never a wrong result. Module 
 re-put weekly); an artifact is deleted once no module object names it and it is older than the in-flight grace.
 
 Lake's local traces and artifact cache key on the toolchain's version, not its binaries: `formal/.lake/compiler.json`
-records the toolchain and compiler digest of the last build, a toolchain changed in place is refused, a switched one
-starts from an empty build and Lake cache, and only elan-installed (immutable) toolchains use the shared cache.
+records the toolchain and compiler digest, written before each build: a toolchain changed in place (or a compiler
+replaced during a build) makes the next build refuse, a switched toolchain or a build of unknown provenance starts from
+an empty `formal/.lake/build`, and only elan-installed (immutable) toolchains use the shared cache.
 
 Residual exposure: whoever can write the bucket can run code at build time (Lake's input hash is 64 bits and not
 cryptographic, artifacts are not otherwise verified). Machines are single-user: the loopback proxy that serves `lake
@@ -311,10 +312,20 @@ def forget_record() -> None:
         record_path().unlink()
 
 
+def clear_build(why: str) -> None:
+    print(f"lean cache: {why}: deleting {BUILD}", flush=True)
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            shutil.rmtree(BUILD)
+    except OSError as error:
+        raise SystemExit(f"cannot delete {BUILD}: {error}")
+
+
 def check_record(toolchain: str, compiler: str) -> None:
     """Compare `compiler.json` with the running compiler before building, then record it (every output made afterwards
-    comes from it): refuse a toolchain changed in place, empty the build and the Lake cache's artifacts and outputs for
-    a switched one. After a switch `cache_artifacts` resolves the new toolchain's Lake cache, the one to clear."""
+    comes from it): refuse a toolchain changed in place; empty the build of a switched toolchain or of unknown
+    provenance. Lake's cache is never touched: elan keeps it per toolchain, and only that toolchain, immutable and
+    checked by the record, writes it."""
     record = record_path()
     try:
         recorded = json.loads(record.read_text(encoding="utf-8"))
@@ -326,21 +337,16 @@ def check_record(toolchain: str, compiler: str) -> None:
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise SystemExit(f"{record} is unreadable or malformed ({type(error).__name__}): delete it")
     if before == toolchain and digest != compiler:
-        raise SystemExit(f"the compiler of toolchain {toolchain} changed since the last build in {FORMAL}: elan "
-                         f"toolchains are immutable, so reinstall it, or delete {BUILD}, the Lake cache and {record}")
-    if before is not None and before != toolchain:
-        if "LAKE_CACHE_DIR" in os.environ:
-            raise SystemExit(f"the toolchain changed ({before} -> {toolchain}) and LAKE_CACHE_DIR is set: clear that "
-                             f"directory and delete {BUILD} yourself, then build again")
-        print(f"lean cache: the toolchain changed ({before} -> {toolchain}): deleting {BUILD} and the Lake cache's "
-              "artifacts and outputs", flush=True)
         try:
-            cache = cache_artifacts().parent
-            for folder in (BUILD, cache / "artifacts", cache / "outputs"):
-                with contextlib.suppress(FileNotFoundError):
-                    shutil.rmtree(folder)
+            cache = str(cache_artifacts().parent)
         except FAILURES as error:
-            raise SystemExit(f"cannot clear the build of the previous toolchain: {error}")
+            cache = f"the Lake cache directory (`lake env` failed: {error})"
+        raise SystemExit(f"the compiler of toolchain {toolchain} changed since the last build in {FORMAL}: elan "
+                         f"toolchains are immutable, so reinstall it, and delete {BUILD}, {cache} and {record}")
+    if before is None and BUILD.exists():
+        clear_build("the build has no compiler record")
+    elif before is not None and before != toolchain:
+        clear_build(f"the toolchain changed ({before} -> {toolchain})")
     try:
         record.parent.mkdir(parents=True, exist_ok=True)
         tmp = record.with_name(f"{record.name}.{os.getpid()}.tmp")
@@ -731,9 +737,12 @@ def gc(store) -> None:
     published = [key for key, fingerprint in relisted.items() if module_object(key) and fingerprint != listing.get(key)]
     for key, refs in references(store, published).items():
         if dangling := refs & (lost - relisted.keys()):
-            resized[key] = drop_missing(store, key, dangling)
+            if (size := drop_missing(store, key, dangling)) is None:
+                gone.add(key)
+            else:
+                resized[key] = size
     gone |= lost
-    kept = [resized.get(key) or size for key, (_, size, _) in listing.items() if key not in gone]
+    kept = [resized.get(key, size) for key, (_, size, _) in listing.items() if key not in gone]
     print(f"lean cache gc: kept {len(kept)} objects ({sum(kept)} bytes), deleted {len(gone & listing.keys())} objects "
           f"({sum(listing[key][1] for key in gone & listing.keys())} bytes)", flush=True)
 

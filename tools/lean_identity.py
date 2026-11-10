@@ -24,7 +24,14 @@ from urllib.parse import urlsplit, urlunsplit
 LIBRARY = re.compile(r".*\.(so(\.\d+)*|dll|dylib|a|lib)")      # shared and static libraries of the toolchain
 PROXIES = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")
 REPORT = "import os; print(os.environ['LEAN']); print(os.environ['LEAN_SYSROOT'])"
-STAT_KEY_SOUND = os.name != "nt"      # see the module docstring
+
+
+def stat_key_sound(os_name: str) -> bool:
+    """Whether a stat key identifies content (see the module docstring)."""
+    return os_name != "nt"
+
+
+STAT_KEY_SOUND = stat_key_sound(os.name)
 
 
 def tool_env(proxy_credentials: bool = False) -> dict[str, str]:
@@ -53,7 +60,8 @@ class ToolchainError(Exception):
 def compiler_files(formal: Path) -> list[Path]:
     """The `lean` binary Lake runs from ``formal`` (ToolchainError unless it lies in `LEAN_SYSROOT/bin`) first, then
     every file native objects depend on: the toolchain's `bin/` (clang, linker, ...), `include/lean`, the libraries in
-    `lib/lean` and everything else under `lib/` (crt objects, libc++, clang's headers). Lake finds them from an empty directory, so no workspace is loaded (~0.06 s)."""
+    `lib/lean` and everything else under `lib/` (crt objects, libc++, clang's headers). Lake finds them from an empty
+    directory, so no workspace is loaded (~0.06 s)."""
     with tempfile.TemporaryDirectory() as empty:
         done = subprocess.run([lake_path(), "--dir", empty, "env", sys.executable, "-c", REPORT], cwd=formal,
                               env=tool_env(), capture_output=True, text=True, check=True)

@@ -144,14 +144,8 @@ def test_a_memo_is_not_written_where_the_stat_key_is_unsound(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("name", ["posix", "nt"])
-def test_the_stat_key_is_sound_exactly_off_windows(monkeypatch, name):
-    import importlib
-    monkeypatch.setattr(os, "name", name)
-    try:
-        assert importlib.reload(lean_identity).STAT_KEY_SOUND == (name != "nt")
-    finally:
-        monkeypatch.undo()
-        importlib.reload(lean_identity)
+def test_the_stat_key_is_sound_exactly_off_windows(name):
+    assert lean_identity.stat_key_sound(name) == (name != "nt")
 
 
 def test_a_lean_binary_outside_the_sysroot_bin_is_refused(tmp_path, monkeypatch):
