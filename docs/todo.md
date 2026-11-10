@@ -188,6 +188,10 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   statement review per round, map follow-ups.
 - **Lean refactors.** Helper duplicates, TorchLean / FloatLib. → `formalization.md` "Open Lean refactors and tooling"
 
+- **P47 diffusion limits (task 114d).** Open: joint slow/hybrid Adam limits, slow sign under moving covariance, fast
+  Adam for 0 < a < 1, the stationary-state W2 and sign-susceptibility criterion in general (need SDE convergence /
+  Wasserstein theory the proofs here do not build); finite-level pieces are in FilterKernels / FilterStates / FilterWitnesses.
+
 ## Later
 
 - **P1.7 Duration exponent γ.** → `research/adam_clock_rule.md` "Open work (from todo P1.7)"
