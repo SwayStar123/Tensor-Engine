@@ -445,6 +445,7 @@ def _eval_Under(node, env) -> list:
     # read without: the upper bound whatever the count, so a graph and its single-axis restriction read alike (``e``
     # can differ from it even where the count is fixed)
     if _named(node.stated, None, env):
+        _premises(node.upper_rests_on, count, env)
         return evaluate(node.upper, env)
     read_under(*node.stated, over=count)
     terms = evaluate(node.e, env)
@@ -453,6 +454,8 @@ def _eval_Under(node, env) -> list:
     with unlogged(comparison=True), _unrecorded():
         upper = evaluate(node.upper, env)
         upper_free = _at_most(upper, [unmarked(t) for t in terms])      # a nested mark is no part of the comparison
+    if upper_free:                      # the upper justifies the reading: its own premises are read, both sides
+        _premises(node.upper_rests_on, count, env)
     return read_side(node.stated, terms, count, upper_free)
 
 
