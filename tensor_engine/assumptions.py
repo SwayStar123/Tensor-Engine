@@ -694,7 +694,8 @@ TESTED_USE_NONCANCELLATION = Stated(
     "a fixed positive probability. Not on every draw: independent Rademacher inputs at P_eff = infinity cancel "
     "exactly with probability 1/2 (n = 2); with probability 1 - delta only in the coherent regime n/P_eff >= "
     "4/(a^2 delta). Proved for coordinates independent across the fan-in given the scalar response bound a rho <= "
-    "|mu| <= b rho (not formalised) and, for the probability, bounded kurtosis; under dependence only with a "
+    "|mu| <= b rho (not formalised) and, for the probability, bounded kurtosis and conditional symmetry; under "
+    "dependence only with a "
     "conditional-independence or aggregate covariance / fourth-moment certificate: scalar marginals, P_eff and a "
     "nonzero aggregate gradient do not imply it. A joint-law assumption on activations, backward signals and any "
     "data-dependent mixing weights.",

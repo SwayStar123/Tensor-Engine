@@ -19,7 +19,7 @@ lemma cube_sign_pair_nonneg (u v : ℝ) : 0 ≤ u ^ 3 * (Real.sign (u + v) + Rea
       · rw [Real.sign_of_neg (show u + v < 0 by linarith)]; linarith [ht (u - v)]
       · rw [Real.sign_of_neg (show u - v < 0 by linarith)]; linarith [ht (u + v)]
     have : u ^ 3 < 0 := by
-      have : 0 < (-u) ^ 3 := by positivity
+      have : 0 < (-u) ^ 3 := pow_pos (neg_pos.2 hu) 3
       nlinarith
     nlinarith
   · simp [hu]
@@ -27,7 +27,7 @@ lemma cube_sign_pair_nonneg (u v : ℝ) : 0 ≤ u ^ 3 * (Real.sign (u + v) + Rea
       rcases le_or_gt v 0 with hv | hv
       · rw [Real.sign_of_pos (show 0 < u - v by linarith)]; linarith [hb (u + v)]
       · rw [Real.sign_of_pos (show 0 < u + v by linarith)]; linarith [hb (u - v)]
-    positivity
+    exact mul_nonneg (by positivity) hs
 
 /-- For independent standard Gaussians U, V: E U³ sign(U + V) ≥ 0 (by V ↦ -V). -/
 lemma third_moment_nonneg {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -62,8 +62,8 @@ lemma third_moment_nonneg {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (
         exact mul_le_of_le_one_right (norm_nonneg _) (by simpa using Updates.abs_real_sign_le_one (W ω)))
   have h2 : 0 ≤ ∫ ω, U ω ^ 3 * Real.sign (U ω + V ω) + U ω ^ 3 * Real.sign (U ω - V ω) :=
     integral_nonneg fun ω => by rw [← mul_add]; exact cube_sign_pair_nonneg _ _
-  rw [integral_add (hint _ (hU.aemeasurable.add hV.aemeasurable)) (hint _ (hU.aemeasurable.sub hV.aemeasurable)),
-    ← hsame] at h2
+  rw [integral_add (hint (fun ω => U ω + V ω) (hU.aemeasurable.add hV.aemeasurable))
+    (hint (fun ω => U ω - V ω) (hU.aemeasurable.sub hV.aemeasurable)), ← hsame] at h2
   linarith
 
 theorem witness (n : ℕ) :
@@ -92,7 +92,7 @@ theorem witness (n : ℕ) :
   rw [hZe, hXe, hGe]
   have hN := AdamPositions.noise_stdNoise n 2
   have hw : ∑ l : Fin 2, (![1, 1] : Fin 2 → ℝ) l * (![1, 1] : Fin 2 → ℝ) l ≠ 0 := by
-    simp [Fin.sum_univ_two]; norm_num
+    simp [Fin.sum_univ_two]
   have hbb : ∑ l : Fin 2, (![1, 0] : Fin 2 → ℝ) l * (![1, 0] : Fin 2 → ℝ) l = 1 := by simp [Fin.sum_univ_two]
   have hab : ∑ l : Fin 2, (![1, 1] : Fin 2 → ℝ) l * (![1, 0] : Fin 2 → ℝ) l = 1 := by simp [Fin.sum_univ_two]
   have hlaw0 : ∀ j ω, AdamPositions.lin ![1, 0] (AdamPositions.noise n 2 j) ω = AdamPositions.noise n 2 j 0 ω :=
@@ -120,7 +120,7 @@ theorem witness (n : ℕ) :
     simp only [mul_pow]
   have h4 : ∀ j, ∫ ω, AdamPositions.lin ![1, 0] (AdamPositions.noise n 2 j) ω ^ 4 = 3 := fun j => by
     have := (hN j).integral_sq_lin_mul_lin ![1, 0] ![1, 0]
-    rw [hbb, hbb] at this
+    simp only [hbb] at this
     rw [show (3 : ℝ) = 1 * 1 + 2 * 1 ^ 2 by norm_num, ← this]
     congr 1; funext ω; ring
   have hpair : iIndepFun (fun j ω => (AdamPositions.lin ![1, 0] (AdamPositions.noise n 2 j) ω,
@@ -142,8 +142,9 @@ theorem witness (n : ℕ) :
     hterm, fun j => ((hN j).sign_term ![1, 1] ![1, 0] hw).2.2.trans hbb, fun j => ?_, fun j => ?_, ?_⟩
   · rw [hsq, ← h4 j]
     refine integral_congr_ae ((hne j).mono fun ω h => ?_)
-    rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul (Real.sign _), Updates.real_sign_sq_of_ne_zero h]
-    simp
+    have hs4 : Real.sign (AdamPositions.lin ![1, 1] (AdamPositions.noise n 2 j) ω) ^ 4 = 1 := by
+      rw [show (4 : ℕ) = 2 * 2 from rfl, pow_mul, Updates.real_sign_sq_of_ne_zero h, one_pow]
+    simp only [hs4, mul_one]
   · refine mul_nonneg (by rw [hμ]; positivity) ?_
     rw [hsq]
     have hind01 : IndepFun (AdamPositions.noise n 2 j 0) (AdamPositions.noise n 2 j 1) :=
@@ -153,7 +154,7 @@ theorem witness (n : ℕ) :
     have hs3 : Real.sign (AdamPositions.lin ![1, 1] (AdamPositions.noise n 2 j) ω) ^ 3
         = Real.sign (AdamPositions.lin ![1, 1] (AdamPositions.noise n 2 j) ω) := by
       rw [pow_succ, Updates.real_sign_sq_of_ne_zero hω, one_mul]
-    rw [hs3, hlaw0]
+    simp only [hs3, hlaw0]
     simp [AdamPositions.lin, Fin.sum_univ_two]
   · have := AdamPositions.witness_two_positions n
     have hrw : (fun ω : AdamPositions.NoiseSpace n 2 => ∑ j, AdamPositions.lin ![1, 0] (AdamPositions.noise n 2 j) ω
@@ -164,12 +165,8 @@ theorem witness (n : ℕ) :
       funext ω
       refine Finset.sum_congr rfl fun j _ => ?_
       simp [AdamPositions.lin, AdamPositions.idMat, Fin.sum_univ_two]
-    rw [show (∫ ω, (∑ j, AdamPositions.lin ![1, 0] (AdamPositions.noise n 2 j) ω
-        * Real.sign (AdamPositions.lin ![1, 1] (AdamPositions.noise n 2 j) ω)) ^ 2)
-        = ∫ ω, (∑ j, AdamPositions.lin (AdamPositions.idMat 2 0) (AdamPositions.noise n 2 j) ω *
-          Real.sign (∑ k, (fun _ : Fin 2 => (1 : ℝ)) k
-            * AdamPositions.lin (AdamPositions.idMat 2 k) (AdamPositions.noise n 2 j) ω)) ^ 2 by
-        rw [← hrw], this, div_pow, one_pow, Real.sq_sqrt Real.pi_pos.le]
+    rw [integral_congr_ae (ae_of_all _ fun ω => congrArg (· ^ 2) (congrFun hrw ω)), this, div_pow, one_pow,
+      Real.sq_sqrt Real.pi_pos.le]
     ring
 
 end TensorEngine.SignStein

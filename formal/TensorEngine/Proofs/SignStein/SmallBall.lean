@@ -4,6 +4,7 @@ import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Variance
 import TensorEngine.Proofs.AttnBall.SmallBall
 import TensorEngine.Proofs.Programs.Rate.Fourth
+import Mathlib.Algebra.Order.Chebyshev
 
 open MeasureTheory ProbabilityTheory
 
@@ -20,43 +21,46 @@ lemma sq_le_of_quadratic {A B C : ℝ} (hC : 0 ≤ C) (h : ∀ t, 0 ≤ A - 2 * 
     by_cases hB : B = 0
     · simp [hB]
     · have := h ((A + 1) / (2 * B))
-      field_simp at this
+      have e : A - 2 * ((A + 1) / (2 * B)) * B + ((A + 1) / (2 * B)) ^ 2 * 0 = -1 := by field_simp; ring
       linarith
+
+/-- ∫ Σ_k c_k W^k = Σ_k c_k ∫ W^k for a polynomial of degree at most 4 in an L⁴ variable. -/
+lemma integral_poly {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (W : Ω → ℝ)
+    (hW : MemLp W 4) (c₀ c₁ c₂ c₃ c₄ : ℝ) :
+    ∫ ω, (c₀ + c₁ * W ω + c₂ * W ω ^ 2 + c₃ * W ω ^ 3 + c₄ * W ω ^ 4)
+      = c₀ + c₁ * (∫ ω, W ω) + c₂ * (∫ ω, W ω ^ 2) + c₃ * (∫ ω, W ω ^ 3) + c₄ * (∫ ω, W ω ^ 4) := by
+  have i := fun j (hj : j ≤ 4) => Rate.integrable_pow_of_memLp_four hW hj
+  have i1 : Integrable W := (i 1 (by norm_num)).congr (ae_of_all _ fun ω => pow_one _)
+  have a0 : Integrable (fun ω : Ω => c₀ + c₁ * W ω) := (integrable_const _).add (i1.const_mul _)
+  have a1 : Integrable (fun ω => c₀ + c₁ * W ω + c₂ * W ω ^ 2) := a0.add ((i 2 (by norm_num)).const_mul _)
+  have a2 : Integrable (fun ω => c₀ + c₁ * W ω + c₂ * W ω ^ 2 + c₃ * W ω ^ 3) :=
+    a1.add ((i 3 (by norm_num)).const_mul _)
+  rw [integral_add a2 ((i 4 le_rfl).const_mul _), integral_add a1 ((i 3 (by norm_num)).const_mul _),
+    integral_add a0 ((i 2 (by norm_num)).const_mul _), integral_add (integrable_const _) (i1.const_mul _),
+    integral_const_mul, integral_const_mul, integral_const_mul, integral_const_mul]
+  simp
 
 /-- E y⁴ = M⁴ + 6M²V + 4M E W³ + E W⁴ and E y² = M² + V for W = y - M, M = E y. -/
 lemma moments_about_mean {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (y : Ω → ℝ) (hy : MemLp y 4) :
     let M := ∫ ω, y ω
-    ∫ ω, y ω ^ 4 = M ^ 4 + 6 * M ^ 2 * ∫ ω, (y ω - M) ^ 2 + 4 * M * ∫ ω, (y ω - M) ^ 3
+    ∫ ω, y ω ^ 4 = M ^ 4 + 6 * M ^ 2 * (∫ ω, (y ω - M) ^ 2) + 4 * M * (∫ ω, (y ω - M) ^ 3)
         + ∫ ω, (y ω - M) ^ 4 ∧
       ∫ ω, y ω ^ 2 = M ^ 2 + ∫ ω, (y ω - M) ^ 2 := by
   intro M
   have hW : MemLp (fun ω => y ω - M) 4 := hy.sub (memLp_const M)
   have iW := fun j (hj : j ≤ 4) => Rate.integrable_pow_of_memLp_four hW hj
-  have hW1 : ∫ ω, (y ω - M) ^ 1 = 0 := by
-    simp only [pow_one]
-    rw [integral_sub (Rate.integrable_pow_of_memLp_four hy (j := 1) (by norm_num) |>.congr
-      (ae_of_all _ fun ω => pow_one _)) (integrable_const M)]
+  have hW0 : ∫ ω, (y ω - M) = 0 := by
+    rw [integral_sub (hy.integrable (by norm_num)) (integrable_const M)]
     simp [M]
-  have i1 := iW 1 (by norm_num)
-  have i2 := iW 2 (by norm_num)
-  have i3 := iW 3 (by norm_num)
-  have i4 := iW 4 le_rfl
-  constructor
-  · have hpt : ∀ ω, y ω ^ 4 = M ^ 4 + 4 * M ^ 3 * (y ω - M) ^ 1 + 6 * M ^ 2 * (y ω - M) ^ 2
-        + 4 * M * (y ω - M) ^ 3 + (y ω - M) ^ 4 := fun ω => by ring
-    simp_rw [hpt]
-    rw [integral_add (((((integrable_const _).add (i1.const_mul _)).add (i2.const_mul _)).add (i3.const_mul _)))
-        i4, integral_add ((((integrable_const _).add (i1.const_mul _)).add (i2.const_mul _))) (i3.const_mul _),
-      integral_add (((integrable_const _).add (i1.const_mul _))) (i2.const_mul _),
-      integral_add (integrable_const _) (i1.const_mul _), integral_const_mul, integral_const_mul,
-      integral_const_mul, hW1]
-    simp
-  · have hpt : ∀ ω, y ω ^ 2 = M ^ 2 + 2 * M * (y ω - M) ^ 1 + (y ω - M) ^ 2 := fun ω => by ring
-    simp_rw [hpt]
-    rw [integral_add ((integrable_const _).add (i1.const_mul _)) i2, integral_add (integrable_const _)
-      (i1.const_mul _), integral_const_mul, hW1]
-    simp
+  have e4 : ∀ ω, y ω ^ 4 = M ^ 4 + 4 * M ^ 3 * (y ω - M) + 6 * M ^ 2 * (y ω - M) ^ 2
+      + 4 * M * (y ω - M) ^ 3 + 1 * (y ω - M) ^ 4 := fun ω => by ring
+  have e2 : ∀ ω, y ω ^ 2 = M ^ 2 + 2 * M * (y ω - M) + 1 * (y ω - M) ^ 2 + 0 * (y ω - M) ^ 3
+      + 0 * (y ω - M) ^ 4 := fun ω => by ring
+  have p := fun c₀ c₁ c₂ c₃ c₄ => integral_poly (fun ω => y ω - M) hW c₀ c₁ c₂ c₃ c₄
+  simp_rw [e4, e2]
+  rw [p, p, hW0]
+  constructor <;> ring
 
 /-- E (y - E y)⁴ ≤ K₀ (E y²)² gives E y⁴ ≤ (K₀ + 2√K₀ + 3)(E y²)² (eq. (3)). -/
 theorem fourth_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -76,13 +80,13 @@ theorem fourth_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volu
   -- T² ≤ V Q
   have hT : T ^ 2 ≤ V * Q := by
     refine sq_le_of_quadratic hQ0 fun t => ?_
-    have hpt : ∀ ω, ((y ω - M) - t * (y ω - M) ^ 2) ^ 2
-        = (y ω - M) ^ 2 - 2 * t * (y ω - M) ^ 3 + t ^ 2 * (y ω - M) ^ 4 := fun ω => by ring
     have h0 : 0 ≤ ∫ ω, ((y ω - M) - t * (y ω - M) ^ 2) ^ 2 := integral_nonneg fun _ => sq_nonneg _
-    simp_rw [hpt] at h0
-    rwa [integral_add ((iW 2 (by norm_num)).sub ((iW 3 (by norm_num)).const_mul _)) ((iW 4 le_rfl).const_mul _),
-      integral_sub (iW 2 (by norm_num)) ((iW 3 (by norm_num)).const_mul _), integral_const_mul,
-      integral_const_mul] at h0
+    have e : ∀ ω, ((y ω - M) - t * (y ω - M) ^ 2) ^ 2 = 0 + 0 * (y ω - M) + 1 * (y ω - M) ^ 2
+        + (-2 * t) * (y ω - M) ^ 3 + t ^ 2 * (y ω - M) ^ 4 := fun ω => by ring
+    have p := integral_poly (fun ω => y ω - M) hW 0 0 1 (-2 * t) (t ^ 2)
+    simp_rw [e] at h0
+    rw [p] at h0
+    linarith
   have hcQ : Q ≤ K0 * H ^ 2 := hc
   have hH : H = M ^ 2 + V := h2
   have hsK : Real.sqrt K0 ^ 2 = K0 := Real.sq_sqrt hK
@@ -94,10 +98,12 @@ theorem fourth_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volu
       nlinarith
     have e2 : 4 * M ^ 2 * V ≤ H ^ 2 := by rw [hH]; nlinarith [sq_nonneg (M ^ 2 - V)]
     have e3 : (4 * M * T) ^ 2 ≤ (2 * Real.sqrt K0 * H ^ 2) ^ 2 := by
-      have : 16 * M ^ 2 * V * (K0 * H ^ 2) ≤ 4 * K0 * H ^ 2 * H ^ 2 := by
+      have h1 : 16 * M ^ 2 * V * (K0 * H ^ 2) ≤ 4 * K0 * H ^ 2 * H ^ 2 := by
         have := mul_le_mul_of_nonneg_left e2 (by positivity : (0 : ℝ) ≤ 4 * K0 * H ^ 2)
         nlinarith
-      nlinarith
+      have h2 : (2 * Real.sqrt K0 * H ^ 2) ^ 2 = 4 * K0 * H ^ 2 * H ^ 2 := by
+        rw [mul_pow, mul_pow, hsK]; ring
+      linarith
     have e4 : 0 ≤ 2 * Real.sqrt K0 * H ^ 2 := by positivity
     nlinarith [sq_nonneg (4 * M * T - 2 * Real.sqrt K0 * H ^ 2), sq_nonneg (4 * M * T + 2 * Real.sqrt K0 * H ^ 2)]
   have h3 : M ^ 4 + 6 * M ^ 2 * V ≤ 3 * H ^ 2 := by rw [hH]; nlinarith [sq_nonneg (M ^ 2), sq_nonneg V]
@@ -117,7 +123,9 @@ theorem small_ball {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume 
     integral_congr_ae (hz.mono fun ω h => by simp only [h])
   have eset : volume.real {ω | l * (A * D) ≤ y ω ^ 2} = volume.real {ω | l * (A * D) ≤ z ω ^ 2} := by
     simp only [Measure.real]
-    exact congrArg ENNReal.toReal (measure_congr (hz.mono fun ω h => by simp only [h]; rfl))
+    refine congrArg ENNReal.toReal (measure_congr (hz.mono fun ω h => ?_))
+    show (l * (A * D) ≤ y ω ^ 2) = (l * (A * D) ≤ z ω ^ 2)
+    rw [h]
   have h2 : ∫ ω, y ω ^ 2 = ∫ ω, z ω ^ 2 := eint fun x => x ^ 2
   have h4 : ∫ ω, y ω ^ 4 = ∫ ω, z ω ^ 4 := eint fun x => x ^ 4
   have hcz : ∫ ω, (z ω - ∫ ω', z ω') ^ 4 ≤ K0 * (∫ ω, z ω ^ 2) ^ 2 := by
@@ -151,7 +159,7 @@ theorem small_ball {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume 
   have hY4pos : 0 < ∫ ω, z ω ^ 4 := by
     have : H ^ 2 ≤ ∫ ω, z ω ^ 4 := by
       have hvar := variance_nonneg Y volume
-      rw [variance_def' hY2] at hvar
+      rw [variance_eq_sub hY2] at hvar
       simp only [Pi.pow_apply, Y, ← pow_mul] at hvar
       linarith
     nlinarith
@@ -166,7 +174,7 @@ theorem small_ball {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume 
 lemma sum_fourth {Ω ι : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] [DecidableEq ι]
     {X : ι → Ω → ℝ} (hind : iIndepFun X) (hL : ∀ i, MemLp (X i) 4) (h0 : ∀ i, ∫ ω, X i ω = 0) (s : Finset ι) :
     MemLp (∑ i ∈ s, X i) 4 ∧ ∫ ω, (∑ i ∈ s, X i) ω ^ 2 = ∑ i ∈ s, ∫ ω, X i ω ^ 2 ∧
-      ∫ ω, (∑ i ∈ s, X i) ω ^ 4 = ∑ i ∈ s, ∫ ω, X i ω ^ 4
+      ∫ ω, (∑ i ∈ s, X i) ω ^ 4 = (∑ i ∈ s, ∫ ω, X i ω ^ 4)
         + 3 * ((∑ i ∈ s, ∫ ω, X i ω ^ 2) ^ 2 - ∑ i ∈ s, (∫ ω, X i ω ^ 2) ^ 2) := by
   induction s using Finset.induction_on with
   | empty => simp
@@ -194,7 +202,8 @@ lemma sum_fourth {Ω ι : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume
     have hE1 : ∫ ω, X a ω ^ 1 = 0 := by simpa using h0 a
     have hS1 : ∫ ω, S ω ^ 1 = 0 := by simpa using hES
     have hsum : ∑ i ∈ insert a s, X i = X a + S := by rw [Finset.sum_insert ha]
-    rw [hsum, Finset.sum_insert ha, Finset.sum_insert ha]
+    rw [hsum]
+    simp only [Finset.sum_insert ha]
     refine ⟨hT.add hS, ?_, ?_⟩
     · have hpt : ∀ ω, (X a + S) ω ^ 2 = S ω ^ 2 + 2 * (S ω ^ 1 * X a ω ^ 1) + X a ω ^ 2 := by
         intro ω
@@ -248,30 +257,23 @@ theorem central_fourth_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasur
   simp_rw [hcentre]
   rw [h4ξ]
   -- per-term moments
-  have iZ := fun j k (hk : k ≤ 4) => Rate.integrable_pow_of_memLp_four (hZ j) hk
-  have hv : ∀ j, ∫ ω, ξ j ω ^ 2 = ∫ ω, Z j ω ^ 2 - μ j ^ 2 := fun j => by
-    have hpt : ∀ ω, ξ j ω ^ 2 = Z j ω ^ 2 - 2 * μ j * Z j ω ^ 1 + μ j ^ 2 := fun ω => by simp only [hξ]; ring
-    simp_rw [hpt]
-    rw [integral_add ((iZ j 2 (by norm_num)).sub ((iZ j 1 (by norm_num)).const_mul _)) (integrable_const _),
-      integral_sub (iZ j 2 (by norm_num)) ((iZ j 1 (by norm_num)).const_mul _), integral_const_mul]
-    simp [hμ]
+  have hZ1 : ∀ j, ∫ ω, Z j ω = μ j := fun j => rfl
+  have hv : ∀ j, ∫ ω, ξ j ω ^ 2 = (∫ ω, Z j ω ^ 2) - μ j ^ 2 := fun j => by
+    have e : ∀ ω, ξ j ω ^ 2 = μ j ^ 2 + (-2 * μ j) * Z j ω + 1 * Z j ω ^ 2 + 0 * Z j ω ^ 3 + 0 * Z j ω ^ 4 :=
+      fun ω => by simp only [hξ]; ring
+    simp_rw [e]
+    rw [integral_poly _ (hZ j), hZ1]
     ring
   have hq : ∀ j, ∫ ω, ξ j ω ^ 4
-      = ∫ ω, Z j ω ^ 4 - 4 * μ j * ∫ ω, Z j ω ^ 3 + 6 * μ j ^ 2 * ∫ ω, Z j ω ^ 2 - 3 * μ j ^ 4 := fun j => by
-    have hpt : ∀ ω, ξ j ω ^ 4 = Z j ω ^ 4 - 4 * μ j * Z j ω ^ 3 + 6 * μ j ^ 2 * Z j ω ^ 2
-        - 4 * μ j ^ 3 * Z j ω ^ 1 + μ j ^ 4 := fun ω => by simp only [hξ]; ring
-    simp_rw [hpt]
-    have a1 := iZ j 4 le_rfl
-    have a2 := (iZ j 3 (by norm_num)).const_mul (4 * μ j)
-    have a3 := (iZ j 2 (by norm_num)).const_mul (6 * μ j ^ 2)
-    have a4 := (iZ j 1 (by norm_num)).const_mul (4 * μ j ^ 3)
-    rw [integral_add (((a1.sub a2).add a3).sub a4) (integrable_const _), integral_sub ((a1.sub a2).add a3) a4,
-      integral_add (a1.sub a2) a3, integral_sub a1 a2, integral_const_mul, integral_const_mul, integral_const_mul]
-    simp [hμ]
+      = (∫ ω, Z j ω ^ 4) - 4 * μ j * (∫ ω, Z j ω ^ 3) + 6 * μ j ^ 2 * (∫ ω, Z j ω ^ 2) - 3 * μ j ^ 4 := fun j => by
+    have e : ∀ ω, ξ j ω ^ 4 = μ j ^ 4 + (-4 * μ j ^ 3) * Z j ω + (6 * μ j ^ 2) * Z j ω ^ 2
+        + (-4 * μ j) * Z j ω ^ 3 + 1 * Z j ω ^ 4 := fun ω => by simp only [hξ]; ring
+    simp_rw [e]
+    rw [integral_poly _ (hZ j), hZ1]
     ring
   have hμ2 : ∀ j, μ j ^ 2 ≤ ∫ ω, Z j ω ^ 2 := fun j => by
     have hvar := variance_nonneg (Z j) volume
-    rw [variance_def' ((hZ j).mono_exponent (by norm_num))] at hvar
+    rw [variance_eq_sub ((hZ j).mono_exponent (by norm_num))] at hvar
     simp only [Pi.pow_apply] at hvar
     simp only [hμ]
     linarith
@@ -300,13 +302,17 @@ theorem central_fourth_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasur
   have hcross : (∑ j, v j) ^ 2 - ∑ j, v j ^ 2 ≤ n * (n - 1) := by
     have : (∑ j, v j) ^ 2 * (n - 1) ≤ n ^ 2 * (n - 1) :=
       mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hS0 hS 2) (by linarith)
-    nlinarith
+    have hn0 : (0 : ℝ) < n := by linarith
+    have h1 : (n : ℝ) * ((∑ j, v j) ^ 2 - ∑ j, v j ^ 2) ≤ n * (n * (n - 1)) := by nlinarith [hsq, this]
+    exact le_of_mul_le_mul_left h1 hn0
   have hQsum : ∑ j, ∫ ω, ξ j ω ^ 4 ≤ n * (κ + 3) := by
     calc ∑ j, ∫ ω, ξ j ω ^ 4 ≤ ∑ _j : Fin n, (κ + 3) := Finset.sum_le_sum fun j _ => hqj j
-      _ = n * (κ + 3) := by simp
-  have hfin : ∑ j, ∫ ω, ξ j ω ^ 4 + 3 * ((∑ j, v j) ^ 2 - ∑ j, v j ^ 2) ≤ (κ + 3) * n ^ 2 := by nlinarith
+      _ = n * (κ + 3) := by simp; ring
+  have hfin : (∑ j, ∫ ω, ξ j ω ^ 4) + 3 * ((∑ j, v j) ^ 2 - ∑ j, v j ^ 2) ≤ (κ + 3) * n ^ 2 := by
+    have hnn : (n : ℝ) ≤ n ^ 2 := by nlinarith
+    nlinarith [mul_le_mul_of_nonneg_left hnn hκ]
   have hHτ : (τ * n) ^ 2 ≤ (∫ ω, (∑ j, Z j ω) ^ 2) ^ 2 := pow_le_pow_left₀ (by positivity) hH 2
-  calc ∑ j, ∫ ω, ξ j ω ^ 4 + 3 * ((∑ j, v j) ^ 2 - ∑ j, v j ^ 2) ≤ (κ + 3) * n ^ 2 := hfin
+  calc (∑ j, ∫ ω, ξ j ω ^ 4) + 3 * ((∑ j, v j) ^ 2 - ∑ j, v j ^ 2) ≤ (κ + 3) * n ^ 2 := hfin
     _ = (κ + 3) / τ ^ 2 * (τ * n) ^ 2 := by field_simp
     _ ≤ (κ + 3) / τ ^ 2 * (∫ ω, (∑ j, Z j ω) ^ 2) ^ 2 := mul_le_mul_of_nonneg_left hHτ (by positivity)
 

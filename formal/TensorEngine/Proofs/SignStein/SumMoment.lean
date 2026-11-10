@@ -1,7 +1,8 @@
 /- Second moment of a sign update's row action y = Σ_j Z_j (Z_j = x_j sign G_j): the exact law E y² = n + n(n-1)μ²
    for independent pairs (claim `sign_response_sum`), and the bounds of claim `sign_sum_second_moment`. -/
 import Mathlib.Probability.Independence.Integration
-import Mathlib.Probability.Moments.Basic
+import Mathlib.Probability.Moments.Variance
+import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory
@@ -20,33 +21,44 @@ lemma offdiag_const {n : ℕ} (c : ℝ) : ∑ j : Fin n, ∑ k : Fin n, (if j = 
 lemma sq_sum_expand {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ}
     (Z : Fin n → Ω → ℝ) (hZ : ∀ j, MemLp (Z j) 2) (hind : ∀ j k, j ≠ k → IndepFun (Z j) (Z k)) :
     ∫ ω, (∑ j, Z j ω) ^ 2
-      = ∑ j, ∫ ω, Z j ω ^ 2 + ∑ j, ∑ k, (if j = k then 0 else (∫ ω, Z j ω) * ∫ ω, Z k ω) := by
+      = ∑ j, (∫ ω, Z j ω ^ 2) + ∑ j, ∑ k, (if j = k then 0 else (∫ ω, Z j ω) * ∫ ω, Z k ω) := by
   have hint : ∀ j k, Integrable (fun ω => Z j ω * Z k ω) := fun j k => (hZ j).integrable_mul (hZ k)
   have e1 : ∫ ω, (∑ j, Z j ω) ^ 2 = ∑ j, ∑ k, ∫ ω, Z j ω * Z k ω := by
     simp_rw [sq, Finset.sum_mul_sum]
     rw [integral_finsetSum _ fun j _ => integrable_finsetSum _ fun k _ => hint j k]
     exact Finset.sum_congr rfl fun j _ => integral_finsetSum _ fun k _ => hint j k
   have e2 : ∀ j k, ∫ ω, Z j ω * Z k ω
-      = (if j = k then ∫ ω, Z j ω ^ 2 else 0) + (if j = k then 0 else (∫ ω, Z j ω) * ∫ ω, Z k ω) := by
+      = (if j = k then (∫ ω, Z j ω ^ 2) else 0) + (if j = k then 0 else (∫ ω, Z j ω) * ∫ ω, Z k ω) := by
     intro j k
     by_cases h : j = k
     · subst h
       simp only [if_true, add_zero, sq]
     · simp only [h, if_false, zero_add]
       exact (hind j k h).integral_fun_mul_eq_mul_integral (hZ j).aestronglyMeasurable (hZ k).aestronglyMeasurable
-  rw [e1]
-  simp_rw [e2, Finset.sum_add_distrib, Finset.sum_ite_eq, Finset.mem_univ, if_true]
+  rw [e1, Finset.sum_congr rfl fun j _ => (Finset.sum_congr rfl fun k _ => e2 j k).trans Finset.sum_add_distrib,
+    Finset.sum_add_distrib]
+  congr 1
+  exact Finset.sum_congr rfl fun j _ => by simp
 
 /-- The same expansion as centred second moments plus the square of the mean. -/
 lemma sq_sum_eq_var_add_mean {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ}
     (Z : Fin n → Ω → ℝ) (hZ : ∀ j, MemLp (Z j) 2) (hind : ∀ j k, j ≠ k → IndepFun (Z j) (Z k)) :
-    ∫ ω, (∑ j, Z j ω) ^ 2 = ∑ j, (∫ ω, Z j ω ^ 2 - (∫ ω, Z j ω) ^ 2) + (∑ j, ∫ ω, Z j ω) ^ 2 := by
+    ∫ ω, (∑ j, Z j ω) ^ 2 = ∑ j, ((∫ ω, Z j ω ^ 2) - (∫ ω, Z j ω) ^ 2) + (∑ j, ∫ ω, Z j ω) ^ 2 := by
   rw [sq_sum_expand Z hZ hind]
   have h : ∀ j k, (if j = k then 0 else (∫ ω, Z j ω) * ∫ ω, Z k ω)
       = (∫ ω, Z j ω) * (∫ ω, Z k ω) - (if j = k then (∫ ω, Z j ω) * ∫ ω, Z k ω else 0) := fun j k => by
     split_ifs <;> ring
   simp_rw [h, Finset.sum_sub_distrib, Finset.sum_ite_eq, Finset.mem_univ, if_true, ← Finset.sum_mul_sum, sq]
   ring
+
+/-- Pairwise independent L² terms with E Z_j² = 1 and E Z_j = μ: E (Σ Z_j)² = n + n(n-1)μ². -/
+lemma sum_sq_of_moments {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ}
+    (Z : Fin n → Ω → ℝ) (μ : ℝ) (hZ : ∀ j, MemLp (Z j) 2) (hind : ∀ j k, j ≠ k → IndepFun (Z j) (Z k))
+    (h2 : ∀ j, ∫ ω, Z j ω ^ 2 = 1) (hμ : ∀ j, ∫ ω, Z j ω = μ) :
+    ∫ ω, (∑ j, Z j ω) ^ 2 = n + n * (n - 1) * μ ^ 2 := by
+  rw [sq_sum_expand Z hZ hind]
+  simp only [h2, hμ, ← sq, offdiag_const, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+    mul_one]
 
 /-- **Exact response law**: independent pairs (x_j, G_j), E x_j² = 1, G_j ≠ 0 a.s., common response μ = E x_j sign G_j:
     E (Σ_j x_j sign G_j)² = n + n(n-1)μ². -/
@@ -71,11 +83,7 @@ theorem response_sum {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
     rw [← h2 j]
     refine integral_congr_ae ((h0 j).mono fun ω h => ?_)
     simp only [hZdef, mul_pow, Updates.real_sign_sq_of_ne_zero h, mul_one]
-  have hsum : ∫ ω, (∑ j, X j ω * Real.sign (G j ω)) ^ 2 = ∫ ω, (∑ j, Z j ω) ^ 2 := rfl
-  rw [hsum, sq_sum_expand Z hZ hindZ]
-  simp_rw [h2Z]
-  simp only [hZdef, hμ, ← sq, offdiag_const, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-    mul_one]
+  exact sum_sq_of_moments Z μ hZ hindZ h2Z hμ
 
 /-- **Second moment, independent terms** (eq. (2)): τ ≤ E Z_j² ≤ 1 and aligned means aρ ≤ s E Z_j ≤ bρ. -/
 theorem second_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -113,9 +121,11 @@ theorem second_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volu
               · rw [hprod, sq]
                 exact mul_le_mul (hμ j).2 (hμ k).2 (ht k) ((ht j).trans (hμ j).2)
         _ = _ := by rw [offdiag_const]; ring
+  have ea : (a * ρ) ^ 2 * (n * (n - 1)) = a ^ 2 * (n * (n - 1)) * ρ ^ 2 := by ring
+  have eb : (b * ρ) ^ 2 * (n * (n - 1)) = b ^ 2 * (n * (n - 1)) * ρ ^ 2 := by ring
   constructor
-  · nlinarith [hd.1, ho.1]
-  · nlinarith [hd.2, ho.2]
+  · linarith [hd.1, ho.1]
+  · linarith [hd.2, ho.2]
 
 /-- The bounds of `second_moment` in units of the rule's prediction D = n + n²ρ² (ρ² ≤ 1). -/
 theorem second_moment_diluted (n : ℕ) (τ a b ρ H : ℝ) (hτ : 0 ≤ τ) (hρ : ρ ^ 2 ≤ 1)
@@ -164,7 +174,7 @@ theorem second_moment_dependent {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
     integral_finsetSum _ fun j _ => (hZ j).integrable one_le_two
   constructor
   · have hvar := variance_nonneg (fun ω => ∑ j, Z j ω) volume
-    rw [variance_def' hy] at hvar
+    rw [variance_eq_sub hy] at hvar
     have hsq : (∫ ω, ∑ j, Z j ω) ^ 2 ≤ ∫ ω, (∑ j, Z j ω) ^ 2 := by
       simp only [Pi.pow_apply] at hvar
       linarith
@@ -174,7 +184,7 @@ theorem second_moment_dependent {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
         _ ≤ _ := Finset.sum_le_sum fun j _ => hμ j
     have h0 : 0 ≤ n * (a * ρ) := mul_nonneg hn (mul_nonneg ha hρ)
     have : (n * (a * ρ)) ^ 2 ≤ (s * ∫ ω, ∑ j, Z j ω) ^ 2 := pow_le_pow_left₀ h0 hlow 2
-    rw [mul_pow, hs, one_mul] at this
+    rw [mul_pow s, hs, one_mul] at this
     nlinarith
   · have hpt : ∀ ω, (∑ j, Z j ω) ^ 2 ≤ n * ∑ j, Z j ω ^ 2 := fun ω => by
       simpa using (sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := fun j => Z j ω))

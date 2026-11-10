@@ -3,6 +3,8 @@
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 import Mathlib.Data.Fin.VecNotation
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Analysis.Real.Pi.Bounds
 
 namespace TensorEngine.SignStein
 
@@ -44,7 +46,6 @@ theorem diagonal {P : ℕ} (σ g : Fin P → ℝ) (i : Fin P) (hi : g i * σ i �
   refine ⟨?_, fun m M hm hb => ?_⟩
   · rw [hQ, hγ, ← Finset.sum_div]
     field_simp
-    ring
   · have hM : 0 < M := lt_of_lt_of_le hm ((hb i).1.trans (hb i).2)
     have hsq : ∀ p, m ^ 2 ≤ (g p * σ p) ^ 2 ∧ (g p * σ p) ^ 2 ≤ M ^ 2 := fun p => by
       rw [← sq_abs (g p * σ p)]
@@ -80,7 +81,7 @@ theorem equicorrelated {P : ℕ} (S : Fin P → Fin P → ℝ) (g : Fin P → �
     rw [Real.sqrt_mul (hd p)] at h
     have := mul_nonneg (hg p) (hg q)
     nlinarith
-  have hγ : ρ₀ * Real.sqrt (S i i) * T ≤ ∑ p, S i p * g p := by
+  have hγ' : ρ₀ * Real.sqrt (S i i) * T ≤ ∑ p, S i p * g p := by
     rw [hT, Finset.mul_sum]
     refine Finset.sum_le_sum fun p _ => ?_
     have h := hcor p
@@ -88,10 +89,10 @@ theorem equicorrelated {P : ℕ} (S : Fin P → Fin P → ℝ) (g : Fin P → �
     have := hg p
     nlinarith
   have hl0 : 0 ≤ ρ₀ * Real.sqrt (S i i) * T := by positivity
-  have hγpos : 0 < ∑ p, S i p * g p := lt_of_le_of_ne (hl0.trans hγ) (Ne.symm hγ)
+  have hγpos : 0 < ∑ p, S i p * g p := lt_of_le_of_ne (hl0.trans hγ') (Ne.symm hγ)
   have hsq : Real.sqrt (S i i) ^ 2 = S i i := Real.sq_sqrt hS.le
   rw [div_le_div_iff₀ (pow_pos hγpos 2) (pow_pos hρ 2)]
-  have h1 : (ρ₀ * Real.sqrt (S i i) * T) ^ 2 ≤ (∑ p, S i p * g p) ^ 2 := pow_le_pow_left₀ hl0 hγ 2
+  have h1 : (ρ₀ * Real.sqrt (S i i) * T) ^ 2 ≤ (∑ p, S i p * g p) ^ 2 := pow_le_pow_left₀ hl0 hγ' 2
   have h2 : (ρ₀ * Real.sqrt (S i i) * T) ^ 2 = ρ₀ ^ 2 * S i i * T ^ 2 := by rw [mul_pow, mul_pow, hsq]
   have h3 : (∑ p, ∑ q, g p * g q * S p q) * S i i * ρ₀ ^ 2 ≤ T ^ 2 * S i i * ρ₀ ^ 2 := by
     have : 0 ≤ S i i * ρ₀ ^ 2 := by positivity
@@ -105,12 +106,11 @@ theorem vanishing_covariance (ε : ℝ) (hε : ε ≠ 0) :
       (∑ p, ∑ q, ![ε, 0] p * ![ε, 0] q * S p q) * S 0 0 / (∑ p, S 0 p * ![ε, 0] p) ^ 2 = 1) ∧
     (∑ p, ∑ q, ![ε, 1] p * ![ε, 1] q * S p q) * S 0 0 / (∑ p, S 0 p * ![ε, 1] p) ^ 2 = 1 + 1 / ε ^ 2 := by
   intro S
-  simp only [S, Fin.sum_univ_two, Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.head_cons]
+  simp only [S, Fin.sum_univ_two, Fin.isValue, Matrix.cons_val_zero, Matrix.cons_val_one]
   norm_num
   refine ⟨?_, ?_⟩
   · field_simp
   · field_simp
-    ring
 
 /-- The Gaussian sum n + (2/π) n(n-1)ρ² lies in [D/2, D]. -/
 theorem gaussian_sum_diluted (n : ℕ) (ρ : ℝ) (hρ : ρ ^ 2 ≤ 1) :

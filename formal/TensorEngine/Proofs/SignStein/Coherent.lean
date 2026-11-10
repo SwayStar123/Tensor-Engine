@@ -21,17 +21,17 @@ theorem coherent {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : 
   set M := ∫ ω, y ω with hM
   -- Var y ≤ n
   have hvar : variance y volume ≤ n := by
-    rw [variance_def' hy]
+    rw [variance_eq_sub hy]
     have e := sq_sum_eq_var_add_mean Z hZ hind
     have h1 : ∫ ω, (y ^ 2) ω = ∫ ω, (∑ j, Z j ω) ^ 2 := rfl
     rw [h1, e, ← hmean]
-    have : ∑ j, (∫ ω, Z j ω ^ 2 - (∫ ω, Z j ω) ^ 2) ≤ ∑ _j : Fin n, (1 : ℝ) :=
+    have : ∑ j, ((∫ ω, Z j ω ^ 2) - (∫ ω, Z j ω) ^ 2) ≤ ∑ _j : Fin n, (1 : ℝ) :=
       Finset.sum_le_sum fun j _ => by nlinarith [h2 j, sq_nonneg (∫ ω, Z j ω)]
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one] at this
     linarith
   -- |M| ≥ n a ρ > 0
   have hlow : n * (a * ρ) ≤ s * M := by
-    rw [hM, hmean, Finset.mul_sum]
+    rw [hmean, Finset.mul_sum]
     calc (n : ℝ) * (a * ρ) = ∑ _j : Fin n, a * ρ := by simp
       _ ≤ _ := Finset.sum_le_sum fun j _ => hμ j
   have hnr : 0 < n * ρ ^ 2 := by

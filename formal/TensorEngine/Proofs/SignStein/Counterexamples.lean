@@ -4,6 +4,8 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import Mathlib.Basic.Real.Sign
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.MeasureTheory.Measure.Real
+import Mathlib.Analysis.Real.Pi.Bounds
 
 open MeasureTheory ProbabilityTheory
 
@@ -46,6 +48,7 @@ theorem rademacher_cancel {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (
     intro Z hZ hp hm
     rw [measureReal_compl ((hs Z 1 hZ).union (hs Z (-1) hZ)), measureReal_union (hdis Z) (hs Z (-1) hZ), hp, hm]
     simp
+    norm_num
   have hN := measureReal_union_le (μ := volume) (A₁ ∪ B₁)ᶜ (A₂ ∪ B₂)ᶜ
   rw [hnull Z₁ hm₁ h₁p h₁m, hnull Z₂ hm₂ h₂p h₂m] at hN
   have hzero : MeasurableSet {ω | Z₁ ω + Z₂ ω = 0} := (hm₁.add hm₂) (measurableSet_singleton 0)
@@ -117,8 +120,7 @@ theorem kurtosis_family (K : ℝ) (hK : 3 ≤ K) :
   · have hr' := abs_lt.1 hr
     rw [Real.sign_of_pos (by linarith), Real.sign_of_neg (by linarith)]
     field_simp
-    rw [hs]
-    ring
+    nlinarith [hs]
   · rw [show (1 : ℝ) ^ 2 + 1 = 2 by norm_num, Real.sqrt_div' 2 hK0.le]
     field_simp
 
@@ -132,8 +134,10 @@ theorem shared_remainder (m : ℕ) (X : Fin (2 * m) → ℝ) (c r : ℝ) (hX : �
     intro j
     have e : c * X j + (if (j : ℕ) < m then 1 else -1) * X j * r = X j * (c + (if (j : ℕ) < m then 1 else -1) * r) := by
       ring
-    rw [e, Real.sign_mul]
-    rcases hX j with h | h <;> rw [h] <;> simp [g, Real.sign_neg, Real.sign_one]
+    rw [e]
+    rcases hX j with h | h <;> rw [h]
+    · simp [g]
+    · simp only [g, neg_one_mul, Real.sign_neg, neg_neg]
   rw [Finset.sum_congr rfl fun j _ => hterm j, Fin.sum_univ_eq_sum_range g (2 * m), two_mul, Finset.sum_range_add]
   have h1 : ∑ x ∈ Finset.range m, g x = m * Real.sign (c + r) := by
     rw [Finset.sum_congr rfl fun x hx => show g x = Real.sign (c + r) by
