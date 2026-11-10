@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, parameterize, solve
-from tensor_engine.assumptions import NotMaximal
+from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.model_zoo.models import hourglass, readout_into_stack, two_stage_stack
 from tensor_engine.primitives.route import moe_block
 
@@ -73,6 +73,18 @@ def test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it():
     exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"outer": 32, "inner": 32, "depth_a": 2, "depth_b": 2})
     assert str(issue) in str(exported)
     assert stated(d, "inits held on joint rays").statement.startswith("a.down, a.up, b.up, embed, head: ")
+
+
+def test_a_crossed_init_held_above_its_joint_bound_is_not_derived():
+    """The held init is the product of per-axis minima, below the joint bound by construction, so a held init above that
+    bound is not reachable from a derivation (a held sigma would be): `_crossed_init_held` reports it `NotDerived`."""
+    graph = two_stage_stack()
+    d = derive_for(graph, ADAM)
+    uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
+    bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
+    assert isinstance(solve._crossed_init_held(graph, "merge", d.params["merge"].sigma, "why"), NotMaximal)
+    above = solve._crossed_init_held(graph, "merge", bound + Mono.of(width=1, outer=1), "why")
+    assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds the largest stable init" in above
 
 
 def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():
