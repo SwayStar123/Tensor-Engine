@@ -4337,7 +4337,20 @@ def evaluate_with_shares(graph: Graph, scales: dict[str, ParamScales], assumptio
     """`evaluate_resolved` at the built shares its result implies where ``assumptions`` leave them None
     (`_derived_propagation`; unsettled shares are an issue starting `UNSETTLED_SHARES`), returned unsettled as a
     diagnostic (`Derivation.unsettled`): the caller reads `Derivation.settled`."""
-    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+    with _provenance_scope():
+        return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors, unsettled=True))
+
+
+@contextmanager
+def _provenance_scope():
+    """An evaluation outside a derivation's `provenance.memoized` scope opens one at no zero set (the default it reads
+    anyway), so the init provenance its stream updates' write means read is computed once, not per evaluation."""
+    from .provenance import memoized, memoized_state     # cycle: provenance imports solve
+    if memoized_state() is not None:
+        yield
+        return
+    with memoized({}):
+        yield
 
 
 UNSETTLED_SHARES = "the built shares of the changes "
@@ -4826,6 +4839,12 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``."""
+    with _provenance_scope():
+        return _resolved(graph, scales, assumptions, factors, unsettled)
+
+
+def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
+              unsettled: bool) -> Derivation:
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():

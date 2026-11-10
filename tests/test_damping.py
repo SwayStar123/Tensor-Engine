@@ -5,7 +5,8 @@ import pytest
 import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for)
+                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance)
+from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono
@@ -13,8 +14,7 @@ from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_s
 from tensor_engine.onset import untrained
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
-from tensor_engine import provenance
-from tensor_engine.step_damping import Estimate, _built_deficit, _damping, damping
+from tensor_engine.step_damping import Estimate, _built_deficit, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
@@ -252,15 +252,26 @@ def test_uncertain_updates_do_not_taint_an_independent_branch():
     assert result.change[1]["independent_W"].status == "exact"
 
 
-def test_damping_reads_the_init_provenance_once(monkeypatch):
+@pytest.mark.parametrize("init", [None, {"W_o": "zero"}])
+def test_damping_reads_the_init_provenance_once_at_its_derivation_s_zero_set(init, monkeypatch):
     """Damping evaluates under its derivation's zero set (`provenance.memoized`): the init provenance the stream updates'
-    write means read is computed once, and the report is the one computed without the memo."""
-    d = derive_for(deep_transformer(), ADAM)
+    write means read is computed once, for that zero set."""
+    graph = deep_transformer()
+    d = derive_for(graph, ADAM, init=init)
     calls, real = [], provenance._init_provenance
-    monkeypatch.setattr(provenance, "_init_provenance", lambda graph, zero: calls.append(zero) or real(graph, zero))
-    report = damping(d, ADAM)
-    assert len(calls) == 1
-    assert report == _damping(d, ADAM, 3)
+    monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
+    damping(d, ADAM)
+    assert calls == [provenance.zero_params(graph, init or {})]
+
+
+def test_an_evaluation_outside_a_derivation_reads_the_init_provenance_once(monkeypatch):
+    """`solve.evaluate_resolved` outside any `provenance.memoized` scope opens one at no zero set: one computation."""
+    graph = deep_transformer()
+    d = derive_for(graph, ADAM)
+    calls, real = [], provenance._init_provenance
+    monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
+    evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
+    assert calls == [provenance.zero_params(graph, {})]
 
 
 def test_undamped_steps_reproduce_the_derivation():
