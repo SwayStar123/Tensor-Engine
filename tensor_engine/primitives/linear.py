@@ -211,13 +211,10 @@ class Linear(Primitive):
     def certificates(self, op):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
 
-    def transposed_input(self, op, index):
-        # dx = factor W^T dy into x, the one input W multiplies (a grouped use: the stacked members' W^T, or each
-        # member's own), W growing on both sides (a NETSOR⊤ matrix: with a fixed fan-out, W^T dy is a finite sum of
-        # W's columns weighted by dy, which depends on W through the forward); a convolution's matrix repeats its
-        # kernel over positions, a lookup reads a table row: neither is one iid matrix
-        return (index == 0 and "kernel" not in op.attrs and "embedding" not in op.attrs
-                and provenance.kind_of(op.param) == "nn")
+    def matrix_input(self, op, index):
+        # y = factor W x (or W^T x) from x, the one input W multiplies (a grouped use: each member's own); a
+        # convolution's matrix repeats its kernel over positions, a lookup reads a table row: neither is one iid matrix
+        return index == 0 and "kernel" not in op.attrs and "embedding" not in op.attrs
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

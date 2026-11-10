@@ -21,6 +21,7 @@ class Add(Primitive):
     equivariant = True
     affine = True
     sums_operands = True
+    plain_sum = True
 
     def axis_links(self, op):
         return same_axes(op, [0, 1])

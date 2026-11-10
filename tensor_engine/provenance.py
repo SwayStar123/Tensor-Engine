@@ -600,7 +600,7 @@ UNCORRELATED_COORDINATES = Stated(
 
 def noncancelling(found: list[Correlated]) -> Stated:
     """NONCANCELLING for the ops ``found`` whose exponents it covers."""
-    ops = ", ".join(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
+    ops = ", ".join(dict.fromkeys(c.op for c in found if (not c.derived or c.growing) and c.certificate is None))
     return replace(NONCANCELLING, statement=f"{ops}: {NONCANCELLING.statement}")
 
 
@@ -613,7 +613,8 @@ class Correlated:
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
-    ``across``: a meeting only across positions (not at the same ones)."""
+    ``across``: a meeting only across positions (not at the same ones); ``certificate``: a proof that its sum does not
+    cancel at init (`noncancellation.forward_innovation`): NONCANCELLING is not stated for it."""
     op: str
     kind: str
     reason: str
@@ -626,6 +627,7 @@ class Correlated:
     logits: str | None = None
     count: Mono | None = None
     across: bool = False
+    certificate: object | None = None
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -658,8 +660,10 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
+    from . import measurable, noncancellation       # cycle: both read provenance
     from .primitives import of
     prov = init_provenance(graph, init)
+    facts = measurable.analyse(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
@@ -699,7 +703,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 odd = not unknown and odd_product(without_sources(prov.parity[a.name], pretrained),
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
-                       sorted(set(met or coupled) | set(unknown)), uncorrelated=odd)
+                       sorted(set(met or coupled) | set(unknown)), uncorrelated=odd,
+                       certificate=noncancellation.forward_innovation(op, (i, j), facts))
                 met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
@@ -770,7 +775,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          derived=True) for c in prov.contractions if c.coherent]
     if any(not c.derived or c.growing for c in found):     # a coherent average reads its terms' products too
         from .scalar_maps import GAUSSIAN_SOURCE, scalar_maps     # cycle: scalar_maps reads provenance
-        stated += [noncancelling(found)] + [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
+        stated += [noncancelling(found)] * any((not c.derived or c.growing) and c.certificate is None for c in found)
+        stated += [GAUSSIAN_SOURCE] * bool(scalar_maps(graph, prov, {c.op for c in found}))
     from .own_rows import OWN_ROW, own_rows                         # cycle: own_rows reads provenance
     stated += [OWN_ROW] * any(row.missing is None for row in own_rows(graph, prov).values())
     stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),

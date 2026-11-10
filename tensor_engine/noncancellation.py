@@ -1,6 +1,7 @@
 """Certificates that the co-leading attained gradient contributions summed at a tensor do not cancel: a proof at that
-sum from graph structure alone, read in place of `assumptions.attained_part_uncancelled` there (`solve._summed_rest`).
-Each kind cites the claim proving it; `_innovation` states the conditions of its use."""
+sum from graph structure alone, read in place of `assumptions.attained_part_uncancelled` there (`solve._summed_rest`);
+and that a plain sum's correlated operands do not cancel at init (`forward_innovation`), read in place of
+`provenance.NONCANCELLING` there. Each kind cites the claim proving it; `_innovation` states the conditions of its use."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -51,7 +52,8 @@ def _apart(a: dict, b: dict) -> bool:
 
 
 def _innovation(reads: list[Read], sizes: list, scales: dict, assumptions: Assumptions) -> Certificate | None:
-    """At init, some read is a transposed use (`Primitive.transposed_input`: W^T g, W growing on both sides) of a
+    """At init, some read is a transposed use (`Primitive.matrix_input`: W^T g) of a W growing on both sides in width
+    (with a fixed fan-out W^T g is a finite sum of W's columns weighted by g, which depends on W through the forward), a
     random draw (`random_draw`), used once in the unrolled program (not tied, not depth-tied): by NETSOR⊤'s master
     theorem (claims.NETSOR_TRANSPOSE_MASTER_THEOREM) it adds a fresh a* xi that no sibling reads, so the sum's second
     moment is at least a*², that contribution's CLT size: a floor of the sum only where that size is at least every
@@ -62,7 +64,34 @@ def _innovation(reads: list[Read], sizes: list, scales: dict, assumptions: Assum
         return None
     for (op, i), size in zip(reads, sizes):
         p = op.param
-        if (p is not None and all(other.le(size) for other in sizes) and not p.tied and primitives.of(op).transposed_input(op, i) and random_draw(op)
+        if (p is not None and all(other.le(size) for other in sizes) and not p.tied and primitives.of(op).matrix_input(op, i)
+                and provenance.kind_of(p) == "nn" and random_draw(op)
                 and RANDOM_BACKWARD_INDEPENDENCE in provenance.backward_reads(op, assumptions, scales)[i]):
             return Certificate("innovation", NONCANCEL_INNOVATION)
+    return None
+
+
+def forward_innovation(op: Op, pair: tuple[int, int], facts) -> Certificate | None:
+    """At init, ``op`` is a plain sum (`Primitive.plain_sum`) and one operand of ``pair`` is W z (`Primitive.matrix_input`)
+    for a random draw (`random_draw`) not tied, its rows growing along some axis, which z, the other operand s and every other input are independent of
+    (`measurable` atoms, ``facts``). Given everything but W, W z's rows are iid centred Gaussians N(0, k^2 G) (G: z's
+    Gram over positions), so per row the innovation lemma (claims.NONCANCEL_INNOVATION, F the sibling's entry, which
+    reads no xi) gives E[|s + W z|^2 | rest] = |s|^2 + E[|W z|^2 | rest] exactly, and the deviation from it over the
+    n_out iid rows has conditional sd at most (sqrt(2) + 1) n_out^-1/2 of that (Chebyshev: realised, not only in mean;
+    a fixed-size random factor of s or z is conditioned on, never shared with W's rows; on a ray keeping n_out fixed
+    the Gaussian small-ball bound P(|s + W z|^2 < delta E[.|rest]) <= c(n_out) delta^(n_out/2) holds). Init only: NONCANCELLING is
+    read at init alone (`provenance.correlated_operands`)."""
+    if not primitives.of(op).plain_sum:
+        return None
+    for k in pair:
+        producer = op.inputs[k].producer
+        if producer is None or producer.param is None or producer.param.tied or not random_draw(producer):
+            continue
+        rows = [producer.output.dims[k] for group in primitives.of(producer).axis_links(producer)
+                for k in {s[1] for s in group if s[0] == "out"} if any(s[0] == "param" for s in group)]
+        if not (primitives.of(producer).matrix_input(producer, 0) and any(provenance.count_grows(d.size) for d in rows)):
+            continue
+        w = producer.param.name
+        if all(facts.independent(t, w) for t in (producer.inputs[0], *(t for i, t in enumerate(op.inputs) if i != k))):
+            return Certificate("forward innovation", NONCANCEL_INNOVATION)
     return None

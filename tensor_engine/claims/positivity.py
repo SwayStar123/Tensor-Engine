@@ -108,7 +108,9 @@ NONCANCEL_DISJOINT_SUPPORT = Claim(
 NONCANCEL_INNOVATION = Claim(
     name="noncancel_innovation",
     used_by=("noncancellation._innovation: an init-gradient co-leading contribution that is a transposed use of a "
-             "random matrix used once, read with `netsor_transpose_master_theorem`"),
+             "random matrix used once, read with `netsor_transpose_master_theorem`; "
+             "noncancellation.forward_innovation: per row of a fresh W z given everything else, F the sum's other "
+             "operand"),
     statement=("Innovation lemma. Let xi ~ N(0, I_k) (`Programs.stdPi k`, the law of `Programs.phiT`'s xi), t a "
                "coordinate, a real, and F square-integrable with F(x) = F(y) whenever x and y agree off coordinate "
                "t. Then E[(a xi_t + F(xi))^2] = a^2 + E[F(xi)^2] >= a^2 (the sum as executed: `Ops.biasAdd`). In the "

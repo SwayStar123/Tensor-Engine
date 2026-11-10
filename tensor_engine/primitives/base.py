@@ -584,6 +584,7 @@ class Primitive:
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
+    plain_sum: bool = False                 # its output is exactly the sum of its inputs (`noncancellation`)
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
     # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
@@ -706,9 +707,9 @@ class Primitive:
         axis whole (`noncancellation`). None: not known (default)."""
         return None
 
-    def transposed_input(self, op: Op, index: int) -> bool:
-        """Whether the gradient the op sends input ``index`` is exactly a fixed scalar times W^T g, W its own parameter
-        as one matrix and g its output gradient: a NETSOR⊤ transposed use of W (`noncancellation`). Default: no."""
+    def matrix_input(self, op: Op, index: int) -> bool:
+        """Whether the op is exactly a fixed scalar times W applied to input ``index`` (forward W x, its gradient W^T g),
+        W its own parameter as one iid matrix: a NETSOR (⊤) use of W (`noncancellation`). Default: no."""
         return False
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:

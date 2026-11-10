@@ -15,6 +15,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.noncancellation import Certificate
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import of
+from tensor_engine.provenance import kind_of
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.solve import gradient_attainment, gradient_parts
 from tensor_engine.torch_model import GraphModel, Shape
@@ -349,7 +350,7 @@ def test_a_fixed_fan_out_or_a_convolution_is_no_innovation(use):
     convolution repeats its kernel over positions. Neither certifies, at init either (two_readers' hidden maps do)."""
     d = derive_for(two_users(use), ADAM, INIT)
     reads = reads_at(d.graph, "h")
-    assert [of(op).transposed_input(op, i) for op, i in reads] == [False, False]
+    assert [of(op).matrix_input(op, i) and kind_of(op.param) == "nn" for op, i in reads] == [False, False]
     assert noncancellation.certificate(reads, level(reads), d.scales, INIT) is None
     assert d.noncancelled == {} and ("grad", "h") in gradient_attainment(d)[1]
 
@@ -359,10 +360,10 @@ def test_a_lookup_is_no_innovation():
     same map unmarked is."""
     d = derive_for(two_readers(), ADAM, INIT)
     reads = reads_at(d.graph, "h")
-    assert [of(op).transposed_input(op, i) for op, i in reads] == [True, True]
+    assert [of(op).matrix_input(op, i) for op, i in reads] == [True, True]
     for op, _ in reads:
         op.attrs["embedding"] = {}
-    assert [of(op).transposed_input(op, i) for op, i in reads] == [False, False]
+    assert [of(op).matrix_input(op, i) for op, i in reads] == [False, False]
     assert noncancellation.certificate(reads, level(reads), d.scales, INIT) is None
 
 
@@ -387,8 +388,8 @@ def test_a_grouped_use_is_an_innovation_a_fixed_fan_out_router_is_not():
     d = derive_for(moe_block(), ADAM, INIT)
     reads = {op.output.name: (op, i) for op, i in reads_at(d.graph, "ln")}
     gate, router = reads["W_gate"], reads["W_router"]
-    assert gate[0].param.group_dims and of(gate[0]).transposed_input(*gate)
-    assert not of(router[0]).transposed_input(*router)
+    assert gate[0].param.group_dims and of(gate[0]).matrix_input(*gate) and kind_of(gate[0].param) == "nn"
+    assert of(router[0]).matrix_input(*router) and kind_of(router[0].param) != "nn"
     assert noncancellation.certificate([gate, router], level([gate, router]), d.scales, INIT) == INNOVATION
 
 
