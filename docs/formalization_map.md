@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 332036 lines); **claim-count share: 21%** (213 of 1037 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332036 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37572 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29541 of 332316 lines); **claim-count share: 20%** (213 of 1040 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332316 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37605 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -65,13 +65,13 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 29536 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 46353 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 46353 | 13.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 45981 | 13.8% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100112 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 106691 | 32.1% | none (research) |
+| extra | 100182 | 30.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 106901 | 32.2% | none (research) |
 | unreached | 3036 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -165,6 +165,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Linear | 292 | 82% | rule | 7 / 8 | own_rows, primitives, rulelang, rules | 156 (0) |
 | UpdateNorms | 281 | 100% | rule | 6 / 6 | calculus, update_norms | 107 (0) |
 | PositionPairing | 280 | 0% | research | 0 / 8 | - | 71 (0) |
+| TransposeBounds | 280 | 0% | research | 0 / 3 | - | 33 (0) |
 | shared: AdamPositions, AdamSde, AdamSdeLimit, AdamSdeVariants, AttentionLimit, AttnBall, Calculus, Capture, DepthRay, MuonBatch, MuonLimit, NetLaw, Pairing, PositionPairing, PostFilter, RuleCheck, ShiftExp, StepConstants, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, UpdateActions, Updates | 279 | 100% | rule | - | - | 0 (0) |
 | Steps | 265 | 0% | research | 0 / 7 | - | 128 (0) |
 | shared: BlockDepthTwo, DepthRay, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
@@ -227,7 +228,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-474 of 3233 theorem roots.
+474 of 3240 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -586,7 +587,6 @@ Areas none of whose claims verifies an engine computation (rule, executor or rul
 - **StreamTransport** (4 claims: research 4) — generic normalised-stream transport lemmas behind the stated hypothesis NORMALIZED_STREAM_TRANSPORT, not a shipped rule
 - **UniformInTime** (4 claims: cited 4) — one-network long-training theorems cited for derive's horizon reading and non-laziness
 - **CLT** (34 claims: research 34) — Gaussian limits of network statistics (central limit theorems), not a shipped rule
-- **TransposeBounds** (3 claims: research 3) — Hilbert-space cores of the P39 transposed-use and radial-share bounds behind the stated random backward independence and bounded radial share, not a shipped rule
 - **BlockDepthTwo** (8 claims: cited 3, research 5) — two-step depth-scale research for blocks of two matrices (alpha=1/2 vs 1); verifies the stated depth exponents, no rule reads it
 - **Vardim** (19 claims: research 19) — variable-dimension limit research validating the TP calculator, not a shipped rule
 - **LrTransfer** (10 claims: research 10) — learning-rate-transfer theory for one executed network; the engine's rules are tied to it only by tests/test_learning_rate_transfer_instance.py, not by a rule computing from the claim
@@ -596,6 +596,7 @@ Areas none of whose claims verifies an engine computation (rule, executor or rul
 - **HyperFeedback** (3 claims: research 3) — research context for the 2026-11-06 gain-1-cycle finding, not a rule
 - **HyperDepth** (3 claims: research 3) — executed Sinkhorn leakage, the sup-norm stack bound and consensus bounds on the executed stack; the per-op Sinkhorn leakage assumption (`Sinkhorn._leakage`) lists the first two as special cases, nothing reads the consensus claim, not a rule
 - **Readouts** (1 claims: cited 1) — aligned-update exponent at a readout, a consequence of the stated update-input alignment that `rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites
+- **TransposeBounds** (3 claims: research 3) — Hilbert-space cores of the P39 transposed-use and radial-share bounds behind the stated random backward independence and bounded radial share, not a shipped rule
 
 
 <!-- END GENERATED -->
