@@ -11,7 +11,8 @@ from tests.lean_runner import FORMAL, requires_lean
 from tools import lean_identity
 
 
-def test_digest_is_cached_until_the_file_is_rewritten(tmp_path):
+def test_digest_is_cached_until_the_file_is_rewritten(tmp_path, monkeypatch):
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", True)      # False on Windows
     path, memo = tmp_path / "f", {}
     path.write_text("one")
     first = lean_identity.file_digest(path, memo)
@@ -23,7 +24,8 @@ def test_digest_is_cached_until_the_file_is_rewritten(tmp_path):
     assert memo[str(path)][1] == second
 
 
-def test_digest_memo_survives_a_json_round_trip(tmp_path):
+def test_digest_memo_survives_a_json_round_trip(tmp_path, monkeypatch):
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", True)      # False on Windows
     path, memo = tmp_path / "f", {}
     path.write_text("one")
     digest = lean_identity.file_digest(path, memo)
@@ -49,7 +51,8 @@ def test_tool_env_strips_the_userinfo_of_proxy_urls_and_nothing_else(monkeypatch
         "http://proxy.example:3128", "http://proxy.example", "http://proxy.example:80", "socks5://p.example:1080"]
 
 
-def test_the_memo_is_one_file_in_the_lake_directory_saved_only_when_it_changed(tmp_path):
+def test_the_memo_is_one_file_in_the_lake_directory_saved_only_when_it_changed(tmp_path, monkeypatch):
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", True)      # False on Windows
     target = tmp_path / "f"
     target.write_text("one")
     with lean_identity.memoised(tmp_path) as memo:
@@ -84,6 +87,7 @@ def test_compiler_files_cover_the_toolchains_binaries_libraries_and_headers(tmp_
 
 
 def test_a_memo_that_cannot_be_saved_is_a_note_and_never_masks_the_callers_exception(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", True)      # False on Windows
     (tmp_path / "f").write_text("one")
     monkeypatch.setattr(lean_identity.os, "replace", lambda *args: (_ for _ in ()).throw(OSError(28, "no space")))
     with pytest.raises(KeyError, match="caller"):
@@ -109,6 +113,7 @@ def test_compiler_files_list_lean_and_its_shared_library(tmp_path):
 
 def test_without_a_sound_stat_key_a_timestamp_preserving_replacement_is_rehashed(tmp_path, monkeypatch):
     """Windows: st_ctime is the creation time, so a replacement can keep every stat field the memo is keyed on."""
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", True)      # the memo is filled where it is sound
     path, memo = tmp_path / "A.olean", {}
     path.write_bytes(b"old!")
     old = lean_identity.file_digest(path, memo)
@@ -141,7 +146,6 @@ def test_a_memo_is_not_written_where_the_stat_key_is_unsound(tmp_path, monkeypat
     with lean_identity.memoised(tmp_path) as memo:
         lean_identity.file_digest(tmp_path / "f", memo)
     assert not (tmp_path / ".lake").exists()
-
 
 
 def test_a_lean_binary_outside_the_sysroot_bin_is_refused(tmp_path, monkeypatch):

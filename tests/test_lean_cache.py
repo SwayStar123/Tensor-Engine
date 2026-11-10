@@ -347,6 +347,8 @@ def test_a_compiler_that_cannot_be_identified_is_a_cache_error(project, monkeypa
     monkeypatch.setattr(lean_identity, "compiler_files", failing)
     with pytest.raises(lean_cache.CacheError, match="cannot identify the Lean compiler"):
         lean_cache.scope()
+    with pytest.raises(SystemExit, match="cannot identify the Lean compiler"):
+        lean_cache.guard_toolchain()
 
 
 def test_closure_digest_follows_the_module_its_imports_and_the_config_only(project):
@@ -863,14 +865,12 @@ def test_a_failed_build_after_a_failed_fetch_reports_its_exit_status(project, st
     assert "the shared cache fetch failed" in out.err and "elaborated" not in out.err
 
 
-def test_a_compiler_that_cannot_be_identified_skips_the_cache_and_still_builds(project, store, capsys, monkeypatch):
+@pytest.mark.parametrize("no_cache", [False, True])
+def test_a_compiler_that_cannot_be_identified_refuses_before_building(project, store, monkeypatch, no_cache):
     monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: (_ for _ in ()).throw(ValueError("odd")))
-    assert lean_cache.build([], False) == 0
-    out = capsys.readouterr()
-    assert "cannot identify the Lean compiler" in out.err and store.puts == [] and project.cache_gets == []
-    assert out.out.splitlines()[-1] == "lean cache: lake build succeeded without the shared cache"
-    [(_, env)] = [call for call in project.calls if call[0][0] == "build"]
-    assert env["LAKE_CACHE_DIR"] != str(project.cache)          # a private Lake cache: nothing reusable is left
+    with pytest.raises(SystemExit, match="cannot identify the Lean compiler"):
+        lean_cache.build([], no_cache)
+    assert store.calls == [] and not any(args[0] == "build" for args, _ in project.calls)
 
 
 def test_a_failed_lake_build_ends_with_its_exit_status_not_a_clean_summary(project, store, capsys):
@@ -1657,10 +1657,10 @@ def test_an_unreadable_or_malformed_record_is_refused_and_names_the_file(project
     assert project.calls == [] and path.read_text() == text
 
 
-def test_a_compiler_changed_during_the_build_is_not_uploaded_and_the_next_build_refuses(project, store, tmp_path,
-                                                                                         monkeypatch, capsys):
+def test_a_compiler_changed_during_the_build_exits_4_uploads_nothing_and_the_next_build_refuses(
+        project, store, tmp_path, monkeypatch, capsys):
     project.on_build = lambda: compiler(tmp_path, monkeypatch, b"replaced mid-build")
-    assert lean_cache.build([], False) == 0
+    assert lean_cache.build([], False) == 4
     assert store.puts == []
     assert "changed during the build" in capsys.readouterr().err
     project.on_build = None
@@ -1668,24 +1668,30 @@ def test_a_compiler_changed_during_the_build_is_not_uploaded_and_the_next_build_
         lean_cache.build([], False)
 
 
-def test_builds_that_bypass_the_record_delete_it(project, store, tmp_path, monkeypatch):
+def test_a_no_cache_build_deletes_the_record_after_guarding_it(project, store):
     assert lean_cache.build([], False) == 0
     assert lean_cache.build([], True) == 0
     assert not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
     assert lean_cache.build([], False) == 0
-    monkeypatch.setenv("ELAN_HOME", str(tmp_path / "elsewhere"))
-    assert lean_cache.build([], False) == 0
-    assert not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
+    assert record(project)["toolchain"] == "fake"
 
 
-def test_a_toolchain_elan_did_not_install_refuses_the_cache_and_still_builds(project, store, tmp_path, monkeypatch,
-                                                                             capsys):
+@pytest.mark.parametrize("no_cache", [False, True])
+def test_a_toolchain_elan_did_not_install_is_refused_before_building_naming_the_sysroot(
+        project, store, tmp_path, monkeypatch, no_cache):
+    sysroot = lean_cache.FORMAL.parent / "elan" / "toolchains" / "fake"
     monkeypatch.setenv("ELAN_HOME", str(tmp_path / "elsewhere"))
-    assert lean_cache.build([], False) == 0
-    err = capsys.readouterr().err
-    assert "refusing to trust" in err and "=" * 78 in err
-    assert store.calls == [] and project.cache_gets == [] and [args[0] for args, _ in project.calls] == ["build"]
-    assert not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
+    with pytest.raises(SystemExit, match="refusing to trust") as refused:
+        lean_cache.build([], no_cache)
+    assert str(sysroot) in str(refused.value)
+    assert store.calls == [] and not any(args[0] == "build" for args, _ in project.calls)
+
+
+def test_guard_toolchain_returns_the_identity_records_it_and_has_no_store_or_lake_cache_effects(project, store):
+    toolchain, name, digest = lean_cache.guard_toolchain()
+    assert (toolchain, name) == ("leanprover/lean4:v4.34.1", "fake") and digest == lean_cache.identity()[2]
+    assert record(project) == {"toolchain": "fake", "compiler": digest}
+    assert store.calls == [] and [args[0] for args, _ in project.calls] == []
 
 
 def test_own_artifacts_missing_locally_and_remotely_are_reported_in_one_line_of_three_names(project, store, tmp_path):
@@ -1717,6 +1723,16 @@ def test_a_gc_repair_keeps_an_entry_an_uploader_adds_between_its_read_and_its_co
     lean_cache.gc(store)
     assert list(lean_cache.read_object(store.read(key))[1]) == [extra]
     assert store.deletes.count(key) == 0
+
+
+def test_a_gc_repair_keeps_an_entry_whose_artifact_an_uploader_restored_after_gc_decided_it_lost(project, store,
+                                                                                                tmp_path):
+    uploaded(store, tmp_path)
+    key, art = module_key("Fake.A"), f"{lean_cache.scope()}/{h('a1')}.art"
+    [kept] = [line for line in lean_cache.read_object(store.read(key))[1].values() if json.loads(line)[0] == h("a1")]
+    assert store.read(art) is not None                          # restored: the lost set is stale
+    assert lean_cache.drop_missing(store, key, {art}) is not None
+    assert kept in lean_cache.read_object(store.read(key))[1].values()
 
 
 @requires_lean

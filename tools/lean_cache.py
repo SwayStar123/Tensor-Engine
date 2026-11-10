@@ -12,7 +12,8 @@ re-put weekly); an artifact is deleted once no module object names it and it is 
 Lake's local traces and artifact cache key on the toolchain's version, not its binaries: `formal/.lake/compiler.json`
 records the toolchain and compiler digest, written before each build: a toolchain changed in place (or a compiler
 replaced during a build) makes the next build refuse, a switched toolchain or a build of unknown provenance starts from
-an empty `formal/.lake/build`, and only elan-installed (immutable) toolchains use the shared cache.
+an empty `formal/.lake/build`. Any other toolchain than elan's (immutable) is refused before building, and a compiler
+replaced during a build fails the build (exit 4) with nothing shared.
 
 Residual exposure: whoever can write the bucket can run code at build time (Lake's input hash is 64 bits and not
 cryptographic, artifacts are not otherwise verified). Machines are single-user: the loopback proxy that serves `lake
@@ -69,6 +70,7 @@ EXPIRY = timedelta(days=30)
 IN_FLIGHT = timedelta(days=1)       # an unreferenced artifact this young may belong to an upload still publishing
 TRIES = 8                           # conditional puts of one module object before giving up
 GC_EVERY = timedelta(days=1)
+COMPILER_CHANGED = 4                # exit status of a build whose compiler was replaced during it
 STAMP = "lake/gc-stamp"
 CREDENTIALS = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 SERVICE = ('[[cache.service]]\nname = "r2"\nkind = "s3"\n'
@@ -325,9 +327,9 @@ def clear_build(why: str) -> None:
 def check_record(toolchain: str, compiler: str) -> None:
     """Compare `compiler.json` with the running compiler before building, then record it (every output made afterwards
     comes from it): refuse a toolchain changed in place; empty the build of a switched toolchain or of unknown
-    provenance. Lake's cache is never touched: elan keeps it per toolchain, only that toolchain writes it (a build by an
-    unidentified compiler gets a private one), and elan keeps toolchains immutable. The record names only the last
-    toolchain, so a toolchain reinstalled with other binaries while another was in use is outside this check."""
+    provenance. Lake's cache is never touched: elan keeps it per toolchain, only that toolchain writes it, and elan
+    keeps toolchains immutable. The record names only the last toolchain, so a toolchain reinstalled with other
+    binaries while another was in use is outside this check."""
     record = record_path()
     try:
         recorded = json.loads(record.read_text(encoding="utf-8"))
@@ -356,6 +358,17 @@ def check_record(toolchain: str, compiler: str) -> None:
         os.replace(tmp, record)
     except OSError as error:
         raise SystemExit(f"cannot write {record}: {error}")
+
+
+def guard_toolchain() -> tuple[str, str, str]:
+    """`identity()` of the toolchain a build is about to use, after refusing (SystemExit) one elan did not install, one
+    that cannot be identified and one changed in place; clears a switched or unrecorded build and writes the record."""
+    try:
+        known = identity()
+    except CacheError as error:
+        raise SystemExit(f"refusing to build: {error}")
+    check_record(*known[1:])
+    return known
 
 
 def closure_digests() -> dict[str, str]:
@@ -603,13 +616,15 @@ def cache_artifacts() -> Path:
 
 def drop_missing(store, key: str, lost: set[str]) -> int | None:
     """Rewrite the module object without the entries naming a ``lost`` artifact, keeping every other entry, also
-    those other writers added meanwhile (conditional, re-merged); the new size (None if the object is gone)."""
+    those other writers added meanwhile (conditional, re-merged); the new size (None if the object is gone). An
+    artifact an uploader restored since ``lost`` was decided keeps its entries."""
     prefix = key.split("/modules/")[0]
     for _ in range(TRIES):
         if (blob := store.get(key)) is None:
             return None
         schema, entries = read_object(blob.data)
-        kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) not in lost]
+        gone = {art_key for art_key in lost if store.head(art_key) is None}
+        kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) not in gone]
         body = ("\n".join([schema, *sorted(kept)]) + "\n").encode()
         if store.put_if(key, body, blob.etag):
             return len(body)
@@ -773,45 +788,40 @@ def share(prefix: str, mappings: Path, digests: dict[str, str], seen: dict,
 def build(targets: list[str], no_cache: bool) -> int:
     """`lake build` (exit status returned) with a fetch before and an upload of what it touched after.
 
-    The cache's warnings are repeated after Lake's output, so the last lines never read as a cached build.
+    The toolchain is guarded first (SystemExit), also without the cache. The cache's warnings are repeated after
+    Lake's output, so the last lines never read as a cached build.
     """
+    known = guard_toolchain()
     if no_cache:
         with contextlib.suppress(FileNotFoundError):
             shutil.rmtree(BUILD)
         forget_record()
         with tempfile.TemporaryDirectory() as cache:
             return lake("build", *targets, env={"LAKE_CACHE_DIR": cache}).returncode
-    seen, since, banners, notes, uploaded, digests, prefix = {}, datetime.now(timezone.utc), [], [], 0, {}, None
-    fetch_banners, known = [], None
-    with guarded("Lean cache identification", "this build neither uses nor shares it.", banners):
-        known = identity()
-        check_record(*known[1:])
-        prefix = scope_of(known[0], known[2])
-    if prefix is None:
-        forget_record()
-    if prefix is not None:
-        fetch_banners = try_fetch(prefix, seen, notes)
-        banners += fetch_banners
-        with guarded("Lean cache upload", "this build is not shared: other machines will rebuild it.", banners):
-            digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
+    seen, since, banners, notes, uploaded, digests = {}, datetime.now(timezone.utc), [], [], 0, {}
+    prefix = scope_of(known[0], known[2])
+    fetch_banners = try_fetch(prefix, seen, notes)
+    banners += fetch_banners
+    with guarded("Lean cache upload", "this build is not shared: other machines will rebuild it.", banners):
+        digests = closure_digests()     # before the build: sources edited meanwhile must not be filed under new digests
     notes[:0] = banners
     with tempfile.TemporaryDirectory() as tmp:
         mappings = Path(tmp, "mappings.jsonl")
-        # an unidentified compiler must not write a Lake cache a later identified build could reuse
-        private = {} if prefix is not None else {"LAKE_CACHE_DIR": str(Path(tmp, "lake-cache"))}
-        status = lake("build", "-o", str(mappings), *targets, env=private).returncode
-        if prefix is not None and not unchanged(known):
+        status = lake("build", "-o", str(mappings), *targets).returncode
+        replaced = not unchanged(known)
+        if replaced:
             digests = {}
-            notes.append("WARNING: the Lean compiler changed during the build: nothing from it is shared, and the next "
-                         "build will refuse until the toolchain is reinstalled and the build and Lake cache cleared.")
+            notes.append(warn("the Lean compiler changed during the build: nothing from it is shared, and the next build "
+                              "will refuse until the toolchain is reinstalled and the build and Lake cache cleared."))
         if digests and mappings.exists():
             uploaded, failed = share(prefix, mappings, digests, seen, since)
             notes += failed
         elif digests and not status:
             notes.append("WARNING: Lake wrote no mappings file after a successful build: nothing from it is shared.")
     result = f"failed (exit {status})" if status else "succeeded"
-    if prefix is None:
-        print(f"lean cache: lake build {result} without the shared cache", flush=True)
+    if replaced:
+        print(f"lean cache: lake build {result}, but the compiler changed during it: failing with exit "
+              f"{COMPILER_CHANGED}", flush=True)
     elif fetch_banners:
         print(f"lean cache: lake build {result}; the fetch failed, {uploaded} objects uploaded", flush=True)
     elif status or not notes:
@@ -820,7 +830,7 @@ def build(targets: list[str], no_cache: bool) -> int:
         print(f"lean cache: {outcome}{fetched} modules fetched, {uploaded} objects uploaded", flush=True)
     for note in notes:
         print(note, file=sys.stderr, flush=True)
-    return status
+    return COMPILER_CHANGED if replaced else status
 
 
 def main() -> int:

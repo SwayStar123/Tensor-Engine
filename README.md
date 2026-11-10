@@ -525,7 +525,7 @@ verification therefore runs `build --no-cache`, which re-elaborates and kernel-c
 it is not used.
 
 Trust boundary of `lean_cache.py`: the bucket's writers (our agents) are trusted, so a forged artifact with a matching
-mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other is refused). Within it
+mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other, and a compiler replaced during a build, fails the build). Within it
 the tool never reports success for code that does not elaborate and never exposes credentials; outside it, it refuses
 loudly.
 
