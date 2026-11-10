@@ -530,6 +530,4 @@ def u0 : Uniqueness where
     ⟨[(116, (-1))], []⟩  -- (-1) sigma[unembed] <= 0
   ]
 
-theorem unique0_check : uniqueOk u0 = true := by decide +kernel
-
 end TensorEngine.Solver.NgptAdam

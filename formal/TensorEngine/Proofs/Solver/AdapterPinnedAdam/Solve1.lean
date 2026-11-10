@@ -322,6 +322,4 @@ def u1 : Uniqueness where
     ⟨[(80, (-1))], []⟩  -- (-1) sigma[unembed] <= 1
   ]
 
-theorem unique1_check : uniqueOk u1 = true := by decide +kernel
-
 end TensorEngine.Solver.AdapterPinnedAdam

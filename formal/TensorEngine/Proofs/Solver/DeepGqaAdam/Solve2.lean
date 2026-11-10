@@ -612,6 +612,4 @@ def u2 : Uniqueness where
     ⟨[(141, (-1))], []⟩  -- (-1) sigma[unembed] <= 1
   ]
 
-theorem unique2_check : uniqueOk u2 = true := by decide +kernel
-
 end TensorEngine.Solver.DeepGqaAdam

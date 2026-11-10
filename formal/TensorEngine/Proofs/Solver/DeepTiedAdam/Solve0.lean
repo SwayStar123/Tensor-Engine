@@ -580,6 +580,4 @@ def u0 : Uniqueness where
     ⟨[(130, (-1))], []⟩  -- (-1) sigma[q_norm] <= 0
   ]
 
-theorem unique0_check : uniqueOk u0 = true := by decide +kernel
-
 end TensorEngine.Solver.DeepTiedAdam

@@ -866,12 +866,25 @@ def _all_checks(statement: str, lemmas: list[str]) -> str:
     return f"{statement} := by\n  simp [{', '.join(lemmas)}]\n"
 
 
+def _unique_check(k: int, u: UniquenessCertificate) -> str:
+    """`unique<k>_check`: the kernel evaluates all conjuncts of `uniqueOk` but the symmetries, taken from their modules."""
+    head = f"theorem unique{k}_check : uniqueOk {u.label} = true := by"
+    if not u.gauge:
+        return f"{head} decide +kernel\n"
+    lemmas = [f"{u.label}_g{j}_check" for j in range(len(u.gauge))]
+    return (f"{head}\n  have h : {u.label}.gauge.all (gaugeOk {u.label}) = true := by\n"
+            f"    show {_list([f'{u.label}_g{j}' for j in range(len(u.gauge))])}.all (gaugeOk {u.label}) = true\n"
+            f"    simp only [List.all_cons, List.all_nil, {', '.join(lemmas)}, Bool.and_true]\n"
+            "  rw [uniqueOk, h]\n  decide +kernel\n")
+
+
 def render_lean_modules(name: str, description: str, derivation, calls: list[LexSolve],
                         certs: list[Certificate], uniqueness: list[UniquenessCertificate]) -> dict[str, str]:
     """The Lean modules of a certified derivation (``description``: how it is called), after verifying its certificates,
     sampled envelope rules and uniqueness data (``uniqueness``: one per call, `uniqueness.analyse(...).certificate`),
     as {path under Proofs/Solver: text}. One module per solve (<name>/Solve<k>.lean: its certificate, pruning and
-    uniqueness data with their kernel theorems) and per retained search (<name>/Search<k>.lean); <name>.lean holds the
+    uniqueness data, and the pruning theorem), per symmetry of its uniqueness data (<name>/Solve<k>Gauge<j>.lean: that
+    symmetry's kernel check), one gluing them into `unique<k>_check` (<name>/Unique<k>.lean), and per retained search (<name>/Search<k>.lean); <name>.lean holds the
     lists and the headline theorems, proved from those, and the envelope checks, which read every certificate."""
     envelopes = envelope_rules(derivation, calls)
     for env in envelopes:
@@ -889,10 +902,17 @@ def render_lean_modules(name: str, description: str, derivation, calls: list[Lex
     base = f"TensorEngine.Proofs.Solver.{name}"
     modules, searches = {}, []
     for k, (cert, call, u) in enumerate(zip(certs, calls, uniqueness, strict=True)):
-        body = "\n".join([_lean_cert(cert, call), _lean_pruning(k, call), _lean_uniqueness(u),
-                          f"theorem unique{k}_check : uniqueOk {u.label} = true := by decide +kernel\n"])
+        body = "\n".join([_lean_cert(cert, call), _lean_pruning(k, call), _lean_uniqueness(u)])
         modules[f"{name}/Solve{k}.lean"] = _lean_module(
             name, f"the LP certificate, pruning and uniqueness data of solve {k} of {description}", [check], body)
+        solve = f"{base}.Solve{k}"
+        for j in range(len(u.gauge)):
+            modules[f"{name}/Solve{k}Gauge{j}.lean"] = _lean_module(
+                name, f"the kernel check of symmetry {j} of solve {k} of {description}", [solve],
+                f"theorem {u.label}_g{j}_check : gaugeOk {u.label} {u.label}_g{j} = true := by decide +kernel\n")
+        modules[f"{name}/Unique{k}.lean"] = _lean_module(
+            name, f"the kernel check of the uniqueness data of solve {k} of {description}",
+            [f"{solve}Gauge{j}" for j in range(len(u.gauge))] or [solve], _unique_check(k, u))
     for k, search in enumerate(derivation.certificates):
         if isinstance(search, SearchCertificate):
             modules[f"{name}/Search{k}.lean"] = _lean_module(
@@ -935,7 +955,7 @@ def render_lean_modules(name: str, description: str, derivation, calls: list[Lex
              "theorem certificates_eq : uniqueness.map (·.lp) = uniquenessCertificates := rfl\n")
     modules[f"{name}.lean"] = _lean_module(
         name, f"the lists and headline checks of the LP certificates and uniqueness data of {description}",
-        [pruning, *(f"{base}.Solve{k}" for k in range(len(calls))), *(f"{base}.Search{k}" for k in searches)], body)
+        [pruning, *(f"{base}.Unique{k}" for k in range(len(calls))), *(f"{base}.Search{k}" for k in searches)], body)
     return modules
 
 

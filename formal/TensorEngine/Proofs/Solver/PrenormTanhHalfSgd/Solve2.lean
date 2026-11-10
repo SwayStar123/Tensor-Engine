@@ -160,6 +160,4 @@ def u2 : Uniqueness where
     ⟨[(27, (-1))], []⟩  -- (-1) sigma[v] <= 1
   ]
 
-theorem unique2_check : uniqueOk u2 = true := by decide +kernel
-
 end TensorEngine.Solver.PrenormTanhHalfSgd

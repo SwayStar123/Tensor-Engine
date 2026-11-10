@@ -227,6 +227,4 @@ def u0 : Uniqueness where
     ⟨[(29, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-theorem unique0_check : uniqueOk u0 = true := by decide +kernel
-
 end TensorEngine.Solver.MlpAdam

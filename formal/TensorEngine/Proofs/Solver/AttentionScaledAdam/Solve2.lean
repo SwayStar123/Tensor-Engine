@@ -296,6 +296,4 @@ def u2 : Uniqueness where
     ⟨[(58, (-1))], []⟩  -- (-1) sigma[unembed] <= 1
   ]
 
-theorem unique2_check : uniqueOk u2 = true := by decide +kernel
-
 end TensorEngine.Solver.AttentionScaledAdam

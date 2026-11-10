@@ -516,6 +516,4 @@ def u0 : Uniqueness where
     ⟨[(75, (-1))], []⟩  -- (-1) sigma[unembed] <= 1
   ]
 
-theorem unique0_check : uniqueOk u0 = true := by decide +kernel
-
 end TensorEngine.Solver.AttentionUnitScoresAdam

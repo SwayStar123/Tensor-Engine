@@ -165,6 +165,4 @@ def u0 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 0
   ]
 
-theorem unique0_check : uniqueOk u0 = true := by decide +kernel
-
 end TensorEngine.Solver.MlpPositionsAdam
