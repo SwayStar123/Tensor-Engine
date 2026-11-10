@@ -1145,12 +1145,9 @@ def _gradient_parts(d: Derivation) -> tuple[dict, dict]:
         raise Unsettled(tuple(ctx.unsettled))
     parts = {("grad", t.name): v for t, v in grad.items()}
     for name, values in uses.items():
-        attained = [((op, None), v[0]) for op, v in values]
-        top = _top([v for _, v in attained])
-        rest, found = _summed_rest(attained, top, _top([v[1] for _, v in values]), d.scales, d.assumptions)
-        parts["param", name] = top, rest
-        if found is not None:
-            certified["param", name] = found
+        attained, rest = zip(*values)
+        top = _top(list(attained))
+        parts["param", name] = top, _summed_rest(list(attained), top, _top(list(rest)))[0]
     whole = ({("grad", name): v for name, v in d.grad.items()}
              | {("param", name): r.grad for name, r in d.params.items() if r.grad is not None})
     wrong = sorted(f"{q} {name}" for (q, name), v in parts.items()
@@ -5156,15 +5153,14 @@ def _gradients(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     uses = _param_uses(graph, grad, acts, ctx, split=split)
     null = set() if symmetry is None else set(graph.params) - set(uses)
     if null:
-        through, _ = _backward(graph, acts, scales, ctx, split=split, certified=certified)
-        uses.update(_param_uses(graph, through, acts, ctx, null, split))
+        uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx, split=split)[0], acts, ctx, null, split))
     return grad, uses, null, symmetry
 
 
 def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None,
                 split: AttainedPaths | None = None) -> dict:
     """The gradient entry scale contributed by each use of a parameter (a shared parameter sums its uses), for
-    ``names`` (default: all). With ``split``, (op, (attained part, rest)): a use not attained in ``split`` or whose
+    ``names`` (default: all). With ``split``, (attained part, rest) pairs: a use not attained in ``split`` or whose
     `param_activation` reads an unattained claim where it fails is all rest."""
     uses: dict[str, list] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
@@ -5182,7 +5178,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
             continue
         if op.output.name not in split.uses or _unattained_inputs(graph, op, used):
             g = None, _top(list(g))
-        uses.setdefault(op.param.name, []).append((op, tuple(None if v is None else v + gain for v in g)))
+        uses.setdefault(op.param.name, []).append(tuple(None if v is None else v + gain for v in g))
     return uses
 
 
@@ -6282,7 +6278,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none. Values are lane tuples: one lane,
     or (attained part, rest) with ``split``, its gradients' non-cancellation certificates added to ``certified``."""
     n = 1 if split is None else 2
-    # per lane, each contribution's (consumer (op, input index), or None for a seed; its terms)
+    # per lane, each contribution's (consumer `noncancellation.Read`, or None: a seed's; its terms)
     contributions: dict[Tensor, list[list]] = {t: [[] for _ in range(n)] for t in graph.tensors.values()}
     parts: dict[tuple, list[list]] = {}           # (tensor, axis) -> centered contributions per lane
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
@@ -6296,19 +6292,20 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     grad: dict[Tensor, tuple] = {}
     centered: dict[tuple, tuple] = {}
 
-    def lanes(t: Tensor, found: list[list], typical, certify: bool = True) -> tuple:
+    def lanes(t: Tensor, found: list[list], typical) -> tuple:
         """Per lane, the top of its contributions (each a consumer's terms) and the stream's ``typical`` gradient.
         `_summed_rest` compares the contributions only: a skip is its stream update's input edge, already one of them,
-        and ``typical``'s rest lane carries the tie found there. Without ``certify`` (a centered part: centering mixes
-        coordinates along its copy axis) no certificate is read."""
+        and ``typical``'s rest lane carries the tie found there."""
         values = tuple(_top([v for _, terms in found[k] for v in terms] + ([typical[k]] if typical is not None else []))
                        for k in range(n))
         if split is None:
             return values
         if t in split.unattained:      # the structural pre-pass bounds the attained part
             return None, _top(values)
-        attained = [(read if certify else None, _top(terms)) for read, terms in found[0]]
-        rest, certificate = _summed_rest(attained, values[0], values[1], scales, ctx.assumptions)
+        reads = [read for read, _ in found[0]]
+        rest, certificate = _summed_rest([_top(terms) for _, terms in found[0]], values[0], values[1],
+                                         lambda kept: noncancellation.certificate([reads[i] for i in kept], scales,
+                                                                                  ctx.assumptions))
         if certificate is not None:
             certified["grad", t.name] = certificate
         return values[0], rest
@@ -6334,7 +6331,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         grad[op.output] = g
         for a in axes(op.output):
             centered[(op.output, a)] = lanes(op.output, parts.get((op.output, a), [[] for _ in range(n)]),
-                                             streams.get((stream_of[op], a)) if op in stream_of else None, False)
+                                             streams.get((stream_of[op], a)) if op in stream_of else None)
         out = [{a: centered[(op.output, a)][k] for a in axes(op.output)} for k in range(n)]
         if split is None:
             results = [call(op, g[0], out[0]) if g[0] is not None else None]
@@ -6351,14 +6348,14 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 gains = repeated.get((id(op), i))
                 contributions[t][k].append(((op, i), [gx] if gains is None else [gx + gain for gain in gains]))
                 for a, c in cx.items():
-                    if c is not None:
+                    if c is not None:       # no consumer's read: centering mixes coordinates along the copy axis
                         parts.setdefault((t, a), [[] for _ in range(n)])[k].append(
-                            ((op, i), [c] if gains is None else [c + gain for gain in gains]))
+                            (None, [c] if gains is None else [c + gain for gain in gains]))
     for t in graph.tensors.values():
         if t.producer is None:
             grad[t] = lanes(t, contributions[t], None)
             for a in axes(t):
-                centered[(t, a)] = lanes(t, parts.get((t, a), [[] for _ in range(n)]), None, False)
+                centered[(t, a)] = lanes(t, parts.get((t, a), [[] for _ in range(n)]), None)
     return grad, centered
 
 
@@ -6383,18 +6380,16 @@ def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: Attained
     return [lanes[:2], lanes[2:]]
 
 
-def _summed_rest(attained: list, top, rest, scales: dict, assumptions: Assumptions) -> tuple:
-    """(``rest``, None), ``rest`` joined by ``top`` unless one of the ``attained`` contributions ((consumer, value)
-    pairs, `noncancellation.Read`) is strictly above all others: co-leading ones may cancel (no general theorem,
-    gpt-6-pro prompt P48), unless certified not to (`noncancellation.certificate`; the ones not strictly below the
-    largest: the others, below it on every axis, cannot cancel it), then (``rest``, that certificate)."""
-    kept = [(read, v) for read, v in attained if v is not None]
-    values = [v for _, v in kept]
-    if len(kept) < 2 or any(all(_strictly_below(o, c) for j, o in enumerate(values) if j != i)
-                            for i, c in enumerate(values)):
+def _summed_rest(attained: list, top, rest, certify=None) -> tuple:
+    """(summed rest, certificate): where no ``attained`` contribution is strictly above all others, co-leading ones may
+    cancel (no general theorem, gpt-6-pro prompt P48), so ``rest`` is joined by ``top``, unless ``certify`` returns a
+    `noncancellation.Certificate` for the indices of those not strictly below the largest (the others, below it on
+    every axis, cannot cancel it): then ``rest`` and that certificate. Else ``rest`` and None."""
+    kept = [i for i, v in enumerate(attained) if v is not None]
+    if len(kept) < 2 or any(all(_strictly_below(attained[j], attained[i]) for j in kept if j != i) for i in kept):
         return rest, None
-    peak = _top(values)
-    found = noncancellation.certificate([read for read, v in kept if not _strictly_below(v, peak)], scales, assumptions)
+    peak = _top([attained[i] for i in kept])
+    found = None if certify is None else certify([i for i in kept if not _strictly_below(attained[i], peak)])
     return (rest, found) if found is not None else (_top([rest, top]), None)
 
 
