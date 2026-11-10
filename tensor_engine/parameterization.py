@@ -198,7 +198,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.plain_step)
-        stated = d.param_stated.get(name, ())
+        # an exchange certified for another optimizer is stated again (`exchange.Certificate`)
+        stated = d.param_stated.get(name, ()) + tuple(c.stated for c in d.exchange_certificates
+                                                      if name in c.params and c.optimizer != optimizer)
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
         scheduled = () if extra is None else extra.assumes + per_token + transfer

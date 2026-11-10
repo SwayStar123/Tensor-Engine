@@ -1,22 +1,10 @@
-"""The previous-solve fixed point (`solve.Frozen` rows: saturation divisors and trained scales read at the previous
-solve's scales), checked exactly at the returned point.
+"""The previous-solve fixed point (`solve.Frozen` rows: reads at the previous solve's scales), checked exactly.
 
-`mismatched` re-reads each of them at the returned point. `greatest` certifies that holding them cuts no point of the
-system with every read at 1, relative to the final solve's other pins (the attained stream lowering, the
-exchange-midpoint and symmetric-point rows, the coupled rules). Every read is a forward scale or a trained stream read,
-at most 1 at any point its own "O(1)" rows allow. The build with each read on a formal axis of its own (scale r^-1: a
-row's exponent along it is how the row moves as that read falls below 1) is swept along those axes (`solve.formal`):
-each branch answers alike at every read <= 1, so it is the concrete build at each such read (the exempt choices aside).
-Its rows and stability alternatives must get no looser as a read falls, but the group of an exact minimum
-(`_LPContext.minimum`) whose pieces only grow as reads fall, read no such minimum, and whose variable every other
-constraint bounds from above. Then a point meeting the rows at its own reads meets them at reads 1, each such minimum
-lowered to its value there. If the returned point's reads are all 1 and the final solve's system is contained in the
-formal build at reads 1, that solve maximised over a set holding every self-consistent point: under the same pins the
-returned point is the lexicographically greatest fixed point, so a fixed point any other start reaches is no greater
-(lower ones may exist); a start that changes the pins themselves is not covered. Exempt from the sweep, by argument
-only: `_LPContext.saturate` takes x over min(x, cap), and `_proved` leaves a read unheld, only where that is proved at
-every read, so either answer is exact there (`solve.formal`). The argument and the corpus's data are checked in Lean
-(`claims.solver_certificates`, formal/TensorEngine/Proofs/Solver/FixedPoint.lean).
+`mismatched` re-reads them at the returned point. `greatest` builds with each read on a formal axis of its own (scale
+r^-1, swept by `solve.formal`), checks every row and split gets no looser as a read falls (exact minimums aside, whose
+pieces only grow), and that the final solve's system is contained in that build at reads 1: then no self-consistent
+point under the same pins is lexicographically greater than the returned one (argument: `docs/findings_log.md`;
+checked in Lean with the corpus's data: `claims.solver_certificates`, `Proofs/Solver/FixedPoint.lean`).
 """
 from __future__ import annotations
 
@@ -34,7 +22,7 @@ from .rulelang.semantics import unrecorded
 def mismatched(names, known: dict, returned: dict) -> dict:
     """name -> (the final solve's read, the returned point's scale) where they differ somewhere on the cone."""
     return {name: (known.get(name), returned.get(name)) for name in sorted(names)
-            if not _same(known.get(name), returned.get(name))}
+            if not solve._same(known.get(name), returned.get(name))}
 
 
 def greatest(graph, assumptions, known: dict, zero, grown, built: solve.Build) -> bool:
@@ -54,7 +42,7 @@ class Formal:
 def formal_system(graph, assumptions, known: dict, zero, grown, built: solve.Build) -> Formal | None:
     """The formal build of ``built``'s reads, or None where the reads are not all at 1 or it cannot be made."""
     names = built.known_read
-    if {v.owner for v in built.frozen_reads} != names or not all(_same(known.get(name), ONE) for name in names):
+    if {v.owner for v in built.frozen_reads} != names or not all(solve._same(known.get(name), ONE) for name in names):
         return None
     axes = {name: f"read {name}" for name in names}
     formal_axes = frozenset(axes.values())
@@ -86,10 +74,6 @@ def holds(system: Formal, built: solve.Build) -> bool:
 def _splits(build: solve.Build) -> tuple[Desideratum, ...]:
     """The case splits every solve of ``build`` asks: stability and the imposed scales."""
     return build.stability + tuple(d for _, d in build.imposed)
-
-
-def _same(a, b) -> bool:
-    return a is b or (a is not None and b is not None and a.le(b) and b.le(a))
 
 
 def _moves(expr: Affine, axes) -> list:
