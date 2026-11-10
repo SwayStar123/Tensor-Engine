@@ -104,7 +104,7 @@ def test_scores_read_from_the_values_are_dependent_on_them():
     assert UNCORRELATED_MEMBERS in _stated(g, "routed")
 
 
-def test_scores_from_a_separate_router_are_independent_of_the_values():
+def test_scores_from_a_separate_router_are_independent_of_w_down():
     g = _moe(own_router=True)
     f = measurable.analyse(g)
     assert "W_down" in f.sliced_along(g.tensors["W_down"], 0)
@@ -333,3 +333,52 @@ def test_a_shared_random_parameter_is_an_atom_at_every_use():
     g, y = build(shared=False)
     f = measurable.analyse(g)
     assert f.atoms[y.name] == {measurable.DATA} and not f.draws & {"y", "b"}
+
+
+def test_a_dropout_mask_conditions_the_input():
+    """dropout(W h) depends on its fresh mask and is odd under W entry by entry, but its entries are not alike given
+    the mask (the zeroed ones carry nothing), so the symmetric reading stays stated; contrast W h."""
+    def build(masked: bool):
+        g, vocab, d, e, h = _stem()
+        z = g.linear(h, e, "W")
+        z = g.dropout(z, 0.5, "drop") if masked else z
+        return _finish(g, g.act(z, "silu", "y"), vocab), z
+    g, z = build(masked=True)
+    f = measurable.analyse(g)
+    assert "noise:drop" in f.atoms[z.name] and f.sliced_along(z, 0) == {"W"} and not f.symmetric(z)
+    assert SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
+    g, z = build(masked=False)
+    assert measurable.analyse(g).symmetric(z) and SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
+
+
+@pytest.mark.parametrize("scanned", [True, False])
+def test_a_scan_carries_value_dependence(scanned):
+    """A prefix sum of W x along positions still depends on W, and its rule claims no oddness (generic): W reading it
+    back keeps Z-dot and a silu of it keeps the symmetric reading; without the scan both discharge where certified."""
+    g = Graph()
+    width, inner = g.dim("width", width=1), g.dim("in")
+    z = g.linear(g.input("x", inner, encoding="dense"), width, "W")
+    s = g.scan(z, "prefix", "sum", 1) if scanned else z
+    back = g.linear(s, inner, "back", shared="W")
+    g.loss(g.linear(g.add(g.act(s, "silu", "y"), g.linear(back, width, "V"), "sum"), g.dim("out"), "U"))
+    f = measurable.analyse(g)
+    assert "W" in f.atoms[s.name] and f.symmetric(s) is not scanned
+    assert VANISHING_Z_DOT in _stated(g, "back")
+    assert (SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated) is scanned
+
+
+def test_an_exhausted_sweep_budget_leaves_the_block_unknown(monkeypatch):
+    """A stream that has not settled within the sweep budget makes every tensor after its start unknown (atoms None):
+    no block use discharges Z-dot and no activation input is symmetric; with the budget it settles and they do."""
+    from tensor_engine.roles import blocks
+    from tests.derivation_grid import GRAPHS
+    for exhausted in (True, False):
+        monkeypatch.setattr(measurable, "SWEEP_BUDGET", 0 if exhausted else measurable.provenance.SWEEP_BUDGET)
+        g = GRAPHS["deep"]()
+        f = measurable.analyse(g)
+        (block,) = blocks(g).values()
+        up = next(op for op in block.ops if op.kind == "linear" and op.inputs[0].producer.kind == "norm")
+        act = next(op for op in block.ops if op.kind == "act")
+        assert (f.atoms[up.output.name] is None) is exhausted
+        assert (VANISHING_Z_DOT in measurable.stated(up, f)) is exhausted
+        assert measurable.symmetric_input(f, act) is not exhausted

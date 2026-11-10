@@ -305,3 +305,68 @@ def test_odd_slots_and_flip_sums_hold_numerically():
     assert seen == set(PRIMITIVES), set(PRIMITIVES) - seen
     assert declared == odd_kinds | sum_kinds, declared - (odd_kinds | sum_kinds)
     assert odd_kinds and sum_kinds
+
+
+def _spread(graph, factor: int) -> dict:
+    """(tensor, axis) -> the mean participation ratio along that axis over n entries, (sum x^2)^2 / (n sum x^4), of the
+    executed tensors (trailing axes: the dims) with every width-growing dim ``factor`` times its base, for each axis an
+    alike slice fact names (`Facts.sliced`)."""
+    base = {d.name: (d.extent or BASE.get(d.name, SIZE)) * (factor if d.size.get("width") > 0 else 1)
+            for d in graph.dims.values()}
+    model, inputs = build(graph, base)
+    facts = measurable.analyse(model.graph)
+    model.tape = []
+    with torch.no_grad():
+        model(None, inputs=inputs)
+    out = {}
+    for op, _, _, value in model.tape:
+        t = op.output
+        for k in {k for per in facts.sliced[t.name].values() for k, _, alike in per if alike}:
+            if t.dims[k].size.get("width") <= 0:
+                continue
+            x = value.movedim(value.dim() - len(t.dims) + k, -1).reshape(-1, value.shape[value.dim() - len(t.dims) + k])
+            x = x[(x != 0).any(-1)]
+            pr = x.pow(2).sum(-1).pow(2) / (x.shape[-1] * x.pow(4).sum(-1))
+            out.setdefault((t.name, k), []).append(pr.mean().item())
+    return {key: sum(v) / len(v) for key, v in out.items()}
+
+
+def _one_hot_gain():
+    """A random gain on a one-hot position input: sliced along its width, its energy one entry's (not alike)."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    g.init_laws["gn"] = "normal"
+    z = g.gain(g.input("pos", d, encoding="position_index"), "gn", (d,))
+    g.loss(g.linear(z, g.dim("out"), "U"))
+    return g
+
+
+@pytest.mark.parametrize("name", ["mlp2_relu", "transformer", "deep", "moe"])
+def test_alike_slices_keep_their_energy_spread_as_width_grows(name):
+    """An alike slice fact certifies entries identically distributed along the axis given the rest: their participation
+    ratio over n entries, PR / n, is Theta(1) at every width (1 / kurtosis for i.i.d. entries), where energy held by a
+    few entries has PR / n = Theta(1 / n). At 2 and 8 times the base widths the two predict a ratio of 1 and 1/4; the
+    check accepts at least their geometric midpoint 1/2. It fires: the one-hot gain's slices (not alike) are each one entry, whose
+    PR / n falls by the full 4 (`test_a_one_hot_gains_energy_is_one_entry`)."""
+    small, large = _spread(GRAPHS[name](), 2), _spread(GRAPHS[name](), 8)
+    assert small and small.keys() == large.keys(), name
+    assert all(large[key] / small[key] >= 0.5 for key in small), {k: large[k] / small[k] for k in small}
+
+
+def test_a_one_hot_gains_energy_is_one_entry():
+    """The contrast of the spread check: the gain's output has one nonzero entry per position along its sliced axis,
+    PR / n = 1 / n exactly, and no alike slice."""
+    g = _one_hot_gain()
+    for size in (16, 64):
+        base = {"d": size, "out": SIZE}
+        model, inputs = build(g, base, batch=BATCH, seq=size)
+        facts = measurable.analyse(model.graph)
+        assert facts.sliced["gn"] == {"gn": frozenset({(0, ("out_dims", 0), False)})}
+        model.tape = []
+        with torch.no_grad():
+            model(None, inputs=inputs)
+        (value,) = [v for op, _, _, v in model.tape if op.output.name == "gn"]
+        x = value.reshape(-1, size)
+        x = x[(x != 0).any(-1)]
+        assert torch.allclose(x.pow(2).sum(-1).pow(2) / (size * x.pow(4).sum(-1)), torch.full((len(x),), 1 / size,
+                                                                                            dtype=x.dtype))
