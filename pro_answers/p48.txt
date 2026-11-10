@@ -1,0 +1,2121 @@
+# Result and scope
+
+**There is a complete affirmative answer for an explicit, checkable class of certificates.** It includes:
+
+- actual training for every prescribed finite horizon;
+- SGD, momentum, Adam, sign updates, exact polar updates, and the stated finite polynomial iteration;
+- genuinely co-leading, dependent contributions;
+- Gaussian examples with trained matrix reuse;
+- a finite certificate procedure;
+- explicit expectation and executed probability bounds.
+
+The corresponding unconditional claims for arbitrary graphs are **REFUTED**. In particular, loss descent, nonzero gradients, positive optimizer–gradient pairing, nonzero limiting coefficients at each individual parameter value, and qualitative Tensor Programs convergence do not supply the missing uniform lower bound.
+
+I use the following status convention.
+
+| Requested part | Status |
+|---|---|
+| 1. Obstruction and useful certificates | **PROVED** |
+| 2. Finite, sound certificate procedure | **PROVED** for the certificate language below |
+| 3. Persistence through actual training | **PROVED** for all listed optimizers in the classes below; unrestricted compilation is not asserted |
+| 4. Magnitude and projection arguments | **PROVED** under explicit local certificates; their absence is exhibited by counterexamples |
+| 5. Finite-width guarantees | **PROVED** for two quantitative subclasses and the explicit Gaussian examples; an unrestricted rate is **REFUTED** |
+| 6. Boundary counterexamples | **PROVED**, refuting the indicated implications |
+| 7. Representative positive examples | **PROVED** |
+
+The general quantitative theory of arbitrary densely trained Adam/sign kernels and arbitrary full-rank trained spectral functional calculus is **OPEN within this answer**: the results below do not establish it. This is a limitation of the proved scope, not a claim that no relevant external theorems exist.
+
+Throughout, finite kept indices are averaged with their declared deterministic weights, summing to one. Thus every displayed \(L^2\) norm includes that averaging. All decompositions are exact.
+
+---
+
+# 1. **PROVED:** the obstruction and complementary certificates
+
+## 1.1 Exact obstruction
+
+Suppose the normalized second moments converge:
+\[
+N^{-2e}\mathbb E\|A_N\|_N^2\to a>0,\qquad
+N^{-2e}\mathbb E\|R_N\|_N^2\to b,
+\]
+\[
+N^{-2e}\mathbb E\langle A_N,R_N\rangle_N\to c.
+\]
+Then
+\[
+N^{-2e}\mathbb E\|A_N+R_N\|_N^2\to d:=a+b+2c.
+\tag{27}
+\]
+
+If these moments come from a joint row law, then
+\[
+d=\mathbb E\|\mathsf A+\mathsf R\|^2.
+\]
+Consequently,
+\[
+d=0
+\iff \mathsf R=-\mathsf A\quad\text{almost surely}.
+\tag{28}
+\]
+In that case necessarily \(b=a\) and \(c=-a\).
+
+If \(d>0\), convergence of the three moments implies (NC) eventually, for example with \(c_{\rm nc}=d/(4a)\). This observation supplies neither a computable threshold nor a graph certificate.
+
+Three different phenomena must be separated:
+
+1. **Exact cancellation:** \(d=0\).
+2. **Pointwise nonvanishing without a uniform margin:** \(d(\lambda)>0\) for every allowed \(\lambda\), but
+   \[
+   \inf_\lambda d(\lambda)/a(\lambda)=0.
+   \]
+3. **Width-dependent approach to cancellation:** the executed normalized ratio tends to zero even though it is positive at every finite width.
+
+The counterexamples in §6 realize all three with actual training graphs.
+
+A joint weak row limit alone is insufficient for (27): moment convergence or uniform integrability must also be justified.
+
+---
+
+## 1.2 Projection certificate
+
+Let \(\mathcal H=L^2(\Omega;V)\), where \(V\) is the relevant normalized tensor Hilbert space. Let \(P:\mathcal H\to\mathcal H\) be an orthogonal projection.
+
+**Lemma 1.** If
+\[
+PR=0,\qquad \|PA\|_{\mathcal H}^2\ge \kappa\|A\|_{\mathcal H}^2,
+\]
+then
+\[
+\mathbb E\|A+R\|^2\ge\kappa\,\mathbb E\|A\|^2.
+\tag{29}
+\]
+
+**Proof.**
+\[
+\|A+R\|_{\mathcal H}^2
+\ge\|P(A+R)\|_{\mathcal H}^2
+=\|PA\|_{\mathcal H}^2.
+\]
+∎
+
+This becomes a graph certificate only after the checker proves both projection statements. Three useful implementations follow.
+
+### Conditional innovation
+
+Take
+\[
+PZ=Z-\mathbb E[Z\mid\mathcal F].
+\]
+If \(R\) is \(\mathcal F\)-measurable and the graph proves
+\[
+A=B+L\xi,\qquad
+B,L\text{ are }\mathcal F\text{-measurable},\qquad
+\xi\perp\mathcal F,\quad \xi\sim N(0,I),
+\]
+then
+\[
+\mathbb E\|PA\|^2=\mathbb E\operatorname{tr}(LL^\top).
+\]
+Thus the explicitly verified bounds
+\[
+\mathbb E\operatorname{tr}(LL^\top)\ge v_->0,\qquad
+\mathbb E\|A\|^2\le a_+
+\]
+give
+\[
+c_{\rm nc}=v_-/a_+.
+\tag{30}
+\]
+
+The required independence is checked against the **entire unrolled training graph**. An initialization source is not fresh merely because its name contains “initial.”
+
+### Parity
+
+Let \(S\) be a measure-preserving involution on the declared source space. Then
+\[
+P_-f=\frac{f-f\circ S}{2}
+\]
+is an orthogonal projection. If the fully unrolled remainder satisfies
+\[
+R\circ S=R
+\]
+and a finite computation proves
+\[
+\mathbb E\|P_-A\|^2\ge \kappa\,\mathbb E\|A\|^2,
+\]
+then (29) applies.
+
+This permits extensive source overlap: the remainder may depend on the same source through even functions.
+
+### Gaussian chaos
+
+For a polynomial row function of finitely many independent standard Gaussians,
+\[
+F(Z)=\sum_\alpha f_\alpha H_\alpha(Z),
+\]
+where the probabilists’ Hermite polynomials satisfy
+\[
+\mathbb E[H_\alpha H_\beta]=\alpha!\,\mathbf1_{\alpha=\beta}.
+\]
+These identities follow by repeated Gaussian integration by parts.
+
+If a finite set \(J\) of Hermite coefficients is absent from \(R\), then
+\[
+\mathbb E\|A+R\|^2
+\ge \sum_{\alpha\in J}\alpha!\,\|a_\alpha\|^2.
+\tag{31}
+\]
+Polynomial expansion and Gaussian moments make this a finite algebraic check.
+
+These are alternative sufficient conditions. None is logically necessary for non-cancellation.
+
+---
+
+## 1.3 Cone certificates
+
+**Lemma 2.** If, pointwise,
+\[
+\langle A,R\rangle_N\ge0,
+\]
+then
+\[
+\|A+R\|_N^2\ge\|A\|_N^2.
+\tag{32}
+\]
+
+More generally, suppose a possibly random unit vector \(u\) satisfies
+\[
+\langle u,A\rangle\ge\alpha\|A\|,\qquad
+\langle u,R\rangle\ge-\beta\|A\|,
+\qquad \alpha>\beta.
+\]
+Then
+\[
+\|A+R\|^2\ge(\alpha-\beta)^2\|A\|^2.
+\tag{33}
+\]
+
+Both conclusions follow by expansion or projection onto \(u\).
+
+A common graph implementation is a verified coordinate cone: every tagged summand has nonnegative coordinates in a fixed basis. Training persistence requires verifying that the actual update preserves that cone. It does not follow merely from optimizer monotonicity in its gradient argument.
+
+---
+
+## 1.4 Finite Gram certificates
+
+For exact tagged contributions \(C_1,\ldots,C_k\), define
+\[
+K_{ij}=\mathbb E\langle C_i,C_j\rangle.
+\]
+If
+\[
+A=\sum_i u_iC_i,\qquad A+R=\sum_i v_iC_i,
+\]
+the relevant quantities are
+\[
+u^\top Ku,\qquad v^\top Kv.
+\tag{34}
+\]
+
+It is sufficient to verify
+\[
+u^\top Ku\le a_+,\qquad v^\top Kv\ge d_->0.
+\]
+Then \(c_{\rm nc}=d_-/a_+\).
+
+**Positive definiteness of \(K\) is unnecessary.** The matrix can have a large nullspace; only the declared coefficient vectors matter.
+
+An unknown covariance is not accepted as a certificate. Below, \(K\) is obtained either by a finite type sum or by exact Gaussian pairing enumeration.
+
+---
+
+## 1.5 Generic versus uniform algebraic nonvanishing
+
+Suppose a finite algebraic computation produces a polynomial witness \(p(\lambda)\), and a certified evaluation shows \(p(\lambda_*)\ne0\).
+
+Then \(p\) is not the zero polynomial, and its zero set has Lebesgue measure zero.
+
+**Proof.** Induct on the number of variables. In one variable a nonzero polynomial has finitely many roots. In several variables, write it as a polynomial in the last variable. Except where all coefficient polynomials vanish—a null set by induction—each fiber has finitely many roots. Apply Fubini. ∎
+
+This proves a **generic** statement only. A uniform conclusion requires a verified bound such as
+\[
+|p(\lambda)|\ge\zeta>0
+\quad\text{on a specified domain }\Lambda.
+\]
+Finite interval subdivisions can verify such a bound. They may fail to verify a true statement, which is acceptable.
+
+No decidability claim for arbitrary black-box pseudo-Lipschitz or analytic functions is made.
+
+---
+
+# 2. **PROVED:** a finite certificate language and honest compilation
+
+I give two general certificate classes, followed by explicit Gaussian proof templates.
+
+## 2.1 Finite-type graphs
+
+For each growing space \(a\), let
+\[
+n_a=r_aN,
+\]
+and assign each coordinate a categorical type
+\[
+\tau_{a,i}\in\{1,\ldots,K_a\}.
+\]
+Within each axis, types are iid with declared rational probabilities
+\[
+p^0_{a,u}\ge p_*>0.
+\]
+Every source sharing that axis is included in its **joint type**. Shared sources are not split into independent labels.
+
+Let
+\[
+p^N_{a,u}=\frac{\#\{i:\tau_{a,i}=u\}}{r_aN}.
+\]
+
+Data and random vector sources are finite type tables. To respect the permitted initialization law, free matrix parameters start from deterministic matrices—zero, constant-entry matrices, or declared deterministic blocks. A random type-dependent matrix initialization is not silently substituted for an iid Gaussian initialization.
+
+The checker proves, instruction by instruction, that normalized tensors have exact representations such as
+\[
+x_i=N^s f_{\tau_i}(p^N;\lambda),
+\]
+\[
+W_{ij}=N^w B_{\tau_i,\tau_j}(p^N;\lambda).
+\tag{35}
+\]
+Here \(\lambda\) ranges over a declared compact parameter domain.
+
+For example,
+\[
+(Wx)_i
+=N^{w+s+1}r_{\rm in}
+\sum_v p_{{\rm in},v}B_{\tau_i,v}f_v.
+\tag{36}
+\]
+This is an exact finite-width identity, including repeated and transposed uses.
+
+Closure must be checked through the **actual reverse rules**. Permutation equivariance alone is insufficient: a trace loss can produce an identity gradient, which is not an ordinary block-constant table. Such an operation is rejected unless diagonal sectors are explicitly included.
+
+### The actual gradient is essential
+
+Suppose
+\[
+\mathcal L_N=N^\ell\overline{\mathcal L}(B,p).
+\]
+For a free matrix parameter whose entries satisfy (35), the gradient on a positive-count block is
+\[
+G_{uv}
+=
+N^{\ell-w-2}
+\frac{\partial\overline{\mathcal L}/\partial B_{uv}}
+{r_or_i p_{o,u}p_{i,v}}.
+\tag{37}
+\]
+For a vector parameter \(\theta_i=N^wb_{\tau_i}\),
+\[
+G_u=
+N^{\ell-w-1}
+\frac{\partial\overline{\mathcal L}/\partial b_u}{r p_u}.
+\tag{38}
+\]
+
+These formulas follow because a matrix block contains
+\(N^2r_or_ip_{o,u}p_{i,v}\) independent parameter entries.
+
+**Optimizing the compressed loss directly would generally implement the wrong optimizer.** The checker instead propagates the original reverse rules; (37)–(38) are useful consistency checks.
+
+---
+
+## 2.2 Optimizer compilation in this class
+
+If gradient/history entries have scale \(N^g\), and parameter entries have scale \(N^w\), the homogeneous choices are:
+
+| Update | Update entry scale | Learning-rate scale |
+|---|---:|---:|
+| SGD, momentum | \(N^g\) | \(N^{w-g}\) |
+| Adam, \(\varepsilon=N^g\bar\varepsilon\) | \(1\) | \(N^w\) |
+| Sign | \(1\) | \(N^w\) |
+| Exact polar | \(N^{-1}\) | \(N^{w+1}\) |
+| Frobenius-normalized finite iteration | \(N^{-1}\) | \(N^{w+1}\), adjusted for final scaling |
+
+The checker accepts only a verified homogeneous normalization, or an explicitly extended representation retaining its additional width dependence.
+
+Use
+\[
+\bar\eta\ge0,\qquad 0\le\beta,\beta_1<1,\qquad 0<\beta_2<1.
+\]
+For the regularized block Adam subclass, require
+\(\bar\varepsilon\ge\varepsilon_*>0\). Zero damping is admitted only through a separate denominator certificate.
+
+For Adam, the correct finite-history representation is
+\[
+\sqrt{\widehat V_{t+1}}
+=
+\left\|
+\left(
+\sqrt{\frac{(1-\beta_2)\beta_2^{t-s}}{1-\beta_2^{t+1}}}\,G_s
+\right)_{s\le t}
+\right\|_2.
+\tag{39}
+\]
+The norm is Lipschitz even when every history entry vanishes. One must not treat \(\sqrt V\) as a globally Lipschitz function of an unrelated scalar \(V\).
+
+All histories and all data-dependent mixing coefficients remain in the compiled table.
+
+---
+
+## 2.3 Exact polar reduction
+
+Put
+\[
+D_a=\operatorname{diag}(r_ap_{a,u}),\qquad
+C=D_o^{1/2}BD_i^{1/2}.
+\]
+Let \(E_a\) have normalized type-indicator columns. When all types are present,
+\[
+E_a^\top E_a=I,\qquad
+H=N^{g+1}E_oCE_i^\top.
+\]
+Therefore
+\[
+\operatorname{polar}(H)
+=E_o\operatorname{polar}(C)E_i^\top,
+\tag{40}
+\]
+and its entry table is
+\[
+N^{-1}D_o^{-1/2}\operatorname{polar}(C)D_i^{-1/2}.
+\tag{41}
+\]
+
+This is an exact finite-dimensional spectral reduction. No Tensor Programs extension is being assumed.
+
+A finite rank certificate can supply
+\[
+C=LR^\top,\qquad
+L^\top L\succeq l^2I,\qquad R^\top R\succeq r^2I,
+\tag{42}
+\]
+with exact symbolic equality and verified inequalities. Then every positive singular value is at least \(g=lr\).
+
+To evaluate the exact polar factor, define
+\[
+P=R(R^\top R)^{-1}R^\top,\qquad
+S=C^\top C+I-P.
+\]
+Then
+\[
+\operatorname{polar}(C)=CS^{-1/2}.
+\tag{43}
+\]
+If \(\|C\|_{\rm op}\le M\), the spectrum of \(S\) lies in
+\[
+[a,b]=[\min(g^2,1),\max(M^2,1)].
+\]
+With \(q=1-a/b<1\),
+\[
+b^{-1/2}\sum_{j=0}^{J}
+\frac{\binom{2j}{j}}{4^j}(I-S/b)^j
+\]
+approximates \(S^{-1/2}\) with operator error at most
+\[
+b^{-1/2}\frac{q^{J+1}}{1-q}.
+\tag{44}
+\]
+This follows from the binomial series, whose coefficients are at most one.
+
+Thus exact polar values admit finite certified interval enclosures. This does **not** identify an optimizer using \(J\) polynomial iterations with exact polar.
+
+### Spectral continuity, including zero singular values
+
+If all positive singular values of \(H\) and \(K\) are at least \(g>0\), then
+\[
+\|\operatorname{polar}(H)-\operatorname{polar}(K)\|_F
+\le g^{-1}\|H-K\|_F.
+\tag{45}
+\]
+
+**Proof.** Apply the symmetric dilation
+\[
+\mathcal D(H)=
+\begin{pmatrix}0&H\\H^\top&0\end{pmatrix}.
+\]
+Its matrix sign has off-diagonal block \(\operatorname{polar}(H)\). On
+\(\{0\}\cup(-\infty,-g]\cup[g,\infty)\),
+\[
+|\operatorname{sign}x-\operatorname{sign}y|
+\le |x-y|/g.
+\]
+For symmetric \(A,B\), expansion in their two spectral bases gives
+\[
+\|f(A)-f(B)\|_F^2
+=\sum_{i,j}|f(\lambda_i)-f(\mu_j)|^2
+|\langle u_i,v_j\rangle|^2.
+\]
+Apply the scalar bound and cancel the dilation’s factor two. ∎
+
+A positive spectral gap is a sufficient continuity certificate, not a necessary condition for non-cancellation.
+
+---
+
+## 2.4 Concrete finite witnesses
+
+For a tagged normalized output \(D=A+R\), the checker can use:
+
+1. **A component witness.** A declared type/kept component satisfies
+   \[
+   |D_{u,k}|\ge\zeta
+   \]
+   on every certified box. If every type probability on the chart is at least
+   \(p_{\min}\), this gives
+   \[
+   F_D\ge p_{\min}\zeta^2/K_{\rm kept}
+   \]
+   for a vector, and \(p_{\min}^2\zeta^2/K_{\rm kept}\) for a matrix.
+
+2. **A contrast witness.** A finite table \(h\) satisfies
+   \[
+   \sum {\rm weights}\,\|h\|^2\le H,\qquad
+   \left|\sum {\rm weights}\,\langle h,D\rangle\right|\ge\chi.
+   \]
+   Then \(F_D\ge\chi^2/H\).
+
+3. **A cone or parity witness**, checked on the fully unrolled formulas.
+
+4. **A finite Gram witness**, whose entries are explicit finite type sums.
+
+All these are finite expressions derived from the graph and declared law. An unevaluated “limiting covariance is positive” is rejected.
+
+---
+
+## 2.5 Gaussian polynomial certificates
+
+There is a second useful class.
+
+Allow polynomial coordinate maps, Gaussian sources, deterministic constant or declared deterministic block inputs, and finite contractions. Require a verified compilation of the normalized row computation into the supplied finite causal NETSOR\({}^{\top+}\) language.
+
+For SGD and momentum, the usual finite-position gradients have the exact form
+\[
+G_t=\sum_{p=1}^{P_t}g_{t,p}x_{t,p}^\top.
+\]
+Unrolling yields finite sums of outer products. For example,
+\[
+W_tx
+=W_0x+\sum_{s,p}\alpha_{s,p}g_{s,p}
+\langle x_{s,p},x\rangle,
+\tag{46}
+\]
+with all coefficients retained as computed scalars. The transpose expansion is equally explicit. This proves compilation whenever these are the matrix-update forms used. Other forms require their own verified rewrite.
+
+For polynomial graphs, the following quantities are exactly computable:
+\[
+\mathbb E\|A_N\|_N^2,\quad
+\mathbb E\|R_N\|_N^2,\quad
+\mathbb E\|A_N+R_N\|_N^2,
+\]
+and the variances of their normalized empirical energies.
+
+Expand each expression into index sums. Gaussian integration by parts gives the pairing identity recursively:
+\[
+\mathbb E[Z_{i_1}\cdots Z_{i_{2k}}]
+=
+\sum_{j=2}^{2k}
+\mathbb E[Z_{i_1}Z_{i_j}]
+\mathbb E\!\!\prod_{\ell\ne1,j}Z_{i_\ell}.
+\]
+Each pairing equates the appropriate source indices. Every remaining free typed index contributes its dimension \(r_aN\).
+
+The result is a finite generalized Laurent polynomial in \(N\). With rational declared exponents and rational/algebraic constants, coefficient and exponent comparisons are finite computations. Matrix reuse is handled by retaining the source identity in every occurrence.
+
+The qualitative joint row limit follows from the **verified compilation** and the supplied master theorem. The finite-width rates follow from the exact moment computation, not from that qualitative theorem.
+
+### What this does not compile automatically
+
+Entrywise Adam or sign applied to
+\(G_{ij}=u_i^\top v_j\) generally produces a nonlinear two-axis kernel
+\[
+U_{ij}=F(u_i,v_j)
+\]
+of non-fixed rank. A finite vector NETSOR representation does not follow from the fixed rank of \(G\). Adaptive-optimizer Tensor Programs require a richer language; NEXORT was introduced for precisely this kind of issue. I do not import its theorem implicitly here. [arxiv.org](https://arxiv.org/abs/2308.01814?utm_source=chatgpt.com)
+
+Similarly, arbitrary full-rank exact polar functional calculus is not justified by the existence of finite polynomial approximations.
+
+---
+
+## 2.6 Terminating procedure
+
+Given a graph, declared law, horizon, tags, parameter domain, and finite search budget:
+
+1. Unroll the actual forward, reverse, and optimizer computations.
+2. Verify source provenance and exact tagging.
+3. Attempt a supported compilation.
+4. Compute type tables or Gaussian pairing expressions.
+5. Enumerate a finite collection of component, contrast, cone, parity, Gram, and rank witnesses.
+6. Check them using exact arithmetic and a prescribed finite list of interval subdivisions and spectral truncation orders.
+7. Return the certificate and constants, or report the first unresolved obligation.
+
+Every loop has a supplied finite bound. The procedure is sound and terminating, but incomplete.
+
+---
+
+# 3. **PROVED:** actual training examples for every optimizer
+
+The following examples also verify the required representative graph classes.
+
+## 3.1 All optimizers, a nonnegative loss, and repeated \(W,W^\top,W\)
+
+Let
+\[
+x=\mathbf1_n,\qquad P=xx^\top/n,\qquad W_0=w_0P.
+\]
+Choose
+\[
+0<a\le w_0\le a_0<b,\qquad
+y\in[y_-,y_+],\qquad y_->f(b),\quad f(w)=w+w^3.
+\]
+Use
+\[
+Y(W)=(W+WW^\top W)x,\qquad
+r(W)=x^\top Y(W)/n,
+\]
+\[
+\mathcal L(W)=\frac12(r(W)-y)^2.
+\tag{47}
+\]
+
+The full matrix is trained freely; no parameter constraint is imposed.
+
+At \(W=wP\),
+\[
+r(W)=f(w),\qquad
+\nabla_Wr=(1+3w^2)P.
+\]
+The derivative of each of the three occurrences of \(W\) in the cubic contributes \(w^2P\). Hence
+\[
+G=-g(w)P,\qquad
+g(w)=(y-f(w))(1+3w^2).
+\]
+On \([a,b]\),
+\[
+0<g_-\le g(w)\le g_+,
+\]
+where
+\[
+g_-=(y_--f(b))(1+3a^2),\qquad
+g_+=(y_+-f(a))(1+3b^2).
+\tag{48}
+\]
+
+Every listed optimizer preserves \(W=wP\), by its actual recursion. Write
+\(\Delta w=\eta_tu_t\).
+
+| Optimizer | Actual matrix learning rate | Verified bounds on \(u_t\) |
+|---|---:|---|
+| SGD | \(\eta_t\) | \(g_-\le u_t\le g_+\) |
+| Momentum, \(0\le\beta<1\) | \(\eta_t\) | \(g_-\le u_t\le g_+/(1-\beta)\) |
+| Adam, \(\varepsilon_{t,n}=\varepsilon_t/n\) | \(\eta_t/n\) | \(\frac{g_-}{g_++E}\le u_t\le\frac{g_+}{g_-+\varepsilon_{\min}}\) |
+| Sign, nonnegative nonzero history filter | \(\eta_t/n\) | \(u_t=1\) |
+| Exact polar, nonnegative nonzero history filter | \(\eta_t\) | \(u_t=1\) |
+| Stated finite iteration, \(H_t=G_t\), \(\varepsilon_F\le E_F\) | \(\eta_t\) | \(\frac{g_-}{g_-+E_F}\le u_t\le1\) |
+
+For Adam, the bias-corrected first moment is an average of numbers in
+\([g_-,g_+]\), as is the square root of the corrected second moment. This proves its row of the table for every \(0\le\beta_1<1\), \(0<\beta_2<1\).
+
+For the finite iteration, the single singular value evolves by
+\[
+p_0(s)=s,\qquad p_{j+1}(s)=\frac32p_j(s)-\frac12p_j(s)^3,
+\]
+and
+\[
+s\le p_J(s)\le1,\qquad 0<s\le1.
+\]
+
+Take
+\[
+0<\eta_-\le\eta_t\le\eta_+,\qquad
+T\eta_+u_+\le b-a_0.
+\tag{49}
+\]
+Induction proves that every iterate remains in \([a,b]\).
+
+### Exact tags and constants
+
+For any interval of \(k\ge1\) steps, write
+\[
+d=w_{t+k}-w_t.
+\]
+Tag the residual branches:
+\[
+A=dx,\qquad
+R=((w_t+d)^3-w_t^3)x.
+\tag{50}
+\]
+Then
+\[
+k\eta_-u_-\le d\le k\eta_+u_+,
+\]
+and the mean-value theorem gives
+\[
+3a^2A\le R\le3b^2A
+\]
+coordinatewise. Therefore
+\[
+\|A+R\|_n^2\ge(1+3a^2)^2\|A\|_n^2.
+\tag{51}
+\]
+
+The common exponent is \(e=0\), with
+\[
+(k\eta_-u_-)^2\le\|A\|_n^2\le(k\eta_+u_+)^2,
+\]
+\[
+\|R\|_n^2\ge9a^4(k\eta_-u_-)^2.
+\tag{52}
+\]
+Thus
+\[
+c_{\rm nc}=c_{\rm emp}=(1+3a^2)^2,\qquad N_0=1.
+\]
+
+The normalized readout \(x^\top/n\) retains exactly these coefficients. The right and left singular overlaps with any nonzero signal proportional to \(x\) are both one. Product changes are retained exactly:
+\[
+(w+d)^3-w^3=3w^2d+3wd^2+d^3.
+\]
+
+This graph contains a causal forward–transpose–forward use inside the trained loss. No P39 ordering hypothesis is used.
+
+The label \(y\) may also be sampled once from any declared law supported on \([y_-,y_+]\). All conclusions hold uniformly in that shared environment.
+
+---
+
+## 3.2 Gaussian initialization and all optimizer families
+
+This example establishes a surviving Gaussian innovation after training has coupled the visible part of the initialization.
+
+Let
+\[
+x=\mathbf1_n,\quad P=xx^\top/n,\quad
+(W_0)_{ij}\overset{\rm iid}{\sim}N(0,1/n).
+\]
+Train the full matrix with the explicitly specified loss
+\[
+\mathcal L(W)=-\frac1{2n}\|Wx\|^2.
+\tag{53}
+\]
+The negative quadratic is deliberate; the result is for a fixed finite horizon.
+
+Put
+\[
+g=W_0x,\qquad z_t=W_tx,\qquad q_t=\|z_t\|^2/n.
+\]
+The entries of \(g\) are iid standard Gaussian.
+
+Orthogonal Gaussian decomposition gives
+\[
+W_0=\frac{gx^\top}{n}+B(I-P),
+\tag{54}
+\]
+where \(B_{ij}\) are iid \(N(0,1/n)\), independent of \(g\).
+
+The gradient is
+\[
+G_t=-z_tx^\top/n.
+\]
+For every optimizer below, direct induction proves
+\[
+W_t=W_0+\frac{(z_t-g)x^\top}{n}.
+\tag{55}
+\]
+Thus training depends only on \(g\); the Gaussian complement in (54) remains independent of training. This is derived from one initialization source, not from noise inserted at later steps.
+
+Define
+\[
+Y_t=W_t^\top z_t+q_tx.
+\]
+For \(0\le a<b\le T\), tag the two displayed branches:
+\[
+A=W_b^\top z_b-W_a^\top z_a,\qquad R=(q_b-q_a)x.
+\]
+Writing \(d=z_b-z_a\), \(H=q_b-q_a\), identity (55) gives
+\[
+A=Hx+(I-P)B^\top d,\qquad R=Hx.
+\tag{56}
+\]
+The two terms are dependent, sharing the same \(Hx\).
+
+Because the innovation is orthogonal to \(x\),
+\[
+\langle A,R\rangle_n=H^2,
+\]
+\[
+\|A+R\|_n^2
+=4H^2+\|(I-P)B^\top d\|_n^2
+\ge\|A\|_n^2.
+\tag{57}
+\]
+Therefore
+\[
+c_{\rm nc}=c_{\rm emp}=1,\qquad N_0=1
+\tag{58}
+\]
+for relative non-cancellation, simultaneously over all intervals.
+
+For the specified readout
+\[
+\mathcal O_n(v)=x^\top v/n,
+\]
+\[
+\mathcal O_n(A)=\mathcal O_n(R)=H,
+\qquad
+|\mathcal O_n(A+R)|^2=4|\mathcal O_n(A)|^2.
+\tag{59}
+\]
+
+### Exact moments and finite-width attainment
+
+For SGD, momentum, Adam, and sign, the reduced coordinates are iid functions
+\[
+z_{t,i}=\psi_t(g_i).
+\]
+For a selected interval define
+\[
+d(u)=\psi_b(u)-\psi_a(u),\qquad
+h(u)=\psi_b(u)^2-\psi_a(u)^2,
+\]
+\[
+d_2=\mathbb E d(G)^2,\quad d_4=\mathbb E d(G)^4,\quad
+m=\mathbb Eh(G),\quad h_2=\mathbb Eh(G)^2.
+\]
+
+Conditionally on \(g\),
+\[
+(I-P)B^\top d\sim N(0,D_n(I-P)),
+\qquad D_n=\frac1n\sum_i d(g_i)^2.
+\]
+Hence, with \(Z\sim\chi^2_{n-1}\) independent of \(g\),
+\[
+\|A\|_n^2=H_n^2+D_nZ/n,\qquad
+\|R\|_n^2=H_n^2,
+\tag{60}
+\]
+where \(H_n=n^{-1}\sum_i h(g_i)\). Consequently,
+\[
+\mathbb E\|A\|_n^2
+=m^2+\frac{h_2-m^2}{n}+\left(1-\frac1n\right)d_2,
+\]
+\[
+\mathbb E\|R\|_n^2
+=m^2+\frac{h_2-m^2}{n}.
+\tag{61}
+\]
+When \(m,d_2>0\), both terms have exponent zero and positive limiting energies.
+
+For \(n\ge4\), Chebyshev gives
+\[
+\Pr\left\{
+H_n\ge m/2,\ D_n\ge d_2/2,\ Z/n\ge1/2
+\right\}
+\ge1-\frac{C}{n},
+\tag{62}
+\]
+with
+\[
+C=\frac{4h_2}{m^2}+\frac{4d_4}{d_2^2}+32.
+\tag{63}
+\]
+The last term follows from
+\(\operatorname{Var}(Z)=2(n-1)\) and \(n/2-1\ge n/4\).
+
+On this event,
+\[
+\|A\|_n^2\ge(m^2+d_2)/4,\qquad
+\|R\|_n^2\ge m^2/4,\qquad
+\mathcal O_n(A)\ge m/2.
+\tag{64}
+\]
+For finitely many intervals, sum their \(C\)'s. This is an \(N^{-1}\) failure bound with logarithmic power zero.
+
+### Actual optimizer constants
+
+Assume \(0<\eta_-\le\eta_t\le\eta_+\).
+
+#### SGD and momentum
+
+Use actual matrix learning rate \(\eta_t\). Then
+\[
+z_t=\lambda_tg.
+\]
+For SGD,
+\[
+\lambda_{t+1}=(1+\eta_t)\lambda_t,\qquad \lambda_0=1.
+\]
+For momentum,
+\[
+b_{t+1}=\beta b_t+\lambda_t,\qquad
+\lambda_{t+1}=\lambda_t+\eta_tb_{t+1},\qquad b_0=0.
+\]
+For \(0\le\beta<1\),
+\[
+1\le\lambda_t\le
+\left(1+\frac{\eta_+}{1-\beta}\right)^T.
+\]
+All history terms have the same sign.
+
+For an interval let \(c=\lambda_b-\lambda_a\) and
+\(v=\lambda_b^2-\lambda_a^2\). Then
+\[
+d_2=c^2,\quad d_4=3c^4,\quad m=v,\quad h_2=3v^2,
+\]
+so \(C=56\). Also
+\[
+c\ge(b-a)\eta_-,\qquad v\ge2c+c^2.
+\]
+
+#### Adam
+
+Use actual matrix learning rate \(\eta_t/n\) and
+\[
+\varepsilon_{t,n}=\varepsilon_t/n,\qquad 0\le\varepsilon_t\le E.
+\]
+The derived states have the exact constant-column forms
+\[
+M_t=-m_tx^\top/n,\qquad V_t=v_tx^\top/n^2.
+\]
+Thus
+\[
+z_{t+1}=z_t+\eta_t\alpha_t,\qquad
+\alpha_t=\frac{\widehat m_{t+1}}
+{\sqrt{\widehat v_{t+1}}+\varepsilon_t},
+\tag{65}
+\]
+with scalar histories \(z_s\).
+
+For \(0\le\beta_1<1,\ 0<\beta_2<1\), set
+\[
+K^2=\max_{t<T}
+\left[
+\frac{(1-\beta_1)^2}{1-\beta_2}
+\frac{1-\beta_2^{t+1}}{(1-\beta_1^{t+1})^2}
+\sum_{j=0}^t(\beta_1^2/\beta_2)^j
+\right].
+\tag{66}
+\]
+Weighted Cauchy–Schwarz proves \(|\alpha_t|\le K\). No condition
+\(\beta_1^2<\beta_2\) is needed for fixed \(T\).
+
+Let
+\[
+B=T\eta_+K,\quad D=\eta_+K,\quad
+p_0=\frac{2e^{-2}}{\sqrt{2\pi}},\quad
+\ell=\frac{\eta_-}{2+B+E}.
+\]
+All histories have the sign of \(g\), and
+\[
+|g|\le|z_t|\le|g|+B,\qquad
+|\alpha_t|\ge\frac{|g|}{|g|+B+E}.
+\tag{67}
+\]
+Because \(\Pr(1\le|G|\le2)\ge p_0\), for one step
+\[
+d_2\ge p_0\ell^2,\qquad m\ge2p_0\ell,\qquad d_4\le D^4.
+\tag{68}
+\]
+With \(C_0=2DB+D^2\),
+\[
+h_2\le4D^2+4DC_0\sqrt{2/\pi}+C_0^2.
+\tag{69}
+\]
+For a \(k\)-step interval replace \(\ell,D\) by \(k\ell,kD\), keeping the whole-horizon \(B\).
+
+These bounds certify numerator survival **on useful coordinates relative to the actual denominator**. They do not infer it from a covariance proxy.
+
+When \(\varepsilon_t=0\), the denominator is positive almost surely since
+\(\widehat v_{t+1}\ge g^2\). The value at \(g=0\) can be declared separately; it is a null event.
+
+#### Sign maps
+
+Take
+\[
+a_{ts}\ge0,\qquad \sum_{s\le t}a_{ts}>0,
+\]
+and actual learning rate \(\eta_t/n\). Then
+\[
+z_t=g+b_t\operatorname{sign}g,\qquad b_t=\sum_{s<t}\eta_s.
+\]
+For one step,
+\[
+d=\eta_t\operatorname{sign}G,\qquad
+h=2\eta_t(|G|+b_t)+\eta_t^2.
+\]
+Writing \(c_0=\sqrt{2/\pi}\),
+\[
+d_2=\eta_t^2,\quad d_4=\eta_t^4,\quad
+m=2\eta_t(c_0+b_t)+\eta_t^2,
+\]
+\[
+h_2=
+4\eta_t^2(1+2b_tc_0+b_t^2)
++4\eta_t^3(c_0+b_t)+\eta_t^4.
+\tag{70}
+\]
+
+The actual update satisfies
+\[
+U_{ij}=-\operatorname{sign}g_i,\qquad
+\operatorname{rms}(Ux)=n.
+\]
+Since \(\operatorname{rms}(U)=\operatorname{rms}(x)=1\),
+\[
+n\ge\frac1{\sqrt2}\sqrt{n+n^2}.
+\tag{71}
+\]
+Thus the specified `TESTED_USE_NONCANCELLATION` reading holds with
+\(P_{\rm eff}=1\) and constant \(1/\sqrt2\), pointwise. The columns are maximally dependent; their joint law was computed directly.
+
+#### Exact polar
+
+Take \(H_t=G_t\), actual learning rate \(\eta_t\), and
+\[
+r_0=\|g\|/\sqrt n.
+\]
+Rank-one SVD gives
+\[
+Q_t=-\frac{gx^\top}{nr_0},\qquad
+z_t=\frac{r_0+b_t}{r_0}g.
+\]
+For one step,
+\[
+D_n=\eta_t^2,\qquad
+H_n=2\eta_t(r_0+b_t)+\eta_t^2\ge\eta_-^2.
+\]
+Thus, for \(n\ge2\),
+\[
+\mathbb E\|R\|_n^2\ge\eta_-^4,\qquad
+\mathbb E\|A\|_n^2\ge\eta_-^4+\eta_-^2/2.
+\tag{72}
+\]
+An upper bound is \(H_*+\eta_+^2\), where
+\[
+H_*=
+4\eta_+^2(1+T\eta_+)^2
++4\eta_+^3(1+T\eta_+)+\eta_+^4.
+\tag{73}
+\]
+The sole normalized singular value and both relevant overlaps equal one.
+
+#### Finite polynomial iteration
+
+Take \(H_t=G_t\), fixed \(J\), and
+\(0\le\varepsilon_{F,t}\le E_F\). The exact radial recursion is
+\[
+r_{t+1}
+=r_t+\eta_t p_J\!\left(\frac{r_t}{r_t+\varepsilon_{F,t}}\right),
+\qquad z_t=r_tg/r_0.
+\tag{74}
+\]
+On
+\[
+E_n=\{r_0\ge1/2\},\qquad
+\Pr(E_n^c)\le\frac{32}{9n},
+\]
+put \(p_*=(1+2E_F)^{-1}\). Then
+\[
+D_n\ge\eta_-^2p_*^2,\qquad H_n\ge\eta_-p_*.
+\]
+For \(n\ge8\),
+\[
+\mathbb E\|R\|_n^2,\ \mathbb E\|A\|_n^2
+\ge\frac12\eta_-^2p_*^2.
+\tag{75}
+\]
+The upper bound (73) plus \(\eta_+^2\) still applies.
+
+The limiting recursion starts from \(r_0^*=1\). On \(r_0\ge1/2\),
+\[
+|r_t-r_t^*|\le L_T|r_0-1|,\qquad
+L_T=\left[1+\frac{\eta_+}{2}(3/2)^J\right]^T.
+\]
+Indeed, \(p_J'\le(3/2)^J\), and
+\[
+\frac{d}{dr}\frac r{r+\varepsilon}
+=\frac{\varepsilon}{(r+\varepsilon)^2}\le\frac1{4r}\le\frac12.
+\]
+For \(0<v\le1/2\),
+\[
+\Pr\{\max_{t\le T}|r_t-r_t^*|>L_Tv\}
+\le\frac{2}{nv^2},
+\tag{76}
+\]
+using \(|r_0-1|\le|r_0^2-1|\) and
+\(\operatorname{Var}(r_0^2)=2/n\).
+
+### Joint row limit, without a hidden compilation theorem
+
+For the iid-coordinate cases, let
+\[
+K_{st}=\mathbb E[\psi_s(G)\psi_t(G)].
+\]
+The empirical covariance \(K_n\) converges to \(K\). Conditionally on \(g\), the transpose-complement arrays have the joint representation
+\[
+\left(((I-P)B^\top z_t)_i\right)_{t=0}^T
+=K_n^{1/2}(\xi_i-\bar\xi),
+\tag{77}
+\]
+with iid standard Gaussian vectors \(\xi_i\), independent of \(g\).
+
+The PSD square-root map is continuous even at singular matrices: any convergent subsequence of bounded square roots has square equal to the limiting matrix and is its unique PSD square root.
+
+The strong law applied to \((g_i,\xi_i)\), together with (77), therefore gives the joint empirical row limit
+\[
+\left(G,\ (\psi_t(G))_t,\ K^{1/2}\Xi\right),
+\tag{78}
+\]
+where \(G,\Xi\) are independent. All fixed moments are controlled by
+\(|\psi_t(g)|\le C(1+|g|)\).
+
+For polar and the finite iteration, \(r_t\to r_t^*\), and the same argument uses
+\(\psi_t(g)=r_t^*g\). No positive Gram-pivot gap is required.
+
+For a selected interval,
+\[
+(\mathsf A,\mathsf R)=(m+\sqrt{d_2}\,Z,\ m)
+\]
+in the iid-coordinate cases. This identifies the uncentered cross moment as \(m^2\).
+
+---
+
+## 3.3 Genuine Gaussian reuse beyond forward-before-transpose ordering
+
+To make the ordering issue unambiguous, initialize \(W_0\) as above and train with
+\[
+\mathcal L(W)=-\frac12\|W\|_F^2.
+\]
+Under SGD or momentum,
+\[
+W_t=\lambda_tW_0
+\]
+with the positive scalar recursions already displayed.
+
+Use
+\[
+Y_t=W_tx+W_tW_t^\top W_tx.
+\]
+For an interval set
+\[
+c=\lambda_b-\lambda_a>0,\qquad
+d=\lambda_b^3-\lambda_a^3>0,
+\]
+and tag
+\[
+A=cW_0x,\qquad R=dW_0W_0^\top W_0x.
+\tag{79}
+\]
+The second forward use causally consumes the transpose result.
+
+Pointwise,
+\[
+\langle A,R\rangle_n
+=cd\,\|W_0^\top W_0x\|_n^2\ge0.
+\]
+Thus \(c_{\rm nc}=c_{\rm emp}=1\) at every width.
+
+P39’s **general** recursion gives the row law:
+
+- first forward: \(Z_1=\xi_1\);
+- transpose: \(Z_2=1+\xi_2\);
+- second forward: the same-class Gram is
+  \[
+  \begin{pmatrix}1&1\\1&2\end{pmatrix},
+  \]
+  the Gaussian part is \(\xi_1+\xi_3\), and the opposite-use correction is \(\xi_1\).
+
+Hence
+\[
+(W_0x,\ W_0W_0^\top W_0x)
+\Longrightarrow (G,2G+\Xi),
+\tag{80}
+\]
+with independent standard \(G,\Xi\).
+
+Exact Gaussian pairing gives
+\[
+\mathbb E\|A\|_n^2=c^2,
+\]
+\[
+\mathbb E\|R\|_n^2=d^2(5+6/n+4/n^2),
+\]
+\[
+\mathbb E\langle A,R\rangle_n=cd(2+1/n).
+\tag{81}
+\]
+For the sixth moment, the fifteen pairings leave four, three, and two free indices in respectively five, six, and four cases, with normalization \(n^{-4}\).
+
+Both contributions have exponent zero. If \(q=\|W_0x\|_n^2\), then
+\[
+\|W_0W_0^\top W_0x\|_n^2\ge q^3.
+\]
+Indeed, first project \(W_0^\top W_0x\) onto \(x\), then use Cauchy–Schwarz against \(W_0x\). Since
+\[
+\Pr\{q<1/2\}\le8/n,
+\]
+both terms have explicit empirical lower bounds on the same event.
+
+A coherent readout is
+\[
+\mathcal O_n(v)=\langle W_0x,v\rangle_n.
+\]
+It satisfies
+\[
+\mathcal O_n(A)=cq,\qquad
+\mathcal O_n(R)=d\|W_0^\top W_0x\|_n^2\ge dq^2.
+\]
+This verifies the projected coefficient directly.
+
+---
+
+# 4. **PROVED:** the missing local magnitude and projection lemmas
+
+These lemmas are separate from non-cancellation of the final sum.
+
+## 4.1 Product moments and kept-index overlap
+
+Let \(X,Y\) have positive second moments.
+
+### Conditional-energy certificate
+
+If \(\mathcal F\) contains \(X\) and
+\[
+c\,\mathbb EY^2
+\le \mathbb E[Y^2\mid\mathcal F]
+\le C\,\mathbb EY^2,
+\]
+then
+\[
+c\,\mathbb EX^2\mathbb EY^2
+\le\mathbb EX^2Y^2
+\le C\,\mathbb EX^2\mathbb EY^2.
+\tag{82}
+\]
+Multiply the conditional inequalities by \(X^2\) and integrate.
+
+### Joint small-ball certificate
+
+If
+\[
+\Pr\{|X|\ge a\sqrt{\mathbb EX^2},\
+       |Y|\ge b\sqrt{\mathbb EY^2}\}\ge p,
+\]
+then
+\[
+\mathbb EX^2Y^2\ge pa^2b^2\mathbb EX^2\mathbb EY^2.
+\tag{83}
+\]
+
+### Upper bound from kurtosis
+
+If
+\[
+\mathbb EX^4\le\kappa_X(\mathbb EX^2)^2,\qquad
+\mathbb EY^4\le\kappa_Y(\mathbb EY^2)^2,
+\]
+then
+\[
+\mathbb EX^2Y^2
+\le\sqrt{\kappa_X\kappa_Y}\,\mathbb EX^2\mathbb EY^2.
+\tag{84}
+\]
+This is Cauchy–Schwarz; there is no corresponding marginal lower bound.
+
+For jointly centered Gaussian \(X,Y\),
+\[
+\mathbb EX^2Y^2
+=\mathbb EX^2\mathbb EY^2+2(\mathbb EXY)^2,
+\tag{85}
+\]
+so the constants are \(1\) and \(3\).
+
+Apply these separately to
+\[
+(X,Y)=(\Delta a,b),\quad(a,\Delta b),\quad(\Delta a,\Delta b).
+\]
+
+For kept indices \(k\) with weights \(\omega_k\), the immediate conclusion compares
+\[
+\sum_k\omega_k\mathbb E[X_k^2Y_k^2]
+\quad\text{with}\quad
+\sum_k\omega_k a_kb_k,
+\]
+where \(a_k=\mathbb EX_k^2,\ b_k=\mathbb EY_k^2\).
+
+Comparison with
+\[
+\left(\sum_k\omega_ka_k\right)
+\left(\sum_k\omega_kb_k\right)
+\]
+needs a separate index-overlap check. For example,
+\(0<b_-\le b_k\le b_+\) supplies additional factors
+\(b_-/b_+\) and \(b_+/b_-\).
+
+In §3.2, SGD/momentum product factors are jointly Gaussian. For sign, the squared increment is deterministic. For Adam, the band \(1\le|G|\le2\) and (67)–(69) supply explicit joint small-ball and upper moment bounds.
+
+---
+
+## 4.2 Input and backward spectral overlap
+
+Let \(U\in\mathbb R^{m\times n}\), and let \(B\) be a singular band with
+\(\sigma_i(U)\ge\sigma_*>0\).
+
+If
+\[
+\|P_{V_B}x\|^2\ge\kappa_{\rm in}\|x\|^2,
+\]
+then
+\[
+\frac{\operatorname{rms}(Ux)^2}{\operatorname{rms}(x)^2}
+\ge\frac nm\,\sigma_*^2\kappa_{\rm in}.
+\tag{86}
+\]
+If
+\[
+\|P_{L_B}g\|^2\ge\kappa_{\rm out}\|g\|^2,
+\]
+then
+\[
+\frac{\operatorname{rms}(U^\top g)^2}{\operatorname{rms}(g)^2}
+\ge\frac mn\,\sigma_*^2\kappa_{\rm out}.
+\tag{87}
+\]
+These follow by expansion in the singular basis.
+
+The two overlaps are distinct.
+
+For the stated polynomial iteration,
+\[
+s_0=\frac{\sigma}{\|H\|_F+\varepsilon_F},\qquad
+s_0\le s_J\le\min\{1,(3/2)^Js_0\}.
+\]
+Thus
+\[
+\sigma\ge\delta\|H\|_F,\qquad
+\varepsilon_F\le d\|H\|_F
+\]
+imply
+\[
+s_J\ge\frac{\delta}{1+d}.
+\tag{88}
+\]
+Combine (88) with the appropriate side of (86)–(87).
+
+Exact polar has singular value one on positive singular directions, but still requires tested overlap.
+
+---
+
+## 4.3 Readouts and activation contractions
+
+For iid products \(Z_j=W_jA_j\), suppose
+\[
+|\mu|:=|\mathbb EZ_j|\ge m>0,\qquad
+\operatorname{Var}(Z_j)\le v.
+\]
+Then
+\[
+\mathbb E\left(\frac1n\sum_jZ_j\right)^2\ge m^2,
+\]
+and
+\[
+\Pr\left\{\left|\frac1n\sum_jZ_j\right|\ge m/2\right\}
+\ge1-\frac{4v}{nm^2}.
+\tag{89}
+\]
+This proves a projected coefficient, rather than an ambient norm.
+
+For independent contraction terms \(\xi_j\) with means at least \(m>0\) and variances at most \(v\),
+\[
+\mathbb E\left(\sum_{j=1}^K\xi_j\right)^2\ge K^2m^2,
+\]
+\[
+\Pr\left\{\sum_j\xi_j\ge Km/2\right\}
+\ge1-\frac{4v}{Km^2}.
+\tag{90}
+\]
+This is coherent \(K\) scaling.
+
+For independent centered terms with
+\[
+v_-\le\mathbb E\xi_j^2\le v_+,\qquad
+\mathbb E\xi_j^4\le M_4,
+\]
+\[
+Kv_-\le\mathbb ES^2\le Kv_+,\qquad
+\mathbb ES^4\le K^2(M_4+3v_+^2),
+\tag{91}
+\]
+where \(S=\sum_j\xi_j\).
+
+If \(M\) independent output rows have this law, Chebyshev gives
+\[
+\Pr\left\{
+\frac1M\sum_{i=1}^MS_i^2\ge Kv_-/2
+\right\}
+\ge1-\frac{4(M_4+3v_+^2)}{Mv_-^2}.
+\tag{92}
+\]
+
+Thus incoherent \(\sqrt K\) action has a second-moment theorem; high confidence for empirical RMS requires row averaging or another joint-law certificate. It does not follow for one scalar row.
+
+Conditional versions require the displayed constants uniformly in the conditioning environment.
+
+---
+
+## 4.4 Momentum survival on useful coordinates
+
+Let \(w_j\ge0\), \(\sum_jw_j=1\), be tested-input energy weights. Suppose a set \(S\) satisfies
+\[
+\sum_{j\in S}w_j\ge\theta.
+\]
+If the actual filtered numerator and denominator satisfy on \(S\)
+\[
+|M_j|\ge mN^{e_M},\qquad
+\sqrt{V_j}+\varepsilon\le DN^{e_D},
+\]
+then
+\[
+\sum_jw_jU_j^2
+\ge\theta(m/D)^2N^{2(e_M-e_D)}.
+\tag{93}
+\]
+
+One graph-derived way to prove the numerator bound is:
+
+- all contributing histories have a common coordinate sign on \(S\);
+- filter coefficients are nonnegative;
+- one leading history has magnitude at least \(h_0N^{e_M}\) and coefficient at least \(a_0>0\).
+
+Then \(m=a_0h_0\). There is no need to infer a norm-level history correlation.
+
+Equation (93) proves useful magnitude, not coherent action. The latter still needs an actual response, cone, or spectral-overlap certificate.
+
+---
+
+## 4.5 Coherent depth sums
+
+Suppose
+\[
+\|A_\ell-I\|_{\rm op}\le K/L
+\]
+and every forcing satisfies
+\[
+\langle u,f_\ell\rangle\ge\nu\|f_\ell\|,
+\qquad \|u\|=1.
+\]
+If
+\[
+e^K-1<\nu,
+\]
+then for \(P_\ell=A_{L-1}\cdots A_{\ell+1}\),
+\[
+\left\|\sum_\ell P_\ell f_\ell\right\|
+\ge(\nu+1-e^K)\sum_\ell\|f_\ell\|,
+\tag{94}
+\]
+while
+\[
+\left\|\sum_\ell P_\ell f_\ell\right\|
+\le e^K\sum_\ell\|f_\ell\|.
+\]
+
+**Proof.**
+\[
+\|P_\ell-I\|\le(1+K/L)^L-1\le e^K-1.
+\]
+Project each transported forcing onto \(u\), then sum. ∎
+
+If \(h_-\le\|f_\ell\|\le h_+\), this proves coherent order \(L\), with explicit constants
+\((\nu+1-e^K)h_-\) and \(e^Kh_+\).
+
+An invariant-cone transport certificate can replace the small-\(K\) condition. Near-identity upper control alone cannot replace the forcing cone.
+
+---
+
+# 5. **PROVED:** explicit finite-width rates
+
+## 5.1 Finite-type theorem
+
+Let
+\[
+K_{\rm types}=\sum_aK_a,\qquad r_*=\min_ar_a.
+\]
+Fix
+\[
+0<h\le p_*/2
+\]
+and the chart
+\[
+\mathcal D=
+\{p:\ p_a\text{ are probability vectors},\
+\|p-p^0\|_\infty\le h\}\times\Lambda.
+\]
+
+For a tagged output at scale \(N^e\), let the compiler produce exact normalized energies
+\[
+F_A(p;\lambda),\quad F_R(p;\lambda),\quad F_D(p;\lambda).
+\]
+
+Suppose finite witnesses verify throughout \(\mathcal D\)
+\[
+\alpha\le F_A\le A_+,\qquad
+F_R\le R_+,\qquad
+F_D\ge d_->0.
+\tag{95}
+\]
+A positive lower bound \(\beta\le F_R\) is optional. When present it certifies a genuinely co-leading remainder.
+
+Also verify global bounds on the **original** graph, including absent-type cases:
+\[
+N^{-2e}\|A_N\|_N^2\le K_AN^{q_A},\qquad
+N^{-2e}\|R_N\|_N^2\le K_RN^{q_R},
+\quad q_A,q_R\ge0.
+\tag{96}
+\]
+For the stated finite library these follow by size propagation, damping floors, bounded sign outputs, and \(\|\operatorname{polar}(H)\|_{\rm op}\le1\).
+
+Set
+\[
+C=2K_{\rm types},\qquad c=2r_*h^2.
+\]
+Then
+\[
+\Pr\{\|p^N-p^0\|_\infty>h\}\le Ce^{-cN}.
+\tag{97}
+\]
+
+For completeness, the Bernoulli log-mgf has second derivative at most \(1/4\), so its centered log-mgf is at most \(s^2/8\). Chernoff optimization yields \(2e^{-2nh^2}\) for each frequency, and a union bound proves (97).
+
+On the complementary event,
+\[
+\|D_N\|_N^2\ge\frac{d_-}{A_+}\|A_N\|_N^2.
+\]
+Thus
+\[
+N_{\rm HP}(\delta)
+=
+\max\left\{1,\left\lceil c^{-1}\log(C/\delta)\right\rceil\right\}
+\tag{98}
+\]
+suffices, with
+\[
+c_{\rm emp}=d_-/A_+.
+\]
+
+This event is simultaneous over every certified time, reading, and \(\lambda\in\Lambda\), provided the categorical source law is fixed and the certificates are uniform over \(\Lambda\).
+
+### Expectation threshold
+
+Let \(U_A=A_+\), \(U_R=R_+\), and
+\[
+N_{\rm tail}(j)=
+\left\lceil
+\max\left\{
+1,\left(\frac{2q_j}{c}\right)^2,
+\frac2c\log_+\frac{CK_j}{U_j}
+\right\}
+\right\rceil.
+\]
+Define
+\[
+N_E=
+\max\left\{
+N_{\rm tail}(A),N_{\rm tail}(R),
+\left\lceil c^{-1}\log(2C)\right\rceil
+\right\}.
+\tag{99}
+\]
+For \(N\ge N_E\),
+\[
+\frac\alpha2
+\le N^{-2e}\mathbb E\|A_N\|_N^2\le2A_+,
+\]
+\[
+N^{-2e}\mathbb E\|R_N\|_N^2\le2R_+,
+\]
+\[
+\mathbb E\|D_N\|_N^2
+\ge\frac{d_-}{4A_+}\mathbb E\|A_N\|_N^2.
+\tag{100}
+\]
+If \(\beta\le F_R\) was certified, its expected normalized energy is at least \(\beta/2\).
+
+**Proof.** On the good event use (95), whose probability is at least \(1/2\). On the bad event use (96). Since \(\log N\le\sqrt N\),
+\[
+N\ge(2q/c)^2\implies N^qe^{-cN}\le e^{-cN/2}.
+\]
+The thresholds make each bad-event expectation at most its local upper bound. Thus
+\(\mathbb E F_D\ge d_-/2\) and \(\mathbb E F_A\le2A_+\), proving (100). ∎
+
+The same exponentially small tails prove uniform integrability. The joint empirical limit is the exact type table evaluated at \(p^0\), because \(p^N\to p^0\) and the certified formulas are continuous on the chart.
+
+### Explicit dependence on graph parameters
+
+For an unrolled graph with \(S\) instructions, let \(\ell_j\) be the certified Lipschitz constant of primitive \(j\) in the maximum norm of its inputs. Then
+\[
+L_{\rm out}\le\prod_{j=1}^S\max(1,\ell_j).
+\tag{101}
+\]
+Useful propagation rules include
+\[
+L_{xy}\le M_xL_y+M_yL_x,\qquad
+L_{1/x}\le L_x/\varepsilon^2,
+\]
+the norm Lipschitz bound, matrix-product bounds, and (45).
+
+For a vector table of norm at most \(M\) and Lipschitz constant \(L\),
+\[
+L_{F}\le K_aM^2+2ML.
+\]
+For a matrix table replace \(K_a\) by \(K_o+K_i\).
+
+If verified population margins are \(a_0,b_0,d_0>0\), one may take
+\[
+h\le\min\left\{
+h_0,p_*/2,\frac{a_0}{2L_A},
+\frac{b_0}{2L_R},\frac{d_0}{2L_D}
+\right\}.
+\tag{102}
+\]
+Omit the \(b_0\) condition when only an upper bound for \(R\) is required.
+
+Graph size, horizon, aspect ratios, damping floors, derivative bounds, and spectral gaps therefore enter explicit arithmetic recurrences. Dependence on fixed \(T\) can be exponential; no growing-\(T\) uniformity is implied.
+
+---
+
+## 5.2 Gaussian polynomial rate theorem
+
+Suppose exact pairing enumeration produces, for \(X=A,R,D\),
+\[
+\mu_X(N)=N^{-2e}\mathbb E\|X_N\|_N^2
+=m_X+\sum_{\lambda<0}c_{X,\lambda}N^\lambda,
+\]
+with \(m_A=a>0,\ m_D=d>0\), and \(m_R=b>0\) when co-leading attainment is requested.
+
+Define
+\[
+K_X=\sum_{\lambda<0}|c_{X,\lambda}|,\qquad
+\kappa_X=\min\{-\lambda:c_{X,\lambda}\ne0\}.
+\]
+If no error terms occur, take the corresponding bias threshold as one.
+
+Suppose enumeration also verifies
+\[
+\operatorname{Var}\!\left(N^{-2e}\|X_N\|_N^2\right)
+\le V_XN^{-\tau_X},
+\qquad \tau_X>0.
+\]
+These \(V_X,\tau_X\) are computed from the finite Laurent expressions.
+
+Take
+\[
+N_{\rm bias}
+=\left\lceil\max_X
+\left\{1,(4K_X/m_X)^{1/\kappa_X}\right\}\right\rceil,
+\]
+\[
+\tau=\min_X\tau_X,\qquad
+N_{\rm prob}(\delta)=
+\left\lceil
+\max\left\{
+N_{\rm bias},
+\left(\frac{16}{\delta}\sum_X\frac{V_X}{m_X^2}\right)^{1/\tau}
+\right\}
+\right\rceil.
+\tag{103}
+\]
+Then, with probability at least \(1-\delta\),
+\[
+\frac{m_X}{2}\le N^{-2e}\|X_N\|_N^2\le\frac{3m_X}{2}
+\]
+simultaneously. In particular,
+\[
+\|D_N\|_N^2\ge\frac d{3a}\|A_N\|_N^2.
+\tag{104}
+\]
+For \(N\ge N_{\rm bias}\),
+\[
+\mathbb E\|D_N\|_N^2
+\ge\frac d{2a}\mathbb E\|A_N\|_N^2.
+\tag{105}
+\]
+
+**Proof.** Bias is at most \(m_X/4\). Chebyshev bounds deviations from the finite-width mean exceeding \(m_X/4\) by
+\(16V_XN^{-\tau_X}/m_X^2\). Sum these probabilities. For expectations the ratio is at least
+\((3d/4)/(5a/4)=3d/(5a)>d/(2a)\). ∎
+
+If \(R\) remains upper-only, use its separately computed upper bound and omit its positive-margin probability condition.
+
+Zero Gram pivots cause no difficulty for pairing enumeration. Numerical inversion is not used. A positive pivot separation is needed only for a certificate whose chosen representation actually performs an unstable inversion.
+
+---
+
+## 5.3 Discontinuous gates
+
+A useful quantitative transfer lemma is the following.
+
+If
+\[
+\mathbb E[X^2\mathbf1_{\{|H|\le\tau\}}]\le C\tau^\alpha,
+\qquad
+\mathbb E[X^2|H_N-H|^2]\le d_N^2,
+\]
+then
+\[
+\mathbb E\!\left[
+X^2|\operatorname{sign}H_N-\operatorname{sign}H|^2
+\right]
+\le4\left(C\tau^\alpha+d_N^2/\tau^2\right).
+\]
+Choose \(\tau=(d_N^2/C)^{1/(\alpha+2)}\) to obtain
+\[
+\le8C^{2/(\alpha+2)}d_N^{2\alpha/(\alpha+2)}.
+\tag{106}
+\]
+
+Outside the two exceptional events, the signs agree; weighted Markov proves the second term.
+
+A boundary small-ball bound is sufficient, not necessary. An identically zero branch or a symbolically stable sign can be certified directly. ReLU values are Lipschitz; reverse-mode ReLU gates require their own boundary argument.
+
+---
+
+# 6. **REFUTED:** implications that cannot replace the certificates
+
+Each example below is a computation graph with a declared law and an allowed update.
+
+## 6.1 Descent, structural cancellation, exceptional constants, and shrinking margins
+
+Train vector parameters \(a,b\), initially zero, on
+\[
+\mathcal L(a,b)=\frac12\sum_j(a_j+b_j-1)^2.
+\]
+One SGD step with \(0<\eta<1\) gives
+\[
+a_1=b_1=\eta\mathbf1,
+\]
+and strictly decreases the loss.
+
+For
+\[
+Y_\lambda=a-\lambda b,\qquad
+A=\Delta a,\quad R=-\lambda\Delta b,
+\]
+\[
+\frac{\|\Delta Y_\lambda\|_N^2}{\|A\|_N^2}
+=(1-\lambda)^2.
+\tag{107}
+\]
+
+Thus:
+
+- \(\lambda=1\): exact cancellation;
+- \(0<\lambda<1\): pointwise nonvanishing without a uniform margin;
+- \(\lambda_N=1-N^{-\kappa}\): two co-leading terms with ratio \(N^{-2\kappa}\).
+
+Identical histories preserve \(a_t=b_t\) under momentum, Adam, and sign. Treating the parameters as equal matrix columns also preserves the symmetry under polar and the polynomial iteration.
+
+---
+
+## 6.2 Expectation non-cancellation does not imply high confidence
+
+In the same graph, let \(S\) be one shared Rademacher variable and observe
+\[
+Y=a+Sb.
+\]
+Then
+\[
+\mathbb E\|\Delta Y\|_N^2=2\eta^2,
+\]
+but \(\Delta Y=0\) with probability \(1/2\) at every width.
+
+Alternatively, with shared \(Z\sim{\rm Unif}(0,1)\), take
+\[
+Y=a+(Z-1)b.
+\]
+The ratio equals \(Z^2>0\) almost surely, yet
+\[
+\Pr\{\text{ratio}<c\}=\sqrt c.
+\]
+A positive random limiting coefficient has no deterministic positive essential lower bound.
+
+---
+
+## 6.3 No universal rate from qualitative source convergence
+
+The identity graph with deterministic input
+\[
+x_N=\sqrt{1+1/\log(N+2)}\,\mathbf1
+\]
+has uniformly bounded moments and empirical energy converging to one at rate \(1/\log(N+2)\). This is slower than every
+\(CN^{-\alpha}(\log N)^b\) with \(\alpha>0\).
+
+There is not even a uniform threshold from qualitative convergence and boundedness: in (107), take bounded deterministic data
+\[
+\lambda_N=
+\begin{cases}
+1,&N\le K,\\
+1/2,&N>K.
+\end{cases}
+\]
+The limiting ratio is \(1/4\), but cancellation persists through arbitrarily large \(K\).
+
+Without any source-convergence assumption, alternating deterministic inputs also refute existence of a joint width limit.
+
+---
+
+## 6.4 P39’s ordered lower bound can fail after training reuse
+
+Let \(W_{ij}\sim N(0,1/n)\) be frozen. Train a vector \(x\), initially \(\mathbf1\), on
+\[
+\mathcal L(x)=\frac12\|W^\top x\|^2
+\]
+with one SGD step of rate \(1/3\). Set \(B=WW^\top\). Then
+\[
+x_1=(I-B/3)\mathbf1,\qquad z=W^\top x_1.
+\]
+The chronology is transpose–forward–transpose.
+
+Gaussian pairing gives
+\[
+\mu_1=1,\qquad \mu_2=2+1/n,\qquad
+\mu_3=5+6/n+4/n^2,
+\]
+where \(\mu_k=\mathbb E\operatorname{tr}(B^k)/n\). Therefore
+\[
+\mathbb E\|x_1\|_n^2=\frac59+\frac1{9n},
+\]
+\[
+\mathbb E\|z\|_n^2=\frac29+\frac4{9n^2}.
+\tag{108}
+\]
+The limiting ratio is \(2/5<1\). Thus the ordered square-matrix lower coefficient cannot be reused after arbitrary training.
+
+---
+
+## 6.5 Uniform gradient magnitudes need not give tested action
+
+For even \(n\), let
+\[
+x_1=(1,-1,\ldots),\qquad x_2=\mathbf1-x_1.
+\]
+Train \(W_0=0\) with
+\[
+\mathcal L(W)
+=-\sum_i[(Wx_1)_i+(Wx_2)_i].
+\]
+Both positions have nonzero backward coefficients, but
+\[
+G=-\mathbf1\mathbf1^\top.
+\]
+Every gradient entry has magnitude one. SGD, sign, first-step Adam, and polar updates are proportional to this constant matrix, yet
+\[
+Ux_1=0.
+\]
+Useful weighted entry magnitudes do not establish coherent action.
+
+---
+
+## 6.6 Covariance does not determine sign response
+
+Let \(X\) be Rademacher and independently let
+\[
+\Pr(B=2)=\Pr(B=-1)=1/2,\qquad G=XB.
+\]
+Then
+\[
+\mathbb E[XG]=1/2,\qquad \mathbb EG^2=5/2,
+\]
+so covariance predicts squared alignment \(1/10\). But
+\[
+\mathbb E[X\operatorname{sign}G]
+=\mathbb E[\operatorname{sign}B]=0.
+\]
+For iid copies,
+\[
+\mathbb E\left(\sum_jX_j\operatorname{sign}G_j\right)^2=n.
+\]
+Realize \(G\) as the gradient of \(\sum_jw_jX_jB_j\). All sources are bounded and gradients never vanish.
+
+---
+
+## 6.7 Favorable scalar laws do not give the joint-coordinate theorem
+
+Let \(X_j\) be iid Rademacher, \(Z\sim{\rm Unif}[-1,1]\) shared independently, and
+\[
+R_j=(-1)^jX_jZ.
+\]
+Each \(R_j\mid X_j\) is symmetric log-concave with variance \(1/3\), but
+\[
+\sum_jX_j\operatorname{sign}R_j=0
+\]
+for even \(n\).
+
+For \(0<c<1\),
+\[
+\sum_jX_j\operatorname{sign}(cX_j+R_j)
+=
+\begin{cases}
+n,&|Z|<c,\\
+0,&|Z|>c.
+\end{cases}
+\]
+The actual one-coordinate response is \(c>0\), yet failure probability is \(1-c\), independently of width.
+
+These gradients are realized by a linear loss in the parameter vector.
+
+---
+
+## 6.8 Momentum can cancel, or survive only on useless coordinates
+
+Let \(0<\beta<1\), \(\theta_0=0\), and
+\[
+\mathcal L_0(\theta)=\tfrac12(\theta+1)^2.
+\]
+After a first step of rate \(\eta\), \(\theta_1=-\eta\), \(g_0=1\). Choose the next squared-loss label
+\[
+y_1=-\eta+\beta.
+\]
+Then \(g_1=-\beta\), so
+\[
+M_2=\beta g_0+g_1=0.
+\]
+
+For Adam, choose \(g_1=-\beta_1g_0\) through the next declared label. Then \(M_2=0\) while \(V_2>0\).
+
+In even dimension, arrange this cancellation only on the first half of coordinates and put all tested-input energy there. The numerator can then be attained globally while vanishing everywhere useful.
+
+---
+
+## 6.9 Forward alignment does not imply backward alignment
+
+Let
+\[
+U=\mathbf1_m\mathbf1_n^\top,\qquad x=\mathbf1_n.
+\]
+Then \(Ux=n\mathbf1_m\). For even \(m\), take the backward signal
+\[
+g=(1,-1,\ldots).
+\]
+Then \(U^\top g=0\). A subsequent linear loss produces this backward signal.
+
+Likewise,
+\[
+U=\operatorname{diag}(I_{n-1},0),\qquad x=\sqrt n\,e_n
+\]
+has rank \(n-1\), operator norm one, and zero tested action.
+
+---
+
+## 6.10 Product and gate obstructions
+
+Let \(B\sim{\rm Bernoulli}(1/2)\). Then \(X=B,\ Y=1-B\) have positive second moments and kurtosis two, but \(X^2Y^2=0\).
+
+Train a scalar \(\theta:0\to1\). The choices
+\[
+a_t=B\theta_t,\ b_t=1-B;
+\qquad
+a_t=B,\ b_t=(1-B)\theta_t;
+\]
+\[
+a_t=B\theta_t,\ b_t=(1-B)\theta_t
+\]
+respectively refute unqualified lower bounds for all three requested product-change terms.
+
+The deterministic kept-index example
+\[
+(X_1,X_2)=(1,0),\qquad(Y_1,Y_2)=(0,1)
+\]
+shows why per-index independence does not solve shared-index overlap.
+
+For the upper comparison, \(X=Y=B_p/\sqrt p\) gives
+\[
+\mathbb EX^2=\mathbb EY^2=1,\qquad
+\mathbb EX^2Y^2=1/p.
+\]
+
+Finally, a parameter can move from \(-1/2\) to \(-1/4\) under a nonzero update while its ReLU observable remains identically zero.
+
+---
+
+## 6.11 Near-identity transport and readouts
+
+For even \(L\),
+\[
+h_{\ell+1}=h_\ell+\theta(-1)^\ell v.
+\]
+Train the shared scalar \(\theta:0\to1\) through a separate squared-loss consumer. Every tangent transport is exactly \(I\), every forcing is attained, and
+\[
+\Delta h_L=0.
+\]
+
+An alternating-sign normalized readout likewise annihilates an attained constant vector.
+
+---
+
+## 6.12 Fixed polynomial iteration is not exact polar
+
+Take \(H=I_n\), \(\varepsilon_F=0\). The iteration starts at
+\(X_0=I_n/\sqrt n\), and
+\[
+s_J\le(3/2)^Jn^{-1/2}.
+\]
+For fixed \(J\), its gain vanishes, while
+\(\operatorname{polar}(H)=I_n\).
+
+This can be realized as a gradient at deterministic initialization \(W_0=I_n\) under a Frobenius quadratic loss. Full rank does not justify substituting exact-polar gains for the finite iteration.
+
+---
+
+# 7. What is discharged, and which hypotheses are necessary
+
+## 7.1 Discharge per reading
+
+| Assumption reading | Certified conclusion |
+|---|---|
+| “attained part/change not cancelled” | Replaced at every accepted tagged sum by the projection, cone, finite-table, or pairing certificate |
+| `BACKWARD_ALIGNMENT` | Proved for the specified left-overlap readings in §3.1 and the aligned signals in §3.2; arbitrary backward signals still need (87) |
+| Readout coherence | Proved for \(x^\top/n\) in §3.1–§3.2 and the declared \(W_0x\) reader in §3.3; other readers must be compiled and checked separately |
+| Readout coherence, generic constants | Polynomial nonvanishing gives a generic statement; uniformity requires verified separation on the parameter domain |
+| `ACTIVATION_ALIGNMENT` | Proved for contractions with the actual response/joint-law certificates (89)–(92), and the explicit coherent contractions in the examples |
+| `GROWN_MAP_ATTAINMENT` | Fixed-depth examples are proved. Coherent growing-depth scaling follows from (94) only when its uniform forcing and transport conditions are separately verified |
+| `PRODUCT_CHANGE_MOMENTS` | Proved separately through (82)–(85), joint small-ball bounds, and kept-index overlap; not inferred from final-sum attainment |
+| `TESTED_USE_NONCANCELLATION` | The sign reading in §3.2 has \(P_{\rm eff}=1\), constant \(1/\sqrt2\), and probability one. Other cases require a justified joint-law theorem such as the supplied P41 hypotheses |
+| `MOMENTUM_NONCANCELLATION` | Proved for the actual positive histories in §3.1–§3.2; useful-coordinate magnitude is supplied by (67)–(69) or (93) |
+| `ATTAINED_STEP_MAGNITUDE` | Proved on the explicit coordinate bands or singular bands used by the accepted reading |
+| `UPDATE_INPUT_ALIGNMENT` | Proved where right-singular overlap is certified; it is distinct from output-side overlap |
+| `CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE` | Used only for a derived Gaussian conditional law, such as (54)–(56). Adam/sign response is computed from the actual transform |
+| `RANDOM_BACKWARD_INDEPENDENCE` | P39 applies only under its stated ordering. The trained-reuse examples do not assert general training-time independence |
+| `GROWN_MAP_NEAR_IDENTITY` | Remains an operator upper-bound certificate; it does not imply a lower bound without a forcing certificate |
+
+A surviving alternative can make a whole gradient attained while a particular grown contribution remains upper-only. None of the results upgrades that constituent without its own proof.
+
+## 7.2 Hypothesis classification
+
+The logically indispensable conclusions are:
+
+- positive attained energy for a claimed attained contribution;
+- positive sum energy for non-cancellation of that contribution;
+- a uniform separation somewhere in the verified structure if a uniform positive coefficient is claimed;
+- appropriate control of the actual downstream observation if its attainment is claimed.
+
+The counterexamples show that these cannot be replaced merely by descent, nonzero gradients, marginal moments, generic nonvanishing, rank, or operator upper bounds.
+
+The following are **alternative sufficient conditions**, not logically necessary:
+
+- fresh conditional innovation;
+- parity or chaos separation;
+- a positive cone;
+- a useful coordinate or singular band;
+- nonnegative history filters with common signs;
+- positive damping;
+- a sign-boundary small-ball estimate;
+- a spectral gap;
+- a global polynomial envelope for uniform integrability.
+
+The following are **restrictions of the quantitative proofs**:
+
+- finite type laws;
+- the exact homogeneous table grammar;
+- polynomial Gaussian graphs for pairing enumeration;
+- fixed graph size, position count, and horizon;
+- the invariant structures of the explicit Gaussian examples.
+
+Their necessity for a much broader quantitative theorem is not established.
+
+For growing depth, positions, or time, all certificate constants must remain controlled and the displayed thresholds must be reevaluated with the growing graph. No exchange of limits is implicit.
+
+The advance over `noncancel_correlated`, `noncancel_sum`, strict dominance, and fresh-weight conditioning is that the relevant lower margin is **derived by a finite computation from the unrolled graph and its declared law**. It is not introduced as an unknown correlation or positive limiting-energy premise.
+
+Together with a proved upper exponent, these certificates supply lower-bound witnesses for gradient/change attainment. They can supply the missing lower-side step in a maximality argument. Maximality itself additionally requires that the proposed change of scaling remains covered by the relevant dynamical and upper-bound analysis.
+
+---
+
+# 8. **PROVED — assembled end-goal theorem**
+
+## Theorem: sound certification of co-leading trained changes
+
+Let \(\mathscr C\) be the union of:
+
+1. the finite-type graph certificates of §2.1–§2.4, with the finite witnesses and global envelopes verified by the terminating procedure;
+2. the polynomial Gaussian certificates of §2.5, with a verified NETSOR\({}^{\top+}\) representation and exact pairing-derived moment and variance expressions;
+3. the explicit Gaussian and invariant-matrix proof templates of §3, including their actual optimizer recursions and declared parameter domains.
+
+Fix:
+
+- a finite graph and horizon \(T\);
+- a fully specified initialization/data/batch law;
+- one of the stated optimizer maps with all learning rates, damping, filters, and normalizations declared;
+- finitely many exact deterministic tags
+  \[
+  \Delta Y_{i,N}=A_{i,N}+R_{i,N};
+  \]
+- a compact parameter domain \(\Lambda\);
+- any downstream linear observations for which lower bounds are requested.
+
+Run the finite procedure on the **observed contributions themselves** whenever an observation is included.
+
+For every accepted certificate, every \(\lambda\in\Lambda\), and every certified reading \(i\), the procedure returns a scale \(N^{e_i}\), constants
+\[
+0<a_{i,-}\le a_{i,+}<\infty,\qquad b_{i,+}<\infty,
+\]
+\[
+c_{i,\rm nc}>0,\qquad c_{i,\rm emp}>0,
+\]
+and explicit thresholds \(N_{i,E}\), \(N_{i,\rm HP}(\delta)\), such that:
+
+1. **Joint limit.** The normalized tagged tensors have the joint empirical width limit specified by the certificate:
+   - the finite type table at population frequencies;
+   - the supplied master-theorem recursion for the verified polynomial program; or
+   - the explicit Gaussian law and scalar recursions in §3.
+
+2. **Attained contribution.** For every \(N\ge N_{i,E}\),
+   \[
+   a_{i,-}
+   \le N^{-2e_i}\mathbb E\|A_{i,N}\|_N^2
+   \le a_{i,+},
+   \]
+   \[
+   N^{-2e_i}\mathbb E\|R_{i,N}\|_N^2\le b_{i,+}.
+   \]
+   A certified positive remainder margin additionally proves genuine co-leading attainment. Such margins hold in every positive example in §3.
+
+3. **Expected non-cancellation.**
+   \[
+   \mathbb E\|\Delta Y_{i,N}\|_N^2
+   \ge c_{i,\rm nc}\mathbb E\|A_{i,N}\|_N^2.
+   \]
+
+4. **Executed guarantee.** For every \(0<\delta<1\) and
+   \(N\ge N_{i,\rm HP}(\delta)\),
+   \[
+   \Pr\left\{
+   \|\Delta Y_{i,N}\|_N^2
+   \ge c_{i,\rm emp}\|A_{i,N}\|_N^2
+   \right\}\ge1-\delta.
+   \]
+   The scope is empirical tensor RMS, not an unstated one-row guarantee.
+
+5. **Simultaneous scope.**
+   - Finite-type certificates use the single frequency event (97), simultaneously over all certified readings and all \(\lambda\in\Lambda\).
+   - Gaussian pairing certificates combine their explicit failure bounds by a finite union bound.
+   - The relative inequalities in §3 hold pointwise and require no union bound.
+
+6. **Observations.** Every accepted downstream reading has its own certified projected coefficient or observed-energy witness. Ambient attainment alone is never substituted for this check.
+
+7. **Conditional environments.** If a shared random environment is present, the same conclusions hold conditionally only when the certificate constants are uniform on the declared environment event. Unconditional failure probability increases by the probability of leaving that event.
+
+8. **Finite output.** The procedure terminates with these constants and proof objects, or identifies an unresolved compilation, law, magnitude, response, overlap, margin, continuity, or concentration obligation.
+
+For finite-type certificates, one valid choice is
+\[
+c_{i,\rm nc}=\frac{d_{i,-}}{4A_{i,+}},\qquad
+c_{i,\rm emp}=\frac{d_{i,-}}{A_{i,+}},
+\]
+with thresholds (98)–(99). For polynomial Gaussian certificates, (103)–(105) apply. For the examples in §3, the displayed sharper constants apply, including all-width pointwise non-cancellation.
+
+**Proof.** Exact compilation and tagging establish the finite-width identities. The accepted component, contrast, cone, projection, or pairing witness establishes the lower margin. Equations (97)–(100), (103)–(105), or the direct Gaussian identities transfer that margin to the executed and expected quantities with the stated thresholds. The global envelopes or explicit Gaussian moment bounds justify expectation passage and uniform integrability. The limit is then the compiled table, the verified master-theorem limit, or the directly derived Gaussian limit. Applying the same argument to each declared observation proves the downstream claims. Every verification step and every candidate enumeration is finite, so the procedure terminates. ∎
