@@ -399,7 +399,7 @@ def test_compare_reports_a_family_removed_from_the_inventory():
                              ("crossed-fan inits held", "bounded"), ("sgd sized by its largest gradient", "derived"),
                              ("sgd sized by its largest gradient", "bounded"),
                              ("gradient-linear lr at the training gradient", "bounded")}),
-    ("transformer / sgd / init_grads", {("sgd sized by its largest gradient", "derived")})])
+    ("transformer / sgd / init_grads", {("step sized at the init gradient", "derived")})])
 def test_the_bounds_levels_decisions_are_counted(label, expected):
     """The obligations the bounds level stopped stating are recorded decided (`Derivation.decided`), each bounded one
     with its `NotMaximal` gap on the parameters it names, and counted by outcome."""

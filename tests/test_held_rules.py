@@ -2,6 +2,7 @@
 it applies to: the other solved inits held and joint rules not derived are stated in `Derivation.stated`, and each such
 parameter's rule (`Rule.assumes`, exported as ``rests_on``) rests on the same statement restricted to itself; crossed
 fans' inits held (`solve._crossed_fans`), stable below their joint bound, are `NotMaximal` issues."""
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -149,3 +150,28 @@ def test_a_joint_rule_left_at_its_product_is_stated():
     assert kept.statement.startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
     own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
     assert len(own) == 1 and own[0].statement.startswith("mid.down: mu[mid.down]: ") and "merge" not in own[0].statement
+
+
+def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(monkeypatch):
+    """two_stage_stack's held merge init is recorded `crossed-fan inits held` BOUNDED (its `NotMaximal`). The refusal
+    (`NotDerived`), unreachable from a derivation (above), is recorded FAILED and counted unchecked, by substituting the
+    refusal `_crossed_init_held` returns for a held init above the joint bound."""
+    from tools import assumption_reach as reach
+    graph = two_stage_stack()
+    d = derive_for(graph, ADAM)
+    outcomes = {o.outcome.value for o in d.decided if o.name == "crossed-fan inits held"}
+    assert outcomes == {"bounded"} and "merge" in crossed(d)
+    real = solve._crossed_init_held
+
+    def refused(graph, factors, name, sigma, why):
+        return real(graph, factors, name, sigma + Mono.of(width=1, outer=1, inner=1), why)
+
+    monkeypatch.setattr(solve, "_crossed_init_held", refused)
+    failed = derive_for(two_stage_stack(), ADAM)
+    assert [(o.outcome.value, o.reason) for o in failed.decided if o.name == "crossed-fan inits held"] == \
+        [("failed", "merge: not derived")]
+    assert any(isinstance(i, NotDerived) and i.params == ("merge",) for i in failed.issues)
+    rules = [parameterize(d, ADAM)]
+    plain = reach.assess(replace(d, decided=()), rules, "m", {})
+    data = reach.assess(replace(d, decided=failed.decided), rules, "m", {})
+    assert reach.counts(data)["failed"] == 1 and reach.unchecked(data) == reach.unchecked(plain) + 1
