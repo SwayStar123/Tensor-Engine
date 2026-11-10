@@ -1,17 +1,11 @@
 """`transpose_sandwich_limit` on the claim's executable recursion (`claims/vardim_recursion.py`, the transcription of
-`VardimReal.Spec.stage` that `test_claims_vardim_real` checks against the TP calculator's `LimitModel`).
+`VardimReal.Spec.stage` that `test_claims_vardim_real` checks against the TP calculator's `LimitModel` on one program).
 
 Ordered programs: V (a -> a) forward on 1; W (a -> b) forward on tanh(1 + Z_0) and on a second input (1, or the same
-tanh(1 + Z_0): a zero pivot); then W^T on sin(Z_1) + Z_2. At both aspect ratios r = rho_b / rho_a = 2 and 1/2 the
-transposed use's E Z^2 is r E X^2 + r^2 P, P = b G^+ b the squared projection of X on W's forward hats (b their cross
-moments with X, G their Gram matrix), inside [r E X^2, r (1 + r) E X^2], and the claim's evaluator reads that value.
-Quadrature: the hat covariance is block diagonal across oriented classes, so its eigen-factor draws uncorrelated
-blocks from disjoint grid coordinates and the product rule keeps them independent; the identity is then exact up to
-round-off (rel 1e-12), whatever the quadrature error of each moment.
-
-Negative control (the guard's hypothesis fails): square W used transposed on 1, forward on Z_0, then transposed on
-Z_1 - 2 (P39's cancellation, transposed). Its E Z^2 / E X^2 is 1/2, below the ordered lower end r = 1 (the
-integrands are polynomials in the hats, integrated exactly)."""
+tanh(1 + Z_0): a zero pivot); then W^T on sin(Z_1) + Z_2, at r = 2 and 1/2. The transposed use's E Z^2 is
+r E X^2 + r^2 P (P = b G^+ b over W's forward hats), inside [r E X^2, r (1 + r) E X^2], and the claim's evaluator reads
+it. Quadrature keeps the oriented classes' blocks independent, so the identity holds to round-off (rel 1e-12).
+"""
 import math
 
 import numpy as np
@@ -77,6 +71,10 @@ def test_an_ordered_rectangular_transposed_use_is_the_sandwich_identity(repeat, 
 
 
 def test_a_transposed_use_after_a_forward_reuse_of_a_transposed_matrix_leaves_the_sandwich():
+    """Negative control (the guard's hypothesis fails), by quadrature of the transcription: square W transposed on 1,
+    forward on Z_0, then transposed on Z_1 - 2 (P39's cancellation); E Z^2 / E X^2 = 1/2 (polynomial integrands, exact),
+    below the ordered lower end r = 1. The shipped-ops counterpart is test_backward_chronology's
+    `test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated`."""
     program = Program(source={0: "a"}, target={0: "a"}, instructions=(
         Instruction(0, True, 1.0, _const),
         Instruction(0, False, 1.0, lambda u: u[:, 0]),

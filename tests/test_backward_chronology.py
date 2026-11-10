@@ -1,8 +1,9 @@
 """The transposed-use bounds of the random backward reading (claims.TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT),
 executed through the shipped ops (float64 `torch_ops`, torch autograd): a use's backward product W^T g against its CLT
-size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM), averaged over ``SEEDS`` draws, tolerance ``SIGMAS`` standard
-errors of that mean, plus, at the sandwich's upper end, the exact finite-width Wishart excess 1 / fan_in. No rule reads
-the bounds (no graph's loss end is in the Lean class, docs/todo.md), so every program here keeps the statement.
+size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM) over ``SEEDS`` draws, tolerance ``SIGMAS`` standard errors.
+Where a finite-width value is known it is the real Wishart moment E tr (G^T G)^k (G Gaussian, k <= 4), compared as a
+ratio of seed means (delta-method standard error). No rule reads the bounds (no graph's loss end is in the Lean class,
+docs/todo.md), so every program here keeps the statement.
 """
 from __future__ import annotations
 
@@ -27,28 +28,40 @@ def _mean_se(values: list[float]) -> tuple[float, float]:
     return mean, math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1) / len(values))
 
 
+def _ratio_of_means(pairs: list[tuple[float, float]]) -> tuple[float, float]:
+    """mean(num) / mean(den) over the seeds and its delta-method standard error."""
+    num, den = (sum(v) / len(pairs) for v in zip(*pairs))
+    ratio = num / den
+    return ratio, _mean_se([a - ratio * b for a, b in pairs])[1] / den
+
+
+def _clt_terms(product: torch.Tensor, g: torch.Tensor, s: float) -> tuple[float, float]:
+    """ms(W^T g) and its CLT size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM, k = 1), summed over the batch."""
+    return float(product.pow(2).sum() / product.shape[-1]), float(s ** 2 * g.pow(2).sum())
+
+
 def _clt_ratio(product: torch.Tensor, g: torch.Tensor, s: float) -> float:
-    """ms(W^T g) over its CLT size s^2 fan_out ms(g) (claims.LINEAR_BACKWARD_RANDOM, k = 1), summed over the batch."""
-    return float(product.pow(2).sum() / product.shape[-1] / (s ** 2 * g.pow(2).sum()))
+    num, den = _clt_terms(product, g, s)
+    return num / den
 
 
 def _gaussian(rows: int, cols: int, gen: torch.Generator) -> torch.Tensor:
     return torch.randn(rows, cols, generator=gen, dtype=torch.float64) / math.sqrt(cols)
 
 
-def _backward_ratio(n: int, rho: int, act: str, seed: int, batch: int = 16) -> float:
-    """At W's use in E e -> W (rho n x n) -> act -> loss |.|^2 / 2, the input gradient W^T g against its CLT size."""
+def _backward_terms(n: int, rho: int, act: str, seed: int, batch: int = 16) -> tuple[float, float]:
+    """At W's use in E e -> W (rho n x n) -> act -> loss |.|^2 / 2, the input gradient W^T g and its CLT size."""
     gen = torch.Generator().manual_seed(seed)
     E, W = torch.randn(n, batch, generator=gen, dtype=torch.float64), _gaussian(rho * n, n, gen)
     x = torch_ops.linear(torch.eye(batch, dtype=torch.float64), E, 1, 1).requires_grad_()
     pre = torch_ops.linear(x, W, 1, 1)
     pre.retain_grad()
     torch_ops.act(pre, act).pow(2).sum().div(2).backward()
-    return _clt_ratio(x.grad, pre.grad, 1 / math.sqrt(n))
+    return _clt_terms(x.grad, pre.grad, 1 / math.sqrt(n))
 
 
 def _ordered_graph(act: str, rho: int) -> Graph:
-    """The graph `_backward_ratio` executes; its loss is `Graph.loss`'s, not the quadratic one."""
+    """The graph `_backward_terms` executes; its loss is `Graph.loss`'s, not the quadratic one."""
     g = Graph()
     vocab, n, m = g.dim("vocab"), g.dim("n", width=1), g.dim("m", width=1, base_size=rho)
     g.loss(g.act(g.linear(g.linear(g.input("tok", vocab), n, "E"), m, "W"), act, "h"))
@@ -57,13 +70,16 @@ def _ordered_graph(act: str, rho: int) -> Graph:
 
 @pytest.mark.parametrize("act, rho", [("identity", 2), ("tanh", 2), ("tanh", 1)])
 def test_an_ordered_program_lies_in_the_sandwich(act, rho):
-    """In [1, 1 + rho] of the CLT size at every width; the quadratic loss (g = W x) attains the upper end, so the band
-    can fire. The graph's loss gradient is not given, so the engine states the reading."""
+    """The ratio of seed means is in [1, 1 + rho + 1/n] of the CLT size at every width; the quadratic loss (g = W x)
+    attains the upper end as a ratio of expectations, E ms(W^T W x) = (1 + rho + 1/n) s^2 fan_out E ms(W x) (Wishart:
+    E (G^T G)^2 = m (m + n + 1) I, G m x n), so the band can fire. The graph's loss gradient is not given, so the engine
+    states the reading."""
     for n in WIDTHS:
-        mean, se = _mean_se([_backward_ratio(n, rho, act, seed) for seed in range(SEEDS)])
-        assert 1 - SIGMAS * se <= mean <= 1 + rho + 1 / n + SIGMAS * se, (n, mean, se)
+        ratio, se = _ratio_of_means([_backward_terms(n, rho, act, seed) for seed in range(SEEDS)])
+        assert 1 - SIGMAS * se <= ratio <= 1 + rho + 1 / n + SIGMAS * se, (n, ratio, se)
         if act == "identity":
-            assert abs(mean - (1 + rho + 1 / n)) <= SIGMAS * se, (n, mean, se)
+            assert abs(ratio - (1 + rho + 1 / n)) <= SIGMAS * se, (n, ratio, se)
+    # W^T g is the backward signal E's gradient reads (W's own gradient does not use it)
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_ordered_graph(act, rho), SGD, INIT).param_stated["E"]
 
 
@@ -97,13 +113,20 @@ def test_alternating_uses_cancel_below_the_ordered_lower_end_and_stay_stated(ter
     for n in WIDTHS:
         mean, se = _mean_se([_alternation_ratio(n, terms, seed) for seed in range(SEEDS)])
         assert abs(mean - limit) <= SIGMAS * se, (n, mean, se)
+    # W's backward products reach E's gradient, so E's coefficients carry the reading
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_alternating(), SGD, INIT).param_stated["E"]
+
+
+def _wishart_moments(n: int) -> tuple[float, ...]:
+    """E tr A^k / n, k = 1..4, A = T^T T with T square n x n of N(0, 1/n) entries (real Wishart moments; Catalan
+    1, 2, 5, 14 in the limit)."""
+    return 1.0, 2 + 1 / n, 5 + 6 / n + 4 / n ** 2, 14 + 29 / n + 42 / n ** 2 + 20 / n ** 3
 
 
 def _tied_energies(n: int, seed: int) -> list[float]:
     """P51 6.1: a tied embedding T and unembedding T^T on x = 1, loss |T^T T x|^2 / 2; the forward T, T^T then reverse
-    mode's T, T^T. Mean squares of the four products (limits 1, 2, 5, 14: Catalan moments of T^T T, finite-width
-    corrections O(1/n), below the tolerance at these widths)."""
+    mode's T, T^T. Mean squares of the four products, x^T A^k x / n for k = 1..4: expectation `_wishart_moments` by
+    rotation invariance."""
     W = _gaussian(n, n, torch.Generator().manual_seed(seed))
     x = torch.ones(1, n, dtype=torch.float64, requires_grad=True)
     h = torch_ops.linear(x, W, 1, 1)
@@ -121,14 +144,17 @@ def _tied_graph() -> Graph:
 
 
 def test_a_tied_embedding_breaks_the_sandwich_and_stays_stated():
-    """Chronology T, T^T, T, T^T: the backward products are 5/2 and 14/5 of their CLT sizes, above the ordered upper end
-    1 + rho = 2 (a forward use after a transposed one)."""
+    """Chronology T, T^T, T, T^T: the backward products are 5/2 and 14/5 of their CLT sizes in the limit (ratios of the
+    finite-width moments here), above the ordered upper end 1 + rho = 2 (a forward use after a transposed one)."""
     for n in WIDTHS:
         runs = [_tied_energies(n, seed) for seed in range(TIED_SEEDS)]
-        for i, limit in enumerate((1, 2, 5, 14)):
+        moments = _wishart_moments(n)
+        for i, expected in enumerate(moments):
             mean, se = _mean_se([r[i] for r in runs])
-            assert abs(mean - limit) <= SIGMAS * se, (n, i, mean, se)
-        for i, ratio in ((2, 5 / 2), (3, 14 / 5)):
-            mean, se = _mean_se([r[i] / r[i - 1] for r in runs])
-            assert mean - SIGMAS * se > 2 and abs(mean - ratio) <= SIGMAS * se, (n, i, mean, se)
+            assert abs(mean - expected) <= SIGMAS * se, (n, i, mean, se)
+        for i in (2, 3):
+            ratio, se = _ratio_of_means([(r[i], r[i - 1]) for r in runs])
+            assert ratio - SIGMAS * se > 2, (n, i, ratio, se)
+            assert abs(ratio - moments[i] / moments[i - 1]) <= SIGMAS * se, (n, i, ratio, se)
+    # E is the tied matrix: its gradient reads the backward products T^T g
     assert RANDOM_BACKWARD_INDEPENDENCE in derive_for(_tied_graph(), SGD, INIT).param_stated["E"]
