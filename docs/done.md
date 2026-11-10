@@ -4,8 +4,8 @@
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
   becomes a check as `PRIMITIVES` is built.
 - **P49 acted on (task 114f, 2026-11-10).** `spread attention` restated: in the limit, spread at the critical keys rate
-  fails at t = 3 (executed: the third update resolved in sign, a finite-size K_eff drop); convergence at zeta_T; Lean `softmax_score_comparison`,
-  `softmax_concentration` on the executed softmax; no discharge.
+  fails at t = 3 (executed: the third update resolved in sign, a finite-size K_eff drop); convergence at zeta_T;
+  Lean `softmax_score_comparison`, `softmax_concentration` on the executed softmax; no discharge.
 - **P42 / P43 acted on (task 114c, 2026-11-10).** `key-count score rate` stated where keys grow; `spread attention`
   and `head-averaged scores` (was `uniform head scores`) corrected to the reconciled results; Lean `SpreadAttention`,
   `HeadScores` on the executed softmax; no discharge.
