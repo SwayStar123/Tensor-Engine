@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
+
+P43's open-question answer (pro_answers_open/P43.md, refereed CORRECT) closes the fully trained case: with no SG or
+frozen-layer hypothesis the max head score and change after t canonical-rate SGD steps is O_P(ln^k_t H), k_t =
+3(5^(t-1) + 1)/2 for t ≥ 3 (39, 189; 2t + 1 only under SG), shares O_P(ln^(2k_t) H) given μ_t > 0, and the step-2
+example keeps powers 5 / 10 as lower bounds at every later t, so 5 ≤ k_t* ≤ 39 at t = 3 (optimum open).
+`HEAD_AVERAGED_SCORES` now states these in place of "H^o(1) otherwise". SG itself is not automatic: after one SGD step
+on f²/2 the readout's raw history Gram has a positive eigenvalue O_P(1/n) (n·λ_min 0.06–1.3 at n = 256 and 4096,
+`test_stable_query_hypothesis_is_not_automatic`).
+
 ## 2026-11-10 — Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically
 
 P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` literally (now `HEAD_AVERAGED_SCORES`,

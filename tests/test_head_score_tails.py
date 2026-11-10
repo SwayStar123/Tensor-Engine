@@ -86,3 +86,22 @@ def test_changes_only_head_shares_grow_with_heads():
         (share_s, _), (_, mean_m), (share_l, mean_l) = (_change_shares(H, seed) for H in (10 ** 3, 10 ** 5, 10 ** 6))
         assert share_l > 4 * share_s, (share_s, share_l)                # (ln 10^6 / ln 10^3)^4 = 16; bounded: 1
         assert mean_l == pytest.approx(mean_m, rel=0.1) and mean_l > 0.1
+
+
+def _raw_query_gram_floor(n, seed):
+    """Smallest eigenvalue of the readout's raw history Gram (1/n)[v0, v1]^T [v0, v1] after one SGD step on
+    l(f) = f^2 / 2, f = <v, Y> / n, Y = n^-1/2 M0 a (P43's S = 2, d = 1 example, canonical rate n)."""
+    gen = torch.Generator().manual_seed(seed)
+    v0, a = (torch.randn(n, generator=gen, dtype=D64) for _ in range(2))
+    y = torch_ops.linear(a, torch.randn(n, n, generator=gen, dtype=D64), 1, 1, n ** -0.5)
+    v = v0.clone().requires_grad_(True)
+    (torch.dot(v, y) / n).pow(2).div(2).backward()
+    history = torch.stack((v0, v0 - n * v.grad), 1)
+    return torch.linalg.eigvalsh(history.T @ history / n)[0].item()
+
+
+def test_stable_query_hypothesis_is_not_automatic():
+    """SG (raw query Grams' nonzero eigenvalues bounded below) fails: the eigenvalue is positive but O_P(1 / n)."""
+    floors = {n: sorted(_raw_query_gram_floor(n, seed) for seed in range(9)) for n in (256, 4096)}
+    assert all(f > 0 for fs in floors.values() for f in fs)
+    assert floors[4096][4] < floors[256][4] / 4                      # 1 / n: 16x; a lower bound: 1x

@@ -834,12 +834,13 @@ HEAD_AVERAGED_SCORES = Stated(
     "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "
     "score changes and head shares as averages along it (mean squares), which converge at a fixed step count (heads, "
     "canonical-rate SGD: shown in P43 via the Tensor Programs master theorem, not formalised). No bound uniform "
-    "along it holds: over H heads the max of the score d^-1/2 q.k is ~ ln(H) / sqrt(d) at Gaussian init, the max "
-    "score change O_P(ln^3 H), O_P(ln^5 H) (attained) after SGD steps 1, 2 (ln^(2t+1) given stable queries or "
-    "frozen output layers, H^o(1) otherwise); with a positive mean change the max / mean share is up to ln^6, ln^10 "
-    "H (ln^(4t+2)), changes alone included. Log factors exponents do not resolve; but the smallest weight over heads "
-    "is H^-beta (beta = max_qr sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens), so no per-head softmax constant is "
-    "uniform")
+    "along it holds: over H heads the max of the score d^-1/2 q.k is ~ ln(H) / sqrt(d) at Gaussian init; the max "
+    "score and score change after t SGD steps (fixed S, d, T) is O_P(ln^k_t H), k = 3, 5 at t = 1, 2 (attained), "
+    "k_t = 3 (5^(t-1) + 1) / 2 for t >= 3 (39, 189: not known sharp; 2t + 1 given stable raw-query Grams, which "
+    "need not hold, or frozen output layers), and power 5 persists as a lower bound; with a positive mean change "
+    "the max / mean share is O_P(ln^(2 k_t) H) (6, 10 attained), changes alone included. Log factors exponents do "
+    "not resolve; but the smallest weight over heads is H^-beta (beta = max_qr sqrt(2 (1 - C_qr) / d) > 0 for "
+    "distinct tokens), so no per-head softmax constant is uniform")
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",
