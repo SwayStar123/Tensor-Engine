@@ -118,16 +118,21 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     }
 
 
-def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
-                         virtual: int = 128, sample: int = 512) -> float:
-    """First-step final-stream movement in the shipped Tensor Programs width limit."""
+def _derive_limit():
+    """The derivation and rules of the depth-scaled normalised-stream MLP stack with frozen embedding and readout."""
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"), stream="normalized")
     graph.freeze("W_e")
     graph.freeze("W_out")
     derivation = derive_for(graph, ADAM, Assumptions())
     if derivation.issues:
         raise RuntimeError("normalised-stream limit derivation failed: " + "; ".join(derivation.issues))
-    rules = parameterize(derivation, ADAM)
+    return graph, derivation, parameterize(derivation, ADAM)
+
+
+def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
+                         virtual: int = 128, sample: int = 512) -> float:
+    """First-step final-stream movement in the shipped Tensor Programs width limit."""
+    graph, derivation, rules = _derive_limit()
     model = LimitModel(graph, derivation, rules, ADAM,
                        {"in": 1, "d_model": 1, "d_ff": 1, "out": 1}, {"stream": 1},
                        {"depth": float(depth)}, base_lr=base_lr, base_eps=BASE_EPS,

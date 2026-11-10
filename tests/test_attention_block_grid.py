@@ -7,10 +7,11 @@ import math
 import pytest
 import torch
 
-from tensor_engine import derive_for, parameterize
+from tensor_engine import Graph, derive_for, parameterize
 from tensor_engine.calculus import ADAM
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import UnitInit
+from tensor_engine.provenance import GRAM_ACROSS_POSITIONS, correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape
 from tools.behaviour_dump import BASE, UNIT_GAUGE_OPTIMIZERS, _optimizers
 
@@ -38,6 +39,43 @@ def test_an_attention_block_derives_in_every_gauge_and_optimizer(block, name, ga
     tokens = torch.randint(0, SHAPE.size(graph, "vocab"), (2, 8), generator=torch.Generator().manual_seed(1))
     (logits,), _ = model(tokens, record=True)
     assert torch.isfinite(logits).all()
+
+
+@pytest.mark.parametrize("own_values", [False, True], ids=["shared input", "values of their own"])
+def test_the_shared_input_meeting_is_detected_and_stated(own_values):
+    """What the grid's derivations rest on: the attend over one token input keeps an across-only record
+    (`Correlated.across`) and states `GRAM_ACROSS_POSITIONS` with its init-moment clause; values of tokens of their
+    own meet nothing across positions and state neither."""
+    graph = M.attention_block("norm", unit=True, own_values=own_values)
+    found = [c for c in correlated_operands(graph)[0] if c.op == "attn"]
+    assert [c.across for c in found] == ([] if own_values else [True])
+    stated = [s.statement for s in derive_for(graph, ADAM).stated if s.name == GRAM_ACROSS_POSITIONS.name]
+    assert stated == ([] if own_values else [f"attn: {GRAM_ACROSS_POSITIONS.statement}"])
+
+
+def _pool_over_tokens() -> Graph:
+    """Values and logits of one normed token input pooled over a block growing along compression."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "h")
+    pooled = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z"), g.dim("block", compression=1), "pooled", bias=False)
+    g.loss(g.linear(pooled, vocab, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("gauge", ["mup", "unit"])
+def test_a_pool_whose_values_and_logits_meet_only_across_positions_predicts_its_init_moment(gauge):
+    """pool's across-only meeting (`Dependence.across_moment`) leaves its init moment a rule, as attend's: an across
+    record, no refusal, and a finite moment in both gauges."""
+    graph = _pool_over_tokens()
+    assert [c.across for c in correlated_operands(graph)[0] if c.op == "pooled"] == [True]
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM, UnitInit()) if gauge == "unit" else parameterize(d, ADAM)
+    model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d": 16, "block": 4}, {"width": 2.0, "compression": 1.0},
+                                              {}), unit=gauge == "unit", seq_len=8 if gauge == "unit" else None)
+    assert "pooled" not in model.unpredicted
+    rms, rho = model.predicted_rms(8, with_rho=True)["pooled"][0]
+    assert math.isfinite(rms) and rms > 0 and 0 <= rho <= 1
 
 
 @pytest.mark.slow
