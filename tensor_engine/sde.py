@@ -105,15 +105,13 @@ NO_ISO_HORIZON_FAMILY = (
 
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
-    "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
-    "relaxation clocks and decay are fixed in normalised time. This needs a family: the mean gradient A, read at the "
-    "parameter's own batch and tokens, scales as the step's noise times (B/D)^1/2; off it (a fixed force, a single "
-    "step) no lr keeps both Theta(1) and it is refused. Delta (`TrainingScale.displacement`, Theta(1) unless stated) "
-    "scales lr by Delta. The constant decay horizon is a trajectory-matching choice; it is not by itself a claim of "
-    "final-loss optimality. No one theorem covers every memory class and readout (P47): slow and hybrid Adam's limits "
-    "are proved on paper, fast clocks only in subclasses; a state faster than the run also needs its effective "
-    "response, covariance and corrector drift to converge across scales (`FIXED_MEMORY_RESPONSE`), which uniform "
-    "fourth moments do not give.",
+    "The normalised force, joint noise covariance and second-moment forcing converge on the visited states, with "
+    "relaxation clocks and decay fixed in normalised time, on the family where A, read at the parameter's own batch "
+    "and tokens, scales as the step's noise times (B/D)^1/2 (off it no lr keeps both Theta(1): refused); Delta "
+    "(`TrainingScale.displacement`, Theta(1) unless stated) scales lr by Delta; a state faster than the run also "
+    "needs its coefficients and corrector drift convergent across scales. Proved per class only (findings "
+    "2026-11-10). The constant decay horizon is a trajectory-matching choice, not by itself a claim of final-loss "
+    "optimality.",
 )
 DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
@@ -123,28 +121,23 @@ DISPLACEMENT_READING = Stated(
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
     "The tuned optimum follows the matched lr eta0(K) = A K^-alpha (K: the parameter's horizon D/B at its exposure's "
-    "effective batch and duration) if, at each K, R_K(eta0 z) = c_K + a_K Psi(z) + e_K(z), a_K > 0, |e_K| <= a_K eps_K "
-    "on a domain holding the tuned global minimiser (a local lower bound alone does not locate it), "
-    "Psi(z) - Psi(1) >= m (log z)^2; then, tuned to within a_K delta_K, "
-    "|log eta*/eta0| <= sqrt((2 eps_K + delta_K)/m), "
-    "and the optimum's slope between K1 < K2 is within (d1 + d2)/log(K2/K1), d_i = sqrt((2 eps_Ki + delta_Ki)/m), of "
-    "alpha. eps_K -> 0 needs the losses uniformly integrable along K: the parameter's limit does not give it (an Adam "
-    "run's eighth moment diverges while its law converges, P47 7). A sharpness ratio does not certify it. Proved on "
-    "paper (P47 7, p23 Theorem 7), not yet formalised.",
+    "effective batch and duration) if, at each K, R_K(eta0 z) = c_K + a_K Psi(z) + e_K(z) with a_K > 0, |e_K| <= a_K "
+    "eps_K (small only with the losses uniformly integrable along K) on a domain holding the tuned global minimiser, "
+    "and Psi(z) - Psi(1) >= m (log z)^2: then |log eta*/eta0| <= sqrt((2 eps_K + delta_K)/m) at tuning tolerance a_K "
+    "delta_K (P47 7, on paper; findings 2026-11-10).",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
-    "At each scale the fixed-memory state has a unique stationary law (W2-attracting, Lipschitz in the parameter "
-    "under fourth moments: P47 3(a), on paper) with averaged response J and integrated covariance Gamma. Its "
-    "moving-parameter limit adds a Poisson-corrector drift B, not zero in general (P47 (C)); assumed: B is Theta(1) "
-    "in normalised time (so the exponents stand), the corrector regular and summable, and J, Gamma, B convergent "
-    "across scales (uniform fourth moments alone do not give it).",
+    "At each scale the fixed-memory state has its stationary law (unique under fourth moments, P47 3(a)) with "
+    "response J and integrated covariance Gamma; assumed: the moving-parameter limit's Poisson-corrector drift B (not "
+    "zero in general, P47 (C)) is Theta(1) in normalised time, the corrector regular and summable, and J, Gamma and B "
+    "convergent across scales.",
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",
-    "The stationary mean response and integrated covariance are stated for the declared memory clocks, with what J "
-    "and Gamma alone do not give (P47 3): an offset R(0) = O(sqrt(B/D)) with a limit, the Poisson-corrector drift, "
-    "coefficients convergent across scales and the averaging conditions of the limit.",
+    "The stationary mean response and integrated covariance are stated for the declared memory clocks, with an offset "
+    "R(0) = O(sqrt(B/D)) that has a limit, the Poisson-corrector drift, coefficients convergent across scales and the "
+    "limit's averaging conditions (P47 3).",
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
@@ -152,13 +145,11 @@ COUPLED_L2_BALANCE = Stated(
 )
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
-    "The filter relaxation clocks scale with the training horizon (1 - beta_i = c_i B/D) and the bias-corrected state "
-    "converges jointly with the parameters from its zero init, entrance included: d theta = -c (M / g1) / (sqrt(V / "
-    "g2) + e) dt - l theta dt, dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i "
-    "t), M0 = V0 = 0. Adam: proved on paper for e >= 0 (0/0 read as 0 where e = 0 meets V = 0) under Lipschitz F, "
-    "bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments (P47 1), not yet formalised; sign (d theta = -c "
-    "sign(M) dt - l theta dt): on paper for bounded Lipschitz Sigma^1/2 with Sigma_ii >= lambda > 0 "
-    "(pro_answers_open/P47 item 1, refereed); any other readout assumes it.",
+    "The filter clocks scale with the horizon (1 - beta_i = c_i B/D) and the bias-corrected state converges jointly "
+    "with the parameters from its zero init, entrance included (equations: findings 2026-11-10); proved on paper for "
+    "Adam (e >= 0, 0/0 read as 0) under Lipschitz F, bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments "
+    "(P47 1), for sign with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1, refereed); assumed for other "
+    "readouts.",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
@@ -196,33 +187,29 @@ HYBRID_LIMIT = Stated(
 )
 STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
-    "One step's batch noise moves the parameter, over the rest of the run, by lr times the update's response to it "
-    "times its filter's lifetime weight (claim sde_step_diffusion, truncated at the run's end as in _filter_gain): a "
-    "response in law (susceptibility, integrated covariance), not the pathwise derivative of the end point in the "
-    "noise (a sign step's vanishes almost surely, P47 6(e)). For an update linear in its first moment (slow or hybrid "
-    "memory) the response is the batch noise times the second moment's factor; a bias-corrected EMA's lifetime "
-    "weight at normalised time t, exp(c1 t) log((1 - exp(-c1)) / (1 - exp(-c1 t))) (P47 6(e)), is read as one: "
-    "Theta(1) inside the run, a log factor for steps inside the first filter memory. A fixed or declared response "
-    "carries the noise through the square root of its integrated covariance, whose per-step covariance already sums "
-    "the filter; its corrector drift moves the mean, not this RMS.",
+    "One step's batch noise moves the parameter over the rest of the run by lr times the update's response in law "
+    "(not its pathwise derivative) times its filter's lifetime weight, truncated at the run's end (claim "
+    "sde_step_diffusion); an update linear in its first moment (slow, hybrid) reads the batch noise times the second "
+    "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
+    "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
+    "(findings 2026-11-10).",
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",
-    "One step's RMS is read as lr times the transform output at its states' RMS: an exponent reading, not an identity "
-    "(the states' RMS does not substitute into a nonlinear readout in general, P47 6(e)); exact are E|d theta + lr "
-    "lambda theta|^2 = lr^2 E|u|^2 and, for a frozen mean through a linear filter, E m^2 = mean^2 + sigma^2 sum a^2. "
-    "The bias-corrected first moment's RMS^2 is its mean^2 plus independent per-step noise times the EMA's "
-    "squared-weight sum over the run, constants dropped (so only a clock that is a power of B/D compares with "
-    "1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter multiplies it by its "
+    "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
+    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
+    "times the EMA's squared-weight sum over the run, constants dropped (so only a clock that is a power of B/D "
+    "compares with 1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
 )
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
     "with the parameters to a diffusion in the parameter alone, with a Poisson-corrector drift and convergent "
-    "effective coefficients: proved on paper only in subclasses, false for general fast Adam (findings 2026-11-10). "
-    "At finite K the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, "
-    "moves the optimal lr (measured on sign: findings 2026-11-06).",
+    "effective coefficients: proved on paper only in subclasses (P47 4, its moving-variance case for a < 1/4; every a "
+    "< 1 in pro_answers_open/P47 item 2, refereed), false for general fast Adam (findings 2026-11-10). At finite K "
+    "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
+    "optimal lr (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",

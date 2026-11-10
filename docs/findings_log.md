@@ -39,12 +39,16 @@ limit, not a refuted one.
 
 P47 7. zeta = 0 w.p. 1/2 else Pareto(5) +-Y, betas (0.9, 0.1), e = 1: E theta_K^8 >= C K^-4 6.8^K on the executed
 steps. `OPTIMUM_TRANSFER` now requires uniformly integrable losses, an identified minimiser and a tuning tolerance.
+The optimum's slope between K1 < K2 is then within (d1 + d2)/log(K2/K1) of alpha, d_i = sqrt((2 eps_Ki + delta_Ki)/m);
+a local lower bound alone does not locate the global minimiser, and a sharpness ratio does not certify the hypotheses.
 
 ## 2026-11-10 — Slow and hybrid limits read the second moment over its bias correction
 
 P47 1-2. Hybrid's denominator is sqrt(V/g2(t)) + e (executed divisor sigma + e from step one under constant-magnitude
 noise); slow Adam's limit includes its entrance and e = 0 with 0/0 = 0; slow sign's holds under moving Lipschitz
-covariance with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1).
+covariance with Sigma_ii >= lambda > 0 (pro_answers_open/P47 item 1). Slow limit: d theta = -c (M/g1)/(sqrt(V/g2) + e)
+dt - l theta dt, dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i t), M0 = V0 =
+0; sign replaces the drift by -c sign(M) dt.
 
 ## 2026-11-10 — Step RMS, step diffusion and the beta clock are readings, not identities
 
@@ -52,7 +56,10 @@ P47 6(d)-(e). State RMS does not substitute into a nonlinear readout; a sign ste
 vanishes while its statistical response does not; the EMA lifetime weight is exp(c1 t) log((1 - e^-c1)/(1 - e^-c1 t)).
 The two clock renderings differ by O(h^(2a)) in beta and O(h^a) in kernel l1, but no nonlinear weak-error rate is
 established, a clock constant can survive at a < 1 (P47 (FV)), and a Borel homogeneous readout gets different limits
-under them (pro_answers_open/P47 item 4).
+under them (pro_answers_open/P47 item 4). Exact: E|d theta + lr lambda theta|^2 = lr^2 E|u|^2 and, for a frozen mean
+through a linear filter, E m^2 = mean^2 + sigma^2 sum a^2. A fixed-memory corrector drift moves the mean, not the step
+RMS. No single theorem covers every memory class and readout (`ISO_HORIZON`): slow and hybrid Adam on paper, fast
+clocks in subclasses.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

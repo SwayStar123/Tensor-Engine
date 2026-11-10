@@ -126,7 +126,7 @@ def test_the_executed_fixed_adam_carries_a_corrector_drift_under_symmetric_noise
     assert float(step.mean()) / h == pytest.approx(float(drift), rel=1e-4)
     rule = schedule(FIXED_ADAM, replace(WEAK, innovations=Innovations.SIGN_SYMMETRIC), betas=(0.5, 0.5))
     assert rule.offset_certificate_status.value == "passed" and FIXED_MEMORY_RESPONSE in rule.assumes
-    assert "Poisson-corrector drift B, not zero in general" in FIXED_MEMORY_RESPONSE.statement
+    assert "Poisson-corrector drift B (not zero in general" in FIXED_MEMORY_RESPONSE.statement
 
 
 def test_the_executed_hybrid_step_reads_its_second_moment_over_its_bias_correction():
