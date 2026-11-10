@@ -223,7 +223,6 @@ def test_a_formal_build_reading_other_scales_fails_the_certificate(monkeypatch, 
     assert not frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
 
 
-
 def test_a_formal_proof_holds_at_every_read():
     """`solve._proof` in a formal build: a bound that holds at every read <= 1 is proved; one that holds at read 1
     alone (r^(+1): its answer differs between reads, `NotUniform` when swept) is not, so `_LPContext.saturate` keeps
