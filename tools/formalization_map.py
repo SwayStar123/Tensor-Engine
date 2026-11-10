@@ -531,6 +531,8 @@ ASSUMPTION_DISPOSITIONS = {
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
+    "undrawn init read as a draw": ("conditional modelling approximation — a constant or kept init is read with the "
+                                    "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "

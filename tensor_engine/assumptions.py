@@ -467,6 +467,14 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
+UNDRAWN_INIT_READING = Stated(
+    "undrawn init read as a draw",
+    "The random-matrix readings of W at init (the CLT reading of W x, its transpose's of the gradient) read W as an "
+    "i.i.d. zero-mean draw. Stated where W's init is not one (a constant, or a module's tensor kept: "
+    "`init_law.base_law`): a constant W gives W x = c sum_j x_j, which inputs of nonzero mean grow by sqrt(fan_in) "
+    "over that reading.",
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "

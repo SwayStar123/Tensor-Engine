@@ -274,14 +274,12 @@ class _ConstantMiddle(nn.Module):
         return self.c(torch.relu(self.b(torch.relu(self.a(x)))))
 
 
-@pytest.mark.xfail(strict=True, reason="linear.input_may_depend_on_weight / Linear.decided: a constant-init matrix "
-                   "(traced init law 'const') is recorded independent of its input with an exact CLT reading, but it is "
-                   "no zero-mean draw (entry_tail's own guard excludes it)")
 def test_a_constant_init_weight_has_no_derived_clt_reading():
     """A traced matrix of growing fan-in initialised to a constant: W x = c sum_j x_j along the all-ones row, which grows
     like n^1/2 over the CLT reading on relu inputs (measured through the traced module), so the reading that vanishing
-    Z-dot's derived record rests on (W an independent zero-mean draw) fails: it must not be recorded derived."""
-    from tensor_engine.assumptions import VANISHING_Z_DOT
+    Z-dot's derived record rests on (W an independent zero-mean draw) fails: it is not recorded derived, and the
+    reading of an undrawn init is stated."""
+    from tensor_engine.assumptions import UNDRAWN_INIT_READING, VANISHING_Z_DOT
 
     def example(model):
         return (torch.randn(4, 8),)
@@ -295,6 +293,7 @@ def test_a_constant_init_weight_has_no_derived_clt_reading():
     assert check.engine == 0 and check.measured > 0.5 - MLP_SIZES, check
     derived = " ".join(o.reason for o in d.decided if o.name == VANISHING_Z_DOT.name)
     assert "b.weight:" not in derived, derived
+    assert UNDRAWN_INIT_READING in d.stated and UNDRAWN_INIT_READING in d.param_stated["b.weight"]
 
 
 def test_a_row_measured_past_its_rank_crossover_is_undetermined():

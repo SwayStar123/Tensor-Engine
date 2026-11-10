@@ -7,7 +7,7 @@ from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
-                           VANISHING_Z_DOT, Decided, Decision)
+                           UNDRAWN_INIT_READING, VANISHING_Z_DOT, Decided, Decision)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -203,11 +203,14 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
+        if not drawn(op.param):
+            return self.assumes + (UNDRAWN_INIT_READING,) + update + rows
         forward = (VANISHING_Z_DOT,) if not _selects(op) and input_may_depend_on_weight(op) else ()
         return self.assumes + forward + update + rows
 
     def decided(self, op):
-        if provenance.zero_at_init(op.param) or _selects(op) or input_may_depend_on_weight(op):
+        if (provenance.zero_at_init(op.param) or not drawn(op.param) or _selects(op)
+                or input_may_depend_on_weight(op)):
             return ()
         return (Decided(VANISHING_Z_DOT.name, Decision.DERIVED,
                         f"{op.param.name}: independent of its input at init"),)
@@ -578,6 +581,11 @@ class Linear(Primitive):
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+
+
+def drawn(p) -> bool:
+    """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
+    return p.init_law in (None, "normal")
 
 
 def input_may_depend_on_weight(op) -> bool:
