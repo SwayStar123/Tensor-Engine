@@ -270,8 +270,9 @@ PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 # the statements `solve._held_stated` makes of the unexact kinds, their caveats; `joint_rule` prefixes the reasons
 SAMPLED_COUPLED_RULES = Stated(
     "coupled rules sampled",
-    ". Each rule is the min or max of linear pieces read by finite differences on sampled rays (no certified atlas "
-    "covers its axes) and checked at those rays' certificates only, not on every ray along which its axes grow together")
+    ". Each rule is the min or max of linear pieces, read by finite differences on sampled rays where no certified "
+    "atlas covers its axes, or summed from its axis groups' rules (certified atlases among them); either way it is "
+    "checked at sampled rays' certificates only, not on every ray along which its axes grow together")
 CROSSED_INITS_HELD = Stated(
     "crossed-fan inits held",
     ". Each init is held at the product of its per-axis rules, below the joint maximal init min(fan_in^-1/2, "

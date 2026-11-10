@@ -3,16 +3,19 @@ from dataclasses import replace
 from fractions import Fraction
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, export_rules, parameterize, parts
-from tensor_engine.assumptions import SAMPLED_COUPLED_RULES, Checked
+from tensor_engine.assumptions import SAMPLED_COUPLED_RULES, Assumptions, Checked
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.solve import evaluate_resolved
 
 
-def _at_product(d, name: str):
-    """``d`` evaluated with mu[name] at its per-axis product (its rule along each axis alone), the rest as returned."""
-    rule = d.params[name].mu
-    product = Mono.from_dict({axis: rule.get(axis) for axis in d.graph.scaling_axes})
-    scales = {**d.scales, name: replace(d.scales[name], mu=product, grown=product)}
+def _at_product(d, *names: str):
+    """``d`` evaluated with each mu[name] at its per-axis product (its rule along each axis alone), the rest as
+    returned."""
+    scales = dict(d.scales)
+    for name in names:
+        rule = d.params[name].mu
+        product = Mono.from_dict({axis: rule.get(axis) for axis in d.graph.scaling_axes})
+        scales[name] = replace(d.scales[name], mu=product, grown=product)
     return evaluate_resolved(d.graph, scales, d.assumptions, d.evaluated_factors)
 
 
@@ -105,3 +108,66 @@ def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule
     assert verdict.owners is None and "every rule reads it" in verdict.reason and "refused for the test" in verdict.reason
     rules = parameterize(d, ADAM)
     assert all(any("refused for the test" in own for own in _sampled_statements(rule)) for rule in rules.values())
+
+
+def test_an_unsettled_product_point_rests_every_rule_on_the_sampled_rule(monkeypatch):
+    """Where the point with a sampled rule at its per-axis product evaluates but does not settle, its last iterate is
+    no reading: every rule states the sampled rule, saying why."""
+    from tensor_engine import solve
+    real_scales, real_evaluated, armed = solve._returned_scales, solve._evaluated, []
+
+    def returned_scales(s, sigma, mu):
+        if isinstance(mu, Mono) and s.mu is not None and not isinstance(s.mu, Mono):   # a sampled rule's product
+            armed.append(True)
+        return real_scales(s, sigma, mu)
+
+    def evaluated(graph, scales, assumptions=Assumptions(), factors=None, unsettled=False):
+        if armed:
+            armed.clear()
+            point = real_evaluated(graph, scales, assumptions, factors, True)
+            return solve._settled(replace(point, unsettled=("not settled for the test",)), unsettled)
+        return real_evaluated(graph, scales, assumptions, factors, unsettled)
+
+    monkeypatch.setattr(solve, "_returned_scales", returned_scales)
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    d = derive_for(moe_block(), ADAM)
+    verdict = d.coupled["mu[W_down]"]
+    assert verdict.owners is None and "not settled for the test" in verdict.reason
+    rules = parameterize(d, ADAM)
+    assert all(any("not settled for the test" in own for own in _sampled_statements(rule)) for rule in rules.values())
+
+
+def two_branch_moe():
+    """Two routed SwiGLU branches, each over its own experts, added into one residual stream."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    branches = []
+    for i in (1, 2):
+        ff = g.dim(f"ff{i}", width=1, granularity=-1)
+        experts = g.dim(f"experts{i}", base_size=MOE_BASE["experts"], experts=1, granularity=1)
+        topk = g.dim(f"topk{i}", base_size=MOE_BASE["topk"], granularity=1)
+        scores = g.act(g.linear(x, experts, f"W_router{i}"), "sigmoid", f"scores{i}")
+        gate = g.act(g.grouped(x, experts, ff, f"W_gate{i}"), "silu", f"gate{i}")
+        y = g.grouped(g.mul(gate, g.grouped(x, experts, ff, f"W_up{i}"), f"glu{i}"), experts, d, f"W_down{i}")
+        branches.append(g.route(scores, y, experts, topk, f"routed{i}", normalize=True))
+    h = g.add(h, g.add(*branches, "moe"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def test_a_sampled_rule_read_through_a_redundant_path_is_stated():
+    """mu[embed], mu[W_down1] and mu[W_down2] are sampled. With mu[embed] at its per-axis product, W_router2's eps moves
+    when mu[W_down1] and mu[W_down2] take their per-axis products together but not when either does alone (each
+    branch's update is redundant with the other's on the stream): W_router2's eps reads mu[W_down1], so its rule
+    states it."""
+    d = derive_for(two_branch_moe(), ADAM)
+    assert all(d.coupled[f"mu[{name}]"].kind is Checked.SAMPLED for name in ("embed", "W_down1", "W_down2"))
+
+    def eps(*moved):
+        return parameterize(_at_product(d, "embed", *moved), ADAM)["W_router2"].eps
+
+    assert eps("W_down1") == eps() == eps("W_down2") != eps("W_down1", "W_down2")
+    assert "W_router2" in d.coupled["mu[W_down1]"].owners
+    assert any("mu[W_down1]: composed rule" in own for own in _sampled_statements(parameterize(d, ADAM)["W_router2"]))
