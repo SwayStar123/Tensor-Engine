@@ -183,7 +183,9 @@ def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
     assert not expected[2]
     assert rules(reordered, optimizer) == expected
     owned = rules(two_reads(HeadFirst), optimizer)          # (statements name the parameter: not compared)
-    assert owned[0].pop("lm.weight") == expected[0].pop("emb.weight") and owned[:3] == expected[:3]
+    *head, assumes = owned[0].pop("lm.weight")              # its assumptions with the weight's name mapped back
+    renamed = sorted(a.replace("lm.weight's gradient", "emb.weight's gradient") for a in assumes)
+    assert (*head, renamed) == expected[0].pop("emb.weight") and owned[:3] == expected[:3]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])

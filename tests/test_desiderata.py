@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
-from tensor_engine.assumptions import DESIDERATA, Coherence
+from tensor_engine.assumptions import DESIDERATA, Coherence, attained_part_uncancelled
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
@@ -587,13 +587,24 @@ def _held_renamed(s, params):
     return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
 
 
+def _uncancelled_renamed(s, tensors, params):
+    """A non-cancellation statement with each use's parameter (a gradient) or tensor and op (a read) renamed, re-sorted."""
+    uses = s.statement.split(": each reads ", 1)[0].split("; ")
+    gradient = [re.fullmatch(r"(.+)('s gradient \(read by .+\))", use) for use in uses]
+    return attained_part_uncancelled([params[m[1]] + m[2] if m else _renamed(use, tensors)
+                                      for use, m in zip(uses, gradient)])
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names
-    (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names,
+    the uses its non-cancellation statement names (the other statements name none) and its gating parameters
+    renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
-        else _held_renamed(s, params) if s.name == "inits held on joint rays" else s for s in rule.assumes))
+        else _held_renamed(s, params) if s.name == "inits held on joint rays"
+        else _uncancelled_renamed(s, tensors, params) if s.name == "attained part not cancelled" else s
+        for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
