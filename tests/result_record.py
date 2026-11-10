@@ -352,6 +352,7 @@ class Recorder:
         self.namespaces: dict[str, dict] = {}
         self.module_count = 0
         self.declared = 0
+        self.settled = False    # no repository code has run since the last frame closed (events re-armed then)
         self.local = threading.local()      # per thread: its quiet (recorder's own) work
         self.stopped = False
         self.base: Record | None = None     # the first frame below the tests: configure and collection hooks
@@ -419,14 +420,22 @@ class Recorder:
             sys.monitoring.restart_events()
         return record
 
-    def rotate(self):
-        """Close the frame below the tests (configure, collection, the time between tests) and open a fresh one: a
-        running frame is re-read by every closure that reaches it, so none may grow for a whole run."""
-        if len(self.stack) == 1:
-            bottom = self.pop(self.stack[0])
-            self.close(bottom)
-            self.base = self.base or bottom
-            self.push(Record())
+    def begin_test(self, record: Record) -> Record:
+        """Open a test's frame. The frame below the tests (configure, collection, the time between tests) is closed
+        and renewed first (a running frame is re-read by every closure that reaches it, so none may grow for a whole
+        run); one settle serves all three steps, as nothing runs between them."""
+        with self.quiet():
+            self._end_imports()
+            if not self.settled:       # repository code ran since the last test ended
+                self._settle()
+            if len(self.stack) == 1:
+                bottom = self.stack.pop()
+                self.close(bottom)
+                self.base = self.base or bottom
+                self.stack.append(Record())
+            self.stack.append(record)
+            sys.monitoring.restart_events()
+        return record
 
     def pop(self, record: Record) -> Record:
         with self.quiet():
@@ -434,23 +443,28 @@ class Recorder:
             self._settle()
             if self.stack.pop() is not record:
                 raise RuntimeError("result cache: frames closed out of order")
+            self.settled = True
+            sys.monitoring.restart_events()     # so that repository code running next unsettles it
         return record
 
-    def _settle(self):
+    def _settle(self, namespaces=None):
         """Charge the module-state changes since the last settle to the frame running now (any repository module's:
-        code reaches a module's state through objects, not only through the modules it runs or holds)."""
+        code reaches a module's state through objects, not only through the modules it runs or holds). At an import's
+        end only its module's state is taken (``namespaces``): what its import changed elsewhere is charged at the next
+        frame boundary to the frame then running, which links the import (coarser, and settling every module at every
+        import was quadratic)."""
         top = self.stack[-1] if self.stack else None
         if len(sys.modules) != self.module_count:
             self.module_count = len(sys.modules)
             self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
                                if (rel := relative(getattr(m, "__file__", None) or "")) and rel not in OWN}
         memo = {}       # nothing runs while settling: an object reached again has the same fingerprint
-        for rel, namespace in list(self.namespaces.items()):
+        for rel, namespace in list((namespaces or self.namespaces).items()):
             for name, value in list(namespace.items()):
                 # the import system's (a submodule bound to its package, __loader__, __spec__, ...) is no state
                 if type(value) is not ModuleType and not (name.startswith("__") and name.endswith("__")):
                     self._compare(top, rel, name, value, memo)
-        for owner, value in list(self.watched.items()):
+        for owner, value in list(self.watched.items()) if namespaces is None else ():
             self._compare(top, owner, "", value, memo)
 
     def watch(self, owner: str, value):
@@ -479,7 +493,7 @@ class Recorder:
         while self.importing and self.stack[-1] is not above and (
                 above is not None or not _initializing(self.importing[-1][0])):
             namespace, record = self.importing.pop()
-            self._settle()      # the module's state as imported, and what its import changed
+            self._settle({next(code[1] for code in record.codes if isinstance(code, tuple)): namespace})
             if self.stack.pop() is not record:
                 raise RuntimeError("result cache: an import closed out of order")
             self.close(record)
@@ -490,6 +504,7 @@ class Recorder:
     def _started(self, code, offset):
         if self.busy or not code.co_filename.startswith(PREFIX) or code.co_filename in OWN_FILES:
             return DISABLE
+        self.settled = False
         with self.quiet():
             if self.importing and not _initializing(self.importing[-1][0]):
                 self._end_imports()
@@ -498,7 +513,6 @@ class Recorder:
                 return DISABLE
             namespace = sys._getframe(1).f_globals
             if code.co_name == "<module>" and _initializing(namespace) and rel not in self.imports:
-                self._settle()
                 record = Record()
                 record.codes.add(("<module>", rel))
                 self.stack.append(record)
@@ -941,9 +955,15 @@ def _fingerprint(value, memo, depth=DEPTH, budget=None):
     kind = _kind(type(value))
     if kind == "value" or _opaque(value):
         return type(value), id(value)
+    if (frozen := _FROZEN.get(id(value))) is not None and frozen[0] is value:
+        return frozen[1]
     key = id(value), depth
     if key not in memo:
-        memo[key] = _fingerprint_of(kind, value, memo, depth, budget if budget is not None else [NODES])
+        memo[key] = found = _fingerprint_of(kind, value, memo, depth, budget if budget is not None else [NODES])
+        if (kind == "tuple" or kind == "object" and _frozen_dataclass(type(value))) and all(
+                isinstance(part, IMMUTABLE) or id(part) in _FROZEN and _FROZEN[id(part)][0] is part
+                for part in (value if kind == "tuple" else vars(value).values())):
+            _FROZEN[id(value)] = value, found     # nothing in it can change: kept (so its id is not reused)
     return memo[key]
 
 
@@ -974,6 +994,12 @@ def _fingerprint_of(kind, value, memo, depth, budget):
     if len(attributes) > SIZED:
         return type(value), tuple((name, id(item)) for name, item in attributes)
     return type(value), tuple((name, _fingerprint(item, memo, depth - 1, budget)) for name, item in attributes)
+
+
+@functools.cache
+def _frozen_dataclass(kind: type) -> bool:
+    params = getattr(kind, "__dataclass_params__", None)
+    return params is not None and params.frozen and "__slots__" not in vars(kind)
 
 
 def _opaque(value) -> bool:
@@ -1009,7 +1035,8 @@ def _kind(kind: type) -> str:
 
 
 _MISSING = object()
-_TOKENS = itertools.count()     # what cannot be seen whole: a new value each look
+_TOKENS = itertools.count()
+_FROZEN: dict[int, tuple] = {}     # id -> (a value nothing in which can change, its fingerprint)     # what cannot be seen whole: a new value each look
 
 
 def _tracked_property(recorder):

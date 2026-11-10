@@ -474,8 +474,7 @@ class Recording:
         if reused:
             cache.skipped = cache.worker is None
             return (yield)
-        RECORDER.rotate()
-        record = RECORDER.push(result_record.Record())
+        record = RECORDER.begin_test(result_record.Record())
         RECORDER.read_layout(item.path.parent)
         try:
             return (yield)
