@@ -7,7 +7,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- Lean, the executed heavy-ball run theta_K = theta_0 - lr Sum_{k<K} m_{k+1}, 0 <= b < 1, step j < K: affine in each step's gradient with weight L = (1 - b^(K-j))/(1 - b), (1 - 1/e) min(K - j, 1/(1 - b)) <= L <= min(K - j, 1/(1 - b)); an innovation of variance sigma^2 displaces theta_K by RMS lr sigma L. Frozen law; no decay or map after the step.
+/-- Lean, the executed heavy-ball run theta_K = theta_0 - lr Sum_{k<K} m_{k+1}, 0 <= b < 1, step j < K: affine in each step's gradient with weight L = (1 - b^(K-j))/(1 - b), (1 - 1/e) min(K - j, 1/(1 - b)) <= L <= min(K - j, 1/(1 - b)); an innovation of second moment sigma^2 displaces theta_K by RMS lr sigma L. Frozen law; no decay or map after the step.
     Used by: sde.schedule: proves `linear step-diffusion response` for a frozen linear readout (`_frozen_linear_readout`) of a heavy-ball filter, off the joint branch, under Gaussian innovations with the innovation model stated at the use.
     Read by (generated): sde._step_diffusion_stated. -/
 def sde_frozen_lifetime_identity : Prop :=

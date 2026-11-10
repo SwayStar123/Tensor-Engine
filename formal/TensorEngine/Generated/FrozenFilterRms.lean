@@ -9,7 +9,7 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- Lean: gradients r + s xi_k, xi_k pairwise independent, mean-zero, unit-variance, 0 <= b < 1, n steps, m = min(n, 1/(1 - b)). Bias-corrected EMA: E m^2 = r^2 + s^2 W, W in [max(1/n, (1 - b)/2), 2 max(1/n, 1 - b)]. Heavy ball: E m^2 = P^2 r^2 + s^2 V, P in [m/2, m], V in [m/4, m]. Frozen law only.
-    Used by: `sde.schedule`: proves `filtered step RMS` for a linear first-moment readout whose executed filter is the bias-corrected EMA (`Ops.emaWeights`) or the SGD heavy ball (`Rules.Actions.sgdBuf`), under iid Gaussian innovations at a frozen parameter (`sde.INNOVATION_MODEL`, stated at the same use).
+    Used by: `sde.schedule`: proves `filtered step RMS` for a linear first-moment readout of the executed SGD heavy ball (`Rules.Actions.sgdBuf`; the bias-corrected EMA half is `frozen_ratio_rms`'s first moment), under iid Gaussian innovations at a frozen parameter (`sde.INNOVATION_MODEL`, stated at the same use).
     Read by (generated): sde.schedule. -/
 def sde_frozen_filter_rms_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]

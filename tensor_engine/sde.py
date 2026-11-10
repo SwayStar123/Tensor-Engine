@@ -20,7 +20,6 @@ from .errors import DerivationError
 from .exponents import Mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
-from .linear_filter import one_pole
 
 if TYPE_CHECKING:
     from .solve import Derivation
@@ -178,7 +177,7 @@ BETA_CLOCK_KEPT = Stated(
     "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 eq. "
     "4.1, unverified) would keep the rate exactly instead. At a slow clock the frozen filters of kept-c scales "
     "agree to O(B/D) (claim sde_beta_clock_equivalence). Neither is proved to give the same nonlinear limit, at any "
-    "rate (findings 2026-11-10). "
+    "rate (findings 2026-11-10); float32 states drift the executed beta past ~1e5 steps (findings 2026-11-10). "
     "The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the "
     "rate has no clock.",
     consequence=("sde_beta_clock",),
@@ -254,8 +253,8 @@ INNOVATION_MODEL = Stated(
 )
 _PROVED_STATEMENT = {
     SDE_FROZEN_FILTER_RMS.name: "Proved in Lean under the frozen innovation model: a linear readout's step RMS^2 is "
-                                "mean^2 plus noise^2 times the EMA's squared-weight sum (heavy ball: its partial "
-                                "sums), two-sided in orders, at the late-run step (t of order n); mean and noise "
+                                "mean^2 times the heavy ball's partial sum^2 plus noise^2 times its squared sum, "
+                                "two-sided in orders, at the late-run step (t of order n); mean and noise "
                                 "are compared by two-moment dominance.",
     FROZEN_RATIO_RMS.name: "Proved in Lean under the frozen innovation model: Adam's step RMS^2 is within constants of "
                            "the first moment's RMS^2 over (s + eps)^2, in the scaling limit (1 - beta2 <= 3/256, "
@@ -658,8 +657,7 @@ def _step_diffusion_stated(data: TransformRuleData, scale: TrainingScale, joint:
                            parameter_scale: Mono | None) -> Stated:
     """The step-diffusion reading's statement: proved for a frozen linear readout of an executed heavy-ball filter
     (claim SDE_FROZEN_LIFETIME), which needs the innovation model stated at the use."""
-    if (not joint and _executed_pole(data) is Momentum.HEAVY_BALL
-            and _frozen_linear_readout(data, scale, parameter_scale)):
+    if not joint and _frozen_linear_readout(data, scale, parameter_scale):
         return _proved(STEP_DIFFUSION_RESPONSE, SDE_FROZEN_LIFETIME)
     return STEP_DIFFUSION_RESPONSE
 
@@ -677,32 +675,20 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
 
 
 def _frozen_linear_readout(data: TransformRuleData, scale: TrainingScale, parameter_scale: Mono | None) -> bool:
-    """The hypotheses the frozen linear-filter claims (SDE_FROZEN_FILTER_RMS, SDE_FROZEN_LIFETIME; every base beta in
-    [0, 1)) share: the executed update is theta - lr (linear first-moment readout of g), undamped, its weights powers of
-    its first beta (bias-corrected, so they sum to 1, or uncorrected with leading weight 1) and nothing else acting on
-    the weight (no gradient-coupled L2, no manifold map), under declared iid Gaussian innovations. Decoupled decay only
-    multiplies the displacement by a factor of exponent 0 (SDE_DECAY_DISPLACEMENT)."""
+    """The frozen linear-filter claims' shared hypotheses (SDE_FROZEN_FILTER_RMS, SDE_FROZEN_LIFETIME): the executed
+    update is theta - lr (undamped linear readout of the executed heavy ball, every base beta in [0, 1)), with no
+    coupled L2 or manifold map, under declared iid Gaussian innovations; decoupled decay only multiplies the
+    displacement by a factor of exponent 0 (SDE_DECAY_DISPLACEMENT)."""
     grade = data.output.grade
     if not (data.transform.linear and data.transform.executable and data.damping is None
             and (grade.first, grade.second, grade.weight) == (1, 0, 0) and scale.innovations is Innovations.GAUSSIAN
             and parameter_scale is None and not data.projected):
         return False
-    return _executed_pole(data) is not None
-
-
-def _executed_pole(data: TransformRuleData) -> Momentum | None:
-    """The executed first-moment filter's kind where it is one pole of a base beta: the bias-corrected EMA, the
-    uncorrected heavy ball (weights b^j), else None."""
     betas = Gaps.betas()    # the base betas lie in [0, 1) (`_base_gaps`, `torch_bridge.param_groups`)
     try:
-        filt = data.momentum_filter(betas)
+        return data.momentum_filter(betas) == Momentum.HEAVY_BALL.filter(betas[0])
     except (NotImplementedError, NotEvaluated):
-        return None
-    if not one_pole(filt, betas[:1]):
-        return None
-    if data.bias_corrected:
-        return Momentum.EMA
-    return Momentum.HEAVY_BALL if filt == Momentum.HEAVY_BALL.filter(betas[0]) else None
+        return False
 
 
 def _ratio_rms_proved(data: TransformRuleData, scale: TrainingScale, memory: MemoryClass, betas, eps,
