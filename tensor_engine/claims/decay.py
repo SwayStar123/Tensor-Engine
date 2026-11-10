@@ -115,28 +115,26 @@ DECAY_ADAM_TANGENT_ORBIT = Claim(
     statement=("An exact Adam orbit (fixed 0 <= beta1, beta2 < 1, eps > 0, stationary buffers) on the scale-invariant "
                "loss F(x, y) = log(y^2 / x^2) / 2, whose gradient (-1/x, 1/y) is tangent: with kappa = (1 - beta1) / "
                "(1 + beta1), H, b > 0 solving (1 - a) H (1 + eps H) = eta and (1 + a) b (1 + eps b) = eta kappa, "
-               "x_t = H, y_t = (-1)^t b, m = (-1/H, kappa (-1)^t / b), v = (1/H^2, 1/b^2) satisfy the Adam and decay "
-               "recurrences exactly, u = (-1/(1 + eps H), (-1)^t kappa / (1 + eps b)). The x update is frozen "
+               "x_t = H, y_t = (-1)^t b, m = (-1/H, kappa (-1)^t / b), v = (1/H^2, 1/b^2) satisfy at every t the "
+               "tangency, the Adam buffer and decay recurrences exactly, u = (-1/(1 + eps H), (-1)^t kappa / (1 + eps b)). The x update is frozen "
                "(K = (1 + a)/(1 - a), `decay_coherence_certificate`) and the radial work <W_t, u_t> = "
                "-H/(1 + eps H) + kappa b/(1 + eps b) is the same at every step (P46 open answer, item 4)."),
     terms=(),
     lean_identity="""
-∀ (a η ε β₁ β₂ H b : ℝ), 0 < a → a < 1 → 0 < ε → 0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < H → 0 < b →
-  (1 - a) * H * (1 + ε * H) = η → (1 + a) * b * (1 + ε * b) = η * ((1 - β₁) / (1 + β₁)) →
-  let x : ℕ → ℝ := fun _ => H
-  let y : ℕ → ℝ := fun t => (-1) ^ t * b
-  let gx : ℕ → ℝ := fun t => -1 / x t
-  let gy : ℕ → ℝ := fun t => 1 / y t
-  let mx : ℕ → ℝ := fun _ => -1 / H
-  let my : ℕ → ℝ := fun t => (1 - β₁) / (1 + β₁) * (-1) ^ t / b
-  let ux : ℕ → ℝ := fun t => mx t / (Real.sqrt (1 / H ^ 2) + ε)
-  let uy : ℕ → ℝ := fun t => my t / (Real.sqrt (1 / b ^ 2) + ε)
-  (∀ t, x t * gx t + y t * gy t = 0) ∧
-  (∀ t, mx (t + 1) = β₁ * mx t + (1 - β₁) * gx (t + 1) ∧ my (t + 1) = β₁ * my t + (1 - β₁) * gy (t + 1)) ∧
-  (∀ t, 1 / H ^ 2 = β₂ * (1 / H ^ 2) + (1 - β₂) * gx t ^ 2 ∧ 1 / b ^ 2 = β₂ * (1 / b ^ 2) + (1 - β₂) * gy t ^ 2) ∧
-  (∀ t, x (t + 1) = a * x t - η * ux t ∧ y (t + 1) = a * y t - η * uy t) ∧
-  (∀ t, ux t = -1 / (1 + ε * H) ∧
-    x t * ux t + y t * uy t = -H / (1 + ε * H) + (1 - β₁) / (1 + β₁) * b / (1 + ε * b))
+∀ (a η ε β₁ β₂ κ H b : ℝ), 0 < a → a < 1 → 0 < ε → 0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < H → 0 < b →
+  κ * (1 + β₁) = 1 - β₁ → (1 - a) * H * (1 + ε * H) = η → (1 + a) * b * (1 + ε * b) = η * κ →
+  ∀ t : ℕ,
+    let σ : ℝ := (-1) ^ t
+    let σ' : ℝ := (-1) ^ (t + 1)
+    let ux : ℝ := -1 / H / (Real.sqrt (1 / H ^ 2) + ε)
+    let uy : ℝ := κ * σ / b / (Real.sqrt (1 / b ^ 2) + ε)
+    H * (-1 / H) + σ * b * (1 / (σ * b)) = 0 ∧
+    -1 / H = β₁ * (-1 / H) + (1 - β₁) * (-1 / H) ∧
+    κ * σ' / b = β₁ * (κ * σ / b) + (1 - β₁) * (1 / (σ' * b)) ∧
+    1 / H ^ 2 = β₂ * (1 / H ^ 2) + (1 - β₂) * (-1 / H) ^ 2 ∧
+    1 / b ^ 2 = β₂ * (1 / b ^ 2) + (1 - β₂) * (1 / (σ * b)) ^ 2 ∧
+    H = a * H - η * ux ∧ σ' * b = a * (σ * b) - η * uy ∧
+    ux = -1 / (1 + ε * H) ∧ H * ux + σ * b * uy = -H / (1 + ε * H) + κ * b / (1 + ε * b)
 """,
 )
 
