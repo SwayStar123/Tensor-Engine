@@ -2122,22 +2122,15 @@ VALUE_CHECKED = {
     "scan": "test_scan_limit_values_and_vjps",
     "score_bias": "test_score_bias_limit_training",
 }
-# Primitives with no limit, with the reason.
-NO_LIMIT: dict[str, str] = {}
-
-
-def test_every_primitive_has_a_limit_or_a_justified_exclusion():
+def test_every_primitive_has_a_limit():
     from tensor_engine.primitives import PRIMITIVES, Primitive
-    has = {kind for kind, p in PRIMITIVES.items() if type(p).limit is not Primitive.limit}
-    assert sorted(set(PRIMITIVES) - has - set(NO_LIMIT)) == []
-    assert not set(NO_LIMIT) & has, "excluded, but it has a limit"
-    assert all(len(reason) > 20 for reason in NO_LIMIT.values())
+    assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == []
 
 
 def test_every_primitive_limit_has_a_value_check():
     """Register each primitive's finite-width comparison or explicit TP rejection test."""
     from tensor_engine.primitives import PRIMITIVES
-    assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED) - set(NO_LIMIT)) == []
+    assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED)) == []
     assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []
 
 
