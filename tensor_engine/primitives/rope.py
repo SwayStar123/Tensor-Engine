@@ -30,6 +30,7 @@ class Rope(Primitive):
         return same_axes(op, [0])
 
     sums = Sums.NONE  # rotates pairs: two-term sums
+    covers_inputs = True  # rotates each position's entries
 
     def local_along(self, op, dim, index):
         return dim != op.attrs["over"]          # rotates pairs within ``over``

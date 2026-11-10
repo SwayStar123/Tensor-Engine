@@ -35,6 +35,7 @@ class Scale(Primitive):
     builders = ("scale",)
 
     sums = Sums.NONE  # a multiplier
+    covers_inputs = True  # multiplies by a table entrywise
 
     def position_map(self, op):
         return PositionMap(rows=1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))

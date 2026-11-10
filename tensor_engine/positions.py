@@ -1,8 +1,37 @@
 """Per-sample position counts from the executed layouts and primitive position maps."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from .exponents import ONE, Mono, mono_max, mono_min
 from .graph import Dim
+
+
+@dataclass(frozen=True)
+class Reach:
+    """The share of a tensor's positions a loss's gradient reaches (support / count); on a pairwise tensor also the
+    shares of its queries and of its keys that support covers (None: not derived)."""
+    share: Mono
+    queries: Mono | None = None
+    keys: Mono | None = None
+
+    @classmethod
+    def of(cls, share: Mono) -> "Reach":
+        """A share whose query and key coverage is derived only when it is every position."""
+        return FULL if share == ONE else cls(share)
+
+    def within(self, support: "Reach", where: str) -> "Reach":
+        """The part on ``support`` (where an op's gradient can be nonzero): either if the other is full or they are
+        equal; else refused (their overlap is not derived)."""
+        if self.share == ONE or self == support:
+            return support
+        if support.share == ONE:
+            return self
+        raise ValueError(f"{where}: a gradient reaching {self} of its positions meets a support of {support}; their "
+                         "overlap is not derived")
+
+
+FULL = Reach(ONE, ONE, ONE)
 
 
 def extent_scale(graph, extent) -> Mono:
@@ -55,9 +84,8 @@ def selected_count(source: Mono, index) -> Mono:
     raise ValueError(f"position count: selector {index!r} has no monomial law")
 
 
-def count(graph, tensor, known=None) -> Mono:
-    """Positions of one sample, excluding features and the batch; ``known`` memoises one pass (graphs mutate)."""
-    known = {} if known is None else known
+def _forward(tensor, known: dict, value):
+    """``value(tensor, its inputs' values)`` memoised in ``known``, inputs first, without recursion."""
     pending = [tensor]
     while pending:
         current = pending[-1]
@@ -70,8 +98,27 @@ def count(graph, tensor, known=None) -> Mono:
             pending.extend(missing)
             continue
         pending.pop()
-        known[current] = _count(graph, current, [] if op is None else [known[x] for x in op.inputs])
+        known[current] = value(current, [] if op is None else [known[x] for x in op.inputs])
     return known[tensor]
+
+
+def count(graph, tensor, known=None) -> Mono:
+    """Positions of one sample, excluding features and the batch; ``known`` memoises one pass (graphs mutate)."""
+    return _forward(tensor, {} if known is None else known, lambda t, inputs: _count(graph, t, inputs))
+
+
+def lineages(graph, tensor, known: dict, memo: dict) -> frozenset:
+    """``tensor``'s (graph-input count, kept) pairs, one per lineage: how much of the drop from that count kept positions
+    whole (a subset, or entries moved into features) rather than averaging them, by each primitive's `kept_whole`;
+    ``memo`` memoises them, ``known`` the counts."""
+    from .primitives import of
+
+    def value(t, inputs):
+        if t.producer is None:
+            return frozenset({(count(graph, t, known), ONE)})
+        op = t.producer
+        return of(op).kept_whole(op, inputs, [count(graph, x, known) for x in op.inputs], count(graph, t, known))
+    return _forward(tensor, memo, value)
 
 
 def _count(graph, tensor, inputs: list[Mono]) -> Mono:
@@ -126,20 +173,35 @@ def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
     return next(iter(holding))
 
 
-def transported(declared: Mono, use: Mono, data) -> Mono:
-    """A declared P_eff at the inputs' ``data()`` positions read at a use's: equicorrelated positions
-    (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged ``data / use`` at a time keep declared x use / data
-    independent ones, at least min(1, use), and over data of several input counts at most ``use`` (there
-    ``declared <= data``, `anchor`). Added positions may be copies (no new independent ones) or independent coordinates
-    (proportionally more): no primitive records which, so growth refuses; a fixed declaration needs no anchor."""
+def transported(declared: Mono, use: Mono, data, whole) -> Mono:
+    """A declared P_eff at the inputs' ``data()`` positions read at a use's, along each lineage from that count
+    (``whole()``, `lineages`) that kept ``kept`` of the drop whole: equicorrelated positions
+    (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged m at a time are min(1, m rho)-correlated, a subset keeps
+    rho, so P_eff(use) = min(use, declared x use x kept / data), at least min(1, use); a subset needs ``declared <=
+    data`` (with one input count, `anchor`, a declaration beyond it moves uncapped where nothing is kept). Added
+    positions (use > data / kept) may be copies (no new independent ones) or independent coordinates (proportionally
+    more): no primitive records which, so growth refuses, as do lineages disagreeing; a fixed declaration needs no
+    anchor."""
     floor = mono_min([ONE, use])
     if declared == ONE:
         return floor
     data = data()
-    if not use.le(data):
-        raise ValueError(f"the declared P_eff {declared} at {data} positions is read at a use's {use}: whether the "
-                         "added positions are copies or independent is not recorded (docs/todo.md)")
-    return mono_max([floor, declared + use - data])
+    read = set()
+    for kept in (kept for source, kept in whole() if source == data):
+        if not use.le(data - kept):
+            raise ValueError(f"the declared P_eff {declared} at {data} positions is read at a use's {use}: whether the "
+                             "added positions are copies or independent is not recorded (docs/todo.md)")
+        moved = declared + use - data + kept
+        if kept != ONE:
+            if not declared.le(data):
+                raise ValueError(f"the declared P_eff {declared} exceeds its data's {data} positions: a subset's "
+                                 "correlation 1 / P_eff needs P_eff within them")
+            moved = mono_min([use, moved])
+        read.add(mono_max([floor, moved]))
+    if len(read) != 1:
+        raise ValueError(f"the declared P_eff {declared} at {data} positions reads {sorted(map(str, read))} at a use's "
+                         f"{use} along its lineages: which dominates their sum is not derived")
+    return read.pop()
 
 
 def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
@@ -161,7 +223,7 @@ def bind(graph) -> None:
     (``position_ratio``); a use's count is the positions its gradient reaches (`gradient_reach`). Declarations stay
     intact."""
     from .primitives import of
-    known = {}
+    known, memo = {}, {}
     reach = gradient_reach(graph, known)
     for op in graph.ops:
         if op.param is None:
@@ -169,24 +231,27 @@ def bind(graph) -> None:
         passes = not op.attrs.get("parameter_detached") and \
             of(op).backward_zero(op, [False] * len(op.inputs), False)[1] is False
         losses = reach.get(op.output, {}) if passes else {}
-        use = parameter_count(graph, op, known) + loss_fraction(op, losses)
+        reached = loss_fraction(op, losses)
+        use = parameter_count(graph, op, known) + reached
         declared = declared_positions(op, graph.positions)
         if losses:
             op.attrs["loss_ratio"] = use - next(iter(losses))
         else:
             op.attrs.pop("loss_ratio", None)
-        op.attrs["position_ratio"] = transported(declared, use,
-                                                 lambda: anchor(graph, op.inputs, declared, known)) - declared
+        # the reached positions are a subset of the use's: kept whole
+        op.attrs["position_ratio"] = transported(
+            declared, use, lambda: anchor(graph, op.inputs, declared, known),
+            lambda: {(source, kept - reached) for source, kept in lineages(graph, op.output, known, memo)}) - declared
 
 
 def gradient_reach(graph, known) -> dict:
-    """Per tensor, per loss count: the share of its positions that loss's gradient reaches (support / count; ONE:
-    every one), back from each loss input through the inputs each primitive sends a gradient to (`backward_zero`), by
-    its `gradient_share`; several consumers' reach is their union, refused without a leading share."""
+    """Per tensor, per loss count: the `Reach` of that loss's gradient, back from each loss input through the inputs
+    each primitive sends a gradient to (`backward_zero`), by its `gradient_share`; several consumers' reach is their
+    union, refused without a leading share."""
     from .primitives import of
     reach = {}
     for tensor in graph.loss_inputs:
-        reach.setdefault(tensor, {})[count(graph, tensor, known)] = ONE
+        reach.setdefault(tensor, {})[count(graph, tensor, known)] = FULL
     for op in reversed(graph.ops):
         losses = reach.get(op.output)
         if not losses:
@@ -200,12 +265,18 @@ def gradient_reach(graph, known) -> dict:
             into = reach.setdefault(x, {})
             for loss, share in losses.items():
                 passed = of(op).gradient_share(op, index, share, inputs, output)
-                union = passed if loss not in into else leading([into[loss], passed])
-                if union is None:
-                    raise ValueError(f"{x.name}: its consumers pass gradients to shares {into[loss]} and {passed} of "
-                                     "its positions, with no leading one")
-                into[loss] = union
+                into[loss] = passed if loss not in into else union(into[loss], passed, x.name)
     return reach
+
+
+def union(a: Reach, b: Reach, name: str) -> Reach:
+    """Two consumers' reaches together: the leading share, query and key coverage (underived where either is)."""
+    share = leading([a.share, b.share])
+    if share is None:
+        raise ValueError(f"{name}: its consumers pass gradients to shares {a.share} and {b.share} of its positions, "
+                         "with no leading one")
+    axes = [None if None in pair else leading(pair) for pair in ((a.queries, b.queries), (a.keys, b.keys))]
+    return Reach(share, *axes)
 
 
 def loss_fraction(op, losses: dict) -> Mono:
@@ -215,7 +286,7 @@ def loss_fraction(op, losses: dict) -> Mono:
     if len(losses) > 1:
         raise ValueError(f"{op.output.name}: its gradient reads several losses' means and its loss inputs have counts "
                          f"{sorted(map(str, losses))}; one per-use gradient cannot carry each one's P_use / P_loss")
-    return next(iter(losses.values()), ONE)
+    return next(iter(losses.values()), FULL).share
 
 
 def declared_positions(op, default: Mono) -> Mono:

@@ -138,6 +138,7 @@ class Mix(Primitive):
     builders = ("mix",)
 
     sums = Sums.DECLARED
+    covers_inputs = True  # each weight multiplies, and each value is weighted at, every pair
 
     def position_map(self, op):
         # with `keys`, the values at the key positions are read, not just this position's

@@ -13,8 +13,8 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
-                   UnsupportedFirstStepError, own_first, passes, rescaled)
+from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Reach, Sums,
+                   Tail, UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -90,6 +90,7 @@ def _keeps_positions(op) -> bool:
 class Reshape(Gather, Primitive):
     kind = "reshape"
     carries_copies = True                   # a kept axis moves its slices whole
+    covers_inputs = True                    # every entry lands somewhere (a selection: `gradient_share`)
     affine = True
 
     def axis_links(self, op):
@@ -209,10 +210,10 @@ class Reshape(Gather, Primitive):
             return inputs[0] + op.inputs[0].size - op.output.size
         return inputs[0]
 
-    def gradient_share(self, op, index, share, inputs, output):
+    def gradient_share(self, op, index, reach, inputs, output):
         if {"position_index", "physical_index"} & set(op.attrs):
-            return share + output - inputs[0]       # each selected position is one input position: the same support
-        return super().gradient_share(op, index, share, inputs, output)
+            return Reach.of(reach.share + output - inputs[0])   # each selected position is one input position
+        return super().gradient_share(op, index, reach, inputs, output)
 
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:

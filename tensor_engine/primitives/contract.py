@@ -14,8 +14,8 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..rulelang import (DX, G, K, X, Change, Expr, Flag, If, Input, Or, Str, Sum, Var, activation_gain, claim, present,
                         semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled, same_axes)
+from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Reach, Sums, UnsupportedFirstStepError,
+                   count_attrs, derived_factor, first_step_keys, passes, rescaled, same_axes)
 from . import softmax
 from .softmax import ScoreClasses
 
@@ -161,6 +161,13 @@ class Contract(Primitive):
 
     def backward_zero(self, op, z, pz):
         return [z[1], z[0]], None
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        # a query (key) position gets a gradient from the reached pairs it is in: the reach's query (key) coverage
+        covered = (reach.queries, reach.keys)[index]
+        if covered is None:
+            return super().gradient_share(op, index, reach, inputs, output)
+        return Reach.of(covered)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db

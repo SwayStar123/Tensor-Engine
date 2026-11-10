@@ -83,6 +83,7 @@ class Pool(Primitive):
     builders = ("pool",)
 
     sums = Sums.DECLARED
+    covers_inputs = True  # every position is in a block
 
     def position_map(self, op):
         return PositionMap(changes=True)

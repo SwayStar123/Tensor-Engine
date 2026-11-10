@@ -9,13 +9,17 @@ in `tests/test_generality_audit_<area>.py`.
   positions, so a use at P_use positions reads dL/dW = (1/P_loss) sum_uses g x = (P_use / P_loss) mean_uses g x
   (`solve._param_uses`), P_use the positions the loss gradient reaches (`positions.gradient_reach`: back through the
   inputs each primitive sends a gradient to, `backward_zero`, so a stop cuts it; a selection keeps the selected
-  support, `Reshape.gradient_share`; a mixing map past a selection refuses). Each loss averages over its own positions,
+  support, `Reshape.gradient_share`; a key mask or softmax keeps the scores not at -inf, and the contraction the
+  query and key positions those pairs cover, `positions.Reach`; an op covers every input position only where it
+  declares so, `covers_inputs`, else refused). Each loss averages over its own positions,
   so a use reads the P_loss of the losses it reaches (`positions.loss_fraction`; several counts refuse: the per-use
   gradient cannot carry each loss's ratio). Before a block-r
   pool P_use / P_loss = r cancels the backward 1/r: compression^0. The noise P_eff is declared for the graph inputs'
   P_in positions: equicorrelated with K_eff = min(K, 1 / rho) (claims.EQUICORRELATED_SUM), merging P_in / P_use of them
   per use keeps min(1, rho P_in / P_use)-correlated ones, so P_eff(use) = max(min(1, P_use), P_eff P_use / P_in) for
-  P_use <= P_in (`positions.transported`; the pool bias: P_eff / r, master's hand `positions - size`). Added positions
+  P_use <= P_in (`positions.transported`; the pool bias: P_eff / r, master's hand `positions - size`). A subset keeps
+  rho, so a drop by k kept whole (a selection, an op summing along no axis, `kept_whole`; the reached part of a use)
+  gives min(P_use, P_eff P_use k / P_in): one row of T^2 at P_eff = T keeps T, not 1. Added positions
   (P_use > P_in) refuse a growing declaration: copies would keep P_eff, CLT-independent ones (features moved to
   positions) give P_eff P_use / P_in, and no primitive records which (reachable today only at contract's pairs; the
   frontend refuses features merged into positions). A fixed declaration needs no anchor; a growing one is stated at the
@@ -26,7 +30,9 @@ in `tests/test_generality_audit_<area>.py`.
 - **open**: a position-broadcast elementwise operand (`x(B,T,F) + c(B,F)[:, None]`: adaLN, FiLM, time conditioning)
   refuses: its backward sums g over the T broadcast positions, which elementwise rules do not carry, so a parameter
   feeding c would read 1 / T too small (`test_a_position_broadcast_operand_derives_like_a_fixed_length_control`).
-- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance, `test_position_counts`.
+- **evidence**: `test_pool_upstream_gradient_does_not_shrink_with_the_block`, pool conformance, `test_position_counts`
+  (`test_a_selected_row_keeps_the_declared_correlation_like_a_row_input`,
+  `test_a_temperature_before_a_fixed_window_reads_like_at_a_fixed_length`).
 ## P-2
 - **narrow**: `delta_rule.py:312` defaults `memory=ONE` (fixed); with no decay and `erase=False` (unnormalised causal
   linear attention) S_t sums every s <= t, so the memory is the sequence. W_v loses seq^-1 (gets n^-1/2 not seq^-1

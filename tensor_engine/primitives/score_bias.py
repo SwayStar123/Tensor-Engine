@@ -26,6 +26,7 @@ class ScoreBias(Bias):
     kind = "score_bias"
     builders = ("score_bias",)
     claims = ()                             # its rule set's are Bias's
+    covers_inputs = True                    # adds a table entry to each pair
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 

@@ -299,6 +299,7 @@ class DeltaRule(Primitive):
     builders = ("delta_rule",)
 
     sums = Sums.DECLARED
+    covers_inputs = True  # a causal recurrence: each position feeds its own output
 
     def stated(self, op, assumptions=None):
         bounded = op.attrs["erase"] or "decay" in op.attrs["slots"]

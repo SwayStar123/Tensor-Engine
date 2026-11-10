@@ -89,6 +89,7 @@ class ShortConv(Primitive):
     builders = ("shortconv",)
 
     sums = Sums.DECLARED
+    covers_inputs = True  # a causal window: each position feeds its own output
 
     def sum_rule(self, op, d):
         """The window sum over the K taps (`product_sum`; claims.SHORTCONV_WINDOW: random taps CLT under

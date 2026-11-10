@@ -37,8 +37,8 @@ from ..exponents import ONE, Mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
-                   visible_counts, same_axes)
+from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, masked_support,
+                   own_first, visible_counts, same_axes)
 
 Mode = Literal["window", "blocks", "topk"]
 MODES = get_args(Mode)
@@ -173,6 +173,9 @@ class Keymask(Primitive):
 
     def backward_zero(self, op, z, pz):
         return [False] + [True] * (len(op.inputs) - 1), None
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        return reach.within(masked_support(op.output), op.output.name)     # a masked score gets none
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)                       # the scores, or the selector (a changed selection)

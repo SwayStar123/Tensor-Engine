@@ -68,6 +68,7 @@ class Concat(Gather, Primitive):
     builders = ("concat",)
 
     sums = Sums.NONE  # joins operands
+    covers_inputs = True  # each part's positions are output positions
 
     def position_map(self, op):
         # a positions concat places each part's positions after the previous part's

@@ -67,6 +67,7 @@ KINDS = get_args(Kind)
 class Norm(Primitive):
     kind = "norm"
     sums = Sums.DECLARED
+    covers_inputs = True  # statistics over positions read every one
     layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones

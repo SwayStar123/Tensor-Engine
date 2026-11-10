@@ -57,6 +57,7 @@ class Scan(Primitive):
     rule_set = RULE_SET
 
     sums = Sums.NONE    # a fixed extent: its sums are over no scaling axis
+    covers_inputs = True  # a causal scan: each position feeds its own output
 
     @staticmethod
     def scan(graph, x, name, fn, axis):

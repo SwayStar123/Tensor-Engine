@@ -69,6 +69,7 @@ class Dropout(Primitive):
     builders = ("dropout",)
 
     sums = Sums.NONE  # elementwise
+    covers_inputs = True  # drops a fixed fraction
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,

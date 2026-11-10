@@ -502,3 +502,64 @@ def test_a_position_broadcast_operand_derives_like_a_fixed_length_control():
     for name, result in actual.params.items():
         assert result.grad == expected.params[name].grad
         assert result.mu == expected.params[name].mu
+
+
+def _row(declared: Mono, select: bool, before: bool) -> Graph:
+    """x at (T, T) positions with one row selected (else the T positions of one row), W before or after the row."""
+    length = Mono.of(length=1)
+    graph = Graph(seq=length, positions=declared)
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    x.layout = ("batch", length, length, *x.dims) if select else ("batch", length, *x.dims)
+    hidden = graph.dim("hidden", width=1)
+    h = graph.linear(x, hidden, "W") if before else x
+    if select:
+        h = graph.slice(h, h.dims, "row", position_index=(1, 0))
+    h = graph.act(h if before else graph.linear(h, hidden, "W"), "relu", "h")
+    graph.loss(graph.linear(h, graph.dim("classes"), "readout"))
+    return graph
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+@pytest.mark.parametrize("before", [False, True])
+@pytest.mark.parametrize("declared", [Mono.of(length=1), Mono.of(length=Fraction(1, 2))])
+def test_a_selected_row_keeps_the_declared_correlation_like_a_row_input(declared, before, gradient_scale):
+    """A subset of equicorrelated positions keeps their correlation 1 / P_eff (claims.EQUICORRELATED_SUM), so one row
+    of T^2 positions reads min(T, P_eff) independent ones, as an input of that row's T positions; averaging the T^2
+    down to T (the merge law) would leave one. W after the row reads its positions, W before it the ones its gradient
+    reaches."""
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    actual = derive_for(_row(declared, True, before), ADAM, assumptions)
+    expected = derive_for(_row(declared, False, before), ADAM, assumptions)
+    assert actual.issues == expected.issues
+    for name in ("W", "readout"):
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)
+
+
+def _windowed(length: Mono) -> Graph:
+    """Attention with a learned temperature on the scores and a fixed window of keys per query."""
+    graph = Graph(seq=length)
+    width, head = graph.dim("w", width=1), graph.dim("head", width=1)
+    x = graph.input("x", width, encoding="dense")
+    q, k, v = (graph.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
+    scores = graph.gain(graph.contract(q, k, over=head, name="scores"), "temperature", ())
+    probs = graph.softmax(graph.keymask(scores, "window", "window", count=4), "probs", mask="none")
+    graph.loss(graph.linear(graph.attend(probs, v, "attended"), graph.dim("out"), "W_o"))
+    return graph
+
+
+@pytest.mark.parametrize("gradient_scale", ["training", "init"])
+def test_a_temperature_before_a_fixed_window_reads_like_at_a_fixed_length(gradient_scale):
+    """Only the T w visible score pairs send the temperature a gradient: over the T queries the loss averages, its use
+    is Theta(1) loss positions, as at a fixed length, not the T^2 pairs it runs at."""
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    growing, fixed = _windowed(Mono.of(length=1)), _windowed(Mono())
+    bind(growing)
+    assert growing.tensors["temperature"].producer.attrs["loss_ratio"] == ONE
+    actual, expected = derive_for(growing, ADAM, assumptions), derive_for(fixed, ADAM, assumptions)
+    assert actual.issues == expected.issues
+    for name in ("temperature", "W_q", "W_k", "W_v", "W_o"):
+        assert actual.params[name].grad == expected.params[name].grad
+        assert actual.params[name].mu == expected.params[name].mu
+    assert parameterize(actual, ADAM) == parameterize(expected, ADAM)

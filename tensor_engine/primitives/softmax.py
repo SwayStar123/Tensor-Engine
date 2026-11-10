@@ -14,14 +14,14 @@ from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError
-from ..exponents import Mono, mono_max
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..rulelang import semantics
 from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
-                   UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, passes,
-                   visible_counts, visible_keys, same_axes)
+                   UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed, masked_support,
+                   passes, visible_counts, visible_keys, same_axes)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -143,6 +143,11 @@ class Softmax(Primitive):
 
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), None
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        if reach.share != ONE:
+            return super().gradient_share(op, index, reach, inputs, output)
+        return masked_support(op.inputs[0])     # a logit at -inf has weight 0 and gets no gradient
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)

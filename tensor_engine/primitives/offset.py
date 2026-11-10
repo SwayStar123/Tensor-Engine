@@ -26,6 +26,7 @@ class Offset(Primitive):
     builders = ("offset",)
 
     sums = Sums.NONE  # adds a fixed table elementwise
+    covers_inputs = True  # adds a table entrywise
 
     def position_map(self, op):
         return PositionMap(rows=1 if "value" in op.attrs else table_rows(op))

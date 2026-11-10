@@ -71,7 +71,7 @@ from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
 from ..graph import DENSE
 from ..param_geometry import is_lookup_input
-from ..positions import effective_positions
+from ..positions import FULL, Reach, effective_positions
 
 if TYPE_CHECKING:
     from ..graph import Dim, Op, Tensor
@@ -383,6 +383,7 @@ class Primitive:
     layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
     tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
     elementwise: bool = False             # each output entry reads only the inputs' entries at the same place
+    covers_inputs: bool = False           # a gradient at every output position reaches every input's (to leading order)
     sums: Sums | str | None = None        # stated by every primitive; a str names undeclared sums (they raise)
 
     def output_layout(self, op):
@@ -414,14 +415,30 @@ class Primitive:
             raise ValueError(f"{op.output.name}: position-changing map has no verified output position count")
         return inputs[0] if inputs else ONE
 
-    def gradient_share(self, op: Op, index: int, share: Mono, inputs: list[Mono], output: Mono) -> Mono:
-        """The share of input ``index``'s positions a gradient reaching ``share`` of the output's reaches
-        (`positions.gradient_reach`): all from all (every input position feeds some output position), the same through
-        a position-wise map; else refused."""
-        if share == ONE or self.position_map(op).rows is not None:
-            return share
-        raise ValueError(f"{op.output.name}: a gradient reaching {share} of its positions has no derived share at "
-                         f"input {op.inputs[index].name}'s")
+    def gradient_share(self, op: Op, index: int, reach: Reach, inputs: list[Mono], output: Mono) -> Reach:
+        """The `Reach` at input ``index`` of a gradient with ``reach`` at the output (`positions.gradient_reach`): the
+        same through a position-wise map, all from all where the primitive declares it (`covers_inputs`); else refused
+        (a mask or selection states its own support)."""
+        if self.position_map(op).rows is not None:
+            return reach
+        if reach.share == ONE and self.covers_inputs:
+            return FULL
+        raise ValueError(f"{op.output.name}: a gradient reaching {reach.share} of its positions has no derived share "
+                         f"at input {op.inputs[index].name}'s")
+
+    def kept_whole(self, op: Op, lineages: list[frozenset], inputs: list[Mono], output: Mono) -> frozenset:
+        """The output's `positions.lineages` from the inputs': their union, where an op that sums along no scaling axis
+        (`Sums.NONE`: it moves entries) keeps each input position it drops whole; one that sums averages them."""
+        if self.sums is not Sums.NONE:
+            return frozenset().union(*lineages)
+        kept = set()
+        for lineage, count in zip(lineages, inputs):
+            dropped = mono_max([ONE, count - output])
+            if not isinstance(dropped, Mono):
+                raise ValueError(f"{op.output.name}: its count {output} and its input's {count} grow differently by "
+                                 "direction")
+            kept.update((source, whole + dropped) for source, whole in lineage)
+        return frozenset(kept)
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -1580,6 +1597,23 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     if restriction.pairs is None:
         raise ValueError(f"the keys of {t.name} are needed: {restriction.why}")
     return restriction.pairs
+
+
+def pair_support(shown: PairCounts, t) -> Reach:
+    """The `Reach` of ``shown`` pairs of pairwise ``t`` out of its contraction's: each query sees ``shown.keys`` of its
+    keys, each key seen ``shown.queries`` of its queries see, so Q k / q keys are seen (`KeyRestriction`)."""
+    pairs = contracted_pairs(t)
+    if pairs is None:
+        raise ValueError(f"{t.name}: its shown pairs {shown} have no contraction to count them out of")
+    share = shown.keys - pairs.keys
+    return Reach(share, ONE, share - shown.queries + pairs.queries)
+
+
+def masked_support(t) -> Reach:
+    """The `Reach` of pairwise ``t``'s entries not held at -inf, where a gradient through a mask or a softmax can be
+    nonzero (`FULL`: none are)."""
+    shown = visible_counts(t, MASKED)
+    return FULL if shown is None else pair_support(shown, t)
 
 
 def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:

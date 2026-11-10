@@ -56,6 +56,7 @@ class FeatureSoftmax(Primitive):
     builders = ("feature_softmax", "group_softmax")
 
     sums = Sums.DECLARED
+    covers_inputs = True  # no position is masked
 
     def position_map(self, op):
         return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE

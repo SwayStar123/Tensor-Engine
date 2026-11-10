@@ -49,6 +49,7 @@ class PositionReduce(Primitive):
         return same_axes(op, [0])
 
     sums = Sums.DECLARED
+    covers_inputs = True  # a mean, sum or table row over every position
 
     def position_map(self, op):
         return PositionMap(changes=True)

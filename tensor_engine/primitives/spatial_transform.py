@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..exponents import ONE
+from ..exponents import ONE, mono_min
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
-                   rescaled, same_axes)
+from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Reach, Sums, own_first,
+                   passes, rescaled, same_axes)
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -74,6 +74,11 @@ class SpatialTransform(Gather, Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0] and not inserts_constant(op.attrs["transform"])
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        if reach.share != ONE:
+            return super().gradient_share(op, index, reach, inputs, output)
+        return Reach.of(mono_min([ONE, output - inputs[0]]))      # a crop or downsample reaches the positions it keeps
 
     def backward_zero(self, op, z, pz):
         return [False], None

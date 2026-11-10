@@ -12,15 +12,15 @@ from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENC
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
-from ..exponents import Mono
+from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
-from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled, same_axes,
-                   weights_logits)
+from .base import (FULL, RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, Reach, RegimeRead, Sums,
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, masked_support, rescaled,
+                   same_axes, visible_counts, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -182,6 +182,15 @@ class Attend(Primitive):
 
     def backward_zero(self, op, z, pz):
         return [z[1], False], None
+
+    def gradient_share(self, op, index, reach, inputs, output):
+        # every weight gets g . v; a value gets the gradient of the queries whose weight on it is nonzero: whose
+        # logit is not at -inf
+        weights = op.inputs[0]
+        logits = weights_logits(weights)
+        if reach.share != ONE or index == 1 and logits is None and visible_counts(weights, ZERO) is not None:
+            return super().gradient_share(op, index, reach, inputs, output)
+        return FULL if index == 0 or logits is None else Reach.of(masked_support(logits).keys)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or d[1]                     # dP v1 + P0 dv

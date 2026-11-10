@@ -161,6 +161,7 @@ def spatial(op, ctx) -> dict:
 class Linear(Primitive):
     kind = "linear"
     sums = Sums.DECLARED
+    covers_inputs = True  # a convolution's fixed window
     equivariant = True
     affine = True
     output_factor = True
