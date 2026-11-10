@@ -43,7 +43,7 @@ theorem rank_fraction_bound {P : ℕ} (lam : Fin P → ℝ) (K δ : ℝ) (hP : 0
   rw [div_le_div_iff₀ (by nlinarith) hP']
   nlinarith
 
-/-- H = 0 meets the spread bound but has no direction at δ² / P (Lean's 0 / 0 = 0). -/
+/-- A hypothesis-necessity example: H = 0 meets the spread bound but has no direction at δ² / P (0 / 0 = 0). -/
 theorem rank_fraction_zero {P : ℕ} (δ : ℝ) (hδ : 0 < δ) :
     (univ.filter (fun _k : Fin P => δ ^ 2 / P ≤ (0 : ℝ) / ∑ _l : Fin P, (0 : ℝ))).card = 0 := by
   rw [card_eq_zero, filter_eq_empty_iff]

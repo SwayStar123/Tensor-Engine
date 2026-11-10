@@ -164,10 +164,11 @@ def orthogonal_saturated_branch() -> Stated:
         f"delta^-2 = {math.floor(delta ** -2)} directions are in the branch; with floor v0 (`damped normalisation "
         "floor`), r <= v0^2 delta^-2 keeps at least one, and all of them for a balanced spectrum (s_max^2 <= "
         "kappa s_min^2: r <= v0^2 / (kappa delta^2), endpoint included; flat: kappa = 1) (claim `rank_window`). A "
-        "trace-spread bound gives a fraction at delta / sqrt(r) only, none at the fixed delta, and conditioning alone "
-        "gives none (`rank_fraction_spread`). A square Gaussian gradient has about 2 delta sqrt(n) / pi of its "
-        "directions below delta (1% at n = 64). At fixed K beside a growing r this is a finite-range premise (polar "
-        "is asymptotically exact only with K >~ log r / (2 log a)); past r ~ a^(2K) the derived rule is "
+        "trace-spread bound gives a fraction at delta / sqrt(r), which does not establish a fraction at the fixed "
+        "delta, and conditioning alone can leave a single direction at delta / sqrt(r) (`rank_fraction_spread`). A "
+        "square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At "
+        "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
+        "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
         "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
         consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",))
 

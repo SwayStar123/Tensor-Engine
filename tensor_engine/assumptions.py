@@ -649,10 +649,12 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to "
     "zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
     "derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = "
-    "u_i.v_j over the uses, A = sum u u^T, B_x = sum x_j^2 v_j v_j^T) the entry share is positive exactly when "
-    "tr(A B_x) > 0, and is not 1 in general; a nonzero gradient, even on a training input (tr(A B) > 0), does not "
-    "give it. A share eta of entries |g| >= c rms(G) with eps <= d rms(G) gives the damped magnitude eta (c / (c + "
-    "d))^2 (claims `entry_attainment_criterion`, `damped_entry_share`).",
+    "u_i.v_j over the uses, A = E u u^T, B_x = E x^2 v v^T) the width-limit entry share 1 - F(0) is positive exactly "
+    "when tr(A B_x) > 0 (given rms(G) -> s > 0, E x^2 > 0 and converging moments; uniform over small thresholds in "
+    "probability, not almost surely): only its finite form is formalised (`entry_attainment_criterion`), whose "
+    "witness has a nonzero gradient on a training input (tr(A B) > 0) and zero share. Spectral attainment implies it "
+    "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is open. A share eta of entries with "
+    "|g| >= c rms(G), eps <= d rms(G), gives the damped magnitude eta (c / (c + d))^2 (`damped_entry_share`).",
     special_cases=("entry_attainment_criterion", "damped_entry_share"))
 
 DECAY_EQUILIBRIUM = Stated(

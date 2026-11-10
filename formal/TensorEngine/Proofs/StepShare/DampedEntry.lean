@@ -13,7 +13,7 @@ lemma ratio_mono {a b ε : ℝ} (ha : 0 < a) (hab : a ≤ b) (hε : 0 ≤ ε) : 
   nlinarith
 
 theorem damped_entry_share : damped_entry_share_identity := by
-  refine ⟨?_, by norm_num⟩
+  refine ⟨?_, by norm_num [Finset.filter_true_of_mem]⟩
   intro n w g r c d ε η hw hr hc hd hε hεd hη
   have hcr : 0 < c * r := mul_pos hc hr
   have hq : ∀ k ∈ univ.filter (fun k => c * r ≤ |g k|), (c / (c + d)) ^ 2 ≤ (g k / (|g k| + ε)) ^ 2 := by

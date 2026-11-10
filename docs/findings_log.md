@@ -5,16 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
-P40 (reconciled, task 114b). For a step-one gradient G_ij = u_i.v_j over P uses and tested input x, the x^2-weighted
-share of nonzero entries is positive exactly when tr(A B_x) > 0 (A = E u u^T, B_x = E x^2 v v^T), and spectral
-attainment (m^T A m > 0) => entry (tr(A B_x) > 0) => Frobenius (tr(A B) > 0), no converse. u = (1, -1), V = (|Z|,
-(-Z)_+), x = V_2 has a nonzero gradient on a training input and zero share: the shipped Adam step's response on x is
-exactly 0 (`tests/test_claims_step_share.py`). `attained step magnitude` now says so; nothing on master read
-attainment off a nonzero gradient (its rows stay stated). Muon's rank window: at most delta^-2 directions at t >=
-delta; a floor v0 with r <= v0^2 delta^-2 keeps one, a balanced spectrum (kappa) with r <= v0^2 / (kappa delta^2)
-keeps all, endpoint included (G = [1], eps = 1: t = 1/2); a delta / sqrt(r) trace-spread fraction gives none at the
-fixed delta. Lean: area StepShare (`entry_attainment_criterion`, `damped_entry_share`, `rank_window`,
-`rank_fraction_spread`, `damping_floor_limit`).
+P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
+(tr(A B) > 0); a nonzero gradient on a training input can have zero share, and the shipped Adam step's response is then
+exactly 0 (`entry_attainment_criterion`, finite form; `tests/test_claims_step_share.py`). `solve.unattained_gradients`
+is Frobenius-level only, so `attained step magnitude` stays stated. Muon's rank window: `rank_window` (non-strict,
+balanced spectrum), `rank_fraction_spread`, `damping_floor_limit`.
 
 ## 2026-11-10 — The sign update's coherence is its actual response; tested-use noncancellation held on no draw-by-draw reading
 

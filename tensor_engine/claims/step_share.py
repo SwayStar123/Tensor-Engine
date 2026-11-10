@@ -24,8 +24,9 @@ ENTRY_ATTAINMENT_CRITERION = Claim(
                "G_ij = u_i . v_j, tested input x (finite empirical laws). With A = sum_i u_i u_i^T, "
                "B_X = sum_j x_j^2 v_j v_j^T, B = sum_j v_j v_j^T, m = sum_j x_j v_j: (1) tr(A B_X) = "
                "sum_ij x_j^2 G_ij^2; the x^2-weighted share of nonzero entries is positive iff tr(A B_X) > 0 (the "
-               "exact entry-attainment criterion, 1 - F(0) > 0); m^T A m = sum_i (sum_j G_ij x_j)^2 <= M tr(A B_X) "
-               "and tr(A B_X) > 0 implies tr(A B) > 0, so spectral => entry => Frobenius attainment. (2) Neither "
+               "finite form of the entry-attainment criterion 1 - F(0) > 0; its width-limit equivalence is not formalised); "
+               "m^T A m = sum_i (sum_j G_ij x_j)^2 <= M tr(A B_X) and tr(A B_X) > 0 implies tr(A B) > 0, so spectral "
+               "=> entry => Frobenius attainment (the m^T A m > 0 band criterion itself is not formalised). (2) Neither "
                "converse holds: u = (1, -1), v in {(1, 0), (1, 1)}, x = v_2 (a training coordinate) has G != 0 and "
                "tr(A B) > 0 but zero weighted share (the discrete form of the reconciled counterexample "
                "V = (|Z|, (-Z)_+), X = V_2); u = 1, v = 1, x = +-1 has tr(A B_X) = 2 but m = 0."),
@@ -55,13 +56,16 @@ DAMPED_ENTRY_SHARE = Claim(
     statement=("Executed step-one damped entries D_k = g_k / (|g_k| + eps) (Adam's first step, any bias correction): "
                "for weights w >= 0, a scale r > 0 (e.g. rms(G)), c > 0, d >= 0 and eps <= d r, a weight share eta "
                "on the entries with |g_k| >= c r gives sum_k w_k D_k^2 >= eta (c / (c + d))^2. Sharp: one entry, "
-               "g = r = c = d = eps = eta = w = 1 attains 1/4."),
+               "g = r = c = d = eps = eta = w = 1 meets the hypotheses and attains 1/4."),
     terms=(),
     lean_identity="""
 (∀ {n : ℕ} (w g : Fin n → ℝ) (r c d ε η : ℝ), (∀ k, 0 ≤ w k) → 0 < r → 0 < c → 0 ≤ d → 0 ≤ ε → ε ≤ d * r →
   η ≤ ∑ k ∈ Finset.univ.filter (fun k => c * r ≤ |g k|), w k →
   η * (c / (c + d)) ^ 2 ≤ ∑ k, w k * (g k / (|g k| + ε)) ^ 2) ∧
-(1 : ℝ) * (1 / (1 + 1)) ^ 2 = ∑ _k : Fin 1, (1 : ℝ) * ((1 : ℝ) / (|(1 : ℝ)| + 1)) ^ 2
+(let w : Fin 1 → ℝ := ![1]
+ let g : Fin 1 → ℝ := ![1]
+ (1 : ℝ) ≤ ∑ k ∈ Finset.univ.filter (fun k => 1 * 1 ≤ |g k|), w k ∧ (1 : ℝ) ≤ 1 * 1 ∧
+   (1 : ℝ) * (1 / (1 + 1)) ^ 2 = ∑ k, w k * (g k / (|g k| + 1)) ^ 2)
 """,
 )
 
@@ -71,13 +75,13 @@ RANK_WINDOW = Claim(
     name="rank_window",
     used_by=("newton_schulz.orthogonal_saturated_branch (a special case: the rank window of its damped values "
              "s_k / (||M||_F + eps), the argument `newton_schulz_spectral` feeds the quintic)"),
-    statement=("Damped singular values d_k = s_k / (sqrt(sum s^2) + eps), s_k >= 0, eps >= 0, floor "
-               "v0 <= sqrt(sum s^2) / (sqrt(sum s^2) + eps): (1) #{k : d_k >= delta} delta^2 <= sum_k d_k^2 for any "
-               "d and delta >= 0; (2) r delta^2 <= v0^2 gives at least one k with d_k >= delta; (3) with s > 0 and "
-               "squared condition number <= K (s_k^2 <= K s_l^2), r K delta^2 <= v0^2 gives d_k >= delta for every "
-               "k. (4) The endpoint is attained (G = [1], eps = 1, r = K = 1, v0 = delta = 1/2: d = 1/2), so the "
-               "conclusion is non-strict; without balance (s = (1, 0), eps = 0, v0 = 1, delta = 1/2) one direction "
-               "stays below delta."),
+    statement=("Over a singular-value sequence s (not derived from a matrix): damped values d_k = s_k / "
+               "(sqrt(sum s^2) + eps), s_k >= 0, eps >= 0, floor v0 <= sqrt(sum s^2) / (sqrt(sum s^2) + eps): "
+               "(1) #{k : d_k >= delta} delta^2 <= sum_k d_k^2 for any d and delta >= 0; (2) r delta^2 <= v0^2 gives at least one k with d_k >= delta; (3) with s > 0 and "
+               "squared condition number <= K (s_k^2 <= K s_l^2), r K delta^2 <= v0^2 gives d_k >= delta on every "
+               "positive direction. (4) The endpoint is attained (G = [1], eps = 1, r = K = 1, v0 = delta = 1/2: "
+               "d = 1/2), so the conclusion is non-strict; s = (1, 0), eps = 0, v0 = 1, delta = 1/2 (outside (3)'s "
+               "hypotheses) illustrates (2): one direction stays below delta."),
     terms=(),
     lean_identity=f"""
 (∀ {{r : ℕ}} (d : Fin r → ℝ) (δ : ℝ), 0 ≤ δ →
@@ -104,11 +108,14 @@ RANK_FRACTION_SPREAD = Claim(
     name="rank_fraction_spread",
     used_by=("newton_schulz.orthogonal_saturated_branch (what a trace-spread bound gives: a fraction of directions "
              "at delta / sqrt(r), not at the branch's fixed delta)"),
-    statement=("Eigenvalues lam_k of H = A^1/2 B A^1/2 (normalised squared singular values t_k^2 = lam_k / tr H) "
-               "with tr H > 0 and lam_max <= K tr H / P: for 0 < delta < 1, #{k : t_k^2 >= delta^2 / P} / P >= "
-               "(1 - delta^2) / (K - delta^2). tr H > 0 is needed: H = 0 meets the spread bound with no such "
-               "direction. Conditioning alone is not enough: lam = (1, P^-3, ..., P^-3) (B = I, A = diag(1, P^-3, "
-               "...), both positive definite) has exactly one direction at delta / sqrt(P) once delta^2 P^2 > 1."),
+    statement=("Over a real sequence lam_k (read as the eigenvalues of H = A^1/2 B A^1/2, not derived from it; "
+               "normalised squared singular values t_k^2 = lam_k / tr H) with tr H > 0 and lam_max <= K tr H / P: for "
+               "0 < delta < 1, #{k : t_k^2 >= delta^2 / P} / P >= "
+               "(1 - delta^2) / (K - delta^2). It does not establish a fraction at a fixed delta. tr H > 0 is needed "
+               "(a hypothesis-necessity example: H = 0 meets the spread bound with no such direction). Conditioning "
+               "alone leaves one: lam = (1, P^-3, ..., P^-3) (B = I, A = diag(1, P^-3, ...), both positive definite; "
+               "lam_max / (tr H / P) ~ P, so no fixed-K spread bound) has exactly one direction at delta / sqrt(P) "
+               "once delta^2 P^2 > 1, a fraction 1 / P."),
     terms=(),
     lean_identity=f"""
 (∀ {{P : ℕ}} (lam : Fin P → ℝ) (K δ : ℝ), 0 < P → 0 < ∑ k, lam k →
@@ -126,7 +133,8 @@ DAMPING_FLOOR_LIMIT = Claim(
     name="damping_floor_limit",
     used_by=("capture.NORMALISATION_FLOOR (a special case: the floor from a positive relative Frobenius scale under a "
              "damping on the same scale)"),
-    statement=("Relative-scale damping floor: with F_n = ||G_n||_F >= 0, a reference scale c_n = a_n sqrt(N M) > 0, "
+    statement=("Relative-scale damping floor, over real sequences: with F_n = ||G_n||_F >= 0, a reference scale "
+               "c_n = a_n sqrt(N M) > 0, "
                "F_n / c_n -> s >= 0 and damping eps_n = eps c_n (eps > 0), F_n / (F_n + eps_n) -> s / (s + eps); "
                "for s > 0 it is eventually >= v0 = s / (s + 2 eps), for s = 0 it tends to 0 (no floor). The "
                "unscaled scale may vanish: F_n = c_n = 1 / (n + 1) gives the ratio 1 / (1 + eps) at every n."),
