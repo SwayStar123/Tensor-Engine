@@ -984,12 +984,12 @@ class Primitive:
         entries are rotated. Default: neither."""
         return False, frozenset()
 
-    def links(self, op: Op) -> dict:
-        """`linked_slots` of `axis_links`; empty where positions are not derived (an unrecorded layout)."""
+    def links(self, op: Op) -> dict | None:
+        """`linked_slots` of `axis_links`; None where positions are not derived (an unrecorded layout)."""
         try:
             return linked_slots(op, self.axis_links(op))
         except NotImplementedError:
-            return {}
+            return None
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;

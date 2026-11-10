@@ -1,6 +1,8 @@
 """Executed negative controls of the readings `measurable` and `route.spreads` discharge (the assumption-removal bar):
 for each, a graph just outside the guard where the assumption really fails, measured through the shipped ops
 (`GraphModel`), on which the engine still states it."""
+from collections import Counter
+
 import pytest
 import torch
 
@@ -58,6 +60,19 @@ def test_symmetric_input_control_a_shifted_pre_activation(fn):
     assert SYMMETRIC_ACT_INPUT in derive_for(graph(), ADAM).stated
 
 
+def test_grid_conformance_covers_every_kind_of_fact():
+    """`check_grids` over the scores graph's regroup, partial regroup, view and GQA-style copy variants executes a
+    multi-axis grid, a regrouped one, an entry copy and a rotation-justified axis (the check cannot pass vacuously)."""
+    sizes = {"vocab": 8, "d_model": 16, "heads": 4, "head_dim": FEATURES, "half": FEATURES // 2, "rows": 4 * FEATURES,
+             "heads2": 8, "head_dim2": FEATURES // 2}
+    total = Counter()
+    for variant in (dict(split=True), dict(partial=True), dict(view=True), dict(copy="repeat"), dict(copy="concat"),
+                    dict(split=True, view=True)):
+        total.update(check_grids(make_case("scores", _scores(**variant), sizes)))
+    print(f"grid conformance: {dict(total)}")
+    assert all(total[k] for k in ("multi", "regrouped", "copy executed", "rotation")), total
+
+
 def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():
     """Two fixed members, both selected, relu scores of a fresh router: both scores are 0, S = 0 and the executed route
     is NaN at a position with probability 1/4 at every width (the fraction of NaN positions over 512 positions is
@@ -75,12 +90,12 @@ HEADS, FEATURES = 2048, 8        # independent heads: one forward draws HEADS in
 
 
 def _scores(copy: str | None = None, split: bool = False, centred: bool = False, random_gain: str | None = None,
-            partial: bool = False) -> Graph:
-    """q . k per head, each operand rms-normed (``centred``: layer-normed; ``random_gain``: "q" or "k", that operand's
-    gain a random draw) then rotated by rope over its features. ``split``: the map's rows are one axis regrouped into
-    (heads, features), as a projection's output is viewed. ``partial``: the normed (heads, head_dim) map is regrouped
-    into (heads2, head_dim2), neither axis kept (a regroup of a block partly in a grid). ``copy``: the features are FEATURES / 2 rotated entries, each
-    repeated: concat(x, x) ("concat") or each entry twice in a row ("repeat", `repeat_interleave`)."""
+            partial: bool = False, view: bool = False) -> Graph:
+    """q . k per head: each operand rms-normed (``centred``: q layer-normed; ``random_gain``: "q" or "k", that gain a
+    random draw), rotated by rope over its features. ``split``: the map's rows are one axis regrouped into (heads,
+    features). ``partial``: the normed map is regrouped into (heads2, head_dim2), neither axis kept. ``view``: the
+    rotated operand is viewed again as (heads, features). ``copy``: FEATURES / 2 rotated entries, concatenated twice
+    ("concat") or each repeated ("repeat", `repeat_interleave`)."""
     g = Graph()
     vocab, d, rows = g.dim("vocab"), g.dim("d_model", width=1), g.dim("rows")
     heads, head_dim, half = g.dim("heads"), g.dim("head_dim"), g.dim("half")
@@ -97,6 +112,7 @@ def _scores(copy: str | None = None, split: bool = False, centred: bool = False,
                    **({"param_name": f"{c}_gain"} if random_gain == c else {}))
         x = g.reshape(x, (heads2, head_dim2), f"{c}_regroup") if partial else x
         x = g.rope(x, f"{c}_rope", over=head_dim2 if partial else own)
+        x = g.reshape(x, (heads, own), f"{c}_view2") if view else x
         if copy == "repeat":
             return g.expand(x, (heads, head_dim), f"{c}_copy", new=())
         return g.concat([x, x], (heads, head_dim), f"{c}_copy") if copy else x
@@ -272,9 +288,9 @@ def test_partial_regroup_control_is_stated_though_the_executed_operand_is_at_its
 
 
 def test_depth_tied_projection_control_is_stated_where_the_tied_weight_reaches_the_stream():
-    """W_q shared by every layer of the deep modern model (`Graph.tie_depth`): the stream the deeper layers read
-    depends on the tied draw, so no slice of it negates one query entry alone and the engine states the reading, where
-    the untied model is certified."""
+    """W_q shared by every layer of the deep modern model (`Graph.tie_depth`): the engine keeps the statement where the
+    tied weight reaches the stream the deeper layers read and certifies the untied model (structural: the tied stream's
+    correlation is not measured)."""
     untied = GRAPHS["deep_modern_tied_pos"]()
     tied = GRAPHS["deep_modern_tied_pos"]()
     tied.tie_depth("W_q")
@@ -289,4 +305,4 @@ def test_the_operand_grids_negate_exactly_their_entries(split):
     sizes = {"vocab": 8, "d_model": 16, "heads": 4, "head_dim": FEATURES, "half": FEATURES // 2, "rows": 4 * FEATURES}
     case = make_case("scores", _scores(split=split), sizes)
     regrouped = [e for per in case[2].grids.values() for els in per.values() for e in els if e[3]]
-    assert bool(regrouped) is split and check_grids(case) > 0
+    assert bool(regrouped) is split and check_grids(case)["grids"]

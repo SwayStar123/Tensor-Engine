@@ -22,6 +22,7 @@ comparisons are `torch.equal`, except that a structural -inf (a masked score) is
 -inf when the entries around it are negated.
 """
 import math
+from collections import Counter
 from dataclasses import replace
 
 import pytest
@@ -253,12 +254,29 @@ def grid_entries(base: torch.Tensor, lead: int, axes: tuple, regrouped: bool, in
     return where
 
 
-def check_grids(case) -> int:
-    """Negating a parameter slice negates exactly the entries of every grid fact it indexes (torch.equal on the rest),
-    and every uncorrelated axis is an axis of a grid, one an entry copy keeps from an input's, or one a rotation
-    keeps of an input's alike grid."""
+def check_grids(case) -> Counter:
+    """Negating a parameter slice negates exactly the entries of every grid fact it indexes (torch.equal on the rest).
+    Every uncorrelated axis is an axis of a grid, one an entry copy keeps from an input's uncorrelated axis, or one a
+    rotation keeps of an input's alike grid; where a copy justifies one, the entries that change at the output are
+    exactly those equal to an entry that changed at the input. Returns what was checked."""
     name, exp, facts, layers, local = case
-    model, checked = exp.model, 0
+    model, found = exp.model, Counter()
+    copied = {}
+    for tname, axes in facts.uncorrelated.items():
+        op = model.graph.tensors[tname].producer
+        if op is None:
+            assert not axes, (name, tname)
+            continue
+        copy, rotated = of(op).entry_maps(op)
+        links = of(op).links(op) or {}
+        grid = {k for els in facts.grids[tname].values() for a, _, _, _ in els for k in a}
+        alike = {k for els in facts.grids[op.inputs[0].name].values() for a, _, like, _ in els if like for k in a}
+        kept = {s[1] for axis in facts.uncorrelated[op.inputs[0].name] for s in links.get(("in", 0, axis), ())
+                if s[0] == "out"} if copy else set()
+        assert axes <= grid | kept | (rotated & alike), (name, tname, axes)
+        copied[tname] = bool(kept - grid & axes)
+        found["rotation"] += len((rotated & alike & axes) - grid - kept)
+    found["copy"] = sum(copied.values())
     for flip, (side, j) in sorted({(f, pair) for per in facts.grids.values() for f, els in per.items()
                                    for _, pair, _, _ in els}):
         axis = stored_axis(model, flip, side, j)
@@ -276,26 +294,23 @@ def check_grids(case) -> int:
                                 (name, tname, axes)
                             assert negated(base, new, grid_entries(base, lead, axes, regrouped, index)), \
                                 (name, flip, layer, index, tname, i, axes)
-                            checked += 1
-    for tname, axes in facts.uncorrelated.items():
-        op = model.graph.tensors[tname].producer
-        grid = {k for els in facts.grids[tname].values() for a, _, _, _ in els for k in a}
-        if op is None:
-            assert not axes, (name, tname)
-            continue
-        copy, rotated = of(op).entry_maps(op)
-        links = of(op).links(op)
-        alike = {k for els in facts.grids[op.inputs[0].name].values() for a, _, like, _ in els if like for k in a}
-        copied = {s[1] for axis in facts.uncorrelated[op.inputs[0].name] for s in links.get(("in", 0, axis), ())
-                  if s[0] == "out"} if copy else set()
-        assert axes <= grid | copied | (rotated & alike), (name, tname, axes)
-    return checked
+                            found["grids"] += 1
+                            found["multi"] += len(axes) > 1
+                            found["regrouped"] += regrouped
+                    source = model.graph.tensors[tname].producer.inputs[0].name \
+                        if model.graph.tensors[tname].producer else None
+                    if copied.get(tname) and layers.get(source, 0) == layers[tname]:
+                        changed = exp.base[source][i] != rec[source][i]
+                        was = exp.base[source][i][changed]
+                        assert torch.equal(base != new, torch.isin(base, was)), (name, flip, layer, index, tname, i)
+                        found["copy executed"] += bool(changed.any())
+    return found
 
 
 def test_grids(case):
-    checked = check_grids(case)
-    print(f"grids {case[0]}: grid claims checked {checked}")
-    assert checked, case[0]
+    found = check_grids(case)
+    print(f"grids {case[0]}: {dict(found)}")
+    assert found["grids"], case[0]
 
 
 def test_primitives_are_deterministic_unless_noisy():

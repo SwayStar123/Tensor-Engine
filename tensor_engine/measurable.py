@@ -212,7 +212,7 @@ def _uncorrelated(facts: Facts, op: Op, prim, found: dict) -> frozenset[int]:
     copy, rotated = prim.entry_maps(op)
     carried = _grid_axes(found, False)
     if copy:
-        links = prim.links(op)
+        links = prim.links(op) or {}
         carried |= {s[1] for axis in facts.uncorrelated[op.inputs[0].name] for s in links.get(("in", 0, axis), ())
                     if s[0] == "out"}
     if rotated:
@@ -246,6 +246,8 @@ def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool,
     if not any(ins_ for ins_ in ins if ins_) and (w is None or not any(v == -1 for v in w.values())):
         return {}                                       # nothing sliced reaches it and its parameter is no flip
     links = prim.links(op)
+    if links is None:
+        return {}                                       # positions not derived
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
     keeps = (len(nonzero) - (w is not None and not varies) == 1

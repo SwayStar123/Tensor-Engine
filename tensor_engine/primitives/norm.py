@@ -171,8 +171,9 @@ class Norm(Primitive):
         return dim not in op.attrs["over"].extents
 
     def flip_local(self, op, dim, index):
-        # out_i = g_i x_i / r(x) with r even in each entry (rms, l2): negating x_i negates out_i alone, whatever ``over``;
-        # centring moves every entry of its group (claims.NORM_ODD_IN_SLICE)
+        # out_i = g_i x_i / r(x) with r even in each entry (rms, l2): negating x_i negates out_i alone, whatever ``over``
+        # (claims.NORM_ODD_IN_SLICE); centring moves every entry of its group, so only a dim outside ``over`` (whole
+        # groups negated) is local, not formalised
         if couples_slots(op) or op.attrs.get("clamp"):
             return None             # the clamped l2 form (``F.normalize``) is not covered by the sign-flip claim
         uncentred = op.attrs.get("norm_kind", "rms") in ("rms", "l2")
