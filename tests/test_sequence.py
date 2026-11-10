@@ -304,3 +304,24 @@ def test_attention_over_maps_of_one_token_input_shrinks_where_seq_grows_with_wid
 def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width(output):
     """On the joint ray the engine reads the lookup's overlap, sd(scores) d_model^-1/2 (P36): measured -0.39."""
     assert validate.off([_token_attention_read(output, False, True)], NORMED_ATTENTION_SIZES) == []
+
+
+@lru_cache(maxsize=None)
+def _repeating_token_attention_read(joint: bool):
+    """The read attn / W_v over 16 ids at value_independence 0 (repeating ids: values fully correlated), derived under
+    that assumption, along seq at d_model = 32 (T = 64..1024) or along width with seq tied to it (d_model = 16..256)."""
+    graph = attention_block(seq=Mono.of(width=1) if joint else T(1))
+    derivation = derive_for(graph, ADAM, Assumptions(value_independence="0"))
+    axis, base, positions = ("width", {**TOKEN_ATTENTION["base"], "vocab": 16}, Mono.of(width=1)) if joint else (
+        "seq", {**TOKEN_ATTENTION["base"], "vocab": 16, "d_model": 32, "head_dim": 32}, T(1))
+    return ratio_check(graph, derivation, ADAM, axis, (1, 4, 16), quantity="forward", num="attn", den="W_v", base=base,
+                       seq=64, positions=positions, batch=1, seeds=6, seed_offset=100)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("one_thread")
+@pytest.mark.parametrize("joint", [False, True])
+def test_attention_over_maps_of_repeating_token_input_reads_the_values_scale(joint):
+    """Few ids repeat across the keys, so the values' common part is Theta(1) (value_independence 0) and the read is
+    flat on both rays (measured -0.064 +- 0.009 along seq, -0.075 +- 0.013 on the joint ray; held-out seeds 100..105)."""
+    assert validate.off([_repeating_token_attention_read(joint)], NORMED_ATTENTION_SIZES) == []
