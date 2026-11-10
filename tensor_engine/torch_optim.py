@@ -36,9 +36,7 @@ from .tangent import steepest
 from .torch_precond import TransformGroups
 
 
-DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
-DEFAULT_BETAS = (0.9, 0.99)      # the base betas of measured steps
-PROVED_STEP_BOUND = "proved_step_bound"      # a group key set by `torch_bridge.param_groups`: see `_validate_clocks`
+PROVED_STEP_BOUND = "proved_step_bound"      # a group key set by `torch_bridge.param_groups` to its proved (betas, eps)
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
@@ -140,7 +138,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     @staticmethod
     def _validate_clocks(group):
-        """Betas in [0, 1), eps >= 0; a group with a proved step bound also passes `validate_proved_step_bound`.
+        """Betas in [0, 1), eps >= 0; a group with a proved step bound also passes `validate_proved_step_bound` and
+        keeps the (betas, eps) it was proved at (a mid-run edit, e.g. a warmup moving beta2 alone, leaves the bound).
         Runs each step (cheap): groups are plain dicts, and a later `.half()` changes the dtypes.
         """
         name = group.get("name", "")
@@ -149,6 +148,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if group.get("eps") is not None and not group["eps"] >= 0:
             raise ValueError(f"param group {name!r}: eps {group['eps']} must be >= 0")
         if group.get(PROVED_STEP_BOUND):
+            betas, eps = group[PROVED_STEP_BOUND]
+            if tuple(group["betas"]) != tuple(betas) or group.get("eps") != eps:
+                raise ValueError(f"param group {name!r}: betas {group['betas']} and eps {group.get('eps')} differ from "
+                                 f"the proved step bound's ({betas}, {eps})")
             validate_proved_step_bound(group)
 
     @staticmethod
