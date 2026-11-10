@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.primitives.rope import rotary
 
 from .cached import cache
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
@@ -826,7 +827,6 @@ def test_fixed_table_values_and_broadcast_vjps(kind, divide, rsqrt, storage, bro
 def test_buffer_rope_values_and_vjps(inverse, family):
     from tensor_engine.buffers import RotaryFrequencies
     from tensor_engine.primitives import of
-    from tensor_engine.primitives.rope import rotary
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Node
 
@@ -899,7 +899,6 @@ def test_generated_frequency_family_joint_position_covariance():
     import numpy as np
     from tensor_engine import RotaryFrequencies
     from tensor_engine.primitives import of
-    from tensor_engine.primitives.rope import rotary
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Node
 
@@ -932,7 +931,6 @@ def test_traced_rotary_preserves_declared_frequency_family(declared_base):
     from torch import nn
     from tensor_engine import FrontendError, RotaryFrequencies
     from tensor_engine.frontend import trace
-    from tensor_engine.primitives.rope import rotary
     from tensor_engine.tp.program import LimitModel
     from tensor_engine.tp.series import Series
 

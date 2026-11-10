@@ -1,6 +1,7 @@
 """Declared deterministic buffer laws for width limits."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Callable
 
@@ -29,7 +30,6 @@ class RotaryFrequencies:
     base: float = 10000.0
 
     def __post_init__(self):
-        import math
         if not math.isfinite(self.base) or self.base <= 0:
             raise ValueError("a rotary frequency base must be finite and positive")
 
