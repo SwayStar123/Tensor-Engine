@@ -11,9 +11,10 @@ P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), fol
   repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)). Replaces the old clause.
 - **Uniform convergence.** Under a common Lipschitz bound on the loss derivatives, after one step the fixed-keys limits
   hold uniformly over keys <= width^gamma iff gamma < 1/(2 beta) (beta the averaged-loss score rate, 1 at the derived
-  rate; sharp over all realizable Grams, not per family). For T >= 2 only gamma < 1/(2 beta e_T) is proved.
+  rate; sharp over all realizable Grams, not per family). For T >= 2 only gamma < 1/(2 beta e_T) is proved, with
+  e_T = T + (8T+2)(7^T-1)/6 (e_2 = 146).
 - **Conditional tail, refuted:** two steps at the equicorrelated critical rate give conditional score variance
-  Omega(S/n), not polylog(n)/n.
+  Omega(S/n), not polylog(n)/n (not stated by the engine).
 
 ## 2026-11-10 — No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys
 
@@ -26,15 +27,17 @@ P42 (pro_answers_compare/P42.md) against the engine's attention readings over a 
 - **Max weight (F7).** `SPREAD_ATTENTION` read K_eff = Theta(keys) as every weight ~1/keys. Theta(1) Gaussian scores
   give K_eff / keys -> e^(-sigma^2) but a largest weight keys^(-1+o(1)); the text now asks a bounded score range for
   that. Per-weight exponents are unchanged (the gap is keys^o(1)).
-- **Not stated by the engine, so unchanged:** an unconditional discharge of spread from the Gram (F4), its persistence
-  from a spread init (F8), and the conditional tail estimate (no such text in tensor_engine/).
+- **Not stated by the engine, so unchanged:** an unconditional discharge of spread from the Gram (F4) and its
+  persistence from a spread init (F8).
 Tests: tests/test_spread_attention.py.
+
 ## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
 
 pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) replaces `HEAD_AVERAGED_SCORES`' "H^o(1) otherwise" for
 fully trained SGD at t ≥ 3 by the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
 Its new counterexample: SG is not automatic, a raw query-history Gram eigenvalue is positive but O_P(1/n)
-(`test_stable_query_hypothesis_is_not_automatic`). Open: the optimal powers (5 ≤ k_t* ≤ k_t) and tail orders.
+(`test_stable_query_hypothesis_is_not_automatic`). Powers 3 and 5 at t = 1, 2 are attained by examples (t = 1 at a
+bounded initial readout norm; S = 2 gives 2 at t = 1); 39 and 189 at t = 3, 4 are not known sharp. Open: the optimal powers (5 ≤ k_t* ≤ k_t) and tail orders.
 
 ## 2026-11-10 — Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically
 

@@ -60,10 +60,13 @@ def _max_median(H, d, spread=1.0):
 
 def test_growing_heads_state_the_head_average_reading():
     """The heads-growing block states the assumption; its scores' forward scale is the Mono "1" (width^0), the RMS
-    over every head the attend rule reads."""
+    over every head the attend rule reads; the executed head mean square stays at that Theta(1) while heads grow."""
     d = derive_for(attention_block(grow="heads"), ADAM)
     assert HEAD_AVERAGED_SCORES in d.stated
-    assert str(d.forward["scores"]) == "1"
+    assert d.forward["scores"].powers == ()
+    for H in (10 ** 3, 10 ** 5):
+        ms = _scores(*_heads(H, 1, 2, 0)[:2])[0, 1, 0].pow(2).mean().item()
+        assert abs(ms - 1) <= SE * math.sqrt(8 / H)                # Var s^2 = 8 at d = 1
 
 
 @pytest.mark.parametrize("d", [1, 4])
@@ -113,14 +116,19 @@ def _changes(H, seed):
 def test_changes_only_head_shares_grow_with_heads():
     """Removing the init part and keeping the change linear in the backward signal does not bound the max / mean share
     (Theta_P(ln^4 H) at S = 2: it grows with H), while the mean change converges to its positive limit mu_1 (a 10^6-head
-    reference within SE standard errors, itself SE above 0)."""
+    reference within SE standard errors, itself SE above 0). The growth is
+    tested on ln(max / mean) over seeds: the large-H mean exceeds the small-H one by SE standard errors of the difference."""
     reference = _changes(10 ** 6, 100)
     mu, se = reference.mean().item(), reference.std().item() / 10 ** 3
     assert mu > SE * se
+    logs = {H: [] for H in (10 ** 3, 10 ** 5)}
     for seed in SEEDS:
         small, large = _changes(10 ** 3, seed), _changes(10 ** 5, seed)
-        assert (large.max() / large.mean()).item() > (small.max() / small.mean()).item()
+        for H, c in ((10 ** 3, small), (10 ** 5, large)):
+            logs[H].append(math.log((c.max() / c.mean()).item()))
         assert abs(large.mean().item() - mu) <= SE * math.hypot(se, large.std().item() / math.sqrt(10 ** 5))
+    low, high = (torch.tensor(logs[H]) for H in (10 ** 3, 10 ** 5))
+    assert (high.mean() - low.mean()).item() > SE * math.sqrt((low.var() + high.var()).item() / len(SEEDS))
 
 
 def _raw_query_gram(n, seed):

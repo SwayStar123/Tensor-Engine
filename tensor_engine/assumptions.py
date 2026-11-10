@@ -817,16 +817,13 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "K_eff = 1 / sum_k p_k^2 is Theta(keys): weights ~1/keys on average, softmax derivative exponent v - keys. Every "
-    "weight within a constant of 1/keys needs a score range bounded independently of the scaling axes: Theta(1) "
-    "Gaussian scores keep K_eff = Theta(keys) with a largest weight keys^(-1+o(1)), above every C / keys. With K_eff = "
-    "O(1) from a parameter-independent score offset (a sink) these per-entry readings under-estimate but the W_q / W_k "
-    "lrs hold unless 1 - max p -> 0 (lazy); sharpness learned through q.k is not covered. The two-sided derivative "
-    "also needs the output gradient v noncancelling, |v - mean(v) 1| >= eps |v| for a fixed eps (necessary and "
-    "sufficient given the per-weight bounds; spread alone does not give it). With keys growing like width^gamma and a "
-    "common Lipschitz bound on the loss derivatives, the fixed-keys limits hold uniformly after one step iff gamma < "
-    "1 / (2 beta), beta the scores' averaged-loss lr exponent along keys (sharp over all realizable Grams, not shown "
-    "per Gram family); after T >= 2 steps only a conservative gamma < 1 / (2 beta e_T) is proved, the sharp one open "
-    "(P42)",
+    "weight within a constant of 1/keys needs a score range bounded independently of the scaling axes (Theta(1) "
+    "Gaussian scores give a largest weight keys^(-1+o(1))). With a sink (K_eff = O(1)) the per-entry readings "
+    "under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0; sharpness learned through q.k is not covered. "
+    "The two-sided derivative needs the output gradient noncancelling, |v - mean(v) 1| >= eps |v|. With keys ~ "
+    "width^gamma, one-step uniform convergence holds iff gamma < 1 / (2 beta), beta the scores' averaged-loss lr "
+    "exponent along keys; for T >= 2 steps only gamma < 1 / (2 beta e_T) is proved, e_T a T-dependent exponent "
+    "(e_2 = 146) (P42)",
     special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
 
 KEY_COUNT_SCORE_RATE = Stated(
@@ -845,16 +842,14 @@ ALIGNED_HEAD_CHANGE = Stated(
 HEAD_AVERAGED_SCORES = Stated(
     "head-averaged scores",
     "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "
-    "score changes and head shares as averages along it (mean squares), which converge at a fixed step count (heads, "
-    "canonical-rate SGD: shown in P43 via the Tensor Programs master theorem, not formalised; for other optimizers "
-    "stated, not shown). No bound uniform along it holds (canonical-rate SGD, fixed S, d, T): over H heads the max "
-    "of the score d^-1/2 q.k is ~ ln(H) / sqrt(d) at Gaussian init; the max score and score change after t steps is "
-    "O_P(ln^k_t H), k = 3, 5 at t = 1, 2 (attained by examples, t = 1 at a bounded initial readout norm; S = 2 "
-    "gives 2 at t = 1), k_t = 3 (5^(t-1) + 1) / 2 for t >= 3 (39, 189: not known sharp; 2t + 1 given stable "
-    "raw-query Grams, which need not hold, or frozen output layers), and power 5 persists as a lower bound; with a "
-    "positive mean change the max / mean share is O_P(ln^(2 k_t) H) (6, 10 attained by examples), changes alone "
-    "included. Exponents do not resolve log factors, but the smallest weight over heads is H^-beta (beta = max_qr "
-    "sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens), so no per-head softmax constant is uniform")
+    "score changes and head shares as averages (mean squares) along it, which converge at a fixed step count (heads, "
+    "canonical-rate SGD: shown in P43, not formalised; other optimizers stated). No bound uniform along it holds: over "
+    "H heads the max score d^-1/2 q.k is ~ ln(H) / sqrt(d) at init, and after t steps the max score and change is "
+    "O_P(ln^k_t H) with k_1 = 3 and k_2 = 5, both attained by examples (t = 1 at a bounded initial readout norm), "
+    "k_t = 3 (5^(t-1) + 1) / 2 for t >= 3, not known sharp (2t + 1 given stable raw-query Grams or frozen output "
+    "layers); with a positive mean change the max / mean share is O_P(ln^(2 k_t) H), changes alone included. The "
+    "smallest weight over heads is H^-beta, beta = max_qr sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens, so no "
+    "per-head softmax constant is uniform")
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",

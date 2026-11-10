@@ -87,7 +87,8 @@ def test_gaussian_scores_spread_without_c_over_keys():
     gen, draws = torch.Generator().manual_seed(0), 128
     sigma = math.sqrt(1 - RHO)
     logs = []
-    for power in (8, 12, 16):
+    # O(k^-1/2) bias of K_eff / k, 0.12 k^-1/2 (0.0075 at 256 from a 2000-draw run): 0.001 at 2^14, ~1 standard error
+    for power in (14, 16, 17):
         keys = 2 ** power
         scores = (math.sqrt(RHO) * torch.randn(draws, 1, 1, generator=gen, dtype=torch.float64)
                   + sigma * torch.randn(draws, 1, keys, generator=gen, dtype=torch.float64))
