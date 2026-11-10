@@ -1,25 +1,31 @@
 """The previous-solve fixed point (`solve.Frozen` rows: saturation divisors and trained scales read at the previous
 solve's scales), checked exactly at the returned point.
 
-`mismatched` re-reads each of them at the returned point. `greatest` certifies that holding them costs nothing. Every
-read is a forward scale or a trained stream read, at most 1 at any point its own "O(1)" rows allow. Built with each read
-on a formal axis of its own (scale r^-1: a row's exponent along it is how the row moves as that read falls below 1),
-every row and stability alternative must get no looser as a read falls, but the group of an exact minimum
+`mismatched` re-reads each of them at the returned point. `greatest` certifies that holding them cuts no point of the
+system with every read at 1, relative to the final solve's other pins (the attained stream lowering, the
+exchange-midpoint and symmetric-point rows, the coupled rules). Every read is a forward scale or a trained stream read,
+at most 1 at any point its own "O(1)" rows allow. The build with each read on a formal axis of its own (scale r^-1: a
+row's exponent along it is how the row moves as that read falls below 1) is swept along those axes (`solve.formal`):
+each branch answers alike at every read <= 1, so it is the concrete build at each such read (the exempt choices aside).
+Its rows and stability alternatives must get no looser as a read falls, but the group of an exact minimum
 (`_LPContext.minimum`) whose pieces only grow as reads fall, read no such minimum, and whose variable every other
 constraint bounds from above. Then a point meeting the rows at its own reads meets them at reads 1, each such minimum
-lowered to its value there. If the returned point's reads are all 1 and the formal build at reads 1 is the final solve's
-system, that solve maximised over a set holding every self-consistent point: the returned point is the lexicographically
-greatest fixed point (lower ones may exist), the one `solve._derive_with` reaches from the top (every read starts at 1).
+lowered to its value there. If the returned point's reads are all 1 and the final solve's system is contained in the
+formal build at reads 1, that solve maximised over a set holding every self-consistent point: under the same pins the
+returned point is the lexicographically greatest fixed point, so a fixed point any other start reaches is no greater
+(lower ones may exist); a start that changes the pins themselves is not covered. Exempt from the sweep, by argument
+only: `_LPContext.saturate` takes x over min(x, cap), and `_proved` leaves a read unheld, only where that is proved at
+every read, so either answer is exact there (`solve.formal`).
 """
 from __future__ import annotations
 
 from collections import Counter
 from contextlib import ExitStack
 
-from . import solve
+from . import rule_memo, solve
 from .claims.core import captured_regimes, claim_reads, claims_used
 from .desiderata import Desideratum
-from .exponents import ONE, Affine, Mono
+from .exponents import ONE, Affine, Mono, NotUniform
 from .rulelang.semantics import unrecorded
 
 
@@ -35,12 +41,18 @@ def greatest(graph, assumptions, known: dict, zero, grown, built: solve.Build) -
     if {v.owner for v in built.frozen_reads} != names or not all(_same(known.get(name), ONE) for name in names):
         return False
     axes = {name: f"read {name}" for name in names}
+    formal_axes = frozenset(axes.values())
     reads = {**known, **{name: Mono.of(**{axis: -1}) for name, axis in axes.items()}}
     with ExitStack() as stack:      # a formal build: its claim reads, regimes and branches are not the derivation's
-        for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded()):
+        for context in (claims_used(), claim_reads(), captured_regimes(), unrecorded(), rule_memo.suspended()):
             stack.enter_context(context)
-        formal = solve._build(graph, assumptions, reads, zero, grown)
-    formal_axes = frozenset(axes.values())
+        try:
+            with solve.formal(formal_axes):     # every branch alike at every read <= 1: it is each concrete build
+                formal = solve._build(graph, assumptions, reads, zero, grown)
+        except NotUniform:
+            return False
+    if not formal.known_read <= names or {v.owner for v in formal.frozen_reads} != names:
+        return False
     touched = {m: pieces for m, pieces in formal.pieces.items() if any(_moves(p, formal_axes) for p in pieces)}
     if not _monotone(formal.rows, _splits(formal), formal_axes, touched):
         return False

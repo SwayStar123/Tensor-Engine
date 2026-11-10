@@ -9,8 +9,12 @@ Task 117. Re-reading the final solve's held reads at the returned point: `readou
 Muon, HyperP, nGPT) read mid.res at outer^-1/2 while the coupled rules' own scale is min(1, inner^1/2 outer^-1/2): equal
 on each axis, larger inside the cone (rows no looser than its own; solved on the diagonal and (2, 1) rays both give the
 same point). `_derive_with` re-reads only trained stream reads after the coupled solves; now an issue. Elsewhere in the
-derivation grid every held read is 1 at the returned point, and where the rows are monotone in the reads the returned
-point is the greatest fixed point (`frozen_reads`); a lower fixed point can exist (`tests/test_frozen_reads.py`).
+derivation grid every held read is 1 at the returned point. Where the build with the reads on formal axes is uniform in
+them (swept, `saturate` / `_proved` exempt by argument) and monotone, holding the reads cuts no point of the reads-at-1
+system, relative to the final solve's other pins (attained stream lowering, exchange-midpoint and symmetric-point rows,
+coupled rules): under those pins the returned point is the greatest fixed point, whatever the start; lower ones can
+exist, and a start that moves the pins is not covered (`frozen_reads`). No engine-built graph was found with a greater
+fixed point; the read binds in `readout_into_stack` (certified), a synthetic LP is the negative control.
 
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 

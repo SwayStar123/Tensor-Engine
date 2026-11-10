@@ -60,7 +60,8 @@ Joint rules use verified regional atlases for encoded fixed-support component fa
 sampled components. Certificate dimensions and split-tree values are validated before solving. Open: support-stratified
 pinning, DeepSeek-scale exploration, and Lean regional coverage (design source: `docs/research/pl_scales_parametric_lp.md`, unverified).
 (b) the frozen-row fixed point is
-certified the greatest fixed point where its reads are 1 and its rows monotone in them (`frozen_reads`), else stated
+certified the greatest fixed point under the final solve's other pins where its reads are 1 and its rows, swept along
+them, monotone in them (`frozen_reads`), else stated
 (narrowed: a negative read of a forward scale with an exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
 with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) closed by generated
 pruning replays checked against separately supplied base rows; accepted indexed rewrites Lean proves preserve the feasible union; (e) the router's joint-ray degeneracy under scale-invariant updates is

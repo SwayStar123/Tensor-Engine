@@ -60,7 +60,7 @@ import copy
 import itertools
 import math
 import re
-from functools import cached_property, reduce
+from functools import cached_property, reduce, wraps
 from math import gcd
 
 import highspy
@@ -83,7 +83,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
-                        vanishes_where_grows, without_axes)
+                        unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -508,6 +508,34 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
 
 
+_formal_axes: ContextVar[frozenset[str]] = ContextVar("_formal_axes", default=frozenset())     # `formal`
+
+
+@contextmanager
+def formal(axes):
+    """A build swept along ``axes`` (`exponents.swept`: each branch reading them answers alike at every value of them),
+    but for `_LPContext.saturate` and `_proved`, whose either answer is exact at every value: saturate takes x over
+    min(x, cap) only where x <= cap is proved along ``axes`` too; `_proved` holds a read at its terms unless proved."""
+    token = _formal_axes.set(frozenset(axes))
+    try:
+        with swept(axes):
+            yield
+    finally:
+        _formal_axes.reset(token)
+
+
+def _formal_choice(method):
+    """``method`` unchecked along a `formal` build's axes."""
+    @wraps(method)
+    def run(*args):
+        axes = _formal_axes.get()
+        if not axes:
+            return method(*args)
+        with unswept(axes):
+            return method(*args)
+    return run
+
+
 class _LPContext(_Channels):
     def __init__(self, assumptions: Assumptions, known: dict[str, Mono]):
         self.assumptions = assumptions
@@ -598,6 +626,7 @@ class _LPContext(_Channels):
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
         return exact, held, known
 
+    @_formal_choice
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
         nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
@@ -615,6 +644,7 @@ class _LPContext(_Channels):
         self.frozen, self.used_known = frozen, used or self.used_known
         return result
 
+    @_formal_choice
     def _proved(self, expr: Affine, read: Var, owner: Var | None) -> bool:
         """Whether ``expr`` <= 0 at every point of the rows (`_nonpositive`), with a forward scale it reads negatively
         replaced by any one of its terms, each a lower bound of it (its term rows), except ``owner`` (the variable
