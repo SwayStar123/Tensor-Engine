@@ -188,10 +188,11 @@ def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta
     assert stated(Corrected(Elementwise()), betas=(0.9, 0.95))       # Adam on the corrected gradient
     assert stated(Elementwise(moment="rows"), betas=(0.9, 0.95))     # not Adam's per-entry step
     assert stated(clocked(-2, -1), betas=(0.9, 0.95))                # different clocks: kappa -> 0
-    assert not stated(Elementwise(), betas=(0.9, 0.9))               # proved: adam_direction_bound (c)
+    assert not stated(Elementwise(), betas=(0.9, 0.9), eps=1e-8)     # proved: adam_direction_bound (c)
+    assert stated(Elementwise(), betas=(0.9, 0.9))                   # no eps given: 0/0 at a zero state
     assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
     assert not stated(Elementwise(memory_class="fixed"), betas=(0.9, 0.95))   # b2 fixed: no moving second moment
     assert stated(clocked(-2, -1), betas=(0.9, 0.9))                 # equal base betas, different clocks
-    assert not stated(clocked(-2, -2), betas=(0.9, 0.9))             # equal clocks and base betas
+    assert not stated(clocked(-2, -2), betas=(0.9, 0.9), eps=1e-8)   # equal clocks and base betas
     assert not stated(Elementwise(damped=False))                     # no second moment
     assert not stated(Identity())                                    # no normalising second moment
