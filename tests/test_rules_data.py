@@ -11,8 +11,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
-                                       Decided, Decision, GradientScale, InputField, NORM_EPS_DOMINANCE)
-from tensor_engine.calculus import Chain, Elementwise, MemoryClass
+                                       DataLaw, Decided, Decision, GradientScale, NORM_EPS_DOMINANCE)
+from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
@@ -392,18 +392,17 @@ def test_statuses_required_sizes_and_version():
 
 
 def test_stated_evidence_and_decided_obligations_round_trip():
-    about = InputField(Elementwise, "memory_class")
-    item = replace(DECAY_EQUILIBRIUM, about=about).supplied(Elementwise(memory_class=MemoryClass.FIXED))
-    assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-                             "special_cases": list(item.special_cases), "references": [], "check": "",
-                             "about": "Elementwise.memory_class", "irreducible": True}
+    item = DataLaw(tokens=(0.5, 0.5), targets=(0.5, 0.5)).statements()[0]
+    assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": [], "special_cases": [],
+                             "references": [], "check": "", "irreducible": "DataLaw"}
     for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
-                 item, replace(DECAY_EQUILIBRIUM, about=about), DECAY_EQUILIBRIUM):
+                 item, DECAY_EQUILIBRIUM):
         assert _load_stated(json.loads(json.dumps(_stated(item))), "test") == item
-    for wrong in ({"irreducible": "a fact about the data"}, {"irreducible": True},
-                  {"about": "Elementwise.no_such_field"}):
-        with pytest.raises(ValueError, match="irreducible|user-input"):
-            _load_stated({**_stated(DECAY_EQUILIBRIUM), **wrong}, "test")
+    for wrong in ("Assumptions", "DataLaw"):       # not an input type; an input type not declaring this assumption
+        with pytest.raises(ValueError, match="user-input|declares it"):
+            _load_stated({**_stated(DECAY_EQUILIBRIUM), "irreducible": wrong}, "test")
+    with pytest.raises(ValueError, match="irreducible"):
+        _load_stated({**_stated(DECAY_EQUILIBRIUM), "irreducible": True}, "test")
     derivation = derive(_hand_graph())
     decided = (Decided("o", Decision.BOUNDED, "a sound bound"), Decided("p", Decision.FAILED, "no bound"))
     derivation = replace(derivation, decided=decided)

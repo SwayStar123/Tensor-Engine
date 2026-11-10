@@ -9,11 +9,11 @@ selecting another branch.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .exponents import Envelope, Mono
 
@@ -162,72 +162,53 @@ class Rung(Choice):
     STATED = "stated"               # taken on trust
     REFERENCED = "referenced"       # claims prove it; their setting is not checked to cover the use
     CHECKABLE = "checkable"         # a `validate` check exists; only its confirming run on a model discharges it there
-    IRREDUCIBLE = "irreducible"     # the user supplied the input it is about, at this use (`Stated.supplied`)
+    IRREDUCIBLE = "irreducible"     # decided by a user input supplied at this use (`supplied`)
 
 
-def input_types() -> tuple[type, ...]:
-    """The closed registry of user-input types an assumption can be about (`InputField`)."""
-    from .calculus import Transform
-    return DataLaw, Assumptions, Transform
-
-
-@dataclass(frozen=True)
-class InputField:
-    """A field ``attribute`` of ``owner``, a dataclass deriving from one of `input_types`."""
-    owner: type
-    attribute: str
-
-    def __post_init__(self):
-        if not (isinstance(self.owner, type) and issubclass(self.owner, input_types()) and is_dataclass(self.owner)
-                and self.attribute in {f.name for f in fields(self.owner)}):
-            raise ValueError(f"{self.owner!r}.{self.attribute}: not a field of a user-input type (`input_types`)")
-
-    def __str__(self) -> str:
-        return f"{self.owner.__qualname__}.{self.attribute}"
-
-    @classmethod
-    def named(cls, text: str) -> "InputField":
-        """The field ``str`` renders as ``text``."""
-        owner, _, attribute = text.rpartition(".")
-        types, found = list(input_types()), set()
-        while types:
-            t = types.pop()
-            found |= {t} if t.__qualname__ == owner else set()
-            types += t.__subclasses__()
-        if len(found) != 1:
-            raise ValueError(f"{text!r}: names no single user-input type (`input_types`)")
-        return cls(found.pop(), attribute)
-
-    def supplied_by(self, source) -> bool:
-        """Whether ``source`` supplies this field: an instance of its owner whose value is neither None nor the
-        field's default."""
-        if not isinstance(source, self.owner):
-            return False
-        spec = next(f for f in fields(source) if f.name == self.attribute)
-        default = (spec.default if spec.default is not MISSING else
-                   spec.default_factory() if spec.default_factory is not MISSING else MISSING)
-        value = getattr(source, self.attribute)
-        return value is not None and (default is MISSING or value != default)
-
-
-_SUPPLIED = object()    # `Irreducible`'s builders' token: no other code builds one
+_SUPPLIED = object()    # `Irreducible`'s builders' token (`supplied`, `recorded`): no other code builds one
 
 
 @dataclass(frozen=True)
 class Irreducible:
-    """The record that the input a `Stated` is about was supplied at its use; built by `Stated.supplied` (or, from
-    an exported derivation, `rules_data`), never directly."""
-    about: InputField
+    """The record that the user-input type ``owner`` (one of `INPUT_TYPES`) decided the assumption carrying it: its
+    ``declares`` maps that assumption's name to fields all supplied at this use. Built by `supplied` (or `recorded`)."""
+    owner: type
     token: object = field(default=None, compare=False, repr=False)
 
     def __post_init__(self):
         if self.token is not _SUPPLIED:
-            raise ValueError("an `Irreducible` is built at the use, by `Stated.supplied`")
+            raise ValueError("an `Irreducible` is built at the use, by `supplied`")
 
-    @classmethod
-    def _recorded(cls, about: InputField) -> "Irreducible":
-        """The mark an exported derivation records (`rules_data`): it was supplied there."""
-        return cls(about, _SUPPLIED)
+
+def _supplied(value, default) -> bool:
+    """A field value the user supplied: not None, not a bool (a switch, not a fact), not empty, not the default."""
+    return (value is not None and not isinstance(value, bool) and not (hasattr(value, "__len__") and not len(value))
+            and value != default)
+
+
+def _declared(owner: type, name: str) -> tuple[str, ...]:
+    """The fields of the user-input type ``owner`` that decide the assumption ``name``; ValueError if none."""
+    if owner not in INPUT_TYPES or name not in owner.declares:
+        raise ValueError(f"{name!r}: no user-input type in `INPUT_TYPES` declares it ({owner.__qualname__})")
+    return owner.declares[name]
+
+
+def supplied(source, stated: "Stated") -> "Stated":
+    """``stated`` at a use whose input ``source`` declares it: irreducible where every field deciding it is
+    supplied, unchanged otherwise; ValueError if ``source``'s type does not declare it."""
+    defaults = {f.name: f.default for f in fields(source)}
+    if all(_supplied(getattr(source, name), defaults[name]) for name in _declared(type(source), stated.name)):
+        return replace(stated, irreducible=Irreducible(type(source), _SUPPLIED))
+    return stated
+
+
+def recorded(owner: str, stated: "Stated") -> "Stated":
+    """``stated`` as an exported derivation recorded it, decided by the input type named ``owner`` (`rules_data`)."""
+    found = [t for t in INPUT_TYPES if t.__qualname__ == owner]
+    if not found:
+        raise ValueError(f"{owner!r}: not a user-input type (`INPUT_TYPES`)")
+    _declared(found[0], stated.name)
+    return replace(stated, irreducible=Irreducible(found[0], _SUPPLIED))
 
 
 @dataclass(frozen=True)
@@ -246,9 +227,9 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    Evidence (`rung` validates it): ``references``: claims listing it in `Claim.discharges`. ``check``: a `validate`
-    function listing it in ``checks``. ``about``: the user-input field it is a fact about (never a claim's premise);
-    ``irreducible``: set by `supplied` where a derivation's input supplies that field, never on a module constant."""
+    Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
+    ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
+    type declaring it supplies its fields, never on a module constant; never on a claim's premise."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -258,24 +239,15 @@ class Stated:
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
     references: tuple[str, ...] = ()
     check: str = ""
-    about: InputField | None = None
     irreducible: Irreducible | None = None
 
     def __post_init__(self):
-        if self.irreducible is not None and not isinstance(self.irreducible, Irreducible):
-            raise TypeError(f"{self.name}: irreducible is an `Irreducible`, not {self.irreducible!r}")
-        if self.irreducible and self.irreducible.about != self.about:
-            raise ValueError(f"{self.name}: marked supplied for {self.irreducible.about}, not the input it is about "
-                             f"({self.about})")
-        if self.irreducible and (self.references or self.check):
-            raise ValueError(f"{self.name}: an irreducible assumption is neither referenced nor checked")
-
-    def supplied(self, source) -> "Stated":
-        """This assumption at a use whose input ``source`` supplies the field it is `about`: irreducible there;
-        unchanged where ``source`` does not supply it."""
-        if self.about is None or not self.about.supplied_by(source):
-            return self
-        return replace(self, irreducible=Irreducible(self.about, _SUPPLIED))
+        if self.irreducible is not None:
+            if not isinstance(self.irreducible, Irreducible):
+                raise TypeError(f"{self.name}: irreducible is an `Irreducible`, not {self.irreducible!r}")
+            _declared(self.irreducible.owner, self.name)
+        if sum(map(bool, (self.references, self.check, self.irreducible))) > 1:
+            raise ValueError(f"{self.name}: one kind of evidence (references, a check or irreducible), not several")
 
     def _validate_evidence(self) -> None:
         from . import validate
@@ -288,9 +260,8 @@ class Stated:
         if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
-        if self.about and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
-            raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not about a user "
-                             "input")
+        if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
+            raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
 
     @property
     def rung(self) -> Rung:
@@ -1123,6 +1094,7 @@ class DataLaw:
     law does not see, so the measured text law is a bound on how much the target law can matter."""
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
+    declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
@@ -1138,8 +1110,11 @@ class DataLaw:
         """What the constants assume about the data, for the report."""
         def describe(law):
             return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
-        return (Stated("data law", f"token inputs i.i.d. {describe(self.tokens)}; targets independent of the inputs, "
-                                   f"{describe(self.targets)}"),)
+        return (supplied(self, Stated("data law", f"token inputs i.i.d. {describe(self.tokens)}; targets independent "
+                                                  f"of the inputs, {describe(self.targets)}")),)
+
+
+INPUT_TYPES = (DataLaw,)    # the user-input types whose ``declares`` decide assumptions (`supplied`)
 
 
 @dataclass(frozen=True)

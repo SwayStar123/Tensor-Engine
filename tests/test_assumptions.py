@@ -8,7 +8,7 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import DataLaw, InputField, Rung, Stated
+from tensor_engine.assumptions import DataLaw, Rung, Stated
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -173,6 +173,6 @@ def test_no_held_assumption_carries_an_irreducible_mark():
 
 @pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
 def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
-    marked = Stated("s", "statement", about=InputField(DataLaw, "tokens")).supplied(DataLaw(tokens=(1.0,)))
-    with pytest.raises(ValueError, match="irreducible"):
+    marked = DataLaw(tokens=(1.0,), targets=(1.0,)).statements()[0]
+    with pytest.raises(ValueError, match="one kind of evidence"):
         replace(marked, **evidence)

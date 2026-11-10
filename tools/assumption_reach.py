@@ -14,7 +14,7 @@ import json
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 
@@ -84,23 +84,40 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
     return {name: (item, sorted(params)) for name, (item, params) in found.items()}
 
 
-def describe(found: dict[str, tuple[Stated, list[str]]], verdicts: dict[str, bool]) -> dict[str, dict]:
-    """Per assumption: its rung, status, family and parameters. ``verdicts``: name -> whether its check, run on this
-    model, confirmed it; a checkable one with no verdict is unmeasured, one with a False verdict refuted."""
-    if stray := sorted(set(verdicts) - {name for name, (item, _) in found.items() if item.rung is Rung.CHECKABLE}):
-        raise ValueError(f"verdicts for assumptions without a check here: {stray}")
+@dataclass(frozen=True)
+class CheckRun:
+    """A check's run on one model: the `validate` function, the model, how many observations it read and whether
+    they confirmed the assumption."""
+    check: str
+    model: str
+    observations: int
+    confirmed: bool
+
+
+def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
+    """Per assumption: its rung, status, family and parameters. ``runs``: name -> its check's run on ``model``; a
+    checkable assumption is checked only where that run read an observation and confirmed it, refuted where it read
+    one and did not, unmeasured otherwise."""
+    for name, run in runs.items():
+        if name not in found or run.check != found[name][0].check or not run.check or run.model != model:
+            raise ValueError(f"{name}: {run} is not a run of its check on {model}")
 
     def status(name: str, item: Stated) -> str:
         if item.rung is not Rung.CHECKABLE:
             return item.rung.value
-        return "unmeasured" if name not in verdicts else "checked" if verdicts[name] else "refuted"
+        run = runs.get(name)
+        return "unmeasured" if run is None or run.observations < 1 else "checked" if run.confirmed else "refuted"
     return {name: {"rung": item.rung.value, "status": status(name, item), "family": family(name), "params": params}
             for name, (item, params) in found.items()}
 
 
-def assess(derivation, rules_list, verdicts: dict[str, bool]) -> dict:
-    """What ``derivation`` and its rules rest on (`describe`, under ``verdicts``), and the obligations it decided."""
-    return {"stated": describe(rests_on(derivation, rules_list), verdicts),
+def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dict:
+    """What ``derivation`` and its rules rest on (`describe`), and the obligations it decided: a derived or bounded
+    one replaces an inventory assumption (`family` raises otherwise)."""
+    for o in derivation.decided:
+        if o.outcome is not Decision.FAILED:
+            family(o.name)
+    return {"stated": describe(rests_on(derivation, rules_list), model, runs),
             "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in derivation.decided]}
 
 
@@ -131,7 +148,7 @@ def analyse(model: str) -> tuple[str, dict]:
     """(model, what it rests on); any failure raises."""
     derivation, optimizer, settings = _derive(model)
     rules_list = [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings]
-    return model, assess(derivation, rules_list, {})     # no check runs at this head (#168 supplies verdicts)
+    return model, assess(derivation, rules_list, model, {})     # no check runs at this head (#168 supplies runs)
 
 
 def models(golden_only: bool) -> list[str]:
