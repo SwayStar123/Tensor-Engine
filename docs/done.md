@@ -1,5 +1,5 @@
 # Done
-- **TP limits for indexed score bias, grouped position softmax, masked score maps (G1/G6/G14, 2026-11-10).** `score_bias`, grouped `feature_softmax`, and key-masked bias/offset/scale/reshape/expand have limit rules; masks propagate through `Tape.add`/`scale`; an empty masked group, a non-finite offset or a non-positive scale refuses.
+- **TP limits for indexed score bias, grouped position softmax, masked score maps (G1/G6/G14, 2026-11-10).** `score_bias`, grouped `feature_softmax`, and key-masked bias/offset/scale/reshape/expand have limit rules; masks propagate through `Tape.add`/`scale`; an empty masked softmax group or row, a non-finite offset or a non-positive scale refuses.
 - **TP limit G31 (2026-11-10).** `experiments/tp_reference.py`: one exact solver for every regroup's base sizes (`experiments/regroup_bases.py`); resume repeats only cut-short attempts, keyed on a hash of the imported first-party code; `--skip` and lost workers are recorded; a shrink never decides on a comparison that did not run.
 - **TP limit G28/G30 (2026-11-10).** A fixed `Mono` route top runs at its integer reference count (`executed_k` refuses a non-integer or out-of-range count); preflight checks transforms only for stepped parameters (rule `lr`), after op gaps.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
@@ -64,7 +64,8 @@
   freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
 - **TP limit: RoPE buffers and fixed tables (G5, 2026-11-10).** `LimitModel(buffers=)` takes fixed arrays or declared
   `BufferFamily` laws (`RotaryFrequencies`; the frontend verifies a module's declared family against each buffer);
-  table scale / offset and buffer rope have limits.
+  table scale / offset and buffer rope have limits. `AlibiSlopes` (Press et al. 2108.12409 s3) declares the zoo's ALiBi
+  table (`Graph.offset(buffer=, family=)`; `GraphModel` samples it at finite width), so `completep_transformer` runs.
 - **TP limit gap G2 (2026-11-10).** `Scan.limit`: fixed-axis cumsum (linear map) and cumprod (unrolled bilinear products, zero-safe); `Series.prune` keeps each coordinate's leading window. Tests: values/VJPs vs torch, finite-width training, truncation rate.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs
@@ -692,9 +693,11 @@
   `F.normalize(eps)` clamps at eps; its TP limit drops the clamp where the norm's dominant term grows past eps (a row
   whose leading coefficient vanishes could still clamp) and rejects otherwise.
 
-- **TP limit: executed-axis and grouped norms, binding L2 clamps (2026-11-10).** The norm limit reduces over executed axes
-  and channel groups (radial moments per group); a clamped L2 selects its branch per slice from the full squared-norm
-  polynomial (ties clamp, as `F.normalize` executes). Refuses zero divisors, negative eps, groups not dividing the particle width.
+- **TP limit: executed-axis and grouped norms, binding L2 clamps (2026-11-10).** The norm limit reduces over executed
+  axes and channel groups (radial moments per group); a clamped L2 selects its branch per slice from the full
+  squared-norm polynomial (ties clamp, as `F.normalize` executes). Refuses zero divisors, negative eps, groups not
+  dividing the particle width. Checked against finite width under SGD, Adam and Muon, with zero slices and a gain tied
+  across depth blocks.
 
 - **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
   sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention

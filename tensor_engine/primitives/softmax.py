@@ -203,6 +203,8 @@ class Softmax(Primitive):
         x = xs[0]
         fn = model.fn(op)
         if x.mask is not None:          # the scores' key mask: those entries are -inf, their weights exactly 0
+            if bool(x.mask.expand(x.shape).all(2).any()):
+                raise NotImplementedError(f"{name}: a fully masked softmax row produces NaNs in execution")
             masked, plain = x.mask, fn
             fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
         return model.smooth(fn, op, x, x.axes, name)

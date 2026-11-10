@@ -253,6 +253,7 @@ def summary(records: list[dict]) -> dict:
     onset's fixed point."""
     status, kinds = Counter(), Counter()
     reach, real, open_rows, flagged, short = Counter(), defaultdict(list), [], {}, {}
+    cut_short = defaultdict(list)
     for r in observations(records):
         key = (r["source"], r["optimizer"])
         status[(*key, r["status"])] += 1
@@ -260,7 +261,9 @@ def summary(records: list[dict]) -> dict:
             short[f"{r['source']}/{r['graph']}/{r['optimizer']}"] = r["fixed_point"]
         for g in r.get("out_of_reach", ()):
             reach[(g["triage"], g["kind"], refusal_family(g["reason"]))] += 1
-        if r["status"] not in ("ran", "out_of_reach"):
+        if r["status"] in RETRIED:
+            cut_short[(r["status"], r["reason"])].append(f"{r['source']}/{r['graph']}/{r['optimizer']}")
+        elif r["status"] not in ("ran", "out_of_reach"):
             reach[(r["status"], r.get("stage", ""), refusal_family(r.get("message") or r.get("reason", "")))] += 1
         for row in r.get("rows", ()):
             kinds[(*key, row["kind"])] += 1
@@ -274,12 +277,15 @@ def summary(records: list[dict]) -> dict:
                 open_rows.append(f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['quantity']} {row['name']} step "
                                  f"{row['step']} engine {row['engine']} TP {row['tp']}: {row['note']}")
     return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows, "flagged": flagged,
-            "short": short}
+            "short": short, "cut_short": cut_short}
 
 
 def format_summary(s: dict) -> str:
     lines = ["runs (source, optimizer, status):"]
     lines += [f"  {k}: {n}" for k, n in sorted(s["status"].items())]
+    lines.append("cut short, not out of reach (status | reason with its deadline), repeated on resume:")
+    for (status, reason), where in sorted(s["cut_short"].items()):
+        lines.append(f"  x{len(where)} {status} | {reason}: {', '.join(sorted(where))}")
     lines.append("rows (source, optimizer, kind):")
     lines += [f"  {k}: {n}" for k, n in sorted(s["kinds"].items())]
     lines.append("out of reach and not run (triage or status, kind or stage, reason family):")

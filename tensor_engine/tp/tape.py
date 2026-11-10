@@ -333,6 +333,11 @@ class Node:
         self.value, self.axes, self.shape, self.name, self.mask = value, axes, shape, name, mask
         self.clear()
 
+    @property
+    def pairwise(self) -> bool:
+        """Whether it is a (query, key) tensor: the tape's "K" axis, never a graph dim."""
+        return "K" in self.axes
+
     def clear(self) -> None:
         self.grad: Series | None = None
         self.cov: Series | None = None

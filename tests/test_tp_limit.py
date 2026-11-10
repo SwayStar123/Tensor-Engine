@@ -1033,7 +1033,8 @@ def test_tp_limit_trains_a_norm_over_executed_axes(kind):
 
 @pytest.mark.parametrize("kind", ["l2", "rms", "layer", "clamped"])
 @pytest.mark.parametrize("variant", ["batch_positions", "nontrailing", "grouped", "channels_first"])
-def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, variant):
+@pytest.mark.parametrize("zero", [False, True], ids=["dense", "zero_slice"])
+def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, variant, zero):
     graph = Graph()
     channel, tail = graph.dim("channel"), graph.dim("tail")
     dims = (channel, tail) if variant == "nontrailing" else (channel,)
@@ -1052,6 +1053,9 @@ def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, v
     gen = torch.Generator().manual_seed(37)
     a = torch.randn(shape, generator=gen, dtype=torch.float64)
     a = a + a.mean(1, keepdim=True)                       # correlated positions
+    if zero:        # one whole statistic's slice is zero (a zero input: the norm and its gradient stay finite)
+        a[{"batch_positions": (..., 0), "nontrailing": (0, 0, slice(None), 0), "grouped": (0, slice(None), slice(3)),
+           "channels_first": (0, slice(3))}[variant]] = 0
     eps = 0.3
     if clamp:       # the median executed norm: some statistics clamp, some do not
         stats = torch_ops.per_group(a, axes, over.split(len(shape)),
@@ -1164,8 +1168,9 @@ def test_clamped_l2_uses_the_true_growing_sum_for_values_and_vjps():
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("opt", [SGD, ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["sgd", "adam", "muon"])
 @pytest.mark.parametrize("variant", ["batch_positions", "grouped", "binding"])
-def test_executed_and_clamped_norm_training_matches_finite_width(variant):
+def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     graph = Graph()
     width = graph.dim("width", width=1)
     h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
@@ -1183,11 +1188,37 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant):
     inputs = {"x": torch.randn(3, 4, 4, generator=gen)}
     tokens = torch.zeros(3, 4, dtype=torch.long)
     targets = torch.randint(0, 3, (3, 4), generator=gen)
-    cmp = limit_vs_finite(graph, SGD, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
+    cmp = limit_vs_finite(graph, opt, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
                           ratios=(16, 64), virtual=32, limit_seeds=12, finite_seeds=16, gradients=True)
     names = {"norm", "W_in", "grad norm", "grad W_in"}
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, names, floor=0)
         checked = {(step, key[0]) for (step, key), *_ in errors}
-        assert {(0, "norm"), (1, "norm"), (0, "grad W_in")} <= checked
+        # Adam and Muon steps leave the clamped readout below its leading order within the window: step 1 is W_in's
+        assert {(0, "norm"), (1, "norm" if opt is SGD or variant != "binding" else "W_in"), (0, "grad W_in")} <= checked
+        assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("opt", [ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["adam", "muon"])
+def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
+    """One learned gain shared by every block's grouped norm, trained by Adam or Muon."""
+    graph = Graph()
+    d_in, d, d_ff, d_out = graph.dim("in"), graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("out")
+    h = graph.stream(graph.linear(graph.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    over = Reduction.of(graph, (d, Count(graph.seq)), "ln", ((2, 1), 3), groups=2)
+    a = graph.norm(h, "ln", kind="layer", eps=1e-5, over=over)
+    h = graph.residual(h, graph.linear(graph.act(graph.linear(a, d_ff, "W_a"), "relu", name="act"), d, "W_b"), "res")
+    graph.loss(graph.linear(graph.norm(h, "ln_f", gain=False), d_out, "W_out"))
+    graph.tie_depth("ln")
+    gen = torch.Generator().manual_seed(8)
+    targets = torch.randint(0, 3, (2, 4), generator=gen)
+    cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
+                          targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
+                          ratios=(128, 256), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
+                          base_depth={"stream": 1}, other={"depth": 3.0})
+    for ratio in cmp.ratios:
+        errors = cmp.errors(ratio, {"grad ln", "stream"}, floor=0)
+        checked = {(step, *key) for (step, key), *_ in errors}
+        assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
         assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []

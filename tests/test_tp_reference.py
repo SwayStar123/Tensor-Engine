@@ -7,8 +7,10 @@ from fractions import Fraction
 import pytest
 
 from experiments.fuzz.graphs import Recipe, build as build_recipe, measure_kwargs
+from experiments.fuzz.run import timed_record
 from experiments.onset_attainment import RECIPES
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
+from experiments.tp_reference import _entry
 from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine.assumptions import EXACT_CANCELLATION
@@ -96,16 +98,17 @@ def test_tied_spatial_maxima_reference_runs_through_training(kind, optimizer):
     assert any(row.name == "pool" and row.quantity == "forward" for row in result.rows)
 
 
-@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "clamped", "zero_clamped"])
+@pytest.mark.parametrize("variant", ["batch_positions", "grouped", "clamped", "zero_clamped", "zero_batch_positions",
+                                     "zero_grouped"])
 def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
     graph = Graph()
     width = graph.dim("width", width=1)
-    h = graph.linear(graph.input("x", graph.dim("in")), width, "W_in", zero_init=variant == "zero_clamped")
-    if variant == "batch_positions":
+    h = graph.linear(graph.input("x", graph.dim("in")), width, "W_in", zero_init=variant.startswith("zero"))
+    if variant.endswith("batch_positions"):
         over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
     else:
         over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3),
-                            groups=2 if variant == "grouped" else 1)
+                            groups=2 if variant.endswith("grouped") else 1)
     clamped = "clamped" in variant
     h = graph.norm(h, "norm", over=over, kind="l2" if clamped else "layer", clamp=clamped,
                    eps=100.0 if clamped else 1e-5)
@@ -115,13 +118,11 @@ def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
     result = run(d, base, **CHEAP)
     assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
     observed = {(row.quantity, row.name) for row in result.rows}
-    moved = "delta" if variant == "zero_clamped" else "forward"      # a zero-initialised input's norm is zero at init
+    moved = "delta" if variant.startswith("zero") else "forward"      # a zero-initialised input's norm is zero at init
     assert {(moved, "norm"), ("grad", "W_in")} <= observed
 
 
 def test_sweep_entry_preserves_reference_rows_through_the_disposable_worker():
-    from experiments.fuzz.run import timed_record
-    from experiments.tp_reference import _entry
     build, base, base_depth = GRAPHS["mlp"]
     graph = build()
     expected = run(derive_for(graph, SGD), base, base_depth=base_depth, **CHEAP)
@@ -293,6 +294,42 @@ def test_live_unstepped_parameter_needs_no_transform_limit():
     assert refused.rows == []
 
 
+@pytest.mark.parametrize("tied", [False, True], ids=["plain", "shared-uses"])
+@pytest.mark.parametrize("base_optimizer", [ADAM, MUON, SGD], ids=lambda o: o.name)
+def test_unstepped_parameter_under_every_base_optimizer(base_optimizer, tied):
+    """lr=None freezes the parameter (every use) whatever the rest's optimizer; a restored step is refused."""
+    import torch
+    from tensor_engine.calculus import Assignment
+    from tensor_engine.tp.finite import finite_trace
+
+    g = Graph()
+    hidden = g.dim("hidden")
+    h = g.linear(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), hidden, "W_h")
+    if tied:
+        h = g.linear(h, hidden, "W_h2", shared="W_h")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    optimizer = Assignment([(lambda p, _: p.name == "W_h", LION, None), (lambda p, _: True, base_optimizer, None)],
+                           "unstepped-lion")
+    d = derive_for(g, optimizer)
+    rules = parameterize(d, optimizer)
+    stepped = rules["W_h"]
+    rules["W_h"] = replace(stepped, lr=None)
+    base = {"in": 4, "hidden": 3, "out": 2}
+    lr = base_lr(d.graph, base_optimizer)
+    result = limit_reference(d, base, lr=lr, rules=rules, **CHEAP)
+    assert result.applicable and result.rows, result.out_of_reach
+
+    tokens, targets, inputs = limit_data(d.graph, base)
+    finite = finite_trace(d.graph, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=lr)
+    assert finite["grads"][0][("W_h", 0)].abs().max() > 0
+    for step in range(3):
+        torch.testing.assert_close(finite["params"][step]["W_h__0"], finite["params"][0]["W_h__0"], rtol=0, atol=0)
+    assert not torch.equal(finite["params"][0]["W_out__0"], finite["params"][-1]["W_out__0"])
+
+    refused = limit_reference(d, base, lr=lr, rules={**rules, "W_h": stepped}, **CHEAP)
+    assert [(gap.name, gap.category, gap.triage) for gap in refused.out_of_reach] == [("W_h", "transform", UNSUPPORTED)]
+
+
 def routed_graph(mono: bool, normalize: bool):
     g = Graph()
     d_model, experts = g.dim("d_model", width=1), g.dim("experts", base_size=4)
@@ -300,7 +337,8 @@ def routed_graph(mono: bool, normalize: bool):
     x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed"), "ln")
     scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     values = g.grouped(x, experts, d_model, "W_expert")
-    routed = g.route(scores, values, experts, top, "routed", normalize=normalize, **({"top_base_size": 2} if mono else {}))
+    routed = g.route(scores, values, experts, top, "routed", normalize=normalize,
+                     **({"top_base_size": 2} if mono else {}))
     g.loss(g.linear(routed, g.dim("out"), "unembed"))
     return g
 
@@ -819,6 +857,19 @@ def test_fixed_buffer_reference_rows_match_compare(kind):
     result = run(d, base, buffers=buffers, **CHEAP)
     assert_rows_are_compares(result, reference_rows(d, base, buffers=buffers, **CHEAP))
     assert ("forward", "mapped") in result.kinds
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_completep_transformer_with_alibi_family_rows_are_compares(optimizer):
+    """The zoo's ALiBi table is a buffer with a declared width family (`AlibiSlopes`): the limit runs it, and the rows
+    are `compare`'s (no claim about their kinds)."""
+    from experiments.tp_reference import graph_of
+    graph, base, base_depth = graph_of("zoo", "completep_transformer")
+    d = derive_in_limit_regime(graph, optimizer, base, base_depth) if optimizer is MUON \
+        else derive_for(graph, optimizer)
+    result = run(d, base, base_depth=base_depth, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, base_depth, **CHEAP))
+    assert ("forward", "scores_alibi") in result.kinds
 
 
 def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():

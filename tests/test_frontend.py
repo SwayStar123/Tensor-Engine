@@ -6021,7 +6021,8 @@ def test_declared_buffer_family_is_verified_against_the_recorded_table(consumer,
     from tensor_engine import BufferFamily
 
     high = 2.0 if declared == "matching" else 2.5
-    family = BufferFamily("linspace profile", lambda op, ctx: torch.linspace(1.0, high, ctx.size(op.inputs[0].dims[-1])))
+    family = BufferFamily("linspace profile",
+                          lambda op, ctx: torch.linspace(1.0, high, ctx.size(op.inputs[0].dims[-1])))
 
     class Tabled(nn.Module):
         def __init__(self, width):

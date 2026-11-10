@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 from .. import provenance, rulelang
 from ..capture import shifted
@@ -11,6 +12,9 @@ from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import (KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Primitive, Sums, every_entry,
                    loaded_table_stated, loaded_table_tail, own_first, same_axes)
 from .dependence import pointwise
+
+if TYPE_CHECKING:       # buffers imports torch, which the derivation does not need
+    from ..buffers import BufferFamily
 
 
 class Offset(Primitive):
@@ -31,13 +35,22 @@ class Offset(Primitive):
         return PositionMap(rows=1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod
-    def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:
+    def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
+               buffer: str | None = None, family: BufferFamily | None = None,
+               physical_rank: int | None = None) -> Tensor:
         """``x + c`` with a fixed nonzero constant c (e.g. the 1 in AdaNorm's ``1 + scale``, an eps). At the
         level of exponents any fixed nonzero constant is O(1), whatever its magnitude (a constant factor, like
         a fixed multiplier, is below the engine's resolution): the output is max(x, 1), the constant
         dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
-        added instead (e.g. a buffer), for an executor (not used by the derivation)."""
-        attrs = {k: v for k, v in (("value", value), ("table", table)) if v is not None}
+        added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
+        of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
+        samples from the declared width ``family`` (`BufferFamily`)."""
+        if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
+            raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
+        attrs = {k: v for k, v in (("value", value), ("table", table or buffer), ("buffer", buffer),
+                                   ("buffer_family", family), ("physical_rank", physical_rank)) if v is not None}
+        if buffer is not None:
+            attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
     def capture_law(self, op, laws, scales):
@@ -170,7 +183,8 @@ class Offset(Primitive):
         else:
             shape = (1,) * len(xs[0].shape)
             constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
-        if xs[0].mask is not None and not all(bool(torch.isfinite(t.coef).all()) for t in constant.value.terms.values()):
+        finite = all(bool(torch.isfinite(t.coef).all()) for t in constant.value.terms.values())
+        if xs[0].mask is not None and not finite:
             raise NotImplementedError(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)
 

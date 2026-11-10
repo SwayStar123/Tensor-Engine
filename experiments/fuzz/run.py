@@ -14,13 +14,10 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing
-import pickle
 import random
 import re
 import sys
-import tempfile
 import time
-import traceback
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, fields
@@ -31,6 +28,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
+from experiments.timed import Overtime, WorkerLost, timed_call
 from experiments.tp_engine_check import base_lr
 from tensor_engine import derive_in_limit_regime, limit_reference
 from tensor_engine.primitives import KINDS
@@ -103,66 +101,13 @@ def decode_stat(raw: dict) -> gate.SlopeStat:
     return gate.SlopeStat(**{f.name: tupled(raw[f.name]) for f in fields(gate.SlopeStat)})
 
 
-class _Overtime(TimeoutError):
-    """A disposable worker exceeded its parent's deadline."""
-
-
-class WorkerLost(RuntimeError):
-    """A disposable worker died without reporting (killed, or exited early): infrastructure, not the task."""
-
-
 class Undecided(Exception):
     """A shrink predicate whose comparison did not run: the shrink stops with the reason."""
 
 
-def _timed_worker(fn, args, path):
-    try:
-        _one_thread()
-        outcome = (True, fn(*args))
-    except BaseException as e:
-        carried = e if isinstance(e, Exception) else None
-        try:
-            pickle.loads(pickle.dumps(carried))
-        except Exception:       # an exception that cannot cross the pipe: its type name stays in the text
-            carried = None
-        outcome = (False, (carried, f"{type(e).__name__}: {e}", traceback.format_exc()))
-    with open(path, "wb") as f:
-        pickle.dump(outcome, f)
-
-
-def _timed_call(fn, args, seconds: float):
-    """Run a picklable task in a fresh process, including startup in its deadline."""
-    if seconds <= 0:
-        raise ValueError("a task deadline must be positive")
-    start = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="tp-task-") as directory:
-        path = Path(directory) / "result.pickle"
-        process = multiprocessing.get_context("spawn").Process(target=_timed_worker, args=(fn, args, path))
-        try:
-            process.start()
-            process.join(max(0, seconds - (time.monotonic() - start)))
-            if process.is_alive():
-                raise _Overtime(f"over the {seconds} s deadline")
-            if process.exitcode != 0 or not path.exists():
-                raise WorkerLost(f"timed worker exited with code {process.exitcode} without a result")
-            with path.open("rb") as f:
-                ok, result = pickle.load(f)
-            if ok:
-                return result
-            error, text, trace = result
-            if error is None:
-                raise RuntimeError(f"timed worker failed with an unpicklable {text}\n{trace}")
-            error.add_note(f"in the timed worker:\n{trace}")
-            raise error
-        finally:
-            if process.pid is not None:
-                if process.is_alive():
-                    process.terminate()
-                    process.join(1)
-                    if process.is_alive():
-                        process.kill()
-                process.join()
-                process.close()
+def _single_thread_call(fn, args):
+    _one_thread()
+    return fn(*args)
 
 
 RETRIED = ("timed_out", "worker_lost")     # outcomes of the execution, not of the task: a resume runs them again
@@ -171,8 +116,8 @@ RETRIED = ("timed_out", "worker_lost")     # outcomes of the execution, not of t
 def timed_record(fn, args, seconds: float) -> dict:
     """``fn``'s record from a disposable worker; a deadline, a lost worker or the task's failure is a record too."""
     try:
-        return _timed_call(fn, args, seconds)
-    except _Overtime as e:
+        return timed_call(_single_thread_call, (fn, args), seconds)
+    except Overtime as e:
         return {"status": "timed_out", "reason": str(e)}
     except WorkerLost as e:
         return {"status": "worker_lost", "reason": str(e)}
