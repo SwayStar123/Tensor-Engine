@@ -7,10 +7,6 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from math import lcm
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from scipy.sparse import csr_matrix
 
 import highspy
 import numpy as np
@@ -97,7 +93,7 @@ def rational(value: float) -> Fraction:
 def rref(rows: Sequence[Sequence[Fraction]], n: int) -> tuple[list[list[Fraction]], list[int]]:
     """The reduced row echelon form of ``rows`` (pivots in the first n columns; any further columns, e.g. right-hand
     sides, are carried along) and its pivot columns: row i has its pivot at column pivots[i], zeros elsewhere there."""
-    m = [[Fraction(x) for x in row] for row in rows]
+    m = [[x if type(x) is Fraction else Fraction(x) for x in row] for row in rows]
     pivots: list[int] = []
     for col in range(n):
         r = next((i for i in range(len(pivots), len(m)) if m[i][col]), None)
@@ -109,7 +105,7 @@ def rref(rows: Sequence[Sequence[Fraction]], n: int) -> tuple[list[list[Fraction
         for i in range(len(m)):
             factor = m[i][col]
             if i != k and factor:
-                m[i] = [a - factor * b for a, b in zip(m[i], m[k])]
+                m[i] = [a - factor * b if b else a for a, b in zip(m[i], m[k])]
         pivots.append(col)
     return m, pivots
 
@@ -204,6 +200,11 @@ def merged(disjunctions: Sequence[Sequence[Row]]) -> list[list[int]]:
 
 def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
     """The row's bound less its terms in the fixed coordinates (reduced once, as `dot`)."""
+    return Fraction(*_adjusted(row, fixed))
+
+
+def _adjusted(row: Row, fixed: dict[int, Fraction]) -> tuple[int, int]:
+    """`adjusted` as an unreduced numerator and positive denominator."""
     form, bound = row
     num, den = bound.numerator, bound.denominator
     for i, c in form.items():
@@ -212,7 +213,7 @@ def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
             term = c.denominator * p.denominator
             num = num * term - c.numerator * p.numerator * den
             den *= term
-    return Fraction(num, den)
+    return num, den
 
 
 def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
@@ -304,26 +305,24 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
     """Float support of a Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates (None when they are
     feasible); among witnesses, one minimising ``cost``. HiGHS directly: `linprog`'s overhead dominated small LPs."""
     free = {i: k for k, i in enumerate(i for i in range(n) if i not in fixed)}
-    data, rows_at, columns = [], [], []
-    for r, (form, bound) in enumerate(rows):
-        for i, coefficient in form.items():
-            if i in free:
-                data.append(float(coefficient))
-                rows_at.append(free[i])
-                columns.append(r)
-        rest = adjusted((form, bound), fixed)
-        if rest:
-            data.append(float(rest))
-            rows_at.append(len(free))
-            columns.append(r)
-    matrix = _sparse().csc_matrix((data, (rows_at, columns)), shape=(len(free) + 1, len(rows)))
+    start, index, data = [0], [], []        # column r: row r's free coefficients, then its adjusted bound
+    for row in rows:
+        entries = sorted((free[i], c) for i, c in row[0].items() if i in free)
+        index.extend(k for k, _ in entries)
+        data.extend(_float(c) for _, c in entries)
+        num, den = _adjusted(row, fixed)
+        if num:
+            index.append(len(free))
+            data.append(num / den)
+        start.append(len(index))
     lp = highspy.HighsLp()
     lp.num_col_, lp.num_row_ = len(rows), len(free) + 1
     lp.col_cost_ = np.array(cost, dtype=float)
     lp.col_lower_, lp.col_upper_ = np.zeros(len(rows)), np.full(len(rows), highspy.kHighsInf)
     lp.row_lower_ = lp.row_upper_ = np.concatenate([np.zeros(len(free)), [-1.0]])
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
-    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = matrix.indptr, matrix.indices, matrix.data
+    lp.a_matrix_.start_ = np.array(start, dtype=np.int32)
+    lp.a_matrix_.index_, lp.a_matrix_.value_ = np.array(index, dtype=np.int32), np.array(data, dtype=float)
     model = _one_shot()
     model.passModel(lp)
     status = highs_status(model)
@@ -342,8 +341,8 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     support = farkas_support(rows, n, fixed, [0.0] * len(rows))
     if support is None:
         raise FeasibleRows("the rows are feasible")
-    equations = [({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0))
-                 for i in range(n) if i not in fixed]
+    forms = ({r: rows[r][0][i] for r in support if i in rows[r][0]} for i in range(n) if i not in fixed)
+    equations = [(form, Fraction(0)) for form in forms if form]     # an empty one reads 0 = 0 (RREF is unique)
     equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
     repaired = solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
@@ -566,6 +565,23 @@ class Result:
         return self.status == "optimal"
 
 
+def _float(x: Fraction | float) -> float:
+    """``float(x)``, for a Fraction without the `numbers.Rational` dispatch (the same correctly rounded division)."""
+    return x.numerator / x.denominator if type(x) is Fraction else float(x)
+
+
+def _colwise(forms: Sequence[dict[int, float]], n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The forms as the rows of an n-column matrix in HiGHS's column-wise arrays (start, index, value), row indices
+    ascending within a column (scipy's CSC of the same rows)."""
+    columns = np.fromiter((i for form in forms for i in form), dtype=np.int32)
+    rows = np.repeat(np.arange(len(forms), dtype=np.int32), [len(form) for form in forms])
+    values = np.fromiter((c for form in forms for c in form.values()), dtype=float, count=len(columns))
+    order = np.argsort(columns, kind="stable")
+    start = np.zeros(n + 1, dtype=np.int32)
+    np.cumsum(np.bincount(columns, minlength=n), out=start[1:])
+    return start, rows[order], values[order]
+
+
 class Polyhedron:
     """``rows`` over ``n`` variables; ``floats``: the rows as float (form, bound), when the caller has them."""
 
@@ -574,31 +590,23 @@ class Polyhedron:
         self.n = n
         self.rows = list(rows)
         if floats is None:
-            floats = [({i: float(c) for i, c in form.items()}, float(bound)) for form, bound in self.rows]
-        self._matrix = self._csr([form for form, _ in floats], n)
-        self._upper = np.array([bound for _, bound in floats])
-
-    @staticmethod
-    def _csr(forms: Sequence[dict[int, float]], n: int) -> csr_matrix:
-        sparse = _sparse()
-        indptr, indices, data = [0], [], []
-        for form in forms:
-            indices.extend(form)
-            data.extend(form.values())
-            indptr.append(len(indices))
-        return sparse.csr_matrix((data, indices, indptr), shape=(len(forms), n))
+            floats = [({i: _float(c) for i, c in form.items()}, _float(bound)) for form, bound in self.rows]
+        else:       # the caller's forms, as they are now
+            floats = [(dict(form), bound) for form, bound in floats]
+        self._forms = [form for form, _ in floats]
+        self._upper = np.array([bound for _, bound in floats], dtype=float)
+        self._colwise = _colwise(self._forms, n)
 
     def maximize(self, objective: dict[int, float], fixed: dict[int, Fraction | float] | None = None,
                  extra: Sequence[Row] = (), equalities: Sequence[Row] = ()) -> Result:
         """Return the optimum, primal point and row multipliers; equality multipliers are signed."""
         n = self.n
-        matrix, upper = self._matrix, self._upper
+        start, index, data = self._colwise
+        upper = self._upper
         if extra or equalities:
-            sparse = _sparse()
             added = list(extra) + list(equalities)
-            matrix = sparse.vstack([matrix, self._csr([{i: float(c) for i, c in form.items()} for form, _ in added], n)],
-                                   format="csr")
-            upper = np.concatenate([upper, [float(bound) for _, bound in added]])
+            start, index, data = _colwise(self._forms + [{i: _float(c) for i, c in form.items()} for form, _ in added], n)
+            upper = np.concatenate([upper, [_float(bound) for _, bound in added]])
         inf = highspy.kHighsInf
         lower_bounds = np.full(n, -inf)
         upper_bounds = np.full(n, inf)
@@ -607,16 +615,15 @@ class Polyhedron:
         cost = np.zeros(n)
         for i, c in objective.items():
             cost[i] = -float(c)
-        csc = matrix.tocsc()
         lp = highspy.HighsLp()
-        lp.num_col_, lp.num_row_ = n, matrix.shape[0]
+        lp.num_col_, lp.num_row_ = n, len(upper)
         lp.col_cost_, lp.col_lower_, lp.col_upper_ = cost, lower_bounds, upper_bounds
-        row_lower = np.full(matrix.shape[0], -inf)
+        row_lower = np.full(len(upper), -inf)
         if equalities:
             row_lower[-len(equalities):] = upper[-len(equalities):]
         lp.row_lower_, lp.row_upper_ = row_lower, upper
         lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
-        lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = csc.indptr, csc.indices, csc.data
+        lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = start, index, data
         model = _one_shot()
         model.passModel(lp)
         status = highs_status(model)
