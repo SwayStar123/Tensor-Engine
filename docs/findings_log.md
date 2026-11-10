@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
+
+P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
+(tr(A B) > 0); a nonzero gradient on a training input can have zero share, and the shipped Adam step's response is then
+exactly 0 (`entry_attainment_criterion`, finite form; `tests/test_claims_step_share.py`). `solve.unattained_gradients`
+is Frobenius-level only, so `attained step magnitude` stays stated. Muon's rank window: `rank_window` (non-strict,
+balanced spectrum), `rank_fraction_spread`, `damping_floor_limit`.
+
+## 2026-11-10 — The sign update's coherence is its actual response; tested-use noncancellation held on no draw-by-draw reading
+
+P41 (task 114b). `TESTED_USE_NONCANCELLATION` claimed a fixed fraction on every draw: independent Rademacher inputs at
+c = 0, n = 2 cancel with probability 1/2. It now holds in root second moment and with fixed probability under the
+hypotheses its statement names. Covariance P_eff misreads activated coordinates (tanh, ReLU, exact GELU) by any factor
+and in sign; the governing quantity is the response mu, E y^2 = n + n(n-1) mu^2. `positions_stein`, the probes and
+`declared_positions` said otherwise; corrected. The rule's exponent is unchanged. Lean area SignStein;
+`tests/test_sign_response.py`.
 ## 2026-11-10 — Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense
 
 Task 104 (PROTOCOL change log 2026-11-10, local estimand and joint drift test). 1000 draws per cell through the
