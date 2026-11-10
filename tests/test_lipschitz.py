@@ -1309,6 +1309,14 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
                     assert norms[symbol] == 0, (name, symbol)
                     zero_inits.add((name, op.param.name))
     assert {("gpt", "b_k0"), ("gpt", "b_k1")} <= zero_inits
+    # negative control: a rule missing outside `dropped` (gpt's W_q0 taken out) reads why
+    m = made("gpt")
+    d = derive(m.model.graph)
+    missing = dataclasses.replace(d, params={p: r for p, r in d.params.items() if p != "W_q0"})
+    assert "W_q0" not in missing.dropped
+    scales = G.weight_scales(m.certificate, missing)
+    assert [scales[s] for s, (_, op, _) in m.certificate.weights.items() if op.param.name == "W_q0"] == \
+        ["W_q0: no derived rule"]
 
 
 def test_growth_reads_the_claims(monkeypatch):
