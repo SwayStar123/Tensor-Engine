@@ -1367,7 +1367,7 @@ class UserModule:
     """The user's module at the trace's base build, initialised by ``rules`` (a fresh instance per seed), on its own
     example inputs: an op's inputs are read at the FX nodes the trace maps them to (`module_conformance`'s), each
     permuted into the executor's layout (`Traced.executed_layouts`); no used parameter is read (``w`` None). A tracing
-    example is no data law: ``inputs_are_data`` declares it the user's data (else `ShippedModel.undeclared`)."""
+    example is no data law: ``inputs_are_data`` as `ShippedModel`'s."""
     build: Callable
     example: Callable
     traced: object
@@ -1375,7 +1375,7 @@ class UserModule:
     rules: Mapping
     device: str = "cpu"
     init_law: InitLaw | str = InitLaw.GAUSSIAN
-    inputs_are_data: bool = False       # True: the example is the user's data, declared (`ShippedModel`'s)
+    inputs_are_data: bool = False
 
     undeclared = ShippedModel.undeclared
 
@@ -1457,18 +1457,18 @@ def _executed_upstream(graph, op) -> list:
 
 
 def law_free(graph, op) -> str | None:
-    """None where ``op``'s inputs at init depend on the data only through one id input, each id selecting its own
-    position's rows (``op`` and every op upstream at any executed block position-wise: `PositionMap.rows`), or on none;
-    else why a drawn law decides them: a dense input, several id inputs (their joint law), or an op mixing positions
-    of ids."""
+    """None where ``op``'s inputs at init depend on one graph input at most, ids each selecting its own position's rows
+    (``op`` and every op upstream at any executed block position-wise: `PositionMap.rows`) or a position index; else
+    why a drawn law decides them: a dense input, several inputs (ids, position indices: their joint law), or an op
+    mixing positions of ids."""
     from .torch_ops import ENCODINGS
     upstream = _executed_upstream(graph, op)
     leaves = {t.name: ENCODINGS[t.encoding] for o in upstream for t in o.inputs if t.producer is None}
     if dense := sorted(name for name, enc in leaves.items() if enc.build is None):
         return f"reads dense input {', '.join(dense)}, whose law is not declared"
-    ids = sorted(name for name, enc in leaves.items() if enc.from_ids)
-    if len(ids) > 1:
-        return f"reads ids {', '.join(ids)} together, whose joint law is not declared"
+    if len(leaves) > 1:
+        return f"reads inputs {', '.join(sorted(leaves))} together, whose joint law is not declared"
+    ids = [name for name, enc in leaves.items() if enc.from_ids]
     if ids and (mixing := [o.output.name for o in upstream if of(o).position_map(o).rows is None]):
         return f"{', '.join(mixing)} mixes positions of ids {ids[0]}, whose joint law is not declared"
     return None

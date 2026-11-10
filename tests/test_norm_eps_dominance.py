@@ -541,8 +541,9 @@ def _tied_difference(eps: float, vocab: int, mixed: bool) -> Graph:
 
 
 def _ids_attenuation(shipped: ShippedModel, ids: dict, seed: int = 0) -> float:
-    """The shipped model run on the given ids (one-hot, per input): over every execution of op ``ln``, the smallest
-    row ratio of its output's mean square to the same op's at eps = 0 (below 1/2: eps dominates)."""
+    """The shipped model run on the given ids (one-hot, per input; the others as drawn): over every execution of op
+    ``ln``, the smallest row ratio of its output's mean square to the same op's at eps = 0 (below 1/2: eps
+    dominates)."""
     from tensor_engine.primitives.norm import _normalise
     from tensor_engine.validate import _model_and_inputs
     d = shipped.derivation
@@ -552,8 +553,9 @@ def _ids_attenuation(shipped: ShippedModel, ids: dict, seed: int = 0) -> float:
                                       init_independent_of=())
     model.tape = []
     with torch.no_grad():
-        model(None, inputs={name: torch.nn.functional.one_hot(t, inputs[name].shape[-1]).to(inputs[name].dtype)
-                            for name, t in ids.items()})
+        given = {name: torch.nn.functional.one_hot(t, inputs[name].shape[-1]).to(inputs[name].dtype)
+                 for name, t in ids.items()}
+        model(None, inputs=inputs | given)
     ratios = [(_normalise(op, xs[0], None, model.ctx).pow(2).mean(-1)
                / _normalise(op, xs[0], None, model.ctx, eps=0.0).pow(2).mean(-1)).min().item()
               for op, _, xs, _ in model.tape if op.output.name == "ln"]
@@ -618,3 +620,28 @@ def test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default():
                                                                               0.0).pow(2).mean(-1)
     assert ratio.min().item() < 0.5
     assert not norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS).confirmed
+
+
+def _token_minus_position(eps: float) -> Graph:
+    """``E[a] - E[pos] + 0.1`` (the position table tied to the token table) -> RMSNorm: rows of ~0.01 wherever a
+    token id equals its position."""
+    g = Graph()
+    v, n = g.dim("vocab"), g.dim("d", width=1)
+    ea = g.linear(g.input("a", v), n, "E")
+    ep = g.linear(g.input("p", v, encoding="position_index"), n, "E_p", shared="E")
+    x = g.offset(g.add(ea, g.scale(ep, ONE, "neg", base_factor=-1.0), "diff"), "c", value=0.1)
+    g.loss(g.linear(g.norm(x, "ln", eps=eps), v, "U"))
+    return g
+
+
+def test_law_free_does_not_confirm_a_norm_reading_ids_with_their_positions():
+    """A position index is a second input the ids' joint law reaches the norm with: ids equal to their positions put
+    eps above every row, which the independent draws never show."""
+    vocab = 4096
+    shipped = ShippedModel(derive_for(_token_minus_position(0.1), ADAM), ADAM, {"vocab": vocab, "d": 32},
+                           batch=4, seq=8)
+    iid = torch.randint(0, vocab, (4, 8), generator=torch.Generator().manual_seed(1))
+    assert _ids_attenuation(shipped, {"a": iid}) > 0.5
+    assert _ids_attenuation(shipped, {"a": torch.arange(8).expand(4, 8).contiguous()}) < 0.5
+    found = norm_eps_dominance(shipped, seeds=SEEDS)
+    assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed

@@ -306,6 +306,13 @@ def test_compare_reports_the_difference_of_two_dumps():
         assert f"| {name} | {len(family['models'])} | " in text
 
 
+def test_compare_reads_a_current_dump_back_from_its_json():
+    dump = {label: reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]}
+    back = json.loads(json.dumps(dump, sort_keys=True))
+    assert reach.headline(back) == reach.headline(dump)
+    assert reach.compare(back, dump) == reach.compare(dump, dump)
+
+
 def test_capture_premises_are_attributed_to_their_parameters():
     d, _ = derived("mlp2_relu", "muon")
     assert d.capture
