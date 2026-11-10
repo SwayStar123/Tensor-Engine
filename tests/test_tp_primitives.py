@@ -871,23 +871,26 @@ def test_growing_buffer_without_joint_law_is_refused(kind):
 
 
 @pytest.mark.parametrize("kind", ["scale", "offset"])
-@pytest.mark.parametrize("sample", ["scalar", "short", "long"])
+@pytest.mark.parametrize("sample", ["scalar", "unit", "short", "long", "fixed"])
 def test_family_sample_without_one_value_per_coordinate_is_refused(kind, sample):
     from tensor_engine.buffers import BufferFamily
     from tensor_engine.primitives import of
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Node
 
+    growing = sample != "fixed"
+
     def draw(op, ctx):
-        size = {"scalar": 1, "short": ctx.size(op.inputs[0].dims[-1]) - 1,
-                "long": ctx.size(op.inputs[0].dims[-1]) + 1}[sample]
+        size = ctx.size(op.inputs[0].dims[-1])
+        size = {"scalar": 1, "unit": 1, "short": size - 1, "long": size + 1, "fixed": size - 1}[sample]
         value = torch.full((size,), 3.0, dtype=torch.float64)
         return value[0] if sample == "scalar" else value
 
     family = BufferFamily("constant three", draw)
     model, op = _buffer_limit_model(kind, {"buffer": "table", "physical_rank": 3, "buffer_axis": 2},
-                                    growing=True, buffers={"table": family})
-    x = Node(Series.of(torch.ones(2, 3, 8, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 8))
+                                    growing=growing, buffers={"table": family})
+    size = 8 if growing else 6
+    x = Node(Series.of(torch.ones(2, 3, size, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, size))
     with pytest.raises(ValueError, match="constant three"):
         of(op).limit(op, model, [x], 0, "mapped")
 

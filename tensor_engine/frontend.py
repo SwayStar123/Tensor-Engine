@@ -1134,6 +1134,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stack_blocks = {prefix: next(name for name, _ in models[0].get_submodule(prefix).named_children()
                                                 if name not in outside[prefix]) for prefix in stacks}
     builder.run()
+    _check_families_consumed(models, builder.attached)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1166,6 +1167,15 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
     return builder.result
+
+
+def _check_families_consumed(models: list[nn.Module], attached: set[str]) -> None:
+    """Every declared buffer family names a module buffer an op reads (a mistyped or unread key is an error)."""
+    declared = {key for model in models for key in getattr(model, "tensor_engine_buffer_families", {})}
+    buffers = {name for model in models for name, _ in model.named_buffers()}
+    if declared - buffers or declared - attached:
+        raise FrontendError(f"tensor_engine_buffer_families keys {sorted(declared - buffers)} are not module buffers "
+                            f"and keys {sorted(declared & buffers - attached)} are read by no traced op")
 
 
 def _check_parameter_sharing(builds: Mapping[str, nn.Module], outside: Mapping[str, frozenset[str]]) -> None:
@@ -2761,6 +2771,7 @@ class _Builder:
         self.rotary_inner = {name: [add for add, match in self.rotary.items() if name in match["read"]]
                              for name in inner}
         self.exact_records = exact_records     # float64 values, for the fixed tables the graph stores
+        self.attached: set[str] = set()        # buffers whose declared family an op carries
         self.grouped = _grouped_softmaxes(gms[0])        # division -> its grouped softmax's nodes
         self.grouped_inner = {m.name for parts in self.grouped.values() for m in (*parts, parts[1].args[0])}
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
@@ -3353,12 +3364,20 @@ class _Builder:
                                 "its dims")
         for k, model in enumerate(self.models):
             sizes = {dim.name: self.sizes(x_node, axis)[k] for dim, axis in zip(dims, features)}
-            sample = torch.as_tensor(family.sample(producer, SimpleNamespace(size=lambda dim: sizes[dim.name])),
-                                     dtype=torch.float64)
-            value = model.get_buffer(target).detach().to(torch.float64)
-            if sample.shape != value.shape or not torch.allclose(sample, value, rtol=1e-6, atol=1e-12):
+            try:
+                sample = torch.as_tensor(family.sample(producer, SimpleNamespace(size=lambda dim: sizes[dim.name])),
+                                         dtype=torch.float64)
+            except (KeyError, ValueError) as error:
+                raise FrontendError(f"buffer {target!r}: its declared family cannot sample this op ({error!r})") \
+                    from error
+            buffer = model.get_buffer(target).detach()
+            rounding = 16 * torch.finfo(buffer.dtype if buffer.is_floating_point() else torch.float64).eps
+            value = buffer.to(torch.float64)
+            if sample.shape != value.shape or not torch.allclose(
+                    sample, value, rtol=rounding, atol=rounding * float(sample.abs().max())):
                 raise FrontendError(f"buffer {target!r}: it differs from its declared family in build {k}")
         producer.attrs["buffer_family"] = family
+        self.attached.add(target)
 
     def rope_tensor(self, x: Value, x_node, name: str, options: dict):
         """The rope op over x with ``options``, carrying the declared family of its frequency buffer."""

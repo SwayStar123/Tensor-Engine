@@ -20,7 +20,7 @@ class BufferFamily:
     """
 
     law: str
-    sample: Callable
+    sample: Callable = field(compare=False)    # the frontend checks its values against each buffer
 
     def __post_init__(self):
         if not self.law.strip() or not callable(self.sample):
@@ -30,7 +30,7 @@ class BufferFamily:
 @dataclass(frozen=True)
 class RotaryFrequencies(BufferFamily):
     """The ordered RoPE family base**(-2*i/d): the left-Riemann grid of u ~ U[0, 1) at the virtual width n = d/2,
-    so a smooth functional's error is at most Δ·ln(base)/(2n)."""
+    so a functional with Lipschitz constant L in u has error at most L·ln(base)/(2n)."""
 
     law: str = field(init=False, compare=False)
     sample: Callable = field(init=False, compare=False)

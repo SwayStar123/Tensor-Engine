@@ -470,8 +470,8 @@ class LimitModel:
     # ----- what a primitive's `limit` uses ---------------------------------------------------------------
     def buffer(self, name: str, op: Op | None = None):
         """Resolve a fixed array or a declared family at this program's ordered virtual coordinates."""
-        family = None if op is None else op.attrs.get("buffer_family")
-        value = self.buffers.get(name, family)
+        family = None if op is None else self.declared_family(op)
+        value = self.buffers.get(name) if family is None else family
         if value is None:
             raise NotImplementedError(f"buffer {name!r}: supply a fixed array or a declared width family")
         if isinstance(value, BufferFamily):
