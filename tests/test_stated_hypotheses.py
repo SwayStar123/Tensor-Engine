@@ -2,6 +2,7 @@
 breaks the identity or bound once the hypothesis is dropped; the statement must name it."""
 import itertools
 import math
+from fractions import Fraction
 
 import torch
 
@@ -10,6 +11,7 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUS
 from tensor_engine.calculus import ADAM, LION
 from tensor_engine.claims.step_share import DAMPED_ENTRY_SHARE
 from tensor_engine.exponents import Mono
+from tensor_engine.newton_schulz import polar
 from tensor_engine.probes import effective_positions
 from tensor_engine.probes import tested_use_noncancellation as action_ratio
 
@@ -50,14 +52,17 @@ def test_sign_response_sum_needs_its_hypotheses():
 
 def test_kernel_bounds_bind_both_directions():
     """R: 1/2 uniform on (-1, 0), 1/2 uniform on (0, L); x = 1, so mu(c) = h(c) = E sign(c + R). h(t) = t (t <= 1)
-    meets q_1 = 1/2, q_2 = 1, v = 1, and -h(-t) = t / L meets the upper bound, yet mu(-t) / t = -1/L -> 0."""
-    t, cells = 0.5, 2000
-    for big in (10.0, 100.0):
-        midpoints = torch.arange(cells, dtype=torch.double) + 0.5
-        r = torch.cat((-1 + midpoints / cells, big * midpoints / cells))     # t, -t on cell edges: exact
-        h = lambda s: float(_sign(s + r).mean())
-        assert math.isclose(h(t), t) and h(0.0) == 0.0 and 0.5 * t <= h(t) <= t
-        assert math.isclose(-h(-t), t / big) and -h(-t) <= t and -h(-t) < 0.5 * t
+    meets q_1 = 1/2, q_2 = 1, v = 1, and -h(-t) = t / L meets the upper bound, yet mu(-t) / t = -1/L -> 0. The
+    cells put every +-t on an edge, so 2 cells h is an exact integer sum of signs."""
+    cells = 2000
+    midpoints = torch.arange(cells, dtype=torch.double) + 0.5
+    for big in (10, 100):
+        r = torch.cat((-1 + midpoints / cells, big * midpoints / cells))
+        total = lambda s: Fraction(int(_sign(s + r).sum()), 2 * cells)       # h(s), exact
+        assert total(0.0) == 0
+        for t in (Fraction(1, 4), Fraction(1, 2), Fraction(3, 4)):
+            assert total(float(t)) == t                                       # h(t) = t: within [t/2, t]
+            assert -total(-float(t)) == t / big < t / 2                       # -h(-t) below the lower one
     assert "both h(t) and -h(-t)" in CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.statement
 
 
@@ -77,28 +82,49 @@ def test_tested_use_bound_needs_unit_inputs():
     assert "uniform in width" in text
 
 
+def _positions(g):
+    """Diagonal-covariance P_eff of position 1 (sigma = 1) through the probe: one use gradient g_p e_p per position."""
+    return float(effective_positions(list(torch.diag(torch.tensor(g, dtype=torch.double))), query=0))
+
+
 def test_comparable_contributions_are_sufficient_only():
-    """sigma = 1, g_1 = 1/P, g_2..g_P = 1: contributions not comparable (ratio 1/P), yet P_eff = 1 + P^2 (P - 1)."""
+    """Neither direction needs comparability: contributions of ratio 1/P give P_eff = 1 + P^2 (P - 1) (g_1 = 1/P,
+    the rest 1) and P_eff = P/2 + 1/(2P) = Theta(P) (half 1 with g_1 = 1, half 1/P)."""
     for p in (4, 8, 16):
-        g = torch.ones(p, dtype=torch.double)
-        g[0] = 1 / p
-        uses = list(torch.diag(g))
-        assert math.isclose(float(effective_positions(uses, query=0)), 1 + p ** 2 * (p - 1))
+        assert math.isclose(_positions([1 / p] + [1.0] * (p - 1)), 1 + p ** 2 * (p - 1), rel_tol=1e-14)
+        assert math.isclose(_positions([1.0] * (p // 2) + [1 / p] * (p // 2)), p / 2 + 1 / (2 * p), rel_tol=1e-14)
     text = declared_positions(Mono()).statement
     assert "sufficient, not necessary" in text and "only while" not in text
 
 
 def test_damped_entry_share_is_the_bias_corrected_step():
-    """The shipped Adam's first step is g / (|g| + eps); uncorrected moments (1 - b1) g / (sqrt(1 - b2) |g| + eps)
-    break the claim's sharp witness (g = r = c = d = eps = eta = 1, bound 1/4)."""
-    step = float(ADAM.transform.execute(torch.ones(1, 1, dtype=torch.double), {}, 1, BETAS, 1.0))
-    assert math.isclose(step, 1 / 2)
-    uncorrected = (1 - BETAS[0]) / (math.sqrt(1 - BETAS[1]) + 1)
-    assert uncorrected ** 2 < 1 / 4
+    """The shipped Adam's first step is the claim's D = g / (|g| + eps). No shipped transform runs Adam's moments
+    uncorrected (`Elementwise.bias_corrected` is `damped`), so the statement names the corrected step."""
+    g = torch.tensor([[1.0, -2.0, 0.5, 0.0]], dtype=torch.double)
+    for eps in (0.5, 1.0, 2.0):
+        step = ADAM.transform.execute(g, {}, 1, BETAS, eps)
+        assert torch.allclose(step, g / (g.abs() + eps), rtol=1e-15, atol=0)
     assert "bias-corrected first step" in DAMPED_ENTRY_SHARE.statement
-    assert "any bias correction" not in DAMPED_ENTRY_SHARE.statement
 
 
 def test_band_criterion_is_proved_not_open():
-    """P40 (`pro_answers_compare/P40.md` 2(c)) proves the m^T A m > 0 criterion; only its formalisation is missing."""
+    """Finite form of P40 2(c): G = U V^T, tested x, m = V^T x, A = U^T U. The shipped polar factor of the damped
+    G / (|G|_F + eps) carries tested energy |O x|^2 = sum over positive singular directions of (p.x)^2, which is
+    at least |G x|^2 / s_max^2 >= m^T A m / |G|_F^2 and 0 when m^T A m = 0: a positive band exactly when m^T A m > 0."""
+    generator = torch.Generator().manual_seed(0)
+    outcomes = set()
+    for _ in range(200):
+        u = torch.randint(-1, 2, (2, 2), generator=generator).double()
+        v = torch.randint(-1, 2, (3, 2), generator=generator).double()
+        x = torch.randint(-1, 2, (3,), generator=generator).double()
+        m = [sum(Fraction(int(x[j])) * int(v[j, k]) for j in range(3)) for k in range(2)]
+        criterion = sum((sum(int(u[i, k]) * m[k] for k in range(2))) ** 2 for i in range(2))    # m^T A m, exact
+        g = u @ v.T
+        energy = float((polar(g / (g.norm() + 0.5)) @ x).square().sum())
+        if criterion > 0:
+            assert energy >= float(criterion) / float(g.square().sum()) * (1 - 1e-12)
+        else:
+            assert energy <= 1e-28
+        outcomes.add(criterion > 0)
+    assert outcomes == {True, False}
     assert "band criterion is not formalised (the reconciliation proves it)" in ATTAINED_STEP_MAGNITUDE.statement
