@@ -92,10 +92,17 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
-- **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
-  or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
-  Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
-  symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
+- **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them (195 models, 7296 unchecked before
+  #164 / #167 / #168 / #169; triage in #155). Open, by reach:
+  - Attainment by the dominating path: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
+    it, whatever dominates (`COEFFICIENT_GRADIENT`, `SINKHORN_STEP_DERIVATIVE`, `ROUTE_FLIP` too). It blocks the
+    upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
+    exemption is the other blocker (WIP: branch `cl-assume-attained-wip`).
+  - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
+    spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
+  - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
+    a data statement or a check.
+  - Gemma3's sandwich norms refute norm eps dominance at init (#168): the norm rule's reading fails there.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
