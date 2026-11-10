@@ -1018,7 +1018,7 @@ NORM_BACKWARD_KEYS = [key for key in ATTAINS if key[:2] == ("norm", "backward")]
 
 def _guarded(g: Graph, forward: dict | None = None) -> set[str]:
     """The reader's verdicts on the graph's (first) norm backward at the derivation's init scales."""
-    init = attainment.InitStructure(g, *zero_at_init(g), forward=forward or derive_for(g, SGD).forward)
+    init = attainment.InitStructure(g, *zero_at_init(g), forward=derive_for(g, SGD).forward if forward is None else forward)
     norm = next(op for op in g.ops if op.kind == "norm")
     return {attainment.gated(key, attains(*key), lambda: init.met(norm))[0] for key in NORM_BACKWARD_KEYS}
 
@@ -1074,6 +1074,15 @@ def test_a_readout_whose_output_does_not_vanish_at_init_gives_no_certificate():
     assert forward["V"].get("width") < 0 and _guarded(g, forward) == {"lower"}
     forward["V"] = Mono()
     assert _guarded(g, forward) == {"upper_only"}
+
+
+def test_no_derived_scales_give_no_certificate():
+    """Without a derivation's init scales no loss input counts as vanishing: the fresh readout reads upper_only."""
+    g = _norm_feeding("fresh")
+    init = attainment.InitStructure(g, *zero_at_init(g))
+    norm = next(op for op in g.ops if op.kind == "norm")
+    assert {attainment.gated(key, attains(*key), lambda: init.met(norm))[0] for key in NORM_BACKWARD_KEYS} == {
+        "upper_only"}
 
 
 def test_a_rescaled_readout_is_no_flip_source():
@@ -1138,12 +1147,10 @@ class _MeanReadout(torch.nn.Module):
 
 
 @pytest.mark.parametrize("k", [1.0, 0.0])
-def test_a_readout_init_with_an_undetected_mean_rests_on_the_stated_zero_mean_draws(k):
-    """The traced survivor reads "normal" and is certified: the derivation states `zero-mean init draws` (the engine's
-    redraw, `Traced.init_`). Executed (one output, loss = out, so u = v = sigma (k 1 + z), e = y / |y|, a = k <1, e>):
-    W = <k 1 + z, e>^2 / n - s |k 1 + z|^2 / n has, given y, mean (a^2 + 1) / n - s (k^2 + 1) and variance
-    2 tr(M^2) + |l|^2 = 2 (1 - 2s + s^2 n) / n^2 + 4 (a^2 - 2 s a^2 + s^2 k^2 n) / n^2 (Gaussian z): a Chebyshev band
-    over the draws. k = 1 (the module's own mean) keeps share above s = 1/20; k = 0 (the engine's zero-mean draw) not."""
+def test_a_traced_mean_readout_states_zero_mean_draws_and_its_own_mean_keeps_the_share(k):
+    """The survivor is certified with `zero-mean init draws` stated; executed, u = (k 1 + z) / sqrt(n): the contrast
+    <u, e>^2 - s |u|^2 has, given y, mean (a^2 + 1) / n - s (k^2 + 1) (a = k <1, e>) and Gaussian-quadratic variance:
+    Chebyshev band. Own mean k = 1 keeps share above s = 1/20; the engine's zero-mean k = 0 does not."""
     from tensor_engine.frontend import trace
     graph = trace(_MeanReadout, lambda m: (torch.randn(2, 3, 8),), (32, 64), {"x": "BTF"}).graph
     assert graph.params["out.weight"].init_law == "normal"

@@ -958,10 +958,10 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
 
 ZERO_MEAN_INIT_DRAWS = Stated(
     "zero-mean init draws",
-    "the random draws a norm backward's lower bound flips (`attainment.InitStructure.gradient_times_input_odd`) are "
-    "the engine's zero-mean init: a traced module's base read zero-mean by the two-seed test is redrawn by "
-    "`Traced.init_` ('module init redrawn'); a module's own init with a mean the test misses (N(k sigma, sigma^2), a "
-    "readout copied from another weight) keeps a Theta(1) radial share")
+    "a norm backward's lower bound (`attainment.InitStructure.gradient_times_input_odd`) flips the engine's zero-mean "
+    "init draws (see 'module init redrawn'; a module's own init with a mean the two-seed test misses keeps a Theta(1) "
+    "radial share), and reads a vanishing fixed-size loss input's gradient as even: the loss a fixed function, "
+    "differentiable at that input's limit")
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",

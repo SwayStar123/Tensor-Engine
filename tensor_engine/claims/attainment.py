@@ -283,8 +283,8 @@ class InitStructure:
 
     def _vanishing(self, t) -> bool:
         """A loss input of no growing dim whose derived init scale vanishes in width (none known: not)."""
-        return (not provenance.grows(t.dims) and self.forward is not None and t.name in self.forward
-                and self.forward[t.name].get("width") < 0)
+        scale = None if self.forward is None else self.forward.get(t.name)
+        return not provenance.grows(t.dims) and scale is not None and scale.get("width") < 0
 
     def _conditions(self, op: Op, direction: str | None = None) -> dict:
         return {name: holds for key, conditions in STRUCTURAL.items()
