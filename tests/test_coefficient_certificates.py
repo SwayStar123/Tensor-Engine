@@ -537,7 +537,8 @@ def test_value_projection_update_reads_the_attended_input():
 
 def _attention_graph(probabilities, own_values=True):
     """One attention block whose weights are ``probabilities(graph, scores)``, over values of tokens of their own
-    (``own_values``; maps of one input meet across the keys, which no init moment reads)."""
+    (``own_values``; else maps of one input meet across the keys, which attend's init moment carries through the
+    values' position correlation, `Dependence.across_moment`)."""
     from tensor_engine import Graph, Mono
 
     g = Graph(seq=Mono.of(seq=1))
