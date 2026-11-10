@@ -16,6 +16,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     mean ≈ 0.02 per seed inside K: resolving it is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
     pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
+  - Power gap on multi-reach rows: PATH_MIX's products widen the null wedge (slope section −3.00 to +0.031 at five
+    reaches of llama's stream change, vs (−0.0017, 0) at one), so a decay there sets no decay power
+    (`test_a_mix_of_five_reaches_sets_no_decay_power`), and a 136.7 s `polar_support` run certified no departure at
+    numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose multiplicatively on a path
+    (option iii) is a separate task.
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
     (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
