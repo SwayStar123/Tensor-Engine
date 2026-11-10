@@ -317,15 +317,15 @@ def cubic(x, optimum, asymmetry):
     return 1 + 2 * u**2 + asymmetry * u**3
 
 
-def test_spline_optimum_is_a_cubics_argmin():
+def test_interpolant_optimum_is_a_cubics_argmin():
     for asymmetry in (0.0, 0.8, -0.8):    # exact on a cubic, asymmetric or not
-        assert verdicts.spline_optimum(GRID, cubic(GRID, -7.83, asymmetry)) == pytest.approx(-7.83, abs=1e-9)
+        assert verdicts.interpolant_optimum(GRID, cubic(GRID, -7.83, asymmetry)) == pytest.approx(-7.83, abs=1e-9)
     for flat in ([1 - x / 100 for x in GRID], cubic(GRID, -9.6, 0.0)):    # monotone; a minimum past the edge
         with pytest.raises(ValueError, match="no interior minimum"):
-            verdicts.spline_optimum(GRID, flat)
+            verdicts.interpolant_optimum(GRID, flat)
     for short in (GRID[:1], GRID[:2]):    # a block cut down by divergences
         with pytest.raises(ValueError, match=f"has {len(short)} finite point"):
-            verdicts.spline_optimum(short, cubic(short, -8.0, 0.0))
+            verdicts.interpolant_optimum(short, cubic(short, -8.0, 0.0))
 
 
 def drifting_seeds(rng, slope, seeds, noise):
@@ -342,12 +342,12 @@ def quartic(x):
     return 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
 
 
-def test_optimum_drift_reads_the_spline_optima_slope_and_decides_clear_cases():
+def test_optimum_drift_reads_the_interpolant_optima_slope_and_decides_clear_cases():
     rng = np.random.default_rng(5)
     for slope, fixed, falls in ((0.0, True, False), (-0.5, False, True), (2 * TAU, False, False)):
         curves = drifting_seeds(rng, slope, 6, 0.01)
         found = verdicts.optimum_drift(curves, AXIS, TAU)
-        optima = [verdicts.spline_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
+        optima = [verdicts.interpolant_optimum(grid, np.mean(table, axis=0)) for grid, table in curves]
         assert found["slope"] == pytest.approx(np.polyfit(AXIS, optima, 1)[0])
         low, high = found["bounds"]
         assert low < slope < high and (found["fixed"], found["falls"]) == (fixed, falls)
@@ -360,9 +360,10 @@ def test_pieces_are_the_local_cubics(grid):
     cubics from 4 points on."""
     x = [Fraction(v) for v in grid]
     pieces = verdicts.exact_pieces(grid)
-    for j, rows in enumerate(pieces):
-        start = min(max(j - 1, 0), max(len(x) - 4, 0))
-        stencil = range(start, min(start + 4, len(x)))
+    stencils = {3: [(0, 1, 2)] * 2, 4: [(0, 1, 2, 3)] * 3,
+                6: [(0, 1, 2, 3), (0, 1, 2, 3), (1, 2, 3, 4), (2, 3, 4, 5), (2, 3, 4, 5)],
+                7: [(0, 1, 2, 3), (0, 1, 2, 3), (1, 2, 3, 4), (2, 3, 4, 5), (3, 4, 5, 6), (3, 4, 5, 6)]}[len(x)]
+    for j, (rows, stencil) in enumerate(zip(pieces, stencils, strict=True)):
         for g in range(len(x)):
             values = [sum(rows[k][g] * (x[c] - x[j]) ** k for k in range(4)) for c in stencil]
             assert values == [int(c == g) for c in stencil] if g in stencil else all(row[g] == 0 for row in rows)
@@ -519,7 +520,7 @@ def test_a_hidden_high_endpoint_leaves_the_local_argmin_and_no_test_reading_it_c
 
 
 @pytest.mark.parametrize("n", [16, 17])
-def test_sign_reach_holds_its_level_at_its_binomial_edge(n):
+def test_sign_tests_hold_their_level_at_the_binomial_edge(n):
     """Quadratic means, noise a per-seed tilt only: each seed's slope at the argmin m* is its tilt, so the slope sign test
     cuts m* (and every m past it) exactly when at least `sign_count`(n, level / 2) tilts are positive. The sign reach
     falls short of m* at that binomial rate b_n(k) (0.0106 at 16 seeds, 0.0245 at 17), within four Monte Carlo se on
@@ -535,7 +536,7 @@ def test_sign_reach_holds_its_level_at_its_binomial_edge(n):
         assert abs(misses - edge) <= band
 
 
-def test_sign_reach_holds_its_edge_when_missingness_depends_on_the_signs():
+def test_sign_tests_hold_their_edge_when_missingness_depends_on_the_signs():
     """The binomial-edge law at 16 seeds with the run at x = −7.5, which every test near m* = −7.83 reads, hidden in
     every seed whose tilt is negative (missing not at random: exactly the seeds that argue against a cut). The shipped
     sign reach, n counting every seed, still falls short of m* at b_16(13) = 0.0106; counting only the complete seeds
@@ -630,7 +631,8 @@ def test_optimum_drift_reads_a_missing_loss_by_signs_only_in_the_tests_that_read
         assert direction * (verdicts.argmin_reach(grid, hidden, direction, *levels, sign_level) - reach) <= 0
     curves[1] = grid, hidden
     found = verdicts.optimum_drift(curves, AXIS, TAU)
-    assert found["fixed"] and not found["t_alone"]["fixed"]
+    t_only = verdicts.optimum_drift(curves, AXIS, TAU, {**verdicts.DRIFT_LEVELS, "sign": 0})
+    assert found["fixed"] and not t_only["fixed"]
 
 
 def joint_scan(curves, weights, level, points=161):
@@ -685,6 +687,56 @@ def test_joint_reach_cuts_the_argmin_at_its_level():
                                             for k, m in enumerate(optima)], weights, spans, level, (theta,)) < theta
                       for i in range(draws)])
     assert abs(misses - level) <= 4 * math.sqrt(level * (1 - level) / draws)
+
+
+def joint_t_rejects(slopes, level):
+    """The one-sided t of T_s = Σ_k slopes[k][s] > 0 at ``level`` (seeds × widths' slope terms)."""
+    t = np.sum(slopes, axis=0)
+    return math.sqrt(len(t)) * t.mean() > stats.t.isf(level, len(t) - 1) * t.std(ddof=1)
+
+
+@pytest.mark.parametrize("scales", [(0.1, 1.0), (1.0, 0.1)])
+def test_joint_reach_holds_its_level_at_kinked_minima_at_knots(scales):
+    """V-shaped means of two scales at two widths, minima at the knots −8.5 and −7.5 (kinks), 8 seeds, noise 0.05, the
+    regions the single point m*: the bound falls below θ only where every piece pair holding m* is cut. The pair the
+    joint t reads validly (w_k > 0 the piece before the knot, w_k < 0 the one after) has a negative mean, so the level
+    holds; reading one fixed piece per width instead (both after the knot, or both before) rejects in most draws for
+    one of the two scale orders, so a one-piece bug fails this test."""
+    rng = np.random.default_rng(23)
+    x, optima, weights, level, draws = np.asarray(GRID), (-8.5, -7.5), np.array([-0.5, 0.5]), 0.05, 1000
+    pieces = verdicts._pieces(tuple(GRID))
+    after = [pieces[GRID.index(m)][1] for m in optima]    # slope at t = 0 of the piece after the knot
+    before = [pieces[GRID.index(m) - 1][1:].T @ [1, 2 * STEP, 3 * STEP**2] for m in optima]    # at t = h before it
+    theta, misses, one_piece = weights @ optima, 0, 0
+    for _ in range(draws):
+        curves = [(GRID, 1 + c * np.abs(x - m) + 0.05 * rng.standard_normal((8, len(GRID))))
+                  for c, m in zip(scales, optima)]
+        misses += verdicts.joint_reach(curves, weights, [(m, m) for m in optima], level, (theta,)) < theta
+        one_piece += max(joint_t_rejects([w * table @ side[k] for k, (w, (_, table)) in enumerate(zip(weights, curves))],
+                                         level) for side in (after, before))
+    assert misses / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
+    assert one_piece / draws > 0.5
+
+
+def test_joint_reach_holds_its_level_with_an_argmin_at_its_dropped_end():
+    """Width 0 (w < 0) falls over the whole span, so m*_0 is its top end, where its slope is −1 and w_0·S'_0 > 0; width
+    1 is a quadratic with per-seed tilts. With width 0 at its end the joint t drops its term: the bound falls below θ
+    only when the t of width 1's tilts rejects, so at most at the level, and it fires (the box holding the end also
+    holds points just inside it, so its bounds cover both statistics: conservative); keeping the term rejects in most
+    draws."""
+    rng = np.random.default_rng(24)
+    x, weights, level, draws = np.asarray(GRID), np.array([-0.5, 0.5]), 0.05, 2000
+    top, optimum = GRID[-1], -7.9
+    theta, misses, kept = weights @ (top, optimum), 0, 0
+    slope_at_top = verdicts._pieces(tuple(GRID))[-1][1:].T @ [1, 2 * STEP, 3 * STEP**2]
+    for _ in range(draws):
+        tilt = rng.standard_normal((8, 1))
+        curves = [(GRID, 1 - x + 0.05 * rng.standard_normal((8, len(GRID)))),
+                  (GRID, 1 + (x - optimum) ** 2 + tilt * (x - optimum))]
+        misses += verdicts.joint_reach(curves, weights, [(top, top), (GRID[0], GRID[-1])], level, (theta,)) < theta
+        kept += joint_t_rejects([weights[0] * curves[0][1] @ slope_at_top, weights[1] * tilt[:, 0]], level)
+    assert level / 4 <= misses / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
+    assert kept / draws > 0.5
 
 
 def test_drift_interval_is_the_t_interval_of_each_seeds_weighted_slope():

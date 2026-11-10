@@ -175,7 +175,7 @@ def theorem_15():
     weights = [float(a) for a in slope_weights(widths)]
     x = np.asarray(GRID)
     for lam in (0.0, 0.05, -0.1):
-        optima = [verdicts.spline_optimum(GRID, x**2 - 2 * (0.1 + lam * cw) * x) for cw in c]
+        optima = [verdicts.interpolant_optimum(GRID, x**2 - 2 * (0.1 + lam * cw) * x) for cw in c]
         if abs(np.dot(weights, optima) - lam) > 1e-9:
             return [f"D ≠ λ at λ = {lam}"]
     return []
@@ -317,7 +317,7 @@ def observed_contrasts(basis, losses):
 def t_reach(losses, tau):
     """#148's gate 2.1 on fully observed blocks: per width `verdicts.argmin_reach` (t's only, slope and gaps at LEVEL /
     (2W) each) toward each side, the OLS-weighted bounds within ±``tau`` (TOST); a diverged run or no interior minimum
-    fails. The shipped interpolant, not p38's not-a-knot spline: the calibration laws' argmins agree on both."""
+    fails. The shipped interpolant, not p38's not-a-knot spline: their argmins agree on the cubic laws only."""
     if not np.isfinite(losses).all():
         return False
     z = np.log2(WIDTHS) - np.mean(np.log2(WIDTHS))

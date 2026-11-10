@@ -231,15 +231,15 @@ def mean_curve_statistics(cube, grid, widths):
 
 def drifting_curves(grid, axis, curves, slope):
     """Each width's mean loss curve (``curves``: widths x lrs) shifted along log lr, a natural cubic spline of it read
-    at the grid plus a shift (extrapolated past the grid), the shift solved so its `verdicts.spline_optimum` lies on
+    at the grid plus a shift (extrapolated past the grid), the shift solved so its `verdicts.interpolant_optimum` lies on
     the line of ``slope`` per doubling through the widths' mean optimum: the mean of a drift ``slope`` (0: none)."""
     grid = np.asarray(grid, dtype=float)
-    optima = [verdicts.spline_optimum(grid, curve) for curve in curves]
+    optima = [verdicts.interpolant_optimum(grid, curve) for curve in curves]
     targets = np.mean(optima) + slope * (np.asarray(axis) - np.mean(axis))
     step, shifted = grid[1] - grid[0], []
     for curve, at, target in zip(curves, optima, targets):
         spline = CubicSpline(grid, curve, bc_type="natural")
-        shift = brentq(lambda d: verdicts.spline_optimum(grid, spline(grid + d)) - target,
+        shift = brentq(lambda d: verdicts.interpolant_optimum(grid, spline(grid + d)) - target,
                        at - target - step, at - target + step, xtol=1e-12)
         shifted.append(spline(grid + shift))
     return np.array(shifted)
@@ -265,23 +265,43 @@ def law_offsets():
 
 
 def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0):
-    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior minimum on the registered grid),
-    each shifted along log lr so its own argmin lies on the line of ``slope`` per doubling through ``centre``, with
-    noise covariance ``sigma`` and divergence probability ``diverge``. The estimand's argmins (`verdicts.spline_optimum`)
-    lie on the line for cubic shapes; on others they may not (the C⁰ interpolant's argmin jumps across knots), so
-    `gate_rates` reads the truth from the estimand."""
+    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior minimum on the registered grid), with
+    noise covariance ``sigma`` and divergence probability ``diverge``: at ``slope`` 0 each shifted along log lr so its
+    own argmin is ``centre``; otherwise the own argmins on a line through ``centre`` whose slope λ puts the estimand's θ
+    (`law_theta`) at ``slope``, or where θ jumps across it (the C⁰ interpolant's argmin jumps across knots) just on the
+    null side of the jump."""
     offsets = law_offsets()
     grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
     xs = np.linspace(grid[0], grid[-1], 3001)
-    axis = np.log2(widths)
-    means = []
-    for k, target in enumerate(centre + slope * (axis - axis.mean())):
-        i = int(np.argmin(shape(k, xs)))
+    axis = np.log2(widths) - np.mean(np.log2(widths))
+    own = []
+    for k in range(len(widths)):
+        i = int(np.clip(np.argmin(shape(k, xs)), 1, len(xs) - 2))
         slope_at = lambda x: shape(k, x + 1e-5) - shape(k, x - 1e-5)    # its root: the argmin, to ~1e-10
-        at = brentq(slope_at, xs[i - 1], xs[i + 1], xtol=1e-13)
-        means.append(shape(k, offsets - (target - at)))
-    return GateLaw(tuple(widths), offsets, np.array(means), np.asarray(sigma, dtype=float),
-                   np.broadcast_to(diverge, (len(widths), len(offsets))), np.full((len(widths), len(offsets)), np.inf))
+        own.append(brentq(slope_at, xs[i - 1], xs[i + 1], xtol=1e-13))
+
+    def law(drift):
+        means = np.array([shape(k, offsets - (centre + drift * z - at)) for k, (z, at) in enumerate(zip(axis, own))])
+        return GateLaw(tuple(widths), offsets, means, np.asarray(sigma, dtype=float),
+                       np.broadcast_to(diverge, (len(widths), len(offsets))), np.full((len(widths), len(offsets)), np.inf))
+
+    if slope == 0:
+        return law(0.0)
+    drift = brentq(lambda d: law_theta(law(d)) - slope, *sorted((0.0, 2 * slope)), xtol=1e-14)
+    step = math.ulp(drift) * 2**10
+    null = [d for d in (drift, drift + step, drift - step) if abs(law_theta(law(d))) >= abs(slope)]
+    if not null:
+        raise ValueError(f"no drift puts the estimand's θ on the null side of {slope}")
+    return law(null[0])
+
+
+def law_theta(law):
+    """θ = Σ a_k m*_k of ``law``'s mean on the registered grid (`verdicts.interpolant_minimum`)."""
+    grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
+    index = [int(np.argmin(np.abs(law.offsets - x))) for x in grid]
+    z = np.log2(law.widths) - np.mean(np.log2(law.widths))
+    return float(sum(z_k / (z @ z) * verdicts.interpolant_minimum(grid, mean[index])[0]
+                     for z_k, mean in zip(z, law.mean)))
 
 
 def _cubic(scale):
@@ -336,11 +356,12 @@ def calibration_rows(names, seed_counts, reps, record=None, seed=7):
             law = calibration_law(name, slope, record)
             return [gate_rates(law, n, reps, seed, test=test) for n in seed_counts]
 
-        size = [max(r["null pass"] or 0.0 for r in rates(slope, test))
+        size = [max((r["null pass"] for r in rates(slope, test) if r["null pass"] is not None), default=None)
                 for slope, test in ((tau, "fixed"), (-tau, "fixed"), (0.0, "falls"))]
+        size = ["–" if rate is None else f"{rate:.3f}" for rate in size]    # –: no draw in the null
         power = rates(0.0, "fixed")
         se = math.sqrt(CALIBRATION_LEVEL * (1 - CALIBRATION_LEVEL) / reps)
-        rows.append(f"| {name} | {size[0]:.3f} / {size[1]:.3f} | {size[2]:.3f} | {se:.4f} | "
+        rows.append(f"| {name} | {size[0]} / {size[1]} | {size[2]} | {se:.4f} | "
                     + " | ".join(" / ".join(f"{r[key]:.2f}" for r in power) for key in ("pass", "beyond t", "diverged"))
                     + " |")
     return rows
@@ -355,7 +376,7 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
     """{"pass", "beyond t", "diverged", "diverged seeds", "null", "null pass"}: over ``reps`` draws of ``law``'s runs,
     W's widths and seeds 1..n + 1 standing in for the protocol's, the rate at which the collector (`collect._arm21`;
     Engine rows for ``test`` "fixed", SP rows for "falls") passes gate 2.1, the rate of passes the t bounds alone would
-    not give (`optimum_drift`'s "t_alone"), the share of draws with a compared run diverged inside seed 1's block, the
+    not give (`optimum_drift` with no sign tests), the share of draws with a compared run diverged inside seed 1's block, the
     mean count per width of compared seeds with such a run, the share of draws whose truth is in the test's null, and
     the pass rate among those. The runs are the sweep's: seed 1 on the registered grid plus `sweep.extension_lrs`, the
     compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of `verdicts.interpolant_minimum`'s
@@ -397,12 +418,14 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
                 block = sweep.finite_block([r["log2_lr"] for r in first], [analyze.measured_loss(r) for r in first])
                 runs += first + [row(k, lr, i) for i in range(1, n + 1) for lr in block]
                 blocks.append(block)
-            status, _, found = collect._arm21(runs, arch, arm)
+            status, _, _ = collect._arm21(runs, arch, arm)
             passed = status == "PASS"
             truth = sum(a_k * optimum(k, tuple(block)) for k, (a_k, block) in enumerate(zip(a, blocks)))
             null = bool(abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9)
             hits["pass"] += passed
-            hits["beyond t"] += passed and not found["t_alone"][test]
+            hits["beyond t"] += passed and not verdicts.optimum_drift(
+                collect._seed_curves(runs, arch, arm, sweep.w_compared_seeds()), np.log2(law.widths), tau,
+                {**verdicts.DRIFT_LEVELS, "sign": 0})[test]
             lost = [(~np.isfinite(losses[1:, k, [index[x] for x in grid]])).any(axis=1).sum()
                     for k, grid in enumerate(blocks)]    # per width, the compared seeds with a diverged run
             hits["diverged"] += any(lost)

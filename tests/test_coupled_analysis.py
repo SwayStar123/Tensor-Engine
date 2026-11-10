@@ -328,9 +328,9 @@ def cubics(asymmetry, shifts=(0.2, -0.1, 0.15)):
 
 @pytest.mark.parametrize("slope", [0.0, 0.125, -0.3])
 @pytest.mark.parametrize("asymmetry", [(0.0, 0.0, 0.0), (0.0, 0.8, -0.8)])
-def test_drifting_curves_put_the_spline_optima_on_the_drift_line_through_their_mean(slope, asymmetry):
+def test_drifting_curves_put_the_interpolant_optima_on_the_drift_line_through_their_mean(slope, asymmetry):
     curves = coupled_optimum.drifting_curves(GRID, AXIS, cubics(asymmetry), slope)
-    optima = [verdicts.spline_optimum(GRID, curve) for curve in curves]
+    optima = [verdicts.interpolant_optimum(GRID, curve) for curve in curves]
     assert np.diff(optima) == pytest.approx([slope, slope], abs=1e-9)    # AXIS steps by one doubling
     assert np.mean(optima) == pytest.approx(V0 + 0.25 / 3, abs=1e-9)    # the cubics' own minima, exact for the spline
 
@@ -420,9 +420,10 @@ def test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missi
              "val_loss": None if (seed, x) == (2, grid[-1]) else 1 + 2 * (x - grid[3]) ** 2 + 1e-3 * seed,
              "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid
             for seed in range(1, 18)]
-    status, _, found = collect._arm21(runs, "llama", "engine")
-    assert status == "PASS" and not found["t_alone"]["fixed"]
-    assert all(math.isinf(table[0][-1]) for _, table in collect._seed_curves(runs, "llama", "engine", range(2, 18)))
+    assert collect._arm21(runs, "llama", "engine")[0] == "PASS"
+    curves = collect._seed_curves(runs, "llama", "engine", range(2, 18))
+    t_only = verdicts.optimum_drift(curves, np.log2(sweep.PROTOCOL["widths"]), TAU, {**verdicts.DRIFT_LEVELS, "sign": 0})
+    assert not t_only["fixed"] and all(math.isinf(table[0][-1]) for _, table in curves)
 
 
 def test_gate_pipeline_holds_its_level_when_divergence_depends_on_the_loss():
@@ -1062,6 +1063,13 @@ def test_calibration_laws_build_at_the_registered_widths_and_a_cell_runs(name):
     rows = coupled_optimum.calibration_rows([name], [2, 3], 4)
     assert len(rows) == 1 and rows[0].startswith(f"| {name} | ")
     assert rows[0].count("/") == 4    # the size pair, the two counts' pass, beyond-t and divergence rates
+
+
+def test_calibration_rows_print_a_dash_where_no_draw_is_in_the_null(monkeypatch):
+    """A size cell with no null draw has no rate: it prints –, not 0.000."""
+    rates = {"pass": 0.0, "beyond t": 0.0, "diverged": 0.0, "diverged seeds": 0.0, "null": 0.0, "null pass": None}
+    monkeypatch.setattr(coupled_optimum, "gate_rates", lambda *args, **kwargs: rates)
+    assert coupled_optimum.calibration_rows(["cubic"], [2], 4)[0].startswith("| cubic | – / – | – | ")
 
 
 def test_calibration_counts_reach_power_at_two_seeds_on_a_nearly_noiseless_law(monkeypatch):
