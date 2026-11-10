@@ -368,7 +368,8 @@ def test_linear_branch_keeps_mu_and_eps_and_raises_the_lr_by_root_counted_rank()
         assert linear_rules[name].lr == polar_rules[name].lr + rank / 2, name
         assert linear_rules[name].weight_decay == polar_rules[name].weight_decay - rank / 2, name
         branch = orthogonal_saturated_branch() if rank == ONE else ORTHOGONAL_LINEAR_BRANCH   # a fixed rank stays polar
-        assert branch in linear.param_stated[name], name
+        entailed = LINEAR.transform_for(param, geometry[name]).capture_entailed(geometry[name])  # a fixed fan's capture
+        assert (branch in linear.param_stated[name]) != (branch in entailed), name
         grown += rank != ONE
         assert linear.capture[name] == polar.capture[name], name      # the gradient's flat spectrum: same capture
     assert grown == 1
