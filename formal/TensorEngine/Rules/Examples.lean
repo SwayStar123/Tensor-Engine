@@ -53,8 +53,9 @@ end Mlp2
     growing number of positions, width scaling d_model and the heads) with the parameterization `solve.derive_for`
     finds for Adam under the default assumptions, its attention read coherent (q, k and v of one token input meet
     across the keys: `Assumptions.coherent_averages`) with the score-value covariance read over the lookup's d_model
-    features (`Assumptions.across_overlaps`, P^1/2 = width^-1/2; the logits are attend's third operand); checked equal
-    to solve's evaluation by the differential test (`sweep_builtin name=attn_plain_adam`). -/
+    features (`Assumptions.across_overlaps`, P^1/2 = width^-1/2; the logits are attend's third operand);
+    equal to solve's evaluation where one power law, a componentwise bound where piecewise, by the differential test
+    (`sweep_builtin name=attn_plain_adam`). -/
 namespace Attn
 
 def assumptions : Assumptions :=
@@ -165,6 +166,7 @@ def ops : List GOp :=
    plain "contract" "scores" [7, 8] (over := some Exp.one) (keys := some Exp.one) (queries := some Exp.one)
      (factor := some Exp.one),
    plain "softmax" "probs" [9] (keys := some Exp.one),
+   -- attend: `inputSizes` are the op's inputs (weights, values); `inputs` adds the logits operand (`rules.operands`)
    { plain "attend" "attn" [10, 6] (keys := some Exp.one) (queries := some Exp.one) with inputs := [10, 6, 9] },
    plain "reshape" "merge" [11],
    linear "W_o" 12 (width 1) (width 1) (width (-1/2)) (width (-1)),
