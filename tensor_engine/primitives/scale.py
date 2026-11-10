@@ -29,6 +29,11 @@ class Scale(Primitive):
     affine = True
     output_factor = True
 
+    def outside_program(self, op):
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            return f"scale {op.output.name}: a fixed table's entries multiply it"
+        return None             # a scalar multiple
+
     def axis_links(self, op):
         return same_axes(op, [0])
 

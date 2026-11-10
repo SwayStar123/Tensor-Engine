@@ -228,27 +228,30 @@ def _carried(derivation, stated):
     return carry
 
 
-def _readout_chain(cut=None, out_width=0, zero_init=True):
+def _readout_chain(cut=None, out_width=0, zero_init=True, act="tanh"):
     """x -> V -> W -> tanh -> zero-init R: W^T g carries a coherent Z-dot term (g is built through R's grown part from
     tanh(W V x)), so V's gradient rests on the CLT reading of W^T g. ``cut``: V or W frozen, or V's output detached;
-    ``out_width``: R's fan-out's width exponent (0: a fixed readout)."""
+    ``out_width``: R's fan-out's width exponent (0: a fixed readout); ``act``: the activation."""
     from tensor_engine import Graph
     g = Graph()
     d_in, n, out = g.dim("in"), g.dim("hidden", width=1), g.dim("out", width=out_width)
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     if cut == "stop_gradient":
         h = g.stop_gradient(h, "h_detached")
-    g.loss(g.linear(g.act(g.linear(h, n, "W"), "tanh", "h"), out, "R", zero_init=zero_init))
+    g.loss(g.linear(g.act(g.linear(h, n, "W"), act, "h"), out, "R", zero_init=zero_init))
     if cut in ("frozen", "frozen W"):
         g.freeze("V" if cut == "frozen" else "W")
     return g
 
 
-@pytest.mark.parametrize("gradient_scale", ["init", "training"])
-def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
+def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading():
     """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
-    a zero-init R reads no random backward. Nothing structural exempts it: at init too."""
-    assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale=gradient_scale)) == {"V"}
+    a zero-init R reads no random backward. Trained under Adam (no step linear in the gradient) it is stated; at init
+    the tanh chain's reading is covered by the sandwich (`provenance.transpose_bounds`), a relu chain's is not."""
+    init = Assumptions(gradient_scale="init")
+    assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale="training")) == {"V"}
+    assert _carriers(_readout_chain(), assumptions=init) == set()
+    assert _carriers(_readout_chain(act="relu"), assumptions=init) == {"V"}
 
 
 def test_derive_reports_the_backward_regimes_without_an_optimizer():

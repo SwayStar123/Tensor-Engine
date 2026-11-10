@@ -76,6 +76,11 @@ class Residual(Primitive):
     constant_param = True                   # starts at ones
     stream_role = "update"
 
+    def outside_program(self, op):
+        if _normalized(op):
+            return f"residual {op.output.name}: a normalised stream update (not classified)"
+        return None             # x + k f, f scaled by its gain
+
     def axis_links(self, op):
         links = same_axes(op, [0, 1])
         if op.param is None:

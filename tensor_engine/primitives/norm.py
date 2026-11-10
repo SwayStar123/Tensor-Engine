@@ -136,6 +136,14 @@ class Norm(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
+    def outside_program(self, op):
+        # x / sqrt(m + eps) (m an average of x^2 or a centred one) is pseudo-Lipschitz in x and m for eps > 0; an l2
+        # norm's m sums its entries, so its eps vanishes against a growing sum; a clamp has a kink
+        l2_growing = op.attrs.get("norm_kind", "rms") == "l2" and op.attrs["over"].size != ONE
+        if not self.floored(op) or op.attrs.get("clamp") or l2_growing:
+            return f"norm {op.output.name}: its denominator is not bounded below by a fixed eps"
+        return None
+
     def stated(self, op, assumptions=None):
         layer = op.attrs.get("norm_kind", "rms") == "layer"
         return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())

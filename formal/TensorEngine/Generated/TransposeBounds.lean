@@ -6,7 +6,8 @@ open Finset
 namespace TensorEngine
 
 /-- A transposed use whose matrix's forward uses all came first (P39, ordered sandwich), in a real inner product space (the width limit's L² over the limit row map's Gaussians): ξ_t the forward uses' Gaussians and dir_t their Gram-Schmidt directions (nonzero pivots), both orthonormal; X the use's input; H its Gaussian part, orthogonal to every dir_t, with ‖H‖² = ρ ‖X‖² (ρ = fan_out / fan_in). Then Z = H + ρ Σ_t ⟨ξ_t, X⟩ dir_t, the use with its Z-dot term, has ‖Z‖² = ρ ‖X‖² + ρ² P with P = Σ_t ⟨ξ_t, X⟩² ≤ ‖X‖² (Bessel): ρ ‖X‖² ≤ ‖Z‖² ≤ ρ (1 + ρ) ‖X‖², within [1, 1 + ρ] of the CLT size. For ρ > 0 the Z-dot term vanishes iff every ⟨ξ_t, X⟩ = 0, the lower bound is attained iff so, the upper iff X = Σ_t ⟨ξ_t, X⟩ ξ_t. Witness (`TransposeBounds.sandwich_witness`): the limit of the loss |W y|² / 2 at ρ = 4, where the Z-dot term's mean square is ρ times the CLT term's. Not formalised: that the limit row map has this form (H independent of the forward directions, zero-pivot Gaussians not meeting X); fixed aspect ratio, width limit.
-    Used by: RANDOM_BACKWARD_INDEPENDENCE (special case: its reading under per-matrix ordering); read by no rule. -/
+    Used by: provenance.transposed_bound (the init reading of claims.LINEAR_BACKWARD_RANDOM: RANDOM_BACKWARD_INDEPENDENCE not stated where provenance.transpose_bounds decides the hypotheses).
+    Read by (generated): provenance.transposed_bound. -/
 def transpose_sandwich_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (ρ : ℝ),
     Orthonormal ℝ ξ → Orthonormal ℝ dir → (∀ t, inner ℝ H (dir t) = 0) → ‖H‖ ^ 2 = ρ * ‖X‖ ^ 2 →
@@ -20,7 +21,8 @@ def transpose_sandwich_identity : Prop :=
       (‖H + ρ • ∑ t, inner ℝ (ξ t) X • dir t‖ ^ 2 = ρ * (1 + ρ) * ‖X‖ ^ 2 ↔ X = ∑ t, inner ℝ (ξ t) X • ξ t))
 
 /-- A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t the opposite orientation's Gaussians and directions (orthonormal), X the use's input, H its Gaussian part with ‖H‖² = q ‖X‖² (q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out forward, fan_out / fan_in transposed), with no orthogonality between H and the directions. Then Z = H + √(q h) Σ_t ⟨ξ_t, X⟩ dir_t has q (1 - √h)_+² ‖X‖² ≤ ‖Z‖² ≤ q (1 + √h)² ‖X‖². Witness (`TransposeBounds.unordered_witness`): the limit of a square W used transposed, forward, then transposed on X = h - c: ‖Z‖² / ‖X‖² = ((2 - c)² + 1) / ((1 - c)² + 1), 1/2 at c = 2 (below the ordered lower end), 5/2 at c = 0 (above the ordered upper end). The lower constant, 0 for h >= 1, is approached only as programs lengthen (P39, witnessed for square W). Not formalised: the limit row map's form.
-    Used by: RANDOM_BACKWARD_INDEPENDENCE (special case: its upper side in any order of uses); read by no rule. -/
+    Used by: provenance.transposed_bound (the trained reading of claims.LINEAR_BACKWARD_RANDOM: above at most a constant, its lower side stated, assumptions.random_backward_uncancelled).
+    Read by (generated): provenance.transposed_bound, provenance.backward_regimes. -/
 def transpose_unordered_identity : Prop :=
   ∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E] {ι : Type} [Fintype ι] (ξ dir : ι → E) (X H : E) (q h : ℝ),
     Orthonormal ℝ ξ → Orthonormal ℝ dir → 0 ≤ q → 0 ≤ h → ‖H‖ ^ 2 = q * ‖X‖ ^ 2 →

@@ -378,17 +378,29 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
-    "exceeds it by more than a constant. Proved end to end (Gaussian init, width limit) for a matrix used at most once "
-    "forward then once transposed. In the width limit at fixed rho = fan_out / fan_in (P39, Lean: the algebraic "
-    "cores) the mean square is within [1, 1 + rho] of the CLT size when every forward use of W0 precedes every "
-    "transposed one (a forward then a backward pass at init, any reuse): no cancellation, but the Z-dot term can "
-    "reach rho times the CLT term; in any order within [(1 - rho^1/2)_+^2, (1 + rho^1/2)^2], so a square W0 reused "
-    "on inputs built from W0^T (a training step, a transposed use in the forward pass) can cancel it, towards 0 as "
-    "programs lengthen (the lower constant is 0 for every fan_out >= fan_in). A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
-    "(claims.PROPAGATION_SPLIT).",
+    "exceeds it by more than a constant. Not stated at an init reading `provenance.transpose_bounds` covers (P39's "
+    "sandwich, claims.TRANSPOSE_SANDWICH: a finite program at fixed rho = fan_out / fan_in, every forward use of a "
+    "Gaussian W0 in one orientation: within [1, 1 + rho] of the CLT size); a trained reading it covers keeps only its "
+    "lower side (`random_backward_uncancelled`). Stated where those hypotheses fail: a growing depth, count or "
+    "non-width axis (P51's open depth-uniform extension), an op outside the class, a growing fan ratio (only the "
+    "operator-norm bound when fan-out <= fan-in, claims.PROPAGATION_SPLIT), a non-Gaussian or reused-copy W0, or W0 "
+    "used in both orientations at init, where a square W0 can cancel it (claims.TRANSPOSE_UNORDERED).",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich", "transpose_unordered"),
 )
+
+
+def random_backward_uncancelled(uses) -> Stated:
+    """The lower side of trained backward products the any-order bound covers (`provenance.transposed_bound`);
+    ``uses``: each use (its output, its matrix)."""
+    return Stated("trained random backward non-cancellation",
+                  f"{'; '.join(sorted(set(uses)))}: each trained backward product W0^T g, read at its CLT size "
+                  "(claims.LINEAR_BACKWARD_RANDOM), is at most (1 + rho^1/2)^2 times it in the width limit "
+                  "(claims.TRANSPOSE_UNORDERED, `provenance.transpose_bounds`), assumed not to fall below it by more "
+                  "than a constant: in any order of uses a square W0 can cancel it (P39; after one SGD step the reused "
+                  "ratio is 2/5, P48).",
+                  consequence=("transpose_unordered",))
+
 
 BACKWARD_ALIGNMENT = Stated(
     "backward alignment",

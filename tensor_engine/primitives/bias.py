@@ -26,6 +26,9 @@ class Bias(Primitive):
     equivariant = True
     affine = True
 
+    def outside_program(self, op):
+        return None             # x + b, b zero or a Gaussian vector
+
     def axis_links(self, op):
         links = same_axes(op, [0])
         if op.attrs.get("param_slice") is not None:     # a slice of a larger stored bias: its axis is another space

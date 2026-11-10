@@ -35,6 +35,9 @@ class Gain(Primitive):
     affine = True
     constant_param = True                   # starts at ones
 
+    def outside_program(self, op):
+        return None             # a product with the gain's entries
+
     def axis_links(self, op):
         axes = parameter_axes(op.inputs[0].dims, op.param.out_dims, op.output.name)     # as executed (`aligned`)
         return same_axes(op, [0]) + [[("param", "out_dims", j), ("in", 0, k)] for j, k in enumerate(axes)]
