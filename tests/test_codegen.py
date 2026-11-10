@@ -15,6 +15,7 @@ from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.codegen import generate
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
+from tensor_engine.solve import PRODUCT_KEPT_KINDS
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
@@ -40,13 +41,17 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
                     base_weight_decay=base_weight_decay,
                     numeric_scales=scales, init_law=init_law, base_betas=(0.9, 0.99))
-    assert code.stated == stated(init_law, traced.graph) + plan_stated(code.init)
+    law = stated(init_law, traced.graph) + plan_stated(code.init)
+    assert code.stated[:len(law)] == law        # then the rules' (`Traced.init_`, below)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
 
     # init: the same tensors, bit for bit (same RNG calls in the same order)
-    engine = _states_after(lambda m: traced.init_(m, rules, {"width": width, **depths}, init_law), model, 0)
+    told = []
+    engine = _states_after(lambda m: told.extend(traced.init_(m, rules, {"width": width, **depths}, init_law)),
+                           model, 0)
+    assert code.stated == tuple(told)       # what init_ returns
     ours = _states_after(generated["init_"], model, 0)
     assert engine.keys() == ours.keys()
     for k in engine:
@@ -90,6 +95,8 @@ def test_readme_mlp():
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8)
     assert code.load()["PRODUCT_KEPT"] == {}       # jointly checked: no premise
+    kinds = {s.name for s in traced.init_(MLP(1024), rules, {"width": 1024})} | {s.name for s in code.stated}
+    assert not kinds & set(PRODUCT_KEPT_KINDS)
 
 
 def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeypatch):
@@ -111,6 +118,12 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
     assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
                for premises in kept.values())
     assert f"premises qualifying its coefficients above ({solver.PRODUCT_KEPT})" in code.source()
+    # and what a user calling init_ (or reading Generated.stated) is told the coefficients rest on
+    premises = [s for s in traced.init_(MLP(1024), rules, {"width": 1024}) if s.name in PRODUCT_KEPT_KINDS]
+    assert len(premises) == len(set(premises)) == len(rules)      # one per parameter, each once
+    assert set(premises) == {s for r in rules.values() for s in r.product_kept}
+    assert all("injected" in s.statement for s in premises)
+    assert [s for s in code.stated if s.name in PRODUCT_KEPT_KINDS] == premises
 
 
 @pytest.mark.parametrize("init_law", ["gaussian", "uniform", "orthogonal"])

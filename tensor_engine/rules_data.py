@@ -12,7 +12,7 @@ from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
-from .parameterization import Gauge, MultiplierFree, Rule, Status, parameterize
+from .parameterization import PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
@@ -352,7 +352,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
-            elif premises:              # qualified by its rule's premises (`Rule.product_kept`)
+            elif premises and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.product_kept`)
                 entries[coefficient] = {"status": "per_axis_product", "expression": _expression(value),
                                         "premises": premises, "depends_on": list(provenance[name][coefficient])}
             else:
@@ -460,7 +460,6 @@ def load_rules(data: Mapping) -> LoadedRules:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
         assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
         premises = [item.name for item in assumes if item.name in PRODUCT_KEPT_KINDS]
-        valued = "per_axis_product" if premises else "exponent"     # the status its rests_on gives a value
         try:
             rule_status = Status(parameter["status"])
         except ValueError:
@@ -470,8 +469,11 @@ def load_rules(data: Mapping) -> LoadedRules:
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
             status = entry["status"]
-            if status == valued:
-                if premises and entry["premises"] != premises:
+            qualified = bool(premises) and coefficient in PRODUCT_COEFFICIENTS     # `Rule.product_kept`
+            if status == ("per_axis_product" if qualified else "exponent"):
+                if qualified and "premises" not in entry:
+                    raise ValueError(f"{name}.{coefficient}: missing premises")
+                if qualified and entry["premises"] != premises:
                     raise ValueError(f"{name}.{coefficient}: premises {entry['premises']!r} are not its rests_on's "
                                      f"{premises!r}")
                 values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")

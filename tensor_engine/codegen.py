@@ -40,7 +40,7 @@ from .assumptions import Stated
 from .exponents import Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import Rule, unreached_stated
+from .parameterization import Rule, product_kept_stated, rule_for, unreached_stated
 from .sde import Undetermined
 from .solve import PRODUCT_KEPT
 
@@ -156,8 +156,8 @@ class Generated:
     name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
     ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
     param group (its torch parameter ``name`` and scalar hyperparameters). ``product_kept``: torch parameter name ->
-    the premises qualifying its coefficients (`Rule.product_kept`). ``stated``: what the init law's limits and the init
-    plan assume (`Traced.init_`'s return; not part of the generated file)."""
+    the premises qualifying its coefficients (`Rule.product_kept`). ``stated``: what the init law's limits, the init
+    plan and the coefficients assume (`Traced.init_`'s return; not part of the generated file)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
@@ -254,9 +254,11 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
 
     note = f"scale {dict(scale)}"
     product_kept = {}
-    for stored_name, _ in model.named_parameters():
+    for stored_name, p in model.named_parameters():
         name = original_parameter_name(stored_name)
-        premises = rules[engine].product_kept if (engine := traced.engine_name(name)) in rules else ()
+        if (engine := traced.engine_name(name)) not in traced.graph.params:
+            continue                # the graph leaves it out (a frozen zero bias): no coefficient to qualify
+        premises = rule_for(rules, engine, p.requires_grad).product_kept
         if premises:
             product_kept[name] = tuple(f"{item.name}: {item.statement}" for item in premises)
     parameter_multipliers = traced.parameter_multipliers(model, rules, ratios)
@@ -276,4 +278,5 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     return Generated(init=tuple(init), multipliers=multipliers, factors=free,
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
                      groups=tuple(groups), product_kept=product_kept, note=note,
-                     stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules))
+                     stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules)
+                     + product_kept_stated(rules))

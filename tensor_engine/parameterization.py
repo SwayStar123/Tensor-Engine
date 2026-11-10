@@ -100,14 +100,23 @@ class Rule:
 
     @property
     def product_kept(self) -> tuple[Stated, ...]:
-        """The premises (of ``assumes``) under which its coefficients are a per-axis product whose joint optimality is
-        not checked (`solve.PRODUCT_KEPT_KINDS`): every coefficient is qualified by them. Empty: none."""
+        """The premises (of ``assumes``) under which its sigma / mu / alpha are a per-axis product whose joint
+        optimality is not checked (`solve.PRODUCT_KEPT_KINDS`): they qualify its `PRODUCT_COEFFICIENTS`. Empty: none."""
         return tuple(s for s in self.assumes if s.name in PRODUCT_KEPT_KINDS)
+
+
+# the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
+PRODUCT_COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay")
 
 
 def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
     """`UNREACHED_PARAMETER`, if any of ``rules`` is for such a parameter."""
     return (UNREACHED_PARAMETER,) if any(r.status is Status.UNREACHED for r in rules.values()) else ()
+
+
+def product_kept_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
+    """Every premise qualifying any of ``rules``' coefficients (`Rule.product_kept`), once each."""
+    return tuple(dict.fromkeys(s for r in rules.values() for s in r.product_kept))
 
 
 def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
@@ -228,7 +237,7 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    coefficients are qualified (`Rule.product_kept`)."""
+    `PRODUCT_COEFFICIENTS` are qualified (`Rule.product_kept`)."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
