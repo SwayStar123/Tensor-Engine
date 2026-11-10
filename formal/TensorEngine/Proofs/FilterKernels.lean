@@ -226,7 +226,7 @@ lemma rademacher_witness :
     split_ifs <;> exact sgn_abs _
   have hL2 : ∀ k, MemLp (ξ k) 2 := fun k =>
     MemLp.of_bound (measurable_of_finite _).aestronglyMeasurable 1
-      (Filter.Eventually.of_forall fun ω => by rw [Real.norm_eq_abs, habs]) 
+      (Filter.Eventually.of_forall fun ω => by rw [Real.norm_eq_abs, habs])
   have hm : ∀ k, ∫ ω, ξ k ω = 0 := fun k => by
     fin_cases k
     · simpa [ξ] using integral_fst (fun x => x)
