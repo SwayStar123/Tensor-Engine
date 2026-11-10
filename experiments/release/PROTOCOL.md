@@ -507,7 +507,7 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
   ≈ 0.003 GPU-h for Llama's pilot and gate (0.03 GPU-s per 4096 measurement), ≈ 0.08 for DeepSeek's pilot and ≈ 0.28 for its gate: start-up and launch overhead dominate these runs and are not measured on a GPU (Stage 1b's throughput is
   not theirs). Measured on CPU (2 threads of a loaded 4-core box, 2026-11-09), one measurement takes 0.3 / 0.5 / 1.6
   / 4.8 / 18 / 71 s at Llama 128–4096 and 2.2 / 3.7 / 7.5 / 17 / 50 s at DeepSeek 128–2048: Llama's pilot and gate
-  ≈ 6 CPU-h at 24 + 56 seeds. Derivations and probes per coord run: Running on JUPITER, Stage 1a.
+  ≈ 6 CPU-h at 27 + 56 seeds. Derivations and probes per coord run: Running on JUPITER, Stage 1a.
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
