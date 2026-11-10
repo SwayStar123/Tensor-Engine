@@ -3,14 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-10 — Boundary avoidance is stated refuted where the margin read vanishes with two members unselected
+## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
 
-p25 / #143's action items. `solve._report_boundaries` reads each re-selecting op's `margin_reads` regime off the final
-scales: vanishing on a ray, no selection bias, N - k >= 2 at the base build and only the route moving the ranking (no
-other reader or parameter use, over ids or growing-feature inputs) state BOUNDARY_AVOIDANCE_REFUTED (task 95's measured
-tie, not proved), else BOUNDARY_AVOIDANCE, each naming its ops; a report on the final scales, so `held_reading` keeps
-it. An auxiliary loss on the scores leaves a cutoff gap >= 4.7 eta after one SGD step (Codex review of #177). Derivation golden: 15 moe /
-moe_unnormalized cases refuted (router init n^-1), the 5 init_grads ones not (init n^-1/2: no vanishing margin).
+#177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
+route its ranking's only mover. Two Codex reviews found graphs meeting every guard whose cutoff stays uncontested: an
+auxiliary loss on the scores (gap >= 4.7 eta), fixed member values on sigmoid scores (gap >= eta/4 for every initial
+selection), a `feature_softmax` denominator (the selection flips after one step), and a loss on the pre-bias logits
+behind a trained bias. So boundary avoidance stays stated on every route, with task 95's tie (slopes -0.46 / -0.50 vs
+-1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
 ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
 

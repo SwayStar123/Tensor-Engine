@@ -74,9 +74,8 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
-from .assumptions import (BOUNDARY_AVOIDANCE, BOUNDARY_AVOIDANCE_REFUTED, DEPTH_COHERENCE, EXACT_CANCELLATION,
-                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
+from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
+                          GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
                           ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
                           attained_divisors, entry_name, held, name_fields, one_sided_gradient_coefficients,
@@ -94,7 +93,7 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .param_geometry import ParamGeometry, is_lookup_input, param_geometry, use_norm
+from .param_geometry import ParamGeometry, param_geometry, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
@@ -2696,7 +2695,6 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             for name, gradient in steps.eps_gradients.items():
                 derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
-        _report_boundaries(graph, derivation)
         for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
@@ -4257,59 +4255,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             raise DerivationError(f"the streams read at their start's change did not settle: {starts}")
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
-    _report_boundaries(graph, derivation)
     return derivation
-
-
-def _report_boundaries(graph: Graph, derivation: Derivation) -> None:
-    """States boundary avoidance (`BOUNDARY_AVOIDANCE`) for every re-selecting op, a report on the final scales, refuted
-    (`BOUNDARY_AVOIDANCE_REFUTED`) where task 95's tie applies: the margin read (`margin_reads`) vanishes on some ray,
-    no selection bias, at least two ranked members unselected at the base build, and only the route moving the ranking
-    (`_ranking_moved_by_route_only`); where routes differ, each statement names the ops it covers."""
-    reselecting = {op.output.name: op for op in graph.ops if rules.reselects(op)}
-    if not reselecting:
-        return
-    margins = {(name, rules.operands(op)[-1].name) for name, op in reselecting.items()}
-    vanishing = {read.op for read, ray in derivation.regimes().items()
-                 if (read.op, read.tensor) in margins and read.diagnostic and ray not in (None, "unknown")}
-    refuted = sorted(name for name, op in reselecting.items()
-                     if name in vanishing and not op.attrs.get("selection_bias") and _unselected(graph, op) >= 2
-                     and _ranking_moved_by_route_only(graph, op))
-    kept = sorted(reselecting.keys() - set(refuted))
-    derivation.stated += tuple(
-        s if names == sorted(reselecting) else replace(s, statement=f"{', '.join(names)}: {s.statement}")
-        for s, names in ((BOUNDARY_AVOIDANCE, kept), (BOUNDARY_AVOIDANCE_REFUTED, refuted)) if names)
-
-
-def _ranking_moved_by_route_only(graph: Graph, op: Op) -> bool:
-    """Whether only ``op``'s own step moves its ranking's unselected members: the order-preserving chain from the ranking
-    tensor to the ranked input read by nothing else (no loss either), its producer a trained parameter's only use, and
-    the ranking reading only ids or inputs whose features grow (a fixed-size input's Gram across positions is Theta(1),
-    a common score update)."""
-    chain, t = [rules.ranked(op)], rules.ranked(op)
-    while t is not rules.ranking_tensor(rules.ranked(op)):
-        t = t.producer.inputs[0]
-        chain.append(t)
-    readers = {name: [o for o in graph.ops if any(x.name == name for x in o.inputs)] for name in (x.name for x in chain)}
-    expected = [op] + [x.producer for x in chain[:-1]]
-    if any(readers[x.name] != [reader] or x in graph.loss_inputs for x, reader in zip(chain, expected)):
-        return False
-    param = chain[-1].producer.param if chain[-1].producer is not None else None
-    if param is None or not param.trainable or sum(o.param is param for o in graph.ops) != 1:
-        return False
-    from .provenance import count_grows, init_provenance      # cycle: provenance imports solve
-    inputs = init_provenance(graph).reads[chain[-1].name]
-    return all(is_lookup_input(graph.tensors[name]) or count_grows(graph.tensors[name].size) for name in inputs)
-
-
-def _unselected(graph: Graph, op: Op) -> int:
-    """How many members of the dim it ranks (its ranked input's last) a re-selecting op leaves unselected at the base
-    build: that dim's base size less its ``top`` base count (`Primitive.base_counts`)."""
-    members = rules.ranked(op).dims[-1].base_size
-    top = next((count.base for count in primitives.of(op).base_counts(op, graph) if count.input == "top"), None)
-    if members is None or top is None:
-        raise DerivationError(f"{op.output.name}: re-selects without a base size for its ranked dim or a top count")
-    return members - top
 
 
 def _report_balls(graph: Graph, derivation: Derivation) -> None:
