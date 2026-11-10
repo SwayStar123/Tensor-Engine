@@ -8,15 +8,11 @@ import Mathlib.Analysis.InnerProductSpace.Basic
 
 set_option linter.unusedSectionVars false
 
-
 open scoped ENNReal
 
 noncomputable section
 
 namespace TensorEngine.DepthRay
-
-open Programs (Idx stdG matsLaw)
-open Programs.Stab (ms_nonneg)
 
 /-- The Euler recursion q_{l+1} = q_l + c² F(q_l). -/
 def qseq (c : ℝ) (F : ℝ → ℝ) (q0 : ℝ) : ℕ → ℝ

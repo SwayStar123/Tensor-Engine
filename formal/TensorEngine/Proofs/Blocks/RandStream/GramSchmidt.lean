@@ -13,7 +13,6 @@ noncomputable section
 namespace TensorEngine.Blocks
 
 open Programs
-open Limits (PseudoLipschitz)
 
 section GS
 variable {n : ℕ}
