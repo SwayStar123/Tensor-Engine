@@ -678,7 +678,6 @@ RESEARCH_AREA_REASONS = {
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
-    "Positivity": "nondegeneracy research, not an exponent computation",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",
@@ -722,6 +721,8 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
+    "ActLower": ("activation lower bounds on symmetric laws behind ATTAINS and the per-use symmetric-input discharge "
+                 "(`measurable.symmetric_input`); no rule computes from them"),
 }
 
 

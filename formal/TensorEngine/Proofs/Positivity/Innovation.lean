@@ -2,7 +2,6 @@
    standard Gaussian vector is uncorrelated with every square-integrable F that does not read it, and disjoint
    supports add in energy. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Kernel
 import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory ProbabilityTheory
