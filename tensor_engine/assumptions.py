@@ -15,7 +15,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, NamedTuple
 
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, Var
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -294,10 +294,11 @@ class Checked(StrEnum):
 class Verdict:
     """The check of a rule returned where several axes grow together (`Derivation.coupled`,
     `Derivation.joint_optimality_unchecked`), made where it is decided. ``owners``: the parameters whose rules rest on
-    it (None: every rule); ``reason``: what was checked and why."""
+    it (None: every rule); ``reason``: what was checked and why; ``rule``: the coupled variable it returns, if one."""
     kind: Checked
     owners: tuple[str, ...] | None
     reason: str
+    rule: Var | None = None
 
     def text(self) -> str:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason

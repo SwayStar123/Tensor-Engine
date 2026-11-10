@@ -70,9 +70,9 @@ in `tests/test_generality_audit_<area>.py`.
 - **files**: `solve.py` (`derive`, `_held_stated`), `rules_data.py`.
 - **fixed**: a sampled coupled rule is a `Verdict(SAMPLED)` naming its variable; `_held_stated` states `coupled
   rules sampled` for every rule that reads it (`Rule.assumes`, exported `rests_on`) and in `Derivation.stated`; a
-  kept product stays `per-axis product kept`. Readers (`solve._sampled_readers`): the parameters whose init, update
-  or gradient (training and init scale) moves when that rule alone takes its per-axis product, e.g. MoE's W_up /
-  W_gate gradients (so lr, eps) through mu[W_down].
+  kept product stays `per-axis product kept`. Readers (`solve._sampled_readers`): the parameters whose init, update,
+  gradient (training and init scale) or row-block step (slice shifts, eps gradient) moves when that rule alone takes
+  its per-axis product, e.g. MoE's W_up / W_gate gradients (so lr, eps) through mu[W_down].
 ## P-3a
 - **narrow**: `attend.py:49` `_score_sizes` requires the softmax's producer to be `contracts_pairs`; one scale op
   (temperature, 1/sqrt(d), softcap) between drops `uniform head scores`.
