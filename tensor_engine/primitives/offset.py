@@ -156,6 +156,8 @@ class Offset(Primitive):
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
         return StepRule(lambda g: (g,), abs_mean=abs_mean, kurt=kurt, uses=uses)
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
         import torch
         from ..tp.series import Series
@@ -169,6 +171,8 @@ class Offset(Primitive):
         else:
             shape = (1,) * len(xs[0].shape)
             constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
+        if xs[0].mask is not None and not all(bool(torch.isfinite(t.coef).all()) for t in constant.value.terms.values()):
+            raise NotImplementedError(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)
 
 

@@ -143,6 +143,8 @@ class Expand(Gather, Primitive):
             return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
         # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size
@@ -152,7 +154,15 @@ class Expand(Gather, Primitive):
         dims_in = op.inputs[0].dims
         copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
-        return model.linear_map(op, xs[0], model.fn(op), name, sums=copies)
+        fn = model.fn(op)
+        if op.inputs[0].physical_layout is None and xs[0].axes[:3] == ("B", "P", "K"):
+            out = model.fixed_map(xs[0], fn, ("B", "P", "K", *op.output.dims), name, sums=copies,
+                                  expected_axes=("B", "P", "K", *op.inputs[0].dims))
+        else:
+            out = model.linear_map(op, xs[0], fn, name, sums=copies)
+        if xs[0].mask is not None:
+            out.mask = fn(xs[0].mask)
+        return out
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

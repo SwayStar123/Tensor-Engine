@@ -128,10 +128,10 @@ def test_optimizer_without_a_limit_rule_lists_every_parameter():
 
 
 def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
-    """The score_bias case under Lion, with a planted second kind without a limit rule (softmax): every op of both
-    kinds and every trained parameter is listed."""
+    """Plant two missing primitive rules under Lion: every affected op and trained parameter is listed."""
     case = conformance_cases()["score_bias"]
     d = derive_for(case.graph(), LION)
+    monkeypatch.setattr(type(PRIMITIVES["score_bias"]), "limit", Primitive.limit)
     monkeypatch.setattr(type(PRIMITIVES["softmax"]), "limit", Primitive.limit)
     missing = [op for op in d.graph.ops if not has_limit_rule(op.kind)]
     assert {"score_bias", "softmax"} <= {op.kind for op in missing}
@@ -141,6 +141,40 @@ def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
     assert [(g.name, g.category) for g in gaps[len(missing):]] == [
         (n, "transform") for n, p in d.graph.params.items() if p.trainable]
     assert all(g.triage == UNSUPPORTED for g in gaps)
+
+
+@pytest.mark.parametrize("kind", ["score_bias", "masked_score_maps", "group_softmax"])
+def test_fixed_score_maps_reference_rows_are_compares(kind):
+    g = Graph()
+    n, classes = g.dim("width", width=1), g.dim("classes")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "embed")
+    base = {"in": 8, "width": 8, "classes": 4}
+    if kind == "group_softmax":
+        h.layout = ("batch", Mono(), n)
+        h = g.group_softmax(h, 1, (0, 1, 0, 0), "probabilities")
+    else:
+        heads, head_dim, rows = g.dim("heads", width=1), g.dim("head_dim"), g.dim("rows", base_size=3)
+        base.update(heads=2, head_dim=4, rows=3)
+        q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+        scores = g.contract(q, k, head_dim, "scores", scale=None, free_axes=("width",))
+        if kind == "masked_score_maps":
+            scores = g.keymask(scores, "masked", "window", count=2)
+        index = ((0, 1, -1, 2), (1, 1, 2, 0), (2, 0, 0, 1), (0, 2, 1, -1))
+        scores = g.score_bias(scores, "biased", rows, index, (heads,), zero_init=False, param_name="table")
+        if kind == "masked_score_maps":
+            scores = g.offset(scores, "shifted", value=0.5)
+            scores = g.scale(scores, Mono(), "scaled", base_factor=2)
+            scores = g.reshape(scores, scores.dims, "viewed")
+        probabilities = g.softmax(scores, "probabilities", mask="none")
+        h = g.reshape(g.attend(probabilities, v, "attended"), (n,), "merged")
+    g.loss(g.linear(h, classes, "readout"))
+    d = derive_in_limit_regime(g, SGD, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    keys = {(row.quantity, row.name) for row in result.rows}
+    assert {("forward", "probabilities"), ("grad", "embed")} <= keys
+    if kind != "group_softmax":
+        assert {("forward", "biased"), ("grad", "biased"), ("update", "table")} <= keys
 
 
 def test_verdicts_set_each_rows_kind():

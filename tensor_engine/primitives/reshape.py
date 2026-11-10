@@ -466,8 +466,30 @@ class Reshape(Gather, Primitive):
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
-        return model.linear_map(op, xs[0], model.fn(op), name)
+        from ..tp.tape import regroup
+        fn = model.fn(op)
+        if op.inputs[0].physical_layout is None and xs[0].axes[:3] == ("B", "P", "K"):
+            prefix = ["B", "P", "K"]
+            for key in ("physical_index", "position_index"):
+                if key in op.attrs:
+                    axis, index = op.attrs[key]
+                    if isinstance(index, int) and axis % len(xs[0].axes) < 3:
+                        prefix.pop(axis % len(xs[0].axes))
+            axes = (*prefix, *op.output.dims)
+            order = op.attrs.get("order")
+            if order is not None and tuple(order[:3]) != (0, 1, 2):
+                raise NotImplementedError(f"{name}: moving pairwise position axes requires a physical layout")
+            model_axes = ("B", "P", "K", *op.inputs[0].dims)
+            out = model.fixed_map(xs[0], fn, axes, name, expected_axes=model_axes,
+                                  segments=regroup(op, model.layout.base))
+        else:
+            out = model.linear_map(op, xs[0], fn, name)
+        if xs[0].mask is not None:
+            out.mask = fn(xs[0].mask)
+        return out
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
