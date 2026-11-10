@@ -155,7 +155,7 @@ def test_generic_bases_solve_overlapping_regroups_together():
     g.loss(g.add(g.linear(merged, out, "W_o"), g.linear(split, out, "W_s"), "logits"))
     base, _ = generic_bases(g)
     assert base["heads"] == base["k"] == 5
-    assert base["head_dim"] == 8 and base["merged"] == 40
+    assert base["merged"] == base["heads"] * base["head_dim"] and base["head_dim"] >= 8
     _assert_executed_regroups(g, base)
 
 
@@ -188,6 +188,15 @@ def test_generic_bases_refuse_inconsistent_exact_or_integer_extents(repeated):
     g.reshape(x, (g.dim("five", base_size=5),), "impossible")
     with pytest.raises(ValueError, match="inconsistent .*regroup extents"):
         generic_bases(g)
+
+
+def test_generic_bases_grow_the_merged_dim_instead_of_shrinking_a_part():
+    g = Graph()
+    heads, head_dim, merged = g.dim("heads", width=1), g.dim("head_dim"), g.dim("merged", width=1)
+    g.reshape(g.input("x", (heads, head_dim)), (merged,), "merge")
+    base, _ = generic_bases(g)
+    assert base["heads"] == 16 and base["head_dim"] == 8 and base["merged"] == 128
+    _assert_executed_regroups(g, base)
 
 
 def test_generic_bases_cancel_shared_dims_with_multiplicity():
@@ -306,6 +315,25 @@ def test_sweep_retries_unsuccessful_optimizers_without_repeating_successes(tmp_p
     monkeypatch.setattr(runner, "code_identity", lambda: "code-b")
     runner.sweep(tmp_path, ["fuzz"], [1], settings, 10, 1)
     assert [task[2].name for task in submitted[5:]] == ["sgd", "adam"]
+
+
+def test_sweep_records_every_skipped_task_with_its_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "OPTIMIZERS", (SGD, ADAM))
+    monkeypatch.setattr(runner, "tasks", lambda sources, seeds: [("fuzz", "1"), ("fuzz", "2")])
+    monkeypatch.setattr(runner, "code_identity", lambda: "code")
+    submitted = []
+
+    def fake_map(fn, tasks, workers):
+        submitted.extend((task[1], task[2].name) for task in tasks)
+        return iter(())
+
+    monkeypatch.setattr(runner, "_map", fake_map)
+    runner.sweep(tmp_path, ["fuzz"], [1, 2], {"steps": 1}, 10, 1, skip=frozenset({"fuzz/2"}))
+    records = read_lines(tmp_path / runner.RECORDS)
+    assert submitted == [("1", "sgd"), ("1", "adam")]
+    assert [(r["graph"], r["optimizer"], r["status"], r["reason"]) for r in records] == [
+        ("2", "sgd", "skipped", "named in --skip"), ("2", "adam", "skipped", "named in --skip")]
+    assert dict(summary(records)["status"]) == {("fuzz", "sgd", "skipped"): 1, ("fuzz", "adam", "skipped"): 1}
 
 
 def test_run_identity_includes_optimizer_settings_and_deadline():

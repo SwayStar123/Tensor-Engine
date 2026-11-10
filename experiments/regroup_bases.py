@@ -19,7 +19,7 @@ def _factors(value: int) -> dict[int, int]:
 
 
 def solve_bases(base: dict[str, int], fixed: set[str], regroups) -> dict[str, int]:
-    """Preserve earlier dimensions' defaults where feasible; declared extents never move."""
+    """Keep defaults, shrinking none unless forced, then earlier dims first; declared extents never move."""
     equations = []
     for op in regroups:
         equation = Counter(d.name for d in op.inputs[0].dims)
@@ -42,23 +42,28 @@ def solve_bases(base: dict[str, int], fixed: set[str], regroups) -> dict[str, in
                 raise ValueError("inconsistent declared regroup extents")
             continue
         target = np.array([factors[name].get(prime, 0) for name in names])
-        # Prime valuations turn products into integer linear equations; deviations keep fixture defaults.
-        identity = np.eye(n)
-        constraints = [LinearConstraint(np.hstack((matrix, np.zeros_like(matrix))), rhs, rhs),
-                       LinearConstraint(np.block([[identity, -identity], [-identity, -identity]]),
-                                        -np.inf, np.concatenate((target, -target)))]
-        lower, upper = np.zeros(2 * n), np.full(2 * n, np.inf)
-        for i in range(n):
-            cost = np.zeros(2 * n)
-            cost[n + i] = 1
-            result = milp(cost, integrality=np.ones(2 * n), bounds=Bounds(lower, upper),
+        # Prime valuations turn products into integer linear equations over [exponent, deviation, shrink]; no dim
+        # shrinks below its default (a primitive may need it, e.g. an even rotary dim) unless the extents force it.
+        identity, zeros = np.eye(n), np.zeros((n, n))
+        equal = np.hstack((matrix, np.zeros((len(equations), 2 * n))))
+        constraints = [LinearConstraint(equal, rhs, rhs),
+                       LinearConstraint(np.block([[identity, -identity, zeros], [-identity, -identity, zeros],
+                                                  [-identity, zeros, -identity]]),
+                                        -np.inf, np.concatenate((target, -target, -target)))]
+        lower, upper = np.zeros(3 * n), np.full(3 * n, np.inf)
+        costs = [np.concatenate((np.zeros(2 * n), np.ones(n)))]
+        costs += [np.eye(3 * n)[n + i] for i in range(n)]
+        for k, cost in enumerate(costs):
+            result = milp(cost, integrality=np.ones(3 * n), bounds=Bounds(lower, upper),
                           constraints=constraints, options={"mip_rel_gap": 0})
             if result.status == 2:
                 raise ValueError("inconsistent integer regroup extents")
             if not result.success:
                 raise RuntimeError(f"regroup base solver: {result.message}")
-            deviation = round(result.x[n + i])
-            lower[n + i] = upper[n + i] = deviation
+            if k == 0:
+                upper[2 * n:] = np.round(result.x[2 * n:])
+            else:
+                lower[n + k - 1] = upper[n + k - 1] = round(result.x[n + k - 1])
         exponents = [round(value) for value in result.x[:n]]
         if any(sum(eq.get(name, 0) * exponent for name, exponent in zip(names, exponents)) != int(b)
                for eq, b in zip(equations, rhs)):

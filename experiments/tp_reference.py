@@ -222,9 +222,15 @@ def sweep(out: Path, sources, seeds, settings: dict, seconds: int, workers: int,
     done = {record_key(r) for r in read_lines(path) if r["status"] == "ran"}
     code = code_identity()
     identities = {o.name: run_identity(code, settings, seconds, o) for o in OPTIMIZERS}
-    todo = [(s, n, o, settings, seconds, identities[o.name], o is MUON) for s, n in tasks(sources, seeds)
-            for o in OPTIMIZERS if (s, n, o.name, identities[o.name]) not in done and f"{s}/{n}" not in skip]
+    pending = [(s, n, o) for s, n in tasks(sources, seeds) for o in OPTIMIZERS
+               if (s, n, o.name, identities[o.name]) not in done]
+    todo = [(s, n, o, settings, seconds, identities[o.name], o is MUON) for s, n, o in pending
+            if f"{s}/{n}" not in skip]
+    skipped = [{"source": s, "graph": n, "optimizer": o.name, "settings": settings, "run_id": identities[o.name],
+                "status": "skipped", "reason": "named in --skip"} for s, n, o in pending if f"{s}/{n}" in skip]
     with path.open("a") as f:
+        for record in skipped:
+            f.write(json.dumps(record) + "\n")
         for record in _map(run_task, todo, workers):
             f.write(json.dumps(record) + "\n")
             f.flush()

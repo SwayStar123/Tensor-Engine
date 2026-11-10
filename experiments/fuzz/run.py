@@ -18,11 +18,11 @@ import pickle
 import random
 import re
 import sys
-import time
 import tempfile
+import time
 import traceback
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, fields
 from pathlib import Path
 
@@ -367,7 +367,6 @@ def _map(fn, items, workers: int):
     # Executor workers are non-daemonic, so a timed task can own a disposable child.
     with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
                              initializer=_one_thread) as pool:
-        from concurrent.futures import as_completed
         yield from (future.result() for future in as_completed([pool.submit(fn, item) for item in items]))
 
 
