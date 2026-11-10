@@ -262,3 +262,16 @@ def test_a_dominant_direction_breaks_unit_rows_not_the_entailed_frobenius_readin
     assert (o @ o.T).diagonal().min().item() < LO ** 2        # a row's squared norm below the band's lo^2
     frobenius, operator = o.square().sum().item(), torch.linalg.matrix_norm(o, ord=2).item() ** 2
     assert operator <= frobenius <= HI ** 2 * rows
+
+
+def test_a_sliced_step_read_slice_by_slice_states_the_band_it_reads():
+    """mHC's fused coefficient projection (fixed fan_out, unequal slice gradients): its capture entails the statements,
+    but `parts.row_block_steps` holds every slice in the band (unit rows), so they stay stated at it (break-it 2)."""
+    from tests.test_streammix import mhc_derivation
+    d = mhc_derivation(MUON)
+    read = {name for issue in d.issues if "saturates every slice" in str(issue) for name in issue.params}
+    assert read
+    for name in read:
+        geometry = d.params[name].geometry
+        assert MUON.transform_for(d.graph.params[name], geometry).capture_entailed(geometry), name
+        assert all(n in {s.name for s in d.param_stated[name]} for n in ENTAILED), name
