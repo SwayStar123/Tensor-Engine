@@ -903,11 +903,11 @@ def _cov(arch, correlated):
     return NOISE ** 2 * ((0.1 * np.eye(k) + 0.9) if correlated else np.eye(k))
 
 
-def _mixed_rates(arch, rms, seeds, draws, rng, level=None, correlated=False):
+def _mixed_rates(arch, rms, seeds, draws, rng, level=None, correlated=False, recorded=None):
     """The rate at which ``rms`` (of the width ratio), measured at ``arch``'s registered widths with multiplicative
     Gaussian noise (`_cov`), fails the low side of a tie of power 2 and gap 1/2 at ``level`` (default: the level
     `judge` gives one fit), normalised as the gate is by a disjoint pilot of `coord.pilot_seeds` seeds drawn the same
-    way."""
+    way, with a count's ``recorded`` scale (`seeds.count_scale`: its map and functionals) where given."""
     mean = np.array([rms(r) for r in _ratios(arch)])
     cov = _cov(arch, correlated)
     pilot_size = len(coord.pilot_seeds(len(mean)))
@@ -915,7 +915,7 @@ def _mixed_rates(arch, rms, seeds, draws, rng, level=None, correlated=False):
     for _ in range(draws):
         pilot = mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=pilot_size))
         fit = _mixed_fit(arch, mean * (1 + rng.multivariate_normal(np.zeros(len(mean)), cov, size=seeds)), 2,
-                         _pilot_scale(pilot ** 2))
+                         {**(recorded or {}), **_pilot_scale(pilot ** 2)})
         failed += not coord.fit_passes(fit, coord.test_level(1) if level is None else level)
     return failed / draws
 
@@ -1412,7 +1412,9 @@ def test_coord_low_side_needs_more_seeds_than_lack_of_fit_df(arch):
 @EACH_MODEL
 def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count(arch):
     """At the count `seeds.seed_count` derives from a pilot of the in-family tie (2000 seeds: the formula, not the
-    3-seed plug-in), the gate fails the tie times n^-DECAY at least at POWER less four binomial standard errors."""
+    3-seed plug-in), the gate with the count's recorded functionals (`seeds.count_scale`) fails the tie times n^-DECAY
+    at least at the count's decay power (`seeds.directional_power`, a lower bound) less four binomial standard
+    errors, and that power reaches POWER."""
     rng = np.random.default_rng(6)
     tie = _gram_mix(*MIXES["tie"])
     law = np.array([tie(r) for r in _ratios(arch)])
@@ -1423,8 +1425,9 @@ def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count(arch):
     count, (effect,) = seed_count(coord.judge([row], 0), level)
     assert not effect["decay_unpowered"] and effect["decay_power"] >= coord.POWER
     draws = 2000
-    rate = _mixed_rates(arch, lambda r: tie(r) * r ** -coord.DECAY, count["n"], draws, rng, level)
-    assert rate >= coord.POWER - 4 * math.sqrt(coord.POWER * (1 - coord.POWER) / draws)
+    rate = _mixed_rates(arch, lambda r: tie(r) * r ** -coord.DECAY, count["n"], draws, rng, level,
+                        recorded=effect["scale"])
+    assert rate >= effect["decay_power"] - 4 * math.sqrt(coord.POWER * (1 - coord.POWER) / draws)
 
 
 @pytest.mark.parametrize("rms, seeds", [(lambda r: r ** -0.3, 16), (lambda r: r ** -0.5, 3), (lambda r: r ** -0.5, 10),

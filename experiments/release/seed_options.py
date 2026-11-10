@@ -21,8 +21,8 @@ from .arms import predicted
 from tensor_engine.validate import fit as slope_fit
 from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
                     law_arguments, low_side, n_row_tests, pilot_seeds, slope_check, test_level)
-from .seeds import (CAP, CONFIDENCE, DRAWS, POWER, conformance_count, decayed, estimate, in_null, margin_power,
-                    pilot_size, seed_count)
+from .seeds import (CAP, CONFIDENCE, DRAWS, POWER, conformance_count, count_scale, decayed, directions, estimate,
+                    in_null, margin_power, pilot_size, seed_count)
 
 SPLITS = (1.0, 0.9, 0.5)    # (b): the rows' tests' share of ERROR_RATE (1.0: the registered split of one family)
 NOISE = (1.0, 0.25, 0.5)    # (c): the seed-noise variance factor
@@ -42,14 +42,15 @@ def rejudge(pilot, arms=ARMS):
 
 def plug_in(rows, record, design):
     """``rows`` with each fit's relative covariance and spread of a (its se at the pilot's df) from the same row's fit
-    in ``record``'s ``design``, with their df (``sigma_df``); its law curve and a kept."""
+    in ``record``'s ``design``, with their df (``sigma_df``, marked ``sigma_external``: a larger pilot leaves it); its
+    law curve and a kept."""
     found = {(r["arm"], r["quantity"], r["tensor"]): r for r in record["designs"][design]["criteria"]}
     out = []
     for row in rows:
         fits = []
         for fit, other in zip(row["low_side"], found[row["arm"], row["quantity"], row["tensor"]]["low_side"], strict=True):
             spread = other["se"] * math.sqrt(other["df"] + 1)
-            fits.append({**fit, "sigma": other["sigma"], "sigma_df": other["df"],
+            fits.append({**fit, "sigma": other["sigma"], "sigma_df": other["df"], "sigma_external": True,
                          "se": spread / math.sqrt(fit["df"] + 1)})
         out.append({**row, "low_side": fits})
     return out
@@ -121,12 +122,13 @@ def scale(log_rms, power):
     return {"mean": np.exp(power * np.asarray(log_rms)).mean(axis=0).tolist()}
 
 
-def gate_rates(gated, draw, pilot, level, n, reps, decay_tested):
+def gate_rates(gated, draw, pilot, level, n, reps, decay_tested, recorded):
     """{test: the rate at which the shipped gate meets it at ``n`` seeds} over ``reps`` draws (``draw(rep, count,
     stream)``: log RMS, count x rows x widths, nested in count: common random numbers): each gated row's slope margin
     (`coord.slope_check`) within SLOPE_TOLERANCE, each fit passing (`coord.fit_passes`), and each fit of
     ``decay_tested`` failing on the row times n^-DECAY; every gate normalised by its own pilot of ``pilot`` seeds
-    (stream 1; the decayed row's pilot decayed too)."""
+    (stream 1; the decayed row's pilot decayed too), with each row's ``recorded`` count scale (`seeds.count_scale`: a
+    mix's map and functionals) beside it."""
     hits = {}
     for rep in range(reps):
         logs, pilots = draw(rep, n, 0), draw(rep, pilot, 1)
@@ -137,7 +139,7 @@ def gate_rates(gated, draw, pilot, level, n, reps, decay_tested):
                 if kind and not decay_tested[k]:
                     continue
                 (measured,) = resampled([row], (logs[:, k] + shift)[:, None], [
-                    row["low_side"] and scale(pilots[:, k] + shift, row["low_side"][0]["power"])])
+                    row["low_side"] and {**recorded[k], **scale(pilots[:, k] + shift, row["low_side"][0]["power"])}])
                 if not kind:
                     check = slope_check(measured)
                     hits[f"{name} slope"] = hits.get(f"{name} slope", 0) + (check.margin(level) <= SLOPE_TOLERANCE)
@@ -152,7 +154,8 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
     across rows and widths, Gaussian at their seeds' covariance and at a mean put on each fitted row's law (per width
     shifted so the lognormal mean of RMS^power is the law fitted to it: the true row holds its law, so its decayed row
     is the decay rule's alternative); each gated row a slope check and its fits, at the level of those tests and
-    ``tests`` conformance tests. {"level"; "truth": the count the shipped gate needs (`gate_rates` over ``reps`` draws,
+    ``tests`` conformance tests, each gate with the truth's count scale (`seeds.count_scale`: a mix's recorded
+    functionals). {"level"; "truth": the count the shipped gate needs (`gate_rates` over ``reps`` draws,
     the smallest count where every rate reaches POWER, `seeds.estimate`; a decay test is required where the true
     decayed mean lies outside its null set, `seeds.in_null`), None where not reached by ``cap``; "rates": `gate_rates` there; "bound", "plug_in": per simulated
     pilot of ``pilot`` seeds (``pilots`` of them) its counts (None: undetermined); "reasons": the bound's first reason
@@ -185,8 +188,9 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
 
     level = test_level(n_row_tests(resampled(gated, logs)) + tests)
     decay_tested = [fit is not None and not in_null(decayed(fit)) for fit in true_fits]
+    recorded = [None if fit is None else count_scale(fit, directions(fit)[4]) for fit in true_fits]
     rates = cache(lambda n: gate_rates(gated, lambda rep, count, stream: draw(count, np.random.default_rng(
-        [stream, rep])), pilot, level, n, reps, decay_tested))
+        [stream, rep])), pilot, level, n, reps, decay_tested, recorded))
     start = max([2] + [len(fit["centre"]) + 1 for row in gated for fit in row["low_side"]])     # S_z invertible
     true = estimate(lambda n: min(rates(n).values()), POWER, reps, start, cap)
     found = {"level": level, "truth": true, "rates": true and rates(true["n"]), "bound": [], "plug_in": [],

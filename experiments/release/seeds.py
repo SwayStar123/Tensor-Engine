@@ -11,9 +11,9 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, cone_distance, cone_generators, cross_section,
-                    lack_of_fit_basis, lack_of_fit_threshold, n_row_tests, on_gpu, polar, rows_pilot_seeds, slope_check,
-                    test_level, two_cone_distance)
+from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, _float_above, certified_threshold, cone_distance,
+                    cone_generators, cross_section, lack_of_fit_basis, lack_of_fit_threshold, n_row_tests, on_gpu,
+                    polar_support, rows_pilot_seeds, slope_check, test_level, two_cone_distance)
 
 DRAWS = 4000    # `decay_power`'s Monte Carlo draws: se ≤ 0.0035 at POWER
 CAP = 1 << 24    # `seed_count`'s search cap (a guard against a search running away): a larger count is none
@@ -52,12 +52,15 @@ def _curve(fit, decay=DECAY, relative=1.0):
 
 
 def decay_power(found, seeds, level, draws=DRAWS):
-    """The rate at which `coord.lack_of_fit` rejects a row of ``found`` (`decayed`) at ``seeds`` seeds and ``level``,
-    over ``draws`` draws of Z̄ ~ N(μ, Σ_z / n) and (n − 1) S ~ Wishart(Σ_z, n − 1) (Bartlett; common random numbers
-    across counts): Hotelling's T², or a mix's two-cone T± at the numerical cone (`coord.two_cone_distance`). For a mix
-    this is optimistic against the shipped gate, which rejects only on a certified lower bound (the inner cone's
-    distance is the larger, and a certificate may fall short of the threshold). The t-test on a may fire too."""
+    """The rate at which `coord.lack_of_fit` rejects an exact law's row of ``found`` (`decayed`) at ``seeds`` seeds and
+    ``level``, over ``draws`` draws of Z̄ ~ N(μ, Σ_z / n) and (n − 1) S ~ Wishart(Σ_z, n − 1) (Bartlett; common random
+    numbers across counts): Hotelling's T², whose law depends on μ and Σ_z through μᵀΣ_z⁻¹μ alone (noncentral F), so
+    the power at the region's least favourable distance is a bound. A mix's power is `directional_power`. The t-test
+    on a may fire too."""
     generators, mu, cov, _ = found
+    if generators is not None:
+        raise ValueError("a mix's decay power is its directional bound (`directional_power`), not a Monte Carlo of "
+                         "the numerical cone")
     d = len(mu)
     rng = np.random.default_rng(0)
     centre, lower, uniform = (rng.standard_normal((draws, d)), np.tril(rng.standard_normal((draws, d, d)), -1),
@@ -66,8 +69,18 @@ def decay_power(found, seeds, level, draws=DRAWS):
     bartlett = lower + np.sqrt(stats.chi2.ppf(uniform, seeds - 1 - np.arange(d)))[..., None] * np.eye(d)
     root = chol @ bartlett
     sample = root @ root.transpose(0, 2, 1) / (seeds - 1)
-    d2 = seeds * two_cone_distance(mu + centre @ chol.T / math.sqrt(seeds), sample, generators)
-    return float(np.mean(d2 > lack_of_fit_threshold(level, d - (generators is not None), seeds)))
+    d2 = seeds * two_cone_distance(mu + centre @ chol.T / math.sqrt(seeds), sample, None)
+    return float(np.mean(d2 > lack_of_fit_threshold(level, d, seeds)))
+
+
+def directional_power(gaps, seeds, level):
+    """A lower bound on the probability that a mix's shipped lack-of-fit test (`coord.lack_of_fit` with the count's
+    two recorded functionals c) rejects at ``seeds`` seeds and ``level``: it rejects where both one-sided t's of c·y
+    exceed √q (q `coord.certified_threshold` at p = 1, taken as the float above it), each a noncentral
+    t_{n − 1}(√n gap) for Gaussian seeds (``gaps``: per seed, c·μ / √(cᵀΣc); p37 (32)), so the power is at least
+    1 − Σ P(t ≤ √q) over the two sides."""
+    root = math.sqrt(_float_above(certified_threshold(level, 1, seeds)))
+    return max(0.0, 1 - sum(float(stats.nct.cdf(root, seeds - 1, math.sqrt(seeds) * g)) for g in gaps))
 
 
 def _rounding(distance, mu, width):
@@ -82,36 +95,52 @@ def in_null(found):
     return _rounding(two_cone_distance(mu, np.eye(len(mu)), generators), mu, len(mapping))
 
 
-def directions(fit):
-    """(facets, interior, outer, k): functionals c of y on ``fit``'s decayed row (`decayed`) whose `gap` bounds its
-    test's distance, and the dimension k in its scale's χ²_{m − k + 1} (`bounded`). ``outer``: the exact law's
-    Σ_z⁻¹μ (its gap the distance to K = {0}; it depends on the pilot's S, k = Z's dimension, the inverse-Wishart law of
-    that statistic); a mix's `coord.polar` of the nearest-point directions of μ and of −μ to K in the identity metric
-    (for a point in the numerical cone, its facet farthest in that metric), functions of the pilot's seed means alone,
-    so independent of its S for Gaussian seeds (k = 1: cᵀSc / cᵀΣc ~ χ²_m / m), each a lower bound on that side's
-    distance for every μ. ``facets``: the numerical wedge's two edges (inside K): μ is in K where both gaps are ≤ 0
-    and the wedge has an ``interior``; an exact law has none."""
-    generators, mu, cov, mapping = decayed(fit)
+def directions(fit, decay=DECAY):
+    """(facets, interior, outer, k, weights): functionals c of y on ``fit``'s decayed row (`decayed`) whose `gap`
+    bounds its test's distance, the dimension k in its scale's χ²_{m − k + 1} (`bounded`), and a mix's recorded
+    functionals. ``outer``: the exact law's Σ_z⁻¹μ (its gap the distance to K = {0}; it depends on the pilot's S, k =
+    Z's dimension, the inverse-Wishart law of that statistic; ``weights`` None); a mix's two functionals c = M w in the
+    gate's map M (``fit["map"]``, the pilot's own: `count_scale`), from the nearest-point directions of μ and of −μ to K
+    in the identity metric (for a point in the numerical cone, its facet farthest in that metric) carried into M's
+    span by least squares and made polar to K by `coord.polar_support` (the shift on M's amplitude column, e_W / v_W),
+    signed so c·μ > 0 on its side: functions of the pilot's seed means alone, so independent of its S for Gaussian
+    seeds (k = 1: cᵀSc / cᵀΣc ~ χ²_m / m), each gap a lower bound on that side's distance for every μ; ``weights``
+    their w, exact. ``facets``: the numerical wedge's two edges (inside K): μ is in K where both gaps are ≤ 0 and the
+    wedge has an ``interior``; an exact law has none."""
+    generators, mu, cov, mapping = decayed(fit, decay)
     if generators is None:
-        return [], False, [mapping @ np.linalg.solve(cov, mu)], len(mu)
+        return [], False, [mapping @ np.linalg.solve(cov, mu)], len(mu), None
     low, high = cross_section(generators)
     edges = [np.array([-high, 1.0]), np.array([low, -1.0])]
-    mu_y = _curve(fit)
-    outer = []
+    gate = [[Fraction(x) for x in row] for row in fit["map"]]
+    mu_y = _curve(fit, decay)
+    outer, weights = [], []
     for sign in (1, -1):
         d2, w = cone_distance(sign * mu, np.eye(len(mu)), generators)
         if _rounding(d2, mu, len(mapping)):
             w = max(edges, key=lambda edge: sign * edge @ mu / np.linalg.norm(edge))
         c = mapping @ w
+        found = [Fraction(float(x)) for x in np.linalg.lstsq(np.asarray(fit["map"], dtype=float), c, rcond=None)[0]]
         budget = 1e-3 * abs(c @ mu_y) / mu_y[-1]       # the shift moves the gap by at most 0.1 %
-        outer.append(sign * np.array([float(x) for x in polar([Fraction(x) for x in c], fit, budget, math.inf)]))
-    return [mapping @ edge for edge in edges], bool(low < high), outer, 1
+        shift = polar_support([sum(m * x for m, x in zip(row, found)) for row in gate], fit, budget, math.inf)
+        found[0] -= max(shift, 0) / gate[-1][0]
+        weights.append([sign * x for x in found])
+        outer.append(np.array([float(sum(m * x for m, x in zip(row, weights[-1]))) for row in gate]))
+    return [mapping @ edge for edge in edges], bool(low < high), outer, 1, weights
 
 
-def gap(c, fit, relative=1.0):
+def count_scale(fit, weights):
+    """The gate's normaliser and lack-of-fit coordinates for ``fit``'s row (`coord.low_side`'s ``scale``): the
+    pilot's normaliser, and for a mix its map and the recorded functionals' exact ``weights`` (`directions`)."""
+    found = {"mean": fit["normaliser"]}
+    return found if weights is None else {**found, "map": fit["map"],
+                                          "functionals": [[str(x) for x in w] for w in weights]}
+
+
+def gap(c, fit, relative=1.0, decay=DECAY):
     """The per-seed gap c·μ_y / √(cᵀΣ_y c) of the functional ``c`` on ``fit``'s decayed row (`decayed`, its law curve
     times ``relative``): for c polar to K, a lower bound on the row's distance to K by Mahalanobis Cauchy–Schwarz."""
-    curve = _curve(fit, relative=relative)
+    curve = _curve(fit, decay, relative)
     scaled = c * curve
     return float(c @ curve / math.sqrt(scaled @ np.asarray(fit["sigma"], dtype=float) @ scaled))
 
@@ -147,30 +176,29 @@ def bounded(e, gamma):
     region per test, None) or (None, why the region reaches an effect that no count powers). Its t-test's power rises
     with a / spread: a's lower bound a − t_m(1 − γ/2) spread / √n over the upper bound on its spread
     (`upper_spread` at γ/2; Bonferroni), n the seeds behind a and the law curve, m the df of the spread and Σ
-    (``sigma_df``). Its decay test is powered as a function of the decayed row's per-seed distance d to its null set
-    (`decay_power`). Each of its G `directions`' gaps (`gap`) lies within ĝ ± t_m(1 − γ/(4G)) sd / √n (sd
-    `curve_spread`, the delta method; the directions fixed at the pilot's), all of them with probability about 1 − γ/2.
-    If the wedge has an interior and both facets' upper ends are ≤ 0, the region lies in K: the decay is unpowered
-    (``e["decay_unpowered"]``). If every outer gap's lower end is > 0, d is at least the smallest, and at the true Σ_z
-    at least √(χ²_{m − k + 1}(γ/2) / m) of that with probability 1 − γ/2 (k per `directions`: Z's dimension for the
-    exact law's S-dependent direction, 1 for a mix's, fixed by the seed means): the row is powered at μ
-    shrunk toward 0 to that bound (d(sμ) = s d(μ)) with Σ_z scaled by the second. Otherwise the region straddles K's
-    boundary: no bound, and the pilot size whose estimates would resolve it. Approximations: the delta method; power
-    as a function of the distance to K ∪ −K alone, which is exact for K = {0} only (for a cone the shrunk μ is one
-    alternative at that distance, not the least favourable); `decay_power`'s optimism. Which rows are gated is read
-    from the pilot."""
+    (``sigma_df``). Each of its G `directions`' gaps (`gap`, ``e["directions"]``) lies within ĝ ± t_m(1 − γ/(4G))
+    sd / √n (sd `curve_spread`, the delta method; the directions fixed by the pilot's means), all of them with
+    probability about 1 − γ/2, and at the true Σ each is at least √(χ²_{m − k + 1}(γ/2) / m) of that with probability
+    1 − γ/2 (k per `directions`: Z's dimension for the exact law's S-dependent direction, 1 for a mix's). If the wedge
+    has an interior and both facets' upper ends are ≤ 0, the region lies in K: the decay is unpowered
+    (``e["decay_unpowered"]``). If both outer gaps' lower ends are > 0: a mix's decay is powered by
+    `directional_power` at those lower ends (``gaps``; its power rises with each, so they are the region's least
+    favourable point); an exact law's by `decay_power` at μ shrunk toward 0 to the distance bound (d(sμ) = s d(μ); its
+    power is a function of that distance alone) with Σ_z scaled. Otherwise the region straddles K's boundary: no
+    bound, and the pilot size whose estimates would resolve it. Approximation: the delta method. Which rows are gated
+    is read from the pilot."""
     fit = e["fit"]
     name = f"{e['arm']} {e['quantity']} {e['tensor']}"
     n, m = fit["df"] + 1, fit["sigma_df"]
     quantile = stats.t.isf(gamma / 2, m)
-    other = None if m == n - 1 else m       # Σ and the spreads from another record: their df stays at a larger pilot
+    other = m if fit.get("sigma_external") else None      # Σ and the spreads from another record keep their df
     a = e["a"] - quantile * e["spread"] / math.sqrt(n)
     if a <= 0:
         return None, (f"{name}: a's lower confidence bound {a:.3g} is not positive (a {e['a']:.3g}, spread "
                       f"{e['spread']:.3g}): a pilot of {pilot_needed(e['a'], e['spread'], gamma / 2, other)} seeds "
                       "bounds it")
     found = {"a": a, "spread": upper_spread(e["spread"], m, gamma / 2), "decay": None}
-    facets, interior, outer, k = directions(fit)
+    facets, interior, outer, k, weights = e["directions"]
     gap_gamma = gamma / (4 * (len(facets) + len(outer)))       # each gap's two tails: γ/2 over them all
     estimates = {}
     for kind, functionals in (("facet", facets), ("outer", outer)):
@@ -194,6 +222,9 @@ def bounded(e, gamma):
         return None, (f"{name}: the decayed row's confidence region straddles its null set's boundary (binding gap "
                       f"{binding:.3g} per seed): " + (
                           "no pilot size resolves it" if needed is None else f"a pilot of {needed} seeds resolves it"))
+    if weights is not None:
+        found["gaps"] = [(g - h) * math.sqrt(stats.chi2.ppf(gamma / 2, m) / m) for g, _, h in estimates["outer"]]
+        return found, None
     generators, mu, cov, mapping = decayed(fit)
     shrink = low / math.sqrt(two_cone_distance(mu, cov, generators))
     found["decay"] = (generators, shrink * mu, cov * m / stats.chi2.ppf(gamma / 2, m - k + 1), mapping)
@@ -252,7 +283,7 @@ def bounded_effects(rows, confidence=CONFIDENCE):
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
-                "scale": {"mean": fit["mean"]}, "fails_in_pilot": not row["slope_holds"] or fit["D2_rejects"]}
+                "fails_in_pilot": not row["slope_holds"] or fit["D2_rejects"]}
                for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
@@ -268,13 +299,18 @@ def bounded_effects(rows, confidence=CONFIDENCE):
             continue
         e["decay_unpowered"] = in_null(found)
         e["decay_distance"] = 0.0 if e["decay_unpowered"] else float(two_cone_distance(mu, cov, generators))
+        e["directions"] = directions(e["fit"])
+        e["scale"] = count_scale(e["fit"], e["directions"][4])
     slopes = [slope_check(row) for row in rows if row["slope"] is not None]
     if reasons or not (fits or slopes):
         return effects, [], reasons or ["the pilot has neither a low-side fit nor a slope check"]
     for e in effects:
         if confidence is None:
+            mixed = e["directions"][4] is not None
             e["bound"] = {"a": e["a"], "spread": e["spread"],
-                          "decay": None if e["decay_unpowered"] else decayed(e["fit"])}
+                          "decay": None if e["decay_unpowered"] or mixed else decayed(e["fit"]),
+                          **({"gaps": [gap(c, e["fit"]) for c in e["directions"][2]]}
+                             if mixed and not e["decay_unpowered"] else {})}
             continue
         e["bound"], why = bounded(e, 1 - confidence)
         if why:
@@ -289,8 +325,9 @@ def bounded_effects(rows, confidence=CONFIDENCE):
 
 def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
     """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
-    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), and every
-    slope check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power POWER (`margin_power`), an
+    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power` over ``draws`` draws, a mix's
+    `directional_power`), and every slope check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power
+    POWER (`margin_power`), an
     `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
     the pilot cannot support it). Each test is powered at its plug-ins' least favourable end within the pilot's
     (1 − ``confidence``) region (`bounded`; a slope's spread at its `upper_spread`), so the count is an upper
@@ -304,16 +341,18 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
     (`coord.lack_of_fit`, normalised by the pilot's mean). A row whose decayed mean μ lies in its null set, where the
     test holds its level at every count, cannot be shown free of a slow decay: it keeps its tests but sets no decay
     power (``decay_unpowered``); under the bound only where μ's whole confidence region lies in K (`bounded`), under
-    the plug-in where μ̂ does (`in_null`). Each effect records the gate's normaliser (``scale``) and whether its row
-    failed in the pilot (the slope check, the lack-of-fit test)."""
+    the plug-in where μ̂ does (`in_null`). Each effect records the gate's ``scale`` (`count_scale`: the normaliser, and
+    a mix's map and recorded functionals) and whether its row failed in the pilot (the slope check, the lack-of-fit
+    test)."""
     effects, spreads, reasons = bounded_effects(rows, confidence)
     if reasons:
         return None, reasons
 
     def powers(e, seeds):
         b = e["bound"]
-        return power(b["a"], b["spread"], seeds, level), (math.nan if b["decay"] is None
-                                                          else decay_power(b["decay"], seeds, level, draws))
+        decay = (directional_power(b["gaps"], seeds, level) if "gaps" in b
+                 else math.nan if b["decay"] is None else decay_power(b["decay"], seeds, level, draws))
+        return power(b["a"], b["spread"], seeds, level), decay
 
     def lowest(seeds):
         return min([x for e in effects for x in powers(e, seeds) if not math.isnan(x)]
@@ -329,19 +368,19 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
         e["decay_power"] = None if e["decay_unpowered"] else decay
         e["power_below"] = (min(x for x in powers(e, seeds - 1) if not math.isnan(x)) if seeds > start else None)
         generators, mu, cov, _ = e["bound"]["decay"] or (None,) * 4
-        e["bound"] = {"a": e["bound"]["a"], "spread": e["bound"]["spread"], "decay_distance": (
-            None if mu is None else float(two_cone_distance(mu, cov, generators)))}
-        del e["fit"]
+        e["bound"] = {"a": e["bound"]["a"], "spread": e["bound"]["spread"], "decay_gaps": e["bound"].get("gaps"),
+                      "decay_distance": None if mu is None else float(two_cone_distance(mu, cov, generators))}
+        del e["fit"], e["directions"]
     return {**count, "confidence": confidence, "slope_spreads": [spread for _, spread in spreads]}, effects
 
 
 def at_pilot(rows, n):
     """``rows`` with their estimates read as from a pilot of ``n`` seeds: each per-seed spread kept (a's, a slope's) and
-    its standard error that spread over √n; each fit's df n − 1, Σ's too where it is the pilot's own (not another
-    record's, `seed_options.plug_in`)."""
+    its standard error that spread over √n; each fit's df n − 1, Σ's too unless it is another record's
+    (``sigma_external``, `seed_options.plug_in`)."""
     return [{**row, "slope": row["slope"] and {**row["slope"], "seeds": n,
                                                "se": row["slope"]["se"] * math.sqrt(row["slope"]["seeds"] / n)},
-             "low_side": [{**fit, "df": n - 1, "sigma_df": n - 1 if fit["sigma_df"] == fit["df"] else fit["sigma_df"],
+             "low_side": [{**fit, "df": n - 1, "sigma_df": fit["sigma_df"] if fit.get("sigma_external") else n - 1,
                            "se": fit["se"] * math.sqrt((fit["df"] + 1) / n)} for fit in row["low_side"]]}
             for row in rows]
 
@@ -475,6 +514,8 @@ def main():
               f"(a/spread {e['a'] / e['spread']:.2f}, bounded {e['bound']['a'] / e['bound']['spread']:.2f}): power "
               f"{e['power']:.3f}, against n^-{DECAY} "
               + ("not powered (its decayed row lies in the null set)" if e["decay_unpowered"]
+                 else f"{e['decay_power']:.3f} (directional gaps {', '.join(f'{g:.3g}' for g in e['bound']['decay_gaps'])}"
+                      " per seed, bounded)" if e["bound"]["decay_gaps"] is not None
                  else f"{e['decay_power']:.3f} (distance² {e['decay_distance']:.3g} per seed, bounded "
                       f"{e['bound']['decay_distance']:.3g})")
               + f" at {seeds} seeds, {below} at {seeds - 1}"

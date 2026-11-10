@@ -222,6 +222,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_dryrun.py::test_stop_resume_is_bitwise_and_passes_gate_1a3",
     "test_release_ladder.py::test_small_then_medium_ladder_in_one_root_gates_each_variant",
     "test_release_seeds.py::test_the_bound_covers_the_true_count_and_the_plug_in_does_not",
+    "test_release_seeds.py::test_the_plug_in_count_powers_the_shipped_certified_gate",
+    "test_release_seeds.py::test_the_bound_count_powers_the_shipped_gate_on_a_mixed_decayed_row",
     "test_release_slurm.py::test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory",
     "test_release_slurm.py::test_usr1_to_the_batch_shell_checkpoints_requeues_and_the_rerun_finishes",
     "test_release_stage1.py::test_certified_distance_is_at_most_each_sides_exact_distance[cycle]",

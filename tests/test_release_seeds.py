@@ -726,22 +726,31 @@ def test_the_bound_powers_each_test_at_its_least_favourable_plug_ins():
 
 
 def test_the_bound_scales_sigma_by_the_chi_square_of_its_directions_dependence_on_s():
-    """`seeds.bounded`'s Σ_z scale m / χ²_{m − k + 1}(γ/2): a mix's outer directions come from the seed means alone
-    (`seeds.directions`, k = 1: χ²_m), the exact law's Σ_z⁻¹μ from the pilot's S (k = Z's dimension, here p = 2)."""
+    """`seeds.bounded`'s Σ scale √(χ²_{m − k + 1}(γ/2) / m): a mix's recorded functionals come from the seed means
+    alone (`seeds.directions`, k = 1: χ²_m), each gap's lower end (ĝ − t_m(1 − γ/(4G)) sd / √n, G = 4: two facets, two
+    sides) scaled by it; the exact law's Σ_z⁻¹μ from the pilot's S (k = Z's dimension, here p = 2), Σ_z scaled by
+    m / χ²_{m − k + 1}(γ/2)."""
     rng = np.random.default_rng(17)
     gamma = 1 - seeds.CONFIDENCE
     for row, k in ((_mixed_row("x", _decay_runs(rng, 200, 0.0, 0.002), 0.5), 1),
                    (_row("y", _decay_runs(rng, 200, 0.0, 0.002)) | {"low_side": [coord.low_side(
                        0.0, 2, [0.5], DECAY_RATIOS, _decay_runs(rng, 200, 0.0, 0.002))]}, 2)):
         fit = row["low_side"][0]
-        assert seeds.directions(fit)[3] == k
+        found_directions = seeds.directions(fit)
+        assert found_directions[3] == k
         effect = {"arm": "engine", "quantity": "forward", "tensor": row["tensor"], "a": fit["a"],
-                  "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit}
+                  "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit, "directions": found_directions}
         found, why = seeds.bounded(effect, gamma)
-        assert why is None and found["decay"] is not None
-        m = fit["sigma_df"]
-        expected = np.asarray(seeds.decayed(fit)[2]) * m / stats.chi2.ppf(gamma / 2, m - k + 1)
-        assert np.asarray(found["decay"][2]) == pytest.approx(expected, rel=1e-12)
+        assert why is None
+        m, n = fit["sigma_df"], fit["df"] + 1
+        if k == 1:
+            t = stats.t.isf(gamma / 16, m)
+            expected = [(seeds.gap(c, fit) - t * seeds.curve_spread(lambda rel, c=c: seeds.gap(c, fit, rel), fit)
+                         / math.sqrt(n)) * math.sqrt(stats.chi2.ppf(gamma / 2, m) / m) for c in found_directions[2]]
+            assert found["gaps"] == pytest.approx(expected, rel=1e-9) and found["decay"] is None
+        else:
+            expected = np.asarray(seeds.decayed(fit)[2]) * m / stats.chi2.ppf(gamma / 2, m - k + 1)
+            assert np.asarray(found["decay"][2]) == pytest.approx(expected, rel=1e-12) and "gaps" not in found
 
 
 def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_that_would():
@@ -853,9 +862,9 @@ def test_coverage_simulates_a_mixed_row_from_where_its_covariance_is_invertible(
     simulated = []
     rates = seed_options.gate_rates
 
-    def recording(gated, draw, pilot, level, n, reps, decay_tested):
+    def recording(gated, draw, pilot, level, n, reps, decay_tested, recorded):
         simulated.append(n)
-        return rates(gated, draw, pilot, level, n, reps, decay_tested)
+        return rates(gated, draw, pilot, level, n, reps, decay_tested, recorded)
 
     monkeypatch.setattr(seed_options, "gate_rates", recording)
     found = seed_options.coverage(coord.judge([row], 0), 0, 4, 5, np.random.default_rng(16), 100, draws=200, cap=64)
@@ -885,11 +894,12 @@ def test_the_bound_covers_the_true_count_and_the_plug_in_does_not():
 
 
 def test_a_covariance_from_another_record_keeps_its_own_df_in_the_pilot_size():
-    """Σ and the spreads at 40 df (`seed_options.plug_in`): the bound and the pilot size it names use t_40, not the
-    pilot's own n − 1, since a larger pilot leaves the other record's df where they are."""
+    """Σ and the spreads at 40 df from another record (``sigma_external``, as `seed_options.plug_in` marks them): the
+    bound and the pilot size it names use t_40, not the pilot's own n − 1, since a larger pilot leaves the other
+    record's df where they are."""
     rows = _rows(np.random.default_rng(5), 30)
     for row in rows:
-        row["low_side"][0]["sigma_df"] = 40
+        row["low_side"][0] |= {"sigma_df": 40, "sigma_external": True}
     n, reasons = _count(rows, seeds.CONFIDENCE)
     assert n is None and len(reasons) == 2
     for row, reason in zip(rows, reasons):
@@ -924,3 +934,104 @@ def test_a_pilot_classing_the_decay_inside_k_still_bounds_it():
         finite += _count(sample, seeds.CONFIDENCE)[0] is not None
     assert inside / pilots > 0.2
     assert finite / pilots <= 1 - seeds.CONFIDENCE + _bound(1 - seeds.CONFIDENCE, pilots)
+
+
+def test_resizing_a_pilot_never_changes_an_external_covariances_df():
+    """A Σ and a spread of a from another record (`seed_options.plug_in`) keep that record's df through
+    `seeds.at_pilot` at any size, even where it equals the pilot's own (two six-seed records: the review's case);
+    the pilot's own Σ takes the new size's."""
+    rows = _rows(np.random.default_rng(5), 6)
+    other = _rows(np.random.default_rng(9), 6)
+    found = seed_options.plug_in(rows, {"designs": {"registered": {"criteria": other}}}, "registered")
+    for n in (24, 2313):
+        assert [fit["sigma_df"] for row in seeds.at_pilot(found, n) for fit in row["low_side"]] == [5, 5]
+        assert [fit["sigma_df"] for row in seeds.at_pilot(rows, n) for fit in row["low_side"]] == [n - 1, n - 1]
+
+
+WIDE_RATIOS = (1.0, 2.0, 4.0, 8.0, 16.0, 32.0)    # Llama's registered width ratios
+TIE = {"rate": "1", "atoms": [["0", None], ["1/2", 4.0], ["1", 4.0]]}    # a tie's family: 1, √(1 + β / r), 1 + β / r
+
+
+def _shipped_rate(effect, mean, fit, seeds_, level, draws, noise, rng):
+    """The rate at which the shipped lack-of-fit test (`coord.low_side` normalised by ``effect``'s recorded scale,
+    `coord.lack_of_fit`) rejects ``seeds_`` seeds of RMS² ``mean`` with independent relative noise ``noise``."""
+    e, drops = coord.law_arguments(fit)
+    hits = 0
+    for _ in range(draws):
+        ys = mean * (1 + noise * rng.standard_normal((seeds_, len(mean))))
+        gate = coord.low_side(e, 2, drops, fit["ratios"], np.sqrt(ys), fit["mix"], effect["scale"])
+        hits += coord.lack_of_fit(gate, level)["D2_rejects"]
+    return hits / draws
+
+
+def test_the_plug_in_count_powers_the_shipped_certified_gate():
+    """The review's reproduction: Llama's six ratios, a tie's family (β ≤ 4), pilot law RMS² = a + 1/r (a =
+    0.0701...), relative noise 10⁻¹⁰. The count's plug-in decay power (`seeds.directional_power` at the recorded
+    functionals' gaps) at 3 seeds is at most the shipped certified test's rejection rate on the law times n^-DECAY
+    there (normalised by the count's recorded scale; 20 draws, four binomial standard errors), and the plug-in count is
+    not 3: the numerical cone's power was 1 there, the shipped rate 0 (the decayed mean lies within the cone's
+    certification margin: the recorded K-side gap is negative)."""
+    a, r = 0.07012535728523084, np.asarray(WIDE_RATIOS)
+    law, noise = a + 1 / r, 1e-10
+    rng = np.random.default_rng(0)
+    pilot = law * (1 + noise * rng.standard_normal((len(coord.pilot_seeds(6)), 6)))
+    fit = coord.low_side(0, 2, [0.5, 1.0, 1.5, 2.0], list(WIDE_RATIOS), np.sqrt(pilot), TIE)
+    rows = coord.judge([{"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
+                         "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None, "low_side": [fit]}], 0)
+    level = coord.test_level(coord.n_row_tests(rows))
+    (effect,), _, reasons = seeds.bounded_effects(rows, None)
+    assert not reasons and not effect["decay_unpowered"]
+    draws = 20
+    predicted = seeds.directional_power(effect["bound"]["gaps"], 3, level)
+    rate = _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, 3, level, draws, noise, rng)
+    assert predicted <= rate + 4 * math.sqrt(max(predicted * (1 - predicted), 1 / draws) / draws), (predicted, rate)
+    count, _ = seeds.seed_count(rows, level, confidence=None)
+    assert count is None or count["n"] > 3
+
+
+def test_the_bound_count_powers_the_shipped_gate_on_a_mixed_decayed_row():
+    """A tie in its family (RMS² = 1 + 2 √(1 + 1/r) + 1 + 1/r, β = 1) at Llama's ratios, 0.5 % relative noise, a
+    2000-seed pilot: the 95 % bound's decay power at its count is a lower bound on the shipped gate's rejection rate
+    on the true law times n^-DECAY there (normalised by the count's recorded scale; 300 draws, four binomial standard
+    errors)."""
+    r = np.asarray(WIDE_RATIOS)
+    law, noise = 2 + 1 / r + 2 * np.sqrt(1 + 1 / r), 0.005
+    rng = np.random.default_rng(1)
+    pilot = law * (1 + noise * rng.standard_normal((2000, 6)))
+    fit = coord.low_side(0, 2, [0.5, 1.0, 1.5, 2.0], list(WIDE_RATIOS), np.sqrt(pilot), TIE)
+    rows = coord.judge([{"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
+                         "direction": None, "measured": 0.0, "predicted": 0.0, "slope": None, "low_side": [fit]}], 0)
+    level = coord.test_level(coord.n_row_tests(rows))
+    count, (effect,) = seeds.seed_count(rows, level)
+    assert count is not None and effect["decay_power"] >= coord.POWER
+    draws = 300
+    rate = _shipped_rate(effect, law * r ** (-2 * coord.DECAY), fit, count["n"], level, draws, noise, rng)
+    predicted = effect["decay_power"]
+    assert predicted <= rate + 4 * math.sqrt(max(predicted * (1 - predicted), 1 / draws) / draws), (count, predicted, rate)
+
+
+def test_directional_power_bounds_the_two_cone_test_where_distance_does_not():
+    """The review's counterexample: K = {x ≥ |y|}, Σ = I, 20 seeds, level 0.05; the means (100, 100 + √2·0.9) and
+    (0.001, 0.001 + √2·0.9) both lie 0.9 from K ∪ −K, yet the two-cone test (numerical) rejects them at different rates
+    (about 0.967 and 0.936), so no power is a function of the distance. `seeds.directional_power` at each mean's two
+    nearest-point functionals (polar to K, −K) is at most that mean's simulated rate (20000 draws, four standard
+    errors)."""
+    generators = np.array([[1.0, 1.0], [1.0, -1.0]])
+    seeds_, level, draws = 20, 0.05, 20000
+    threshold = coord.lack_of_fit_threshold(level, 1, seeds_)
+    rng = np.random.default_rng(3)
+    rates, bounds = [], []
+    for mu in (np.array([100, 100 + math.sqrt(2) * 0.9]), np.array([0.001, 0.001 + math.sqrt(2) * 0.9])):
+        assert float(coord.two_cone_distance(mu, np.eye(2), generators)) == pytest.approx(0.81)
+        gaps = []
+        for sign in (1, -1):
+            w = coord.cone_distance(sign * mu, np.eye(2), generators)[1]
+            gaps.append(float(sign * w @ mu / np.linalg.norm(w)))
+        bounds.append(seeds.directional_power(gaps, seeds_, level))
+        z = mu + rng.standard_normal((draws, seeds_, 2))
+        centre = z.mean(axis=1)
+        cov = np.einsum("dsi,dsj->dij", z - centre[:, None], z - centre[:, None]) / (seeds_ - 1)
+        rate = float(np.mean(seeds_ * coord.two_cone_distance(centre, cov, generators) > threshold))
+        rates.append(rate)
+        assert bounds[-1] <= rate + 4 * math.sqrt(rate * (1 - rate) / draws)
+    assert abs(rates[0] - rates[1]) > 8 * math.sqrt(0.05 * 0.95 / draws) and bounds[0] != bounds[1]

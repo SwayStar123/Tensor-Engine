@@ -49,7 +49,7 @@ PILOT_FIRST_SEED = 10 ** 6    # PROTOCOL 1a.1: the pilot's first seed (`pilot_se
 # PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`; other widths and
 # module_conformance keep `pilot_seeds`), the size minimising pilot + count read from the model's CPU pilot
 # (`seeds.pilot_size`, `seed_options.py --pilot-size`); a row still straddling at it leaves no count (`seeds.bounded`)
-PILOT_SIZES = {"llama": 24, "deepseek": 2313}
+PILOT_SIZES = {"llama": 24, "deepseek": 2113}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
@@ -459,7 +459,13 @@ def certified_distance(fit, samples, direction, sign, target):
     most = _shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"], dtype=float), sign, target)
     if most is None:
         return Fraction(0)
-    c = polar(c, fit, CERTIFY_SHARE * most, most)
+    return directional(polar(c, fit, CERTIFY_SHARE * most, most), samples, sign)
+
+
+def directional(c, samples, sign=1):
+    """mean(x)² / var(x) (ddof 1) over the seeds' x = sign c·y (``samples``, Fractions; c exact) where the mean is
+    positive, else 0: for c = M w polar to K, a lower bound on d²(sign Z̄, K) per seed (Mahalanobis
+    Cauchy–Schwarz)."""
     xs = [sign * sum(k * y for k, y in zip(c, seed)) for seed in samples]
     n, total = len(xs), sum(xs)
     spread = sum(x * x for x in xs) - total * total / n
@@ -518,7 +524,8 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
     normaliser); the seeds' y (``samples``); and the lack-of-fit coordinates Z = Mᵀy (``map``; their mean ``centre``,
     covariance ``cov``, ddof 1) for `lack_of_fit`: M = diag(1/v) Q (Q `lack_of_fit_basis` at v, p columns) for an
     exact law, diag(1/v) [e_W, Q] for a mix (``mix``, `mix_atoms`, with lead = power e added; p = 1 only, as
-    `law_drops` reads a one-gap mix: other orders are refused). M's span does not depend on v; a's t has its level only
+    `law_drops` reads a one-gap mix: other orders are refused), or the count's recorded ``scale["map"]`` with its
+    certified polar ``functionals`` (`seeds.directions`). M's span does not depend on v; a's t has its level only
     with v fixed by a pilot. Unidentifiable (a reason, not a fit) without more widths than terms, with no more seeds
     than Z's dimension, or seeds that do not vary. A term the law omits biases a with its own sign (not derived)."""
     exponents = [float(power * e), *(float(power * (e - drop)) for drop in drops)]
@@ -546,7 +553,8 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
     if not (se > 0 and math.isfinite(se)):
         return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
     q = lack_of_fit_basis(exponents, r, normaliser)
-    mapping = (q if mix is None else np.column_stack([np.eye(len(r))[-1], q])) / normaliser[:, None]
+    mapping = (np.asarray(scale["map"], dtype=float) if scale is not None and "map" in scale
+               else (q if mix is None else np.column_stack([np.eye(len(r))[-1], q])) / normaliser[:, None])
     dims = mapping.shape[1]
     if len(a) <= dims:
         return {"law": law, "unidentifiable": f"{law}: {len(a)} seeds leave the covariance of the {dims} lack-of-fit "
@@ -564,7 +572,8 @@ def low_side(e, power, drops, ratios, seeds, mix=None, scale=None):
             "centre": z.mean(axis=0).tolist(), "cov": cov.tolist(),
             "cosine": float(max(unit[:, 0] @ unit[:, i] for i in range(1, len(exponents)))),
             "map": mapping.tolist(), "samples": ys.tolist(),
-            **({} if mix is None else {"mix": {**mix, "lead": str(Fraction(power) * Fraction(e))}})}
+            **({} if mix is None else {"mix": {**mix, "lead": str(Fraction(power) * Fraction(e))}}),
+            **({"functionals": scale["functionals"]} if scale is not None and "functionals" in scale else {})}
 
 
 def exact_hotelling(fit):
@@ -593,11 +602,14 @@ def law_arguments(fit):
 def lack_of_fit(fit, level):
     """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
     `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again in exact rationals
-    (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K),
-    d²(−Z̄, K)) (Theorem 9), rejected only on a certified bound: the numerical cone's T± (an upper bound) within the
-    threshold passes ("numerical"); else each side's `certified_distance` (from −e₀, polar to K as it stands, else from
-    its numerical direction) times n must exceed `certified_threshold` ("certified lower bound", their smaller); a
-    numerical rejection not certified passes."""
+    (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄, K))
+    (Theorem 9), rejected only on a certified lower bound past `certified_threshold`. First, where the count recorded
+    the mix's two certified polar functionals (``functionals``: weights w, c = M w, fixed before the gate's seeds),
+    both sides' n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's
+    part of T±, so the level is unchanged; the rejection the count's power rests on, `seeds.directional_power`). Else
+    the numerical cone's T± (an upper bound) within the threshold passes ("numerical"); else each side's
+    `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified lower
+    bound", their smaller); a numerical rejection not certified passes."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
@@ -607,13 +619,20 @@ def lack_of_fit(fit, level):
         exact = exact_hotelling(fit)
         return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
                 "D2_rejects": exact > certified_threshold(level, fit["p"], n)}
+    target = certified_threshold(level, fit["p"], n)
+    samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
+    if "functionals" in fit:
+        mapping = [[Fraction(m) for m in row] for row in fit["map"]]
+        recorded = [n * directional([sum(m * Fraction(x) for m, x in zip(row, w)) for row in mapping], samples)
+                    for w in fit["functionals"]]
+        if min(recorded) > target:
+            return {"D2": float(min(recorded)), "D2_threshold": threshold,
+                    "D2_reading": "certified lower bound, the count's functionals", "D2_rejects": True}
     generators = cone_generators(fit, fit["map"])
     sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
     numerical = n * min(float(d2) for d2, _ in sides)
     if numerical <= threshold:
         return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False}
-    samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
-    target = certified_threshold(level, fit["p"], n)
     bounds = []
     for sign, (_, w) in zip((1, -1), sides):
         for direction in (-np.eye(len(w))[0], w):        # −e₀ first: it needs no support search

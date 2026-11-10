@@ -619,10 +619,13 @@ def operating_point(record, design, counts, curve_counts, conformance_tests, rep
     at each of ``counts`` seeds on the null set (`null_means`: ≤ CALIBRATION_LEVEL); ``mutants``, at the gate's level
     (`coord.test_level` of the record's row tests plus ``conformance_tests``) for each decay of MUTANTS, the shipped test's
     rejection rate at ``curve_counts`` (common random numbers across counts and mutants) beside `seeds.decay_power`'s
-    (z̄, S) law and its crossing of POWER (`seeds.estimate`, ``draws`` draws); ``visible``, `visible_decay`."""
+    (z̄, S) law (a mix's: `seeds.directional_power`) and its crossing of POWER (`seeds.estimate`, ``draws`` draws); ``visible``, `visible_decay`."""
     level = coord.test_level(coord.n_row_tests(record["designs"][design]["criteria"]) + conformance_tests)
 
-    def decay_power(fit, decay, n):
+    def decay_power(fit, decay, n):    # a mix's is its directional bound along the decayed row's functionals
+        if "mix" in fit:
+            outer = release_seeds.directions(fit, decay)[2]
+            return release_seeds.directional_power([release_seeds.gap(c, fit, decay=decay) for c in outer], n, level)
         return release_seeds.decay_power(release_seeds.decayed(fit, decay), n, level, draws)
 
     out = []
