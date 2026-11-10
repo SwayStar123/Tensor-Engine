@@ -72,6 +72,15 @@ def _discharged(transform, scale=WEAK, **kwargs):
     return [a.proved for a in schedule(transform, scale, **kwargs).assumes if a.name == FILTERED_RMS.name]
 
 
+def test_a_base_before_the_tail_is_discharged_only_for_the_tail():
+    """Base betas (0.9, 0.95) miss 1 - b2 <= 3/256, which the moving slow clock reaches along the scaling: the exponent
+    is proved, and the text claims nothing for scales before that tail."""
+    (item,) = [a for a in schedule(Elementwise(), WEAK, betas=(0.9, 0.95), eps=1e-8).assumes
+               if a.name == FILTERED_RMS.name]
+    assert item.proved == (FROZEN_RATIO_RMS.name,)
+    assert "nothing is claimed for scales before it" in item.statement
+
+
 def test_the_guard_keeps_the_statement_outside_its_hypotheses():
     assert _discharged(Elementwise(), betas=BASE) == [()]                                   # eps not given
     assert _discharged(Elementwise(), betas=BASE, eps=0.0) == [()]

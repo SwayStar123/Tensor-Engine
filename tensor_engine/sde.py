@@ -175,11 +175,12 @@ BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
     "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
     "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 eq. "
-    "4.1, unverified) would keep the rate exactly instead. At a slow clock the frozen filters of kept-c scales "
-    "agree to O(B/D) (claim sde_beta_clock_equivalence). Neither is proved to give the same nonlinear limit, at any "
-    "rate (findings 2026-11-10); float32 states drift the executed beta past ~1e5 steps (findings 2026-11-10). "
-    "The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the "
-    "rate has no clock.",
+    "4.1, unverified) would keep the rate exactly instead. At a slow clock the kept-c scales' frozen EMA "
+    "weight densities (and gain-normalised heavy-ball kernels) agree to C(c, delta) B/D at run times t >= delta when "
+    "c h <= (1 - e^(-c delta))/4 (claim sde_beta_clock_equivalence; exact arithmetic). Neither is proved to give "
+    "the same nonlinear limit, at any rate; fp32 states run fp32(beta), off by up to u / (2 (1 - beta)) (findings "
+    "2026-11-10). The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at "
+    "beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
     special_cases=("sde_beta_clock_equivalence",),
 )
@@ -251,20 +252,24 @@ INNOVATION_MODEL = Stated(
     "frozen-filter claims read the gradient law as frozen over the filter's memory, and its motion over the run is not "
     "covered. The memory class's moving-parameter limit stays stated.",
 )
-_PREMISE = f"Given `{INNOVATION_MODEL.name}` at this use (Gaussian gives the claims' L2 and L4 hypotheses): "
+_PREMISE = f"Given `{INNOVATION_MODEL.name}` at this use"
 _PROVED_STATEMENT = {
-    SDE_FROZEN_FILTER_RMS.name: _PREMISE + "the executed heavy ball's E m^2 is mean^2 times its partial sum^2 plus "
-                                "noise^2 times its squared sum, each sum within [1/4, 1] of min(n, 1/(1 - beta)) "
-                                "(Lean); read at the late-run step (t of order n), mean and noise compared by "
+    SDE_FROZEN_FILTER_RMS.name: _PREMISE + " (Gaussian gives the claim's mean-0, unit-variance, independent L2 "
+                                "innovations): the heavy-ball recursion's E m^2 is mean^2 times its partial sum^2 plus "
+                                "noise^2 times its squared sum, the sums within [1/2, 1] and [1/4, 1] of min(n, "
+                                "1/(1 - beta)) (Lean); read at the late-run step, mean and noise compared by "
                                 "two-moment dominance.",
-    FROZEN_RATIO_RMS.name: _PREMISE + "the executed Adam step's E u^2 is within [1/8, 4 + 15 M0] of E m^2 / "
-                           "(s + eps)^2, M0 = 2 (1 - b1^2) / (b2 - b1^2) bounded along one slow clock, once "
-                           "2 max(1/n, 1 - b2) <= 3/128 (Lean); read in that scaling limit at the late-run step, mean "
-                           "and noise compared by two-moment dominance.",
-    SDE_FROZEN_LIFETIME.name: _PREMISE + "at constant lr, one step's innovation of RMS sigma moves the executed "
-                              "heavy-ball run's end by exactly lr sigma L_j, L_j within [1 - 1/e, 1] of min(K - j, "
-                              "1/(1 - beta)) (Lean); decoupled decay multiplies it by a factor in [(1 - lr wd)^K, 1] "
-                              "(executed test, not Lean), exponent 0 at lr wd K of order 1.",
+    FROZEN_RATIO_RMS.name: _PREMISE + " (the claim reads Gaussianity itself): with s^2 = E g^2, the executed Adam "
+                           "step's E u^2 is within [1/8, 4 + 15 M0] of E m^2 / (s + eps)^2, M0 = 2 (1 - b1^2) / (b2 - "
+                           "b1^2) <= 2 / (1 - kappa), kappa = (1 - b2) / (1 - b1) of the base betas, once 2 max(1/n, "
+                           "1 - b2) <= 3/128 (Lean). The exponent concerns the scaling's tail, which the moving slow "
+                           "clock reaches (1 - b2 <= 3/256, n >= 86); nothing is claimed for scales before it. Read at "
+                           "the late-run step, mean and noise compared by two-moment dominance.",
+    SDE_FROZEN_LIFETIME.name: _PREMISE + " (Gaussian gives the claim's L2 innovation): at constant lr, one step's "
+                              "innovation of RMS sigma moves the heavy-ball recursion's end by exactly lr sigma L_j, "
+                              "L_j within [1 - 1/e, 1] of min(K - j, 1/(1 - beta)) (Lean); decoupled decay multiplies "
+                              "it by a factor in [(1 - lr wd)^K, 1] (executed test, not Lean), exponent 0 at lr wd K "
+                              "of order 1.",
 }
 
 

@@ -22,10 +22,11 @@ not proved or measured.
 
 ## 2026-11-10 — The frozen-filter readings are exact for heavy ball and bracketed for slow one-clock Adam
 
-Task 119, P47 §7. Under iid innovations at a frozen gradient law, E m^2 = r^2 G^2 + sigma^2 V exactly (G, V the
-filter's sum and squared sum, both within 1/2–1/4 of min(k, 1/(1-beta))); one step's noise moves the end of the run by
-exactly lr L_j, L_j = (1 - beta^(K-j))/(1 - beta). Adam's ratio step is within [1/8, 4 + 15 M0] of E m^2/(s + e)^2
-once 2 max(1/n, 1 - beta2) <= 3/128, M0 = 2(1 - b1^2)/(b2 - b1^2) (bounded along one slow clock). With curvature
+Task 119, P47 §7. Heavy ball with independent mean-0 L2 innovations at a frozen gradient law: E m^2 = r^2 P^2 +
+sigma^2 V exactly (P in [1/2, 1], V in [1/4, 1] of min(k, 1/(1-beta))); one step's noise moves the end of the run by
+exactly lr L_j, L_j = (1 - beta^(K-j))/(1 - beta), at constant lr. Adam (iid Gaussian, eps > 0, b1^2 < b2, both moments
+bias-corrected): E u^2 is within [1/8, 4 + 15 M0] of E m^2/(s + e)^2 once 2 max(1/n, 1 - beta2) <= 3/128,
+M0 = 2(1 - b1^2)/(b2 - b1^2) (bounded along one slow clock). With curvature
 (a moving parameter) the lifetime is damped by a factor that grows with the horizon at fixed lr x curvature: the
 frozen premise, stated once in the innovation model, carries that.
 
