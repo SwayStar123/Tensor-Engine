@@ -9,6 +9,8 @@ namespace TensorEngine
 #print axioms noncancel_correlated_identity_holds
 #print axioms noncancel_correlated_scaling_holds
 #print axioms noncancel_sum_identity_holds
+#print axioms noncancel_disjoint_support_identity_holds
+#print axioms noncancel_innovation_identity_holds
 #print axioms centred_sum_noncancel_identity_holds
 #print axioms fresh_weight_conditioning_identity_holds
 #print axioms fresh_weight_conditioning_sum_identity_holds
@@ -39,6 +41,8 @@ namespace TensorEngine
 #print axioms gaussian_layer_kurtosis_identity_holds
 #print axioms normalized_residual_forward_lower_identity_holds
 #print axioms normalized_residual_forward_lower_scaling_holds
+#print axioms noncancel_disjoint_support_witness
+#print axioms noncancel_innovation_witness
 #print axioms centred_sum_noncancel_rademacher
 #print axioms fresh_weight_conditioning_witness
 #print axioms fresh_weight_conditioning_sum_witness

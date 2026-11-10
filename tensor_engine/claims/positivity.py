@@ -31,7 +31,7 @@ AREA = "Positivity"
 # the Gaussian weight law of the Limits area (`Limits.weightLaw`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "TensorEngine.Ops.Attention",
                                  "TensorEngine.Ops.Elementwise", "TensorEngine.Ops.Norm", "TensorEngine.OpsReal",
-                                 "TensorEngine.Proofs.Limits.Defs")
+                                 "TensorEngine.Proofs.GaussPi", "TensorEngine.Proofs.Limits.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- generic composition (non-cancellation) -------------------------------------------------------------------
@@ -86,6 +86,45 @@ NONCANCEL_SUM = Claim(
   (∀ i j, i ≠ j → 0 ≤ ∫ ω, X i ω * X j ω) →
   ∑ j, ∫ ω, (X j ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ∧
     ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
+""",
+)
+
+NONCANCEL_DISJOINT_SUPPORT = Claim(
+    name="noncancel_disjoint_support",
+    used_by=("noncancellation.ORTHOGONAL_SUPPORT (co-leading contributions written to pairwise disjoint coordinates "
+             "of the summed tensor do not cancel: the sum's energy is the sum of theirs)"),
+    statement=("K vectors a_j on a finite index set with pairwise disjoint supports (for i != j, every coordinate e "
+               "has a_i e = 0 or a_j e = 0) have sum_e (sum_j a_j e)^2 = sum_j sum_e (a_j e)^2 (the sum as executed: "
+               "`Ops.sumFin`, coordinatewise), hence >= sum_e (a_i e)^2 for every i. Deterministic, exact. "
+               "`noncancel_disjoint_support_witness`: two nonzero disjoint vectors with equality at the value 2, and "
+               "overlapping a, -a summing to zero (the hypothesis is needed)."),
+    terms=(),
+    lean_identity="""∀ (K n : ℕ) (a : Fin K → Fin n → ℝ),
+  (∀ i j, i ≠ j → ∀ e, a i e = 0 ∨ a j e = 0) →
+  (∑ e, (Ops.sumFin K fun j => a j e) ^ 2) = ∑ j, ∑ e, (a j e) ^ 2 ∧
+    ∀ i, ∑ e, (a i e) ^ 2 ≤ ∑ e, (Ops.sumFin K fun j => a j e) ^ 2
+""",
+)
+
+NONCANCEL_INNOVATION = Claim(
+    name="noncancel_innovation",
+    used_by=("noncancellation.INNOVATION (at an init-gradient reading, a co-leading contribution that is the single "
+             "transposed use of a fresh Gaussian draw keeps its innovation a*_t xi_t, independent of every sibling "
+             "contribution: the sum is at least its CLT size, with `netsor_transpose_master_theorem`)"),
+    statement=("Innovation lemma. Let xi ~ N(0, I_k) (`Programs.stdPi k`, the law of `Programs.phiT`'s xi), t a "
+               "coordinate, a real, and F square-integrable with F(x) = F(y) whenever x and y agree off coordinate "
+               "t. Then E[(a xi_t + F(xi))^2] = a^2 + E[F(xi)^2] >= a^2 (the sum as executed: `Ops.biasAdd`). Proof: "
+               "E[xi_t F] = 0 by integrating coordinate t out first (F does not read it). Reading: in the "
+               "NETSOR-transpose limit Z_t = b* x~^s(Z) + a*_t xi_t (`netsor_transpose_master_theorem`) no sibling "
+               "contribution that does not read xi_t cancels the innovation: the sum's second moment is at least "
+               "a*_t^2. `noncancel_innovation_witness`: k = 2, F = -a xi_1 + c with t = 0 gives a^2 + a^2 + c^2 > a^2 "
+               "at a = c = 1, and F = -a xi_t (reads xi_t) gives 0."),
+    terms=(),
+    lean_identity="""∀ (k : ℕ) (t : Fin k) (a : ℝ) (F : (Fin k → ℝ) → ℝ),
+  MemLp F 2 (Programs.stdPi k) →
+  (∀ x y, (∀ j, j ≠ t → x j = y j) → F x = F y) →
+  (∫ ξ, (Ops.biasAdd (a * ξ t) (F ξ)) ^ 2 ∂(Programs.stdPi k)) = a ^ 2 + ∫ ξ, (F ξ) ^ 2 ∂(Programs.stdPi k) ∧
+    a ^ 2 ≤ ∫ ξ, (Ops.biasAdd (a * ξ t) (F ξ)) ^ 2 ∂(Programs.stdPi k)
 """,
 )
 
@@ -585,7 +624,7 @@ STRUCTURAL = {
 }
 
 CLAIMS: tuple[Claim, ...] = (
-    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
+    NONCANCEL_CORRELATED, NONCANCEL_SUM, NONCANCEL_DISJOINT_SUPPORT, NONCANCEL_INNOVATION, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
     NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
@@ -596,7 +635,8 @@ CLAIMS: tuple[Claim, ...] = (
 
 # further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
-EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_weight_conditioning_witness",
+EXTRA_THEOREMS: tuple[str, ...] = ("noncancel_disjoint_support_witness", "noncancel_innovation_witness",
+                                  "centred_sum_noncancel_rademacher", "fresh_weight_conditioning_witness",
                                   "fresh_weight_conditioning_sum_witness",
                                   "rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",

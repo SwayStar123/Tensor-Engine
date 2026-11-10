@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
+import TensorEngine.Proofs.Positivity.Innovation
 import TensorEngine.Proofs.Positivity.NonCancel
 import TensorEngine.Proofs.Positivity.Norm
 import TensorEngine.Proofs.Positivity.NormalizedResidual
@@ -52,6 +53,69 @@ theorem noncancel_sum_identity_holds : noncancel_sum_identity := by
   refine ⟨h, fun i => le_trans ?_ h⟩
   exact Finset.single_le_sum (f := fun j => ∫ ω, (X j ω) ^ 2) (fun j _ => integral_nonneg fun ω => sq_nonneg _)
     (Finset.mem_univ i)
+
+theorem noncancel_disjoint_support_identity_holds : noncancel_disjoint_support_identity := by
+  intro K n a hdis
+  simp only [sumFin_eq_sum]
+  have hsum : (∑ e, (∑ j, a j e) ^ 2) = ∑ j, ∑ e, (a j e) ^ 2 := by
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun e _ => Positivity.sq_sum_of_disjoint (fun j => a j e) fun i j hij => hdis i j hij e
+  refine ⟨hsum, fun i => ?_⟩
+  rw [hsum]
+  exact Finset.single_le_sum (f := fun j => ∑ e, (a j e) ^ 2)
+    (fun j _ => Finset.sum_nonneg fun e _ => sq_nonneg _) (Finset.mem_univ i)
+
+/-- Non-vacuity: the disjoint e_0, e_1 give equality at the value 2, and the overlapping 1, -1 sum to zero. -/
+theorem noncancel_disjoint_support_witness :
+    let a : Fin 2 → Fin 2 → ℝ := fun j e => if j = e then 1 else 0
+    (∀ i j, i ≠ j → ∀ e, a i e = 0 ∨ a j e = 0) ∧ a 0 ≠ 0 ∧ a 1 ≠ 0 ∧
+      (∑ e, (Ops.sumFin 2 fun j => a j e) ^ 2) = 2 ∧
+      (∑ e, (Ops.sumFin 2 fun j => a j e) ^ 2) = ∑ j, ∑ e, (a j e) ^ 2 ∧
+      let b : Fin 2 → Fin 1 → ℝ := fun j _ => if j = 0 then 1 else -1
+      ¬ (∀ i j, i ≠ j → ∀ e, b i e = 0 ∨ b j e = 0) ∧
+        (∑ e, (Ops.sumFin 2 fun j => b j e) ^ 2) = 0 ∧ (∑ j, ∑ e, (b j e) ^ 2) = 2 := by
+  intro a
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i j hij e
+    fin_cases i <;> fin_cases j <;> fin_cases e <;> simp_all [a]
+  · intro h
+    have := congrFun h 0
+    simp [a] at this
+  · intro h
+    have := congrFun h 1
+    simp [a] at this
+  all_goals simp [sumFin_eq_sum, Fin.sum_univ_two, a]
+
+theorem noncancel_innovation_identity_holds : noncancel_innovation_identity := by
+  intro k t a F hF hind
+  simp only [biasAdd]
+  have h := Positivity.innovation_sq t a hF hind
+  exact ⟨h, h ▸ le_add_of_nonneg_right (integral_nonneg fun ξ => sq_nonneg _)⟩
+
+/-- Non-vacuity (k = 2, t = 0, a = 1): F = 1 - xi_1 is nonconstant and reads other coordinates, E F^2 = 2 and
+E(xi_0 + F)^2 = 3 > 1; the hypothesis is needed: F = -xi_0 reads coordinate t and the sum is 0. -/
+theorem noncancel_innovation_witness :
+    let F : (Fin 2 → ℝ) → ℝ := fun ξ => 1 + (-1) * ξ 1
+    (∃ x y, F x ≠ F y) ∧ (∫ ξ, (F ξ) ^ 2 ∂(Programs.stdPi 2)) = 2 ∧
+      (∫ ξ, (Ops.biasAdd (1 * ξ 0) (F ξ)) ^ 2 ∂(Programs.stdPi 2)) = 3 ∧
+      (∫ ξ, (Ops.biasAdd (1 * ξ 0) (-1 * ξ 0)) ^ 2 ∂(Programs.stdPi 2)) = 0 := by
+  intro F
+  have hξ : MemLp (fun ξ : Fin 2 → ℝ => ξ 1) 2 (Programs.stdPi 2) := Programs.memLp_coord (A := Fin 2) 1
+  have hF : MemLp F 2 (Programs.stdPi 2) :=
+    (memLp_const (1 : ℝ)).add (hξ.const_mul (-1))
+  have hind : ∀ x y : Fin 2 → ℝ, (∀ j, j ≠ 0 → x j = y j) → F x = F y := fun x y h => by
+    simp [F, h 1 (by decide)]
+  have hF2 : (∫ ξ, (F ξ) ^ 2 ∂(Programs.stdPi 2)) = 2 := by
+    have := Positivity.innovation_sq (k := 2) 1 (-1) (F := fun _ => (1 : ℝ)) (memLp_const 1) (fun _ _ _ => rfl)
+    simp only [F]
+    rw [show (fun ξ : Fin 2 → ℝ => (1 + (-1) * ξ 1) ^ 2) = fun ξ => ((-1) * ξ 1 + 1) ^ 2 from
+      funext fun ξ => by ring, this]
+    norm_num
+  obtain ⟨h, -⟩ := noncancel_innovation_identity_holds 2 0 1 F hF hind
+  refine ⟨⟨fun _ => 0, fun _ => 1, by simp [F]⟩, hF2, ?_, ?_⟩
+  · rw [h, hF2]
+    norm_num
+  · simp [biasAdd]
 
 theorem centred_sum_noncancel_identity_holds : centred_sum_noncancel_identity := by
   intro Ω _ _ A B hA hB hcross hsymm
