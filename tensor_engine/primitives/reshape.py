@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from fractions import Fraction
+from numbers import Integral
 
 import numpy as np
 
@@ -482,16 +483,41 @@ class Reshape(Gather, Primitive):
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
+        from ..tp.tape import regroup
         layouts = [t.physical_layout for t in (op.inputs[0], op.output)]
         if any(layout is not None and any(len(factors(axis)) > 1 for axis in layout) for layout in layouts):
+            if xs[0].mask is not None:
+                raise NotImplementedError(f"{name}: a masked tensor through a packed physical layout has no limit rule")
             source, target = (PhysicalLayout(t, model) for t in (op.inputs[0], op.output))
-            fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
-            return model.linear_map(op, xs[0], fn, name)
-        return model.linear_map(op, xs[0], model.fn(op), name)
+            return model.linear_map(op, xs[0], lambda value: target.tape(self.run(op, [source.physical(value)], None,
+                                                                                    model.ctx)), name)
+        fn = model.fn(op)
+        if op.inputs[0].physical_layout is None and xs[0].axes[:3] == ("B", "P", "K"):
+            if "physical_index" in op.attrs:
+                raise NotImplementedError(f"{name}: a pairwise tensor's physical index requires a physical layout")
+            if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):
+                raise NotImplementedError(f"{name}: moving pairwise position axes requires a physical layout")
+            selected = op.attrs.get("position_index")      # an integer index removes its axis
+            removed = {selected[0] % len(xs[0].axes)} if selected and _is_integer(selected[1]) else set()
+            axes = (*(a for i, a in enumerate(("B", "P", "K")) if i not in removed), *op.output.dims)
+            model_axes = ("B", "P", "K", *op.inputs[0].dims)
+            out = model.fixed_map(xs[0], fn, axes, name, expected_axes=model_axes,
+                                  segments=regroup(op, model.layout.base))
+        else:
+            out = model.linear_map(op, xs[0], fn, name)
+        if xs[0].mask is not None:
+            out.mask = fn(xs[0].mask)
+        return out
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _is_integer(index) -> bool:
+    return isinstance(index, Integral) and not isinstance(index, bool)
 
 
 def _base_count(dims) -> int | None:

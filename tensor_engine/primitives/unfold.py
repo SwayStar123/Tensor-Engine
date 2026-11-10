@@ -18,6 +18,7 @@ def _require_layouts(op, *layouts):
 
 
 class Unfold(Reshape):
+    limit_masked = False
     kind = "unfold"
     tp_layout_transform = True
     builders = ("unfold",)

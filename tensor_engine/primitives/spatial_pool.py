@@ -105,6 +105,7 @@ def _windows(op, shape, out_shape):
 
 
 class SpatialPool(Reshape):
+    limit_masked = False
     kind = "spatial_pool"
     tp_layout_transform = True
     builders = ("spatial_pool",)

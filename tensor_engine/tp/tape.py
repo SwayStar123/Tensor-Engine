@@ -323,7 +323,7 @@ class Layout:
 
 class Node:
     """A tape value with its series, physical layout, mask, and accumulated cotangent."""
-    __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "name", "mask")
+    __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "split", "name", "mask")
 
     def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = "", mask: torch.Tensor | None = None):
         axes, shape = tuple(axes), tuple(shape)
@@ -338,6 +338,7 @@ class Node:
         self.cov: Series | None = None
         self.rad: list = []
         self.over: tuple | None = None
+        self.split: tuple | None = None
 
     def cotangent(self) -> Series | None:
         """The loss gradient (``grad`` + ``cov``)."""
@@ -355,12 +356,13 @@ class Node:
             self.grad = total if self.grad is None else self.grad + total
         if pull.cov is None or pull.cov.prune().is_zero:
             return
-        if self.over not in (None, pull.over):         # a second normaliser over other axes: its moment is not over ours
+        if self.over is not None and (self.over, self.split) != (pull.over, pull.split):
             self.grad = pull.cov if self.grad is None else self.grad + pull.cov
             return
         self.cov = pull.cov if self.cov is None else self.cov + pull.cov
         self.rad = self.rad + pull.rad
         self.over = pull.over
+        self.split = pull.split
 
     def zeros(self, dtype) -> torch.Tensor:
         return torch.zeros(self.shape, dtype=dtype)
@@ -377,6 +379,7 @@ class Pull:
     cov: Series | None = None
     rad: list = field(default_factory=list)
     over: tuple | None = None
+    split: tuple | None = None
 
 
 @dataclass
@@ -482,6 +485,11 @@ class Tape:
             for e, t in x.terms.items():
                 out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()], t.origin)
         node = Node(out.prune(), axes, shape, name)
+        if a.mask is not None or b.mask is not None:
+            node.mask = torch.zeros(shape, dtype=torch.bool)
+            for x in (a, b):
+                if x.mask is not None:
+                    node.mask |= x.mask.expand(shape)
 
         def vjp(g: Series):
             return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes), a.name),
@@ -489,13 +497,15 @@ class Tape:
         return self.record(node, [a, b], vjp)
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
-        node = Node(x.value.times(s), x.axes, x.shape, name)
+        if x.mask is not None and (not math.isfinite(s.coef) or s.coef <= 0):
+            raise NotImplementedError(f"{name}: masked scores require a finite positive scale")
+        node = Node(x.value.times(s), x.axes, x.shape, name, x.mask)
 
         def vjp(out: Node):     # x . g is unchanged: s x . g / s (a covered part stays covered)
             plain = [] if out.grad is None else [(out.grad.times(s), _scale(out.cotangent()))]
             if out.cov is None:
                 return [Pull(plain)]
-            return [Pull(plain, out.cov.times(s), out.rad, out.over)]
+            return [Pull(plain, out.cov.times(s), out.rad, out.over, out.split)]
         return self.record(node, [x], vjp, exact=True)
 
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
@@ -620,6 +630,7 @@ class Tape:
 
         Use the radial identity on well-conditioned slices; evaluate other slices normally. None when the covered axes
         are not all ones w is broadcast along."""
+        from ..torch_ops import per_group
         w, v = operands[k], operands[1 - k]
         covered = [out.axes[i] for i in out.over]
         if any(d in w.axes for d in covered):
@@ -654,7 +665,7 @@ class Tape:
         rad = sum((moment() for moment in out.rad), Series())
         if not rad.is_zero:
             def first(c):           # (R and S are constant along the covered axes)
-                return _at(c, out.over, (0,) * len(out.over))
+                return per_group(c, out.over, out.split, lambda a, ds: _at(a, ds, (0,) * len(ds)))
             moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1],
                                    roles=["linear", None])
             dropped = [d for d in out.axes if d not in w.axes and d not in covered]
@@ -731,7 +742,7 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None,
-               active: list[bool] | None = None) -> Node:
+               active: list[bool] | None = None, all_orders: bool = False) -> Node:
         """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
         ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
         likes = [x.zeros(self.dtype) for x in inputs]
@@ -741,7 +752,7 @@ class Tape:
         if linear is not None:
             roles[linear] = "linear"
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
-                              all_orders=radial is not None, name=name, active=active)
+                              all_orders=all_orders or radial is not None, name=name, active=active)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         if radial is not None and shift != 0:
@@ -781,10 +792,11 @@ class Tape:
             return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 
-    def _radial(self, fn, x: Node, out: Node, share, over: tuple) -> list:
+    def _radial(self, fn, x: Node, out: Node, share, over: tuple, split: tuple | None = None) -> list:
         """The input gradient of a normaliser: J(x)^T g expanded at x's full series (every order, not only the leading
         one; even in x, linear in g), passed back as covered with its radial moment R = share(x) sum_over f(x) . g, both
         closed forms of the executed map (eps included); R, a moment of its own, is computed only if read."""
+        from ..torch_ops import per_group
         g = out.cotangent()
         parts = [(e, c, p, d, t.origin) for e, t in g.terms.items() for c, p, d in t.parts()]
 
@@ -802,16 +814,18 @@ class Tape:
             rho = series_smooth(share, [x.value], [None], roles=["even"], all_orders=True)
             if rho.is_zero:
                 return rho
+            def total(a):
+                return per_group(a, over, split, lambda t, ds: t.sum(ds, keepdim=True))
             moment, dims = Series(), [out.axes[i] for i in over]
             for ef, tf in out.value.terms.items():
                 for cf, pf, df in tf.parts():
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             origin = derivation_origin((ef, out.value, tf), (eg, g, tg))
-                            self._add_sum(moment, ef + eg, (cf * cg).sum(over, keepdim=True), par_mul(pf, pg), dims,
-                                          (cf * cf * cg * cg).sum(over, keepdim=True), x.name, df | dg, origin)
+                            self._add_sum(moment, ef + eg, total(cf * cg), par_mul(pf, pg), dims,
+                                          total(cf * cf * cg * cg), x.name, df | dg, origin)
             return series_bilinear(lambda r, m: r * m, rho, moment.prune())
-        return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
+        return [Pull([], cov.flush(_scale(g)).prune(), [radial], over, split)]
 
 
 def _diagnose_radial(radial: Series, rest: Series) -> Series:

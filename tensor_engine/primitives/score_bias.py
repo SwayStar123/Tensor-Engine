@@ -1,5 +1,5 @@
 """score_bias: a learned table b (rows, *dims) added to a pairwise (query, key) tensor, entry (q, k) reading row
-``index[q][k]`` of a fixed index table (-1: none, an entry the attention masks): a learned score bias, e.g. T5's
+``index[q][k]`` of a fixed index table (-1: no added bias): a learned score bias, e.g. T5's
 relative-position buckets.
 
 Theory: `Bias`'s rules. Each score entry adds one table entry, so the output, its change and the gradient to the scores
@@ -106,8 +106,17 @@ class ScoreBias(Bias):
     # `coherence_sign` is Bias's (a score is read by a softmax, a trained matrix only through ``own``); it is not
     # derived for a table row shared by several pairs, whose update sums over them
 
-    first_step = Primitive.first_step       # excluded (`first_step_excluded`), and no tape rule: not Bias's
-    limit = Primitive.limit
+    first_step = Primitive.first_step       # excluded (`first_step_excluded`)
+
+    def limit(self, op, model, xs, layer, name):
+        from .. import torch_ops
+        parameter = model.param(op, layer)
+        scores = xs[0]
+        copies = tuple(axis for axis in scores.axes if isinstance(axis, Dim) and axis not in parameter.axes)
+        gathered = model.fixed_map(
+            parameter, lambda table: torch_ops.indexed_bias(scores.zeros(model.dtype), table, op.attrs["index_table"]),
+            scores.axes, f"{name}.gather", sums=copies)
+        return model.tape.add(scores, gathered, name)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, powered_seeds

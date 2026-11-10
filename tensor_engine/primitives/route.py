@@ -39,8 +39,8 @@ from fractions import Fraction
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
-                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
+                           JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_CROSSING,
+                           ROUTE_MARGIN, ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
@@ -246,7 +246,7 @@ class Route(Primitive):
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
-                + ((BOUNDARY_AVOIDANCE,) if rules.reselects(op) else ())  # the free steps re-select, held or not
+                + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
@@ -275,7 +275,7 @@ class Route(Primitive):
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
-        `Mono` (how k grows; derivation only, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
+        `Mono` (how k grows, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
         Dim need an exact ``base_size``: the exposure is k/N, constant ``top_base/over_base``. ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5).
@@ -424,6 +424,9 @@ class Route(Primitive):
         from ..tp.series import Scalar
         scores, values = xs
         tape = model.tape
+        if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
+            raise NotImplementedError(f"route {op.output.name}: a width-varying Mono top count needs a "
+                                      "growing-member limit rule")
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
             model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
@@ -657,11 +660,23 @@ def members_sum(weights, values):
 
 
 def executed_k(op, ctx) -> int:
-    """The executed number of selected members: the size of the op's ``top`` dim at the current shape."""
+    """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
+    which must be an integer within 1..members (never rounded)."""
     top_dim = op.attrs.get("top_dim")
-    if top_dim is None:
-        raise NotImplementedError(f"route {op.output.name}: top is a Mono, not a Dim; it has no executed size")
-    return ctx.size(top_dim)
+    if top_dim is not None:
+        k = ctx.size(top_dim)
+    else:
+        try:
+            v = reference_top(op) * op.attrs["top"].value(ctx.ratios)
+        except KeyError as e:
+            raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
+        if abs(v - round(v)) > 1e-9 * abs(v):
+            raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
+        k = round(v)
+    members = ctx.size(op.inputs[0].dims[0])
+    if not 0 < k <= members:
+        raise ValueError(f"route {op.output.name}: k = {k} must be between 1 and {members} members")
+    return k
 
 
 def executed_scale(op, ctx) -> float:

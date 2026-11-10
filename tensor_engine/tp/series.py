@@ -7,7 +7,7 @@ width). Fixed-size tensors use the same representation without a particle axis; 
 can remain random, as with a Gaussian readout.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
-``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
+``WINDOW`` below each coordinate's leading order (enough to see a change that is up to r^-1 smaller than its
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
@@ -257,8 +257,7 @@ class Series:
         return Series({e: t.mapped(fn) for e, t in self.terms.items()}).prune()
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop exactly-zero orders and orders more than ``window`` below the leading one (and, in an order that is a
-        sum of parts, the parts that are exactly zero)."""
+        """Drop zero orders/parts; an order is kept if any coordinate's leading window reaches it."""
         terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
         for e, t in terms.items():
             if t.comps:
@@ -267,7 +266,18 @@ class Series:
                     terms[e] = Term.of(live, t.origin)
         if terms:
             top = max(terms)
-            terms = {e: t for e, t in terms.items() if e >= top - window}
+            retained = {e: t for e, t in terms.items() if e >= top - window}
+            if len(retained) < len(terms):
+                # Disjoint rows can first appear at different orders (e.g. fixed-axis prefix products).
+                higher = torch.zeros_like(terms[top].coef, dtype=torch.bool)
+                orders, index = sorted(terms, reverse=True), 0
+                for e in orders:
+                    while index < len(orders) and orders[index] > e + window:
+                        higher = higher | (terms[orders[index]].coef != 0)
+                        index += 1
+                    if bool(((terms[e].coef != 0) & ~higher).any()):
+                        retained[e] = terms[e]
+            terms = retained
         self.terms = terms
         return self
 
@@ -377,6 +387,35 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
 
 class Saturated(RuntimeError):
     """A bounded nonlinearity (or softmax) received an input that grows with width."""
+
+
+def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: torch.Tensor):
+    """Clamped slices and one unclamped mask per input-leading order. Compare the full squared-norm polynomial
+    before truncating (a tie can be decided below the retained window). ||x|| == eps is clamped, the executed op's
+    convention (`clamp_min` passes no gradient at its threshold, VJP g/eps): a tie undecided to the last order too."""
+    if eps < 0:
+        raise ValueError(f"an L2 clamp at a negative epsilon ({eps})")
+    squared = {}
+    for ea, ta in x.terms.items():
+        for eb, tb in x.terms.items():
+            e = ea + eb + factor.exp
+            squared[e] = squared.get(e, 0) + factor.coef * square_sum(ta.coef * tb.coef)
+    squared[Fraction(0)] = squared.get(Fraction(0), torch.zeros_like(square_sum(like))) - eps ** 2
+    tied = torch.ones_like(squared[Fraction(0)], dtype=torch.bool)
+    above = torch.zeros_like(tied)
+    for _, coefficient in sorted(squared.items(), reverse=True):
+        above |= tied & (coefficient > 0)
+        tied &= coefficient == 0
+    if bool(tied.any()) and eps <= 0:
+        raise ValueError("an L2 normalisation has a zero divisor (zero input and nonpositive epsilon)")
+    remaining, branches = above.clone(), []
+    for _, term in x.items():
+        support = square_sum(term.coef.square()) != 0
+        mask = remaining & support
+        if bool(mask.any()):
+            branches.append(mask)
+        remaining &= ~support
+    return ~above, branches
 
 
 def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | None]]:
