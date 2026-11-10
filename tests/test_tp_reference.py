@@ -726,6 +726,19 @@ def test_fixed_buffer_reference_rows_match_compare(kind):
     assert ("forward", "mapped") in result.kinds
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_completep_transformer_with_alibi_family_rows_are_compares(optimizer):
+    """The zoo's ALiBi table is a buffer with a declared width family (`AlibiSlopes`): the limit runs it, and the rows
+    are `compare`'s (no claim about their kinds)."""
+    from experiments.tp_reference import graph_of
+    graph, base, base_depth = graph_of("zoo", "completep_transformer")
+    d = derive_in_limit_regime(graph, optimizer, base, base_depth) if optimizer is MUON \
+        else derive_for(graph, optimizer)
+    result = run(d, base, base_depth=base_depth, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, base_depth, **CHEAP))
+    assert ("forward", "scores_alibi") in result.kinds
+
+
 def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():
     """A merge of (heads, head_dim) into d_model at bases whose entry counts differ would reshape wrongly."""
     d = derive_for(attention_block(grow="heads"), ADAM)

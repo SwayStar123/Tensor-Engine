@@ -2,6 +2,7 @@
 from fractions import Fraction
 
 from tensor_engine import Graph, Mono
+from tensor_engine.buffers import AlibiSlopes
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import DENSE, POSITION_INDEX
 
@@ -174,7 +175,7 @@ def completep_transformer(branch_scale=None) -> Graph:
     a = layer_norm(h, "ln_attn")
     q, k, v = (lin(a, (heads, head_dim), f"W_{name}") for name in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
-    scores = g.offset(scores, "scores_alibi", table="alibi")
+    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=AlibiSlopes(), physical_rank=4)
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
     h = add(h, lin(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     m = layer_norm(h, "ln_mlp")

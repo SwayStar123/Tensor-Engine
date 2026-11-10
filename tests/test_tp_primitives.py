@@ -2099,3 +2099,109 @@ def test_spatial_pool_tp_rejects_unknown_fluctuation_covariance(kind):
                else "pool: spatial_pool fluctuation requires position covariance")
     with pytest.raises(NotImplementedError, match=message):
         model.forward(tokens, inputs=inputs)
+
+
+ALIBI_BASE = {"vocab": 16, "d": 16, "heads": 2, "head_dim": 8}
+
+
+def _alibi_attention(family=None):
+    """Causal attention whose scores add the ALiBi bias, declared as a buffer with its width family."""
+    from tensor_engine.buffers import AlibiSlopes
+
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(x, (heads, head_dim), f"W_{name}") for name in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
+    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=family or AlibiSlopes(), physical_rank=4)
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "readout"))
+    return g
+
+
+def _alibi_table(heads, positions):
+    """Press et al. (arXiv 2108.12409, section 3): bias m_h [-(i-1), ..., 0] for query i, slopes 2^(-8 (h+1)/H)."""
+    slopes = torch.tensor([2.0 ** (-8 * (h + 1) / heads) for h in range(heads)], dtype=torch.float64)
+    return torch.tensor([[[-m * (i - j) for m in slopes] for j in range(positions)] for i in range(positions)],
+                        dtype=torch.float64)
+
+
+@pytest.mark.parametrize("ratio", [1, 4, 16])
+def test_alibi_family_buffer_values_and_vjps_in_the_finite_executor(ratio):
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn
+
+    graph = _alibi_attention()
+    derivation = derive_for(graph, SGD)
+    shape = Shape(ALIBI_BASE, AxisRatios({"width": ratio}), {})
+    finite = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    tokens, targets, _ = data(positions=6)
+    logits, recorded = finite(tokens, record=True, retain_grad=True)
+    loss_fn(logits, targets).backward()
+    scores, biased = recorded["scores"][0], recorded["scores_alibi"][0]
+    torch.testing.assert_close(biased - scores, _alibi_table(2 * ratio, 6).expand_as(scores))
+    torch.testing.assert_close(biased.grad, scores.grad)
+
+
+@pytest.mark.parametrize("virtual", [4, 16, 64])
+def test_alibi_family_buffer_values_and_vjps_in_the_limit(virtual):
+    from tensor_engine.tp.program import LimitModel
+
+    graph = _alibi_attention()
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, ALIBI_BASE, virtual=virtual, sample=16)
+    tokens, targets, _ = data(positions=6)
+    values = model.forward(tokens)
+    scores, biased = values[("scores", 0)], values[("scores_alibi", 0)]
+    heads = scores.shape[-1]
+    torch.testing.assert_close(series_at(biased.value, 1) - series_at(scores.value, 1),
+                               _alibi_table(heads, 6).expand(scores.shape))
+    model.backward(targets)
+    torch.testing.assert_close(series_at(biased.cotangent(), 1), series_at(scores.cotangent(), 1))
+
+
+@pytest.mark.parametrize("virtual", [16, 64, 256])
+def test_alibi_position_pair_statistics_converge_within_the_quadrature_bound(virtual):
+    """The limit's joint law of the bias over the heads: its position-pair mean and second moment against the integral
+    over u ~ U(0, 1] of f(2^(-8u) (j - i)), within L / (2H) for f Lipschitz in u (`AlibiSlopes`)."""
+    import math
+    from tensor_engine.tp.program import LimitModel
+
+    graph = _alibi_attention()
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, ALIBI_BASE, virtual=virtual, sample=16)
+    tokens, _, _ = data(positions=6)
+    model.forward(tokens)
+    table = model.buffer("alibi", graph.tensors["scores_alibi"].producer)
+    heads = table.shape[-1]
+    distance = (torch.arange(6)[None, :] - torch.arange(6)[:, None]).abs().double()
+    ln2 = math.log(2.0)
+    for power, bound in ((1, 4 * ln2 / heads * distance), (2, 8 * ln2 / heads * distance ** 2)):
+        exact = distance ** power * (1 - 2.0 ** (-8 * power)) / (8 * power * ln2)
+        error = ((table.abs() ** power).mean(-1) - exact).abs()
+        assert (error <= bound + 1e-12).all()
+    assert any("ALiBi slopes" in issue for issue in model.issues)
+
+
+def test_alibi_family_refusals():
+    from tensor_engine.buffers import AlibiSlopes, BufferFamily
+    from tensor_engine.tp.program import LimitModel
+
+    tokens, _, _ = data(positions=6)
+
+    def refused(family, error, message):
+        graph = _alibi_attention(family)
+        derivation = derive_for(graph, SGD)
+        model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, ALIBI_BASE, virtual=4, sample=16)
+        with pytest.raises(error, match=message):
+            model.forward(tokens)
+
+    refused(AlibiSlopes(positions=("other", 1)), ValueError, "runtime extent source input 'other'")
+    refused(BufferFamily("one slope per head", lambda op, ctx: torch.ones(6, 6, 3, dtype=torch.float64)), ValueError,
+            "one slope per head.*shape")
+    refused(BufferFamily("one slope", lambda op, ctx: torch.ones((), dtype=torch.float64)), ValueError,
+            "one slope.*has shape \\(1, 1, 1, 1\\)")
+    with pytest.raises(ValueError, match="needs its name, family and physical rank together"):
+        Graph().offset(Graph().input("x", Graph().dim("n")), "shifted", buffer="alibi")
+    with pytest.raises(ValueError, match="positive"):
+        AlibiSlopes(span=0.0)
