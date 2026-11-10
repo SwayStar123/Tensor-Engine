@@ -1,6 +1,6 @@
 """Counterexamples to guards that stop the engine from stating an assumption: each graph passes the guard (the
-assumption is not stated) while execution through the shipped ops shows it false. Each is strict-xfail until fixed:
-the test asserts "stated, or it holds", so a fix (stating it, or a graph where it holds) turns it into an XPASS."""
+assumption is not stated) while execution through the shipped ops shows it false. Each asserts "stated, or it holds",
+measured at two widths; a guard that lets one through fails it."""
 from __future__ import annotations
 
 import pytest
@@ -47,10 +47,8 @@ def _route_statistics(graph, width: int) -> tuple[float, float]:
     return small, (sums / scores.pow(2).mean().sqrt()).min().item()
 
 
-@pytest.mark.xfail(strict=True, reason="route.spreads: a positive entry floor bounds the selected scores below but not "
-                                       "their ratio; a growing nonnegative part sharpens the weights and drops S far "
-                                       "below the scores' scale")
 def test_a_positive_floor_plus_a_growing_relu_keeps_spread_routing_stated():
+    """Was a counterexample to the positive-floor guard; `route.spreads` now also needs a cap (`act.capped`)."""
     g = _positive_floor_plus_growing_relu()
     assert entry_floor(g.tensors["scores"]) == POSITIVE
     stated = {name: SPREAD_ROUTING in derive_for(g, opt).stated for name, opt in OPTIMIZERS.items()}

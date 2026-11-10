@@ -62,19 +62,22 @@ SPREAD_ROUTING = Stated(
     "at init): each normalised weight is Theta(1/k) and an unnormalised one Theta(score) (claims.ROUTE_NORMALIZER's "
     "bounds); a router that has sharpened onto fewer than k members (one weight ~ 1) makes the rules under-estimate "
     "the routed output and its gradients. Not stated over a fixed N where the selection ranks scores floored at a "
-    "positive constant themselves (`spreads`): then the selected maximum is the global one, S > 0, and the weights' "
+    "positive constant and capped (`spreads`): then the selected maximum is the global one, S > 0, and the weights' "
     "RMS (sqrt(sum w^2) in [k^-1/2, 1]), S / s_max in [1, k] and s_max over the scores' RMS in [1, N^1/2] are "
-    "size-independent; a selection bias or signed scores can select scores far below their RMS, and scores that can "
-    "be zero (relu) give S = 0",
+    "size-independent; a selection bias or signed scores can select scores far below their RMS, scores that can be "
+    "zero (relu) give S = 0, and an uncapped growing part sharpens the weights",
     consequence=("route_normalizer",))
 
 
 def spreads(route: Op) -> tuple[Stated, ...]:
-    """`SPREAD_ROUTING` where the route's members grow on some axis, or its selected maximum may not be the global
-    maximum of scores floored at a positive constant (a selection bias, or no such floor: `base.entry_floor`)."""
+    """`SPREAD_ROUTING` where the route's members grow on some axis, or its scores are not a selection-ranked bracket
+    [a, b] of fixed ratio (claims.ROUTE_NORMALIZER's hypothesis): a selection bias, no floor at a positive constant
+    (`base.entry_floor`), or no cap (`act.capped`: a growing part sharpens the weights and drops S below the scores'
+    scale)."""
+    from .act import capped
     over, scores = route.inputs[0].dims[0], route.inputs[0]
     fixed = (not provenance.count_grows(over.size) and not route.attrs["selection_bias"]
-             and entry_floor(scores) == POSITIVE)
+             and entry_floor(scores) == POSITIVE and capped(scores))
     return () if fixed else (SPREAD_ROUTING,)
 
 
