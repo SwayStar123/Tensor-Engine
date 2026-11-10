@@ -514,9 +514,9 @@ def pytest_unconfigure(config):
 
 
 def module_boundary(config):
-    """A module's end: cached values and a failure's frames dropped, every cyclic garbage collected (also among
-    survivors of earlier boundaries since released), the survivors frozen out of later collections where the run
-    freezes (`FREEZING`), the freed pages returned."""
+    """A module's end, in every run: cached values and a failure's frames dropped, every cyclic garbage collected (also
+    among survivors of earlier boundaries since released), the freed pages returned; in a run that owns its freezes
+    (`FREEZING`), the survivors frozen out of later collections."""
     sys.last_exc = sys.last_type = sys.last_value = sys.last_traceback = None
     cached.clear()
     freezing = config.stash[FREEZING]
