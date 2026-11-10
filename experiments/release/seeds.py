@@ -185,7 +185,7 @@ def _candidates(key):
         w = [Fraction(float(x)) for x in edge]
         c = [sum(m * x for m, x in zip(row, w)) for row in gate]
         terms = sum(abs(float(x)) * (r / ratios[-1]) ** lead for x, r in zip(c, ratios))
-        shift = max(polar_support(c, fit, BUDGET * terms, math.inf), 0) + Fraction(POLAR_MARGIN * terms)
+        shift = max(polar_support(c, fit, BUDGET * terms, math.inf)[0], 0) + Fraction(POLAR_MARGIN * terms)
         found.append((w[0] - shift / gate[-1][0], *w[1:]))
     amplitude = (Fraction(1), *(Fraction(0) for _ in gate[0][1:]))
     return tuple(found), (*(tuple(-x for x in w) for w in found), amplitude)
@@ -376,7 +376,7 @@ def bounded_effects(rows, confidence=CONFIDENCE):
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
-                "fails_in_pilot": not row["slope_holds"] or fit["D2_rejects"]}
+                "fails_in_pilot": not row["slope_holds"] or fit["D2_rejects"] or fit["D2_undetermined"]}
                for row, fit in fits]
     reasons += [(f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}", None)
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]

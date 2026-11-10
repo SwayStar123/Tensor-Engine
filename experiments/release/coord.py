@@ -406,7 +406,7 @@ def _float_above(value):
 
 
 def polar_support(c, fit, budget, limit):
-    """A certified upper bound (a Fraction) on max c·f / f_W over ``fit``'s atoms and their betas, each in [0, its
+    """(a certified upper bound (a Fraction) on max c·f / f_W over ``fit``'s atoms and their betas, each in [0, its
     bound] (p37 (24)), c per width as Fractions, for the stated family: rate, exponents, lead and ratios exact, u and
     each bound in outward interval arithmetic (mpmath.iv; beta up to the bound's upper end). Branch and bound on each
     atom's box of betas: a term c_w (r_w / r_W)^lead prod_k ((1 + beta_k u_w) / (1 + beta_k u_W))^(s_k) multiplies
@@ -414,7 +414,8 @@ def polar_support(c, fit, budget, limit):
     model (`taylor`) bounds the sum where its terms cancel; a box splits its widest beta relative to its bound. Atoms
     run from the largest root bound down; each stops once its largest bound is within ``budget``, the atoms' bound so
     far or SUPPORT_TOLERANCE of the best value found on any atom, or that best exceeds ``limit`` (SUPPORT_SPLITS splits
-    per atom at most)."""
+    per atom at most); whether it decided: False where an atom stopped on its splits, or a box too narrow to split,
+    before either (the bound may then exceed ``limit`` while the max does not)."""
     rate = _interval(Fraction(fit["mix"]["rate"]))
     logs = [iv.log(_interval(Fraction(r))) for r in fit["ratios"]]
     u = [iv.exp(-rate * x) for x in logs]
@@ -509,7 +510,7 @@ def polar_support(c, fit, budget, limit):
 
     searches = [(upper, root, upper(root, budget)) for upper, root in map(box_bound, fit["mix"]["atoms"])]
     best = max(low for _, _, (_, low, _) in searches)
-    bounds = []
+    bounds, settled = [], True
     for upper, root, (bound, _, split) in sorted(searches, key=lambda search: -search[2][0]):
         heap = [(-bound, root, split)]
         for _ in range(SUPPORT_SPLITS):
@@ -525,8 +526,9 @@ def polar_support(c, fit, budget, limit):
                 bound, low, at_split = upper(part, level)
                 best = max(best, low)
                 heappush(heap, (-bound, part, at_split))
+        settled &= -heap[0][0] <= max([budget, *bounds, best + tolerance])
         bounds.append(-heap[0][0])
-    return max(bounds)
+    return max(bounds), settled or best > limit
 
 
 def _endpoint(x, end):
@@ -535,13 +537,16 @@ def _endpoint(x, end):
 
 
 def polar(c, fit, budget, limit):
-    """``c`` (Fractions per width) with its last width lowered by `polar_support`'s bound where positive: c·f ≤ 0 on
-    every atom, so c is polar to K (`claims.POLAR_SHIFT`; still in M's span: M's amplitude column is e_W / v_W)."""
-    return [*c[:-1], c[-1] - max(polar_support(c, fit, budget, limit), 0)]
+    """(``c`` (Fractions per width) with its last width lowered by `polar_support`'s bound where positive: c·f ≤ 0 on
+    every atom, so c is polar to K (`claims.POLAR_SHIFT`; still in M's span: M's amplitude column is e_W / v_W);
+    whether the support search decided)."""
+    bound, decided = polar_support(c, fit, budget, limit)
+    return [*c[:-1], c[-1] - max(bound, 0)], decided
 
 
 def certified_distance(fit, samples, direction, sign, target):
-    """An exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z: c = `polar` of M w
+    """(an exact lower bound (a Fraction) on d²(sign Z̄, K) per seed from ``direction`` w in Z, whether it is decided:
+    `polar`'s). c = `polar` of M w
     (exact; M ``fit["map"]`` as its floats) is M w' with w'ᵀm ≤ 0 on K, so by Mahalanobis Cauchy–Schwarz d² ≥
     mean(c·x)² / var(c·x) over the seeds' x = sign y (``samples``, Fractions) where the mean is positive; else 0
     (`claims.CERTIFIED_DISTANCE`, `claims.TWO_CONE_LEVEL`).
@@ -551,8 +556,9 @@ def certified_distance(fit, samples, direction, sign, target):
     c = [sum(Fraction(m) * x for m, x in zip(row, w)) for row in fit["map"]]
     most = _shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"], dtype=float), sign, target)
     if most is None:
-        return Fraction(0)
-    return directional(polar(c, fit, CERTIFY_SHARE * most, most), samples, sign)
+        return Fraction(0), True
+    shifted, decided = polar(c, fit, CERTIFY_SHARE * most, most)
+    return directional(shifted, samples, sign), decided
 
 
 def directional(c, samples, sign=1):
@@ -747,57 +753,67 @@ def _polar_check(key):
     functionals, mapping, mix, ratios, lead = json.loads(key)
     fit = {"functionals": functionals, "map": mapping, "mix": mix, "ratios": ratios, "exponents": [lead]}
     k_side, other = _recorded(fit)
-    return all(polar_support(c, fit, 0, 0) <= 0 for c in (k_side, [-x for x in other]))
+    return all(polar_support(c, fit, 0, 0)[0] <= 0 for c in (k_side, [-x for x in other]))
 
 
 def lack_of_fit(fit, level):
-    """{"D2", "D2_threshold", "D2_reading", "D2_rejects"} of ``fit``'s lack-of-fit test at ``level`` (threshold
-    `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again on an enclosed exact
-    annihilator (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n min(d²(Z̄, K), d²(−Z̄,
-    K)) (Theorem 9), rejected only on a certified lower bound past `certified_threshold`. Levels:
-    `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given `assumptions.GAUSSIAN_GATE_SEEDS`. First, where the count recorded
-    two functionals (``functionals``: c = M w, fixed before the gate's seeds) that `recorded_polar` certifies, both
-    sides' n `directional` statistics ("certified lower bound, the count's functionals": each at most its side's part
-    of T±; the rejection the count's power rests on, `seeds.directional_power`). Else
-    the numerical cone's T± (an upper bound) within the threshold passes ("numerical"); else each side's
-    `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction) ("certified lower
-    bound", their smaller); a numerical rejection not certified passes."""
+    """{"D2", "D2_threshold", "D2_reading", "D2_rejects", "D2_undetermined"} of ``fit``'s lack-of-fit test at ``level``
+    (threshold `lack_of_fit_threshold` at p). An exact law: Hotelling's T², a float rejection decided again on an
+    enclosed exact annihilator (`exact_hotelling`) against `certified_threshold`. A mix: p37's two-cone T± = n
+    min(d²(Z̄, K), d²(−Z̄, K)) (Theorem 9), rejected only on a certified lower bound past `certified_threshold`. Levels:
+    `claims.CERTIFIED_REJECTION_LEVEL`, an exact law's `claims.EXACT_LAW_LEVEL`, given
+    `assumptions.GAUSSIAN_GATE_SEEDS`. First, where the count recorded two functionals (``functionals``: c = M w, fixed
+    before the gate's seeds) that `recorded_polar` certifies, both sides' n `directional` statistics ("certified lower
+    bound, the count's functionals": each at most its side's part of T±; the rejection the count's power rests on,
+    `seeds.directional_power`). Else the numerical cone's T± (an upper bound) within the threshold passes ("numerical");
+    else each side's `certified_distance` (from −e₀, polar to K as it stands, else from its numerical direction)
+    ("certified lower bound", their smaller); a numerical rejection not certified passes where each certificate decided
+    (`polar_support`) and is undetermined where one ran out undecided, as is an exact law whose `exact_hotelling` stays
+    singular."""
     n = fit["df"] + 1
     threshold = lack_of_fit_threshold(level, fit["p"], n)
     if "mix" not in fit:
         d2 = float(n * cone_distance(fit["centre"], fit["cov"], None)[0])
         if d2 <= threshold * (1 - 1e-6):      # clear of the threshold by far more than the float error
-            return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": False}
+            return {"D2": d2, "D2_threshold": threshold, "D2_reading": "Hotelling's T²", "D2_rejects": False,
+                    "D2_undetermined": False}
         exact = exact_hotelling(fit)
         if exact is None:
-            return {"D2": d2, "D2_threshold": threshold, "D2_rejects": False, "D2_reading": "Hotelling's T², no "
-                    "certified rejection (`exact_hotelling`: its covariance's enclosure is singular)"}
+            return {"D2": d2, "D2_threshold": threshold, "D2_rejects": False, "D2_undetermined": True,
+                    "D2_reading": "undetermined: the float T² is past the threshold and `exact_hotelling`'s covariance "
+                    "enclosure is singular"}
         return {"D2": float(exact), "D2_threshold": threshold, "D2_reading": "Hotelling's T², exact",
-                "D2_rejects": exact > certified_threshold(level, fit["p"], n)}
+                "D2_rejects": exact > certified_threshold(level, fit["p"], n), "D2_undetermined": False}
     target = certified_threshold(level, fit["p"], n)
     samples = [[Fraction(y) for y in seed] for seed in fit["samples"]]
     if "functionals" in fit and recorded_polar(fit):
         recorded = [n * directional(c, samples) for c in _recorded(fit)]
         if min(recorded) > target:
             return {"D2": float(min(recorded)), "D2_threshold": threshold,
-                    "D2_reading": "certified lower bound, the count's functionals", "D2_rejects": True}
+                    "D2_reading": "certified lower bound, the count's functionals", "D2_rejects": True,
+                    "D2_undetermined": False}
     generators = cone_generators(fit, fit["map"])
     sides = [cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators) for sign in (1, -1)]
     numerical = n * min(float(d2) for d2, _ in sides)
     if numerical <= threshold:
-        return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False}
+        return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical", "D2_rejects": False,
+                "D2_undetermined": False}
     bounds = []
     for sign, (_, w) in zip((1, -1), sides):
+        undecided = False
         for direction in (-np.eye(len(w))[0], w):        # −e₀ first: it needs no support search
-            bound = n * certified_distance(fit, samples, direction, sign, float(target) / n)
-            if bound > target:
-                bounds.append(bound)
+            bound, decided = certified_distance(fit, samples, direction, sign, float(target) / n)
+            if n * bound > target:
+                bounds.append(n * bound)
                 break
+            undecided |= not decided
         else:
-            return {"D2": numerical, "D2_threshold": threshold, "D2_reading": "numerical, its rejection not certified",
-                    "D2_rejects": False}
+            reading = ("undetermined: a certificate's support search ran out (`polar_support`)" if undecided
+                       else "numerical, its rejection not certified")
+            return {"D2": numerical, "D2_threshold": threshold, "D2_reading": reading, "D2_rejects": False,
+                    "D2_undetermined": undecided}
     return {"D2": float(min(bounds)), "D2_threshold": threshold, "D2_reading": "certified lower bound",
-            "D2_rejects": True}
+            "D2_rejects": True, "D2_undetermined": False}
 
 
 def row_law(reached):
@@ -1017,12 +1033,12 @@ def lack_of_fit_threshold(level, p, seeds):
 
 def fit_passes(fit, level):
     """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the lack-of-fit
-    test does not reject (`lack_of_fit`; each recorded on ``fit``)."""
+    test rejects nor is undetermined (`lack_of_fit`; each recorded on ``fit``)."""
     fit["level"] = level
     fit["threshold"] = t_isf(level, fit["df"])
     fit.update(lack_of_fit(fit, level))
     fit["t"] = fit["a"] / fit["se"]
-    fit["passed"] = fit["t"] >= fit["threshold"] and not fit["D2_rejects"]
+    fit["passed"] = fit["t"] >= fit["threshold"] and not fit["D2_rejects"] and not fit["D2_undetermined"]
     return fit["passed"]
 
 

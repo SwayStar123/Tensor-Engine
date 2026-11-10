@@ -434,12 +434,25 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_at_its_derived
 @pytest.mark.slow
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_slowly(tmp_path):
     """lr ~ width^-0.3 at 30 seeds: the arm fails, through a change row whose lack-of-fit D² exceeds its Hotelling
-    quantile beyond its null set (`coord.lack_of_fit`); every change row shows the decay, its seeds' mean outside the
-    null set (D² > 0), passing or not."""
-    _, rows = _vanishing_run(tmp_path, 0.3, 30)
-    fits = [fit for row in _changes(rows) for fit in row["low_side"]]
-    assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for fit in fits)
-    assert all(fit["D2"] > 0 for fit in fits)
+    quantile beyond its null set (`coord.lack_of_fit`). Every change row shows the decay (its seeds' mean outside the
+    null set: D² > 0), passing or not, except a row PROTOCOL's count bound exempts (change log 2026-11-07): the correct
+    engine's pilot (lr exponent 0, `coord.pilot_seeds`) puts its decayed mean's whole confidence region in K
+    (`seeds.decay_bound` at `seeds.region_gamma`) and the count marks it ``decay_unpowered``. Only a mix whose atoms
+    hold products of reaches may be so exempt: a one-factor row's D² = 0 fails."""
+    pilot = _changes(_vanishing_run(tmp_path / "pilot", 0.0, coord.pilot_seeds(len(VANISHING_WIDTHS)))[1])
+    effects, _, _ = seeds.bounded_effects(pilot)
+    gamma = seeds.region_gamma(pilot, seeds.CONFIDENCE)
+    counted = {(e["tensor"], e["law"]): e for e in effects}
+    _, rows = _vanishing_run(tmp_path / "gate", 0.3, 30)
+    fits = [(row, fit) for row in _changes(rows) for fit in row["low_side"]]
+    assert any(not fit["passed"] and fit["D2"] > fit["D2_threshold"] for _, fit in fits)
+    for row, fit in fits:
+        if fit["D2"] > 0:
+            continue
+        effect = counted[row["tensor"], fit["law"]]
+        region = seeds.decay_bound(effect["fit"], gamma)[0]
+        assert region is not None and region["unpowered"] and effect.get("decay_unpowered") is True, (row, effect)
+        assert "mix" in fit and max(len(atom) for atom in fit["mix"]["atoms"]) > 1, row
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -1347,7 +1360,7 @@ def _dense_support(c, fit, points=2001):
 def test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar():
     """`coord.polar_support` on random stated families (`coord.mix_atoms` of one or two tied reaches, coefficients 1/2,
     1 or −1/2, ratios 1.5 to 20, rates 1/2 or 1, lead 0 or −1: products of two factors among the atoms) and random c
-    near the polar: its bound is at least the dense max at 30 digits (`_dense_support`) and within 10⁻⁴ Σ|c| of it
+    near the polar: its bound, decided, is at least the dense max at 30 digits (`_dense_support`) and within 10⁻⁴ Σ|c| of it
     (the dense grid's own resolution); `coord.polar` leaves c·f ≤ 0 on the dense grid."""
     rng = np.random.default_rng(2)
     ratios = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
@@ -1363,10 +1376,30 @@ def test_polar_support_bounds_the_dense_max_and_polar_makes_c_polar():
         c = [Fraction(float(x)) for x in rng.normal(0, 1, len(ratios))]
         c[-1] -= Fraction(float(_dense_support(c, fit, 201)))       # about polar
         dense = _dense_support(c, fit)
-        bound = coord.polar_support(c, fit, 0.0, math.inf)
-        assert bound >= Fraction(*libmp.to_rational(dense._mpf_)) - Fraction(1, 10 ** 25)
+        bound, decided = coord.polar_support(c, fit, 0.0, math.inf)
+        assert decided and bound >= Fraction(*libmp.to_rational(dense._mpf_)) - Fraction(1, 10 ** 25)
         assert bound <= Fraction(*libmp.to_rational(dense._mpf_)) + Fraction(1, 10 ** 4) * sum(abs(x) for x in c)
-        assert _dense_support(coord.polar(c, fit, 0.0, math.inf), fit) <= 0
+        assert _dense_support(coord.polar(c, fit, 0.0, math.inf)[0], fit) <= 0
+
+
+def test_coord_mixed_lack_of_fit_is_undetermined_where_its_support_search_runs_out(monkeypatch):
+    """A tie times n^-0.3 at Llama's widths (10 seeds) is rejected on a certified bound; with no support splits
+    (SUPPORT_SPLITS 0) the certificate from the numerical direction is undecided, so the row is undetermined and fails,
+    never passed as a non-rejection; an in-family row stays a decided non-rejection (the numerical T± within the
+    threshold) and passes."""
+    rng = np.random.default_rng(23)
+    tie = _gram_mix(*MIXES["tie"])
+    ratios = np.asarray(_ratios("llama"))
+    law = np.array([tie(r) ** 2 for r in ratios])
+    noise = 1 + NOISE * rng.standard_normal((10, len(ratios)))
+    decayed = _fit_on("llama", np.sqrt(law * ratios ** (-2 * 0.3) * noise), FAMILIES["tie"])
+    held = _fit_on("llama", np.sqrt(law * noise), FAMILIES["tie"])
+    assert coord.lack_of_fit(decayed, 0.05)["D2_reading"] == "certified lower bound"
+    monkeypatch.setattr(coord, "SUPPORT_SPLITS", 0)
+    assert coord.fit_passes(decayed, 0.05) is False
+    assert decayed["D2_undetermined"] is True and decayed["D2_rejects"] is False
+    assert decayed["D2_reading"].startswith("undetermined")
+    assert coord.fit_passes(held, 0.05) is True and held["D2_undetermined"] is False
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -1390,14 +1423,14 @@ def test_certified_distance_is_at_most_each_sides_exact_distance(family):
         outer = _outer_two_cone(fit)
         for k, sign in enumerate((1, -1)):
             d2, w = coord.cone_distance(sign * np.asarray(fit["centre"]), fit["cov"], generators)
-            bound = coord.certified_distance(fit, samples, w, sign, 0.99 * float(d2))
+            bound = coord.certified_distance(fit, samples, w, sign, 0.99 * float(d2))[0]
             if outer is None:
                 assert bound <= float(d2) * (1 + 1e-9)
                 c = [sum(Fraction(m) * Fraction(float(x)) for m, x in zip(row, w)) for row in fit["map"]]
                 most = coord._shift_room(np.array([float(x) for x in c]), np.asarray(fit["samples"]), sign,
                                          0.99 * float(d2))
                 if most is not None:
-                    assert _dense_support(coord.polar(c, fit, coord.CERTIFY_SHARE * most, most), fit) <= 0
+                    assert _dense_support(coord.polar(c, fit, coord.CERTIFY_SHARE * most, most)[0], fit) <= 0
             else:
                 assert bound <= Fraction(*libmp.to_rational(outer[k]._mpf_)) + Fraction(1, 10 ** 30)
                 if d2 > 0:
