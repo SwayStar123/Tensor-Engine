@@ -120,3 +120,43 @@ def test_a_residual_stream_s_zero_init_branch_ties_the_gradients_it_shares_at_fi
     (one_sided,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
     assert all(uncancelled in d.param_stated[name] for name in ("merge", "mid.down"))
     assert one_sided in d.param_stated["mid.up"] and uncancelled not in d.param_stated["mid.up"]
+
+
+def test_derive_without_an_optimizer_states_the_update_a_weak_gradient_was_read_attained_for(monkeypatch):
+    """`derive` (no optimizer reads a coefficient): W_b, weak by dominance but structurally strong, still has its
+    update stated one-sided; W_s, weak structurally, was never read attained and gets nothing."""
+    from tensor_engine import derive
+    _cut_input_1_of_mul(monkeypatch)
+    d = derive(_gated(), Assumptions(gradient_scale=GradientScale.INIT), init={"W_s": Mono.of(width=-1)})
+    (one_sided,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
+    assert one_sided == one_sided_gradient_coefficients({"W_b": ("update",)})
+    assert one_sided in d.param_stated["W_b"] and one_sided not in d.param_stated.get("W_s", ())
+
+
+def test_an_unsettled_derivation_has_no_gradient_parts_and_states_so(monkeypatch):
+    """Unsettled: `gradient_parts` refuses and the attainment statement is an issue, not a verdict."""
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.solve import _state_gradient_attainment
+    _cut_input_1_of_mul(monkeypatch)
+    d = replace(_at_init("W_s"), unsettled=("a stream did not settle",), grad_parts=None, issues=[],
+                stated=(), param_stated={})
+    with pytest.raises(DerivationError, match="did not settle"):
+        gradient_parts(d)
+    _state_gradient_attainment(d, ADAM, None)
+    assert d.issues == ["gradient attainment not certified: the derivation did not settle (`gradient_parts`)"]
+    assert d.stated == () and d.param_stated == {}
+
+
+def test_parts_that_do_not_make_up_the_derivation_s_gradients_are_refused(monkeypatch):
+    """A W_b backward moved on every call (the re-run then differs from the derivation's own gradients) is refused."""
+    from tensor_engine.errors import DerivationError
+    _cut_input_1_of_mul(monkeypatch)
+    d = _at_init("W_s", deep=True)
+    real = rules.backward
+
+    def moved(op, xs, g, *rest):
+        out = real(op, xs, g, *rest)
+        return [None if v is None else v + Mono.of(width=1) for v in out] if op.output.name == "W_b" else out
+    monkeypatch.setattr(rules, "backward", moved)
+    with pytest.raises(DerivationError, match="do not make up the derivation's gradients"):
+        gradient_parts(replace(d, grad_parts=None))
