@@ -25,10 +25,10 @@ class SpatialTransform(Gather, Primitive):
     builders = ("spatial_transform",)
 
     def output_layout(self, op):
-        shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())
-        if not shape:
+        shape = list(op.attrs.get("input_shape") or op.inputs[0].physical_layout or ())
+        transform = op.attrs.get("transform")
+        if not shape or transform is None:
             return None
-        transform = op.attrs["transform"]
         if transform[0] == "pad":
             for k, (before, after) in enumerate(zip(transform[1][::2], transform[1][1::2])):
                 if before != 0 or after != 0:

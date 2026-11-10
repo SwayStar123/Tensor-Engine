@@ -206,7 +206,12 @@ def test_position_reduce_rejects_unverified_pool_output(kind, intervening, expli
     elif intervening == "add":
         pooled = graph.add(pooled, pooled, "add")
     before = len(graph.ops)
-    with pytest.raises(ValueError, match="mean:.*unverified reduction layout.*" + pooled.name):
+    # a recorded pool layout is verified, so its default reduction hits the channel axis; a conflicting shape or a
+    # layout lost by an intervening op stays unverified
+    verified = pooled.physical_layout is not None and not explicit_shape
+    message = ("feature-axis reduction is not represented in output dimensions" if verified
+               else "unverified reduction layout.*" + pooled.name)
+    with pytest.raises(ValueError, match="mean:.*" + message):
         graph.position_reduce(pooled, "mean", keepdim=True,
                             input_shape=("batch", Mono(), *pooled.dims) if explicit_shape else None)
     assert len(graph.ops) == before
