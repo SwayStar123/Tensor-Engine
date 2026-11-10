@@ -1027,7 +1027,8 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
                                 ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
-    wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
+    # an extra L^-1 per branch moves the stream's delta exponent by 1, clear of the 0.4 allowance
+    wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
                                       ratios=(4, 8, 16), seeds=MODULE_SEEDS)

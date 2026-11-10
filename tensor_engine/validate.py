@@ -928,6 +928,8 @@ class _ModuleRecorder(torch.fx.Interpreter):
             self.returned = [n.name for n in items]
             return value
         if isinstance(value, torch.Tensor) and value.is_floating_point():
+            if node in self.stream_inputs.values() and not value.requires_grad and torch.is_grad_enabled():
+                value = value.detach().requires_grad_().clone()    # a stream's gradient is read where it enters
             if value.requires_grad:
                 value.retain_grad()
             self.values[node.name] = value
