@@ -55,21 +55,21 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (30062 of 335084 lines); **claim-count share: 20%** (214 of 1062 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46309 of 335084 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37971 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (30063 of 335104 lines); **claim-count share: 20%** (214 of 1062 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46309 of 335104 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37975 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 30057 | 9.0% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 30058 | 9.0% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 46309 | 13.8% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
-| cited | 48202 | 14.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
+| cited | 48221 | 14.4% | cited in `used_by` only (no code reads it; at best a numeric test) |
 | extra | 100161 | 29.9% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106965 | 31.9% | none (research) |
 | unreached | 3063 | 0.9% | none (no root uses it) |
@@ -113,7 +113,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 (0) |
 | NetLaw | 2272 | 0% | research | 0 / 23 | - | 391 (0) |
 | Composition | 2271 | 6% | cited | 1 / 7 | primitives | 272 (0) |
-| UpdateActions | 2264 | 61% | rule | 1 / 12 | sde | 123 (0) |
+| UpdateActions | 2265 | 61% | rule | 1 / 12 | sde | 123 (0) |
 | ResidualLimit | 2229 | 13% | research | 0 / 7 | - | 138 (0) |
 | NormLimit | 2179 | 0% | research | 0 / 9 | - | 176 (0) |
 | StableDegree | 2031 | 0% | research | 0 / 9 | - | 154 (0) |
@@ -156,10 +156,10 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Lipschitz | 437 | 100% | rule | 4 / 4 | lipschitz, lipschitz_growth | 96 (0) |
 | shared: ActLower, AdamBatch, AdamLimit, AdamRelu, Attention, AttnBall, BatchLimit, BlockDepthTwo, Blocks, CLT, Coefficients, DepthRay, Elementwise, LrTransfer, MuonLimit, NetLaw, NonSmooth, Norm, NormAdam, NormLimit, Positivity, PreNormLimit, Programs, ProgramsAS, RatesPair, ResidualLimit, Routing, RuleBundles, RuleCheck, ShiftExp, StableDegree, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom, TransformerAdam, UniformInTime, Vardim, VardimPL, VardimUniform | 423 | 80% | rule | - | - | 0 (0) |
 | Norm | 398 | 94% | rule | 6 / 9 | primitives | 149 (0) |
+| Decay | 389 | 0% | cited | 0 / 4 | - | 78 (0) |
 | AdamSdeVariants | 382 | 100% | rule | 7 / 7 | filter_transforms | 100 (0) |
 | Dropout | 379 | 36% | research | 2 / 4 | primitives | 79 (0) |
 | Schedules | 377 | 74% | rule | 13 / 16 | calculus, sde | 225 (0) |
-| Decay | 370 | 0% | cited | 0 / 4 | - | 74 (0) |
 | shared: AdamNet, Attention, AttentionAdam, AttentionHeads, AttentionLimit, AttnBall, Blocks, CLT, NetLaw, Positivity, RuleBundles, RuleCheck, TrainedDeep, TrainedRules, TrainedStack, TransformerAdam, Vardim, VardimPL | 368 | 58% | rule | - | - | 0 (0) |
 | PostFilter | 363 | 0% | research | 0 / 9 | - | 88 (0) |
 | Compression | 346 | 100% | rule | 7 / 7 | primitives | 119 (0) |
