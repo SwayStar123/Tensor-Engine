@@ -24,8 +24,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import (POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples, gradient_formed,
-                   own_first, same_axes)
+from .base import (NONNEGATIVE, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples,
+                   gradient_formed, own_first, same_axes)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -137,6 +137,9 @@ class FeatureSoftmax(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
