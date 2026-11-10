@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, rules
+from tensor_engine.calculus import Sphere
 from tensor_engine.assumptions import (Assumptions, GradientScale, attained_part_uncancelled,
                                        one_sided_gradient_coefficients)
 from tensor_engine.bounds import UPPER, bounds
@@ -160,3 +161,52 @@ def test_parts_that_do_not_make_up_the_derivation_s_gradients_are_refused(monkey
     monkeypatch.setattr(rules, "backward", moved)
     with pytest.raises(DerivationError, match="do not make up the derivation's gradients"):
         gradient_parts(replace(d, grad_parts=None))
+
+
+def _executed_step(optimizer, graph, name, scale):
+    """The weight change of one executed step (`EngineOptimizer`, the group `update_config` gives) of ``name`` on a fixed
+    random gradient times ``scale``."""
+    import torch
+    from tensor_engine.param_geometry import param_geometry
+    from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer, update_config
+    param = graph.params[name]
+    gen = torch.Generator().manual_seed(5)
+    shape = (4, 4) if param.is_matrix else (4,)
+    p = torch.nn.Parameter(torch.randn(shape, generator=gen, dtype=torch.float64))
+    p.grad = scale * torch.randn(shape, generator=gen, dtype=torch.float64)
+    start = p.detach().clone()
+    group = {"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [p], "lr": 0.1,
+             **update_config(optimizer, param, param_geometry(graph)[name])}
+    EngineOptimizer([group], momentum=None).step()
+    return p.detach() - start
+
+
+@pytest.mark.parametrize("optimizer", [SGD, Sphere(SGD), Sphere(SGD, step="raw")], ids=lambda o: o.name)
+def test_the_lr_is_read_from_the_gradient_exactly_where_the_executed_step_scales_with_it(optimizer):
+    """A normalised sphere step is the same whatever the gradient's size (its lr is mu - sigma), a raw or plain SGD step
+    scales with it: the lr (and the decay read from it) is labelled a gradient coefficient exactly where the executed step
+    moves (the decay too where the optimizer keeps one), and no SGD step is damped, so eps is never labelled."""
+    from tensor_engine.solve import _gradient_coefficients
+    graph = models.mlp()
+    d = derive_for(graph, optimizer)
+    for name, r in d.params.items():
+        if r.mu is None:
+            continue
+        scales = _executed_step(optimizer, graph, name, 1.0), _executed_step(optimizer, graph, name, 7.0)
+        scaled = not scales[0].allclose(scales[1], rtol=1e-9, atol=0)
+        decayed = scaled and optimizer.weight_decay(r, ONE) is not None     # (a fixed radius replaces decay)
+        expected = (("lr",) if scaled else ()) + (("weight_decay",) if decayed else ())
+        assert _gradient_coefficients(r, optimizer) == expected, name
+
+
+def test_the_coefficients_read_from_a_gradient_follow_the_executed_rules_gradient_scales():
+    """Adam's damping eps is read from the gradient, its lr is not; SGD's lr is sized by the largest gradient of the run
+    (`grad_peak`), which at two_stage_stack's merge (a gradient larger at init than in training) is not the training one."""
+    from tensor_engine.solve import _gradient_coefficients
+    d = derive_for(models.mlp(), ADAM)
+    assert {_gradient_coefficients(r, ADAM) for r in d.params.values() if r.mu is not None} == {("eps",)}
+    d = derive_for(models.two_stage_stack(), SGD)
+    r = d.params["merge"]
+    assert r.grad_init is not None and r.grad_peak != r.grad
+    assert SGD.lr(r, ONE) == r.mu - r.grad_peak
+    assert _gradient_coefficients(r, SGD) == ("lr", "weight_decay")

@@ -2774,7 +2774,7 @@ def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> 
             r = d.params.get(name)
             if r is None or r.mu is None:       # frozen or untrained (`onset.untrained`): no step reads the gradient
                 continue
-            read = () if optimizer is None else _gradient_coefficients(r, optimizer, geometry[name])
+            read = () if optimizer is None else _gradient_coefficients(r, optimizer)
             if read := read + (("update",) if name not in structural else ()):
                 found[name] = read
         return found
@@ -2786,12 +2786,16 @@ def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> 
     _state_uncancelled(d, readers(tied))
 
 
-def _gradient_coefficients(r: ParamResult, optimizer, geometry) -> tuple[str, ...]:
-    """The coefficients read from ``r``'s gradient: the lr of a step that scales with it, the weight decay derived from
-    that lr, epsilon."""
-    lr = not optimizer.transform_for(r.param, geometry).gradient_free_step
+def _gradient_coefficients(r: ParamResult, optimizer) -> tuple[str, ...]:
+    """The coefficients the executed rules size by ``r``'s gradient (training, init and eps scales): those that move when
+    all of them are shifted along a fresh axis; the weight decay is read from the lr."""
+    probe = Mono.of(**{"gradient probe": 1})
+    shifted = replace(r, grad_out=r.grad_out + probe,
+                      grad_init=None if r.grad_init is None else r.grad_init + probe,
+                      eps_gradient=None if r.eps_gradient is None else r.eps_gradient + probe)
+    lr = optimizer.lr(r, ONE) != optimizer.lr(shifted, ONE)
     return (("lr",) if lr else ()) + (("weight_decay",) if lr and optimizer.weight_decay(r, ONE) is not None else ()) + (
-        ("eps",) if optimizer.eps(r, ONE) is not None else ())
+        ("eps",) if optimizer.eps(r, ONE) != optimizer.eps(shifted, ONE) else ())
 
 
 def _state_uncancelled(d: Derivation, tied: dict[str, tuple[str, ...]]) -> None:
