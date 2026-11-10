@@ -169,11 +169,10 @@ UNREACHED: list[float] = []     # crossover ratios of retained damping regimes b
 
 
 def crossover(ratio: float, power: float) -> float:
-    """ratio ** power (ratio >= 0), the width ratio where two regimes cross, from logs: inf beyond the float range."""
+    """ratio ** power (ratio >= 0), the width ratio where two regimes cross: inf beyond the float range (its log)."""
     if ratio == 0:
         return 0.0
-    log = power * math.log(ratio)
-    return math.exp(log) if log < math.log(sys.float_info.max) else math.inf
+    return ratio ** power if power * math.log(ratio) < math.log(sys.float_info.max) - 1 else math.inf
 
 
 def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0.0) -> torch.Tensor:
