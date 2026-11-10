@@ -226,6 +226,18 @@ def test_mlp_width(opt, init_law):
     assert _seen_above(checks, MLP_SIZES) == lifted
 
 
+def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
+    """Every weight of the mlp is used once and nothing upstream reads it (`measurable.independent_of_weight`), so the
+    derivation does not state vanishing Z-dot; the CLT reading of W x at init it rests on instead holds as measured on
+    GraphModel across widths."""
+    from tensor_engine.assumptions import VANISHING_Z_DOT
+    graph = mlp()
+    assert VANISHING_Z_DOT not in derive_for(graph, SGD).stated
+    checks = [c for c in conformance(graph, SGD, "width", **MLP_KWARGS) if c.quantity == "forward"
+              and graph.tensors[c.name].producer is not None and graph.tensors[c.name].producer.kind == "linear"]
+    assert checks and off(checks, MLP_SIZES) == []
+
+
 def test_a_row_measured_past_its_rank_crossover_is_undetermined():
     """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): batch x positions above the
     hidden fan at the base reads it full, which holds only up to where the fan meets them (`Derivation.crossed_along`);
@@ -2091,3 +2103,18 @@ def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
     """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
         _check(0.0).seeds_needed(1e-300, 0.05)
+def test_declared_entry_floors_hold_on_every_executed_op():
+    """`Primitive.entry_floor`: where the graph derives a floor (`base.entry_floor`), every executed entry meets it (a
+    positive floor: no entry at or below zero), on every conformance case and executed grid graph; the softmax kinds,
+    whose floor the fixed-member spread routing reads (`route.spreads`), among them."""
+    from tests.test_measurable import case_tapes
+    from tensor_engine.primitives.base import NONNEGATIVE, entry_floor
+    floored = set()
+    for _, _, tape in case_tapes():
+        for op, _, _, out in tape:
+            floor = entry_floor(op.output)
+            if floor is None:
+                continue
+            floored.add(op.kind)
+            assert bool((out >= 0).all() if floor == NONNEGATIVE else (out > 0).all()), (op.kind, op.output.name)
+    assert {"softmax", "feature_softmax", "sink_softmax"} <= floored, floored

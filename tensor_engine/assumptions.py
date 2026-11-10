@@ -369,19 +369,29 @@ VALUE_CHANGE_COHERENCE = Stated(
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
-    "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: "
+    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Discharged at a use whose W is a random draw x does "
+    "not depend on (`measurable.independent_of_weight`): there the reading is exact. The trained "
+    "W0 dx is read by the propagation split (claims.PROPAGATION_SPLIT), not here.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
-    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
-    "the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only for "
-    "a matrix used at most once forward and once transposed; elsewhere the operator norm bounds W0^T g above when "
-    "fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
-    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
+    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
+    "exceeds it by more than a constant. Proved end to end (Gaussian init, width limit) for a matrix used at most once "
+    "forward then once transposed. In the width limit at fixed rho = fan_out / fan_in the mean square is within "
+    "[1, 1 + rho] of the CLT size when every forward use of W0 precedes every transposed one (P39's scope: a forward "
+    "then a backward pass at init): no cancellation, but the Z-dot term can reach rho times the CLT term. "
+    "Lean (claims.TRANSPOSE_SANDWICH_LIMIT, with its finite-width reading) covers moment-free programs with all "
+    "classes growing; no shipped graph is in that class. In any order the bounds are [(1 - rho^1/2)_+^2, "
+    "(1 + rho^1/2)^2], so a square W0 reused on inputs built from W0^T (a training step, a transposed use in the "
+    "forward pass) can cancel it, towards 0 as programs lengthen (the lower constant is 0 for every fan_out >= "
+    "fan_in). A fan ratio growing with width has only the operator-norm upper bound when fan-out <= fan-in "
+    "(claims.PROPAGATION_SPLIT).",
+    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
+                   "transpose_sandwich", "transpose_sandwich_limit", "transpose_unordered"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -997,11 +1007,21 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
+DETERMINISTIC_LOSS_GRADIENT = Stated(
+    "deterministic loss gradient at init",
+    "a loss input of no growing dim is read as finitely many moments, deterministic in the width limit (the Tensor "
+    "Programs readout), so its gradient flips under no random source: what lets a norm's output gradient be odd "
+    "against its input (`attainment.InitStructure.gradient_odd_against_input`) and its backward lower bound be read "
+    "(`rms_norm_backward_lower_init`); an output fluctuating at Theta(1) makes the loss gradient a random function of "
+    "the readout, outside this reading")
+
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
-    "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, gelu_tanh, relu6, "
-    "hardswish and hardsigmoid pair phi(z) with phi(-z) (relu6: E relu(z)^2 = v/2), so a skewed or shifted input (a "
-    "bias, a mean) can put the output below the bound")
+    "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
+    "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
+    "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
+    "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
+    "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
@@ -1118,23 +1138,26 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-NONDEGENERATE = Stated(
-    "nondegenerate reads",
-    "an input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation's knee, a softmax's "
-    "temperature, a norm's eps) has trained scale Theta(1) (its init scale or its change per step, whichever is "
-    "larger), so the op is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
-    "Enforced for saturating reads as a disjunction over the exact init scale (or its terms) and the change terms (a "
-    "relaxation where they read bound variables; the exact status is checked on the derived point, "
-    "`Derivation.regimes`); a scale-free read (a norm's) is reported, not enforced.")
+def nondegenerate_reads(reads) -> Stated:
+    """The enforced reads whose nondegeneracy the derived point leaves "unknown" (`DesiderataReport.regimes`: no
+    attained alternative of scale Theta(1)); ``reads``: a description of each."""
+    return Stated(
+        "nondegenerate reads",
+        f"{'; '.join(sorted(reads))}: each input an op reads against an O(1) scale of its own (`rules._regime`: a "
+        "bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1) (its init scale "
+        "or its change per step, whichever is larger), so the op is not linearised in training. Enforced as a "
+        "disjunction over the exact init scale (or its terms) and the change terms; on the derived point only an "
+        "unattained bound reaches Theta(1) for these, so it is stated, not derived.")
 
-NON_LAZY = Stated(
-    "non-lazy tensors",
-    "every computed tensor outside a residual stream changes under its own parameters' updates at least as much as "
-    "its init scale (`Derivation.lazy` empty): the layer is not asymptotically linear in its parameters. It is a "
-    "disjunction over the terms of the tensor's own change (any mechanism may carry it), enforced on the linear "
-    "program's change bound variables (a relaxation, as for nondegeneracy; the exact status is `Derivation.lazy`).")
 
-STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
+def non_lazy_tensors(names) -> Stated:
+    """The tensors `Derivation.lazy` finds non-lazy only through a change with an unattained part
+    (`Derivation.unattained_non_lazy`)."""
+    return Stated(
+        "non-lazy tensors",
+        f"{', '.join(sorted(names))}: each changes under its own parameters' updates at least as much as its init "
+        "scale, so the layer is not asymptotically linear in its parameters. On the derived point only a change with "
+        "an unattained part (`Derivation.unattained_delta`) reaches that scale, so it is stated, not derived.")
 
 
 @dataclass(frozen=True)

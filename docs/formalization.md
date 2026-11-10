@@ -937,8 +937,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   rate; fixed-fan-in inputs are encodable as initial G-vars (fresh matrices, constant φ); 1/√n readouts not covered
 - [x] Stage 3, minimal class (`FwdThenBwd`: every matrix used at most once forward, then at most once transposed:
   one forward + one backward pass at init): exact resampling at every n, a transposed use is g = b̂ x̃^s + â e (b̂ x̃^s
-  = Yang's Ż term) (`netsor_transpose_resample_law`); limit in probability Z_t = b*_t x̃^s(Z) + a*_t ξ_t, not jointly
-  Gaussian, with no nondegeneracy hypothesis (round 3; round 2 assumed `NonDegenerateT`; a zero forward input gives
+  = Yang's Ż term) (`netsor_transpose_resample_law`); limit in probability Z_t = b*_t x̃^s(Z) + a*_t ξ_t, in general not
+  jointly Gaussian, with no nondegeneracy hypothesis (round 3; round 2 assumed `NonDegenerateT`; a zero forward input gives
   b* = 0) (`netsor_transpose_master_theorem`); gradient independence (GIA: independent
   Gaussians) holds when every b* = 0 (proved: e.g. backward seeded by a fresh zero-mean readout), and fails otherwise
   (converse not formalized; numeric: loss ½‖h‖², b* = σ). Single input only (a batch uses each matrix twice forward)
@@ -952,7 +952,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (only measurable φ) (`netsor_general_resample_law`)
 - [x] Stage 3, general NETSOR⊤ part II: master theorem in probability for any forward / transposed uses in any order
   (`netsor_general_master_theorem`), exact row-map identity at every n, limit = a pseudo-Lipschitz map of a standard
-  Gaussian with Ż coefficients c*_tk = E[ξ_t res_k(Z)] (not jointly Gaussian when some c* ≠ 0), with no nondegeneracy
+  Gaussian with Ż coefficients c*_tk = E[ξ_t res_k(Z)] (in general not jointly Gaussian; a nonzero c* alone does not make it non-Gaussian, P39), with no nondegeneracy
   hypothesis (round 3; round 2 assumed `NonDegenerateG`): the moment-free case of NETSOR⊤+, which is rank stable;
   stage 2 is a special case (tr ≡ false) and the FwdThenBwd limit agrees, both as pointwise identities of the limit row
   maps, zero pivots included (`netsor_general_special_cases`);

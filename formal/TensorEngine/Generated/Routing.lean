@@ -9,7 +9,7 @@ namespace TensorEngine
 
 /-- k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in [a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing weights, stated by the route primitive): S has scale top + score, so each weight has scale score - (top + score) = -top.
     Used by: the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top.
-    Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
+    Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward, solve._build. -/
 def route_normalizer_identity : Prop :=
   ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) →
     (k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
@@ -140,7 +140,7 @@ def routed_effective_positions_scaling : Prop :=
 
 /-- softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian entries included) has an O(1) output; for n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
-    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward. -/
+    Read by (generated): primitives.act.range_claims, primitives.act._rule_set, primitives.act.Act.rule_set.forward, solve._build. -/
 def act_softplus_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.softplus z ∧
       Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) ∧

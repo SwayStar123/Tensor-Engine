@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
+from ..assumptions import DETERMINISTIC_LOSS_GRADIENT, INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
 from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
@@ -237,18 +237,28 @@ L2_NORM_OUTPUT_LOWER = Claim(
 
 RMS_NORM_BACKWARD_LOWER_INIT = Claim(
     name="rms_norm_backward_lower_init",
-    used_by="ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained)",
-    statement=("At init the RMSNorm backward (`Ops.rmsnormVjp`, the executed vector-Jacobian product) does not lose "
-               "its radial part: for a fixed input x (n > 0, eps >= 0, ms + eps > 0) and a random gradient u at the "
-               "normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated "
+    used_by=("ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained), "
+             "per norm where STRUCTURAL's conditions hold"),
+    statement=("For a gradient uncorrelated across coordinates the RMSNorm backward (`Ops.rmsnormVjp`, the executed "
+               "vector-Jacobian product) removes only a 1/n share of its energy with the radial component: for a fixed "
+               "input x (n > 0, eps >= 0, "
+               "ms + eps > 0) and a random gradient u at the normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated "
                "(E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and "
-               "independent of x) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), "
+               "independent of x and delta) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), "
                "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
-               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So the rule's reading "
-               "mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
-               "(n >= 2). In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
+               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So, under these "
+               "hypotheses, the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
+               "(n >= 2). At init u need not be uncorrelated (delta built from W applied to the normalised output, "
+               "e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. The engine "
+               "reads this claim for a norm only where the graph shows the width-limit counterpart: u flips under a "
+               "random source's sign that leaves x even (a fresh readout's), so E[U X] = 0 and cos^2(u, x) -> 0 "
+               "(P39's executed radial share; a loss input of no growing dim read as deterministic moments, the "
+               "stated `deterministic loss gradient at init`); "
+               "elsewhere the term is upper_only. "
+               "In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
                "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
     terms=RMS_NORM_BACKWARD.terms,
+    evaluator=lambda _, n, r: 1 - r * (2 - r) / n,      # the kept fraction E[ms(dx)] (ms + eps) / s^2
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
   0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
@@ -271,12 +281,14 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
 
 L2_NORM_BACKWARD_LOWER_INIT = Claim(
     name="l2_norm_backward_lower_init",
-    used_by="ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained)",
+    used_by=("ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained), per norm where "
+             "STRUCTURAL's conditions hold"),
     statement=("The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, "
                "S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed "
                "x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence "
-               ">= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained at init with constant "
-               "1 - 1/n; an upper bound only in training (radial gradients)."),
+               ">= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained with constant 1 - 1/n under "
+               "these hypotheses; at init u need not be uncorrelated (see `rms_norm_backward_lower_init`); an upper "
+               "bound only in training (radial gradients)."),
     terms=L2_NORM_BACKWARD.terms,
     lean_identity=PROBABILITY + """
   (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
@@ -575,6 +587,22 @@ def _renormalised_inputs(op, init) -> bool:
     return all(init.renormalised(t) for t in op.inputs[:2])
 
 
+def _gradient_odd_against_input(op, init) -> bool:
+    """The output gradient u flips under a random source that leaves the input x even: E[U X] = 0 in the width limit,
+    so cos^2(u, x) -> 0 (P39's executed radial share). A consumer's backward built from its own output (a loss on
+    W y) fails it, and its share can be Theta(1) (`radial_share_bound`)."""
+    return init.gradient_odd_against_input(op)
+
+
+def _growing_statistic(op, init) -> bool:
+    """The statistic sums over feature dims only (no batch or position count) and they grow: the radial moment is a
+    width-limit average (a norm over a fixed head dim keeps a Theta(1) share whatever the gradient's parity)."""
+    from ..graph import Dim
+    from ..provenance import grows
+    extents = op.attrs["over"].extents
+    return all(isinstance(e, Dim) for e in extents) and grows(extents)
+
+
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
@@ -582,6 +610,9 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
+    **{('norm', 'backward', source, 0, role): {"gradient odd against the input": _gradient_odd_against_input,
+                                                "growing statistic": _growing_statistic}
+       for source in ('rms_norm_backward', 'l2_norm_backward') for role in ('in0: g-x0', 'in0: g+sigma-x0')},
 }
 
 CLAIMS: tuple[Claim, ...] = (
@@ -1198,8 +1229,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'cancel'),
     ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
-        ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
-         ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
+        ("upper_only: through the stream's RMS norm (radial cancellation in training; at init the factor of"
+         ' rms_norm_backward_lower_init, or radial_share_bound\'s where u is built from the output)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
     # the max of the gain gradient's coherent and noise terms: each needed
     **{('residual', 'param_activation', 'gain_param_gradient', 0, role):
@@ -1255,12 +1286,17 @@ GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sig
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 
-# the Gaussian lower bounds that pair phi(z) with phi(-z) (relu6: relu's half), so rest on a symmetric input
+# the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
-               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED},
+            **{key: DETERMINISTIC_LOSS_GRADIENT for key in STRUCTURAL if key[:2] == ('norm', 'backward')}}
+# the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged
+# at a use whose input is odd under a certified flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`)
+SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
+                            and ATTAINS[key].removeprefix('lower: ') in _PAIRED - {ACT_RELU6_LOWER.name})
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 
