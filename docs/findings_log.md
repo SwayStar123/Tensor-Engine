@@ -3,6 +3,32 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
+
+P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
+(tr(A B) > 0); a nonzero gradient on a training input can have zero share, and the shipped Adam step's response is then
+exactly 0 (`entry_attainment_criterion`, finite form; `tests/test_claims_step_share.py`). `solve.unattained_gradients`
+is Frobenius-level only, so `attained step magnitude` stays stated. Muon's rank window: `rank_window` (non-strict,
+balanced spectrum), `rank_fraction_spread`, `damping_floor_limit`.
+
+## 2026-11-10 — The sign update's coherence is its actual response; tested-use noncancellation held on no draw-by-draw reading
+
+P41 (task 114b). `TESTED_USE_NONCANCELLATION` claimed a fixed fraction on every draw: independent Rademacher inputs at
+c = 0, n = 2 cancel with probability 1/2. It now holds in root second moment and with fixed probability under the
+hypotheses its statement names. Covariance P_eff misreads activated coordinates (tanh, ReLU, exact GELU) by any factor
+and in sign; the governing quantity is the response mu, E y^2 = n + n(n-1) mu^2. `positions_stein`, the probes and
+`declared_positions` said otherwise; corrected. The rule's exponent is unchanged. Lean area SignStein;
+`tests/test_sign_response.py`.
+## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
+
+#177 tried to state boundary avoidance refuted on a vanishing-margin ray with N - k >= 2, no selection bias and the
+route its ranking's only mover. Two Codex reviews found graphs meeting every guard whose cutoff stays uncontested: an
+auxiliary loss on the scores (gap >= 4.7 eta), fixed member values on sigmoid scores (gap >= eta/4 for every initial
+selection), a `feature_softmax` denominator (the selection flips after one step), and a loss on the pre-bias logits
+behind a trained bias. So boundary avoidance stays stated on every route, with task 95's tie (slopes -0.46 / -0.50 vs
+-1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
+ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
+the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
 ## 2026-11-09 — Parameter gradients follow their use's position count
 
 Tensor gradients are the position-summed loss's; the executed step averages the loss over its P_loss positions, so a

@@ -108,6 +108,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 111 | test-result cache: rerun only the tests whose executed code changed |
 | 112 | dominance-aware attainment: drop what a reading only needs for its unused side |
 | 113 | measurable dependence and sign-flip symmetry, decided from the graph |
+| 114 | act on P39-P47 (a: P39, P44; b: P40, P41; c: P42, P43; d: P45-P47): correct, formalise, discharge |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
@@ -182,9 +183,10 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py <section> --update`, only when every diff line is explained.
 - **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
-  fetch the Mathlib cache (`lake exe cache get` in `formal/`). Then:
+  build only through `python tools/lean_cache.py build [targets]` (Mathlib cache, the shared module cache on R2, `lake
+  build`, upload; a fresh VM restores the full build in ~4 min). Then:
   - build every module you touch, plus all their transitive importers (`tools/lean_import_graph.py --changed <module>`);
-  - build `lake build rulecheck`;
+  - build `rulecheck` (`python tools/lean_cache.py build rulecheck`);
   - run `python tools/lean_imports.py --write` after moving declarations.
   - `TwoStepCert` (formal/lakefile.toml) is a non-default library: the two-step certificate's checker and data and the
     claim proved from it (≈ 1.1 CPU-h); `lake build TwoStepCert` builds it, the train via that claim's lean test.

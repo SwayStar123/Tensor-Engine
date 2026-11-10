@@ -12,7 +12,7 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (HEAVY, HEAVY_SCOPE, ROOT, FileTimes, assign_shards, file_weights, merged_times,
+from tests.conftest import (CLASSES, HEAVY, HEAVY_SCOPE, ROOT, FileTimes, assign_shards, file_weights, merged_times,
                             pytest_xdist_make_scheduler, reader_units, scope_of, select_shard, shard_units, suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
@@ -116,22 +116,74 @@ def test_balancing_is_longest_processing_time_with_path_tie_break():
 
 
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
-    assert file_weights({"a": 10, "b": 2, "gone": 1000}, ["a", "b", "c"]) == {"a": 10, "b": 2, "c": 6}
+    times = {"a": {"fast": 10}, "b": {"fast": 2}, "gone": {"fast": 1000}}
+    assert file_weights(times, ["a", "b", "c"]) == {"a": 10, "b": 2, "c": 6}
     assert file_weights({}, ["a", "b"]) == {"a": 1.0, "b": 1.0}
 
 
 def test_a_file_missing_from_the_table_is_still_assigned_a_shard_at_the_median_weight():
-    weights = file_weights({"a": 10, "b": 2}, ["a", "b", "c"])
+    weights = file_weights({"a": {"fast": 10}, "b": {"fast": 2}}, ["a", "b", "c"])
     assert weights["c"] == 6
     assert assign_shards(weights, 2) == {"a": 0, "c": 1, "b": 1}
 
 
-def test_the_file_times_table_keeps_the_files_that_did_not_run():
-    table = {"tests/test_a.py": 10.0, "tests/test_b.py": 2.0}
-    assert merged_times(table, {"tests/test_c.py": 3.04, "tests/test_a.py": 1.26}) == {
-        "tests/test_a.py": 1.3, "tests/test_b.py": 2.0, "tests/test_c.py": 3.0}
-    assert list(merged_times(table, {"tests/test_0.py": 1.0})) == [
+def test_a_file_weighs_the_classes_its_selection_collects_and_all_of_them_without_a_selection():
+    times = {"a": {"fast": 2, "slow": 40}, "b": {"fast": 5}, "c": {"slow": 9}, "d": {"fast": 8, "lean": 30}}
+    classes = {"a": ["fast"], "b": ["fast"], "c": ["fast"], "d": ["fast", "slow"]}
+    assert file_weights(times, list(times), classes) == {"a": 2, "b": 5, "c": 5, "d": 8}
+    assert file_weights(times, list(times)) == {"a": 42, "b": 5, "c": 9, "d": 38}
+
+
+def test_the_file_times_table_keeps_the_files_and_classes_that_did_not_run():
+    table = {"tests/test_a.py": {"fast": 10.0, "slow": 50.0}, "tests/test_b.py": {"fast": 2.0}}
+    seconds = {"tests/test_c.py": {"fast": 3.04}, "tests/test_a.py": {"fast": 1.26, "slow": 0.0, "lean": 0.0}}
+    ran = {("tests/test_c.py", "fast"), ("tests/test_a.py", "fast")}
+    assert merged_times(table, seconds, ran) == {
+        "tests/test_a.py": {"fast": 1.3, "slow": 50.0}, "tests/test_b.py": {"fast": 2.0},
+        "tests/test_c.py": {"fast": 3.0}}
+    dropped = {"tests/test_a.py": {"fast": 1.0, "slow": 0.0}}     # no lean class now; slow collected, all skipped
+    assert merged_times(table | {"tests/test_a.py": {"fast": 10.0, "slow": 50.0, "lean": 7.0}}, dropped,
+                        {("tests/test_a.py", "fast")}) == {"tests/test_a.py": {"fast": 1.0, "slow": 50.0},
+                                                           "tests/test_b.py": {"fast": 2.0}}
+    assert list(merged_times(table, {"tests/test_0.py": {"fast": 1.0}}, {("tests/test_0.py", "fast")})) == [
         "tests/test_0.py", "tests/test_a.py", "tests/test_b.py"]
+
+
+def report(nodeid, keywords=(), outcome="passed", when="call", duration=1.0):
+    return SimpleNamespace(nodeid=nodeid, duration=duration, failed=False, when=when, outcome=outcome,
+                           keywords=dict.fromkeys(keywords))
+
+
+def reports(nodeid, keywords=(), skipped=False):
+    """A test's reports as pytest sends them: setup, call, teardown; a skipped one's setup is skipped, it has no call
+    and its teardown passes."""
+    if skipped:
+        return [report(nodeid, keywords, "skipped", "setup", 0.0),
+                report(nodeid, keywords, when="teardown", duration=0.0)]
+    return [report(nodeid, keywords, when="setup", duration=0.0), report(nodeid, keywords),
+            report(nodeid, keywords, when="teardown", duration=0.0)]
+
+
+def test_a_class_runs_only_through_a_call_that_ran_an_xfail_included():
+    plugin = FileTimes([])
+    skipped_in_call = [report("a.py::test_1", ["slow"], when="setup", duration=0.0),
+                       report("a.py::test_1", ["slow"], "skipped"), report("a.py::test_1", ["slow"], when="teardown")]
+    xfailed = [report("a.py::test_2", when="setup", duration=0.0),
+               SimpleNamespace(**vars(report("a.py::test_2", outcome="skipped", duration=5.0)), wasxfail="known"),
+               report("a.py::test_2", when="teardown", duration=0.0)]
+    for rep in (*skipped_in_call, *xfailed):
+        plugin.pytest_runtest_logreport(rep)
+    table = {"a.py": {"slow": 40.0, "fast": 9.0}}
+    assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 5.0, "slow": 40.0}}
+
+
+def test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_skipped():
+    plugin = FileTimes([])
+    for rep in (*reports("a.py::test_1"), *reports("a.py::test_2", ["slow"]),
+                *reports("a.py::test_3", ["slow", "lean"], skipped=True)):    # lean wins over slow
+        plugin.pytest_runtest_logreport(rep)
+    table = {"a.py": {"lean": 30.0, "fast": 9.0}}
+    assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 1.0, "lean": 30.0, "slow": 1.0}}
 
 
 def test_heavy_files_share_one_scope_and_every_other_file_keeps_its_own():
@@ -166,14 +218,16 @@ class FakeNode:
 @pytest.mark.parametrize("reorder", [True, False])
 def test_scopes_go_out_longest_first_whatever_the_collection_order_or_test_counts(tmp_path, monkeypatch, reorder):
     table = tmp_path / "file_times.json"
-    table.write_text(json.dumps({"tests/x.py": 60.0, "tests/y.py": 10.0, "tests/h1.py": 30.0, "tests/h2.py": 40.0}))
+    table.write_text(json.dumps({f"tests/{file}.py": {"fast": seconds}
+                                 for file, seconds in {"x": 60.0, "y": 10.0, "h1": 30.0, "h2": 40.0}.items()}))
     monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
     monkeypatch.setattr(tests.conftest, "HEAVY", frozenset({"tests/h1.py", "tests/h2.py"}))
     # the heavy scope (70 s) has the fewest tests and is collected last; z.py is missing from the table (median, 35 s)
     counts = (("x", 5), ("z", 4), ("y", 3), ("h1", 1), ("h2", 1))
     collection = [f"tests/{file}.py::test_{index}" for file, count in counts for index in range(count)]
     config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get,
-                             option=SimpleNamespace(loadscopereorder=reorder), stash={READERS: {}})
+                             option=SimpleNamespace(loadscopereorder=reorder),
+                             stash={READERS: {}, CLASSES: {f"tests/{file}.py": ["fast"] for file, _ in counts}})
     scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
     node = FakeNode()
     scheduler.add_node(node)
@@ -213,7 +267,7 @@ def xdist_run(tmp_path):
     table = tmp_path / "file_times.json"
 
     def run(files, *args, times=None):
-        table.write_text(json.dumps(times or {"tests/other.py": 7.0}))
+        table.write_text(json.dumps(times or {"tests/other.py": {"fast": 7.0}}))
         suite = tmp_path / "t"
         suite.mkdir(exist_ok=True)
         for name, source in files.items():
@@ -260,7 +314,7 @@ def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run):
              "test_l.py": CRASHING_SUITE["test_l.py"] + "\ndef test_dropped():\n    pass\n"}
     code, _, table, out = xdist_run(suite, "--write-file-times")
     assert code == pytest.ExitCode.TESTS_FAILED, out
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
     assert "unexpected failures ['t/test_h1.py::test_crash (???)']" in out
     assert "no report for collected tests ['t/test_l.py::test_dropped']" in out
 
@@ -268,10 +322,10 @@ def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run):
 def test_no_report_for_a_collected_test_refuses_the_write():
     plugin = FileTimes([])
     plugin.pytest_xdist_node_collection_finished(None, ["a.py::test_1", "a.py::test_2"])
-    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a.py::test_1", duration=1.0, failed=False, when="call"))
+    plugin.pytest_runtest_logreport(report("a.py::test_1"))
     assert plugin.refusal(pytest.ExitCode.OK) == "no report for collected tests ['a.py::test_2']"
-    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a.py::test_2", duration=1.0, failed=False, when="call"))
-    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="b.py::test_3", duration=1.0, failed=False, when="call"))
+    plugin.pytest_runtest_logreport(report("a.py::test_2"))
+    plugin.pytest_runtest_logreport(report("b.py::test_3"))
     assert plugin.refusal(pytest.ExitCode.OK) == "reports for tests that were not collected ['b.py::test_3']"
 
 
@@ -282,7 +336,7 @@ FIXTURE_TESTS = "def test_ok():\n    pass\n\ndef test_bad():\n    assert False\n
 def times_run(tmp_path, monkeypatch, capsys):
     """Runs a file (by default one pass, two failures) with the table in `tmp_path`; (exit code, table, output)."""
     table = tmp_path / "file_times.json"
-    table.write_text(json.dumps({"tests/other.py": 7.0}))
+    table.write_text(json.dumps({"tests/other.py": {"fast": 7.0}}))
     monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
@@ -307,7 +361,7 @@ def test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones(ti
 
 def test_an_unexpected_failure_refuses_the_write(times_run):
     _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad")
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
     assert "unexpected failures ['test_fixture.py::test_worse']" in out
 
 
@@ -315,13 +369,13 @@ def test_an_expected_failure_that_passed_refuses_the_write(times_run):
     _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
                               "--expect-failure", "test_fixture.py::test_worse", "--expect-failure",
                               "test_fixture.py::test_ok")
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
     assert "expected failures that did not fail ['test_fixture.py::test_ok']" in out
 
 
 def test_a_failure_refuses_the_write_without_expectations(times_run):
     _, table, out = times_run("--write-file-times")
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
     assert "unexpected failures" in out
 
 
@@ -329,14 +383,14 @@ def test_write_file_times_refuses_reduced_replicas(times_run):
     code, table, out = times_run("--write-file-times", "--replicas", "reduced")
     assert code == pytest.ExitCode.USAGE_ERROR
     assert "--write-file-times needs a complete run, not --replicas reduced" in out
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
 
 
 def test_expect_failure_without_write_file_times_is_a_usage_error(times_run):
     code, table, out = times_run("--expect-failure", "test_fixture.py::test_bad")
     assert code == pytest.ExitCode.USAGE_ERROR
     assert "--expect-failure needs --write-file-times" in out
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
 
 
 class DropsTestWorse:
@@ -350,7 +404,7 @@ class DropsTestWorse:
 def test_a_test_that_never_reported_refuses_the_write(times_run):
     _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
                               plugins=[DropsTestWorse()])
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
     assert "no report for collected tests ['test_fixture.py::test_worse']" in out
 
 
@@ -366,19 +420,20 @@ FAILS_OUTSIDE_THE_CALL = {
 def test_an_error_outside_the_call_of_the_expected_test_refuses_the_write(times_run, phase):
     _, table, out = times_run("--write-file-times", "--expect-failure", "test_fixture.py::test_bad",
                               source=FAILS_OUTSIDE_THE_CALL[phase])
-    assert table == {"tests/other.py": 7.0}
+    assert table == {"tests/other.py": {"fast": 7.0}}
     assert f"unexpected failures ['test_fixture.py::test_bad ({phase})']" in out
 
 
-def test_the_reader_files_go_out_after_every_other_scope_longest_first_among_them(tmp_path, monkeypatch):
-    """The background build (`tests.prebuild`) overlaps the other scopes: the files that read it start last."""
+def scopes_in_order(tmp_path, monkeypatch, times, classes, build=()):
+    """The scopes of one `LongestScopeFirst` worker, as handed out, for a collection of two tests per file of
+    ``times`` (file -> class -> s) whose classes are ``classes``; the tests of ``build`` read a shared build."""
     table = tmp_path / "file_times.json"
-    table.write_text(json.dumps({"tests/a.py": 10.0, "tests/s1.py": 90.0, "tests/s2.py": 50.0, "tests/b.py": 20.0}))
+    table.write_text(json.dumps(times))
     monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
-    collection = [f"tests/{file}.py::test_{index}" for file in ("s2", "a", "s1", "b") for index in range(2)]
+    collection = [f"{file}::test_{index}" for file in times for index in range(2)]
     config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get,
                              option=SimpleNamespace(loadscopereorder=True),
-                             stash={READERS: {"build": ["tests/s1.py::test_1", "tests/s2.py::test_0"]}})
+                             stash={READERS: {"build": list(build)}, CLASSES: classes})
     scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
     node = FakeNode()
     scheduler.add_node(node)
@@ -389,8 +444,26 @@ def test_the_reader_files_go_out_after_every_other_scope_longest_first_among_the
         for index in node.sent[done]:
             scheduler.mark_test_complete(node, index)
         done += 1
-    assert [sorted({scope_of(collection[index]) for index in indices}) for indices in node.sent] == [
+    return [sorted({scope_of(collection[index]) for index in indices}) for indices in node.sent]
+
+
+def test_the_reader_files_go_out_after_every_other_scope_longest_first_among_them(tmp_path, monkeypatch):
+    """The background build (`tests.prebuild`) overlaps the other scopes: the files that read it start last."""
+    times = {f"tests/{file}.py": {"fast": seconds} for file, seconds in {"s2": 50.0, "a": 10.0, "s1": 90.0,
+                                                                        "b": 20.0}.items()}
+    classes = {file: ["fast"] for file in times}
+    assert scopes_in_order(tmp_path, monkeypatch, times, classes, ["tests/s1.py::test_1", "tests/s2.py::test_0"]) == [
         ["tests/b.py"], ["tests/a.py"], ["tests/s1.py"], ["tests/s2.py"]]
+
+
+def test_a_scope_weighs_the_classes_of_the_collected_tests_of_its_files(tmp_path, monkeypatch):
+    times = {"tests/mostly_slow.py": {"fast": 10.0, "slow": 100.0}, "tests/mostly_fast.py": {"fast": 50.0}}
+    fast_tier = {"tests/mostly_slow.py": ["fast"], "tests/mostly_fast.py": ["fast"]}
+    complete = {**fast_tier, "tests/mostly_slow.py": ["fast", "slow"]}
+    assert scopes_in_order(tmp_path, monkeypatch, times, fast_tier) == [["tests/mostly_fast.py"],
+                                                                      ["tests/mostly_slow.py"]]
+    assert scopes_in_order(tmp_path, monkeypatch, times, complete) == [["tests/mostly_slow.py"],
+                                                                     ["tests/mostly_fast.py"]]
 
 
 ORDERED = "import os\n\ndef test_a({}):\n    open(os.environ['ORDER'], 'a').write(__name__.rsplit('.', 1)[-1] + ' ')\n"
@@ -404,7 +477,8 @@ def test_a_reader_in_any_file_goes_out_last_under_xdist(xdist_run, tmp_path, mon
     files = {"conftest.py": DECLARES, "test_reader.py": ORDERED.format("probe_entry"),
              "test_helped.py": ORDERED.format("helper"), "test_long.py": ORDERED.format("tmp_path"),
              "test_short.py": ORDERED.format("")}
-    times = {"t/test_reader.py": 90.0, "t/test_helped.py": 50.0, "t/test_long.py": 30.0, "t/test_short.py": 10.0}
+    times = {f"t/test_{name}.py": {"fast": seconds}
+             for name, seconds in {"reader": 90.0, "helped": 50.0, "long": 30.0, "short": 10.0}.items()}
     code, _, _, out = xdist_run(files, "-n", "1", times=times)
     assert code == pytest.ExitCode.OK, out
     assert order.read_text().split() == ["test_long", "test_short", "test_reader", "test_helped"]
@@ -428,7 +502,7 @@ def shard_run(tmp_path, files, index):
     for name, (_, source) in {"conftest.py": (0, DECLARES), **files}.items():
         (suite / name).write_text(source)
     table = tmp_path / "file_times.json"
-    table.write_text(json.dumps({f"t/{name}": seconds for name, (seconds, _) in files.items()}))
+    table.write_text(json.dumps({f"t/{name}": {"fast": seconds} for name, (seconds, _) in files.items()}))
     env = {**os.environ, "FILE_TIMES": str(table), "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""}
     done = subprocess.run([sys.executable, "-c", SHARD_DRIVER, str(suite), "--rootdir", str(tmp_path), "-p",
                            "tests.conftest", "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib",
