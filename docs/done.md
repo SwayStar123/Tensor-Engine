@@ -2,7 +2,8 @@
 - **Moonshots 4 (task 106, 2026-11-09).** p29–p35 triaged on the shipped code (A/B/C with repros). tp: the loss seed
   carries the logits' series, per-row parity sources, a shared-matrix pair and noise-decided selections reported.
   Stated: use-sum noncancellation, two-scale selection, corrected delta-rule / exposure / transport texts. Lean: decay
-  weights (read by `effective_memory`), the write-erasure state cap, ordered-scales top-k, the shared-matrix moment.
+  weights (read by `effective_memory`), the write-erasure state cap (read by the
+  erasure horizon), ordered-scales top-k, the shared-matrix moment.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
