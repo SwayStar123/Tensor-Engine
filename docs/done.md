@@ -1,4 +1,8 @@
 # Done
+- **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (zero at init, loss-invariant: gpt's
+  key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's exact fixed point (the
+  cap alone no longer changes the answer); `rules._certified` removed (every kind runs its rule set: unreachable).
+  `ConcreteAttn` builds at a42bbef, cache-free too.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,

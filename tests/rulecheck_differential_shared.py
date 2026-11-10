@@ -3768,6 +3768,7 @@ def test_sweep_comparison_sees_a_loop_change(monkeypatch):
 
     monkeypatch.setattr(solve, "_least_fixed_point", refused)
     capped, expected = _sweep_query(args)
+    assert expected != real
     assert capped == q.replace(f" cap={cap} ", " cap=1 ") != q
     assert _mismatches({q: expected}) and not _mismatches({capped: expected})
 
