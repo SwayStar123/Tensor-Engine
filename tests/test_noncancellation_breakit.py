@@ -210,7 +210,8 @@ def test_an_innovation_whose_output_gradient_is_annihilated_does_not_floor_the_s
 
 
 def centred_readout(over: int, reduced: int, after: str | None) -> Graph:
-    """y = W x on (k, j, mid), a gainless LayerNorm over its last ``over`` dims (``after``: then a "gain" or "bias"),
+    """y = W x on (k, j, mid), a gainless LayerNorm over its last ``over`` dims (``after``: then a "gain", "bias" or
+    "scale" (a fixed scalar)),
     averaged over its last ``reduced`` dims into the loss."""
     g = Graph()
     dims = (g.dim("k", base_size=2), g.dim("j", base_size=3), g.dim("mid", width=1))
@@ -218,6 +219,8 @@ def centred_readout(over: int, reduced: int, after: str | None) -> Graph:
     z = g.norm(y, "z", gain=after == "gain", kind="layer", over=dims[-over:])
     if after == "bias":
         z = g.bias(z, "b", zero_init=False)
+    if after == "scale":
+        z = g.scale(z, Mono(), "c", base_factor=3.0)
     g.loss(g.feature_reduce(z, dims[-reduced:], dims[:-reduced], "m", "mean", tuple(range(-reduced, 0)), False))
     return g
 
@@ -251,3 +254,21 @@ def test_a_reduction_over_centred_axes_is_zero_executed(over, reduced, after, ze
         gradient = float(y.abs().max() / normalised.abs().max())
         assert (value < 1e-6) is zero and (value > 1e-3) is not zero, value
         assert (gradient < 1e-6) is ignored and (gradient > 1e-3) is not ignored, gradient
+
+
+@pytest.mark.parametrize("width", [1, 4])
+def test_a_scalar_between_the_norm_and_the_mean_keeps_y_unread(width):
+    """mean(3 LayerNorm(y)) is 0 too: the loss ignores W (the zero sum passes a scalar `Scale`), and executed, y's
+    gradient is 0 to rounding (the forward reads the mean as a structural zero only directly after the norm)."""
+    g = centred_readout(1, 1, "scale")
+    assert "W" in loss_ignored(g)
+    d = derive_for(g, ADAM, INIT)
+    assert not d.params["W"].param.trainable
+    torch.manual_seed(width)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 6, "mid": 8, "k": 2, "j": 3}, {"width": width}, {}))
+    with torch.no_grad():
+        for w in model.parameters():
+            w.normal_()
+    (out,), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(2, 4, 6)})
+    y, normalised = torch.autograd.grad((out * torch.randn_like(out)).sum(), (recorded["W"][0], recorded["z"][0]))
+    assert float(y.abs().max()) < 1e-6 * float(normalised.abs().max())

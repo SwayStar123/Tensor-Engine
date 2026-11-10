@@ -107,6 +107,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     - residual skip + branch: the branch's backward correlates with the skip cotangent at >= -rho, rho < 1;
     - fan-out to several trained linears: pairwise cross moments of the W_i^T g_i at >= -rho;
     - gates and products: a small-ball bound on the gate.
+    Exact zero sums (`Primitive.fixed_sums`, `ZeroSum`) pass only Add, Bias and a scalar Scale; the forward reads a
+    reduction as zero only directly after the norm.
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs

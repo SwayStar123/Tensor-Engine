@@ -10,7 +10,7 @@ from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
+                   loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes, zero_sums)
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
@@ -97,7 +97,10 @@ class Scale(Primitive):
                         "a fixed table's entries scale it" if "table_value" in op.attrs else None)
 
     def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
+        # one multiplier for every entry (no table) keeps a zero sum over any dims
+        scalar = set(op.attrs) <= {"factor", "free_axes", "base_factor"}
+        kept = {POSITION} | (zero_sums(out) if scalar else set())
+        return [passes(out, kept)] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0]
