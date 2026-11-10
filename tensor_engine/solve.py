@@ -1118,7 +1118,7 @@ def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
 
 def gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, Scale | None]]:
     """`Derivation.grad_parts`, computed at its rules on first read: its evaluation re-run with `_backward`'s split,
-    which must make up its own gradients. Refused where it did not settle."""
+    which must make up its own gradients. Refused where it did not settle (the re-run: `Unsettled`)."""
     if d.grad_parts is None:
         if not d.settled:
             raise DerivationError(f"no gradient parts: the derivation did not settle ({'; '.join(d.unsettled)})")
@@ -1134,7 +1134,7 @@ def _gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, 
     ctx, fwd, change, _ = _sweep(graph, d.scales, d.assumptions, d.evaluated_factors)
     grad, uses, _, _ = _gradients(graph, d.scales, ctx, fwd, change, paths)
     if not ctx.settled:
-        raise DerivationError(f"no gradient parts: their re-run did not settle ({'; '.join(ctx.unsettled)})")
+        raise Unsettled(tuple(ctx.unsettled))
     parts = {("grad", t.name): v for t, v in grad.items()}
     for name, values in uses.items():
         attained, rest = zip(*values)
@@ -2770,7 +2770,12 @@ def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> 
         d.issues.append("gradient attainment not certified: the derivation did not settle (`gradient_parts`)")
         return
     structural, _ = unattained_gradients(d.graph, d.assumptions, {n for n, p in d.graph.params.items() if p.zero_init})
-    weak, tied = gradient_attainment(d)
+    try:
+        weak, tied = gradient_attainment(d)
+    except Unsettled as e:
+        d.issues.append(f"gradient attainment not certified: its split re-run did not settle (`gradient_parts`): "
+                        f"{'; '.join(e.unsettled)}")
+        return
 
     def readers(keys) -> dict[str, tuple[str, ...]]:
         """By trained parameter, the coefficients read from its gradient and, where the solve's pre-pass read its
@@ -6262,8 +6267,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     centered: dict[tuple, tuple] = {}
 
     def lanes(t: Tensor, found: list[list], typical) -> tuple:
-        """Per lane, the top of its contributions (each a consumer's terms) and the stream's ``typical`` value (the
-        same stream gradient its skip already carries, not another summand: `_summed_rest` reads the contributions)."""
+        """Per lane, the top of its contributions (each a consumer's terms) and the stream's ``typical`` gradient.
+        `_summed_rest` compares the contributions only: a skip is its stream update's input edge, already one of them,
+        and ``typical``'s rest lane carries the tie found there."""
         values = tuple(_top([v for terms in found[k] for v in terms] + ([typical[k]] if typical is not None else []))
                        for k in range(n))
         if split is None:
@@ -6343,9 +6349,8 @@ def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: Attained
 
 
 def _summed_rest(attained: list, top, rest):
-    """The rest of a sum whose attained contributions are ``attained`` (their top ``top``): with ``top`` added unless
-    one of them is strictly above every other (`_strictly_below`): co-leading ones may cancel, so their sum is a lower
-    bound only if they do not (`gradient_attainment`'s tie; the general theorem is pending, prompt P48)."""
+    """``rest``, joined by ``top`` unless one of the ``attained`` contributions is strictly above all others: co-leading
+    ones may cancel (the general non-cancellation theorem is open, gpt-6-pro prompt P48)."""
     kept = [v for v in attained if v is not None]
     if len(kept) < 2 or any(all(_strictly_below(o, c) for j, o in enumerate(kept) if j != i)
                             for i, c in enumerate(kept)):
