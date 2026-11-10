@@ -3,6 +3,61 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative
+
+P47 5(a). X in {1, 10, -1000} with p ~ (8990, 1001, 19) is centred with every moment, yet stationary Adam at betas
+(1/5, 1e-5), eps 1e-3 has J < -2/25 (exact rational certificate; the executed step gives -0.0823). Positive under sign
+symmetry (J >= e/(tau + e)^2) or equal betas. `CENTRED_RESPONSE_SUSCEPTIBILITY` now states positivity as assumed and
+`NONDEGENERATE_INNOVATIONS` says Gaussianity, not covariance plus moments, is what the certificates read
+(`tests/test_sde_refutations.py`).
+
+## 2026-11-10 — Sign's susceptibility exists iff the filtered state's law has a positive density at zero
+
+P47 5(b). R(r) = 1 - F(-r) - F(-r-) has R'(0) in (0, inf) iff F'(0) is: Rademacher noise under Lion's argument at
+beta1 < 1/2 has a gap (R flat), a two-draw batch mean an atom (R jumps), singular laws no universal exponent. The
+executed Lion step reproduces both; `SIGN_SUSCEPTIBILITY` states the criterion and the Gaussian-only reading (lattice
+batch means recover it once B/sqrt(D) -> inf).
+
+## 2026-11-10 — A readout's homogeneity does not fix its response degree
+
+P47 4. cos(3 arg x) of a 2-d Gaussian state is centred, bounded and degree 0 with E Q(Z + r e1) = E|Z|^3 r^3/48 +
+O(r^5): no linear susceptibility. `CENTRED_RESPONSE_LAW` is now conditional exponent algebra over assumed nonzero
+response and covariance asymptotics; the user-stated response degree says the same.
+
+## 2026-11-10 — Fixed-memory and fast-state limits carry a nonzero Poisson-corrector drift
+
+P47 3(b), (C), (FV). With F = 0 and Rademacher noise of scale 2 + tanh theta, fixed Adam (betas 1/2, e = 1) drifts at
+B(0) = -8/243 per unit time although each frozen step is exactly centred; the executed step matches to 1e-4. Uniform
+fourth moments do not make J, Gamma converge across scales. `FIXED_MEMORY_RESPONSE`, `FAST_STATE_DIFFUSION_LIMIT`,
+`DECLARED_RESPONSE`, `ISO_HORIZON` and the Gaussian frozen-parameter assumption now state the drift and the
+convergence they need; exponents unchanged (the drift is at the drift's order).
+
+## 2026-11-10 — Mixed-clock Lion has a coloured limit; its squared-weight exponent no longer derives a rule
+
+P47 4. Lion with 1 - b1 = c1 h^p1 (p1 < 1/2), 1 - b2 = c2 h has v = 2 p1 < 1, yet its parameter limit is driven by the
+run-clock state M (d theta = -(c/c1) sqrt(2/pi) M dt), not a parameter-only diffusion. `_squared_weight_ratio` now
+refuses a fast ratio whose DC gain rides a tail as slow as the run (previously lr = (B/D)^(1/2 + p1) under the fast-
+state certificate).
+
+## 2026-11-10 — A converging Adam run can have a divergent terminal eighth moment
+
+P47 7. zeta = 0 w.p. 1/2 else Pareto(5) +-Y (E zeta^4 = 18/5), betas (0.9, 0.1), e = 1: the parameter converges to
+Brownian motion while E theta_K^8 grows like 6.8^K (checked on the executed step). `OPTIMUM_TRANSFER` now requires
+uniformly integrable losses, an identified global minimiser and a tuning tolerance.
+
+## 2026-11-10 — Slow and hybrid limits read the second moment over its bias correction
+
+P47 1-2. The hybrid limit's denominator is sqrt(V/g2(t)) + e, not sqrt(V) + e (constant-magnitude Rademacher noise:
+the executed divisor is sigma + e from step one); slow Adam's limit includes its entrance at t = 0 and holds at e = 0
+with 0/0 = 0. `HYBRID_LIMIT` and `SLOW_MEMORY_RESPONSE` state the corrected equations (on paper, not formalised).
+
+## 2026-11-10 — Step RMS, step diffusion and the beta clock are readings, not identities
+
+P47 6(d)-(e). State RMS does not substitute into a nonlinear readout; a sign step's pathwise innovation derivative
+vanishes while its statistical response does not; the EMA lifetime weight is exp(c1 t) log((1 - e^-c1)/(1 - e^-c1 t)),
+not one; a clock constant can survive at a < 1 and no nonlinear weak-error rate is established. `FILTERED_RMS`,
+`STEP_DIFFUSION_RESPONSE` and `BETA_CLOCK_KEPT` say so; exponents unchanged.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

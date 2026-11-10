@@ -86,7 +86,7 @@ readout's α, not a state's β: Lion with fixed β1 and slow β2 is α = 0.
 exact corrector also needs a numerator linear in the fast state. None covers weak force (§9: the K^-1/2 diffusion needs
 a martingale limit and the correction drift), so **p15 does not prove the fixed-memory rule**; the engine states a
 "fast-state diffusion limit" (*sketch:* (7.5)'s martingale part has a Brownian limit; the correction drift
-η²K·E[D_x u·T] = O(h^1/2) for constant Σ). *Derived here:* for T = ∇N, N a norm (sign: ℓ1; unit lines: row ℓ2; exact
+η²K·E[D_x u·T] = O(h^1/2) for constant Σ; a moving Σ leaves an O(1) corrector drift, P47 (C), (FV)). *Derived here:* for T = ∇N, N a norm (sign: ℓ1; unit lines: row ℓ2; exact
 polar: nuclear), χ = E ∇²N(R) is PD under a nondegenerate Gaussian R, since t ↦ E N(R + tv) smooths a slope jump
 −N(v) → N(v) on every line.
 

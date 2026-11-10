@@ -110,7 +110,10 @@ ISO_HORIZON = Stated(
     "parameter's own batch and tokens, scales as the step's noise times (B/D)^1/2; off it (a fixed force, a single "
     "step) no lr keeps both Theta(1) and it is refused. Delta (`TrainingScale.displacement`, Theta(1) unless stated) "
     "scales lr by Delta. The constant decay horizon is a trajectory-matching choice; it is not by itself a claim of "
-    "final-loss optimality.",
+    "final-loss optimality. No one theorem covers every memory class and readout (P47): slow and hybrid Adam's limits "
+    "are proved on paper, fast clocks only in subclasses; a state faster than the run also needs its effective "
+    "response, covariance and corrector drift to converge across scales (`FIXED_MEMORY_RESPONSE`), which uniform "
+    "fourth moments do not give.",
 )
 DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
@@ -120,19 +123,29 @@ DISPLACEMENT_READING = Stated(
 OPTIMUM_TRANSFER = Stated(
     "uniform terminal-risk transfer",
     "The tuned optimum follows the matched lr eta0(K) = A K^-alpha (K: the parameter's horizon D/B at its exposure's "
-    "effective batch and duration) if, at each K, R_K(eta0 z) = c_K + "
-    "a_K Psi(z) + e_K(z), a_K > 0, |e_K| <= a_K eps_K on a domain holding the minimiser, Psi(z) - Psi(1) >= m (log z)^2; "
-    "then |log eta*/eta0| <= sqrt(2 eps_K/m), and the optimum's slope between K1 < K2 is within "
-    "(d1 + d2)/log(K2/K1), d_i = sqrt(2 eps_Ki/m), of alpha. A sharpness ratio does not certify it. "
-    "Pro answer p23 Theorem 7, unverified until formalised.",
+    "effective batch and duration) if, at each K, R_K(eta0 z) = c_K + a_K Psi(z) + e_K(z), a_K > 0, |e_K| <= a_K eps_K "
+    "on a domain holding the tuned global minimiser (a local lower bound alone does not locate it), "
+    "Psi(z) - Psi(1) >= m (log z)^2; then, tuned to within a_K delta_K, "
+    "|log eta*/eta0| <= sqrt((2 eps_K + delta_K)/m), "
+    "and the optimum's slope between K1 < K2 is within (d1 + d2)/log(K2/K1), d_i = sqrt((2 eps_Ki + delta_Ki)/m), of "
+    "alpha. eps_K -> 0 needs the losses uniformly integrable along K: the parameter's limit does not give it (an Adam "
+    "run's eighth moment diverges while its law converges, P47 7). A sharpness ratio does not certify it. Proved on "
+    "paper (P47 7, p23 Theorem 7), not yet formalised.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
-    "At each scale the transform has a stationary averaged response and integrated covariance under its fixed memory recurrence.",
+    "At each scale the fixed-memory state has a unique stationary law (geometrically attracting in W2 and Lipschitz in "
+    "the parameter under fourth moments, P47 3(a), on paper) with averaged response J and integrated covariance Gamma. "
+    "The moving-parameter limit is d theta = (-c J F - l theta + B) dt + c Gamma^1/2 dW: its Poisson-corrector drift B "
+    "is not zero in general (Rademacher noise of scale 2 + tanh theta: B(0) = -8/243, P47 (C)) but sits at the drift's "
+    "order, so the exponents stand; it needs a regular, summable corrector and J, Gamma and B convergent across "
+    "scales (uniform fourth moments alone do not give it), all assumed.",
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",
-    "The stationary mean response and integrated covariance are stated for the declared memory clocks.",
+    "The stationary mean response and integrated covariance are stated for the declared memory clocks, with what J "
+    "and Gamma alone do not give (P47 3): an offset R(0) = O(sqrt(B/D)) with a limit, the Poisson-corrector drift, "
+    "coefficients convergent across scales and the averaging conditions of the limit.",
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
@@ -140,66 +153,100 @@ COUPLED_L2_BALANCE = Stated(
 )
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
-    "The filter relaxation clock scales with the training horizon and its state converges jointly with the parameters.",
+    "The filter relaxation clocks scale with the training horizon (1 - beta_i = c_i B/D) and the bias-corrected state "
+    "converges jointly with the parameters from its zero init, entrance included: d theta = -c (M / g1) / (sqrt(V / "
+    "g2) + e) dt - l theta dt, dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i "
+    "t), M0 = V0 = 0. Adam: proved on paper for e >= 0 (0/0 read as 0 where e = 0 meets V = 0) under Lipschitz F, "
+    "bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments (P47 1), not yet formalised; a sign readout only "
+    "for constant or positive C^1 diagonal noise amplitude; any other readout assumes it.",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
-    "The declared transform response has finite, nonzero linear susceptibility and the stated covariance bound.",
+    "The declared transform response has a finite, positive linear susceptibility J (its drift descends) and the "
+    "stated covariance bound. Centring does not give it: a centred three-point law with every moment makes stationary "
+    "Adam's J negative (X in {1, 10, -1000}, p ~ (8990, 1001, 19), betas (1/5, 1e-5), eps 1e-3: J < -2/25, P47 5(a)). "
+    "Adam (e > 0) has J >= e / (tau + e)^2, tau^2 = E X^2, under sign-symmetric scalar innovations, and J > 0 at "
+    "beta1 = beta2 (P47, on paper, not yet formalised).",
 )
 CENTRED_RESPONSE_LAW = Stated(
     "centred fixed-memory response law",
-    "Stated, not proved: a readout of grade p_a in its filtered state f = b + gamma + v/2 (gamma its filter's DC-gain "
-    "exponent, v its squared-weight ratio's, `_squared_weight_ratio`) and p_b in states at b has m = A + gamma + "
-    "(p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
-    "matching requires 2m - Gamma = h.",
+    "Conditional exponent algebra, assumed: the readout's homogeneity does not imply it (a centred degree-0 readout "
+    "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5), P47 4). If its mean response is linear "
+    "in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at the scale "
+    "below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + v/2 (gamma "
+    "its filter's DC-gain exponent, v its squared-weight ratio's, `_squared_weight_ratio`) and p_b in states at b has "
+    "m = A + gamma + (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, "
+    "Gamma = 2 q b), and matching requires 2m - Gamma = h.",
 )
 BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
     "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
-    "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 "
-    "eq. 4.1, unverified) would keep the rate exactly instead. No identity proves either optimal. The rate follows the "
-    "clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
+    "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 eq. "
+    "4.1, unverified) would keep the rate exactly instead. On a clock (B/D)^a the two differ by O((B/D)^(2a)) in beta "
+    "and their geometric kernels by O((B/D)^a) in l1 (P47 6(d), on paper); no weak-error rate of the nonlinear "
+    "solution is established, and a clock's constant can survive in the limit at a < 1 (P47 (FV)). No identity proves "
+    "either optimal. The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at "
+    "beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
-    "The first-moment filter has fixed memory, the running second moment has a B/D clock, and their joint limit exists.",
+    "The first-moment filter has fixed memory and is read linearly, the bias-corrected running second moment has a "
+    "B/D clock, e > 0, and the joint limit is d theta = -c Q (F dt + Sigma^1/2 dW) - l theta dt, dV = c2 (diag Sigma - "
+    "V) dt, Q = 1 / (sqrt(V / g2) + e), g2 = 1 - exp(-c2 t): the fixed filter's DC gain 1 adds no correction drift "
+    "(P47 2, on paper, not yet formalised). A nonlinear readout of the fixed filter is a fast-state readout instead.",
 )
 STEP_DIFFUSION_RESPONSE = Stated(
     "linear step-diffusion response",
     "One step's batch noise moves the parameter, over the rest of the run, by lr times the update's response to it "
-    "times its filter's lifetime weight (claim sde_step_diffusion, truncated at the run's end as in _filter_gain). "
-    "For an update linear in its first moment (slow or hybrid memory) the response is the batch noise times the "
-    "second moment's factor; a bias-corrected EMA counts weight one (its correction adds at most a log factor for steps "
-    "inside the first filter memory). A fixed or declared response carries the noise through the square root of "
-    "its integrated covariance, whose per-step covariance already sums the filter.",
+    "times its filter's lifetime weight (claim sde_step_diffusion, truncated at the run's end as in _filter_gain): a "
+    "response in law (susceptibility, integrated covariance), not the pathwise derivative of the end point in the "
+    "noise (a sign step's vanishes almost surely, P47 6(e)). For an update linear in its first moment (slow or hybrid "
+    "memory) the response is the batch noise times the second moment's factor; a bias-corrected EMA's lifetime "
+    "weight at normalised time t, exp(c1 t) log((1 - exp(-c1)) / (1 - exp(-c1 t))) (P47 6(e)), is read as one: "
+    "Theta(1) inside the run, a log factor for steps inside the first filter memory. A fixed or declared response "
+    "carries the noise through the square root of its integrated covariance, whose per-step covariance already sums "
+    "the filter; its corrector drift moves the mean, not this RMS.",
 )
 FILTERED_RMS = Stated(
     "filtered step RMS",
-    "One step's RMS is lr times the transform output at its states' RMS. The bias-corrected first moment's RMS^2 is "
-    "its mean^2 plus independent per-step noise times the EMA's squared-weight sum over the run, constants dropped "
-    "(so only a clock that is a power of B/D compares with 1/steps), mean and noise compared at the dominance's base "
-    "A/sigma; an uncorrected filter multiplies it by its partial sum (heavy ball: min(steps, 1/(1 - beta))).",
+    "One step's RMS is read as lr times the transform output at its states' RMS: an exponent reading, not an identity "
+    "(the states' RMS does not substitute into a nonlinear readout in general, P47 6(e)); exact are E|d theta + lr "
+    "lambda theta|^2 = lr^2 E|u|^2 and, for a frozen mean through a linear filter, E m^2 = mean^2 + sigma^2 sum a^2. "
+    "The bias-corrected first moment's RMS^2 is its mean^2 plus independent per-step noise times the EMA's "
+    "squared-weight sum over the run, constants dropped (so only a clock that is a power of B/D compares with "
+    "1/steps), mean and noise compared at the dominance's base A/sigma; an uncorrected filter multiplies it by its "
+    "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
 )
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
-    "with the parameters to a diffusion whose correction drift vanishes (a sketch; pro answer p16 sections 2-10, "
-    "unverified, proves it for sign and the exact polar factor after an EMA on a noisy quadratic only). At finite K "
-    "the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
+    "with the parameters to a diffusion in the parameter alone, its fast state averaged, with a Poisson-corrector "
+    "drift at the drift's order (not zero in general: P47 (FV)) and convergent effective coefficients. Proved on paper "
+    "only in subclasses (P47 4: Gaussian fast sign at constant force and covariance, bounded-force Rademacher fast "
+    "Adam, Adam under a moving noise scale on one clock a < 1/4); the squared-weight exponent does not imply it "
+    "(refused where a run-clock tail carries the filter's DC gain, `_squared_weight_ratio`). At finite K the "
+    "readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
     "optimal lr (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
     "The gradient innovations are iid Gaussian with covariance Sigma, lambda_min(Sigma) > 0, and the mean gradient is "
     "Lipschitz in the parameters (pro answer p15 (7.18), unverified): the readout's susceptibility and covariance "
-    "certificates read this law.",
+    "certificates read this law. Gaussianity is what they read: positive covariance with every moment finite gives "
+    "neither a positive nor a finite nonzero susceptibility (P47 5: a centred three-point law makes Adam's negative, "
+    "a lattice law makes sign's vanish or jump).",
 )
 SIGN_SUSCEPTIBILITY = Stated(
     "sign susceptibility closed form",
-    "The readout is the sign, the l-infinity ball's LMO. For a Gaussian state of marginal sd s_i, E sign(mu_i + R_i) = "
-    "2 Phi(mu_i / s_i) - 1 (stated; claim post_filter_sign_response proves only its derivative 2 phi(0) / s_i at "
-    "mu = 0); each coordinate reads its own state, so the mean susceptibility diag(2 phi(0) / s_i) is positive definite.",
+    "The readout is the sign, the l-infinity ball's LMO. Entry i's response R(r) = E sign(r + X_i) = 1 - F(-r) - "
+    "F(-r-), F the law of its centred filtered state, has R'(0) in (0, infinity) iff F'(0) is (P47 5(b)): an atom at 0 "
+    "makes R jump, a gap (Lion's argument of Rademacher innovations at beta1 < 1/2) makes it flat, a singular law "
+    "scales as |r|^alpha with no universal alpha; so it is read only under Gaussian innovations (a lattice per-example "
+    "law's batch mean recovers it once B / sqrt(D) -> infinity, P47 5(c)), where a state of marginal sd s_i has "
+    "E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (stated; claim post_filter_sign_response proves only its derivative "
+    "2 phi(0) / s_i at mu = 0); each entry reads its own state, so the mean susceptibility diag(2 phi(0) / s_i) is "
+    "positive definite.",
 )
 NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",
@@ -478,9 +525,9 @@ def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, ep
     return None
 
 
-def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope, betas, joint: str = "") -> Stated:
-    """What the transform's response claims prove under iid Gaussian innovations, and what stays assumed (``joint``:
-    the memory class's own joint limit, for a class whose exponents the claims do not read)."""
+def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope, betas, joint: str) -> Stated:
+    """What the transform's response claims prove under iid Gaussian innovations at a frozen parameter, and what stays
+    assumed (``joint``: the memory class's moving-parameter limit)."""
     checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
     return Stated("iid Gaussian innovations, frozen parameter",
                   f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
@@ -665,7 +712,8 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     sum f is the heads plus the tails' sums over the run, sum f^2 the heads squared plus each tail pair's
     c_j c_l (r_j r_l)^L / (1 - r_j r_l) over the run (`_run_sum`), its order read only where a square of a term of
     certain sign sets it. EMA and heavy ball on (B/D)^p: v = min(p, 1) h; Lion's argument on (p1, p2 <= 1):
-    min(2 p1, p2) h (pro answer p15 (7.20), unverified), its tail truncated by the run beyond it."""
+    min(2 p1, p2) h (pro answer p15 (7.20); P47 4), its tail truncated by the run beyond it. Refused where v < h and a
+    tail of gap order >= 1 carries the leading sum: the limit then keeps that state (P47 4, mixed-clock Lion)."""
     name = data.transform.name
     powers, error = _clock_powers(clocks)
     if error:
@@ -712,6 +760,11 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     exponent = squares.order - 2 * total.order
     if exponent < 0:
         return None, None, f"transform {name}: its squared-weight ratio grows with the run"
+    if exponent < 1 and any(decay >= 1 and _run_sum(coefficient, decay).order == total.order
+                            for coefficient, decay in tails):
+        return None, None, (f"transform {name}: a tail as slow as the run carries its filter's DC gain while its "
+                            "squared-weight ratio is faster, so the parameter's limit is driven by that slow state "
+                            "(coloured, not a parameter-only diffusion: P47's mixed-clock Lion)")
     return H * min(exponent, Fraction(1)), negative, None
 
 
@@ -824,7 +877,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     law read off the readout's executed filter (`_readout_response`, `_squared_weight_ratio`); a readout of a filter
     faster than the run derives only under its certificate. Elsewhere on the iso-horizon family (A ~ sigma B^-1/2
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
-    (pro answer p15 (4.7)) and fixed memory is refused. The displacement Delta scales every lr by Delta (drift and
+    (pro answer p15 (4.7)) and fixed memory is refused (a deterministic limit at lr = h / r may exist there, P47
+    6(f); not derived). The displacement Delta scales every lr by Delta (drift and
     diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
@@ -996,7 +1050,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         if scope is not None and scale.innovations is not None and stays_stated is None:
             assumptions.append(_gaussian_response_assumption(
                 data, scope, betas, f" The {memory.value}-memory limit stated above (the joint, moving-parameter "
-                                    "limit of its filter state with the parameters) stays assumed."))
+                                    "limit of its filter state with the parameters) stays assumed (on paper under "
+                                    "fourth moments, P47 1-2)."))
         response = (grade.second * b + step_noise if grade.first == 1 else
                     Undetermined(f"step diffusion: transform {name} is not linear in its filtered first moment"))
     m = gamma = None
@@ -1019,7 +1074,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             if not data.centred_response:
                 assumptions.append(Stated(
                     "transform response degree",
-                    f"The executed step's grade {grade} gives centred response degree {grade.gradient}.",
+                    f"The executed step's grade {grade} is read as its centred response degree {grade.gradient}: "
+                    "assumed, homogeneity alone does not fix it (`CENTRED_RESPONSE_LAW`).",
                 ))
             gaussian_response = (memory is MemoryClass.FIXED and scope is not None and scale.innovations is not None
                                  and stays_stated is None)
@@ -1037,7 +1093,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             else:
                 response_source = "derived" if gaussian_response else "transform_declared"
             if gaussian_response:
-                assumptions.append(_gaussian_response_assumption(data, scope, betas))
+                assumptions.append(_gaussian_response_assumption(
+                    data, scope, betas, " The moving-parameter limit (`FIXED_MEMORY_RESPONSE`) stays assumed: sign "
+                                        "symmetry does not remove its corrector drift."))
             else:
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
         elif not linear and v is not None and data.monotonicity is not None and data.monotonicity.monotone:

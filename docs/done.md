@@ -1,4 +1,8 @@
 # Done
+- **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
+  the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
+  transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed
+  steps (`tests/test_sde_refutations.py`).
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
   (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the

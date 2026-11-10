@@ -249,14 +249,18 @@ ASSUMPTION_DISPOSITIONS = {
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the readout's response and matching laws "
                                           "(grades p_a, p_b, its filter's gain and squared-weight ratio) are "
-                                          "stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
+                                          "stated, not proved, and conditional on nonzero response and covariance "
+                                          "asymptotics homogeneity does not give (P47 4); "
+                                          "`claims.SDE_FIXED_MEAN_RESPONSE`, "
                                           "`claims.SDE_FIXED_INTEGRATED_COVARIANCE` and `claims.SDE_FIXED_MATCHING` "
                                           "prove only their exponent arithmetic"),
-    "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "centred response with nonzero susceptibility": ("conditional transfer regime — the transform's stationary response "
+                                                     "must react linearly, with positive susceptibility, to a weak force; "
+                                                     "centring does not give it (P47 5(a))"),
     "fast-state diffusion limit": ("conditional transfer regime — a readout of a filter faster than the run converges "
-                                   "jointly with the parameters to a diffusion; pro answer p15 proves ODE limits at a "
-                                   "fixed force only, p16 the nondegenerate limit for sign and the exact polar factor "
-                                   "on a noisy quadratic only (both unverified)"),
+                                   "jointly with the parameters to a diffusion with a corrector drift; P47 4 proves it "
+                                   "on paper in subclasses only; refused where a run-clock tail carries the filter's "
+                                   "DC gain"),
     "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
                                            "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
                                            "fixed-memory readout certificate"),
@@ -627,8 +631,9 @@ ASSUMPTION_DISPOSITIONS = {
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
-    "transform response degree": ("derived record — the centred response degree read from the executed step's grade "
-                                  "(`grades.Expression`); it feeds the stated centred fixed-memory response law"),
+    "transform response degree": ("conditional transfer regime — the executed step's grade (`grades.Expression`) read "
+                                  "as its centred response degree, which homogeneity does not fix (P47 4); it feeds "
+                                  "the stated centred fixed-memory response law"),
     "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
                              "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
     "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",
