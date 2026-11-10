@@ -14,7 +14,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN
                                        GradientScale, NORM_EPS_DOMINANCE)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import _ablations
+from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -351,9 +351,7 @@ def test_fixed_beta_assumption_reaches_rules_export(optimizer):
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     for name, rule in rules.items():
-        assert data["parameters"][name]["rests_on"] == [
-            {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-             "special_cases": list(item.special_cases)} for item in rule.assumes]
+        assert data["parameters"][name]["rests_on"] == [_stated(item) for item in rule.assumes]
 
 
 @pytest.mark.parametrize(
@@ -391,6 +389,16 @@ def test_statuses_required_sizes_and_version():
     data["schema_version"] = 1
     with pytest.raises(ValueError, match="schema version"):
         load_rules(data)
+
+
+def test_stated_evidence_round_trips():
+    item = replace(DECAY_EQUILIBRIUM, proved=("a",), check="", irreducible="")
+    assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
+                             "special_cases": list(item.special_cases), "proved": ["a"], "check": "",
+                             "irreducible": ""}
+    for item in (replace(DECAY_EQUILIBRIUM, proved=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
+                 replace(DECAY_EQUILIBRIUM, irreducible="a fact about the data")):
+        assert _load_stated(_stated(item), "test") == item
 
 
 def test_malformed_rational_names_coefficient():

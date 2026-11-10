@@ -44,13 +44,13 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # ======================================================================================================
 
 def derivation() -> str:
-    from tensor_engine import Mono, MultiplierFree, TrainingScale, UnitInit, derive_for, format_table, parameterize
+    from tensor_engine import Mono, TrainingScale, UnitInit, derive_for, format_table, parameterize
     from tensor_engine import rules, sde
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
     from tensor_engine.update_norms import Clipped
-    from tests.derivation_grid import ASSUMPTIONS, FULL_ASSUMPTIONS, GRAPHS, OPTIMIZERS
+    from tests.derivation_grid import RULE_SETTINGS, derivation_cases
 
     def show(d):
         out = []
@@ -72,31 +72,20 @@ def derivation() -> str:
         return "\n".join(out)
 
     buf = []
-    for gname, make in GRAPHS.items():
-        for aname, a in ASSUMPTIONS.items():
-            if aname != "default" and gname not in FULL_ASSUMPTIONS:
-                continue
-            for oname, opt in OPTIMIZERS.items():
-                head = f"=== {gname} / {oname} / {aname}"
-                try:
-                    d = derive_for(make(), opt, a)
-                except Exception as e:
-                    buf.append(head + f"\n  ERROR {type(e).__name__}: {e}")
-                    continue
-                buf.append(head + "\n" + show(d))
-                for gauge in (MultiplierFree(), UnitInit()):
-                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator (on
-                    # the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range)
-                    for ts in (None, TrainingScale.weak_force(),
-                               replace(TrainingScale.weak_force(), stationary_response="centred"),
-                               TrainingScale(Mono.of(tokens="-1/2"),
-                                             axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                                             mean_noise_ratio=100)):
-                        try:
-                            t = format_table(parameterize(d, opt, gauge, ts))
-                        except Exception as e:
-                            t = f"ERROR {type(e).__name__}: {e}"
-                        buf.append(f"--- rules {gauge.name} {ts}\n{t}")
+    for label, make, opt, a in derivation_cases():
+        head = f"=== {label}"
+        try:
+            d = derive_for(make(), opt, a)
+        except Exception as e:
+            buf.append(head + f"\n  ERROR {type(e).__name__}: {e}")
+            continue
+        buf.append(head + "\n" + show(d))
+        for gauge, ts in RULE_SETTINGS:
+            try:
+                t = format_table(parameterize(d, opt, gauge, ts))
+            except Exception as e:
+                t = f"ERROR {type(e).__name__}: {e}"
+            buf.append(f"--- rules {gauge.name} {ts}\n{t}")
     # the optimizer calculus on its own
     g, fi, fo = Mono.of(gradient=1, width=-1), Mono.of(width=1), Mono.of(width=1, depth=1)
     transforms = {"id": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False),
@@ -149,49 +138,29 @@ def derivation() -> str:
     return "\n".join(buf) + "\n"
 
 
-def _rank_graph(inputs: str, base_uses: int, uses):
-    """input (dense 8, or a one-hot vocab of 16 / 256) -> W_in -> W (64 x 64, width) -> head (8), every use counted
-    ``base_uses`` at the base, growing like ``uses``."""
-    from tensor_engine import Graph
-    g = Graph(uses=uses)
-    d = g.dim("d", width=1, base_size=64)
-    if inputs == "dense":
-        x = g.input("x", g.dim("in", base_size=8), encoding="dense")
-    else:
-        x = g.input("tokens", g.dim("vocab", base_size=int(inputs.removeprefix("vocab"))))
-    h = g.act(g.linear(x, d, "W_in", base_uses=base_uses), "tanh", name="h0")
-    h = g.act(g.linear(h, d, "W", base_uses=base_uses), "tanh", name="h1")
-    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=base_uses))
-    return g
-
-
 def _rank_auto_lines() -> list[str]:
     """rank="auto" (`calculus.read_rank`) at declared base counts: each matrix's reading, the derivation's update ranks
     and rank crossovers, and the lr / eps they give, for Muon (determined lag lift) and Shampoo (undetermined)."""
     from tensor_engine import Mono, derive_for, format_table, parameterize
-    from tensor_engine.calculus import RANK_READING, Chain, Kronecker, Orthogonal
+    from tensor_engine.calculus import RANK_READING
     from tensor_engine.param_geometry import param_geometry
-    batch, seq = Mono.of(batch=1), Mono.of(seq=1)
-    cases = {"dense R=16 (batch)": ("dense", 16, batch), "dense R=256 (batch)": ("dense", 256, batch),
-             "dense R=8 (seq)": ("dense", 8, seq), "vocab16 R=1024 (batch)": ("vocab16", 1024, batch),
-             "vocab256 R=1024 (batch)": ("vocab256", 1024, batch)}
+    from tests.derivation_grid import rank_cases
     out = []
-    for label, case in cases.items():
-        for oname, opt in (("muon", Chain(Orthogonal(rank="auto"))), ("shampoo", Chain(Kronecker(rank="auto")))):
-            graph = _rank_graph(*case)
-            geometry = param_geometry(graph)
-            out.append(f"=== rank auto {label} / {oname}")
-            d = derive_for(graph, opt)
-            for name, p in graph.params.items():
-                if (reading := opt.rank_reading(p, geometry[name])) is not None:
-                    out.append(f"  read {name}: rank={reading.rank} base={reading.base} term={reading.chosen.input} "
-                               f"derived={Mono.from_dict(dict(reading.derived))} mu={d.params[name].mu} "
-                               f"stated={[s.name for s in reading.stated]}")
-            out.append(f"  update_ranks={[(name, str(r)) for name, r in d.assumptions.update_ranks]}")
-            # each at its own use's change row (`Derivation.crossovers` also carries it at the rows resting on it)
-            out += [f"  crossover {c}" for (_, tensor), found in d.crossovers.items() for c in found
-                    if c.claim == RANK_READING.name and c.tensor == tensor]
-            out.append(format_table(parameterize(d, opt)))
+    for label, make, opt in rank_cases():
+        graph = make()
+        geometry = param_geometry(graph)
+        out.append(f"=== {label}")
+        d = derive_for(graph, opt)
+        for name, p in graph.params.items():
+            if (reading := opt.rank_reading(p, geometry[name])) is not None:
+                out.append(f"  read {name}: rank={reading.rank} base={reading.base} term={reading.chosen.input} "
+                           f"derived={Mono.from_dict(dict(reading.derived))} mu={d.params[name].mu} "
+                           f"stated={[s.name for s in reading.stated]}")
+        out.append(f"  update_ranks={[(name, str(r)) for name, r in d.assumptions.update_ranks]}")
+        # each at its own use's change row (`Derivation.crossovers` also carries it at the rows resting on it)
+        out += [f"  crossover {c}" for (_, tensor), found in d.crossovers.items() for c in found
+                if c.claim == RANK_READING.name and c.tensor == tensor]
+        out.append(format_table(parameterize(d, opt)))
     return out
 
 

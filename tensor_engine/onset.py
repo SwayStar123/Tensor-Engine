@@ -29,7 +29,7 @@ from .exponents import ONE, Envelope, Mono, Scale, mono_max, normal, ray_label, 
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, LOCAL, PARAM, passes
+from .primitives.base import ANY, LOCAL, PARAM, gets_gradient, passes
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
 
@@ -361,8 +361,7 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], nu
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if (op.param is not None and param_zero is False and op.param.name not in null
-                and not op.attrs.get("parameter_detached")):        # a detached use passes the parameter no gradient
+        if gets_gradient(op, param_zero) and op.param.name not in null:
             live.add(op.param.name)
     return live, gzero
 

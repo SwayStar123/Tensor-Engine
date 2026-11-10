@@ -60,18 +60,20 @@ def _expression(value: Mono | Envelope) -> dict:
 
 def _stated(item: Stated) -> dict:
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-            "special_cases": list(item.special_cases)}
+            "special_cases": list(item.special_cases), "proved": list(item.proved), "check": item.check,
+            "irreducible": item.irreducible}
 
 
 def _load_stated(item, where: str) -> Stated:
     """The one place a `Stated` is built with a computed name: a serialised assumption (`_stated`)."""
-    if (not isinstance(item, Mapping) or not isinstance(item.get("name"), str)
-            or not isinstance(item.get("statement"), str)
+    if (not isinstance(item, Mapping) or any(not isinstance(item.get(key), str)
+                                             for key in ("name", "statement", "check", "irreducible"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
-                   for key in ("consequence", "special_cases"))):
-        raise ValueError(f"{where}: each stated premise must contain string name and statement and the claim-name "
-                         "lists consequence and special_cases")
-    return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]))
+                   for key in ("consequence", "special_cases", "proved"))):
+        raise ValueError(f"{where}: each stated premise must contain string name, statement, check and irreducible "
+                         "and the claim-name lists consequence, special_cases and proved")
+    return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
+                  proved=tuple(item["proved"]), check=item["check"], irreducible=item["irreducible"])
 
 
 def _rational(value, field: str) -> Fraction:
