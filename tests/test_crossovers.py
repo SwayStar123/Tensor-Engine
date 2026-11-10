@@ -19,6 +19,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tests.cached import copied
 
 HALF = Fraction(1, 2)
 TOLERANCE = 0.15
@@ -127,7 +128,7 @@ def test_no_base_size_sets_dominance_no_crossover(optimizer, uses):
 def test_a_copy_deviation_runs_readings_count_as_its_change_rules():
     """The per-copy update's deviation run of a head (`copies`) reads the sign law: its crossovers are its op's change
     row's (kept under the deviation's quantity), and every change reading that row's rests on them."""
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    d = _shared_stream()
     deviation = {c for c in d.crossovers["delta", "W_head_pre"] if c.quantity == "deviation@n"}
     assert ("sign_update_coherence", "W_head_pre") in {(c.claim, c.tensor) for c in deviation}
     assert deviation <= set(d.crossovers["delta", "head"])
@@ -157,12 +158,17 @@ def _reach_of(d, axis, key):
     return {(r.crossover.claim, r.crossover.tensor): (r.direction, r.coefficient) for r in d.crossover_reach(axis)[key]}
 
 
+@copied
+def _moe_at_init():
+    return derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
+
+
 def test_a_claim_read_with_a_negative_coefficient_raises_the_rows_it_reaches():
     """The MoE block along experts under Adam: P_eff (claims.ROUTED_EFFECTIVE_POSITIONS, 1 + P k / N, its dropped term
     P k / N leading at the base) enters a sign update's coherent part as fan_in^2 / P_eff, so each member's change
     reads its value with coefficient -1/2: its crossover raises them (findings 2026-11-04, routed +0.27 above the
     engine), while the router's propagation split lowers them; the routed change gets both."""
-    d = derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
+    d = _moe_at_init()
     assert _reach_of(d, "experts", ("delta", "gate")) == {
         ("routed_effective_positions", "W_gate"): (RAISES, Fraction(-1, 2))}
     routed = _reach_of(d, "experts", ("delta", "routed"))
@@ -178,7 +184,7 @@ def test_a_crossover_reaches_only_the_rows_it_moves():
     """The closure (`Derivation.crossovers`) attaches every upstream crossover to a row reading it; the reach keeps the
     rows whose slope a probe of the claim moves: the final norm's change reads the stream but is invariant to its
     scale, and W1's crossover does not reach the head's init scale."""
-    d = derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
+    d = _moe_at_init()
     assert d.crossovers_along("experts", step=1)["delta", "ln_f"]
     assert ("delta", "ln_f") not in d.crossover_reach("experts")
     reached = {key for key in d.crossover_reach("width")}
@@ -291,9 +297,16 @@ def test_the_reach_states_its_probe():
     assert CROSSOVER_PROBE in d.stated
 
 
-def _stream_derivation():
+def _stream():
+    return derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+
+
+_shared_stream = copied(_stream)       # not for a test that patches what the derivation reads
+
+
+def _stream_derivation(derive=_stream):
     """The conformance graph's derivation (an mHC stream) with its width crossovers' reach read."""
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    d = derive()
     return d, d.crossover_reach("width")
 
 
@@ -303,7 +316,7 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     cycle's reach without one is refused, and its law is one pass's. Each hop adds the raised mixing change once:
     hyper_residual's change rule reads the mixing's change acting on the stream's own change
     (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
-    d, reached = _stream_derivation()
+    d, reached = _stream_derivation(_shared_stream)
     for key in (("delta", "res"), ("delta", "collapse")):
         assert reached[key]
         assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
@@ -341,9 +354,10 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
     assert CYCLE_RATE not in d.stated
 
 
-def _run_copy_deviations(**options):
-    """The mHC stream's copy deviations (`copies.deviations` with ``options``) on a fresh context; the context."""
-    along = provenance.along_axis(derive_for(conformance_graph(), ADAM, init_independent_of=("depth",)), "width")
+def _run_copy_deviations(derive, **options):
+    """The mHC stream's (``derive``'s) copy deviations (`copies.deviations` with ``options``) on a fresh context; the
+    context."""
+    along = provenance.along_axis(derive(), "width")
     graph, scales = along.graph, along.scales
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
@@ -356,10 +370,10 @@ def _run_copy_deviations(**options):
 def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_context():
     """The mHC stream's copy deviations (the stream's deviation feeds its own blocks) need three passes: with fewer the
     context is unsettled, naming the sweeps; with three it settles."""
-    short = _run_copy_deviations(sweeps=2)
+    short = _run_copy_deviations(_shared_stream, sweeps=2)
     assert short.settled is False
     assert any("copy deviations along n did not reach a fixed point within 2 sweeps" in i for i in short.issues)
-    enough = _run_copy_deviations(sweeps=3)
+    enough = _run_copy_deviations(_shared_stream, sweeps=3)
     assert enough.settled is True
     assert not any("did not reach a fixed point" in i for i in enough.issues)
 
@@ -367,9 +381,9 @@ def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_c
 def test_copy_deviations_default_to_the_stream_iteration_cap_and_unsettle_past_it(monkeypatch):
     """Without ``sweeps`` the cap is `solve.MAX_STREAM_ITERATIONS`: the mHC stream's deviations, needing three passes,
     run out at 2 and unsettle the context (they were once cut off there silently)."""
-    assert _run_copy_deviations().settled is True
+    assert _run_copy_deviations(_shared_stream).settled is True
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 2)
-    ctx = _run_copy_deviations()
+    ctx = _run_copy_deviations(_stream)
     assert ctx.settled is False
     assert any("did not reach a fixed point within 2 sweeps" in issue for issue in ctx.issues)
 
