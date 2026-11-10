@@ -78,7 +78,8 @@ def test_executed_and_clamped_norm_reference_rows_are_compares(variant):
     result = run(d, base, **CHEAP)
     assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
     observed = {(row.quantity, row.name) for row in result.rows}
-    assert {("forward", "norm"), ("grad", "W_in")} <= observed
+    moved = "delta" if variant == "zero_clamped" else "forward"      # a zero-initialised input's norm is zero at init
+    assert {(moved, "norm"), ("grad", "W_in")} <= observed
 
 
 @pytest.mark.slow
