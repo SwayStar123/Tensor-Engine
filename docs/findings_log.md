@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
+
+P40 (reconciled, task 114b). For a step-one gradient G_ij = u_i.v_j over P uses and tested input x, the x^2-weighted
+share of nonzero entries is positive exactly when tr(A B_x) > 0 (A = E u u^T, B_x = E x^2 v v^T), and spectral
+attainment (m^T A m > 0) => entry (tr(A B_x) > 0) => Frobenius (tr(A B) > 0), no converse. u = (1, -1), V = (|Z|,
+(-Z)_+), x = V_2 has a nonzero gradient on a training input and zero share: the shipped Adam step's response on x is
+exactly 0 (`tests/test_claims_step_share.py`). `attained step magnitude` now says so; nothing on master read
+attainment off a nonzero gradient (its rows stay stated). Muon's rank window: at most delta^-2 directions at t >=
+delta; a floor v0 with r <= v0^2 delta^-2 keeps one, a balanced spectrum (kappa) with r <= v0^2 / (kappa delta^2)
+keeps all, endpoint included (G = [1], eps = 1: t = 1/2); a delta / sqrt(r) trace-spread fraction gives none at the
+fixed delta. Lean: area StepShare (`entry_attainment_criterion`, `damped_entry_share`, `rank_window`,
+`rank_fraction_spread`, `damping_floor_limit`).
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent
