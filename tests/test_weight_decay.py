@@ -94,6 +94,10 @@ def test_decay_coherence_is_proved_only_where_the_graph_and_step_decide_it(opt, 
 @dataclasses.dataclass(frozen=True)
 class _AlternatingMomentum(calculus.Identity):
     """Heavy ball with pole -beta1: one-pole and linear, outside `decay_tangent_momentum`'s beta in [0, 1)."""
+    @classmethod
+    def variants(cls):
+        return ()       # a probe, not an executed transform: keeps `executed_transforms` (and KINDS) unchanged
+
     def momentum_filter(self, betas):
         return calculus.Momentum.HEAVY_BALL.filter(-betas[0])
 
