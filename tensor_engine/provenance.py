@@ -545,8 +545,10 @@ NONCANCELLING = Stated(
 COHERENT_AVERAGE = Stated(
     "coherent averages",
     "averages over a growing count whose operands meet at init (`Assumptions.coherent_averages`): their cross moment "
-    "at one position (E[p_s v_s]), or across positions for `Dependence.across` pairs (a delta rule's: its "
-    "E[(q . k_s) v_s] is 0 by sign symmetry, the across-position fourth moment ~ n C_sr^2 is not) does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
+    "at one position (E[p_s v_s]), or across positions for `Dependence.across` pairs (a delta rule's with independent "
+    "random query, key and value maps of one input: E[(q . k_s) v_s] = 0 by each map's sign symmetry, its moment "
+    "n sum_{s, r} w_s w_r C_sr^2 across positions is not, claims.DELTA_RULE_SHARED_PROJECTION) does not vanish with "
+    "the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
     "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a "
     "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; "
     "it bounds the expected square at the product of the operands' scales where the logits are within O(1) on every "
