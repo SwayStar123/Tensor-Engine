@@ -20,6 +20,17 @@ def capture_frame_identity : Prop :=
       ((17 : ℝ) / 25) ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
         ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
 
+/-- For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0): `attained step magnitude`'s damping clause there, a nonzero damped quantity ||g||_F not below a share c > 0 of its damping (c eps <= ||g||_F), is the `damped normalisation floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c) (an equivalence); with it the executed direction keeps (17/25)^2 v0^2 of the normalised action ||g u||^2 / ||g||_F^2 on every u, the floor as `capture_frame` reads it. ||g||_F > 0 is needed: g = 0 at eps = 0 meets c eps <= ||g||_F with the ratio 0.
+    Used by: assumptions.ATTAINED_STEP_MAGNITUDE entails assumptions.NORMALISATION_FLOOR (`calculus.reduced` drops the floor beside it at the same use). -/
+def attained_damping_floor_identity : Prop :=
+  (∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c → 0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) →
+    (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ↔ c / (1 + c) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)) ∧
+    (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) → ∀ u : Fin n → ℝ,
+      (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
+        ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2)) ∧
+  (let g : Fin 1 → Fin 1 → ℝ := fun _ _ => 0
+   (1 : ℝ) * 0 ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ∧ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + 0) = 0)
+
 /-- The executed Muon direction has the stated positive inner-product lower bound.
     Used by: capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents).
     Read by (generated): capture.certificates. -/

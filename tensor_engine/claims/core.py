@@ -275,6 +275,7 @@ class Claim:
     "alternatives" (a max or min) or "lower". ``identity_under``: the assumption an identity holds under, where the Lean
     statement alone is weaker. ``power``, ``term_constants``: how the terms add (None: constants not derived).
     ``crossover`` reads these. ``discharges``: names of the `Stated` assumptions the claim proves (`Stated.proved`).
+    ``entails``: (parent, child) names of `Stated` assumptions it proves the first implies the second (`Stated.entails`).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -300,6 +301,7 @@ class Claim:
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
     discharges: tuple[str, ...] = ()
+    entails: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
