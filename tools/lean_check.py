@@ -131,7 +131,10 @@ def config_identity(memo: dict) -> list:
 
 def lake_setup(source: Path) -> dict | None:
     """`lake setup-file`'s JSON for ``source`` (it builds stale imports first); None when that build fails."""
-    done = subprocess.run([lean_identity.lake_path(), "setup-file", str(source)], cwd=FORMAL, env=lean_identity.tool_env(),
+    # a cache hit restores only `.ilean` unless asked: `lake env lean` finds imports in the build folder, and `--setup`
+    # (which names the cached files) cannot be used: Lean 4.34.1 segfaults loading such a snapshot of a Mathlib module
+    env = {**lean_identity.tool_env(), "LAKE_RESTORE_ARTIFACTS": "true"}
+    done = subprocess.run([lean_identity.lake_path(), "setup-file", str(source)], cwd=FORMAL, env=env,
                           stdout=subprocess.PIPE, text=True)
     return None if done.returncode else json.loads(done.stdout)
 
@@ -139,8 +142,11 @@ def lake_setup(source: Path) -> dict | None:
 def setup_identity(info: dict, memo: dict) -> tuple[dict, dict]:
     """The Lean flags and the identity of what ``lake_setup`` names, and the digest of each named file by path."""
     options = [f"-D{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in info["options"].items()]
-    libs = [*info["plugins"], *info["dynlibs"]]
-    flags = [*options, *(f"--plugin={p}" for p in info["plugins"]), *(f"--load-dynlib={p}" for p in info["dynlibs"])]
+    # Lake writes a plugin as a path or as {"path", "initFn"}; Lean takes `--plugin=file[=fn]`
+    plugins = [(p, None) if isinstance(p, str) else (p["path"], p.get("initFn")) for p in info["plugins"]]
+    libs = [*(path for path, _ in plugins), *info["dynlibs"]]
+    flags = [*options, *(f"--plugin={path}" + (f"={fn}" if fn else "") for path, fn in plugins),
+             *(f"--load-dynlib={p}" for p in info["dynlibs"])]
     arts = [p for groups in info["importArts"].values() for group in groups for p in group]
     named = digests([*arts, *libs], memo)
     if named is None:
@@ -208,7 +214,7 @@ def run(source: Path, snap: Path, roll: bool, memo: dict) -> int:
     if fresh and not roll:
         print("lean_check: loaded", flush=True)
         code = lean(source, *setup["args"], f"--incr-load={snap}")
-        if config_identity(memo) != config or digests(now, memo) != now:
+        if config_identity(memo) != config or digests(now, memo) != now or digests(named, memo) != named:
             print(DISCARDED, flush=True)
             return 3
         return code

@@ -487,7 +487,7 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
                 store.put(art_key, data)
                 have.add(art_key)
                 puts.append(len(data))
-            elif attempt and store.head(art_key) is not None:      # put by the writer that beat us
+            elif store.head(art_key) is not None:      # put after our listing by the writer whose entry this is
                 have.add(art_key)
             if art_key in have:
                 kept[input_hash], refs[art_key] = line, own.get(art_key)
@@ -510,14 +510,15 @@ def cache_artifacts() -> Path:
     return Path(done.stdout.strip(), "artifacts")
 
 
-def drop_missing(store, key: str, present: set[str]) -> None:
-    """Rewrite the module object without the entries whose artifact is not ``present`` (conditional, re-merged)."""
+def drop_missing(store, key: str, lost: set[str]) -> None:
+    """Rewrite the module object without the entries naming a ``lost`` artifact, keeping every other entry, also
+    those other writers added meanwhile (conditional, re-merged)."""
     prefix = key.split("/modules/")[0]
     for _ in range(TRIES):
         if (blob := store.get(key)) is None:
             return
         schema, entries = read_object(blob.data)
-        kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) in present]
+        kept = [line for line in entries.values() if artifact_key(prefix, json.loads(line)[1]) not in lost]
         if store.put_if(key, ("\n".join([schema, *sorted(kept)]) + "\n").encode(), blob.etag):
             return
     raise CacheError(f"{key}: other writers changed it {TRIES} times in a row")
@@ -544,7 +545,7 @@ def verify(store, prefix: str, published: list[Published], artifacts: Path) -> t
                 lost.append((module.key, art_key))
     lost = [(key, art_key) for key, art_key in lost if art_key not in present]
     for key in {key for key, _ in lost}:
-        drop_missing(store, key, present)
+        drop_missing(store, key, {art_key for lost_key, art_key in lost if lost_key == key})
     return sizes, [f"WARNING: {key} dropped its entry for {art_key}: the artifact vanished and is not in the local "
                    "cache." for key, art_key in lost]
 

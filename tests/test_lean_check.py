@@ -364,7 +364,7 @@ def cached(project):
                                            '[[lean_lib]]\nname = "B"\n[[lean_lib]]\nname = "C"\n')
     shutil.rmtree(project / ".lake")
     (project / "B.lean").write_text(GOOD_B.replace("a = 1", "a = a").replace("a + 1 = 2", "a = a"))
-    rebuild_a(project, f"def a : Nat := {time.time_ns()}\n")       # new content: a cache hit leaves no olean in the build folder
+    rebuild_a(project, f"def a : Nat := {time.time_ns()}\n")       # new content: A is built here (cache hit: its own test)
     return project
 
 
@@ -530,3 +530,52 @@ def test_plugin_rewritten_during_a_run_discards_the_result(project, monkeypatch,
     monkeypatch.setattr(lean_check, "lean", rewriting)
     assert check(project, capsys) == (3, "lean_check: saved\n" + RACE_MESSAGE)
     assert incr_state(project) == {}
+
+
+def test_an_import_restored_from_the_artifact_cache_is_found(project, monkeypatch, capsys):
+    """A cache hit restores only `.ilean` into the build folder unless Lake is asked to restore every artifact."""
+    monkeypatch.setenv("LAKE_CACHE_DIR", str(project / "lake-cache"))
+    (project / "lakefile.toml").write_text('name = "Toy"\nenableArtifactCache = true\n[[lean_lib]]\nname = "A"\n'
+                                           '[[lean_lib]]\nname = "B"\n[[lean_lib]]\nname = "C"\n')
+    rebuild_a(project, f"def a : Nat := 1 -- {time.time_ns()}\n")
+    shutil.rmtree(project / ".lake" / "build")          # another checkout: the cache holds A, the build folder doesn't
+    assert check(project, capsys) == (0, "lean_check: saved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+
+
+def lean_without_libraries(monkeypatch, during=lambda: None):
+    """The real `lean`, minus the fake plugin and dynlib flags; ``during()`` runs first. Returns the flags seen."""
+    real, seen = lean_check.lean, []
+
+    def run(source, *flags):
+        seen.append(flags)
+        during()
+        return real(source, *(f for f in flags if not f.startswith(("--plugin", "--load-dynlib"))))
+
+    monkeypatch.setattr(lean_check, "lean", run)
+    return seen
+
+
+def test_plugins_in_lakes_object_form_keep_their_initializer(project, monkeypatch, capsys):
+    plain, named = project / "plain.so", project / "named.so"
+    plain.write_text("one")
+    named.write_text("two")
+    real = lean_check.lake_setup
+    plugins = [{"path": str(plain), "initFn": None}, {"path": str(named), "initFn": "initNamed"}]
+    monkeypatch.setattr(lean_check, "lake_setup", lambda source: {**real(source), "plugins": plugins})
+    seen = lean_without_libraries(monkeypatch)
+    assert check(project, capsys) == (0, "lean_check: saved\n")
+    assert f"--plugin={plain}" in seen[0] and f"--plugin={named}=initNamed" in seen[0]
+    named.write_text("changed")
+    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+
+
+def test_a_dynlib_replaced_during_a_load_discards_the_result(project, monkeypatch, capsys):
+    library = project / "lib.so"
+    library.write_text("one")
+    real = lean_check.lake_setup
+    monkeypatch.setattr(lean_check, "lake_setup", lambda source: {**real(source), "dynlibs": [str(library)]})
+    lean_without_libraries(monkeypatch)
+    check(project, capsys)
+    lean_without_libraries(monkeypatch, lambda: library.write_text("two"))
+    assert check(project, capsys) == (3, "lean_check: loaded\n" + RACE_MESSAGE)

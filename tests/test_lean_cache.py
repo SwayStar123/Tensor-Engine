@@ -1505,3 +1505,34 @@ def test_an_unreadable_trace_is_skipped_with_one_note_and_the_rest_is_uploaded(p
     assert [note for note in notes if "2 target traces are unreadable and skipped: " in note
             and "B.trace" in note and "tool.trace" in note]
     assert store.read(module_key("Fake.A")) is not None and store.read(module_key("Fake.B")) is None
+
+
+def test_an_entry_another_writer_added_after_our_listing_survives_the_first_publish_attempt(project, store, tmp_path):
+    upload_only(project, store, tmp_path, "a1", A1)
+    key = module_key("Fake.A")
+
+    def other_machine(kind, name):
+        if kind == "get" and name == key:       # after our listing, before our read: they publish a2 and its artifact
+            store.on = None
+            upload_only(project, store, tmp_path, "a2", A2)
+    store.on = other_machine
+    upload_only(project, store, tmp_path, "a1", A1)
+    assert set(lean_cache.read_object(store.read(key))[1]) == {h("a1"), h("a2")}
+
+
+def test_the_verify_repair_drops_only_the_lost_entry_and_keeps_a_concurrent_addition(project, store, tmp_path):
+    art, key, lists = f"{lean_cache.scope()}/{h('a1')}.art", module_key("Fake.A"), []
+    project.mappings = '"2026-03-17"\n' + json.dumps([h("a1"), A1]) + "\n"
+
+    def gc_then_other_machine(kind, name):
+        if kind == "list":
+            lists.append(name)
+            if len(lists) == 2:                 # the check after publishing: a gc took a1, which is not local any more
+                store.delete(art)
+                (project.cache / "artifacts" / A1).unlink()
+        elif kind == "get" and name == key and len(lists) == 2:
+            store.on = None                     # before the repair reads it, another writer adds a2
+            upload_only(project, store, tmp_path, "a2", A2)
+    store.on = gc_then_other_machine
+    uploaded(store, tmp_path)
+    assert set(lean_cache.read_object(store.read(key))[1]) == {h("a2")}
