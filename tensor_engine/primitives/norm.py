@@ -179,8 +179,8 @@ class Norm(Primitive):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
     def rescaling(self, op):
-        # degree 0 in x while the normalising moment dominates eps; its gain scales it
-        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)})
+        # degree 0 in x (exactly without eps, else while the normalising moment dominates it); its gain scales it
+        return rescaled(op, {0: 0, PARAM: 1}, stated={0: (NORM_EPS_DOMINANCE,)} if self.floored(op) else None)
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean

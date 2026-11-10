@@ -240,8 +240,14 @@ ASSUMPTION_DISPOSITIONS = {
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
     "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
-    "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
-    "orthogonal to the weight; training gradients depend on W",
+    "decay equilibrium": "conditional modelling assumption — the update's decay-weighted coherence K_a = Theta(1); "
+    "proved for a one-pole linear step on an exactly scale-invariant weight (`claims.DECAY_TANGENT_MOMENTUM`, the "
+    "linked special case), refuted for unbiased noise, sign and Adam updates (`claims.DECAY_COHERENCE_CERTIFICATE`, "
+    "`claims.DECAY_ADAM_TANGENT_ORBIT`)",
+    "decay equilibrium on a scale-invariant weight": "proved where the graph decides it — an exact one-parameter gauge "
+    "and a one-pole linear step at fixed beta (`claims.DECAY_TANGENT_MOMENTUM`)",
+    "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
+    "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
@@ -708,6 +714,9 @@ RESEARCH_AREA_REASONS = {
     "Readouts": ("aligned-update exponent at a readout, a consequence of the stated update-input alignment that "
                  "`rules.tested_use_stated` records where `rules.update_gains` reads an aligned update (no rule "
                  "computes from it), and supporting lemmas toward p20 (in-law coupled composition) nothing cites"),
+    "Decay": ("the weight-decay equilibrium's coherence: the tangent-momentum theorem `parameterize` cites as "
+              "`DECAY_EQUILIBRIUM_TANGENT`'s proof, and the certificates and witnesses refuting K_a = Theta(1) in "
+              "general; no rule computes from them"),
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "HyperFeedback": "research context for the 2026-11-06 gain-1-cycle finding, not a rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",

@@ -61,6 +61,14 @@ through a linear filter, E m^2 = mean^2 + sigma^2 sum a^2. A fixed-memory correc
 RMS. No single theorem covers every memory class and readout (`ISO_HORIZON`): slow and hybrid Adam on paper, fast
 clocks in subclasses.
 
+## 2026-11-10 — Decay equilibrium's K_a = Theta(1) holds for tangent linear momentum, not for unbiased noise or sign steps
+
+P46 (reconciled). `DECAY_EQUILIBRIUM`'s <W_t,u_t> = 0 is narrowed to K_a = Theta(1) (equivalently c_eff = O(sqrt(1-a))),
+which frozen, alternating and biased-sign updates break: K_a in [(1-a)/(1+a), (1+a)/(1-a)], both ends attained, and the
+unbiased-noise sign teacher gives K_a = (N+1)/2 through the shipped Lion step (`decay_coherence_certificate`). Proved
+for an unweighted one-pole linear step on an exactly scale-invariant weight (`decay_tangent_momentum`, discharged per
+use as `DECAY_EQUILIBRIUM_TANGENT`); the executed heavy ball's K equals `decay_correlation_factor`'s: one correction.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

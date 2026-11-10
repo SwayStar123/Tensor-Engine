@@ -3,6 +3,9 @@
   the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
   transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed
   steps (`tests/test_sde_refutations.py`).
+- **Decay equilibrium refined (P46, task 114d, 2026-11-10).** `DECAY_EQUILIBRIUM` narrowed to K_a = Theta(1) with its
+  refutations; stationarity split out; proved per use for one-pole linear steps on exact one-parameter gauges
+  (`DECAY_EQUILIBRIUM_TANGENT`). Claims `decay_tangent_momentum`, `decay_coherence_certificate`, `decay_radius_branches`.
 - **Assumption reach and triage (task 110, 2026-11-09).** `Stated.rung` evidence and `tools/assumption_reach.py`
   (reach per family, unchecked per model, checks run per model); a triage table of all 277 families (#155's description; evidence lands in the later batches).
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
