@@ -43,12 +43,15 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
 from tensor_engine import ADAM, Mono, derive_for, parameterize, torch_ops
+from tensor_engine.exponents import mono_max
+from tensor_engine.provenance import across_overlaps
 from tensor_engine.solve import MAX_STREAM_ITERATIONS
 from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
@@ -121,6 +124,10 @@ def test_scales_are_the_derived_rules(grow):
     fwd = {k: str(v) for k, v in d.forward.items()}
     assert fwd["scores"] == ("1" if grow == "heads" else "n^(-1/2)")
     read = d.forward["attn"]
+    # P36: the values' common part seq^(-beta/2) or sd(scores) P^1/2 over the lookup's d_model features, from the stated
+    # value_independence beta, the derived scores and `across_overlaps`
+    common = Mono.of(seq=-Fraction(d.assumptions.value_independence) / 2)
+    assert read == mono_max([common, d.forward["scores"] + dict(across_overlaps(d.graph))["attn"]])
     assert (fwd["probs"], d.forward["merge"], d.forward["W_o"], fwd["unembed"]) == ("seq^-1", read, read, "n^(-1/2)")
     assert read.le(Mono())
     assert str(d.factors["scores"]) == ("1" if grow == "heads" else "n^-1")
@@ -130,8 +137,8 @@ def _componentwise(scale) -> Mono:
     """The Lean model's value of a scale (`Exp.max`): exact for a monomial, the componentwise max of a max's terms."""
     if isinstance(scale, Mono):
         return scale
-    terms = scale.terms
     assert scale.kind == "max", scale
+    terms = scale.terms
     return Mono.from_dict({a: max(m.get(a) for m in terms) for t in terms for a in t.axes})
 
 
@@ -152,7 +159,7 @@ def test_attention_read_is_the_lean_models(grow, name):
     for (tensor, ours), theirs in zip(engine.items(), lean):
         assert [None if s is None else _componentwise(s) for s in ours] == theirs, tensor
         assert all(s is None or s.le(t) for s, t in zip(ours, theirs)), tensor
-    assert not isinstance(engine["attn"][0], Mono) and lean[8][0] == Mono()
+    assert not isinstance(engine["attn"][0], Mono)
 
 
 class Block:

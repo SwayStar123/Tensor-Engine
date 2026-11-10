@@ -17,7 +17,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, claims, parameterize, roles, rules
+from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
@@ -432,6 +432,16 @@ def test_sinkhorn_defect_decay_projects_onto_the_sampled_ray(rates, expected):
     projected = graph.along(rates)
     along = _along_assumptions(resolve_assumptions(graph, assumptions), rates, graph, projected)
     assert along.sinkhorn_defect_decay == expected
+
+
+def test_overlaps_and_broadcast_means_project_onto_the_sampled_ray():
+    graph = conformance_graph(eps=1e-6)
+    assumptions = Assumptions(across_overlaps=(("x", Mono.of(width=-1)),),
+                              broadcast_means=(("x", BroadcastMean(Mono.of(width="1/2"))), ("y", BroadcastMean(None))))
+    rates = {"width": Fraction(2)}
+    along = _along_assumptions(assumptions, rates, graph, graph.along(rates))
+    assert along.across_overlaps == (("x", Mono.of(t=-2)),)
+    assert along.broadcast_means == (("x", BroadcastMean(Mono.of(t=1))), ("y", BroadcastMean(None)))
 
 
 @pytest.mark.parametrize("grows", [False, True])
