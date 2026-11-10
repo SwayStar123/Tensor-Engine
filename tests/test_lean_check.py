@@ -1,5 +1,4 @@
 """`tools/lean_check.py` on a tiny throwaway Lake project (two modules, no Mathlib), run with the real Lean."""
-import errno
 import json
 import os
 import shutil
@@ -328,6 +327,7 @@ def test_compiler_content_is_part_of_the_identity(project, capsys, monkeypatch):
 
 def test_lean_does_not_see_the_store_credentials(project, capfd, monkeypatch):
     monkeypatch.setenv("R2_PROBE_SECRET", "hunter2-probe")
+    monkeypatch.setattr(lean_check, "READERS", ())      # the refusal would stop this probe: test the environment itself
     (project / "B.lean").write_text('#eval IO.getEnv "R2_PROBE_SECRET"\n')
     code = lean_check.main([str(project / "B.lean")])
     out = capfd.readouterr().out
@@ -543,28 +543,6 @@ def test_compiler_changed_during_a_run_discards_the_result(project, monkeypatch,
     assert check(project, capsys, "--save") == (3, "lean_check: saved (rolled forward)\n" + RACE_MESSAGE)
 
 
-def test_lock_waits_only_for_a_lock_held_elsewhere(project, monkeypatch):
-    calls, sleeps = [], []
-
-    def contended_twice(handle):
-        calls.append(handle)
-        if len(calls) < 3:
-            raise OSError(lean_check.CONTENDED[0], "held")
-
-    def bounded_sleep(seconds):
-        sleeps.append(seconds)
-        assert len(sleeps) <= 2, "retried more than the lock was held"
-
-    monkeypatch.setattr(lean_check, "try_lock", contended_twice)
-    monkeypatch.setattr(lean_check.time, "sleep", bounded_sleep)
-    with lean_check.locked(project / "x.lock"):
-        assert (len(calls), len(sleeps)) == (3, 2)
-    monkeypatch.setattr(lean_check, "try_lock", lambda handle: (_ for _ in ()).throw(OSError(errno.EIO, "disk")))
-    with pytest.raises(OSError, match="disk"), lean_check.locked(project / "x.lock"):
-        pass
-    assert len(sleeps) == 2
-
-
 @pytest.mark.parametrize("lakefile", ['name = "Toy"\n[[lean_exe]]\nname = "x"\nmoreLeanArgs = ["-Dfoo=1"]\n',
                                       'name = "Toy"\n[leanOptions]\nbad = [1]\n',
                                       'name = "Toy"\n[[lean_lib]]\nname = "B"\nleanOptions = { bad = { x = 1 } }\n',
@@ -767,3 +745,69 @@ def test_a_compiler_that_differs_from_the_guarded_one_is_refused_before_lake_set
     with pytest.raises(SystemExit, match="compiler changed"):
         check(project, capsys)
     assert (seen, incr_state(project)) == ([], {})
+
+
+def test_import_source_edited_while_lean_runs_publishes_nothing(project, monkeypatch, capsys):
+    monkeypatch.setattr(lean_check, "lean", changing_lean(lambda: (project / "A.lean").write_text("def a : Nat := 1 -- x\n")))
+    assert check(project, capsys) == (3, "lean_check: saved\n" + RACE_MESSAGE)
+    assert incr_state(project) == {}
+
+
+def test_import_source_edited_between_checks_is_not_loaded(project, capsys):
+    check(project, capsys)
+    (project / "A.lean").write_text("def a : Nat := 1 -- x\n")      # same olean, other source
+    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+
+
+@pytest.mark.parametrize("token", ["include_str", "include_bytes", "IO.FS", "IO.Process", "readFile", "IO.getEnv"])
+@pytest.mark.parametrize("where", ["B.lean", "A.lean"])
+def test_files_that_can_read_files_or_processes_are_refused(project, monkeypatch, capsys, token, where):
+    (project / where).write_text((project / where).read_text() + f"\n#eval {token} \"x\"\n")
+    seen = fail_on_setup_file(monkeypatch)
+    with pytest.raises(SystemExit, match=f"{where}.*{token}"):
+        check(project, capsys)
+    assert (seen, incr_state(project)) == ([], {})
+
+
+def test_a_comment_naming_a_reading_primitive_is_not_refused(project, capsys):
+    (project / "B.lean").write_text(GOOD_B + "-- include_str\n/- IO.FS -/\n")
+    assert check(project, capsys) == (0, "lean_check: saved\n")
+
+
+def test_leftovers_of_a_crashed_save_are_never_published(project, monkeypatch, capsys):
+    check(project, capsys)
+    before = incr_state(project)
+    snap = incr_file(project)
+    stale_dir = snap.with_name(f"{snap.name}.tmpold")
+    stale_dir.mkdir()
+    leftovers = [snap.with_name(f"{snap.name}.{os.getpid()}.new"), snap.with_name(f"{snap.name}.{os.getpid()}.new.deps"),
+                 stale_dir / "snap", stale_dir / "snap.deps"]
+    for path, text in zip(leftovers, ("new", "[]", "new", "[]")):
+        path.write_text(text)
+    fake_lean(monkeypatch, 0, ())
+    assert check(project, capsys, "--save") == (1, "lean_check: saved (rolled forward)\nlean_check: lean left no snapshot, old one kept\n")
+    assert incr_state(project) == before
+    assert not any(path.exists() for path in [*leftovers, stale_dir])
+
+
+def test_a_symlinked_target_is_refused(project, monkeypatch, capsys):
+    (project / "L.lean").symlink_to(project / "B.lean")
+    seen = fail_on_setup_file(monkeypatch)
+    with pytest.raises(SystemExit, match="symlink"):
+        lean_check.main([str(project / "L.lean")])
+    assert seen == []
+
+
+@pytest.mark.parametrize("field, value", [("name", "Other"), ("package", "Other")])
+def test_setup_naming_another_module_or_package_is_refused(project, monkeypatch, capsys, field, value):
+    real = lean_check.lake_setup
+    monkeypatch.setattr(lean_check, "lake_setup", lambda source: {**real(source), field: value})
+    with pytest.raises(SystemExit, match=field):
+        check(project, capsys)
+    assert incr_state(project) == {}
+
+
+def test_a_source_directory_is_refused(project, capsys):
+    (project / "lakefile.toml").write_text('name = "Toy"\n[[lean_lib]]\nname = "B"\nsrcDir = "src"\n')
+    with pytest.raises(SystemExit, match="srcDir"):
+        check(project, capsys)

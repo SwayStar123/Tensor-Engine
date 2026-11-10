@@ -532,6 +532,7 @@ building, also by `--no-cache`, as is one changed in place; a compiler replaced 
 Within it the tool never reports success for code that does not elaborate and never exposes credentials; outside it, it
 refuses loudly.
 
+`lean_check` speeds up the edit loop; `python tools/lean_cache.py build` is the verification of record: a proof counts as checked only after it.
 Edit loop on one file: `python tools/lean_check.py <file> [--save]` keeps a Lean incremental snapshot
 (`--incr-save`/`--incr-load`) in `formal/.lake/incr/` and re-elaborates from the first changed command (a one-line
 edit at the end of `Proofs/Solver/NgptAdam.lean`: ~5 s instead of 45 s on Linux). On Windows the check hashes every
