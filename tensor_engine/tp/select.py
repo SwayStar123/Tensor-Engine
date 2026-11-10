@@ -30,7 +30,8 @@ def lexicographic_order(keys: list[torch.Tensor], allowed: torch.Tensor):
 
 
 def lexicographic_max(keys: list[torch.Tensor], allowed: torch.Tensor):
-    """First maximal coordinate, and the keys that separate still-tied candidates."""
+    """First maximal coordinate under exact equality of the retained coefficients (a tie through every retained
+    order takes the first index, as torch does), and whether each key separated still-tied candidates."""
     remaining, used = allowed, []
     for key in keys:
         maximum = key.masked_fill(~remaining, -torch.inf).max(-1, keepdim=True).values

@@ -33,11 +33,8 @@ class Unfold(Reshape):
     def axis_links(self, op):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
         config = op.attrs["unfold"]
-        before = op.inputs[0].physical_layout or (None if config["kind"] == "spatial" else
-                                                  ("batch", None, *op.inputs[0].dims))
-        after = self.output_layout(op)
-        if before is None or after is None:
-            raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
+        before, after = op.inputs[0].physical_layout, self.output_layout(op)
+        self.require_layouts(op, before, after)
         if config["kind"] == "tensor":
             kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
             return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
@@ -47,8 +44,7 @@ class Unfold(Reshape):
         # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the
         # window count and appends the taps (extents in the language of `Reshape.run`'s physical shapes)
         config, taps = op.attrs["unfold"], op.output.dims[-1]
-        layout = op.inputs[0].physical_layout or (None if config["kind"] == "spatial" else
-                                                  ("batch", None, *op.inputs[0].dims))
+        layout = op.inputs[0].physical_layout
         if layout is None:
             return None
         if config["kind"] == "tensor":
@@ -121,7 +117,13 @@ class Unfold(Reshape):
     def first_step(self, op, xs, y, sc):
         raise NotImplementedError(f"{op.output.name}: unfold requires first-step gradient statistics")
 
+    @staticmethod
+    def require_layouts(op, *layouts):
+        if any(layout is None for layout in layouts):
+            raise NotImplementedError(f"{op.output.name}: the unfold's executed layouts are not recorded")
+
     def limit(self, op, model, xs, layer, name):
+        self.require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout)
         source = PhysicalLayout(op.inputs[0], model)
         target = PhysicalLayout(op.output, model)
         fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))

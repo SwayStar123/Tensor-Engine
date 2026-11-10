@@ -15,14 +15,18 @@ def expanded(layout):
     return tuple(d for axis in layout for d in factors(axis))
 
 
+class _Runtime(Exception):
+    """A runtime leaf (a graph input's axis, the sequence length, a Dim) has no fixed value."""
+
+
 def fixed_extent(expr):
-    """Fold concrete extent arithmetic, retaining expressions with runtime leaves."""
-    def unknown(value):
-        raise ValueError(value)
+    """Fold concrete extent arithmetic, retaining expressions with runtime leaves; malformed ones raise."""
+    def unknown(_):
+        raise _Runtime
 
     try:
         return count_value(expr, unknown)
-    except ValueError:
+    except _Runtime:
         return expr
 
 

@@ -2,6 +2,7 @@
 import math
 
 from .. import provenance, rulelang
+from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from .base import Dependence, PositionMap, Primitive, Sums, passes, same_axes
 from .reshape import Reshape
@@ -62,7 +63,7 @@ def _max_pool_windows(value, config, adaptive):
 def _max_pool_winners(value, physical, shape, config, adaptive):
     import torch
 
-    from ..tp.select import lexicographic_max
+    from ..tp.select import lexicographic_max     # tp imports torch, which primitives load lazily
     from ..tp.series import Series
 
     zero = physical(torch.zeros(shape, dtype=torch.float64))
@@ -121,8 +122,6 @@ class SpatialPool(Reshape):
         return PositionMap()
 
     def output_layout(self, op):
-        from ..physical_layout import fixed_extent
-
         shape, config = op.attrs["input_shape"], op.attrs["spatial_pool"]
         if config["kind"].startswith("adaptive"):
             sizes = tuple(old if new is None else new for old, new in zip(shape[2:], _pair(config["output_size"])))
@@ -136,8 +135,6 @@ class SpatialPool(Reshape):
 
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
-        from ..physical_layout import factors
-
         input_shape = reduction_shape(x, name, input_shape)
         reduced = fixed_reduction_dims(x, (2, 3), name, input_shape)
         if any(dim in x.dims for dim in reduced):
@@ -206,8 +203,6 @@ class SpatialPool(Reshape):
         raise NotImplementedError(f"{op.output.name}: spatial pooling requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        from ..physical_layout import PhysicalLayout
-
         model.validate_axes(xs[0], op.inputs[0], op, name)
         shape = op.attrs["input_shape"]
         source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])

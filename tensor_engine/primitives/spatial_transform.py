@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import provenance, rulelang
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
+from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, own_first, passes,
@@ -24,8 +25,6 @@ class SpatialTransform(Gather, Primitive):
     builders = ("spatial_transform",)
 
     def output_layout(self, op):
-        from ..physical_layout import factors, fixed_extent
-
         shape = list(op.attrs["input_shape"] or op.inputs[0].physical_layout or ())
         if not shape:
             return None
@@ -147,8 +146,7 @@ class SpatialTransform(Gather, Primitive):
         raise NotImplementedError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        from ..physical_layout import PhysicalLayout
-        from ..tp.series import Series
+        from ..tp.series import Series     # tp imports torch, which primitives load lazily
 
         model.validate_axes(xs[0], op.inputs[0], op, name)
         shape = op.attrs["input_shape"] or op.inputs[0].physical_layout

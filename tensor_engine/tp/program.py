@@ -53,6 +53,7 @@ from ..calculus import Transform, with_settings
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..param_geometry import param_geometry
+from ..physical_layout import expanded
 from ..parameterization import rule_for
 from ..primitives import of
 from ..primitives.base import weight_std
@@ -508,7 +509,6 @@ class LimitModel:
         if isinstance(tensor_or_dims, Tensor):
             layout = tensor_or_dims.physical_layout
             if layout is not None:
-                from ..physical_layout import expanded
                 layout = expanded(layout)
                 canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
                              and layout[2:] == tensor_or_dims.dims)

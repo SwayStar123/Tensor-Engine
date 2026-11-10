@@ -16,6 +16,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.physical_layout import PhysicalLayout
 
 from .cached import cache
 from .tp_checks import assert_converges, assert_matches, data, limit_vs_finite, series_at
@@ -1191,13 +1192,12 @@ def _fixed_map_model(graph, base):
     return model
 
 
-@pytest.mark.parametrize("config,recorded", [
-    ({"kind": "tensor", "dimension": 1, "size": 3, "step": 1}, False),
-    ({"kind": "tensor", "dimension": -2, "size": 2, "step": 2}, True),
-    *[({"kind": "spatial", "kernel_size": (2, 3), "stride": (1, 2), "padding": (1, 1),
-        "dilation": (2, 1), "split_taps": split}, True) for split in (False, True)],
+@pytest.mark.parametrize("config", [
+    {"kind": "tensor", "dimension": -2, "size": 2, "step": 2},
+    *[{"kind": "spatial", "kernel_size": (2, 3), "stride": (1, 2), "padding": (1, 1),
+       "dilation": (2, 1), "split_taps": split} for split in (False, True)],
 ])
-def test_unfold_limit_matches_torch(config, recorded):
+def test_unfold_limit_matches_torch(config):
     from tensor_engine.primitives import of
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Node
@@ -1210,10 +1210,7 @@ def test_unfold_limit_matches_torch(config, recorded):
         x.layout = ("batch", feature, 3, 5)
         shape, count = (2, 2, 3, 5), 6
     else:
-        if recorded:
-            x.layout = ("batch", 7, feature)
-        else:
-            x.layout = None
+        x.layout = ("batch", 7, feature)
         shape, count = (2, 7, 2), config["size"]
     output = graph.unfold(x, (feature, taps), "windows", config)
     model = _fixed_map_model(graph, {"feature": 2, "taps": count})
@@ -1240,6 +1237,46 @@ def test_unfold_limit_matches_torch(config, recorded):
     physical = leading.clone().requires_grad_()
     (executed(physical) * seed).sum().backward()
     torch.testing.assert_close(node.grad.coef(0), physical.grad)
+
+
+UNFOLD_CONFIGS = [{"kind": "tensor", "dimension": 1, "size": 3, "step": 1},
+                  {"kind": "spatial", "kernel_size": 2, "split_taps": False}]
+
+
+@pytest.mark.parametrize("config", UNFOLD_CONFIGS, ids=lambda c: c["kind"])
+def test_unfold_with_unrecorded_input_layout_is_unverified_and_refused(config):
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = None
+    output = graph.unfold(x, (feature, taps), "windows", config)
+    op, rule = output.producer, of(output.producer)
+    assert output.physical_layout is None
+    message = "windows: the unfold's executed layouts are not recorded"
+    for call in (lambda: rule.axis_links(op), lambda: rule.limit(op, None, [None], 0, "windows@0")):
+        with pytest.raises(NotImplementedError, match=re.escape(message)):
+            call()
+
+
+def test_unfold_keeps_its_other_hooks_refusals():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.unfold import conformance_graph
+
+    op = next(op for op in conformance_graph().ops if op.kind == "unfold")
+    rule = of(op)
+    covariance = "sliding-window position covariance"
+    calls = {
+        "predict": (lambda: rule.predict(op, [], None), f"{op.output.name}: unfold moment statistics are not implemented"),
+        "first_step": (lambda: rule.first_step(op, [], None, None),
+                       f"{op.output.name}: unfold requires first-step gradient statistics"),
+        "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
+                              f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
+    }
+    for call, message in calls.values():
+        with pytest.raises(NotImplementedError, match=re.escape(message)):
+            call()
 
 
 def test_unfold_joint_covariance_preserves_overlapping_coordinates():
@@ -1789,3 +1826,93 @@ def test_resize_layout_uses_executed_float_rounding():
     out = graph.spatial_transform(x, "resize", ("interpolate", (0.7, 0.7)))
     executed = torch.nn.functional.interpolate(torch.zeros(1, 2, 10, 10), scale_factor=(0.7, 0.7), mode="nearest")
     assert out.physical_layout[2:] == executed.shape[2:]
+
+
+def test_fixed_extent_folds_concrete_arithmetic_and_keeps_only_runtime_leaves():
+    from tensor_engine.physical_layout import fixed_extent
+
+    assert fixed_extent(("add", ("mul", 3, 4), 2)) == 14
+    runtime = ("add", ("input", "x", 2), 2)
+    assert fixed_extent(runtime) == runtime
+    for malformed in (("bogus", 3), ("slice", 10, None, None, 0)):
+        with pytest.raises(ValueError):
+            fixed_extent(malformed)
+
+
+def _stored(layout, *dims):
+    graph = Graph()
+    x = graph.input("x", dims, encoding="dense")
+    x.layout = layout
+    return x
+
+
+def _extents(**sizes):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(layout=SimpleNamespace(vsize=lambda dim: sizes[dim.name]))
+
+
+def _physical_layout_cases():
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    grid = _stored(("batch", feature, 3, 5), feature)
+    packed = _stored(("batch", ("mul", feature, taps), 6), feature, taps)
+    bare = _stored(None, feature)
+    model = _extents(feature=2, taps=3)
+    zeros = lambda *shape: torch.zeros(shape, dtype=torch.float64)       # noqa: E731
+    return [
+        ("malformed physical layout", lambda: PhysicalLayout(_stored(("batch", "batch", feature), feature), model)),
+        ("malformed physical layout", lambda: PhysicalLayout(_stored(("batch", 3), feature), model)),
+        ("disagrees with the executed shape",
+         lambda: PhysicalLayout(grid, model, ("batch", feature, 5, 3))),
+        ("disagrees with the executed shape",
+         lambda: PhysicalLayout(grid, model, ("batch", 15, feature))),
+        ("physical extent 4 disagrees with 5", lambda: PhysicalLayout(grid, model).pack(zeros(2, 2, 3, 4))),
+        ("physical layout rank does not match TP coordinates",
+         lambda: PhysicalLayout(grid, model).pack(zeros(2, 2, 3, 5, 1))),
+        ("physical feature extent 3 disagrees with", lambda: PhysicalLayout(grid, model).unpack(zeros(2, 3, 3, 5))),
+        ("packed feature extent 7 does not match", lambda: PhysicalLayout(packed, model).unpack(zeros(2, 7, 6))),
+        ("physical rank does not match its layout", lambda: PhysicalLayout(grid, model).unpack(zeros(2, 2, 3))),
+        ("physical position extents are unverified",
+         lambda: PhysicalLayout(bare, model, ("batch", feature, 3, 5)).physical(zeros(2, 15, 2))),
+        ("physical positions do not match TP position count",
+         lambda: PhysicalLayout(bare, model, ("batch", feature, 3, 5), (2, 2, 3, 5)).physical(zeros(2, 14, 2))),
+    ]
+
+
+@pytest.mark.parametrize("index", range(11))
+def test_physical_layout_refusals(index):
+    message, call = _physical_layout_cases()[index]
+    with pytest.raises(ValueError, match=re.escape(message)):
+        call()
+
+
+@pytest.mark.parametrize("dimension", [0, 2])
+def test_tensor_unfold_requires_a_fixed_position_axis(dimension):
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    x = _stored(("batch", 7, feature), feature)
+    with pytest.raises(ValueError, match="windows: unfold requires a fixed position axis"):
+        graph.unfold(x, (feature, taps), "windows", {"kind": "tensor", "dimension": dimension, "size": 2, "step": 1})
+
+
+def test_spatial_pool_refuses_unverified_reduction_layouts():
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = _stored(("batch", feature, 4, 4), feature)
+    config = {"kind": "avg", "kernel_size": 2}
+    with pytest.raises(ValueError, match="pool: unverified reduction layout for x"):
+        graph.spatial_pool(_stored(None, feature), "pool", config)
+    with pytest.raises(ValueError, match="pool: spatial_pool unverified reduction layout for x"):
+        graph.spatial_pool(x, "pool", config, input_shape=("batch", 3, 4, 4))
+
+
+def test_linked_axes_packed_on_one_side_only_are_refused():
+    from tensor_engine.primitives.reshape import _linked
+
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    op = graph.unfold(_stored(("batch", feature, 3, 5), feature), (feature, taps), "windows",
+                      {"kind": "spatial", "kernel_size": 2, "split_taps": False}).producer
+    with pytest.raises(NotImplementedError, match="windows: executed axis 1 .* packed on one side only"):
+        _linked(op, ("batch", ("mul", feature, taps)), ("batch", feature), [(1, 1)])

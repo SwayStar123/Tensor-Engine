@@ -12,6 +12,7 @@ from ..capture import Law
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums, Tail,
                    UnsupportedFirstStepError, own_first, passes, rescaled)
@@ -53,8 +54,6 @@ def _row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
 def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
     """The links of the executed axis pairs (input, output) that are features on both sides; refused where a pair
     places a feature on a non-feature axis or another dim."""
-    from ..physical_layout import expanded, factors
-
     def spans(layout):
         offsets, start = [], 0
         for axis in layout:
@@ -64,7 +63,11 @@ def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
         return offsets
 
     left, right = spans(before), spans(after)
-    pairs = [(i, j) for p, q in pairs for i, j in zip(left[p], right[q], strict=True)]
+    for p, q in pairs:
+        if len(left[p]) != len(right[q]):
+            raise NotImplementedError(f"{op.output.name}: executed axis {p} of {before} becomes axis {q} of {after}, "
+                                      "packed on one side only")
+    pairs = [(i, j) for p, q in pairs for i, j in zip(left[p], right[q])]
     before, after = expanded(before), expanded(after)
     x_at = _features(op.inputs[0], before)
     y_at = _features(op.output, after)
@@ -480,8 +483,6 @@ class Reshape(Gather, Primitive):
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
-        from ..physical_layout import PhysicalLayout, factors
-
         layouts = [t.physical_layout for t in (op.inputs[0], op.output)]
         if any(layout is not None and any(len(factors(axis)) > 1 for axis in layout) for layout in layouts):
             source, target = (PhysicalLayout(t, model) for t in (op.inputs[0], op.output))

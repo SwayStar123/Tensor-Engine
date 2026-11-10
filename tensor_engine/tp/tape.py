@@ -500,10 +500,10 @@ class Tape:
 
     def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
                    selection: Series | None = None) -> Node:
-        """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
-        into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). ``selection`` carries the keys
-        deciding a piecewise-linear gather; later keys cannot affect an earlier output coefficient."""
+        """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims the map copies x into (new axes of
+        copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`, `Layout.regrouped`).
+        ``selection``: the series whose orders chose a piecewise-linear gather; an output order e depends on its
+        orders >= e forward, and on all of them backward."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         def selected(series, forward=False):
             if selection is None:
