@@ -18,9 +18,9 @@ from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Un
 from .errors import CertificateValidationError, DerivationError
 from .provenance import averages, memoized
 from .crossover import BaseCount, Crossover
-from .solve import Derivation, Violation, derive, resolve_assumptions
+from .solve import PRODUCT_KEPT_KINDS, Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -342,6 +342,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     parameters = {}
     for name, rule in rules.items():
         entries = {}
+        premises = [item.name for item in rule.product_kept]
         for coefficient in COEFFICIENTS:
             value = getattr(rule, coefficient)
             if value is None:
@@ -351,6 +352,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
+            elif premises:              # qualified by its rule's premises (`Rule.product_kept`)
+                entries[coefficient] = {"status": "per_axis_product", "expression": _expression(value),
+                                        "premises": premises, "depends_on": list(provenance[name][coefficient])}
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
@@ -455,6 +459,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         if missing:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
         assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
+        premises = [item.name for item in assumes if item.name in PRODUCT_KEPT_KINDS]
+        valued = "per_axis_product" if premises else "exponent"     # the status its rests_on gives a value
         try:
             rule_status = Status(parameter["status"])
         except ValueError:
@@ -464,7 +470,10 @@ def load_rules(data: Mapping) -> LoadedRules:
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
             status = entry["status"]
-            if status == "exponent":
+            if status == valued:
+                if premises and entry["premises"] != premises:
+                    raise ValueError(f"{name}.{coefficient}: premises {entry['premises']!r} are not its rests_on's "
+                                     f"{premises!r}")
                 values[coefficient] = _decode_expression(entry["expression"], f"{name}.{coefficient}")
             elif status == "zero_init" and coefficient == "init_std":
                 values[coefficient] = None
