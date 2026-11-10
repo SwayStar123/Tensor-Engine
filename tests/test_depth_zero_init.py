@@ -123,10 +123,13 @@ def test_grown_near_identity_is_attached_exactly_with_a_grown_term_on_a_growing_
     assert derivation.stated.count(GROWN_MAP_NEAR_IDENTITY) == 1
 
 
-def test_grown_map_attainment_is_stated_only_for_nondegeneracy():
+def test_grown_map_attainment_is_stated_where_the_grown_response_requirement_reads_it():
+    """Without desiderata the grown-map depth sum still bounds the per-block action from above (GROWN_RESPONSE's
+    requirement, the premise of claims.FORCED_RESPONSE_NEAR_IDENTITY): its lower side is a stability input, stated."""
     stable = derive_for(prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM, Assumptions(desiderata=()),
                         init_independent_of=("depth",), init={"W_b": "zero"})
-    assert GROWN_MAP_ATTAINMENT not in stable.stated
+    assert GROWN_MAP_ATTAINMENT in stable.stated
+    assert "a requirement of res's rule at its bound" in stable.lower_uses[GROWN_MAP_ATTAINMENT.name]
     assert DEPTH_COHERENCE not in stable.stated
 
 
@@ -200,7 +203,7 @@ def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, al
     require = semantics._EVALUATORS[Require]
 
     def record(node, env):          # the near-identity row: per_block + depth <= stream
-        if node is residual.GROWN_RESPONSE.body.effect:
+        if node is residual.GROWN_RESPONSE.body.effect and solve._RESTED.get() is None:    # not a marked re-read
             (stream,) = semantics.evaluate(node.bound, env)
             checked.extend((t, stream) for t in semantics.evaluate(node.e, env)
                            if isinstance(t, Mono) and isinstance(stream, Mono))

@@ -135,7 +135,7 @@ def _pooled_logs(logs: "Logs") -> "Logs":
     key = (tuple(map(id, logs.claims)),
            None if logs.reads is None else tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs))
                                                   for claim, inputs in logs.reads),
-           logs.branches, logs.regimes)
+           logs.branches, logs.regimes, logs.sides)
     return _pooled(key, logs)
 
 
