@@ -643,6 +643,17 @@ def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
     assert ablated.sinkhorn_defect_decay == Mono()
 
 
+def test_a_derived_overlap_is_ablated_to_the_coherent_end():
+    """Each derived `Assumptions.across_overlaps` entry is toggled off: the average then reads the values' scale."""
+    from tensor_engine.model_zoo.models import attention_block
+    derivation = derive(attention_block(), Assumptions(value_independence="1"))
+    assert derivation.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
+    ablations = {label: a for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")}
+    assert set(ablations) == {"assumption:across_overlaps:attn"}
+    ablated = derive(attention_block(), ablations["assumption:across_overlaps:attn"])
+    assert ablated.forward["attn"] == ablated.forward["W_v"] != derivation.forward["attn"]
+
+
 def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):
     # only the tie and the grown map align depth sums
     patch_depth_coherence(monkeypatch, shared="independent", local="independent")
