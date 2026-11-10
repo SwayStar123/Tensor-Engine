@@ -1,0 +1,222 @@
+"""The previous-solve fixed point re-read at the returned point, and its certificate (`tensor_engine.frozen_reads`)."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from tensor_engine import ADAM, Mono, derive_for, frozen_reads, solve
+from tensor_engine.assumptions import Assumptions
+from tensor_engine.desiderata import Desideratum
+from tensor_engine.exponents import Affine, NotUniform, Var, swept
+from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
+
+FIXED_POINT = "previous-solve fixed point"
+
+
+def _stated(d) -> bool:
+    return any(s.name == FIXED_POINT for s in d.stated) or any(
+        s.name == FIXED_POINT for stated in d.param_stated.values() for s in stated)
+
+
+def _final(monkeypatch, graph, *args):
+    """The derivation and the inputs of its final `_check_previous_solve`."""
+    seen = {}
+    check = solve._check_previous_solve
+
+    def spy(graph, assumptions, known, zero, grown, d):
+        seen["inputs"] = (graph, assumptions, known, zero, grown)
+        return check(graph, assumptions, known, zero, grown, d)
+
+    monkeypatch.setattr(solve, "_check_previous_solve", spy)
+    d = derive_for(graph, *args)
+    monkeypatch.setattr(solve, "_check_previous_solve", check)
+    return d, seen["inputs"]
+
+
+def _final_solve(monkeypatch, graph, *args):
+    """The inputs of the final `_solve` of ``derive_for(graph, *args)``, and a re-solve of them at other reads."""
+    calls = []
+    original = solve._solve
+
+    def spy(*inputs, **options):
+        calls.append((inputs, options))
+        return original(*inputs, **options)
+
+    monkeypatch.setattr(solve, "_solve", spy)
+    derive_for(graph, *args)
+    monkeypatch.setattr(solve, "_solve", original)
+    inputs, options = calls[-1]
+
+    def resolve(known):
+        return original(*inputs[:3], known, *inputs[4:], **options)
+    return inputs, resolve
+
+
+def _rules(d) -> dict:
+    return {name: (r.sigma, r.mu) for name, r in d.params.items()} | {"factors": dict(d.factors)}
+
+
+def test_a_certified_fixed_point_states_nothing_and_keeps_its_rules(monkeypatch):
+    """transformer (ADAM): every saturation divisor read at 1 at the returned point, its rows monotone in the reads.
+    The certificate drops the statement; without it the same rules carry it on the parameters the rows bound."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    assert built.frozen_reads and built.frozen_params
+    assert all(known[v.owner] == Mono() for v in built.frozen_reads)
+    assert frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
+    assert not _stated(d) and not d.issues
+    monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
+    uncertified = derive_for(transformer(), ADAM)
+    assert _rules(uncertified) == _rules(d)
+    assert all(any(s.name == FIXED_POINT for s in uncertified.param_stated[name]) for name in built.frozen_params)
+
+
+def test_a_read_off_the_returned_point_is_an_issue_and_stays_stated(monkeypatch):
+    """The returned point's own scale of a held read, corrupted, no longer matches what the final solve read: an issue
+    naming it, and the statement stays. Uncorrupted, the same check is silent."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
+    name = next(iter(solve._built(graph, assumptions, known, zero, grown).known_read))
+    solve._check_previous_solve(graph, assumptions, known, zero, grown, d)
+    assert not d.issues and not _stated(d)
+    corrupted = Mono.of(width=-1)
+    d.forward = {**d.forward, name: corrupted}
+    solve._check_previous_solve(graph, assumptions, known, zero, grown, d)
+    assert len(d.issues) == 1 and d.issues[0].startswith("previous-solve fixed point not exact")
+    assert f"{name} at 1, its scale at the returned point is {corrupted}" in d.issues[0] and _stated(d)
+
+
+def test_a_fixed_point_exact_only_on_the_axes_is_reported():
+    """readout_into_stack(final_norm=True): the final solve read mid.res at outer^-1/2, the coupled rules' own scale
+    is min(1, inner^1/2 outer^-1/2); they agree on each axis, not inside the cone."""
+    d = derive_for(readout_into_stack(final_norm=True), ADAM)
+    (issue,) = [i for i in d.issues if i.startswith("previous-solve fixed point not exact")]
+    assert "mid.res at outer^(-1/2)" in issue and _stated(d)
+
+
+def test_desiderata_that_read_a_held_divisor_keep_the_statement(monkeypatch):
+    """Real-graph control: attn_plain with independent activations enforces the desiderata on seq: its non-lazy lower
+    bound reads the saturated change of ln_f, which grows as the held residual read falls, so rows at reads 1 need not
+    hold every self-consistent point (the formal build's desiderata fail `_monotone`): stated. The failure is
+    conservative here: re-solved with res at seq^-1 or n^-1 the point is the same. No graph built from the engine's
+    builders was found with a fixed point greater than the returned one or reached from another start: re-solved with
+    the reads lower (or raised to 1 where held below it), the graphs where the certificate fails (ADAM: MoE, this one,
+    readout_into_stack(final_norm), two_stage_stack, multi_stream, topk_moe, hyper_residual) give the same or a lower
+    point. The synthetic system below is the control where a greater fixed point exists."""
+    a = Assumptions(activation_alignment="independent", value_independence="1/2")
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, attention_block(), ADAM, a)
+    inputs, resolve = _final_solve(monkeypatch, attention_block(), ADAM, a)
+    point = _rules(resolve(known))
+    assert all(_rules(resolve({**known, "res": low})) == point for low in (Mono.of(seq=-1), Mono.of(n=-1)))
+    assert d.enforced and _stated(d)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    axes = {name: f"read {name}" for name in built.known_read}
+    formal = solve._build(graph, assumptions, {**known, **{n: Mono.of(**{x: -1}) for n, x in axes.items()}}, zero,
+                          grown, True)
+    touched = {m: p for m, p in formal.pieces.items() if any(frozen_reads._moves(x, axes.values()) for x in p)}
+    splits = frozen_reads._splits(formal)
+    assert frozen_reads._monotone(formal.rows, splits, frozenset(axes.values()), touched)
+    assert not frozen_reads._monotone(formal.rows, splits + formal.desiderata, frozenset(axes.values()), touched)
+
+
+def _saturated_system(read: Mono):
+    """sigma[a] <= n, sigma[b] <= 1 and sigma[a] below the saturated change min(sigma[b] / t, n), t's scale held at
+    ``read`` (`_LPContext.saturate`): a lower bound on a read-dependent minimum."""
+    ctx = solve._LPContext(Assumptions(), {"t": read})
+    a, b = Affine.var(Var("sigma", "a")), Affine.var(Var("sigma", "b"))
+    ctx.le(a, Mono.of(n=1), "a")
+    ctx.le(b, Mono(), "b")
+    m = ctx.saturate(SimpleNamespace(output=SimpleNamespace(name="y")), b - Affine.var(Var("F", "t")), Mono.of(n=1))
+    ctx.disjunctions.append(Desideratum("stability", (a - m,), "a below the saturated change"))
+    return SimpleNamespace(rows=ctx.rows, stability=tuple(ctx.disjunctions), pieces=ctx.pieces), [Var("sigma", "a"),
+                                                                                                    Var("sigma", "b")]
+
+
+def test_negative_control_a_lower_bound_on_a_held_read_fails_the_certificate():
+    """Executed negative control: t's scale n^-sigma[a] read by the saturation. Started from the top (t at 1), the
+    exact lexicographic solve gives sigma[a] = 0, whose own read is 1: a fixed point. Started at t = n^-1 it gives
+    sigma[a] = 1, whose own read is n^-1: a lexicographically greater fixed point. The certificate's monotonicity
+    check rejects the system."""
+    def fixed_point(start: Mono) -> dict:
+        read = start
+        for _ in range(4):
+            system, order = _saturated_system(read)
+            variables = sorted({v for e, _ in system.rows for v, _ in e.coeffs}, key=str)
+            point = solve._solve_axis(system.rows, variables, order, "n", {}, system.stability)
+            own = Mono.of(n=-point[Var("sigma", "a")])
+            if own == read:
+                return point
+            read = own
+        raise AssertionError("no fixed point")
+
+    top, low = fixed_point(Mono()), fixed_point(Mono.of(n=-1))
+    assert (top[Var("sigma", "a")], top[Var("sigma", "b")]) == (0, 0)
+    assert (low[Var("sigma", "a")], low[Var("sigma", "b")]) == (1, 0)      # lexicographically greater
+    formal, _ = _saturated_system(Mono.of(**{"read t": -1}))
+    touched = {m: p for m, p in formal.pieces.items() if any(frozen_reads._moves(x, {"read t"}) for x in p)}
+    assert touched and not frozen_reads._monotone(formal.rows, formal.stability, frozenset({"read t"}), touched)
+    # the lower bound dropped, the minimum is only bounded above: monotone
+    assert frozen_reads._monotone(formal.rows, formal.stability[:-1], frozenset({"read t"}), touched)
+
+
+@pytest.mark.parametrize("names, known, returned, off", [
+    ({"x"}, {"x": Mono()}, {"x": Mono()}, {}),
+    ({"x"}, {"x": Mono.of(n=-1)}, {"x": Mono()}, {"x": (Mono.of(n=-1), Mono())}),
+    ({"x"}, {}, {"x": Mono()}, {"x": (None, Mono())}),
+])
+def test_mismatched_compares_on_the_whole_cone(names, known, returned, off):
+    assert frozen_reads.mismatched(names, known, returned) == off
+
+
+def test_a_binding_held_read_is_certified(monkeypatch):
+    """readout_into_stack (ADAM): the final solve holds mid.res's trained stream read at 1, and it binds: re-solved with
+    it at inner^-1 (resp. outer^-1), mu[mid.down] falls from inner^-1 to inner^-2 (resp. inner^-1 outer^-1). The
+    rows are monotone in it, so lower reads only lower the point: certified, not stated."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, readout_into_stack(), ADAM)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    (name,) = built.known_read
+    assert name == "mid.res:trained stream" and known[name] == Mono()
+    assert frozen_reads.greatest(graph, assumptions, known, zero, grown, built) and not _stated(d)
+    inputs, resolve = _final_solve(monkeypatch, readout_into_stack(), ADAM)
+    assert inputs[3] == known
+    assert resolve(known).params["mid.down"].mu == Mono.of(inner=-1)
+    assert resolve({**known, name: Mono.of(inner=-1)}).params["mid.down"].mu == Mono.of(inner=-2)
+    assert resolve({**known, name: Mono.of(outer=-1)}).params["mid.down"].mu == Mono.of(inner=-1, outer=-1)
+
+
+def test_the_formal_build_is_swept_along_the_reads(monkeypatch):
+    """transformer (ADAM): the formal build's saturations branch on the formal reads (`NotUniform` without the exempt
+    choices of `solve.formal`), so the sweep checks real branches; with the exemption it is uniform and certified."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    assert frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
+    axes = {name: f"read {name}" for name in built.known_read}
+    reads = {**known, **{name: Mono.of(**{axis: -1}) for name, axis in axes.items()}}
+    with pytest.raises(NotUniform), swept(axes.values()):
+        solve._build(graph, assumptions, reads, zero, grown)
+
+    @contextmanager
+    def unexempt(axes):
+        with swept(axes):
+            yield
+    monkeypatch.setattr(solve, "formal", unexempt)
+    assert not frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
+
+
+@pytest.mark.parametrize("extra", ["known_read", "frozen_reads"])
+def test_a_formal_build_reading_other_scales_fails_the_certificate(monkeypatch, extra):
+    """A formal build whose previous-solve reads differ from the formal ones (a read held at a scale off the formal
+    axes) proves nothing about them: refused."""
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    build = solve._build
+    stray = {"known_read": "x", "frozen_reads": Var("F", "x")}[extra]
+
+    def straying(*args):
+        formal = build(*args)
+        return replace(formal, **{extra: getattr(formal, extra) | {stray}})
+    monkeypatch.setattr(solve, "_build", straying)
+    assert not frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
+

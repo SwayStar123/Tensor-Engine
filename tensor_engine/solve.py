@@ -60,7 +60,7 @@ import copy
 import itertools
 import math
 import re
-from functools import cached_property, reduce
+from functools import cached_property, reduce, wraps
 from math import gcd
 
 import highspy
@@ -83,7 +83,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
-                        vanishes_where_grows, without_axes)
+                        unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -526,6 +526,34 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
 
 
+_formal_axes: ContextVar[frozenset[str]] = ContextVar("_formal_axes", default=frozenset())     # `formal`
+
+
+@contextmanager
+def formal(axes):
+    """A build swept along ``axes`` (`exponents.swept`: each branch reading them answers alike at every value of them),
+    but for `_LPContext.saturate` and `_proved`, whose either answer is exact at every value: saturate takes x over
+    min(x, cap) only where x <= cap is proved along ``axes`` too; `_proved` holds a read at its terms unless proved."""
+    token = _formal_axes.set(frozenset(axes))
+    try:
+        with swept(axes):
+            yield
+    finally:
+        _formal_axes.reset(token)
+
+
+def _formal_choice(method):
+    """``method`` unchecked along a `formal` build's axes."""
+    @wraps(method)
+    def run(*args):
+        axes = _formal_axes.get()
+        if not axes:
+            return method(*args)
+        with unswept(axes):
+            return method(*args)
+    return run
+
+
 class _LPContext(_Channels):
     def __init__(self, assumptions: Assumptions, known: dict[str, Mono]):
         self.assumptions = assumptions
@@ -616,6 +644,7 @@ class _LPContext(_Channels):
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
         return exact, held, known
 
+    @_formal_choice
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
         nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
@@ -633,6 +662,7 @@ class _LPContext(_Channels):
         self.frozen, self.used_known = frozen, used or self.used_known
         return result
 
+    @_formal_choice
     def _proved(self, expr: Affine, read: Var, owner: Var | None) -> bool:
         """Whether ``expr`` <= 0 at every point of the rows (`_nonpositive`), with a forward scale it reads negatively
         replaced by any one of its terms, each a lower bound of it (its term rows), except ``owner`` (the variable
@@ -3085,6 +3115,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.stated += exact_copies(graph)
+            _check_previous_solve(graph, assumptions, known, zero, grown, derivation)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
@@ -3093,6 +3124,28 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
+
+
+def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[str, Mono], zero: set[str],
+                          grown: dict[str, Mono], d: Derivation) -> None:
+    """The reads the final solve took from the previous one (`Frozen` rows), re-read at the returned point: an issue
+    where they differ (no exact fixed point), and stated unless `frozen_reads.greatest` certifies the hold."""
+    from . import frozen_reads           # (it imports solve)
+    built = _built(graph, assumptions, known, zero, grown)
+    if not built.frozen_reads:
+        return
+    off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
+    if off:
+        reads = "; ".join(f"{name} at {read}, its scale at the returned point is {returned}"
+                          for name, (read, returned) in off.items())
+        d.issues.append(f"previous-solve fixed point not exact: the final solve read {reads}")
+    elif not d.enforced and frozen_reads.greatest(graph, assumptions, known, zero, grown, built):
+        return
+    fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
+                                               for kind in ("F", "T")))
+    d.stated += (fixed_point,)
+    for name in sorted(built.frozen_params):
+        d.param_stated[name] = d.param_stated.get(name, ()) + (fixed_point,)
 
 
 def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Derivation:
@@ -3656,12 +3709,6 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         for name in sorted({p for read in uncancelled for p in nearest_params(graph, read.tensor)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
-    if built.frozen_reads:
-        fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
-                                                   for kind in ("F", "T")))
-        derivation.stated += (fixed_point,)
-        for name in sorted(built.frozen_params):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (fixed_point,)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
