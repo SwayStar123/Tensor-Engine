@@ -6,7 +6,7 @@ from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOME
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor, total_size
+from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
@@ -281,15 +281,12 @@ class HyperResidual(Primitive):
         if axis not in sym.out_axes:
             return grads, cen
         c, dev = sym.centered[axis], sym.devs[0][axis]
-        count = total_size(op.inputs[0].dims[1:])
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradients, under its regime
         cen[0][axis] = grads[0]
+        # the backward rule's own readings (their bound direction, read without their regime) on the centered operands
         if axis in sym.axes[1]:
-            cen[1][axis] = None if dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
+            cen[1][axis] = None if dev is None else rules.backward(op, [dev, *xs[1:]], g, p, factor, a)[1]
         if axis in sym.axes[2]:
-            cen[2][axis] = None if c is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
+            cen[2][axis] = None if c is None else rules.backward(op, xs, c, p, factor, a)[2]
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------

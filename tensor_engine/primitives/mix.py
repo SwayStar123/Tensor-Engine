@@ -225,12 +225,11 @@ class Mix(Primitive):
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
         over = {d.name for d in op.attrs["over"]}
         targets = {d.name for d in op.attrs.get("targets", ())}
-        count = semantics.quantity(SUMMED, op)
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
         for axis in sym.axes[0]:
             grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
-            cen[0][axis] = None if grad is None or dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
+            # the backward rule's own reading (its bound direction, read without its regime) on the centered operands
+            read = grad is not None and dev is not None
+            cen[0][axis] = rules.backward(op, [xs[0], dev], grad, p, factor, a)[0] if read else None
         if not targets and over <= sym.axes[1] and SCALE in sym.invariance:
             found = [cen[0][axis] for axis in over if cen[0][axis] is not None]
             grads[0] = mono_max(found) if found else None
