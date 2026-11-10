@@ -574,7 +574,7 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
     output and everything downstream; a per-example mask on the probabilities too (its noise is the signal's)."""
     from tensor_engine.model_zoo.models import dropout_attention
     d = derive_for(dropout_attention(), ADAM)
-    assert [issue.split(":")[0] for issue in d.issues] == ["attn"]       # q, k, v of one token input (findings)
+    assert d.issues == []      # q, k, v of one normed token lookup: the score-value covariance read decides it (P36)
     assert d.noise["probs_drop"] == Mono.of(seq=-1) and d.noise["attn"] == Mono.of(seq=-HALF)
     got = ratios(d, "seq")
     assert got["probs_drop"] == 0 and got["attn"] == got["res"] == -HALF
