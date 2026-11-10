@@ -568,6 +568,8 @@ def test_plugins_in_lakes_object_form_keep_their_initializer(project, monkeypatc
     assert f"--plugin={plain}" in seen[0] and f"--plugin={named}=initNamed" in seen[0]
     named.write_text("changed")
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
+    plugins[1] = {**plugins[1], "initFn": "initOther"}            # the same library, another initializer
+    assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
 
 
 def test_a_dynlib_replaced_during_a_load_discards_the_result(project, monkeypatch, capsys):

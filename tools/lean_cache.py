@@ -487,7 +487,7 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
                 store.put(art_key, data)
                 have.add(art_key)
                 puts.append(len(data))
-            elif store.head(art_key) is not None:      # put after our listing by the writer whose entry this is
+            elif art_key not in have and store.head(art_key) is not None:      # put after our listing by its writer
                 have.add(art_key)
             if art_key in have:
                 kept[input_hash], refs[art_key] = line, own.get(art_key)

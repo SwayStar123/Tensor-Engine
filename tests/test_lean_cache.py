@@ -1536,3 +1536,17 @@ def test_the_verify_repair_drops_only_the_lost_entry_and_keeps_a_concurrent_addi
     store.on = gc_then_other_machine
     uploaded(store, tmp_path)
     assert set(lean_cache.read_object(store.read(key))[1]) == {h("a2")}
+
+
+def test_a_retry_after_a_lost_race_heads_no_artifact_it_already_has(project, store, tmp_path, monkeypatch):
+    key, real, failed = module_key("Fake.A"), store.put_if, []
+
+    def put_if(name, data, etag):
+        if name == key and not failed:          # lose the first race once
+            failed.append(name)
+            return False
+        return real(name, data, etag)
+
+    monkeypatch.setattr(store, "put_if", put_if)
+    uploaded(store, tmp_path)
+    assert failed and [name for kind, name in store.calls if kind == "head" and name.endswith(".art")] == []
