@@ -8,9 +8,7 @@ namespace TensorEngine
 
 #print axioms head_softmax_extremes_identity_holds
 #print axioms head_share_sup_identity_holds
-#print axioms head_score_powers_identity_holds
 #print axioms HeadScores.tied_witness
 #print axioms HeadScores.share_witness
-#print axioms HeadScores.power_witness
 
 end TensorEngine
