@@ -8,14 +8,16 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, claims, derive_for, parameterize, rules
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, COEFFICIENT_GRADIENT_INDEPENDENCE,
-                                       TESTED_USE_NONCANCELLATION, Assumptions, Stated)
+                                       PRODUCT_CHANGE_MOMENTS, TESTED_USE_NONCANCELLATION, Assumptions, Stated)
 from tensor_engine.claims.core import LOWER_MARK, bound_sides, reading_at, reading_without, regimes_read, unmarked
 from tensor_engine.errors import NoUpperReading
+from tensor_engine.primitives import linear
 from tensor_engine.exponents import ONE, Mono, axes_carried, mono_max, swept
-from tensor_engine.rulelang import DX, G, X, RuleSet, Sum, Under, semantics
+from tensor_engine.rulelang import DX, G, Var, X, RuleSet, Sum, Under, activation_gains, semantics
 from tensor_engine.rules_data import COEFFICIENTS
 from tensor_engine.solve import evaluate_resolved
 from tests.derivation_grid import ASSUMPTIONS, GRAPHS
+from tests.rulecheck_differential_shared import growing_shortconv_graph
 
 N = Mono.of(width=1)
 
@@ -316,3 +318,53 @@ def test_the_safe_rule_reads_the_upper_bound_alike_on_the_cone_and_its_rays(mode
     d = derive_for(GRAPHS[model](), OPTIMIZERS[optimizer], ASSUMPTIONS["default"])
     safe = d.safe_rule(BACKWARD_ALIGNMENT.name)
     assert safe.settled and BACKWARD_ALIGNMENT not in safe.stated
+
+
+def test_the_safe_rule_states_the_premises_of_the_upper_it_reads():
+    """The window's Cauchy-Schwarz upper reads one inner product tensor-wide (`Under.upper_rests_on`): the base rule
+    still states activation alignment, so its upper replaces no reading and product change moments is not stated (no
+    other part of this graph rests on it); the rule without activation alignment reads the upper and states it."""
+    d = derive_for(growing_shortconv_graph(), SGD, ASSUMPTIONS["default"])
+    assert PRODUCT_CHANGE_MOMENTS not in d.stated
+    assert PRODUCT_CHANGE_MOMENTS in d.safe_rule(ACTIVATION_ALIGNMENT.name).stated
+
+
+def test_an_upper_free_cauchy_schwarz_reading_logs_its_premises_two_sided():
+    """At aligned activations the window readings are their own upper bound (upper-free), yet log the bound's premise
+    as a two-sided reading; the derivation does not state it."""
+    with bound_sides() as (sides, _):
+        d = derive_for(growing_shortconv_graph(), SGD, ASSUMPTIONS["default"])
+    assert {(use.op, use.phase, free) for use, free in sides if PRODUCT_CHANGE_MOMENTS in use.stated} == {
+        ("conv", "backward", False), ("conv", "delta", False)}
+    assert PRODUCT_CHANGE_MOMENTS not in d.stated
+
+
+def test_uppers_that_hold_for_any_reading_log_no_such_premise():
+    """Linear's Frobenius upper and `activation_gains`' aligned gain bound by their own algebra, not a tensor-wide
+    inner product: neither states or logs product change moments."""
+    with bound_sides() as (sides, _):
+        d = derive_for(GRAPHS["mlp2_relu"](), SGD, ASSUMPTIONS["default"])
+    assert BACKWARD_ALIGNMENT in {s for use, _ in sides for s in use.stated}
+    assert PRODUCT_CHANGE_MOMENTS not in {s for use, _ in sides for s in use.stated}
+    assert PRODUCT_CHANGE_MOMENTS not in d.stated and PRODUCT_CHANGE_MOMENTS not in d.safe_rule(
+        BACKWARD_ALIGNMENT.name).stated
+    assert linear.transposed_gains(Var("a"), Var("b")).upper_rests_on == ()
+    assert activation_gains(Var("n")).upper_rests_on == ()
+
+
+def test_reading_without_product_change_moments_refuses_an_upper_that_rests_on_it():
+    without = (ACTIVATION_ALIGNMENT.name, PRODUCT_CHANGE_MOMENTS.name)
+    with pytest.raises(NoUpperReading, match=f"no reading without {PRODUCT_CHANGE_MOMENTS.name}"):
+        derive_for(growing_shortconv_graph(), SGD, replace(ASSUMPTIONS["default"], without=without))
+
+
+def test_a_coefficient_read_of_a_regime_claim_is_a_two_sided_reading():
+    """A coefficient read knows no use of its value: it logs its regime two-sided at the op it is read in, and outside
+    a rule it raises like any reading."""
+    regime = Stated("test regime", "attains term 0")
+    claim = replace(claims.COEFFICIENT_GRADIENT, regime=regime, upper_terms=(0,))
+    with reading_at("op", "delta"), bound_sides() as (sides, _):
+        claim.coef(0, "grad")
+    assert [(use.stated, use.op, use.phase, free) for use, free in sides] == [((regime,), "op", "delta", False)]
+    with bound_sides(), pytest.raises(RuntimeError, match="outside a rule"):
+        claim.coef(0, "grad")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT
+from ..assumptions import ACTIVATION_ALIGNMENT, PRODUCT_CHANGE_MOMENTS
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -275,12 +275,14 @@ class Under(Expr):
     count of the sum they are statements about, if they are. ``upper``: an upper bound of ``e`` resting on none of them
     (possibly larger), read from the claim proving it: ``e`` at least it is upper-free (`claims.core.read_side`), and
     read without any of them (`Assumptions.without`) the reading is ``upper``. Lean reads ``e``: its model states no
-    assumptions."""
+    assumptions. ``upper_rests_on``: the premises ``upper`` itself needs: stated where it replaces the reading
+    (`Assumptions.without`), logged two-sided where a reading is upper-free."""
     stated: tuple
     e: Expr
     over: Expr | None = None
     upper: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("over", "upper")      # fields `walk(lean=True)` skips
+    upper_rests_on: tuple = ()
+    python_only: ClassVar[tuple[str, ...]] = ("over", "upper", "upper_rests_on")      # fields `walk(lean=True)` skips
 
 
 @dataclass(frozen=True, eq=False)
@@ -449,11 +451,15 @@ def aligned_gain(size: Expr, how) -> Expr:
     return Term(SumGains(size, how), 0, 1)
 
 
+# a Cauchy-Schwarz bound of one inner product, read tensor-wide, needs uncorrelated slice mean squares
+CAUCHY_SCHWARZ_TENSORWIDE = (PRODUCT_CHANGE_MOMENTS,)
+
+
 def gradient_reading(stated: tuple, read, over: Expr, coherent=Str("gradient_coherence"), aligned="aligned") -> Under:
     """``read(coherent)``, a sum over ``over`` of a gradient's terms, resting on ``stated``; its upper bound is
     ``read(aligned)``, the aligned sum: Cauchy-Schwarz bounds each inner product by its own slices' mean squares, for
     any gradient; read tensor-wide it needs the slices' mean squares uncorrelated (`product change moments`)."""
-    return Under(stated, read(coherent), over, upper=read(aligned))
+    return Under(stated, read(coherent), over, upper=read(aligned), upper_rests_on=CAUCHY_SCHWARZ_TENSORWIDE)
 
 
 def activation_gains(size: Expr) -> Expr:
