@@ -2856,9 +2856,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.stated += unchecked + steps.stated
             for name, gradient in steps.eps_gradients.items():
                 derivation.params[name].eps_gradient = gradient
-            readers = _sampled_readers(derivation, optimizer, slices, steps)
-            derivation.coupled = {label: replace(verdict, owners=tuple(dict.fromkeys(verdict.owners + readers[label])))
-                                  if label in readers else verdict for label, verdict in derivation.coupled.items()}
+            derivation.coupled = _sampled_readers(derivation, optimizer, slices, steps)
         _report_balls(graph, derivation)
         for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
@@ -3236,20 +3234,22 @@ def _returned_scales(s: ParamScales, sigma, mu) -> ParamScales:
     return replace(s, sigma=sigma) if s.mu is None else replace(s, sigma=sigma, mu=mu, grown=mu)
 
 
-def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, tuple[str, ...]]:
-    """By sampled rule: the parameters whose init, update, gradients or row-block step move at its per-axis product."""
+def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdict]:
+    """``d``'s sampled verdicts owned by every rule whose init, update, read gradients or row-block step moves when that
+    rule alone takes its per-axis product; by every rule, saying why, where that point cannot be evaluated."""
     at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+    # the init-scale gradient is read only where it sizes a step (`_derive_for`'s ``grad_init``)
+    peaked = set() if optimizer is None or d.assumptions.gradient_scale != GradientScale.TRAINING else {
+        name for name, r in d.params.items() if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
 
-    def read(e: Derivation, row_steps) -> dict[str, tuple]:
-        init = _evaluated(d.graph, e.scales, at_init, e.evaluated_factors, unsettled=True)
-        return {name: (r.sigma, r.mu, r.grad, init.params[name].grad, row_steps.shifts.get(name),
-                       row_steps.eps_gradients.get(name)) for name, r in e.params.items()}
+    def read(e: Derivation) -> dict[str, tuple]:
+        init = _evaluated(d.graph, e.scales, at_init, e.evaluated_factors, unsettled=True) if peaked else None
+        row_steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(e, optimizer, slices)
+        return {name: (r.sigma, r.mu, r.grad, init.params[name].grad if name in peaked else None,
+                       row_steps.shifts.get(name), row_steps.eps_gradients.get(name)) for name, r in e.params.items()}
 
-    def steps_at(e: Derivation):
-        return parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(e, optimizer, slices)
-
-    before = read(d, steps)
-    readers = {}
+    before = read(d)
+    verdicts = dict(d.coupled)
     for label, verdict in d.coupled.items():
         if verdict.kind is not Checked.SAMPLED:
             continue
@@ -3262,10 +3262,16 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, tuple
         else:
             s = scales[v.owner]
             scales[v.owner] = _returned_scales(s, *((product, s.mu) if v.kind == "sigma" else (s.sigma, product)))
-        moved = _evaluated(d.graph, scales, d.assumptions, factors, unsettled=True)
-        after = read(moved, steps_at(moved))
-        readers[label] = tuple(name for name, values in before.items() if after.get(name) != values)
-    return readers
+        try:
+            after = read(_evaluated(d.graph, scales, d.assumptions, factors, unsettled=True))
+        except DerivationError as error:
+            verdicts[label] = replace(verdict, owners=None, reason=f"{verdict.reason}; every rule reads it: the "
+                                                                   f"point with it at its per-axis product is not "
+                                                                   f"evaluated ({error})")
+            continue
+        found = tuple(name for name, values in before.items() if after.get(name) != values)
+        verdicts[label] = replace(verdict, owners=tuple(dict.fromkeys(verdict.owners + found)))
+    return verdicts
 
 
 def _adopted_bound(d: Derivation) -> dict[str, dict[str, frozenset[Var]]]:

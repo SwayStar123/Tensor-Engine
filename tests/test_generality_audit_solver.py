@@ -78,3 +78,30 @@ def test_a_sampled_rule_read_by_a_row_block_step_is_stated():
     assert d.params["W_p"].eps_gradient is None and "W_p" in parts.row_block_steps(moved, ADAM).eps_gradients
     (own,) = _sampled_statements(parameterize(d, ADAM)["W_p"])
     assert own.startswith("W_p: ") and "mu[W_down]: composed rule" in own
+
+
+def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule_on_it(monkeypatch):
+    """Finding a sampled rule's readers re-evaluates the derivation with that rule at its per-axis product: where that
+    evaluation is refused, the derivation stands and every rule states the sampled rule, saying why."""
+    from tensor_engine import solve
+    from tensor_engine.errors import DerivationError
+    real_scales, real_evaluated, armed = solve._returned_scales, solve._evaluated, []
+
+    def returned_scales(s, sigma, mu):
+        if isinstance(mu, Mono) and s.mu is not None and not isinstance(s.mu, Mono):   # a sampled rule's product
+            armed.append(True)
+        return real_scales(s, sigma, mu)
+
+    def evaluated(*args, **kwargs):
+        if armed:
+            armed.clear()
+            raise DerivationError("refused for the test")
+        return real_evaluated(*args, **kwargs)
+
+    monkeypatch.setattr(solve, "_returned_scales", returned_scales)
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    d = derive_for(moe_block(), ADAM)
+    verdict = d.coupled["mu[W_down]"]
+    assert verdict.owners is None and "every rule reads it" in verdict.reason and "refused for the test" in verdict.reason
+    rules = parameterize(d, ADAM)
+    assert all(any("refused for the test" in own for own in _sampled_statements(rule)) for rule in rules.values())
