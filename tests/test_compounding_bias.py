@@ -8,8 +8,8 @@ import torch
 from scipy import special
 
 from tensor_engine.torch_optim import DEFAULT_EPS
-from tensor_engine import ADAM, SGD, TrainingScale, derive_for
-from tensor_engine.calculus import SHAMPOO2, Chain, Orthogonal, Sphere
+from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
+from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import PostSecondMoment
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
@@ -328,11 +328,24 @@ def test_exponents_on_gpt():
 
 @pytest.mark.parametrize("optimizer", [Sphere(Chain(PostSecondMoment(Orthogonal()))), SHAMPOO2], ids=lambda o: o.name)
 def test_a_moment_of_other_than_the_gradient_has_no_derived_conditions(optimizer):
-    """`Transform.nongradient_second_moment`: its v is not the gradient's square on the rule's beta2."""
+    """`Transform.second_moment_statistics`: its v is not the gradient's square on the rule's beta2."""
     d = derive_for(mlp(biases=False), optimizer)
     e = exponents(d, optimizer)["W_h1"]
-    reason = optimizer.transform_for(d.params["W_h1"].param, d.params["W_h1"].geometry).nongradient_second_moment
+    r = d.params["W_h1"]
+    reason = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
     assert all(isinstance(x, Undetermined) and reason in x.reason for x in (e.freeze, e.flush, e.eps))
+
+
+def test_a_factored_moment_s_sums_have_no_one_square_flush_law():
+    """Adafactor's executed R and C sum g^2 over a fan (n g^2 on a hidden matrix, as its executor stores them): freezing
+    reads 1 - beta2 alone, as Adam's; the flush and eps onsets read one square's law, so they are undetermined."""
+    optimizer, training = Sphere(Chain(Elementwise(power=2, moment="factored"))), TrainingScale.weak_force()
+    d = derive_for(mlp(biases=False), optimizer)
+    e = exponents(d, optimizer, training=training)["W_h1"]
+    adam = exponents(derive_for(mlp(biases=False), ADAM), ADAM, training=training)["W_h1"]
+    assert isinstance(e.freeze, Mono) and e.freeze == parameterize(d, optimizer, training=training)["W_h1"].one_minus_beta2
+    assert isinstance(adam.flush, Mono)
+    assert all(isinstance(x, Undetermined) and "sums squares" in x.reason for x in (e.flush, e.eps))
 
 
 def test_onsets_solve_their_conditions():

@@ -42,6 +42,11 @@ beta1, so its lag lift is undetermined, rather than fixed at momentum 0.95. Rank
 update gains: the entry scale plus the unit-entry action fan_in - min(rank, fan_in, fan_out)/2. Polar Muon's rank-
 dependent entry scale cancels its action difference; Shampoo2's inverse singular map instead makes the one-use total
 smaller (an upper bound). AdaMuon's normalised entries retain its lower bound, and one-position Adam has no lift.
+
+Re-review: Adafactor stores R and C as sums of g^2 over a fan (a hidden matrix's: n g^2, executed slope 1), now range
+rows of their own; its flush / eps onsets are undetermined. A rank-one control at its own eps hid a damping change: a
+post-moment's resolved eps n^-1/2 dominates its rank-one sqrt(V) ~ n^-1 (executed entries n^-1/2, not O(1)), so a
+step reading a damped size is refused a lift there.
 Comparing action alone would give Muon a false lower bound and Shampoo2 the wrong side. Controls use the engine's
 rank-one derivation, with no fitted exponents.
 

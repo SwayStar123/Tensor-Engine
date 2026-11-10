@@ -7,10 +7,11 @@ import torch
 
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import executed_transforms
+from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.update_norms import PostSecondMoment
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -236,3 +237,35 @@ def test_second_moment_bias_correction_is_the_executed_one(transform):
         optimizer.step()
     beta2 = group["betas"][1]
     assert (beta2 in _betas_corrected(optimizer.state[group["params"][0]])) is transform.second_moment_bias_corrected
+
+
+MIXED_GRAFTS = (Grafted(Elementwise(), Kronecker(0.5, 0.5)), Grafted(Identity(), Elementwise()),
+                Grafted(Elementwise(), PostSecondMoment(Orthogonal())),
+                Grafted(PostSecondMoment(Orthogonal(), beta=None), Elementwise()))
+MOMENT_KEEPERS = tuple(t for t in executed_transforms() + MIXED_GRAFTS if t.keeps_second_moment)
+
+
+def _constant_gradient_steps(transform, beta2: float, steps: int) -> list[torch.Tensor]:
+    """The executed steps on one constant gradient, beta1 = 0 (every first moment on it is g) and an eps of the
+    gradient's order, so a second moment's scale shows through a renormalised step too."""
+    gen = torch.Generator().manual_seed(2)
+    g, weight = (torch.randn(6, 8, generator=gen, dtype=torch.float64) for _ in range(2))
+    state = {}
+    return [transform.execute(g, state, t, (0.0, beta2), 0.3, weight=weight) for t in range(1, steps + 1)]
+
+
+@pytest.mark.parametrize("transform", [t for t in MOMENT_KEEPERS if t.second_moment_bias_corrected], ids=str)
+def test_a_corrected_second_moment_executes_its_stationary_value(transform):
+    """Every second moment on beta2 divided by 1 - beta2^t is g^2's own statistic at every step on a constant
+    gradient, so the steps do not depend on beta2; one left uncorrected, (1 - beta2^t) times it, would."""
+    for low, high in zip(_constant_gradient_steps(transform, 0.9, 3), _constant_gradient_steps(transform, 0.99, 3)):
+        torch.testing.assert_close(low, high, rtol=1e-10, atol=0)
+
+
+@pytest.mark.parametrize("transform", [t for t in MOMENT_KEEPERS if not t.second_moment_bias_corrected], ids=str)
+def test_an_uncorrected_second_moment_shows_in_its_first_step(transform):
+    """A kept second moment left uncorrected is (1 - beta^t) times its stationary value: on a constant gradient the
+    first step differs from the settled one (every beta here, 0.9 or a transform's own 0.95, settles by step 400). A
+    first moment on its own beta may add to the difference; the corrected direction above is the exact check."""
+    first, *_, settled = _constant_gradient_steps(transform, 0.9, 400)
+    assert (first - settled).norm() > 1e-3 * settled.norm()

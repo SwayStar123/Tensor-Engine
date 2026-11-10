@@ -439,8 +439,6 @@ class Transform:
     # (`clip_binds`); None: no clip, or the step is renormalised (`UnitRMS`, normalised `Relative`, `PostSecondMoment`)
     clip_premise: Stated | None = None
     keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
-    # why a running second moment it keeps averages squares of other than the raw gradient's entries (None: none does)
-    nongradient_second_moment: str | None = None
     second_moment_sized = False     # a running second moment sets the step size
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
@@ -572,6 +570,12 @@ class Transform:
         matrix it executes on (`torch_bridge`; ``transposed``: stored (in, out)): its out dims (in dims)."""
         return len(param.in_dims if transposed else param.out_dims)
 
+    def second_moment_statistics(self, geometry: ParamGeometry) -> tuple[tuple[str, Mono], ...] | str:
+        """Each running second-moment statistic it stores (`keeps_second_moment`): a label and how many squared gradient
+        entries one of its entries sums (a mean: one); a str: why some statistic is not a sum of the gradient's
+        squares."""
+        return "its running second moment's statistics are not declared" if self.keeps_second_moment else ()
+
     def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_optim`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
@@ -701,7 +705,6 @@ class Wrapper(Transform):
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
     keeps_second_moment = _inner("keeps_second_moment")
-    nongradient_second_moment = _inner("nongradient_second_moment")
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damping = _inner("damping")
@@ -722,6 +725,7 @@ class Wrapper(Transform):
     eps = _inner_hook("eps")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
+    second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
     step_scale_filter = _inner_hook("step_scale_filter")
@@ -930,6 +934,13 @@ class SecondMoment(Choice):
             return State("v", Grade(second=2))
         rows = State("r", Grade(second=2))
         return rows * State("c", Grade(second=2)) / Norm(rows, "sum r")
+
+    def statistics(self, geometry: ParamGeometry) -> tuple[tuple[str, Mono], ...]:
+        """`Transform.second_moment_statistics`: one mean of squares, or the factored R and C, the sums of g^2 over the
+        fan-in and over the fan-out (a vector, one stored row: R's one entry sums its fan-out, C's entries one square)."""
+        if self is SecondMoment.FACTORED:
+            return ("fan-in sums", geometry.read_fan_in), ("fan-out sums", geometry.fan_out)
+        return (("v", ONE),)
 
     def mean(self, square):
         """The (rows, cols) torch ``square`` averaged over each block of an entry, rows or columns estimator."""
@@ -1144,6 +1155,9 @@ class Elementwise(Transform):
     @property
     def keeps_second_moment(self):
         return self.damped
+
+    def second_moment_statistics(self, geometry):
+        return self.moment.statistics(geometry) if self.damped else ()
 
     @property
     def second_moment_sized(self):
@@ -2142,10 +2156,12 @@ class Kronecker(Transform):
 
     spectral = True
     keeps_second_moment = True
-    nongradient_second_moment = GRAM_STATISTICS
     second_moment_sized = True
     second_moment_bias_corrected = True
     keeps_sign = True       # each block's G times its own (lambda + eps)^-(e_left + e_right) > 0
+
+    def second_moment_statistics(self, geometry):
+        return GRAM_STATISTICS
 
     def __post_init__(self):
         try:
@@ -2336,9 +2352,11 @@ class Rotated(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
     keeps_second_moment = True
-    nongradient_second_moment = GRAM_STATISTICS
     second_moment_sized = True
     second_moment_bias_corrected = True
+
+    def second_moment_statistics(self, geometry):
+        return GRAM_STATISTICS
 
     def __post_init__(self):
         try:
@@ -2572,9 +2590,12 @@ class Grafted(Transform):
         # per part: one part's uncorrected V reaches only its own damping
         return self.norm.uncorrected_damped_moment or self.direction.uncorrected_damped_moment
 
-    @property
-    def nongradient_second_moment(self):
-        return self.norm.nongradient_second_moment or self.direction.nongradient_second_moment
+    def second_moment_statistics(self, geometry):
+        """Both parts', each kept in its own state ("norm", "direction")."""
+        parts = {key: part.second_moment_statistics(geometry) for key, part in (("norm", self.norm),
+                                                                                 ("direction", self.direction))}
+        reason = next((found for found in parts.values() if isinstance(found, str)), None)
+        return reason or tuple((f"{key} {label}", summed) for key, found in parts.items() for label, summed in found)
 
     @property
     def damping(self):

@@ -112,7 +112,7 @@ def test_second_moment_only_where_the_transform_keeps_one():
 
 
 def test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row():
-    """`Transform.nongradient_second_moment`: a post-moment's V averages its inner step's squares (executed: a 10x
+    """`Transform.second_moment_statistics`: a post-moment's V averages its inner step's squares (executed: a 10x
     gradient leaves it unchanged where Adam's v grows 100x), Shampoo's Gram statistics sum over a fan; neither row is
     read as g^2."""
     g = torch.randn(16, 16, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
@@ -126,9 +126,42 @@ def test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row():
         d = derive_for(mlp(biases=False), optimizer)
         tensors, stated = stored_tensors(d, optimizer)
         v = by_key(tensors)[Kind.SECOND_MOMENT, "W_h1", TRAINED].rms
-        reason = optimizer.transform_for(d.params["W_h1"].param, d.params["W_h1"].geometry).nongradient_second_moment
+        r = d.params["W_h1"]
+        reason = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
         assert isinstance(v, Undetermined) and reason in v.reason
         assert INSTANTANEOUS_SQUARE not in stated
+
+
+def _executed_statistics(transform, rows: int, cols: int) -> dict[str, float]:
+    """Each executed second-moment state's entry RMS over (1 - beta2) g^2 after one step on a unit-RMS gradient."""
+    g = torch.randn(rows, cols, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    state = {}
+    transform.execute(g, state, 1, (0.9, 0.95), 1e-30)
+    return {key: (state[key].square().mean().sqrt() / 0.05).item() for key in ("r", "c")}
+
+
+def test_factored_statistics_are_stored_as_the_sums_the_executor_keeps():
+    """Adafactor's executor stores R and C as sums of g^2 over a fan, not as g^2: the stored rows carry each fan's sum,
+    whose width slope is the executed states' (a hidden n x n matrix: both sum n squares; the input matrix's fan-in and
+    the readout's fan-out are fixed)."""
+    transform = Elementwise(power=2, moment="factored")
+    optimizer = Sphere(Chain(transform))
+    d = derive_for(mlp(biases=False), optimizer)
+    rows = by_key(stored_tensors(d, optimizer)[0])
+    widths = (64, 256)
+    for name in ("W_in", "W_h1", "W_out"):
+        r = d.params[name]
+        statistics = dict(transform.second_moment_statistics(r.geometry))
+        grad = rows[Kind.GRADIENT, name, TRAINED].rms
+        size = {"W_in": lambda n: (n, 8), "W_h1": lambda n: (n, n), "W_out": lambda n: (8, n)}[name]
+        executed = [_executed_statistics(transform, *size(n)) for n in widths]
+        # the executed (out, in) matrix: R sums each row over the fan-in, C each column over the fan-out
+        for label, key in (("fan-in sums", "r"), ("fan-out sums", "c")):
+            v = rows[Kind.SECOND_MOMENT, f"{name} {label}", TRAINED]
+            slope = math.log(executed[1][key] / executed[0][key]) / math.log(widths[1] / widths[0])
+            assert v.power == 2 and v.rms - grad == statistics[label] * Fraction(1, 2)
+            assert abs(slope - float(statistics[label].get("width"))) < 0.05
+        assert (Kind.SECOND_MOMENT, name, TRAINED) not in rows
 
 
 def test_init_gradient_behind_a_normaliser_is_its_own_row():

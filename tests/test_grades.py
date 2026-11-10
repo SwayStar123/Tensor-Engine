@@ -234,3 +234,16 @@ def test_a_shared_eps_tracks_the_smallest_quantity():
     _, b, _, error = scale.moments()
     assert error is None and Mono().le(b) is False and b.le(Mono())
     assert SHARED_DAMPING in reading.assumes and reading.eps == b
+
+
+SINGLY_DAMPED = [t for t in TRANSFORMS if t.executable and t.damping is not None and len(t.damping) == 1
+                 and len(t.output.powers_of(t.damping[0])) == 1]
+
+
+@pytest.mark.parametrize("transform", SINGLY_DAMPED, ids=str)
+def test_a_step_reads_its_damped_quantity_at_its_power(transform):
+    """`Expression.powers_of`: where eps dominates the one quantity it is added to, the step scales as eps to the
+    step's power of that quantity (0: a renormalised step does not read it)."""
+    (power,) = transform.output.powers_of(transform.damping[0])
+    steps = [_run(transform, _square(), 1.0, 1.0, eps).square().mean().sqrt().item() for eps in (1e6, 1e8)]
+    assert abs(np.log(steps[1] / steps[0]) / np.log(100) - float(power)) < 0.02

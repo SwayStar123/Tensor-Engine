@@ -574,7 +574,6 @@ def test_executed_transforms_come_from_the_transform_classes():
     """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
     and transposes both parts."""
     from tensor_engine.calculus import Elementwise, Grafted, executed_transforms
-    from tensor_engine.calculus import executed_transforms
     assert tuple(t.name for t in executed_transforms()) == (
         "sgd", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "muon", "shampoo", "soap",
         "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms", "muon_rows_moment_rms",

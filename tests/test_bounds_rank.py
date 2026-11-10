@@ -4,11 +4,11 @@ import pytest
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
-from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Orthogonal, Sphere
+from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.rules import update_gains
-from tensor_engine.update_norms import ADAMUON
+from tensor_engine.update_norms import ADAMUON, PostSecondMoment
 from tests.tp_models import dense_tanh_mlp
 
 
@@ -93,3 +93,43 @@ def test_a_users_rank_one_linear_muon_is_refused():
     with pytest.raises(ValueError, match="only the polar branch applies"):
         Chain(Orthogonal(branch="linear")).with_settings(rank="one")
     assert Chain(Orthogonal(branch="linear")).with_settings(moving=True, rank="one").transform.branch == "polar"
+
+
+POLAR_MOMENT = PostSecondMoment(Orthogonal(orthogonaliser="exact_polar"))
+
+
+def _post_moment_rms(n: int, eps: float) -> float:
+    """RMS of the executed post-moment's first step on a rank-one n x n gradient at ``eps``."""
+    import torch
+    gen = torch.Generator().manual_seed(0)
+    g = torch.outer(*(torch.randn(n, generator=gen, dtype=torch.float64) for _ in range(2)))
+    return POLAR_MOMENT.execute(g, {}, 1, (0.9, 0.95), eps).square().mean().sqrt().item()
+
+
+def test_a_rank_one_step_past_its_executed_damping_is_refused():
+    """The resolved eps tracks sqrt(V) at full rank (n^-1/2); at rank one the polar entries and sqrt(V) are n^-1, so the
+    executed eps dominates: the step's entries fall as n^-1/2 (executed below) where the rank-one control, at its own
+    eps, keeps them O(1) with an unchanged gain declaration. No gain reading gives that lift: refused."""
+    optimizer = Chain(Grafted(POLAR_MOMENT, Identity(memory_class="fixed")))
+    d = derive_for(mlp(biases=False), optimizer)
+    r = d.params["W_h1"]
+    executed, at_one = optimizer.eps(r, ONE), optimizer.with_settings(moving=True, rank="one").eps(r, ONE)
+    widths = (64, 256)
+    slope = np.log(_post_moment_rms(widths[1], widths[1] ** float(executed.get("width")))
+                   / _post_moment_rms(widths[0], widths[0] ** float(executed.get("width")))) / np.log(4)
+    assert abs(slope - float(at_one.get("width") - executed.get("width"))) < 0.05
+    with pytest.raises(ValueError, match="damping regime"):
+        rank_one_lifts(d, "width")
+    with pytest.raises(ValueError, match="damping regime"):
+        bounds(d, d, "width", True)
+
+
+def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
+    """AdaMuon's inner post-moment is past its damping at rank one too, but the step is renormalised to its RMS (degree
+    0 in every damped quantity, `grades.Expression.powers_of`): its lift stands."""
+    d = derive_for(mlp(biases=False), ADAMUON)
+    r = d.params["W_h1"]
+    assert ADAMUON.eps(r, ONE).get("width") > ADAMUON.with_settings(moving=True, rank="one").eps(r, ONE).get("width")
+    output, damping = ADAMUON.records_for(r.param, r.geometry)
+    assert all(output.powers_of(q) == {0} for q in damping)
+    assert rank_one_lifts(d, "width")["W_h1"] != 0

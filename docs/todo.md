@@ -64,8 +64,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   declared P_eff (only normalised spheres are checked, `test_bounds_rank.py`). Raw Shampoo2's per-seed slopes at
   widths 32 / 128 spread from -1.35 to 0.66 over 8 seeds (unexplained; its s^-1 map weights the smallest singular
   values), too wide to test -1/2 without a variance-controlled design.
-  Open (O-1a): input scale and clock of second moments of other than the raw gradient (`nongradient_second_moment`:
-  post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding.
+  Open (O-1a): input scale and clock of second moments of other than the raw gradient's squares
+  (`second_moment_statistics`: post-moment Q(G)^2, Shampoo / SOAP Grams), now undetermined in range and compounding;
+  a rank-one lift across a damping-regime change (`bounds._refuse_damping_change`) is refused, not derived.
 - **Optimizer-calculus upgrade follow-ups (task 79).** Grades, α, clocks, fixed-β certificates and exact polar landed;
   open: formalise what the fixed-memory rules state (p16, fast-state diffusion limit, polar PD), quintic Muon under an
   isotropic law, mixed fixed/slow clocks, typed claims. → `research/optimizer_calculus.md` "Open (task 79)"; SCG items

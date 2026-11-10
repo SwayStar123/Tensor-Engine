@@ -29,9 +29,10 @@ READOUT_ENTRIES = Stated(
     "to the readout's tensors (the loss gradient, softmax minus one-hot, and what is affine in it), where it does not "
     "hold.")
 INSTANTANEOUS_SQUARE = Stated(
-    "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (exact at the "
-    "first step up to the factor 1 - beta2); its time average over ~1 / (1 - beta2) steps narrows the spread of v, "
-    "which this law does not credit, so v's fractions and windows are those of a square of the gradient law.")
+    "instantaneous second moment", "Adam's v is read as one step's squared gradient, v ~ g^2 entrywise (a factored "
+    "statistic: the sum of its fan's squares, n g^2; exact at the first step up to the factor 1 - beta2); its time "
+    "average over ~1 / (1 - beta2) steps and a sum's average narrow the spread of v, which this law does not credit, "
+    "so v's fractions and windows are those of a square of the gradient law.")
 MEAN_LOSS = Stated(
     "mean loss", "The loss is the mean over the step's B tokens: backward tensors carry 1/B on the derivation's "
     "per-token scale, and a parameter gradient's batch/token factor is the root second moment of its minibatch mean "
@@ -68,7 +69,7 @@ class Kind(Enum):
     EFFECTIVE_WEIGHT = "effective weight"  # multiplier * stored weight (materialised by `codegen`'s parametrisation)
     GRADIENT = "gradient"                  # gradient of the stored weight
     UPDATE = "update"                      # stored weight's change per step
-    SECOND_MOMENT = "second moment"        # Adam's v ~ g^2 of the stored gradient (`INSTANTANEOUS_SQUARE`)
+    SECOND_MOMENT = "second moment"        # a stored statistic of g^2 of the stored gradient (`INSTANTANEOUS_SQUARE`)
 
 
 class Regime(Enum):
@@ -110,11 +111,13 @@ def _times(*factors: Scale | Undetermined) -> Scale | Undetermined:
 
 
 def _stored(name: str, kind: Kind, regime: Regime, rms: Scale | Undetermined, factor: Mono | Undetermined,
-            axes, assumes: tuple[Stated, ...], power: int = 1) -> Stored:
-    """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`)."""
+            axes, assumes: tuple[Stated, ...], power: int = 1, label: str | None = None) -> Stored:
+    """A parameter's stored tensor of exponent ``rms`` times a schedule ``factor`` along ``axes`` (`scheduled`);
+    ``label``: which of its several tensors of a kind."""
     q = scheduled(rms, factor, axes)
-    return (Stored(name, kind, regime, q, name, power, assumes=assumes) if isinstance(q, Undetermined)
-            else Stored(name, kind, regime, q.exponent, name, power, q.open, assumes))
+    row = name if label is None else f"{name} {label}"
+    return (Stored(row, kind, regime, q, name, power, assumes=assumes) if isinstance(q, Undetermined)
+            else Stored(row, kind, regime, q.exponent, name, power, q.open, assumes))
 
 
 def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -167,15 +170,19 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         grads = {Regime.TRAINED: r.grad}
         if r.grad_init is not None and r.grad_init != r.grad:
             grads[Regime.INIT] = r.grad_init
-        transform = optimizer.transform_for(r.param, r.geometry)
-        keeps_v, other = transform.keeps_second_moment, transform.nongradient_second_moment
+        statistics = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
         for regime, grad in grads.items():
             stored_grad = _times(grad, alpha)
             out.append(_stored(name, Kind.GRADIENT, regime, stored_grad, batch, axes, moments))
-            if keeps_v:
-                v = stored_grad if other is None else Undetermined(f"{name}: {other}; its scale is not derived")
+            if isinstance(statistics, str):
+                v = Undetermined(f"{name}: {statistics}; its scale is not derived")
                 out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2))
-        if keeps_v and other is None:
+                continue
+            for label, summed in statistics:     # a sum of `summed` squares: the root's law variable is sqrt(summed) g
+                v = _times(stored_grad, summed * Fraction(1, 2))
+                out.append(_stored(name, Kind.SECOND_MOMENT, regime, v, batch, axes, moments, power=2,
+                                   label=label if len(statistics) > 1 else None))
+        if statistics and not isinstance(statistics, str):
             stated.append(INSTANTANEOUS_SQUARE)
         out.append(_stored(name, Kind.UPDATE, Regime.TRAINED, _times(r.mu, over_alpha), step, axes, schedule))
     return tuple(out), tuple(dict.fromkeys(stated))

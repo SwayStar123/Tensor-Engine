@@ -50,9 +50,13 @@ in `tests/test_generality_audit_<area>.py`.
   by part, whether an uncorrected V sits in its damping (`uncorrected_damped_moment`, from
   `second_moment_bias_corrected`: default False, checked against the executed step); Grafted ORs its parts (sizing
   stays the norm's), so a corrected direction moment no longer refuses and an uncorrected one is no longer hidden by an Adam
-  norm. A moment of other than the raw gradient's squares (`nongradient_second_moment`: PostSecondMoment's Q(G)^2,
-  Shampoo / SOAP Gram statistics with fan aggregation) gets an `Undetermined` range row and compounding conditions,
-  not g^2. Open: derive each such moment's input scale and clock.
+  norm. Each transform declares its stored statistics (`second_moment_statistics`: per statistic, how many squares
+  one entry sums; or why it is not a sum of the gradient's squares: PostSecondMoment's Q(G)^2, Shampoo / SOAP Grams,
+  then an `Undetermined` range row and compounding conditions). Re-review (r2) fix: Adafactor's executor stores R and
+  C as sums of g^2 over the fan-in and fan-out, so each is a range row of law variable sqrt(n) g (the hidden matrix's
+  n^-1/2, not g's n^-1, matching the executed width slope 1 of each sum); compounding keeps its freeze onset (1 -
+  beta2 alone) and leaves flush / eps undetermined (one square's law). Open: derive the non-square moments' input
+  scale and clock.
 - **covers**: nGPT preset (Adam on `ROW_SPHERE_RAW`), HyperP / synthesis sphere edges, LAMB.
 - **evidence**: `test_range_lists_the_executed_second_moment[sphere(adam, raw)|sphere(adam)|lamb]`.
 - **files**: `calculus.py`, `relative.py`, `precision/range.py`, `compounding.py:248`.
@@ -126,8 +130,8 @@ in `tests/test_generality_audit_<area>.py`.
 ## O-1c
 - **fixed:** Raw spheres inherit the inner second-moment-sized declaration. Their output grades, first/second clocks
   and memory class are unchanged, hence the same SDE equations give exactly the inner hybrid Adam lr and beta-gap
-  exponents. The hybrid refusal now tests whether the step is second-moment-sized, independently of the state
-  declaration.
+  exponents. The hybrid refusal tests the retained state (`keeps_second_moment`): a hybrid clock needs a running second
+  moment to schedule, whatever sizes the step.
 - **evidence**: `test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam`.
 - **files**: `sde.py`.
 ## S-1
@@ -167,8 +171,15 @@ in `tests/test_generality_audit_<area>.py`.
   at widths 32 / 128). Only the rank-one control moves settings with the rank (`with_settings(moving=True)`,
   `Transform.at_rank`: linear-branch Orthogonal is polar, `resolved`'s rule); a user's setting is still refused. AdaMuon keeps its lower bound; one-position Adam
   has zero difference. Controls use rank-one derivations, not hand exponents. Each `Bound` names the parameters and
-  lifts it rests on and carries the resolved rank reading's premise as `stated`.
-- **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio).
+  lifts it rests on and carries the resolved rank reading's premise as `stated`. Re-review (r2) fix: the rank-one
+  control reads its own eps, the execution the resolved one; where the resolved eps outgrows the quantity it damps at
+  rank one (`Optimizer.eps` at both readings) and the step reads that quantity's size (`Expression.powers_of` of a
+  damped node nonzero), the lift is refused: Grafted(PostSecondMoment(exact polar), SGD) at rank one has eps n^-1/2
+  over sqrt(V) ~ n^-1, executed entries n^-1/2 where the control keeps O(1). AdaMuon's renormalised step reads no
+  damped size (powers 0), so its lift stands.
+- **evidence**: `tests/test_bounds_rank.py` (control derivations incl. spheres and linear Muon; executed action ratio;
+  the damping-regime refusal with its executed slope), `tests/test_grades.py`
+  (`test_a_step_reads_its_damped_quantity_at_its_power`).
 - **files**: `bounds.py`, `calculus.py`, `assumptions.py`, `update_norms.py`, `tests/test_bounds_rank.py`, `tests/test_conformance.py`.
 ## F-1
 - **narrow**: `validate.py:824` module conformance backprops the output sum (rank-one head gradient; measured 1 vs 4

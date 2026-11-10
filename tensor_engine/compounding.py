@@ -15,7 +15,7 @@ from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from .calculus import Optimizer
-from .exponents import Mono
+from .exponents import ONE, Mono
 from .formats import Format
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .sde import B, D, TrainingScale, Undetermined, parameter_schedules
@@ -247,14 +247,18 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
             gradient = _sum(gradient, Undetermined(error) if error else b)
             assumes.append(dominance)
         moments = (None, None, None)
-        transform = optimizer.transform_for(r.param, r.geometry)
-        if transform.nongradient_second_moment is not None:
-            moments = (Undetermined(f"{name}: {transform.nongradient_second_moment}; its v's scale and clock are not "
-                                    "derived"),) * 3
-        elif transform.keeps_second_moment:
+        statistics = optimizer.transform_for(r.param, r.geometry).second_moment_statistics(r.geometry)
+        if isinstance(statistics, str):
+            moments = (Undetermined(f"{name}: {statistics}; its v's scale and clock are not derived"),) * 3
+        elif statistics:
+            # freezing reads 1 - beta2 alone; flush and eps read one square's law, which a sum of several does not have
             decay = _exponent(rule.one_minus_beta2, f"{name}: 1 - beta2")
             half = decay if isinstance(decay, Undetermined) else decay / 2
-            moments = (decay, _sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half))
+            summed = ", ".join(f"{label} of {count} squares" for label, count in statistics if count != ONE)
+            flush, eps = ((_sum(gradient, half), _sum(_exponent(rule.eps, f"{name}: eps"), half)) if not summed else
+                          (Undetermined(f"{name}: its v sums squares ({summed}); one square's flush law does not "
+                                        "apply"),) * 2)
+            moments = (decay, flush, eps)
             assumes.insert(0, GAUSSIAN_GRADIENT_ENTRIES)
         out[name] = GroupExponents(_update(name, rule, r, optimizer, gradient, gain), -B, *moments,
                                    tuple(dict.fromkeys(assumes)))

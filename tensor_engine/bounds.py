@@ -115,7 +115,8 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
     through the optimizer's own lr (stored update - lr: `Chain.lr`'s transform entry, or a manifold's, e.g. a normalised
     sphere's radius, whatever the rank). Only the rank varies: a one-use step's P_eff is the declared one under both
     readings (a run below it is a misdeclaration to catch, not a lift), so it cancels unless the readings differ in a
-    P_eff-diluted (sign) structure, refused. The rank-one reading moves the settings a transform's rules tie to its rank
+    P_eff-diluted (sign) structure, refused; so is a damping-regime change (`_refuse_damping_change`). The rank-one
+    reading moves the settings a transform's rules tie to its rank
     (`Transform.at_rank`: linear-branch Orthogonal is polar at a fixed rank), which a user's own setting would not."""
     if d.row_steps is None:
         raise ValueError("rank-one first-step bounds need the derivation's executed optimizer")
@@ -125,6 +126,7 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
     for name, r in d.params.items():
         if r.mu is None:
             continue
+        _refuse_damping_change(name, r, optimizer, one_optimizer, axis)
         fi, fo = r.geometry.read_fan_in, r.geometry.fan_out
         readings = [(opt, opt.structure_for(r.param, r.geometry), opt.rank_for(r.param, r.geometry))
                     for opt in (one_optimizer, optimizer)]
@@ -143,6 +145,20 @@ def rank_one_lifts(d, axis: str) -> dict[str, Fraction]:
         if lift != 0:
             lifted[name] = lift
     return lifted
+
+
+def _refuse_damping_change(name, r, optimizer, one_optimizer, axis: str) -> None:
+    """The rank-one control reads its own eps, the execution keeps the resolved one: where that outgrows the quantity it
+    damps at rank one (`Optimizer.eps` tracks it), the rank-one step is in its damped regime, so a step reading a
+    damped quantity's size (`grades.Expression.powers_of`) has a lift no gain reading gives."""
+    executed, at_one = optimizer.eps(r, ONE), one_optimizer.eps(r, ONE)
+    if executed is None or at_one is None or executed.get(axis) <= at_one.get(axis):
+        return
+    output, damping = optimizer.records_for(r.param, r.geometry)
+    if damping is not None and any(output.powers_of(q) != {0} for q in damping):
+        raise ValueError(f"{name}: at rank one its executed eps ({executed}) outgrows the quantity it damps ({at_one}) "
+                         f"along {axis}, and its step reads that quantity's size: the first-step lift across the "
+                         "damping regime is not derived")
 
 
 def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
