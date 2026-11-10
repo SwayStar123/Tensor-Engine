@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
+from ..assumptions import DETERMINISTIC_LOSS_GRADIENT, INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
 from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
@@ -252,7 +252,8 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. The engine "
                "reads this claim for a norm only where the graph shows the width-limit counterpart: u flips under a "
                "random source's sign that leaves x even (a fresh readout's), so E[U X] = 0 and cos^2(u, x) -> 0 "
-               "(P39's executed radial share; a loss input of no growing dim read as deterministic moments); "
+               "(P39's executed radial share; a loss input of no growing dim read as deterministic moments, the "
+               "stated `deterministic loss gradient at init`); "
                "elsewhere the term is upper_only. "
                "In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
                "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
@@ -1280,7 +1281,8 @@ _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SIL
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
-               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED},
+            **{key: DETERMINISTIC_LOSS_GRADIENT for key in STRUCTURAL if key[:2] == ('norm', 'backward')}}
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 

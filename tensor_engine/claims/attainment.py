@@ -233,7 +233,7 @@ class InitStructure:
     def _gradient_sweep(self) -> dict[str, provenance.Parity]:
         """Each tensor's loss gradient at init: its parity under the exact flips (absent: identically zero), swept
         back from the loss (`Primitive.backward_parity`). A loss input of no growing dim is finitely many moments,
-        deterministic in the width limit (the Tensor Programs readout): an even gradient; one that grows has a
+        deterministic in the width limit (stated: `DETERMINISTIC_LOSS_GRADIENT`): an even gradient; one that grows has a
         gradient generic in it. A stream's other layers apply Jacobians generic in it."""
         if self._gradients is not None:
             return self._gradients

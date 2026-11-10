@@ -956,6 +956,14 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
 
+DETERMINISTIC_LOSS_GRADIENT = Stated(
+    "deterministic loss gradient at init",
+    "a loss input of no growing dim is read as finitely many moments, deterministic in the width limit (the Tensor "
+    "Programs readout), so its gradient flips under no random source: what lets a norm's output gradient be odd "
+    "against its input (`attainment.InitStructure.gradient_odd_against_input`) and its backward lower bound be read "
+    "(`rms_norm_backward_lower_init`); an output fluctuating at Theta(1) makes the loss gradient a random function of "
+    "the readout, outside this reading")
+
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
     "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, gelu_tanh, relu6, "
