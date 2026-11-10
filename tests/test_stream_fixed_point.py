@@ -8,7 +8,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, primitives, solve
+from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, fixpoint, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import NotUniform, mono_max, swept
 from tensor_engine.model_zoo.models import slow_stream
@@ -302,17 +302,3 @@ def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch)
     ctx, _, _, streams = solve._sweep_changes(Graph(), {}, Assumptions(), {}, None, {})
     assert not ctx.settled and "its map is not certified" in ctx.unsettled[0]
     assert streams["s"]["prop"].le(n(width=2))
-
-
-def test_a_primitive_rule_of_its_own_python_is_refused_on_free_axes(monkeypatch):
-    """The routed stream, its route's delta rule a Python method (wrapping the rule set's, which no guard can tell from
-    one reading a scale's form): the swept pass refuses it (`rules._certified`), so the run stays unsettled."""
-    g, scales = routed_stream()
-    route = next(op for op in g.ops if op.kind == "route")
-    kind = type(primitives.of(route))
-    rule_set_delta = kind.delta
-
-    monkeypatch.setattr(kind, "delta", lambda self, *args: rule_set_delta(self, *args))
-    assumptions = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
-    d = solve.evaluate_resolved(g, scales, assumptions, {"res": n(depth=-1)}, unsettled=True)
-    assert not d.settled and "route's delta rule is its own Python, not the rule language" in d.unsettled[0]

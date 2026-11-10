@@ -4499,7 +4499,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         kept: it is tried once outside a proof). A cheaper solve of the changes that moved, the others held, filters
         first: its refusal refuses, its solution is discarded (the sweep's monotonicity in the held changes is
         unchecked). The concrete sweep at the solution checks only that it is a fixed point: that it is the least rests
-        on the certified extraction (`rules._certified`, `exponents.free`) and `fixpoint`'s elimination. Inside an
+        on the certified extraction (`exponents.free` over rule-set rules) and `fixpoint`'s elimination. Inside an
         enclosing proof (`swept`) a ``final`` refusal refuses that proof: a slice could solve."""
         if refusal:
             return None
