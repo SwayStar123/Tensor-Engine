@@ -36,21 +36,23 @@ E Z² = ρQ + ρ²P, 0 ≤ P ≤ Q, so its mean square is within [1, 1 + ρ] of 
 order within [(1 − √ρ)₊², (1 + √ρ)²], both sharp. `RANDOM_BACKWARD_INDEPENDENCE` said the Z-dot term neither exceeds
 nor cancels the CLT term and was proved only for single use: the ordered upper end has it exceed the CLT term for ρ > 1,
 and a square W used transposed in the forward pass (a tied use) then forward, loss |h − c|²/2, cancels it to 1/2 at
-c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs 1 + ρ = 3 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
+c = 2 (5/2 at c = 0). Executed (32 draws, width 512): 3.014 vs the exact finite-width mean 1 + ρ − 1/n = 2.998 at ρ = 2; 0.506 vs 1/2; 2.510 vs 5/2
 (`tests/test_transpose_bounds.py`). The statement is corrected; Lean proves the algebraic cores (`transpose_sandwich`,
 `transpose_unordered`), not the limit row map's form, so nothing is discharged.
 
-## 2026-11-10 — A norm's output gradient at init has a Theta(1) radial share, not 1 over n
+## 2026-11-10 — A norm's output gradient at init can have a Theta(1) radial share, not 1 over n
 
 P39: y feeding a fixed set of matrices each used forward before transposed has radial share s ≤ 1 − Π_w (1 + ρ_w)⁻¹,
-sharp (one square consumer 1/2, two 3/4); the sum bound R/(1 + R) needs every consumer's forward directions independent
+sharp (one square consumer 1/2, two 3/4; a backward not built from the output, e.g. a cubic loss on A y, keeps it
+~1/n); the sum bound R/(1 + R) needs every consumer's forward directions independent
 of every consumer's transpose Gaussians. `claims.norm` said "init: ~1/n" and `rms_norm_backward_lower_init` gave
 u = W^T δ as its uncorrelated example even when δ is built from W y. Executed RMSNorm (32 draws, width 512): share 0.495
 / 0.746 against 1/2 / 3/4 (sum bound 2/3 rejected), the norm backward keeping 0.505 / 0.254 of its bound against 1 − 1/n.
 The exponent reading stands (the gap Π_w (1 + ρ_w)⁻¹ is Θ(1) for fixed consumers); the statements are corrected and
-`radial_share_bound` proves the Hilbert-space core. Open: the coefficient certificate's norm backward and the
-first-step constant still read an uncorrelated gradient (removed share r(2 − r)/n); the graph does not yet decide when u
-is built from W y.
+`radial_share_bound` proves the Hilbert-space core. The attainment table now reads `rms_norm_backward_lower_init` only
+where the gradient at the norm's output flips under a random source leaving its input even (`STRUCTURAL`, a gradient
+parity sweep): the two-consumer witness reads upper_only, a fresh readout stays lower. Open: the coefficient
+certificate's norm backward and the first-step constant still read an uncorrelated gradient (removed share r(2 − r)/n).
 
 ## 2026-11-10 — A nonzero Z-dot coefficient does not make the limit non-Gaussian
 
