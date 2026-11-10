@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Three of the four "duplicate" assumptions are not entailed; Muon's capture never entailed attainment
+
+Task 118. Checked at the same use, through executed ops (`tests/test_entailment.py`):
+- the saturated Newton–Schulz branch does not imply `orthogonal_flat_spectrum`: singular values 1 (x4) and 1e-4 (x4)
+  keep half the directions in the branch, and the output's singular values are 0.765 vs 0.024. Only ||O||_F^2 ~ r follows;
+- balanced exposure contradicts `routed member selected every step` (selected at 0.231 of steps at N = 64, k = 2, P = 8);
+- `orthogonal input-covariance capture` => `attained step magnitude` (prose) was false: kappa_in is scale-free (gradient
+  scaled 1e-9 below eps: step 1.91 -> 0.081, capture 1.02 -> 1.007). Muon matrices now state attainment.
+- `attained step magnitude` does imply `damped normalisation floor` at `Ops.orthogonalise` (claim
+  `attained_damping_floor`): the one proved entailment. Net -0.17 instances per model, not the 0.5–0.9 estimated.
+
 ## 2026-11-10 — Independent gradients hold the decay radius only when centred
 
 Review of P46. `weight_decay_equilibrium` claimed K_a = Theta(1) for W-independent i.i.d. gradients through a

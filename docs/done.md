@@ -1,4 +1,9 @@
 # Done
+- **Proved entailment and descriptor betas (task 118, 2026-11-10).** `Stated.entails` needs a Lean claim and one
+  per-parameter rule drops the child (deduplicated, reported apart from rungs): `damped normalisation floor` beside
+  `attained step magnitude` (`attained_damping_floor`); the other three analysed pairs are not entailed, and Muon's
+  capture no longer hides attainment. Base betas / eps live on the descriptor and `Rule.base`, the only source of
+  executed betas; `adam_clock_bound` discharges the moving-beta bound there, with an eps floor against underflow.
 - **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
   the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
   transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed

@@ -4,7 +4,11 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-08)
+## Current beliefs (summary; updated 2026-11-10)
+
+Entailment between stated assumptions counts only with a Lean implication at the same use; of the four analysed
+duplicates only `attained step magnitude` => `damped normalisation floor` holds, and Muon's capture never entailed
+attainment ([log](findings_log.md#2026-11-10--three-of-the-four-duplicate-assumptions-are-not-entailed-muons-capture-never-entailed-attainment)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
