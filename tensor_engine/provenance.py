@@ -570,21 +570,19 @@ GIVEN_INPUT = Stated(
 
 GRAM_ACROSS_POSITIONS = Stated(
     "a shared input's Gram across positions",
-    "averages whose operands meet across positions through one graph input (`Dependence.across`; for the delta "
-    "rule's keys and values the second moment is bounded below by the Gram's rank, "
-    "claims.DELTA_RULE_SHARED_PROJECTION) are read coherent, attained while that input's Gram across positions is "
-    "Theta(1) in mean square: exact in rank through linear and per-position-scaled maps of a fixed-size input (one-hot "
-    "ids: E[C_sr^2] = sum_v p_v^2, a constant), and through a nonlinear map an assumption on the data and the map's "
-    "kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves the reading an upper bound. A score-value "
-    "covariance read (`Assumptions.across_overlaps`; P36, results/pro_checks/p36_check.md) needs one normed input h "
-    "(|h|^2 = n) of fresh i.i.d. Gaussian q, k, v maps (`score_input`), bounded scores and a stated value_independence; "
-    "it holds along a ray, exponents only: the crossover (the values' common part against var(scores) P) sits at a "
-    "constant the theory leaves undetermined, and Theta(1) scores need head dim > 32 lambda for its upper constant. "
-    "An average whose init moment carries the meeting (`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 "
-    "((1 - rho) E sum_s p_s^2 + rho E M^2), rho the values' mean correlation across positions (ids: the chance two "
-    "positions hold one id) and M the row mass: exact for exchangeable positions and weights independent of the "
-    "values' Gram (`softmax.SCORE_ROWS`); self-attention over repeated ids also repeats their scores, which that law "
-    "drops, and it omits the score-value covariance")
+    "averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "
+    "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
+    "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant; the delta "
+    "rule's bound, claims.DELTA_RULE_SHARED_PROJECTION), and through a nonlinear map an assumption on the data and "
+    "the kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance "
+    "read (`Assumptions.across_overlaps`; p36, claims.attention_score_scale_moment) needs one normed input of fresh "
+    "i.i.d. Gaussian q, k, v maps (`score_input`; P its Gram's effective rank), bounded scores and a stated "
+    "value_independence beta; it holds along a ray, exponents only, the crossover (the values' common part against "
+    "var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries the meeting "
+    "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
+    "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
+    "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
+    "and it omits the score-value covariance")
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -781,8 +779,7 @@ def _fresh_map(t: Tensor, graph: Graph) -> tuple[Tensor, Param] | None:
     """(x, W) where ``t`` is, through value-preserving ops, one matrix use of x by a fresh random parameter W: drawn
     i.i.d. Gaussian at init (not zero, constant, rescaled, pretrained, held, another law) and read by no other op (not
     tied)."""
-    from .primitives import of
-    from .primitives.base import value_path
+    from .primitives import of, value_path
     op = value_path(t)[0].producer
     if op is None or not of(op).applies_matrix or op.param is None:
         return None
@@ -795,8 +792,7 @@ def _fresh_map(t: Tensor, graph: Graph) -> tuple[Tensor, Param] | None:
 def score_input(graph: Graph, logits: Tensor, values: Tensor) -> Tensor | None:
     """P36's input H of an average: the values a fresh random map of H, the logits a pairwise contraction of two more
     (distinct parameters), and H exactly normed at init (`Primitive.renormalises_output`); None otherwise."""
-    from .primitives import of
-    from .primitives.base import value_path
+    from .primitives import of, value_path
     op = value_path(logits)[0].producer
     if op is None or not of(op).contracts_pairs:
         return None

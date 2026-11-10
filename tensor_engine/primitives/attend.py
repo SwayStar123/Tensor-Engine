@@ -118,7 +118,8 @@ class Attend(Primitive):
         # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
         # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`), or,
         # met only across the keys through one input of a derived overlap, that part or the score-value covariance
-        # sd(logits) P^1/2 (the logits' scale xs[2]; P36, `provenance.GRAM_ACROSS_POSITIONS`)
+        # sd(logits) P^1/2 (the logits' scale xs[2]; p36, claims.attention_score_scale_moment,
+        # `provenance.GRAM_ACROSS_POSITIONS`)
         forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1), mean=Sum(
             Input(1), If(COHERENT_AVERAGE, If(Absent(Var("across_overlap")), common_part(softmax.VISIBLE, "aligned"),
                                               Cat(VALUES_COMMON, Sum(Input(2), Var("across_overlap")))),

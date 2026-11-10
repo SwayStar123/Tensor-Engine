@@ -3298,7 +3298,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)
     if assumptions.across_overlaps is None:
-        assumptions = replace(assumptions, across_overlaps=across_overlaps(graph))
+        coherent = set(assumptions.coherent_averages)
+        derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
+        assumptions = replace(assumptions, across_overlaps=derived)
     elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - set(assumptions.coherent_averages)):
         raise DerivationError(f"across_overlaps names averages not read coherent (`coherent_averages`): {ignored}")
     inferred_means = dict(broadcast_parameter_means(graph))

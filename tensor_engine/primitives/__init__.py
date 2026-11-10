@@ -9,7 +9,7 @@ from .. import rules
 from .act import Act
 from .add import Add
 from .attend import Attend
-from .base import Primitive
+from .base import Primitive, value_path
 from .bias import Bias
 from .concat import Concat
 from .contract import Contract
