@@ -246,6 +246,25 @@ class Reshape(Gather, Primitive):
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 
+    def read_region(self, op, index):
+        # `run`'s index map, in its order: a select of a feature range (a position index after it only narrows the
+        # read), or one index on an axis of exact extent; a permutation, regroup or identity reads every entry
+        attrs, x = op.attrs, op.inputs[0]
+        if {"physical_identity", "order", "physical_shape"} & set(attrs):
+            return None
+        if "physical_index" in attrs:
+            position, i = attrs["physical_index"]
+            layout = x.physical_layout or x.dims      # no recorded layout: the features trail, counted from the end
+            entry = layout[position] if -len(layout) <= position < len(layout) and (
+                x.physical_layout is not None or position < 0) else None
+            n = entry.extent if isinstance(entry, Dim) else None
+            if n is None or not isinstance(i, int):
+                return None
+            return {position % len(layout) - len(layout): (Fraction(i % n, n), Fraction(i % n + 1, n))}
+        if not attrs.get("select"):
+            return None
+        return {k - len(x.dims): (Fraction(lo), Fraction(hi)) for k, (lo, hi) in attrs["select"].items()}
+
     def entry_tail(self, op, tails):
         # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
         # kept. A regroup keeps the entries, independent along a dim whose coordinate it keeps (`local_along`: the

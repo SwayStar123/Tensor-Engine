@@ -67,7 +67,7 @@ from typing import NamedTuple
 import highspy
 import numpy as np
 
-from . import copies, crossover, measurable, parts, primitives, rule_memo, rules
+from . import copies, crossover, measurable, noncancellation, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
@@ -315,6 +315,9 @@ class Derivation(DesiderataReport):
     # ("grad", tensor) / ("param", parameter) -> its gradient's (attained part, rest): read through `gradient_parts`
     grad_parts: dict[tuple[str, str], tuple[Scale | None, Scale | None]] | None = field(default=None, compare=False,
                                                                                        repr=False)
+    # its keys whose co-leading attained contributions are certified not to cancel, with the certificate (set with it)
+    noncancelled: dict[tuple[str, str], noncancellation.Certificate] | None = field(default=None, compare=False,
+                                                                                    repr=False)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`_EvalContext.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
@@ -1127,29 +1130,34 @@ def gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, S
             raise DerivationError(f"no gradient parts: the derivation did not settle ({'; '.join(d.unsettled)})")
         from .claims.core import unlogged
         with unlogged():                       # re-reads the evaluation's rules
-            d.grad_parts = _gradient_parts(d)
+            d.grad_parts, d.noncancelled = _gradient_parts(d)
     return d.grad_parts
 
 
-def _gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, Scale | None]]:
+def _gradient_parts(d: Derivation) -> tuple[dict, dict]:
+    """`gradient_parts` and `Derivation.noncancelled`."""
     graph = d.graph
     paths = _attained_paths(graph, d.assumptions, {n for n, p in graph.params.items() if p.zero_init})
     ctx, fwd, change, _ = _sweep(graph, d.scales, d.assumptions, d.evaluated_factors)
-    grad, uses, _, _ = _gradients(graph, d.scales, ctx, fwd, change, paths)
+    certified: dict = {}
+    grad, uses, _, _ = _gradients(graph, d.scales, ctx, fwd, change, paths, certified)
     if not ctx.settled:
         raise Unsettled(tuple(ctx.unsettled))
     parts = {("grad", t.name): v for t, v in grad.items()}
     for name, values in uses.items():
-        attained, rest = zip(*values)
-        top = _top(list(attained))
-        parts["param", name] = top, _summed_rest(list(attained), top, _top(list(rest)))
+        attained = [((op, None), v[0]) for op, v in values]
+        top = _top([v for _, v in attained])
+        rest, found = _summed_rest(attained, top, _top([v[1] for _, v in values]))
+        parts["param", name] = top, rest
+        if found is not None:
+            certified["param", name] = found
     whole = ({("grad", name): v for name, v in d.grad.items()}
              | {("param", name): r.grad for name, r in d.params.items() if r.grad is not None})
     wrong = sorted(f"{q} {name}" for (q, name), v in parts.items()
                    if (q, name) in whole and _top(list(v)) != whole[q, name])
     if wrong:
         raise DerivationError(f"the gradient parts of {', '.join(wrong)} do not make up the derivation's gradients")
-    return parts
+    return parts, certified
 
 
 def gradient_attainment(d: Derivation) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
@@ -5138,24 +5146,25 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
 
 
 def _gradients(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, fwd: dict, change: dict,
-               split: AttainedPaths | None = None) -> tuple:
+               split: AttainedPaths | None = None, certified: dict | None = None) -> tuple:
     """The tensors' gradients, each parameter's per-use gradients (`_param_uses`), the parameters zero at the copies'
     symmetric point only (their uses read with the copies broken) and that symmetry (`_copy_symmetry`); with
-    ``split``, as `_backward`'s pairs."""
+    ``split``, as `_backward`'s pairs (and its ``certified``)."""
     acts = _activations(ctx.assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, ctx.assumptions)
-    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry, split=split)
+    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry, split=split, certified=certified)
     uses = _param_uses(graph, grad, acts, ctx, split=split)
     null = set() if symmetry is None else set(graph.params) - set(uses)
     if null:
-        uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx, split=split)[0], acts, ctx, null, split))
+        through, _ = _backward(graph, acts, scales, ctx, split=split, certified=certified)
+        uses.update(_param_uses(graph, through, acts, ctx, null, split))
     return grad, uses, null, symmetry
 
 
 def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None,
                 split: AttainedPaths | None = None) -> dict:
     """The gradient entry scale contributed by each use of a parameter (a shared parameter sums its uses), for
-    ``names`` (default: all). With ``split``, (attained part, rest) pairs: a use not attained in ``split`` or whose
+    ``names`` (default: all). With ``split``, (op, (attained part, rest)): a use not attained in ``split`` or whose
     `param_activation` reads an unattained claim where it fails is all rest."""
     uses: dict[str, list] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
@@ -5173,7 +5182,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
             continue
         if op.output.name not in split.uses or _unattained_inputs(graph, op, used):
             g = None, _top(list(g))
-        uses.setdefault(op.param.name, []).append(tuple(None if v is None else v + gain for v in g))
+        uses.setdefault(op.param.name, []).append((op, tuple(None if v is None else v + gain for v in g)))
     return uses
 
 
@@ -6206,7 +6215,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
               ctx: _EvalContext, seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
-              split: AttainedPaths | None = None) -> tuple[dict, dict]:
+              split: AttainedPaths | None = None, certified: dict | None = None) -> tuple[dict, dict]:
     """Gradient scale of every tensor (the max of its consumers' contributions), and with ``symmetry``
     (`copies.Symmetry`) by (tensor, copy axis) the centered part of every gradient on a copy flow (None: copy-constant;
     else empty). ``seeds``: gradients entering at given tensors instead of the loss's (O(1) at the loss inputs): what is
@@ -6224,7 +6233,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
       update passing the stream's gradient on to the tensor it writes).
 
     With ``split`` (`_attained_paths`) every gradient and centered part is an (attained part, rest) pair
-    (`_split_call`)."""
+    (`_split_call`), and the final sweep's non-cancellation certificates (`_summed_rest`) are added to ``certified``
+    by ("grad", tensor)."""
     from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
@@ -6236,9 +6246,12 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         return values if split is not None else {k: v[0] for k, v in values.items()}
 
     def result(grad: dict, centered: dict) -> tuple[dict, dict]:
+        if certified is not None:
+            certified.update(found)
         return shown(grad), shown(centered)
     for _ in range(MAX_STREAM_ITERATIONS):
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
+        found: dict = {}
+        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, found, seeds,
                                          symmetry, split)
         updated: dict = {}
         for op, stream in stream_of.items():
@@ -6263,12 +6276,13 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 
 
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
-                    ignored: frozenset[str], seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
-                    split: AttainedPaths | None = None):
+                    ignored: frozenset[str], certified: dict, seeds: dict[Tensor, list[Mono]] | None = None,
+                    symmetry=None, split: AttainedPaths | None = None):
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none. Values are lane tuples: one lane,
-    or (attained part, rest) with ``split``."""
+    or (attained part, rest) with ``split``, its gradients' non-cancellation certificates added to ``certified``."""
     n = 1 if split is None else 2
+    # per lane, each contribution's (consumer (op, input index), or None for a seed; its terms)
     contributions: dict[Tensor, list[list]] = {t: [[] for _ in range(n)] for t in graph.tensors.values()}
     parts: dict[tuple, list[list]] = {}           # (tensor, axis) -> centered contributions per lane
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
@@ -6276,23 +6290,28 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     if seeds is None:
         seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
     for t, values in seeds.items():
-        contributions[t][0].extend([v] for v in values)
+        contributions[t][0].extend((None, [v]) for v in values)
         for a in axes(t):
-            parts.setdefault((t, a), [[] for _ in range(n)])[0].extend([v] for v in values)
+            parts.setdefault((t, a), [[] for _ in range(n)])[0].extend((None, [v]) for v in values)
     grad: dict[Tensor, tuple] = {}
     centered: dict[tuple, tuple] = {}
 
-    def lanes(t: Tensor, found: list[list], typical) -> tuple:
+    def lanes(t: Tensor, found: list[list], typical, certify: bool = True) -> tuple:
         """Per lane, the top of its contributions (each a consumer's terms) and the stream's ``typical`` gradient.
         `_summed_rest` compares the contributions only: a skip is its stream update's input edge, already one of them,
-        and ``typical``'s rest lane carries the tie found there."""
-        values = tuple(_top([v for terms in found[k] for v in terms] + ([typical[k]] if typical is not None else []))
+        and ``typical``'s rest lane carries the tie found there. Without ``certify`` (a centered part: centering mixes
+        coordinates along its copy axis) no certificate is read."""
+        values = tuple(_top([v for _, terms in found[k] for v in terms] + ([typical[k]] if typical is not None else []))
                        for k in range(n))
         if split is None:
             return values
         if t in split.unattained:      # the structural pre-pass bounds the attained part
             return None, _top(values)
-        return values[0], _summed_rest([_top(terms) for terms in found[0]], values[0], values[1])
+        attained = [(read if certify else None, _top(terms)) for read, terms in found[0]]
+        rest, certificate = _summed_rest(attained, values[0], values[1])
+        if certificate is not None:
+            certified["grad", t.name] = certificate
+        return values[0], rest
 
     def call(op: Op, g, out: dict) -> tuple[list, list]:
         p = scales[op.param.name] if op.param else None
@@ -6315,7 +6334,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         grad[op.output] = g
         for a in axes(op.output):
             centered[(op.output, a)] = lanes(op.output, parts.get((op.output, a), [[] for _ in range(n)]),
-                                             streams.get((stream_of[op], a)) if op in stream_of else None)
+                                             streams.get((stream_of[op], a)) if op in stream_of else None, False)
         out = [{a: centered[(op.output, a)][k] for a in axes(op.output)} for k in range(n)]
         if split is None:
             results = [call(op, g[0], out[0]) if g[0] is not None else None]
@@ -6330,16 +6349,16 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 if gx is None:                       # no gradient reaches this input (e.g. a stopped one)
                     continue
                 gains = repeated.get((id(op), i))
-                contributions[t][k].append([gx] if gains is None else [gx + gain for gain in gains])
+                contributions[t][k].append(((op, i), [gx] if gains is None else [gx + gain for gain in gains]))
                 for a, c in cx.items():
                     if c is not None:
                         parts.setdefault((t, a), [[] for _ in range(n)])[k].append(
-                            [c] if gains is None else [c + gain for gain in gains])
+                            ((op, i), [c] if gains is None else [c + gain for gain in gains]))
     for t in graph.tensors.values():
         if t.producer is None:
             grad[t] = lanes(t, contributions[t], None)
             for a in axes(t):
-                centered[(t, a)] = lanes(t, parts.get((t, a), [[] for _ in range(n)]), None)
+                centered[(t, a)] = lanes(t, parts.get((t, a), [[] for _ in range(n)]), None, False)
     return grad, centered
 
 
@@ -6364,14 +6383,19 @@ def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: Attained
     return [lanes[:2], lanes[2:]]
 
 
-def _summed_rest(attained: list, top, rest):
-    """``rest``, joined by ``top`` unless one of the ``attained`` contributions is strictly above all others: co-leading
-    ones may cancel (the general non-cancellation theorem is open, gpt-6-pro prompt P48)."""
-    kept = [v for v in attained if v is not None]
-    if len(kept) < 2 or any(all(_strictly_below(o, c) for j, o in enumerate(kept) if j != i)
-                            for i, c in enumerate(kept)):
-        return rest
-    return _top([rest, top])
+def _summed_rest(attained: list, top, rest) -> tuple:
+    """(``rest``, None), ``rest`` joined by ``top`` unless one of the ``attained`` contributions ((consumer, value)
+    pairs, `noncancellation.Read`) is strictly above all others: co-leading ones may cancel (no general theorem,
+    gpt-6-pro prompt P48), unless certified not to (`noncancellation.certificate`; the ones not strictly below the
+    largest: the others, below it on every axis, cannot cancel it), then (``rest``, that certificate)."""
+    kept = [(read, v) for read, v in attained if v is not None]
+    values = [v for _, v in kept]
+    if len(kept) < 2 or any(all(_strictly_below(o, c) for j, o in enumerate(values) if j != i)
+                            for i, c in enumerate(values)):
+        return rest, None
+    peak = _top(values)
+    found = noncancellation.certificate([read for read, v in kept if not _strictly_below(v, peak)])
+    return (rest, found) if found is not None else (_top([rest, top]), None)
 
 
 def _top(values: list) -> Mono | Envelope | None:
