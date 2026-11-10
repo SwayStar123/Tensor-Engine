@@ -259,6 +259,12 @@ class Norm(Primitive):
     def eps_dominated(self, op, z):
         return z[0]
 
+    def unit_l2_over(self, op):
+        over = op.attrs["over"]
+        unit = (op.attrs.get("norm_kind", "rms") == "l2" and op.param is None and over.groups == 1
+                and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
+        return over.extents if unit else None
+
     def renormalises_output(self, op):
         fresh = op.param is None or not (op.param.zero_init or op.param.pretrained)     # a gain starts at a constant
         return op.attrs.get("norm_kind", "rms") == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and fresh

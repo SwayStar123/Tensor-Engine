@@ -106,6 +106,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 109 | Lean build time: module-level cache on R2, incremental checks, lean-beam trial |
 | 110 | fewer assumptions: derive, check or prove what the engine only states |
 | 111 | test-result cache: rerun only the tests whose executed code changed |
+| 112 | dominance-aware attainment: drop what a reading only needs for its unused side |
+| 113 | measurable dependence and sign-flip symmetry, decided from the graph |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

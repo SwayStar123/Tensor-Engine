@@ -238,9 +238,11 @@ class GraphModel(torch.nn.Module):
         return scalar_maps(self.graph, init_provenance(self.graph, self.derivation_init), self.correlated)
 
     def _dependent(self, op: Op) -> list:
-        """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0)."""
+        """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0; a meeting only
+        across positions is carried by an `across_moment` rule's position correlation)."""
         found = self.correlated.get(op.output.name, ())
-        return [c for c in found if not (c.uncorrelated and of(op).dependence(op).sum)]
+        dependence = of(op).dependence(op)
+        return [c for c in found if not (c.uncorrelated and dependence.sum or c.across and dependence.across_moment)]
 
     @cached_property
     def own_rows(self) -> dict[str, OwnRow]:
