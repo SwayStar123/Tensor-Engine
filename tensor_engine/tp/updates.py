@@ -16,11 +16,13 @@ then act as (Tensor Programs IVb):
   output coordinates for Delta W^T).
 
 Updates act at leading order in the width: an entrywise or orthogonalising map is (up to the damping
-eps) invariant to the scale of G, so only G's leading order enters.
+eps) invariant to the scale of G, so only G's leading order enters (its largest that does not cancel,
+`leading_common`).
 """
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -30,7 +32,7 @@ from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser, polar     # Muon's, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
-from .series import (Families, Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, par_mul,
+from .series import (ROUNDING, Families, Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, par_mul,
                      product_origin, sum_origin)
 
 
@@ -46,21 +48,21 @@ class Hyper:
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):
-    """The outer-product factors (D, X) whose product has the largest exponent, as leading-order arrays.
-    Returns arrays, exponents, parities and their shift origin, or None if every product is zero."""
-    best = None
+    """The outer-product factors (D, X) of the largest order of the gradient sum_pairs D X^T that does not cancel (its
+    norm within `ROUNDING` of its terms': balanced targets cancel the loss gradient's leading order over the rows), as
+    arrays. Returns arrays, exponents, parities and their shift origin, or None if every order is zero."""
+    orders: dict = {}
     for d, x in pairs:
-        if d.is_zero or x.is_zero:
-            continue
-        e = d.lead + x.lead
-        best = e if best is None else max(best, e)
-    if best is None:
+        for ed, td in d.terms.items():
+            for ex, tx in x.terms.items():
+                orders.setdefault(ed + ex, []).append((td, tx))
+    for best in sorted(orders, reverse=True):
+        if not _cancels(orders[best]):
+            break
+    else:
         return None
     ds, xs, pd, px, dd, dx, origins = [], [], None, None, Families(), Families(), []
-    for d, x in pairs:
-        if d.is_zero or x.is_zero or d.lead + x.lead != best:
-            continue
-        td, tx = d.terms[d.lead], x.terms[x.lead]
+    for td, tx in orders[best]:
         ds.append(td.coef)
         xs.append(tx.coef)
         pd = td.parity if pd is None else par_merge(pd, td.parity)
@@ -71,6 +73,16 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
     return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins)
+
+
+def _cancels(products: list) -> bool:
+    """Whether D X^T = sum_k d_k x_k^T over the products' columns is zero to `ROUNDING` of sum_k |d_k| |x_k|: |D X^T|_F
+    = |R_D R_X^T|_F (R the QR factors), accurate where the Gram form loses half the digits."""
+    d = torch.cat([td.coef for td, _ in products], 1)
+    x = torch.cat([tx.coef for _, tx in products], 1)
+    scale = float((d.norm(dim=0) * x.norm(dim=0)).sum())
+    r_d, r_x = torch.linalg.qr(d, mode="r")[1], torch.linalg.qr(x, mode="r")[1]
+    return float((r_d @ r_x.T).norm()) <= ROUNDING * scale
 
 
 PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is ~1e-10)
@@ -156,6 +168,14 @@ REACH = 1e6        # a width ratio no run reaches: a regime that starts beyond i
 UNREACHED: list[float] = []     # crossover ratios of retained damping regimes beyond REACH (`take_unreached`)
 
 
+def crossover(ratio: float, power: float) -> float:
+    """ratio ** power (ratio >= 0), the width ratio where two regimes cross, from logs: inf beyond the float range."""
+    if ratio == 0:
+        return 0.0
+    log = power * math.log(ratio)
+    return math.exp(log) if log < math.log(sys.float_info.max) else math.inf
+
+
 def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0.0) -> torch.Tensor:
     """Muon's Newton-Schulz iteration on Y = D K X^T, in the span of the factors: A = D^T D, B = X^T X
     (true sums). Y Y^T Y = D (K B K^T A K) X^T, so the iteration acts on the core K only."""
@@ -201,9 +221,9 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
     core = torch.diag(coefs)
     if eps is not None and eps.exp > e_norm and eps.coef > 0 and not orthogonaliser.rules.eps_inert:
         norm = torch.trace(core.T @ a @ core @ b).clamp_min(0).sqrt().item()       # the gradient norm's coefficient
-        crossover = (norm / eps.coef) ** (1 / float(eps.exp - e_norm)) if norm > 0 else 0.0
-        if crossover > REACH:
-            UNREACHED.append(crossover)
+        reach = crossover(norm / eps.coef, 1 / float(eps.exp - e_norm))
+        if reach > REACH:
+            UNREACHED.append(reach)
         return _damped_muon_core(core, a, b, norm, e_norm, eps)
     eps_c = eps.coef if eps is not None and eps.exp == e_norm else 0.0
     return [(-e_norm, orthogonaliser.rules.span_core(core, a, b, eps_c))]
@@ -307,10 +327,9 @@ class AdamRunning:
         if eps is not None and eps.exp > self.top:
             gap = self.top - eps.exp
             step, root, j = {}, v_hat.sqrt(), 0
-            # the width where sqrt(v) = eps
-            crossover = (float(root.max()) / eps.coef) ** (1 / float(-gap)) if root.numel() else 0.0
-            if crossover > REACH:
-                UNREACHED.append(crossover)
+            reach = crossover(float(root.max()) / eps.coef, 1 / float(-gap)) if root.numel() else 0.0  # sqrt(v) = eps
+            if reach > REACH:
+                UNREACHED.append(reach)
             while j == 0 or j * -gap <= self.window:
                 step[(j + 1) * gap] = (-1) ** j * m_hat * root ** j / eps.coef ** (j + 1)
                 j += 1

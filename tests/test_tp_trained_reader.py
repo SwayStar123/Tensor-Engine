@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.program import LimitModel
@@ -18,11 +18,13 @@ DIRECTION = torch.tensor([-1.0, 1.0], dtype=torch.float64) / 2 ** 0.5     # the 
 FLUCTUATION = Fraction(-1, 2)
 
 
-def _graph() -> Graph:
-    """phi = id two-layer network, TRAINED_READER_TRANSCRIPT's (the input one-hot)."""
+def _graph(grown: bool = False) -> Graph:
+    """phi = id two-layer network, TRAINED_READER_TRANSCRIPT's (the input one-hot); ``grown``: a d x d matrix (both
+    sides growing, `program.GrownMatrix`) between the two."""
     g = Graph()
     vocab, d, classes = g.dim("vocab"), g.dim("d", width=1), g.dim("classes")
-    g.loss(g.linear(g.linear(g.input("tok", vocab), d, "E"), classes, "head"))
+    h = g.linear(g.input("tok", vocab), d, "E")
+    g.loss(g.linear(g.linear(h, d, "W") if grown else h, classes, "head"))
     return g
 
 
@@ -30,9 +32,9 @@ def _logit(x: torch.Tensor) -> float:
     return float(x.reshape(2, -1)[0].double() @ DIRECTION)
 
 
-def _limit_logits(optimizer, base_lr: float, base_eps, seeds: int) -> list[tuple[dict, dict]]:
+def _limit_logits(optimizer, base_lr: float, base_eps, seeds: int, grown: bool = False) -> list[tuple[dict, dict]]:
     """(step-0, step-1) logit series per seed, as {order: coefficient}."""
-    g = _graph()
+    g = _graph(grown)
     derivation = derive_for(g, optimizer)
     rules = parameterize(derivation, optimizer)
     out = []
@@ -103,23 +105,29 @@ def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuatio
     assert abs(slope - expected) < 4 * standard_error, (slope, expected, standard_error)
 
 
-def test_adam_balanced_step_moves_the_logits_at_order_one_as_executed():
-    """Damping-free Adam normalises the fluctuation-driven gradient: the step moves the logits by an r^0 two-point law
-    (the sign of the init fluctuation), as the executed network does at large width."""
-    g = _graph()
-    derivation = derive_for(g, ADAM)
-    rules = parameterize(derivation, ADAM)
-    base_lr, width = 0.05, 16384
-    pairs = _limit_logits(ADAM, base_lr, None, 40)
+@pytest.mark.parametrize("optimizer, grown, width, seeds", [
+    (ADAM, False, 16384, 40), pytest.param(ADAM, True, 4096, 30, marks=pytest.mark.slow),
+    pytest.param(MUON, True, 2048, 30, marks=pytest.mark.slow)])
+def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_executed(optimizer, grown, width, seeds):
+    """Damping-free Adam or Muon normalises the fluctuation-driven gradient: the step moves the logits by an r^0
+    two-point law (the sign of the init fluctuation), as the executed network does at large width. Through a grown
+    matrix the gradient's factors are per row, and its leading order cancels over the balanced rows only in their sum:
+    the update reads the next order (`updates.leading_common`), not the cancellation's rounding (normalised by Adam,
+    0 / 0 for Muon)."""
+    g = _graph(grown)
+    derivation = derive_for(g, optimizer)
+    rules = parameterize(derivation, optimizer)
+    base_lr = 0.05
+    pairs = _limit_logits(optimizer, base_lr, None, seeds, grown)
     assert all(Fraction(0) in after for _, after in pairs)
     limit = torch.tensor([abs(sum(c * width ** float(e) for e, c in after.items())) for _, after in pairs])
 
     executed = []
-    for seed in range(40):
+    for seed in range(seeds):
         torch.manual_seed(seed)
         model = GraphModel(g, derivation, rules, Shape(BASE, AxisRatios({"width": float(width)}), {})).double()
         # eps far below the gradient at this width (the limit's eps -> 0 regime)
-        opt = EngineOptimizer(param_groups(model, base_lr, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.99)))
+        opt = EngineOptimizer(param_groups(model, base_lr, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
         executed.append(abs(_executed_step(model, opt, g)[1]))
     executed = torch.tensor(executed)
     standard_error = float((limit.var() / len(limit) + executed.var() / len(executed)).sqrt())

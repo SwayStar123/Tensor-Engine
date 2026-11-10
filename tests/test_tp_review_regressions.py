@@ -585,3 +585,28 @@ def test_depth_tied_stack_finite_width_converges_to_limit():
         fin = math.sqrt(sum(rms(t["values"][1][key] - t["values"][0][key]) ** 2 for t in finite) / 3)
         # Measured finite/limit ratios: 0.947-1.083 over 8 seed offsets.
         assert abs(fin / lim - 1) < 0.10, (key, fin, lim)
+
+
+def test_adam_damping_crossover_beyond_the_float_range_is_recorded_not_raised():
+    """eps r^(1/64) above a gradient r^0 of coefficient 1, eps = 1e-8: the step is m / eps = 1e8 at r^-1/64, and the
+    crossover (sqrt(v) / eps)^64 = 1e512 exceeds the float range: recorded as unreached (inf), not an OverflowError."""
+    from tensor_engine.tp.updates import AdamRunning, take_unreached
+    take_unreached()
+    step = AdamRunning((0.9, 0.99), Scalar(1e-8, Fraction(1, 64)), window=Fraction(0)).push(
+        torch.ones(1, dtype=torch.float64), Fraction(0))
+    torch.testing.assert_close(step[Fraction(-1, 64)], torch.full((1,), 1e8, dtype=torch.float64))
+    assert take_unreached() == [float("inf")]
+
+
+def test_a_gradient_whose_leading_order_cancels_over_its_rows_updates_from_the_next():
+    """Two rows with opposite leading output factors and one input: sum_rows D X^T cancels at r^0 (to rounding), so the
+    update's factors are the r^-1/2 ones (`updates.leading_common`), never the cancelled pair."""
+    from tensor_engine.tp.updates import leading_common
+    gen = torch.Generator().manual_seed(0)
+    d0, d1, x0 = (torch.randn(8, 1, generator=gen, dtype=torch.float64) for _ in range(3))
+    half = Fraction(-1, 2)
+    pairs = [(Series.of(d0) + Series.of(d1, half), Series.of(x0)), (Series.of(-d0), Series.of(x0))]
+    ds, xs, order = leading_common(pairs)[:3]
+    assert order == half
+    torch.testing.assert_close(ds @ xs.T, d1 @ x0.T)
+    assert leading_common([(Series.of(d0), Series.of(x0)), (Series.of(-d0), Series.of(x0))]) is None
