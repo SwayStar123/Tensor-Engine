@@ -39,6 +39,7 @@ SWAPS = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mul
          ast.Is: ast.IsNot, ast.IsNot: ast.Is, ast.And: ast.Or, ast.Or: ast.And}
 VERIFY = re.compile(r"result cache verify: (\d+) hidden failures")
 WOULD_BE = re.compile(r"result cache verify: (\d+) would-be hits ran for real")
+FOUND = re.compile(r"result cache: on; (\d+) record segments")
 # the R2 secret stays in the children's environment: it keys the variables' digests (a directory store is used)
 OWN_VARIABLES = "RESULT_CACHE_"
 
@@ -209,9 +210,8 @@ def mutate(args, pytest_args) -> int:
         env = {k: v for k, v in os.environ.items() if not k.startswith(OWN_VARIABLES)}
         env["RESULT_CACHE_STORE"] = str(store)
         done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", args.verify,
-                               "--continue-on-collection-errors", "-p", "no:cacheprovider", "--basetemp",
-                               str(work / "basetemp"), *pytest_args], cwd=tree, env=env,
-                              capture_output=True, text=True)
+                               "-p", "no:cacheprovider", "--basetemp", str(work / "basetemp"), *pytest_args],
+                              cwd=tree, env=env, capture_output=True, text=True)
         found = VERIFY.search(done.stdout)
         hidden = [line.strip() for line in done.stdout.splitlines() if line.strip().startswith("HIDDEN ")]
         failed = [line for line in done.stdout.splitlines() if line.startswith(("FAILED ", "ERROR "))]
@@ -219,7 +219,8 @@ def mutate(args, pytest_args) -> int:
         would_be = int(hit[1]) if (hit := WOULD_BE.search(done.stdout)) else 0
         print(json.dumps({"batch": number, "mutants": batch, "hidden": hidden, "failed": len(failed),
                           "would-be hits": would_be, "summary": summary, "verified": found is not None}), flush=True)
-        if found is None:
+        if found is None or not (records := FOUND.search(done.stdout)) or not int(records[1]):
+            # no verify line, or no records read (another environment key: a keyed option changed)
             print(done.stdout[-3000:], done.stderr[-3000:], file=sys.stderr)
             return 2
         total_hidden += int(found.group(1))
