@@ -143,7 +143,7 @@ def test_an_unsettled_derivation_has_no_gradient_parts_and_states_so(monkeypatch
                 stated=(), param_stated={})
     with pytest.raises(DerivationError, match="did not settle"):
         gradient_parts(d)
-    _state_gradient_attainment(d, ADAM, None)
+    _state_gradient_attainment(d, ADAM)
     assert d.issues == ["gradient attainment not certified: the derivation did not settle (`gradient_parts`)"]
     assert d.stated == () and d.param_stated == {}
 
@@ -197,6 +197,19 @@ def test_the_lr_is_read_from_the_gradient_exactly_where_the_executed_step_scales
         decayed = scaled and optimizer.weight_decay(r, ONE) is not None     # (a fixed radius replaces decay)
         expected = (("lr",) if scaled else ()) + (("weight_decay",) if decayed else ())
         assert _gradient_coefficients(r, optimizer) == expected, name
+
+
+def test_a_clipped_gradient_linear_step_with_a_weak_gradient_derives_and_states_its_lr_one_sided(monkeypatch):
+    """The coefficients' probe of the gradient must not trip the clip's guard (`calculus.clip_binds`): a clipped SGD
+    derives on the weak-gradient graph, W_b's lr and decay stated one-sided with its update."""
+    from tensor_engine.calculus import Chain, Identity
+    from tensor_engine.update_norms import Clipped
+    _cut_input_1_of_mul(monkeypatch)
+    d = derive_for(_gated(), Chain(Clipped(Identity()), "sgd_clipped"), Assumptions(gradient_scale=GradientScale.INIT),
+                   init={"W_s": Mono.of(width=-1)})
+    (one_sided,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
+    assert one_sided == one_sided_gradient_coefficients(
+        {"W_s": ("lr", "weight_decay"), "W_b": ("lr", "weight_decay", "update")})
 
 
 def test_the_coefficients_read_from_a_gradient_follow_the_executed_rules_gradient_scales():

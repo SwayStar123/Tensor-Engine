@@ -2626,7 +2626,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     readings = _use_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
-    _state_gradient_attainment(d, optimizer, geometry)
+    _state_gradient_attainment(d, optimizer)
     _concat_consumers(d, optimizer, geometry)
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
@@ -2757,7 +2757,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
         d.stated = tuple(s for s in d.stated if s is not INPUT_PROPORTIONAL_UPDATE)
 
 
-def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> None:
+def _state_gradient_attainment(d: Derivation, optimizer=None) -> None:
     """State what is read from each trained parameter's gradient that `gradient_attainment` does not certify: a weak
     one's coefficients (with an ``optimizer``) and its update one-sided; a tied one's as not cancelled."""
     if not d.settled:
@@ -2787,15 +2787,18 @@ def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> 
 
 
 def _gradient_coefficients(r: ParamResult, optimizer) -> tuple[str, ...]:
-    """The coefficients the executed rules size by ``r``'s gradient (training, init and eps scales): those that move when
-    all of them are shifted along a fresh axis; the weight decay is read from the lr."""
-    probe = Mono.of(**{"gradient probe": 1})
-    shifted = replace(r, grad_out=r.grad_out + probe,
-                      grad_init=None if r.grad_init is None else r.grad_init + probe,
-                      eps_gradient=None if r.eps_gradient is None else r.eps_gradient + probe)
-    lr = optimizer.lr(r, ONE) != optimizer.lr(shifted, ONE)
+    """The coefficients the executed rules size by ``r``'s gradient: those that move when one of its gradient scales
+    (training, init, eps) is shifted along a fresh axis, each alone (a difference of two is not missed) and all together
+    (a max of two is not); the weight decay
+    is read from the lr. The shift lowers the step (against its gradient degree's sign): no clip binds."""
+    degree = optimizer.noise_powers(r.param, r.geometry)[0]
+    probe = Mono.of(**{"gradient probe": -1 if degree >= 0 else 1})
+    fields = [f for f in ("grad_out", "grad_init", "eps_gradient") if getattr(r, f) is not None]
+    shifts = [replace(r, **{f: getattr(r, f) + probe for f in group}) for group in [*([f] for f in fields), fields]]
+    lr = any(optimizer.lr(r, ONE) != optimizer.lr(shifted, ONE) for shifted in shifts)
+    eps = any(optimizer.eps(r, ONE) != optimizer.eps(shifted, ONE) for shifted in shifts)
     return (("lr",) if lr else ()) + (("weight_decay",) if lr and optimizer.weight_decay(r, ONE) is not None else ()) + (
-        ("eps",) if optimizer.eps(r, ONE) != optimizer.eps(shifted, ONE) else ())
+        ("eps",) if eps else ())
 
 
 def _state_uncancelled(d: Derivation, tied: dict[str, tuple[str, ...]]) -> None:
