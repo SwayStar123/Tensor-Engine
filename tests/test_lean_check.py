@@ -619,3 +619,16 @@ def test_a_toolchain_file_rewritten_during_a_rolled_save_publishes_nothing(proje
     monkeypatch.setattr(lean_check, "lean", rewriting)
     assert check(project, capsys) == (3, "lean_check: stale-resaved\n" + RACE_MESSAGE)
     assert incr_state(project) == before
+
+
+def test_an_unchanged_dependency_that_is_no_import_artifact_nor_in_the_toolchain_is_rejected(project, monkeypatch,
+                                                                                              capsys, tmp_path):
+    check(project, capsys)
+    stray = tmp_path / "stray.olean"
+    stray.write_text("one")
+    deps = Path(f"{incr_file(project)}.deps")
+    deps.write_text(json.dumps([{"olean": str(stray)}]))
+    before = incr_state(project)
+    fake_lean(monkeypatch, 0, ("", ".deps"), deps.read_text())
+    assert check(project, capsys) == (3, "lean_check: stale-resaved\n" + RACE_MESSAGE)
+    assert incr_state(project) == before

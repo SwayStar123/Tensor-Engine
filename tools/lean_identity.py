@@ -46,14 +46,20 @@ def lake_path() -> str:
     return found
 
 
+class ToolchainError(Exception):
+    """The toolchain is not one elan installed, so its immutability cannot be assumed."""
+
+
 def compiler_files(formal: Path) -> list[Path]:
-    """The `lean` binary Lake runs from ``formal`` first, then every file native objects depend on: the toolchain's
-    `bin/` (clang, linker, ...), `include/lean`, the libraries in `lib/lean` and everything else under `lib/` (crt
-    objects, libc++, clang's headers). Lake finds them from an empty directory, so no workspace is loaded (~0.06 s)."""
+    """The `lean` binary Lake runs from ``formal`` (ToolchainError unless it lies in `LEAN_SYSROOT/bin`) first, then
+    every file native objects depend on: the toolchain's `bin/` (clang, linker, ...), `include/lean`, the libraries in
+    `lib/lean` and everything else under `lib/` (crt objects, libc++, clang's headers). Lake finds them from an empty directory, so no workspace is loaded (~0.06 s)."""
     with tempfile.TemporaryDirectory() as empty:
         done = subprocess.run([lake_path(), "--dir", empty, "env", sys.executable, "-c", REPORT], cwd=formal,
                               env=tool_env(), capture_output=True, text=True, check=True)
     lean, sysroot = (Path(line) for line in done.stdout.splitlines())
+    if lean.parent != sysroot / "bin":
+        raise ToolchainError(f"{lean} is not in {sysroot / 'bin'}: refusing to hash a toolchain it does not belong to")
 
     def files(folder: Path, keep=lambda p: True) -> list[Path]:
         return sorted(p for p in folder.iterdir() if p.is_file() and keep(p)) if folder.is_dir() else []
@@ -72,7 +78,7 @@ def outside(root: Path, skip: Path):
 
 
 def file_digest(path: Path, memo: dict[str, list]) -> str:
-    """sha256 of ``path``'s bytes; ``memo`` (path -> [stat identity, hash]) is read and updated where it is sound."""
+    """sha256 of ``path``'s bytes; ``memo`` (path -> [stat identity, hash]) is read and updated where STAT_KEY_SOUND."""
     stat = os.stat(path)
     key = [stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
     cached = memo.get(str(path))
@@ -80,12 +86,9 @@ def file_digest(path: Path, memo: dict[str, list]) -> str:
         return cached[1]
     with open(path, "rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
-    memo[str(path)] = [key, digest]
+    if STAT_KEY_SOUND:
+        memo[str(path)] = [key, digest]
     return digest
-
-
-class ToolchainError(Exception):
-    """The toolchain is not one elan installed, so its immutability cannot be assumed."""
 
 
 def elan_sysroot(files: list[Path]) -> Path:

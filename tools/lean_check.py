@@ -178,8 +178,8 @@ def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: 
         arts = set(setup["arts"])
         # checked before the exit code: a stale load can crash
         if config_identity(memo) != config or digests(named, memo) != named or after is None or any(
-                d != before[p] if p in before else
-                d not in arts and not Path(os.path.normcase(os.path.realpath(p))).is_relative_to(sysroot)
+                (d not in arts and not Path(os.path.normcase(os.path.realpath(p))).is_relative_to(sysroot))
+                or (p in before and d != before[p])
                 for p, d in after.items()):
             print(DISCARDED, flush=True)
             return 3

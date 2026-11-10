@@ -114,7 +114,7 @@ def test_without_a_sound_stat_key_a_timestamp_preserving_replacement_is_rehashed
     old = lean_identity.file_digest(path, memo)
     path.write_bytes(b"new!")
     memo[str(path)][0] = [*memo[str(path)][0][:2], os.stat(path).st_mtime_ns, os.stat(path).st_ctime_ns]   # key kept
-    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", False, raising=False)
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", False)
     assert lean_identity.file_digest(path, memo) != old
 
 
@@ -133,3 +133,34 @@ def test_an_elan_toolchain_is_accepted_and_a_linked_or_foreign_one_refused(tmp_p
     for files in ([home / "toolchains" / "linked" / "bin" / "lean"], [build / "bin" / "lean"]):
         with pytest.raises(lean_identity.ToolchainError, match="not a toolchain elan installed"):
             lean_identity.elan_sysroot(files)
+
+
+def test_a_memo_is_not_written_where_the_stat_key_is_unsound(tmp_path, monkeypatch):
+    (tmp_path / "f").write_text("one")
+    monkeypatch.setattr(lean_identity, "STAT_KEY_SOUND", False)
+    with lean_identity.memoised(tmp_path) as memo:
+        lean_identity.file_digest(tmp_path / "f", memo)
+    assert not (tmp_path / ".lake").exists()
+
+
+@pytest.mark.parametrize("name", ["posix", "nt"])
+def test_the_stat_key_is_sound_exactly_off_windows(monkeypatch, name):
+    import importlib
+    monkeypatch.setattr(os, "name", name)
+    try:
+        assert importlib.reload(lean_identity).STAT_KEY_SOUND == (name != "nt")
+    finally:
+        monkeypatch.undo()
+        importlib.reload(lean_identity)
+
+
+def test_a_lean_binary_outside_the_sysroot_bin_is_refused(tmp_path, monkeypatch):
+    root = tmp_path / "sysroot"
+    (root / "bin").mkdir(parents=True)
+    stray = tmp_path / "elsewhere" / "lean"
+    stray.parent.mkdir()
+    out = f"{stray}\n{root}\n"
+    monkeypatch.setattr(lean_identity.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, out))
+    monkeypatch.setattr(lean_identity, "lake_path", lambda: "lake")
+    with pytest.raises(lean_identity.ToolchainError, match="not in"):
+        lean_identity.compiler_files(tmp_path)
