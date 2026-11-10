@@ -80,7 +80,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   unpatched fresh randomness and clocks (`RandomState()`, unseeded `PCG64`, `Generator.seed`, `datetime.now`); variables
   read by native code outside `NATIVE` (`TORCH_*`, ...); `DirEntry.stat` / `fstat` times; existence checks outside the
   repository (`shutil.which`); module state deeper than four levels or past the node budget, and methods' closure
-  cells, compare by identity (a fresh token there charged every frame and coupled every test).
+  cells, compare by identity (a fresh token there charged every frame and coupled every test); a frame's settle covers
+  the modules its code can reach (its own, its imports, local ones too, and the modules those hold), so state reached
+  only through objects of an unreached module is missed.
   → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)

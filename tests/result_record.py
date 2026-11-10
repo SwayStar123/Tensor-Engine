@@ -20,11 +20,13 @@ import atexit
 import collections
 import contextlib
 import decimal
+import dis
 import enum
 import fractions
 import functools
 import hashlib
 import importlib
+import importlib.util
 import hmac
 import itertools
 import os
@@ -352,6 +354,8 @@ class Recorder:
         self.namespaces: dict[str, dict] = {}
         self.module_count = 0
         self.declared = 0
+        self.reaching: set[str] = set()     # modules code that ran since the last settle can reach
+        self.held: dict[str, tuple[int, set[str]]] = {}
         self.settled = False    # no repository code has run since the last frame closed (events re-armed then)
         self.local = threading.local()      # per thread: its quiet (recorder's own) work
         self.stopped = False
@@ -448,23 +452,33 @@ class Recorder:
         return record
 
     def _settle(self, namespaces=None):
-        """Charge the module-state changes since the last settle to the frame running now (any repository module's:
-        code reaches a module's state through objects, not only through the modules it runs or holds). At an import's
-        end only its module's state is taken (``namespaces``): what its import changed elsewhere is charged at the next
-        frame boundary to the frame then running, which links the import (coarser, and settling every module at every
-        import was quadratic)."""
+        """Charge the module-state changes since the last settle to the frame running now: in the modules code that ran
+        since then can reach (its own, the ones it imports, also inside functions, and the modules those hold,
+        transitively; an object shared with another module charges that module's readers too). At an import's end only
+        its module's state is taken (``namespaces``): what its import changed elsewhere is charged at the next frame
+        boundary to the frame then running, which links the import (settling at every import was quadratic)."""
         top = self.stack[-1] if self.stack else None
         if len(sys.modules) != self.module_count:
             self.module_count = len(sys.modules)
             self.namespaces = {rel: vars(m) for m in list(sys.modules.values())
                                if (rel := relative(getattr(m, "__file__", None) or "")) and rel not in OWN}
+        if namespaces is None:
+            names, pending = set(), self.reaching - OWN
+            while pending:
+                names |= pending
+                pending = set().union(*(self._held_modules(rel) for rel in pending)) - names - OWN
+            namespaces = {rel: self.namespaces[rel] for rel in names if rel in self.namespaces}
+            self.reaching = set()
+            watched = list(self.watched.items())
+        else:
+            watched = []
         memo = {}       # nothing runs while settling: an object reached again has the same fingerprint
-        for rel, namespace in list((namespaces or self.namespaces).items()):
+        for rel, namespace in list(namespaces.items()):
             for name, value in list(namespace.items()):
                 # the import system's (a submodule bound to its package, __loader__, __spec__, ...) is no state
                 if type(value) is not ModuleType and not (name.startswith("__") and name.endswith("__")):
                     self._compare(top, rel, name, value, memo)
-        for owner, value in list(self.watched.items()) if namespaces is None else ():
+        for owner, value in watched:
             self._compare(top, owner, "", value, memo)
 
     def watch(self, owner: str, value):
@@ -486,6 +500,16 @@ class Recorder:
             for reader in owners:       # every module (or fixture) holding the object reads the change
                 self.module_fills.setdefault(reader, {})[id(top)] = top
         self.state[owner, name] = now
+
+    def _held_modules(self, rel: str) -> set[str]:
+        """The repository modules module ``rel`` binds as globals (re-read when its globals grow)."""
+        namespace = self.namespaces.get(rel, {})
+        known = self.held.get(rel)
+        if known is None or known[0] != len(namespace):
+            known = self.held[rel] = len(namespace), {
+                r for value in list(namespace.values()) if type(value) is ModuleType
+                and (r := relative(getattr(value, "__file__", None) or ""))}
+        return known[1]
 
     # ---- imports
     def _end_imports(self, above=None):
@@ -511,6 +535,8 @@ class Recorder:
             rel = relative(code.co_filename)
             if rel is None or rel in OWN:
                 return DISABLE
+            self.reaching.add(rel)
+            self.reaching |= _imported_by(code, rel)
             namespace = sys._getframe(1).f_globals
             if code.co_name == "<module>" and _initializing(namespace) and rel not in self.imports:
                 record = Record()
@@ -657,6 +683,7 @@ class Recorder:
             module = import_module(*args, **kwargs)
             if self.stack and not self.busy and (rel := relative(getattr(module, "__file__", None) or "")):
                 self.stack[-1].codes.add(("<module>", rel))
+                self.reaching.add(rel)
             return module
         return imported
 
@@ -890,6 +917,32 @@ class _Timed:
     def _read_time(self):
         if self.recorder.stack and not self.recorder.busy and _called_from_repo(sys._getframe(2)):
             self.recorder.flag("reads a file time")
+
+
+def _imported_by(code, rel: str) -> set[str]:
+    """The repository modules ``code`` (of module file ``rel``) imports by its own statements (a local import too)."""
+    return {file for module in _import_names(code, rel)
+            if (file := relative(getattr(sys.modules.get(module), "__file__", None) or "")) is not None}
+
+
+@functools.cache
+def _import_names(code, rel: str) -> tuple[str, ...]:
+    """The module names ``code``'s import statements name (``from a import b``: ``a`` and ``a.b``)."""
+    package = rel.removesuffix(".py").removesuffix("/__init__").replace("/", ".") if rel.endswith("__init__.py") \
+        else rel.removesuffix(".py").replace("/", ".").rpartition(".")[0]
+    found, constants = [], []
+    for instruction in dis.get_instructions(code):
+        if instruction.opname == "LOAD_CONST":
+            constants = [*constants[-1:], instruction.argval]
+        elif instruction.opname == "IMPORT_NAME" and len(constants) == 2:
+            level, names = constants
+            try:
+                name = importlib.util.resolve_name("." * level + instruction.argval, package) if level else \
+                    instruction.argval
+            except (ImportError, ValueError):
+                continue
+            found += [name, *(f"{name}.{part}" for part in names or ())]
+    return tuple(found)
 
 
 def _directory(path) -> str | None:
