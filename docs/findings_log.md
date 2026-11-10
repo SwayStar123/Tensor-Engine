@@ -28,7 +28,7 @@ one-sided joint t on Σ σa_k S′_k(m_k) over the box (0.015 of the level) rais
 at its width; the local C⁰ piecewise cubic (4-point stencils) confines it to the tests reading it: 0.95 at 31 (mnar)
 and 58 (diverge) seeds, which no count reached before (> 256). Its price: a minimum near a knot (the double well,
 interpolation error 0.097 against 0.029 octave) needs 42 seeds instead of 28. No protocol-certified bound on a diverged
-run's latent loss exists (the run is marked at its first non-finite training loss). Open: P39.
+run's latent loss exists (the run is marked at its first non-finite training loss). Open: P50.
 
 ## 2026-11-10 — Structure alone certifies no refutation of boundary avoidance
 

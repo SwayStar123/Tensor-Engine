@@ -17,7 +17,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰
     estimand and a joint t across widths (task 104): 0.95 drift-0 power at 11 (toy) / 21 / 23 / 31 (mnar) / 42
-    (double well) / 58 (diverge) seeds. Open, P39 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
+    (double well) / 58 (diverge) seeds. Open, P50 (`results/pro_prompts/`): an interpolant with C⁰ locality and the
     not-a-knot spline's accuracy (the double well and the toy's widths 64 / 128 read 1.5–3× worse); the best exact cut
     at a masked grid end (signs need k + m); a test within 1 + o(1) of the delta-method oracle. The joint t is conservative
     at a dropped end and at a knot (a box bounds both terms / pieces; split the box there: power only). P38's joint sign-flip

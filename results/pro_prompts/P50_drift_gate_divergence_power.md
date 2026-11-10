@@ -104,7 +104,7 @@ is at least that of the best exact no-divergence test (question B) at ⌈n(1 −
 
 ## Questions
 
-A1. (Estimand, top end.) Shipped and proved (report of P39's implementation): tests whose support is observed in
+A1. (Estimand, top end.) Shipped and proved (report of P50's implementation): tests whose support is observed in
     every seed are exact t's on all n seeds (completion lifting, the observed contrast equals the latent one); at a
     knot the reach keeps m* through the piece before it, whose one-sided slope at a minimum has mean ≤ 0; the joint t
     restricted to boxes with observed supports stays exact. Open: (i) under a mask confined to the top point the top
