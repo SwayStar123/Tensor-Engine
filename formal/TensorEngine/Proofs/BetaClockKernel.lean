@@ -49,6 +49,13 @@ lemma pow_sub_exp_le {q : ℝ} (n : ℕ) (hq : 0 < q) (hq2 : q ≤ 1 / 2) :
     linarith
   · linarith
 
+/-- The executed EMA weight at beta = 1 - c h, per unit h, is the closed form c (1 - c h)^(k-j) / (1 - (1 - c h)^k). -/
+lemma emaWeight_kernel (c h : ℝ) (hh : 0 < h) (k j : ℕ) :
+    Ops.emaWeight (1 - c * h) k j / h = c * (1 - c * h) ^ (k - j) / (1 - (1 - c * h) ^ k) := by
+  unfold Ops.emaWeight
+  field_simp
+  ring
+
 /-- The ratio c A / D against c A' / D', for A, D within e of A', D' (A' ≤ 1, D' ≥ m, D ≥ m / 2). -/
 lemma ratio_close {c A A' D D' e m : ℝ} (hc : 0 ≤ c) (hA0 : 0 ≤ A') (hA1 : A' ≤ 1) (hm : 0 < m)
     (hD : m / 2 ≤ D) (hD' : m ≤ D') (hA : |A - A'| ≤ e) (hDD : |D - D'| ≤ e) :
@@ -84,7 +91,7 @@ lemma ratio_close {c A A' D D' e m : ℝ} (hc : 0 ≤ c) (hA0 : 0 ≤ A') (hA1 :
 theorem sde_beta_clock_equivalence_identity_holds : sde_beta_clock_equivalence_identity := by
   have main : ∀ (c h δ t s : ℝ) (k j : ℕ), 0 < c → 0 < h → 0 < δ →
       c * h ≤ (1 - Real.exp (-(c * δ))) / 4 → (k : ℝ) * h = t → (j : ℝ) * h = s → j ≤ k → δ ≤ t →
-      |c * h * (1 - c * h) ^ (k - j) / (1 - (1 - c * h) ^ k) / h - c * Real.exp (-(c * (t - s))) / (1 - Real.exp (-(c * t)))|
+      |Ops.emaWeight (1 - c * h) k j / h - c * Real.exp (-(c * (t - s))) / (1 - Real.exp (-(c * t)))|
         ≤ 4 * c ^ 2 * (1 / (1 - Real.exp (-(c * δ))) + 1 / (1 - Real.exp (-(c * δ))) ^ 2) * h := by
     intro c h δ t s k j hc hh hδ hq hk hj hjk hδt
     set m := 1 - Real.exp (-(c * δ)) with hm
@@ -116,9 +123,7 @@ theorem sde_beta_clock_equivalence_identity_holds : sde_beta_clock_equivalence_i
     have hDlow : m / 2 ≤ 1 - (1 - c * h) ^ k := by
       have := (abs_le.1 hDD).1; linarith
     have hr := ratio_close (c := c) (e := 2 * (c * h)) hc.le hAs0 hAs1 hm0 hDlow hDs hA hDD
-    have : c * h * (1 - c * h) ^ (k - j) / (1 - (1 - c * h) ^ k) / h = c * (1 - c * h) ^ (k - j) / (1 - (1 - c * h) ^ k) := by
-      field_simp
-    rw [this]
+    rw [emaWeight_kernel c h hh k j]
     refine hr.trans (le_of_eq ?_)
     field_simp; ring
   refine ⟨fun c h k j hc hh hq hjk => ?_, main, fun c h h' δ t s k j k' j' hc hh hh' hδ hq hq' hk hj hk' hj' hjk hjk' hδt => ?_, ?_⟩
@@ -133,11 +138,13 @@ theorem sde_beta_clock_equivalence_identity_holds : sde_beta_clock_equivalence_i
     have := (abs_sub_le _ _ _).trans (add_le_add a1 a2)
     refine this.trans (le_of_eq ?_)
     ring
-  · refine ⟨1, 1 / 100, 1, 1, 1 / 2, 100, 50, by norm_num, by norm_num, by norm_num, ?_, by norm_num, by norm_num, by norm_num, by norm_num⟩
-    have : (2 : ℝ) ≤ Real.exp 1 := by linarith [Real.add_one_le_exp (1 : ℝ)]
-    have h2 : Real.exp (-(1 * 1)) ≤ 1 / 2 := by
+  · have h2 : Real.exp (-(1 * 1)) ≤ 1 / 2 := by
       rw [show -(1 * 1 : ℝ) = -1 by ring, Real.exp_neg]
-      rw [inv_le_comm₀ (Real.exp_pos 1) (by norm_num)]; linarith
-    norm_num; linarith
+      rw [inv_le_comm₀ (Real.exp_pos 1) (by norm_num)]
+      linarith [Real.add_one_le_exp (1 : ℝ)]
+    refine ⟨1, 1 / 100, 1 / 200, 1, 1, 1 / 2, 100, 50, 200, 100, by norm_num, by norm_num, by norm_num, by norm_num,
+      by norm_num, ?_, ?_, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+    · linarith
+    · linarith
 
 end TensorEngine

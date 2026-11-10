@@ -2,6 +2,7 @@
    executed heavy-ball SGD run at a frozen gradient law. -/
 import TensorEngine.Generated.FrozenLifetime
 import Mathlib.Analysis.Convex.SpecificFunctions.Basic
+import TensorEngine.Proofs.GaussIid
 
 open MeasureTheory ProbabilityTheory
 
@@ -87,17 +88,37 @@ lemma lifetime_bounds {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) (n : ℕ) :
         _ = n := by simp
     · exact div_le_div_of_nonneg_right (by linarith) hq.le
 
-theorem sde_frozen_lifetime_identity_holds : sde_frozen_lifetime_identity := by
-  intro Ω _ _ b lr θ0 r g K j ξ σ hb0 hb1 hj _ hξ
-  refine ⟨fun δ => ?_, geom_closed hb1 _, lifetime_bounds hb0 hb1 _, ?_⟩
-  · rw [sum_update_buf b g j K _ hj]
+/-- The squared displacement of theta_K from an innovation xi of second moment sigma^2 at step j. -/
+lemma displacement_moment {Ω : Type*} [MeasureSpace Ω] {b : ℝ} (lr θ0 r : ℝ) (g : ℕ → ℝ) {K j : ℕ} (hj : j < K)
+    (ξ : Ω → ℝ) (σ : ℝ) (hξ : ∫ ω, ξ ω ^ 2 = σ ^ 2) :
+    ∫ ω, ((θ0 - lr * ∑ k ∈ Finset.range K, Rules.Actions.sgdBuf b (Function.update g j (r + ξ ω)) (k + 1)) -
+      (θ0 - lr * ∑ k ∈ Finset.range K, Rules.Actions.sgdBuf b (Function.update g j r) (k + 1))) ^ 2 =
+    (lr * ∑ i ∈ Finset.range (K - j), b ^ i) ^ 2 * σ ^ 2 := by
+  have key : ∀ ω, ((θ0 - lr * ∑ k ∈ Finset.range K, Rules.Actions.sgdBuf b (Function.update g j (r + ξ ω)) (k + 1)) -
+      (θ0 - lr * ∑ k ∈ Finset.range K, Rules.Actions.sgdBuf b (Function.update g j r) (k + 1))) ^ 2 =
+      (lr * ∑ i ∈ Finset.range (K - j), b ^ i) ^ 2 * ξ ω ^ 2 := fun ω => by
+    rw [sum_update_buf b g j K _ hj, sum_update_buf b g j K r hj]
     ring
-  · have key : ∀ ω, ((θ0 - lr * ∑ k ∈ Finset.range K, Rules.Actions.sgdBuf b (Function.update g j (r + ξ ω)) (k + 1)) -
-        (θ0 - lr * ∑ k ∈ Finset.range K, Rules.Actions.sgdBuf b (Function.update g j r) (k + 1))) ^ 2 =
-        (lr * ∑ i ∈ Finset.range (K - j), b ^ i) ^ 2 * ξ ω ^ 2 := fun ω => by
-      rw [sum_update_buf b g j K _ hj, sum_update_buf b g j K r hj]
-      ring
-    simp_rw [key]
-    rw [integral_const_mul, hξ]
+  simp_rw [key]
+  rw [integral_const_mul, hξ]
+
+theorem sde_frozen_lifetime_identity_holds : sde_frozen_lifetime_identity := by
+  refine ⟨?_, GOm 1, inferInstance, inferInstance, gxi 1 0, 1, gxi_memLp (by norm_num), ?_, one_pos,
+    1 / 2, 1, 0, 0, fun _ => 0, 2, 0, by norm_num, by norm_num, by norm_num, one_pos, ?_⟩
+  · intro Ω _ _ b lr θ0 r g K j ξ σ hb0 hb1 hj _ hξ
+    refine ⟨fun δ => ?_, geom_closed hb1 _, lifetime_bounds hb0 hb1 _, displacement_moment lr θ0 r g hj ξ σ hξ⟩
+    rw [sum_update_buf b g j K _ hj]
+    ring
+  · simpa using gxi_sq (n := 1) (k := 0) (by norm_num)
+  · rw [displacement_moment (b := 1 / 2) 1 0 0 _ (by norm_num) _ 1 (by simpa using gxi_sq (n := 1) (k := 0) (by norm_num))]
+    have := (lifetime_bounds (b := 1 / 2) (by norm_num) (by norm_num) (2 - 0)).1
+    have hm : 0 < min ((2 - 0 : ℕ) : ℝ) (1 / (1 - 1 / 2)) := lt_min (by norm_num) (by norm_num)
+    have hL : 0 < ∑ i ∈ Finset.range (2 - 0), (1 / 2 : ℝ) ^ i := by
+      have h1 : 0 < 1 - Real.exp (-1) := by
+        have := Real.exp_lt_exp.2 (show (-1 : ℝ) < 0 by norm_num)
+        rw [Real.exp_zero] at this
+        linarith
+      exact lt_of_lt_of_le (mul_pos h1 hm) this
+    positivity
 
 end TensorEngine
