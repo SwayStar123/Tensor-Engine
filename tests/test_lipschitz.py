@@ -1019,7 +1019,7 @@ def _ball_table_model(p, tied, multiplier=1.0):
     g.loss(g.linear(hidden, vocab, "head", shared="table", scale=None, free_axes=("width",)) if tied else
            g.linear(hidden, g.dim("classes", width=1), "head"))
     derivation = derive(g)
-    assert not derivation.issues
+    assert not derivation.unresolved
     rules = parameterize(derivation, ADAM)
     rules["table"] = dataclasses.replace(rules["table"], multiplier=Mono.of(scale=1))
     torch.manual_seed(0)

@@ -9,6 +9,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
 
 from tensor_engine.model_zoo import models as M
+from tests.models_pretrained import pretrained_mlp
 
 REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
 
@@ -131,6 +132,9 @@ Z_DOT_CASES = {
     "untied": (lambda: M.deep_transformer(), lambda g: set()),
     "parallel_reuse": (lambda: _parallel_reuse(True), lambda g: set()),   # tied, but neither use feeds the other
     "parallel_untied": (lambda: _parallel_reuse(False), lambda g: set()),
+    # W_in trained, the layers after it pretrained (not drawn independently of the data)
+    "pretrained": (pretrained_mlp, lambda g: {op.output.name for op in g.ops
+                                              if op.kind == "linear" and op.param.name != "W_in"}),
 }
 
 

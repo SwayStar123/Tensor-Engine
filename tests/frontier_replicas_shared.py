@@ -280,8 +280,8 @@ def define_tests(namespace):
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
-        assert d.issues[:len(known)] == [_issue(*row) for row in known]
-        row_coupled = d.issues[len(known):]
+        assert d.unresolved[:len(known)] == [_issue(*row) for row in known]
+        row_coupled = d.unresolved[len(known):]
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:

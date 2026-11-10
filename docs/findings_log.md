@@ -20,6 +20,24 @@ E[ms/(ms + eps)] by nothing (ms ∈ {0, m/p} gives ≤ p). It needs M ≤ κm² 
 not state, and the input attained, which the norm's term (no x) does not read; `InitStructure`'s per-draw
 renormalisation needs a per-draw bound. Every norm keeps the forward reading, so every norm still states it.
 
+## 2026-11-09 — Three bounds the assumption triage tightened: eps above the noise, route crossings, the peak convention
+
+`adam_eps_above_noise` is a case of `exact zero products` (Adam's eps matters only where structural onset finds an exactly
+absent gradient), so it is no separate statement. A route crossing or an expert contrast moves only the lower, unread side of
+the bound it touches, so it reports a `NotMaximal` gap and states nothing. The peak convention (an update linear in the
+gradient sized at the larger of the init-scale and training-scale gradients) is one-directional: it over-steps nothing, and
+leaves the step below its derived update where the gradient sits at the smaller scale (`NotMaximal`, `solve.peak_sized_step`);
+only the training-scale step that falls below its attained reading rests on `SGD_PEAK`.
+
+## 2026-11-09 — Vanishing Z-dot was over-stated; spread routing is needed only where members grow or a sign update reads M
+
+Task 110. The CLT reading of W x at init is exact where W is drawn independently of x, so `vanishing Z-dot` is stated
+only where x may depend on W (pretrained, tied upstream, or depth-tied reading its block's stream). Spread routing
+weights are size-independent at fixed member count N (sqrt(sum w^2) in [k^-1/2, 1], S / s_max in [1, k], s_max / s_RMS
+in [1, N^1/2]), so the route states them only where N grows; the per-position weight-ratio premise of P_eff = Theta(M)
+moved into `routed sign coherence` (stated where M grows), and `selected-mean centering` carries its own uniformity
+premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

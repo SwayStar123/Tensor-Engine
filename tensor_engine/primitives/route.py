@@ -119,7 +119,8 @@ def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
 
 SELECTED_MEAN_CENTERING = Stated(
     "selected-mean centering",
-    "normalised weights at uniform weights 1/k (spread routing): the weights' change sum_e ds_e (v_e - u) reads only "
+    "normalised weights near uniform 1/k (the selected scores comparable at every member count; a router concentrated "
+    "on one member, w ~ 1, breaks the factors below): the weights' change sum_e ds_e (v_e - u) reads only "
     "M ds, M = I - J / k idempotent (claims.ROUTE_WEIGHT_CHANGE), so whatever the update, its part off the output "
     "gradient carries (k - 1) / k of the raw mean square for exchangeable uncorrelated members (claims."
     "ROUTE_WEIGHTS_SPLIT proves it for the per-position descent step); along it an update linear in the gradient "

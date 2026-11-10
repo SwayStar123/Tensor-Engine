@@ -1173,6 +1173,15 @@ def test_concat_training_backward_states_the_input_proportional_update_only_wher
         assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated
 
 
+def test_a_consumer_without_a_declared_response_keeps_the_statement():
+    """Muon's whitening depends on the update's rank: its consumer declares no column response, so the concat's reading
+    stays `INPUT_PROPORTIONAL_UPDATE`, stated, and no gap is reported for it."""
+    assert _consumer_response(MUON) is None
+    d = derive_for(_concat_graph({}, "W_h"), MUON, init_independent_of=("depth",))
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+    assert not [i for i in d.issues if isinstance(i, NotMaximal) and "feature concat" in i]
+
+
 def test_the_first_matrix_on_each_path_decides_the_concat_reading():
     """The slices' grown part is the first matrix's (W_mid) acting on cat(xs); a deeper one (W_out) reaches them only
     through W_mid's transpose. So an SGD W_mid under an Adam W_out attains the reading (nothing stated or reported),

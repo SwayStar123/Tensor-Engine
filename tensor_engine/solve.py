@@ -311,6 +311,7 @@ class Derivation(DesiderataReport):
     # a change with an unattained part (beside `attained_delta`): a bound on that part, its unattained claims' terms
     # where those alone are unattained, else the whole change (`solve._propagate`)
     unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
+    attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # (quantity, name) -> the violations of forward and change rules (`_EvalContext.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
@@ -473,14 +474,35 @@ class Derivation(DesiderataReport):
         return result
 
     def unattained_non_lazy(self) -> list[str]:
+        """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
+        with an unattained part (`unattained_delta`): its attained part, or its own channels', is below the natural
+        scale, so only a bound reaches it. Where the attained parts reach it: `uncancelled_non_lazy`; where the whole
+        change is attained it is derived."""
+        return [name for name in self._unattained_non_lazy() if not self._attained_non_lazy(name)]
+
+    def uncancelled_non_lazy(self) -> list[str]:
+        """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
+        assuming the unattained part does not cancel them (`attained_change_uncancelled`). It is never shown smaller
+        (`unattained_below`): `_propagate` narrows the unattained bound below the whole change only for an op reading an
+        unattained claim, whose output is `exempt`."""
+        return [name for name in self._unattained_non_lazy() if self._attained_non_lazy(name)]
+
+    def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
-        an unattained part (`unattained_delta`): a bound, not a derived lower bound. Where the whole change is attained
-        it is derived. (An attained part above the init scale would still rest on the rest not cancelling it.)"""
+        an unattained part."""
         self._structure()
         lazy = self.lazy()
         return [t.name for t in self.graph.tensors.values()
                 if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
                 and t.name not in lazy and t.name not in self.exempt and self.unattained_delta.get(t.name) is not None]
+
+    def _attained_non_lazy(self, name: str) -> bool:
+        """Whether ``name``'s attained change, and its own channels' part where `lazy` reads one, reach its natural
+        scale."""
+        natural = self.forward[name].min(ONE)
+        attained, own = self.attained_delta.get(name), self.attained_own.get(name)
+        return (attained is not None and natural.le(attained)
+                and (self.own[name] is None or own is not None and natural.le(own)))
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -1045,6 +1067,21 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
             and ONE.le(read.attained_scale(d))
             and not (read.forward_attained and ONE.le(d.forward[read.tensor] + read.gain))
             and not unattained_below(d, read.tensor)]
+
+
+def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
+    """State `attained_change_uncancelled` for the `_uncancelled_reads` and, under the non-lazy desideratum, the
+    `Derivation.uncancelled_non_lazy` tensors, on the parameters nearest each."""
+    from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
+    reads = _uncancelled_reads(d)
+    tensors = d.uncancelled_non_lazy() if non_lazy else []
+    if not reads and not tensors:
+        return
+    statement = attained_change_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
+                                            + [f"{name} (non-lazy)" for name in tensors])
+    d.stated += (statement,)
+    for name in sorted({p for t in [read.tensor for read in reads] + tensors for p in nearest_params(graph, t)}):
+        d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
 def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
@@ -2492,8 +2529,7 @@ def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal |
         return None
     return NotMaximal(f"{name}'s step, linear in its gradient, is sized at the larger of its training-scale gradient "
                       f"{r.grad} and init-scale one {r.grad_init} (`ParamResult.grad_peak`), so it is below its derived "
-                      f"update {' and '.join(when)} on the rays where that ratio is below 1 (the decay derived from its lr "
-                      "holds the weight at the radius of the step taken)", (name,),
+                      f"update {' and '.join(when)} on the rays where that ratio is below 1", (name,),
                       "a step not linear in the gradient (normalised), which one gradient scale sizes")
 
 
@@ -2604,7 +2640,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
     column j proportional to the input's, `Optimizer.column_response`); where some respond 0 (columns alike: each slice
     ~ G; a frozen one adds no grown part) it is an upper bound over the parts it lifts, a `NotMaximal` issue on the
     parameters upstream of them. Each such reading decides `INPUT_PROPORTIONAL_UPDATE`; it stays stated if a concat
-    has a consumer of another response."""
+    has a consumer of undeclared response, and that concat reports no gap (that consumer may attain the read)."""
     graph = d.graph
     concats = [op for op in graph.ops if INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)]
     undecided = False
@@ -3004,8 +3040,10 @@ def _crossed_init_held(graph: Graph, name: str, sigma: Mono | Envelope, why: str
     the minimum of the sums, so the product is below the joint bound (stable) and short of it where its fans grow on
     different axes together: by at most their gap, the other rows of the joint solve not being read. Not derived where
     the held init is not below that bound."""
-    bound = mono_min((-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
-                     if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral")
+    bounds = [(-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) for op in graph.ops
+              if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral"]
+    assert bounds, f"{name} is a crossed fan with no spectral use"
+    bound = mono_min(bounds)
     if not sigma.le(bound):
         return NotDerived(f"coefficients not derived: {name}'s init is held at {sigma}, the product of its per-axis "
                           f"rules ({why}), which exceeds the largest stable init of its uses {bound} on some ray", (name,))
@@ -3133,6 +3171,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
+            _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
             if "non_lazy" in assumptions.desiderata:
                 unattained = derivation.unattained_non_lazy()
                 derivation.stated += (non_lazy_tensors(unattained),) if unattained else ()
@@ -3704,13 +3743,6 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
-    uncancelled = _uncancelled_reads(derivation)
-    if uncancelled:
-        from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
-        statement = attained_change_uncancelled(f"{read.tensor} (read by {read.op})" for read in uncancelled)
-        derivation.stated += (statement,)
-        for name in sorted({p for read in uncancelled for p in nearest_params(graph, read.tensor)}):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     if built.frozen_reads:
         fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
@@ -4279,6 +4311,7 @@ class _EvalContext(_Channels):
         self.claim_reads: dict[tuple[str, str], list] = {}     # (quantity, output) -> its rule's last readings (`rule`)
         self.unsettled: list[str] = []      # why a residual stream's fixed point was not reached (`unsettle`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
+        self.attained_own: dict[str, Mono | None] = {}        # `_propagate`: its own channels' part
         self.unattained_change: dict[str, Mono | None] = {}   # `_propagate`: a bound on a change's unattained part
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
@@ -4917,6 +4950,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    forward={t.name: v for t, v in fwd.items()},
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
+                   attained_own=ctx.attained_own,
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    issues=ctx.issues, unsound=_unsound(graph, ctx.violations, assumptions),
@@ -5899,6 +5933,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             ctx.unattained_change[out.name] = mono_max(bounds) if bounds else None
         values = [v for v in attained.values() if v is not None]
         ctx.attained_change[out.name] = mono_max(values) if values else None
+        own = [attained[c] for c in (Channel.SHARED, Channel.LOCAL) if attained[c] is not None]
+        ctx.attained_own[out.name] = mono_max(own) if own else None
     return fwd, change, updated
 
 
