@@ -11,6 +11,7 @@ from tensor_engine import Assumptions, Mono, derive_for, parameterize
 from tensor_engine import exchange, solve
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain
+from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT
@@ -78,13 +79,17 @@ def gap(a, b) -> float:
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 @pytest.mark.parametrize("graph", GRID)
 def test_the_certificate_drops_the_grid_models_statement_and_keeps_their_rules(graph, optimizer, monkeypatch):
-    """q_norm and k_norm trade exactly (L^(1/4) each way) and their vector steps are covariant: certified,
-    so not stated; the rules are those of the uncertified derivation, which states it."""
+    """The q and k norm gains trade exactly and their vector steps are covariant: certified, so not stated; each
+    shift is the order's maximal point over the midpoint, an exact rescaling; the rules are those of the uncertified
+    derivation, which states it."""
     d = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
     assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
-    (certificate,) = d.exchange_certificates
-    assert certificate.params == ("k_norm", "q_norm")
-    assert sorted(map(str, certificate.shifts[0].values())) == ["L^(-1/4)", "L^(1/4)"]
+    (certificate,), (traded,) = d.exchange_certificates, d.exchanges
+    assert certificate.params == traded.params and len(certificate.shifts) == traded.orders
+    for order, shift in enumerate(certificate.shifts):
+        other = exchange.order_point(d, OPTIMIZERS[optimizer], Assumptions(), (), None, traded, order)
+        moved = {name: other.params[name].sigma - d.params[name].sigma for name in traded.params}
+        assert shift == moved and ONE not in moved.values() and Rescalings.of(d.graph).exact(moved)
     monkeypatch.setattr(exchange, "certify", lambda *args: None)
     uncertified = derive_for(GRAPHS[graph](), OPTIMIZERS[optimizer])
     assert [s.name for s in uncertified.stated].count(EXCHANGE_MIDPOINT) == 1

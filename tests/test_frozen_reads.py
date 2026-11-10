@@ -26,9 +26,10 @@ def _final(monkeypatch, graph, *args):
     seen = {}
     check = solve._check_previous_solve
 
-    def spy(graph, assumptions, known, zero, grown, d):
+    def spy(graph, assumptions, known, zero, grown, d, built):
+        assert built is solve._built(graph, assumptions, known, zero, grown)    # the final solve's own build
         seen["inputs"] = (graph, assumptions, known, zero, grown)
-        return check(graph, assumptions, known, zero, grown, d)
+        return check(graph, assumptions, known, zero, grown, d, built)
 
     monkeypatch.setattr(solve, "_check_previous_solve", spy)
     d = derive_for(graph, *args)
@@ -78,12 +79,13 @@ def test_a_read_off_the_returned_point_is_an_issue_and_stays_stated(monkeypatch)
     """The returned point's own scale of a held read, corrupted, no longer matches what the final solve read: an issue
     naming it, and the statement stays. Uncorrupted, the same check is silent."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
-    name = next(iter(solve._built(graph, assumptions, known, zero, grown).known_read))
-    solve._check_previous_solve(graph, assumptions, known, zero, grown, d)
+    built = solve._built(graph, assumptions, known, zero, grown)
+    name = next(iter(built.known_read))
+    solve._check_previous_solve(graph, assumptions, known, zero, grown, d, built)
     assert not d.issues and not _stated(d)
     corrupted = Mono.of(width=-1)
     d.forward = {**d.forward, name: corrupted}
-    solve._check_previous_solve(graph, assumptions, known, zero, grown, d)
+    solve._check_previous_solve(graph, assumptions, known, zero, grown, d, built)
     assert len(d.issues) == 1 and d.issues[0].startswith("previous-solve fixed point not exact")
     assert f"{name} at 1, its scale at the returned point is {corrupted}" in d.issues[0] and _stated(d)
 
@@ -187,8 +189,8 @@ def test_a_binding_held_read_is_certified(monkeypatch):
 
 
 def test_the_formal_build_is_swept_along_the_reads(monkeypatch):
-    """transformer (ADAM): the formal build's saturations branch on the formal reads (`NotUniform` without the exempt
-    choices of `solve.formal`), so the sweep checks real branches; with the exemption it is uniform and certified."""
+    """transformer (ADAM): the formal build's saturations branch on the formal reads (`NotUniform` without
+    `solve.formal`'s unswept choices), so the sweep checks real branches; with them it is uniform and certified."""
     d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, transformer(), ADAM)
     built = solve._built(graph, assumptions, known, zero, grown)
     assert frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
@@ -220,3 +222,23 @@ def test_a_formal_build_reading_other_scales_fails_the_certificate(monkeypatch, 
     monkeypatch.setattr(solve, "_build", straying)
     assert not frozen_reads.greatest(graph, assumptions, known, zero, grown, built)
 
+
+
+def test_a_formal_proof_holds_at_every_read():
+    """`solve._proof` in a formal build: a bound that holds at every read <= 1 is proved; one that holds at read 1
+    alone (r^(+1): its answer differs between reads, `NotUniform` when swept) is not, so `_LPContext.saturate` keeps
+    the exact minimum where the concrete build at read 1 drops the cap."""
+    axis = "read t"
+    below, at_one = Affine(Mono.of(**{axis: -1})), Affine(Mono.of(**{axis: 1}))
+    with pytest.raises(NotUniform), swept({axis}):
+        solve._nonpositive(at_one)
+    with solve.formal({axis}):
+        assert solve._proof(below) and not solve._proof(at_one)
+
+    def saturated(read: Mono):
+        ctx = solve._LPContext(Assumptions(), {"t": read})
+        return ctx.saturate(SimpleNamespace(output=SimpleNamespace(name="y")), -Affine.var(Var("F", "t")), Mono())
+    assert saturated(Mono()) == Affine(Mono())
+    with solve.formal({axis}):
+        formal = saturated(Mono.of(**{axis: -1}))
+    assert [v.kind for v, _ in formal.coeffs] == ["M"]

@@ -298,12 +298,9 @@ class Violation:
 
 @dataclass(frozen=True)
 class HeldCheck:
-    """The held inits (``inits``, given ones aside) floated over the whole cone of ``axes`` in the engine's joint-ray
-    rows (`_couplings`'), everything else pinned as on a joint ray (given inits, stream changes, restricted and
-    pretrained multipliers): each rule's certified lexicographic maximum there (``floated``, by variable label;
-    ``certificate``: the family and its verified atlas) and, where that differs from the rule returned then, with the
-    inits held (``held``). ``unchecked``: why it proves nothing about the held inits (none computed, or constants of
-    its rows derived at them)."""
+    """The held ``inits`` floated over the whole cone of ``axes`` in the joint-ray rows, other pins as on a joint ray:
+    each rule's certified lexicographic maximum (``floated``, by label; ``certificate``: family and atlas) and, where
+    it differs from the returned rule, the same with the inits held (``held``). ``unchecked``: why it proves nothing."""
     axes: tuple[str, ...]
     inits: tuple[str, ...]
     floated: dict[str, Envelope | Mono] | None = None
@@ -534,9 +531,9 @@ _formal_axes: ContextVar[frozenset[str]] = ContextVar("_formal_axes", default=fr
 
 @contextmanager
 def formal(axes):
-    """A build swept along ``axes`` (`exponents.swept`: each branch reading them answers alike at every value of them),
-    but for `_LPContext.saturate` and `_proved`, whose either answer is exact at every value: saturate takes x over
-    min(x, cap) only where x <= cap is proved along ``axes`` too; `_proved` holds a read at its terms unless proved."""
+    """A build swept along ``axes`` (`exponents.swept`: each branch reading them answers alike at every value of them).
+    `_LPContext.saturate` and `_proved` run unswept but decide by `_proof`, checked along ``axes``: their other side
+    (an exact minimum, a read held at its terms) is exact anywhere, and their unswept dedup only renames variables."""
     token = _formal_axes.set(frozenset(axes))
     try:
         with swept(axes):
@@ -546,15 +543,28 @@ def formal(axes):
 
 
 def _formal_choice(method):
-    """``method`` unchecked along a `formal` build's axes."""
+    """``method`` unswept along a `formal` build's axes, but for its `_proof`s."""
     @wraps(method)
-    def run(*args):
+    def run(*args, **kwargs):
         axes = _formal_axes.get()
         if not axes:
-            return method(*args)
+            return method(*args, **kwargs)
         with unswept(axes):
-            return method(*args)
+            return method(*args, **kwargs)
     return run
+
+
+def _proof(expr: Affine) -> bool:
+    """`_nonpositive`, in a `formal` build only where it holds at every value of its axes (swept: a true comparison
+    holds on every ray of them; an answer that can differ between their values is no proof)."""
+    axes = _formal_axes.get()
+    if not axes:
+        return _nonpositive(expr)
+    try:
+        with swept(axes):
+            return _nonpositive(expr)
+    except NotUniform:
+        return False
 
 
 class _LPContext(_Channels):
@@ -657,7 +667,7 @@ class _LPContext(_Channels):
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
             x = self._known_reads(x, hold=False)
-        if _nonpositive(self._known_reads(Affine(ONE) + x - cap, hold=False)):
+        if _proof(self._known_reads(Affine(ONE) + x - cap, hold=False)):
             result = x
         else:
             self.frozen = frozen or self.used_known
@@ -677,7 +687,7 @@ class _LPContext(_Channels):
             if form in seen:
                 continue
             seen.add(form)
-            if _nonpositive(form):
+            if _proof(form):
                 return True
             held = next((v for v, c in form.coeffs if c < 0 and v.kind == "F" and v in self.terms and v != owner),
                         None)
@@ -2933,7 +2943,8 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
     """Where the held inits floated over the whole cone (`HeldCheck`) take every rule ``d`` returns, holding them lost
     nothing on any joint ray: `Derivation.held_maximal` (with the given inits, which every ray pins; not the other
     pretrained ones, held by their own pretraining derivation, whose statements ``d`` does not carry). Where they take
-    a larger lexicographic maximum than the held one ``d`` returns, a `NotMaximal` gives the certified family's gap."""
+    a larger lexicographic maximum than the held one ``d`` returns, a `NotMaximal` gives the certified family's gap.
+    Neither unless the check covers every held init (its sigma floated) and proves something (not ``unchecked``)."""
     check = d.held_check
     if check is None or check.floated is None:
         return
@@ -2942,8 +2953,10 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
         return {label: rule for label, rule in rules.items()
                 if (returned := _returned(d, label)) is None or not _same(rule, returned)}
 
+    if check.unchecked or not all(f"sigma[{name}]" in check.floated for name in check.inits):
+        return
     gap = moved(check.floated)
-    if not gap and not check.unchecked:
+    if not gap:
         given = d.derived_with[1]
         d.held_maximal = tuple(name for name in d.held_inits if name not in d.pretraining or name in given)
     elif check.held is not None and not moved(check.held):
@@ -3102,10 +3115,10 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
             exchanged = sum(map(len, _exchanged_levels().values()))
             for _ in range(MAX_FIXED_POINT_ITERATIONS):
-                since = _Since()
+                since, builds = _Since(), []
                 derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                     couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits,
-                                    every_level=couplings, unproved=unproved)
+                                    every_level=couplings, unproved=unproved, builds=builds)
                 made = ()           # the solves it made (a reused solve's once) and its searches over case splits
                 if couplings and since.lists[0] is not None:
                     certificates, requests = since.made()
@@ -3146,7 +3159,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.stated += exact_copies(graph)
-            _check_previous_solve(graph, assumptions, known, zero, grown, derivation)
+            _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
@@ -3158,11 +3171,11 @@ MAX_FIXED_POINT_ITERATIONS = 10
 
 
 def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[str, Mono], zero: set[str],
-                          grown: dict[str, Mono], d: Derivation) -> None:
-    """The reads the final solve took from the previous one (`Frozen` rows), re-read at the returned point: an issue
-    where they differ (no exact fixed point), and stated unless `frozen_reads.greatest` certifies the hold."""
+                          grown: dict[str, Mono], d: Derivation, built: Build) -> None:
+    """The reads the final solve (``built``, its build) took from the previous one (`Frozen` rows), re-read at the
+    returned point: an issue where they differ (no exact fixed point), and stated unless `frozen_reads.greatest`
+    certifies the hold."""
     from . import frozen_reads           # (it imports solve)
-    built = _built(graph, assumptions, known, zero, grown)
     if not built.frozen_reads:
         return
     off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
@@ -3491,13 +3504,16 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None,
-           hold_inits: bool = False, every_level: bool = True, unproved: str = "") -> Derivation:
+           hold_inits: bool = False, every_level: bool = True, unproved: str = "", builds: list | None = None
+           ) -> Derivation:
     """``every_level`` False: `_order_choices` checks only the depths it fixed an exchange at earlier in this `derive`
     call (`_exchanged_levels`); `_derive_with`'s final coupled solves check every one (an exact exchange moves no
     stream, so the propagation steps before them need not). ``unproved``: why the held inits floated would prove
-    nothing (`HeldCheck.unchecked`)."""
+    nothing (`HeldCheck.unchecked`). ``builds`` gets the build solved."""
     structure = _init_structure(graph, zero)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
+    if builds is not None:
+        builds.append(built)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
     forward_attainment = built.forward_attainment
@@ -4165,8 +4181,9 @@ def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: li
     return replace(check, **maps)
 
 
-def _same(a: Envelope | Mono, b: Envelope | Mono) -> bool:
-    return a.le(b) and b.le(a)
+def _same(a: Envelope | Mono | None, b: Envelope | Mono | None) -> bool:
+    """Equal on every ray (None only to None)."""
+    return a is b or (a is not None and b is not None and a.le(b) and b.le(a))
 
 
 def _cone_family(variables: list[Var], order: list[Var], rows, branches, comp: list[str],

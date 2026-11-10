@@ -34,9 +34,9 @@ def unchecked(monkeypatch, make, optimizer, **kwargs):
     return derive_for(make(), optimizer, **kwargs)
 
 
-def given(make) -> Assumptions:
+def given(make, **kwargs) -> Assumptions:
     """The built shares and grown starts ``make``'s derivation derives, given: constants that do not move with an init."""
-    d = derive_for(make(), ADAM)
+    d = derive_for(make(), ADAM, **kwargs)
     return Assumptions(propagation=d.assumptions.propagation, grown_starts=d.assumptions.grown_starts)
 
 
@@ -60,6 +60,20 @@ def test_held_inits_proved_maximal_are_not_stated(monkeypatch, make, rays):
         rates = dict(zip(check.axes, map(Fraction, ray)))
         along = derive_for(make().along(rates), ADAM)
         assert all(along.params[name].sigma.get("t") == d.params[name].sigma.at(rates) for name in d.held_inits)
+
+
+def test_a_check_missing_a_held_init_proves_none(monkeypatch):
+    """A check whose floated rules lack one held init's sigma does not cover it: no held init is proved maximal."""
+    assumptions = given(hourglass)
+    original = solve._float_held
+
+    def dropping(*args):
+        check = original(*args)
+        return replace(check, floated={label: rule for label, rule in check.floated.items()
+                                       if label != f"sigma[{check.inits[0]}]"})
+    monkeypatch.setattr(solve, "_float_held", dropping)
+    d = derive_for(hourglass(), ADAM, assumptions)
+    assert d.held_inits and not d.held_maximal and held_stated(d) == set(d.held_inits)
 
 
 @pytest.mark.parametrize("make", [hourglass, deep_transformer])
@@ -90,17 +104,29 @@ def two_branch() -> Graph:
 INIT = {"A": Mono.of(a=-1), "B": Mono.of(b=-1)}
 
 
+def gaps(d) -> list:
+    return [issue for issue in d.issues if isinstance(issue, NotMaximal) and "held on the joint rays" in issue]
+
+
 @pytest.mark.parametrize("optimizer", [None, SGD, ADAM])
 def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer):
-    d = derive(two_branch(), init=INIT) if optimizer is None else derive_for(two_branch(), optimizer, init=INIT)
+    """With the built shares given, the floated atlas proves W's held init below the joint maximum: a `NotMaximal`
+    with the gap. Derived, they would move with W's init: the same atlas proves nothing and gives no gap."""
+    def run(assumptions):
+        if optimizer is None:
+            return derive(two_branch(), assumptions, init=INIT)
+        return derive_for(two_branch(), optimizer, assumptions, init=INIT)
+    derived = run(Assumptions())
+    assert derived.held_check.unchecked and derived.held_check.floated and not gaps(derived)
+    assert held_stated(derived) == {"A", "B", "W"}
+    d = run(given(two_branch, init=INIT))
     check = d.held_check
-    assert check.inits == ("W",) and check.held is not None and not d.held_maximal
+    assert not check.unchecked and check.inits == ("W",) and check.held is not None and not d.held_maximal
     assert held_stated(d) == {"A", "B", "W"}
     returned, floated = d.params["W"].sigma, check.floated["sigma[W]"]
     assert returned.le(floated) and not floated.le(returned)
-    gaps = [issue for issue in d.issues if isinstance(issue, NotMaximal) and "held on the joint rays" in issue]
-    assert len(gaps) == 1 and gaps[0].params == ("W",)
-    assert f"sigma[W] to {floated} (returned {returned})" in gaps[0]
+    (gap,) = gaps(d)
+    assert gap.params == ("W",) and f"sigma[W] to {floated} (returned {returned})" in gap
     for ray in RAYS:            # the gap through the exact single-axis LP on each sampled joint ray
         rates = dict(zip(check.axes, map(Fraction, ray)))
         init = {name: along_scale(m, rates) for name, m in INIT.items()}
@@ -111,7 +137,8 @@ def test_a_held_init_below_the_joint_maximum_stays_stated_with_its_gap(optimizer
 def test_the_gap_executes():
     """Through the shipped ops on the diagonal: W's output is Theta(1) at the floated init and vanishes by the gap at
     the held one (W's init moved by it, every other rule the diagonal's own)."""
-    d = derive_for(two_branch(), SGD, init=INIT)
+    d = derive_for(two_branch(), SGD, given(two_branch, init=INIT), init=INIT)
+    assert not d.held_check.unchecked and gaps(d)
     rates = dict.fromkeys(d.held_check.axes, Fraction(1))
     gap = d.params["W"].sigma.at(rates) - d.held_check.floated["sigma[W]"].at(rates)
     graph = two_branch().along(rates)
@@ -153,8 +180,8 @@ def test_a_pretrained_init_held_in_its_pretraining_stays_stated(optimizer):
     assumptions = Assumptions(propagation=solve.Propagation())
     training = derive(pretrained(True), assumptions, init=INIT)        # as `solve._pretraining` derives it
     assert "W" in held_stated(training)
-    gaps = [issue for issue in training.issues if isinstance(issue, NotMaximal) and "held on the joint rays" in issue]
-    assert len(gaps) == 1 and "W" in gaps[0].params
+    (gap,) = gaps(training)
+    assert "W" in gap.params
     d = derive_for(pretrained(False), optimizer, assumptions, init=INIT)
     assert d.pretraining["W"][0] == training.params["W"].sigma
     assert not d.held_check.unchecked and set(d.held_inits) == {"A", "B", "V", "W"}

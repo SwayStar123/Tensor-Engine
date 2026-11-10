@@ -1,20 +1,9 @@
-"""Exchange certificates: an exchange midpoint (`solve._order_choices`) trains exactly as every order's maximal point,
-for the optimizer certified (per-parameter steps, no gradient processing across parameters: a global gradient-norm clip
-would break it, and the engine models none).
+"""Exchange certificates: an exchange midpoint (`solve._order_choices`) trains exactly as every order's maximal point.
 
-The orders' maximal points differ from the midpoint by exact rescalings of the loss (`rescaling.Rescalings.exact`):
-each traded parameter's init and update move by one scale c^m. A rescaling maps a training trajectory onto a
-trajectory when each moved parameter's step moves with its weight: its gradient moves by c^-m, so a step exactly
-homogeneous in the gradient and the weight (`grades`: one grade over every regime, its damped quantities one grade
-too) moves by a fixed power of c, which its lr, eps and decoupled weight decay make up (`rescaling.moved_rule`).
-
-`certify` re-derives at each order's maximal point (`order_point`) and checks, exactly, that the forward rescaling rests
-on no stated rule and moves no stream, that each moved parameter's step is so covariant (no manifold, no step clip, no
-gradient-coupled L2, its grades the ones its lr and eps rules read), and that every rule there is the midpoint's moved
-by that law, the other rules and the multipliers unchanged. The midpoint is then a gauge choice, not an assumption: the
-statement is dropped and the `Certificate` kept on the derivation. The rules are compared as `parameterize` renders
-them (multiplier-free gauge, no schedule): the batch and duration factors read no scale once gradient-coupled L2 is
-excluded (`sde.parameter_schedules`).
+`certify` re-derives at each order's maximal point (`order_point`) and checks exactly that they differ from the
+midpoint by an exact rescaling of the loss (`rescaling.Rescalings`) that rests on nothing and moves no stream, each
+moved parameter's step is covariant with its weight (`_covariant`) and every rule is the midpoint's moved by that law
+(`rescaling.moved_rule`). The midpoint is then a gauge choice: its statement is dropped.
 """
 from __future__ import annotations
 
@@ -34,9 +23,10 @@ COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minu
 
 @dataclass(frozen=True)
 class Certificate:
-    """The exchange of ``params`` under ``optimizer`` alone (`parameterize` states ``stated`` for any other): each
-    order's maximal point (the walk's first) as each moved parameter's scale over the midpoint's, every one checked to
-    train as the midpoint does."""
+    """The exchange of ``params`` certified under ``optimizer`` alone: each order's maximal point (the walk's first) as
+    each moved parameter's scale over the midpoint's, every one checked to train as the midpoint does. Dropping
+    ``stated`` from `Derivation.stated` holds for the derivation's optimizer; rules rendered under another state it
+    again (`Rule.assumes`, `parameterize`)."""
     params: tuple[str, ...]
     optimizer: Optimizer
     stated: Stated

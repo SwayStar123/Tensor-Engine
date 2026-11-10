@@ -1,19 +1,13 @@
 # Done
-- **Held inits floated (task 117, 2026-11-10).** `solve._float_held` floats the inits held on joint rays over the
-  whole cone in the joint-ray rows (certified atlas, other pins as on a joint ray); where it takes every returned rule
-  and no row constant was derived at the held inits (built shares, grown starts, previous-solve reads, exchanges) the
-  statement is dropped, pretrained inits aside (grid: 1 of 115 models, 13 of 1300 uses; rank: 0 / 12); where it moves
-  past them a `NotMaximal` gives the certified family's gap. The explorer's unbounded-stage certificate no longer
-  crashes.
-- **Previous-solve fixed point re-read and certified (task 117, 2026-11-10).** The final solve's held reads are
-  re-read at the returned point (an issue where they differ; `readout_into_stack(final_norm=True)` is exact only on the
-  axes), and `frozen_reads.greatest` proves the returned point the greatest fixed point where every read is 1 and the
-  rows, built with each read on a formal axis, are monotone in them. Derivation grid: 93 -> 29 models, 190 -> 25 uses.
-- **Exchange midpoint certified (task 117, 2026-11-10).** `exchange.certify` re-derives at each order's maximal point
-  and checks exactly that the forward rescaling rests on no stated rule, each moved step is covariant (`grades`: one
-  grade; no manifold, clip or gradient-coupled L2) and every rule is the midpoint's moved by `rescaling.moved_rule`;
-  then the statement is dropped (`Derivation.exchange_certificates`). Grid: 10 -> 0 cases, rules unchanged; torch
-  trajectories agree to roundoff; NorMuon (one eps on two grades) stays stated and trains apart.
+- **Held inits floated (task 117, 2026-11-10).** `solve._float_held` floats them over the whole cone (certified atlas);
+  where it takes every returned rule and no row constant was derived at them, the statement is dropped (grid: 1 of 115
+  models, 13 of 1300 uses); where it moves past them, a `NotMaximal` gives the gap.
+- **Previous-solve fixed point certified (task 117, 2026-11-10).** Held reads re-read at the returned point (an issue
+  where they differ); `frozen_reads.greatest` certifies the greatest fixed point where reads are 1 and the formal build
+  is monotone in them. Grid: 93 -> 29 models, 190 -> 25 uses.
+- **Exchange midpoint certified (task 117, 2026-11-10).** `exchange.certify` checks each order's maximal point is the
+  midpoint moved by an exact, covariant rescaling; the statement is dropped. Grid: 10 -> 0 cases, rules unchanged;
+  NorMuon (one eps on two grades) stays stated.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
