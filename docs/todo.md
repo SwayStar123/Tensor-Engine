@@ -103,7 +103,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
     exemption is the other blocker (WIP: branch `cl-assume-attained-wip`).
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
-    spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
+    spread attention, head scores, grown-map norm (EMA step bound and decay equilibrium: task 114d, entries below).
   - Decay equilibrium after P46: proved only for one-pole linear steps on exactly scale-invariant weights (eps-free
     norms, rare); K_a = Theta(1) for Adam / sign / Muon and eps-floored norms has no theorem (counterexamples give
     Theta(N)), and `decay step stationarity` is unproved. The uniform-noise teacher theorem (P46 item 3) and A's
@@ -197,8 +197,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
   does); `lean_cache.py` has not run on Windows (needs `R2_*` there; the lock and `.cmd` paths are untested); every warm build
   re-reads 2,408 module objects (~40 s).
 
-- **P47 diffusion limits (task 114d).** Open: joint slow/hybrid Adam limits, slow sign under moving covariance, fast
-  Adam for 0 < a < 1, the stationary-state W2 and sign-susceptibility criterion in general (need SDE convergence /
+- **P47 diffusion limits (task 114d).** Open in Lean (paper proofs exist): joint slow/hybrid Adam limits, slow sign
+  under moving covariance, fast Adam for 0 < a < 1; the stationary-state W2 and sign-susceptibility criterion in general (need SDE convergence /
   Wasserstein theory the proofs here do not build); finite-level pieces are in FilterKernels / FilterStates / FilterWitnesses.
 
 ## Later
