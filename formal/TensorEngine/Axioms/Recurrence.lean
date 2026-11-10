@@ -29,6 +29,7 @@ namespace TensorEngine
 #print axioms delta_rule_decay_weights_identity_holds
 #print axioms delta_rule_decay_weights_scaling_holds
 #print axioms delta_rule_state_cap_identity_holds
+#print axioms delta_rule_state_cap_scaling_holds
 #print axioms shortconv_window_identity_holds
 #print axioms shortconv_window_scaling_holds
 #print axioms bounded_decay_forward_identity_holds

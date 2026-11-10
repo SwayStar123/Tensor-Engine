@@ -365,6 +365,17 @@ theorem delta_rule_decay_weights_scaling_holds : delta_rule_decay_weights_scalin
 theorem delta_rule_state_cap_identity_holds : delta_rule_state_cap_identity :=
   write_erasure_telescope
 
+theorem delta_rule_state_cap_scaling_holds : delta_rule_state_cap_scaling := by
+  intro N g dk b c Q θ₀ hN hdk hθ h1 h2 hg
+  have hθc : 0 < b * c := by linarith
+  have hgap : 0 < 2 - b * c := by linarith
+  have hh : θ₀ ^ 2 ≤ b * c * (2 - b * c) := by nlinarith
+  refine ⟨by field_simp, ?_⟩
+  rw [one_mul]
+  calc dk / (b * c * (2 - b * c)) ≤ N ^ g / θ₀ ^ 2 :=
+        div_le_div₀ (by linarith) hg (by positivity) hh
+    _ = 1 / θ₀ ^ 2 * N ^ g := by ring
+
 /-! ### shortconv_window -/
 
 theorem shortconv_window_identity_holds : shortconv_window_identity := by

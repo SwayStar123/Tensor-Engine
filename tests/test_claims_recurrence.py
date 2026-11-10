@@ -148,6 +148,20 @@ def test_decay_horizon_reads_the_decay_weights_claim():
     assert read == []
 
 
+def test_erasure_horizon_reads_the_state_cap_claim(monkeypatch):
+    """The erasure horizon is the state cap's energy horizon dk / h: halving the claim's key coefficient halves it."""
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.exponents import mono_min
+    from tensor_engine.primitives.delta_rule import effective_memory
+    seq, key = Mono.of(seq=1), Mono.of(width=1)
+    with claims_used() as read:
+        assert effective_memory(seq, key, False, True) == mono_min([seq, key])
+    assert read == [claim_registry.DELTA_RULE_STATE_CAP]
+    monkeypatch.setattr(claim_registry, "DELTA_RULE_STATE_CAP",
+                        replace(claim_registry.DELTA_RULE_STATE_CAP, terms=((("key", F(1, 2)),),)))
+    assert effective_memory(seq, key, False, True) == mono_min([seq, Mono.of(width=F(1, 2))])
+
+
 def test_forward_reads_the_unroll_claim(monkeypatch):
     op = _op(_graph(), "delta_rule")
     xs = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()]

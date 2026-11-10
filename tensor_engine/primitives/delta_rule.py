@@ -58,14 +58,16 @@ EFFECTIVE_MEMORY = Stated(
     "the delta rule's state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` "
     "unless declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a "
     "contraction gap (`DeltaRule.issues` reports one that does not); a decay -> 0 shortens it (an over-estimate). The "
-    "erasure's, at init with random keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (`DeltaRule.predict`), read "
-    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2. Trained keys are read at that horizon, not derived: for "
-    "keys iid given the trained state, C = E[u u^T] >= (gamma / p) Pi_E on the p-dimensional subspace E they reach "
-    "bounds the energy horizon by p / (gamma h) (dk / (gamma h) for a floor (gamma / dk) Pi_E), "
-    "h = beta ||k||^2 (2 - beta ||k||^2); a lower bound needs C <= c I (horizon >= 1 / (c h)). "
-    "Anisotropy can shorten or lengthen the memory, and keys with one covariance but different laws differ. With "
-    "|decay| <= 1, a constant beta ||k||^2 and values uncorrelated across positions, the read's second moment is "
-    "at most (beta ||k|| nu)^2 ||q||^2 / h whatever the keys (claims.DELTA_RULE_STATE_CAP)",
+    "erasure's, at init with random keys, is ~ dk / h, h = beta ||k||^2 (2 - beta ||k||^2) (`DeltaRule.predict`), "
+    "read Theta(dk) at beta ||k||^2 bounded away from 0 and 2, an upper bound on the read's energy for any keys "
+    "(claims.DELTA_RULE_STATE_CAP: with |decay| <= 1, a constant beta = b and ||k||^2 = c, the read's squared weights "
+    "sum to at most dk / h times one random-key position's b^2 c ||q||^2 / dk, uniformly in T; the read's second "
+    "moment is nu^2 times that for values of variance nu^2 pairwise uncorrelated across positions and independent "
+    "of the keys, queries, decay and beta: keys that read the values, e.g. k = sign(v), break it). Its aligned "
+    "count and its lower bound for trained keys are read, not derived: for keys iid given the trained state, "
+    "C = E[u u^T] >= (gamma / p) Pi_E on the p-dimensional subspace E they reach bounds the energy horizon by "
+    "p / (gamma h) (dk / (gamma h) for a floor (gamma / dk) Pi_E); a lower bound needs C <= c I (>= 1 / (c h)). "
+    "Anisotropy can shorten or lengthen the memory, and keys with one covariance but different laws differ",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -101,8 +103,9 @@ INTEGRABLE_READ = Stated(
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
     """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`)."""
-    horizon = claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE) if decay else []   # 1 / (1 - rho) = O(1)
-    return mono_min([seq, *horizon] + ([key] if erase else []))
+    decayed = claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE) if decay else []   # 1 / (1 - rho) = O(1)
+    erased = claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key) if erase else []            # dk / h, h = Theta(1)
+    return mono_min([seq, *decayed, *erased])
 
 
 def _slot(name: str) -> Need:

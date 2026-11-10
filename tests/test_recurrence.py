@@ -1525,3 +1525,15 @@ def test_the_state_covariance_is_capped_whatever_the_keys():
     out = delta_rule(queries, k, values, beta=torch.full((runs, T, 1), beta, dtype=DT))[:, -1, 0, 0]
     assert out.var().item() == pytest.approx(exact.item(), rel=4 * (2 / (runs - 1)) ** 0.5)
     assert exact < cap
+
+
+def test_keys_that_read_the_values_can_exceed_the_state_cap():
+    """The cap needs values independent of the keys: scalar q = 1, beta = 1/2, N(0, 1) values and k = sign(v) give
+    S_t = S_(t-1) / 2 + |v_t| / 2, whose read's mean square tends to (1 + 4 / pi) / 3 ~ 0.758 (within 4 standard errors
+    of the mean), above the cap b^2 c ||q||^2 / h = 1/3 (b = 1/2, c = 1, h = 3/4) of `claims.DELTA_RULE_STATE_CAP`."""
+    runs, T, b = 20000, 40, 0.5
+    v = torch.randn(runs, T, 1, generator=torch.Generator().manual_seed(2), dtype=DT)
+    reads = delta_rule(torch.ones_like(v), torch.sign(v), v, beta=torch.full((runs, T), b, dtype=DT))[:, -1, 0].pow(2)
+    exact = (1 + 4 / math.pi) / 3
+    assert reads.mean().item() == pytest.approx(exact, abs=4 * reads.std().item() / runs ** 0.5)
+    assert exact > b ** 2 / (b * (2 - b))

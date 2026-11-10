@@ -25,7 +25,8 @@ gate). Every exact fact the delta-rule rules use is one claim:
 * `delta_rule_decay_weights`: the read's position weights with erase = false are the decay products w_s = prod a_j on
   the executed scan; their effective count (sum w)^2 / sum w^2 is at most (1 + rho) / (1 - rho) for a decay in (0, rho];
 * `delta_rule_state_cap`: with erasure, the read's squared weights sum to at most C ||q||^2 (C = b^2 c / h at a
-  constant write strength b and key norm^2 c, h = b c (2 - b c)) for any keys (write-erasure telescoping);
+  constant write strength b and key norm^2 c, h = b c (2 - b c)) for any keys (write-erasure telescoping): the
+  erasure horizon dk / h of the energy;
 * `delta_rule_shared_projection`: a state of keys and values with factored fourth moments has the second moment
   sum w_s w_r Ck_sr Cv_sr; over a Gram C of rank r, w^T (C o C) w lies between (sum w)^2 / r and (sum w)^2;
 * `delta_rule_self_read`: a query equal to the key reads k . S_t = (1 - e theta) k . X + theta v_t (theta =
@@ -518,8 +519,10 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
-    used_by=("EFFECTIVE_MEMORY's statement (prose only, not read by a rule): it bounds the uncorrelated read's "
-             "weight energy for any keys; it gives no aligned or count horizon"),
+    used_by=("primitives.delta_rule.effective_memory (the erasure horizon: the read's squared weights at a constant "
+             "write strength b and key norm^2 c are at most dk / h one random-key position's b^2 c ||q||^2 / dk, for "
+             "any keys and uniformly in T, read as the horizon's scale dk in the memory's min; an energy horizon, "
+             "no aligned count)"),
     statement=("Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay "
                "first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, "
                "queries, values, write strengths and decay, with the transition products Phi (Phi(t, t) = id, "
@@ -533,15 +536,19 @@ DELTA_RULE_STATE_CAP = Claim(
                "0 < b c < 2, C = b^2 c / h with h = b c (2 - b c): sum_s w_s^2 <= (b^2 c / h) ||q_t||^2. "
                "Deterministic (I - A A^T = beta (2 - theta) k k^T + B (I - D^2) B^T >= beta (2 - theta) k k^T, "
                "telescoped over the product); no assumption on the keys' law. The weights are the scores of "
-               "`delta_rule_unroll`. (4) For values independent of the keys and queries (so the weights are fixed), "
+               "`delta_rule_unroll`. (4) For values independent of the keys, queries, decay and write strengths (fixed in "
+               "the statement, so the weights are), "
                "pairwise orthogonal across positions in L^2 (E[v_s[j] v_s'[j]] = 0, e.g. independent mean-zero) of "
                "second moment nu2 per entry: exactly E[o_t[j]^2] = nu2 sum_s w_s^2, at most nu2 C ||q_t||^2, "
                "i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value variance, "
                "w_s carries beta_s: the units of one entry's read, not of a state normalised by beta ||k||^2). "
                "Whatever the key anisotropy or training of the keys; values aligned with the weights (trained "
                "values) are not covered, and value orthogonality fails at init wherever the input Gram across "
-               "positions is Theta(1) (`UNCORRELATED_SCORES`)."),
-    terms=(),
+               "positions is Theta(1) (`UNCORRELATED_SCORES`); keys that read the values (k = sign(v)) are not "
+               "covered and can exceed the cap. Exponent reading: the cap is dk / h times one random-key position's "
+               "b^2 c ||q||^2 / dk, and dk / h <= dk / theta0^2 for b c in [theta0, 2 - theta0]: the energy horizon "
+               "has dk's scale."),
+    terms=((("key", F(1)),),),
     lean_identity="""
 ∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)
   (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
@@ -564,6 +571,11 @@ DELTA_RULE_STATE_CAP = Claim(
       ((∀ s i, |α s i| ≤ 1) → 0 ≤ ν2 → ∀ C : ℝ, 0 ≤ C →
         (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
         ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
+""",
+    lean_scaling="""
+∀ (N g dk b c Q θ₀ : ℝ), 0 < N → 0 < dk → 0 < θ₀ → θ₀ ≤ b * c → b * c ≤ 2 - θ₀ → dk ≤ N ^ g →
+  b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
+  dk / (b * c * (2 - b * c)) ≤ 1 / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
 )
 
