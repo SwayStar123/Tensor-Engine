@@ -16,6 +16,22 @@ keeps all, endpoint included (G = [1], eps = 1: t = 1/2); a delta / sqrt(r) trac
 fixed delta. Lean: area StepShare (`entry_attainment_criterion`, `damped_entry_share`, `rank_window`,
 `rank_fraction_spread`, `damping_floor_limit`).
 
+## 2026-11-10 — The sign update's coherence is its actual response; tested-use noncancellation held on no draw-by-draw reading
+
+P41 (reconciled and open answers, task 114b). Three engine statements were false as written. `TESTED_USE_NONCANCELLATION`
+claimed a fixed fraction "for every update and tested input": independent Rademacher inputs at c = 0, n = 2 cancel with
+probability 1/2 (shipped `probes.tested_use_noncancellation`: ratio 0 on 8 of 16 draws, root mean square exactly 1).
+True and now stated: the root second moment (independent coordinates, eq. (2)), a fixed probability (1 - λ)^2 / K_*
+(Paley–Zygmund with a fourth-moment certificate), probability 1 - δ only for n/P_eff >= 4/(a^2 δ); under dependence
+only with a certificate (iid Rademacher inputs with one shared remainder: Pr(y != 0) = (3n)^-1/2). Covariance P_eff
+for activated coordinates: tanh, ReLU and exact GELU each give response/covariance ratios 0 and ∞ and the wrong sign,
+centred and with bounded kurtosis (s = 100 tanh: covariance P_eff 5, P_sign = mu^-2 ≈ 5.3e4; ReLU upper family:
+covariance fraction ~ t, response -> 0.0793). The `positions_stein` claim said covariance carries ReLU features; the
+probes' docstrings called covariance P_eff the sign update's. `declared_positions` said partial independence makes P_eff
+grow: only while |g_p| sigma_p stay comparable. The governing quantity is mu: E y^2 = n + n(n-1) mu^2 exactly for
+independent pairs (Lean `sign_response_sum`). The rule's exponent max(f/2, f - p/2) is unchanged (kappa, C uniform in
+width). Lean area SignStein; tests `tests/test_sign_response.py`.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent

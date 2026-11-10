@@ -321,8 +321,11 @@ def declared_positions(positions: Mono) -> Stated:
     return Stated("declared P_eff",
                   f"A sign-like update reads P_eff = {positions} effective positions in its weight gradient per step, "
                   "as declared or derived from the declared positions (the graph's or the use's `positions`), not "
-                  "from the data: it is fixed along every axis it does not name. Content partly independent across "
-                  "the positions of a growing axis (value_independence > 0 along seq) makes the true P_eff grow there.")
+                  "from the data: it is fixed along every axis it does not name. For jointly Gaussian positions P_eff = "
+                  "Q S_ii / (S g)_i^2; content partly independent along a growing axis (value_independence > 0 "
+                  "along seq) makes it grow there only while the positions' contributions |g_p| sigma_p stay "
+                  "comparable (vanishing covariance alone does not). For non-Gaussian coordinates the sign "
+                  "response's mu^-2, not covariance, is what the gain reads.")
 
 
 ACTIVATION_ALIGNMENT = Stated(
@@ -661,9 +664,16 @@ DECAY_EQUILIBRIUM = Stated(
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "conditionally Gaussian update coherence",
-    "The covariance-based P_eff reading for a sign-like update assumes conditionally Gaussian coordinates. "
-    "For non-Gaussian coordinates covariance can be coherent while the optimizer's action is incoherent; the "
-    "general quantity is the actual-transform optimizer-response fraction.",
+    "A sign-like update's coherence is the actual response mu = E[x sign G] of a tested coordinate to its gradient "
+    "entry (P_sign = mu^-2; E y^2 = n + n (n - 1) mu^2 for independent coordinates). The covariance-based P_eff gives "
+    "mu^2 = (2/pi) / P_eff only for conditionally Gaussian coordinates; for activated coordinates (tanh, ReLU, exact "
+    "GELU; centred gradients, bounded kurtosis and positive-definite latent covariance included) covariance can call "
+    "the action coherent when it is not, incoherent when it is, or give it the wrong sign, so the general quantity is "
+    "the actual-transform optimizer-response fraction. Directional small-ball bounds on the remainder keep mu of order "
+    "|c| / sqrt(c^2 + v) (necessary and sufficient, not formalised); v is a variance scale only under a tail-energy "
+    "bound.",
+    consequence=("sign_response_sum",),
+    special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
 
 
@@ -678,11 +688,17 @@ UPDATE_INPUT_ALIGNMENT = Stated(
 
 TESTED_USE_NONCANCELLATION = Stated(
     "tested-use noncancellation",
-    "For every sign-like matrix update U and tested input x with fan-in n and effective-use count P_eff, its RMS "
-    "action is at least a fixed positive fraction of the rule's diluted prediction: rms(U) rms(x) "
-    "sqrt(n + n^2/P_eff), including the independent fluctuation term. This is a joint-law assumption "
-    "on activations, backward signals and any data-dependent mixing weights; P_eff and a nonzero aggregate gradient "
-    "alone do not imply it.",
+    "A sign-like matrix update U acting on a tested input x with fan-in n and effective-use count P_eff has an "
+    "action whose root second moment over the joint law is at least a fixed positive fraction of the rule's diluted "
+    "prediction rms(U) rms(x) sqrt(n + n^2/P_eff), fluctuation term included, and exceeds a fixed fraction of it with "
+    "a fixed positive probability. Not on every draw: independent Rademacher inputs at P_eff = infinity cancel "
+    "exactly with probability 1/2 (n = 2); with probability 1 - delta only in the coherent regime n/P_eff >= "
+    "4/(a^2 delta). Proved for coordinates independent across the fan-in given the scalar response bound a rho <= "
+    "|mu| <= b rho (not formalised) and, for the probability, bounded kurtosis; under dependence only with a "
+    "conditional-independence or aggregate covariance / fourth-moment certificate: scalar marginals, P_eff and a "
+    "nonzero aggregate gradient do not imply it. A joint-law assumption on activations, backward signals and any "
+    "data-dependent mixing weights.",
+    special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
 
 BALANCED_EXPOSURE = Stated(

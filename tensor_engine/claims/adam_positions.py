@@ -61,10 +61,9 @@ POSITIONS_STEIN = Claim(
                "sqrt(2/π) <a, b> / |a|. Proof: X = c G + W with c = <a, b>/|a|²; W = <b − c a, Z> is jointly Gaussian "
                "with G and uncorrelated with it, hence independent, with mean zero (Mathlib's `HasGaussianLaw` "
                "independence criterion). No condition on how G and X are related beyond joint Gaussianity (a "
-               "degenerate G ≡ c X is allowed). Approximation: Gaussian inputs. For non-Gaussian features (a ReLU's "
-               "output has a nonzero mean) the identity is replaced by the coherence of the feature mean: the positions' "
-               "covariance S carries it (a shared mean component is a common noise term in A, giving P_eff = 1 for "
-               "fully shared positions)."),
+               "degenerate G ≡ c X is allowed). Approximation: Gaussian inputs. Activated features (tanh, ReLU, exact "
+               "GELU) have no covariance comparison in either direction, centred or not (`sign_response_sum`: the "
+               "actual response governs; tests/test_sign_response.py)."),
     terms=(),
     lean_identity=PROBABILITY + _l("""
   {R : ℕ} (Z : Fin R → Ω → ℝ), §StdNoise Z → ∀ (a b : Fin R → ℝ), ∑ l, a l * a l ≠ 0 →
