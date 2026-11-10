@@ -1924,9 +1924,9 @@ class Orthogonal(Transform):
         """Its spectrum statements where a stored fan and the counted rank r are fixed and no reading needs unit rows:
         rank(O) <= min(m, n) = O(1) whatever the momentum, so ||O||_F^2 <= (121/100)^2 min(m, n)
         (claims.MUON_FROBENIUS_BOUND (a)) and ||O||_F^2 >= kappa_in (`bounded_matrix_action` (a)): ||O||_F^2 =
-        Theta(1) = Theta(r) from the capture premise. A read rank growing below a fixed fan (`ExactRank`) is not
-        Theta(1); unit rows (`unit_rows`) read every slice in the band: both kept."""
-        if not self.orthogonaliser.rules.proved_op or self.unit_rows(geometry):
+        Theta(1) = Theta(r) from the capture premise, in either orientation. A read rank growing below a fixed fan
+        (`ExactRank`) is not Theta(1): kept. Wrappers reading unit rows (`unit_rows`) keep it (base hook)."""
+        if not self.orthogonaliser.rules.proved_op:
             return ()
         fixed_fan = ONE in (geometry.fan_in, geometry.fan_out)
         if not fixed_fan or self.counted(geometry.read_fan_in, geometry.fan_out) != ONE:

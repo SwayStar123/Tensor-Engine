@@ -38,10 +38,16 @@ def _rules(graph, opt):
 
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
-    """Fixed and growing vocabularies have equal coefficients; only Muon capture laws differ."""
+    """Fixed and growing vocabularies have equal coefficients; only Muon capture laws differ, and a fixed vocab's capture
+    entails Muon's spectrum statements (`Orthogonal.capture_entailed`: a growing stored fan does not bound the rank)."""
     d_fixed, fixed = _rules(lookup_mlp(vocab_grows=False), opt)
     d_grows, grows = _rules(lookup_mlp(vocab_grows=True), opt)
-    assert {k: replace(r, capture=None) for k, r in grows.items()} == {k: replace(r, capture=None) for k, r in fixed.items()}
+    graph = lookup_mlp(vocab_grows=False)
+    geometry = param_geometry(graph)
+    entailed = {k: set(opt.transform_for(graph.params[k], geometry[k]).capture_entailed(geometry[k])) for k in fixed}
+    assert any(entailed.values()) == (opt is MUON)
+    assert ({k: replace(r, capture=None, assumes=tuple(a for a in r.assumes if a not in entailed[k]))
+             for k, r in grows.items()} == {k: replace(r, capture=None) for k, r in fixed.items()})
     if opt is MUON:
         assert {r.capture.law for r in fixed.values()} == {Law.FRAME}
         assert {r.capture.law for r in grows.values()} == {Law.UNKNOWN}

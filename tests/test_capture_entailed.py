@@ -1,8 +1,8 @@
 """`Orthogonal.capture_entailed`: at a fixed stored fan the certified capture makes the two spectrum statements (the
 saturated branch, `FLAT_SPECTRUM`) redundant, and only there. Derivation level on the Muon grid cases, controls where a
 wrapper or manifold leaves the capture uncertified or the exact polar replaces the quintic, and the shipped executed
-quintic (`EngineOptimizer`): inside the guard ||O||_F^2 = Theta(1) = Theta(r), outside it (both fans growing; unit
-rows) the statements' content fails."""
+quintic (`EngineOptimizer`): inside the guard ||O||_F^2 = Theta(1) = Theta(r), outside it (both fans growing; a read
+rank growing below a fixed fan) the statements' content fails; unit rows, which a wrapper reads, fail inside it."""
 from __future__ import annotations
 
 import pytest
@@ -19,6 +19,7 @@ from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, Orthogonaliser, n
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.update_norms import NORMUON, UNIT_ROW_MOMENT
 from tests.derivation_grid import GRAPHS
 from tests.rank_counts import with_base_counts
 
@@ -41,7 +42,7 @@ def _guard(optimizer, param, geometry, stated) -> bool:
     only (it copies the engine's predicate); the named cases below assert each side independently."""
     transform = optimizer.transform_for(param, geometry)
     return (optimizer.capture_kept(param, geometry) and ORTHOGONAL_INPUT_CAPTURE.name in stated
-            and ONE in (geometry.fan_in, geometry.fan_out) and not transform.unit_rows(geometry)
+            and ONE in (geometry.fan_in, geometry.fan_out)
             and transform.counted(geometry.read_fan_in, geometry.fan_out) == ONE)
 
 
@@ -67,15 +68,14 @@ def test_muon_states_the_spectrum_premises_iff_the_guard_fails(name):
     assert kept, "vacuous: no parameter is outside the guard"
 
 
-def test_the_grid_drops_at_input_layers_and_keeps_at_hidden_matrices_and_fixed_fan_out_readouts():
+def test_the_grid_drops_at_fixed_fan_input_and_readout_and_keeps_at_hidden_matrices():
     graph = GRAPHS["mlp2_relu"]()
     _, stated = _stated(graph, MUON)
     geometry = param_geometry(graph)
-    assert not any(n in stated["W_in"] for n in ENTAILED) and geometry["W_in"].fan_in == ONE
-    assert geometry["W_out"].fan_out == ONE and MUON.transform_for(graph.params["W_out"], geometry["W_out"]).unit_rows(
-        geometry["W_out"])
-    for kept in ("W_h1", "W_out"):
-        assert all(n in stated[kept] for n in ENTAILED), kept
+    assert geometry["W_in"].fan_in == ONE and geometry["W_out"].fan_out == ONE
+    for dropped in ("W_in", "W_out"):       # either orientation: ||O||_F^2 is transpose-invariant
+        assert not any(n in stated[dropped] for n in ENTAILED), dropped
+    assert all(n in stated["W_h1"] for n in ENTAILED)
     h = geometry["W_h1"]
     assert h.fan_in_grows and h.fan_out_grows
 
@@ -242,12 +242,17 @@ def test_a_steep_hidden_gradient_breaks_frobenius_theta_r_when_both_fans_grow(mo
     assert ratios[2048] < ratios[256] / 2
 
 
-def test_a_dominant_direction_leaves_the_fixed_fan_out_readout_off_unit_rows(monkeypatch):
+def test_a_dominant_direction_breaks_unit_rows_not_the_entailed_frobenius_reading(monkeypatch):
+    """The fixed fan_out readout drops the statements: its rows leave the band (a dominant direction), yet ||O||_F^2
+    stays between ||O||_op^2 and (121/100)^2 fan_out, all they were read for. A reader of unit rows (NorMuon's rows
+    block, `UNIT_ROW_MOMENT`) is a wrapper and keeps them."""
     graph = GRAPHS["mlp2_relu"]()
     _, stated = _stated(graph, MUON)
+    _, normuon = _stated(graph, NORMUON)
     geometry = param_geometry(graph)["W_out"]
     assert geometry.fan_out == ONE and MUON.transform_for(graph.params["W_out"], geometry).unit_rows(geometry)
-    assert all(n in stated["W_out"] for n in ENTAILED)
+    assert not any(n in stated["W_out"] for n in ENTAILED)
+    assert all(n in normuon["W_out"] for n in (*ENTAILED, UNIT_ROW_MOMENT.name))
     rows, cols = 8, 1024
     gen = torch.Generator().manual_seed(0)
     u = torch.linalg.qr(torch.randn(rows, rows, generator=gen))[0]
@@ -255,3 +260,5 @@ def test_a_dominant_direction_leaves_the_fixed_fan_out_readout_off_unit_rows(mon
     values = torch.tensor([1.0] + [1e-6] * (rows - 1))
     _, o = _stepped(monkeypatch, u @ torch.diag(values) @ v.T)
     assert (o @ o.T).diagonal().min().item() < LO ** 2        # a row's squared norm below the band's lo^2
+    frobenius, operator = o.square().sum().item(), torch.linalg.matrix_norm(o, ord=2).item() ** 2
+    assert operator <= frobenius <= HI ** 2 * rows

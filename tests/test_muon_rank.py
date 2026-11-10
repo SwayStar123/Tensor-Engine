@@ -150,7 +150,11 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     assert RANK_READING in a.stated
     for name in readings.keys() - lookups:      # no flat-spectrum assumption at rank one
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
-        assert own == list(b.param_stated[name]), name
+        # a read rank growing below the fixed vocab keeps what the explicit fixed count's capture entails
+        entailed = explicit.transform_for(graph().params[name], geometry[name]).capture_entailed(geometry[name])
+        extra = entailed if name in exact else ()
+        assert [x for x in own if x not in extra] == list(b.param_stated[name]), name
+        assert all(x in own for x in extra), name
     assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
     for name, reading in readings.items():
         for op in graph().ops:
