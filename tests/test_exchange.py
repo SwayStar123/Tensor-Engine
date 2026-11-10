@@ -149,3 +149,17 @@ def test_order_point_fixes_the_named_order():
         patch.setattr(solve, "_order_choices", lambda *args, **kwargs: solve._Choices())
         unfixed = derive_for(qk(), ADAM)
     assert parameterize(walk, ADAM) == parameterize(unfixed, ADAM)
+
+
+def test_a_certificate_holds_for_its_optimizer_only():
+    """Rendered under another optimizer the certified exchange is stated again: the Adam-certified order points train
+    apart under NorMuon (`test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`)."""
+    d, others = points(qk(), ADAM)
+    assert d.exchange_certificates
+    own, foreign = parameterize(d, ADAM), parameterize(d, NORMUON)
+    traded = d.exchange_certificates[0]
+    assert all(traded.stated not in own[name].assumes for name in traded.params)
+    assert all(traded.stated in foreign[name].assumes for name in traded.params)
+    shape = Shape(BASE, _ratios("width", 2), {})
+    mid = losses(d, foreign, NORMUON, shape)
+    assert max(gap(mid, losses(o, parameterize(o, NORMUON), NORMUON, shape)) for o in others) > 1e-6
