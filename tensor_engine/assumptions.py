@@ -817,26 +817,24 @@ JOINT_CAPTURE_INDEPENDENCE = Stated(
 SPREAD_ATTENTION = Stated(
     "spread attention",
     "K_eff = 1 / sum_k p_k^2 is Theta(keys): weights ~1/keys on average, softmax derivative exponent v - keys. Every "
-    "weight within a constant of 1/keys needs more, a score range bounded independently of the scaling axes: Theta(1) "
-    "Gaussian scores of sd sigma (1/sqrt(d) at init) give K_eff / keys -> e^(-sigma^2) but a largest weight "
-    "keys^(-1+o(1)), above every C / keys (P42 F7). With K_eff = O(1) from a parameter-independent score "
-    "offset (a sink) these per-entry readings under-estimate but the W_q / W_k lrs hold unless 1 - max p -> 0 (lazy); "
-    "sharpness learned through q.k is not covered. The two-sided derivative reading also takes the output gradient v "
-    "noncancelling, |v - mean(v) 1| >= eps |v| for a fixed eps (necessary and sufficient given every weight within "
-    "constants of 1/keys; per key |v_k - sum_j p_j v_j| >= eps V); spread does not give it (a constant v is "
-    "annihilated) and aggregate repeated-key spread does not replace the per-weight bounds (P42 open item 3). With "
-    "keys growing with width, the fixed-keys limits hold uniformly after one step for keys <= width^gamma iff "
-    "gamma < 1 / (2 beta), beta the scores' lr exponent along keys under an averaged loss (1 at the derived rate; "
-    "sharp over all Grams, P42 open item 1); for two or more steps the threshold is open",
+    "weight within a constant of 1/keys needs a score range bounded independently of the scaling axes: Theta(1) "
+    "Gaussian scores keep K_eff = Theta(keys) with a largest weight keys^(-1+o(1)), above every C / keys. With K_eff = "
+    "O(1) from a parameter-independent score offset (a sink) these per-entry readings under-estimate but the W_q / W_k "
+    "lrs hold unless 1 - max p -> 0 (lazy); sharpness learned through q.k is not covered. The two-sided derivative "
+    "also needs the output gradient v noncancelling, |v - mean(v) 1| >= eps |v| for a fixed eps (necessary and "
+    "sufficient given the per-weight bounds; spread alone does not give it). With keys growing like width^gamma and a "
+    "common Lipschitz bound on the loss derivatives, the fixed-keys limits hold uniformly after one step iff gamma < "
+    "1 / (2 beta), beta the scores' averaged-loss lr exponent along keys (sharp over all realizable Grams, not shown "
+    "per Gram family); after T >= 2 steps only a conservative gamma < 1 / (2 beta e_T) is proved, the sharp one open "
+    "(P42)",
     special_cases=("softmax_uniform_init",))
 
 KEY_COUNT_SCORE_RATE = Stated(
     "key-count score rate",
-    "along a growing key count, the lr of the parameters a softmax's scores are computed from is undetermined in "
-    "general: the trained score change's growth depends on the token Gram and the loss, which per-op exponents do not "
-    "see. The derived rate rests on that reading; the theory confirms it only for equicorrelated tokens under a linear "
-    "loss (P42 F1-F2; one causal head, frozen tokens, two SGD steps, sum loss: there keys^0 moves the scores Theta(1); "
-    "squared targets need keys^-1/3, orthogonal tokens keys^1/3 (ln keys)^-1/2, repeated vocabulary tokens keys^-1)")
+    "a softmax over a growing count whose logits are trained: the lr of the parameters the logits are computed from is "
+    "undetermined along the count in general, since the logits' change depends on the input Gram and the loss, which "
+    "per-op exponents do not see; the derived rate rests on that reading (attention scores: P42, confirmed only for "
+    "equicorrelated tokens under a linear loss)")
 
 ALIGNED_HEAD_CHANGE = Stated(
     "aligned head change",

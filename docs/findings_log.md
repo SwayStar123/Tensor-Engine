@@ -3,36 +3,32 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; one-step uniform convergence holds iff keys <= width^(1/(2 beta))
+## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; one-step uniform convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)
 
-P42's open-item answers (pro_answers_open/P42.md, referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
-- **Noncancellation (item 3).** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
-  two-sided derivative needs |v - mean v| >= eps |v| exactly (per key: |v_k - sum p v| >= eps V). Spread does not give
-  it (constant v), nor does repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)).
-  The old clause ("not concentrated on their weighted mean") is replaced by this condition.
-- **Uniform convergence (item 1).** After one step the fixed-keys limits hold uniformly over keys <= width^gamma iff
-  gamma < 1/(2 beta) (beta the averaged-loss score rate; 1 at the derived rate); T >= 2 stays open, now stated.
-- **Conditional tail (item 2), refuted:** two steps at the equicorrelated critical rate give conditional score
-  variance Omega(S/n), not polylog(n)/n. The engine never stated that estimate (no such text in tensor_engine/), so
-  nothing changed.
-- `KEY_COUNT_SCORE_RATE` now says the rate is undetermined in general and the derived keys^0 is confirmed only for
-  equicorrelated tokens under a linear loss. Tests: tests/test_spread_attention.py.
+P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
+- **Noncancellation.** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
+  two-sided derivative needs |v - mean v| >= eps |v| exactly. Spread does not give it (constant v), nor does
+  repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)). Replaces the old clause.
+- **Uniform convergence.** Under a common Lipschitz bound on the loss derivatives, after one step the fixed-keys limits
+  hold uniformly over keys <= width^gamma iff gamma < 1/(2 beta) (beta the averaged-loss score rate, 1 at the derived
+  rate; sharp over all realizable Grams, not per family). For T >= 2 only gamma < 1/(2 beta e_T) is proved.
+- **Conditional tail, refuted:** two steps at the equicorrelated critical rate give conditional score variance
+  Omega(S/n), not polylog(n)/n.
 
 ## 2026-11-10 — No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys
 
-P42 (pro_answers_compare/P42.md, task 114c) refutes two things the engine said about attention over a growing key count.
+P42 (pro_answers_compare/P42.md) against the engine's attention readings over a growing key count.
 - **Score rate (F1-F2).** One causal head on frozen tokens, two SGD steps, sum loss: at the engine's derived lr
   (keys^0 on every weight) equicorrelated tokens move the scores Theta(1) under a linear loss and Theta(keys) under
   squared targets (keys^-1/3 normalises them); orthogonal tokens need keys^1/3 (ln keys)^-1/2, repeated vocabulary
-  tokens keys^-1. The engine derived one exponent with nothing stated about the Gram or the loss; it now states
-  `KEY_COUNT_SCORE_RATE` wherever a softmax's keys grow (grid: attn_plain / attn_scaled / attn_norm_unit).
-- **Max weight (F7).** `SPREAD_ATTENTION` read K_eff = Theta(keys) as weights ~1/keys. Theta(1) Gaussian scores
-  (1/sqrt(d) init) give K_eff / keys -> e^(-sigma^2) but a largest weight keys^(-1+o(1)) (measured k p_max 5.4 -> 16 for
-  k = 2^8 -> 2^16 at sigma^2 = 1/2, matching e^(sigma m_k - sigma^2/2)); every weight ~1/keys needs a bounded score range.
-  The text now says so; the per-weight exponents are unchanged (the gap is k^o(1)).
-- Not stated by the engine, so unchanged: an unconditional discharge of spread from the Gram (F4; `SPREAD_ATTENTION` has
-  no proof or check and excludes sharpness learned through q.k) and its persistence from a spread init (F8). The
-  two-sided derivative's noncancellation condition was already stated. Tests: tests/test_spread_attention.py.
+  tokens keys^-1. `KEY_COUNT_SCORE_RATE` (any softmax whose count grows; grid: attn_plain / attn_scaled /
+  attn_norm_unit) states the rate undetermined in general.
+- **Max weight (F7).** `SPREAD_ATTENTION` read K_eff = Theta(keys) as every weight ~1/keys. Theta(1) Gaussian scores
+  give K_eff / keys -> e^(-sigma^2) but a largest weight keys^(-1+o(1)); the text now asks a bounded score range for
+  that. Per-weight exponents are unchanged (the gap is keys^o(1)).
+- **Not stated by the engine, so unchanged:** an unconditional discharge of spread from the Gram (F4), its persistence
+  from a spread init (F8), and the conditional tail estimate (no such text in tensor_engine/).
+Tests: tests/test_spread_attention.py.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

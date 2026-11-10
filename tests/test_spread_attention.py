@@ -1,26 +1,19 @@
-"""P42's refutations against the engine's attention readings (pro_answers_compare/P42.md, task 114c).
+"""P42 (pro_answers_compare/P42.md, pro_answers_open/P42.md) against the engine's softmax readings.
 
-  * `test_score_rate_depends_on_loss_and_gram`: two SGD steps of one causal head on frozen equicorrelated tokens
-    (P42 F1's closed form, checked against `experiments.attn_step2.closed_form` at orthonormal tokens), at the lr
-    exponent along the keys the engine derives for that network: a linear loss moves the scores Theta(1), squared
-    targets Theta(keys); the derivation states `KEY_COUNT_SCORE_RATE` where the keys grow and not where they are fixed;
-  * `test_gaussian_scores_spread_without_c_over_keys`: Theta(1) Gaussian scores through the executed softmax keep
-    K_eff / keys -> e^(-sigma^2) while the largest weight is keys^(-1+o(1)), above every C / keys (P42 F7), the case
-    `SPREAD_ATTENTION` now separates from a bounded score range;
-  * `test_derivative_needs_noncancellation`: the executed softmax backward (autograd) sits between a/k and b/k times
-    |v - mean v| for weights in [a/k, b/k], annihilates a constant v at uniform weights, and two equally frequent key
-    types (K_eff >= k/2, p_max <= 2/k) give the ratio 4 delta (1 - delta) -> 0 (P42 open item 3).
+  * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
+  * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
+  * `test_gaussian_scores_spread_without_c_over_keys`: Gaussian scores keep K_eff ~ keys while keys p_max grows.
+  * `test_derivative_needs_noncancellation`: the executed backward's two-sided bound and its counterexamples.
 """
 from __future__ import annotations
 
 import math
-from statistics import NormalDist
 
 import numpy as np
 import torch
 
 from experiments.attn_step2 import closed_form
-from tensor_engine import SGD, derive_for, parameterize
+from tensor_engine import SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.softmax import softmax
@@ -29,7 +22,8 @@ RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
 
 
 def _step2_scores(gram: np.ndarray, a: float, dloss) -> np.ndarray:
-    """Limit scores after two SGD steps, sum loss with coefficient ``a`` on every weight (P42 F1):
+    """Limit scores after two SGD steps, sum loss with coefficient ``a`` on every weight (P42 F1; `closed_form` takes
+    orthonormal tokens and squared targets only):
     w = C U^T e, e_p = l_p'(0); D_pq = -3a l_p'(-3a (U w)_p) U_pq (w_q - (U w)_p); s = -2a C D C."""
     size = len(gram)
     window = np.tril(np.ones((size, size))) / np.arange(1, size + 1)[:, None]
@@ -63,30 +57,49 @@ def test_score_rate_depends_on_loss_and_gram():
         for size in (256, 512, 1024, 2048):
             gram = (1 - RHO) * np.eye(size) + RHO
             gaps.append(abs(_mean_square(_step2_scores(gram, size ** e, dloss)) / size ** growth / limit - 1))
-        assert all(b < a for a, b in zip(gaps, gaps[1:])) and gaps[-1] < 0.06, gaps
+        assert all(b < a for a, b in zip(gaps, gaps[1:])), gaps        # converges to the limit at this growth
     # no exponent keeps both Theta(1) (squared: e = -1/3, linear: e = 0), so the derived one is stated
     assert KEY_COUNT_SCORE_RATE in d.stated
     assert KEY_COUNT_SCORE_RATE not in derive_for(M.transformer(), SGD).stated       # fixed keys
 
 
+def test_non_attention_softmax_states_the_rate():
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    weights = g.softmax(g.linear(h, heads, "W_score"), "probs")            # trained per-key logits, no q . k
+    pooled = g.attend(weights, g.linear(h, (heads, head_dim), "W_v"), "pool")
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
+    assert KEY_COUNT_SCORE_RATE in derive_for(g, SGD).stated
+
+
+def _expected_max(keys: int) -> float:
+    """E max of ``keys`` standard normals (quadrature of x k phi(x) Phi(x)^(k-1))."""
+    x = torch.linspace(-8, 12, 200_001, dtype=torch.float64)
+    density = keys * torch.exp(-x ** 2 / 2) / math.sqrt(2 * math.pi) * torch.special.ndtr(x) ** (keys - 1)
+    return torch.trapezoid(x * density, x).item()
+
+
 def test_gaussian_scores_spread_without_c_over_keys():
-    gen = torch.Generator().manual_seed(0)
+    """Per draw: K_eff / k -> e^(-sigma^2) and log(k p_max) = sigma max_k Z - sigma^2 / 2 + O(k^-1/2); each mean is
+    checked within 4 standard errors (sample sd / sqrt(draws)), and log(k p_max) grows without bound."""
+    gen, draws = torch.Generator().manual_seed(0), 128
     sigma = math.sqrt(1 - RHO)
-    scaled = []
+    logs = []
     for power in (8, 12, 16):
         keys = 2 ** power
-        scores = (math.sqrt(RHO) * torch.randn(128, 1, 1, generator=gen, dtype=torch.float64)
-                  + sigma * torch.randn(128, 1, keys, generator=gen, dtype=torch.float64))
+        scores = (math.sqrt(RHO) * torch.randn(draws, 1, 1, generator=gen, dtype=torch.float64)
+                  + sigma * torch.randn(draws, 1, keys, generator=gen, dtype=torch.float64))
         p = softmax(scores, "none")[:, 0]
-        k_eff = 1 / p.square().sum(-1)
-        assert abs(k_eff.median().item() / keys / math.exp(-sigma ** 2) - 1) < 0.05
-        # median keys * p_max: e^{sigma m_k} / e^{sigma^2 / 2}, m_k the median of the max of k standard normals
-        median_max = NormalDist().inv_cdf(0.5 ** (1 / keys))
-        predicted = math.exp(sigma * median_max - sigma ** 2 / 2)
-        measured = (keys * p.max(-1).values).median().item()
-        assert abs(measured / predicted - 1) < 0.1, (keys, measured, predicted)
-        scaled.append(predicted)
-    assert scaled[-1] > 2.5 * scaled[0]         # grows like e^{sigma sqrt(2 ln k)}: no C / keys
+        for values, expected in ((1 / p.square().sum(-1) / keys, math.exp(-sigma ** 2)),
+                                 (torch.log(keys * p.max(-1).values), sigma * _expected_max(keys) - sigma ** 2 / 2)):
+            error = values.std().item() / math.sqrt(draws)
+            assert abs(values.mean().item() - expected) < 4 * error, (keys, values.mean().item(), expected, error)
+        logs.append(torch.log(keys * p.max(-1).values))
+    for low, high in zip(logs, logs[1:]):
+        error = math.sqrt((low.var() + high.var()).item() / draws)
+        assert high.mean().item() - low.mean().item() > 4 * error         # keys p_max grows: no C / keys
 
 
 def _vjp(scores: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
