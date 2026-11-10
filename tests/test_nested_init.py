@@ -1,12 +1,14 @@
 """Nested (coupled-width) init (`experiments.nested_init`): widths share one seed-and-name-keyed master array of iid
 draws, so each width's marginal law is the independent draw's."""
+import sys
+
 import numpy as np
 import pytest
 import torch
 from scipy.stats import ks_2samp, kstest
 
 from experiments import nested_init
-from experiments.nested_init import TILE, _tile_rng, engine_draws, redraw_, nested_normal_, nested_uniform_
+from experiments.nested_init import TILE, _tile_draw, engine_draws, redraw_, nested_normal_, nested_uniform_
 from experiments.release import arms
 from experiments.release.config import RunConfig
 from tensor_engine import ADAM, derive, parameterize
@@ -69,8 +71,9 @@ def test_a_4d_conv_weight_is_a_leading_block_and_a_draw_costs_its_numel_per_last
             drawn.append(int(np.prod(shape)))
             return self.rng.standard_normal(shape)
 
-    real = nested_init._tile_rng
-    monkeypatch.setattr(nested_init, "_tile_rng", lambda *args: Spy(real(*args)))
+    real = nested_init._tile_draw
+    monkeypatch.setattr(nested_init, "_tile_draw",
+                        lambda seed, key, tile, draw: real(seed, key, tile, lambda shape, rng: draw(shape, Spy(rng))))
     nested_normal_(torch.empty(4, 4, 3, 3), 1.0, SEED, "w")
     assert sum(drawn) <= 4 * 4 * 3 * TILE
 
@@ -88,8 +91,8 @@ def test_a_float64_draw_is_not_float32_rounded_and_has_the_normal_law():
 
 
 def test_tile_generators_use_the_full_key_and_tiles_are_independent():
-    probe = lambda rng: rng.standard_normal(4)
-    assert not (probe(_tile_rng(SEED, "w", (0,))) == probe(_tile_rng(SEED + 2 ** 32, "w", (0,)))).all()
+    probe = lambda shape, rng: rng.standard_normal(4)
+    assert not (_tile_draw(SEED, "w", (0,), probe) == _tile_draw(SEED + 2 ** 32, "w", (0,), probe)).all()
     big = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED, "w")
     other = nested_normal_(torch.empty(4 * TILE, 4 * TILE, dtype=torch.float64), 1.0, SEED + 1, "w")
     tiles = [big[i * TILE:(i + 1) * TILE, j * TILE:(j + 1) * TILE].flatten() for i in range(4) for j in range(4)]
@@ -175,3 +178,20 @@ def test_arms_draw_every_random_parameter_as_a_leading_block_across_widths(arm):
         block = q.detach()[tuple(slice(0, s) for s in p.shape)]
         scale = (p.detach().flatten() @ block.flatten()) / block.flatten().pow(2).sum()      # p = scale * block
         torch.testing.assert_close(p.detach(), scale * block, rtol=1e-4, atol=1e-7)
+
+
+def test_concurrent_fills_are_the_serial_fills():
+    """Fills in parallel threads draw exactly their serial values: no thread re-keys another's tile generator."""
+    from concurrent.futures import ThreadPoolExecutor
+    seeds = range(4)
+    serial = [nested_init.nested_normal_(torch.empty(128, 128, dtype=torch.float64), 1.0, s, "w") for s in seeds]
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)     # threads interleave between any two bytecodes
+    try:
+        for _ in range(3):
+            with ThreadPoolExecutor(4) as pool:
+                parallel = list(pool.map(lambda s: nested_init.nested_normal_(
+                    torch.empty(128, 128, dtype=torch.float64), 1.0, s, "w"), seeds))
+            assert all(torch.equal(a, b) for a, b in zip(serial, parallel))
+    finally:
+        sys.setswitchinterval(interval)

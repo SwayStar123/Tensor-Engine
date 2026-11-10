@@ -15,7 +15,7 @@ import torch
 
 from ..errors import DerivationError
 from ..param_geometry import param_geometry
-from ..parameterization import parameterize
+from ..parameterization import parameterize, rule_for
 from ..primitives import PRIMITIVES, Primitive
 from ..solve import derive_for
 from ..torch_ops import ENCODINGS
@@ -72,13 +72,18 @@ def has_limit_rule(kind: str) -> bool:
     return type(PRIMITIVES[kind]).limit is not Primitive.limit
 
 
-def declared_gaps(graph, optimizer) -> list[OutOfReach]:
-    """Every op without a limit rule and every trained parameter whose transform the limit does not run."""
-    gaps = [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
+def op_gaps(graph) -> list[OutOfReach]:
+    """Every op without a limit rule."""
+    return [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
             for op in graph.ops if not has_limit_rule(op.kind)]
+
+
+def transform_gaps(graph, optimizer, rules) -> list[OutOfReach]:
+    """Every stepped parameter (its rule has a learning rate) whose transform the limit does not run."""
+    gaps = []
     geometry = param_geometry(graph)
     for name, p in graph.params.items():
-        if p.trainable:
+        if rule_for(rules, name, p.trainable).lr is not None:
             try:
                 transform_of(optimizer, p, geometry[name])
             except NotImplementedError as e:
@@ -136,12 +141,18 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
     check_robust(robust, {"virtual": virtual, "sample": sample})     # a caller's error, not a limit refusal
     optimizer, graph = derivation.row_steps[0], derivation.graph
     check_regroups(graph, base)
-    gaps = declared_gaps(graph, optimizer) + rank_gaps(derivation, compare_kwargs.get("ratios"))
-    if gaps:
-        return Reference(out_of_reach=gaps)
     try:
+        gaps = op_gaps(graph) + rank_gaps(derivation, compare_kwargs.get("ratios"))
+        try:
+            rules = parameterize(derivation, optimizer) if rules is None else rules
+        except (NotImplementedError, ValueError, DerivationError):
+            if gaps:        # the op gaps stand without rules
+                return Reference(out_of_reach=gaps)
+            raise
+        gaps += transform_gaps(graph, optimizer, rules)
+        if gaps:
+            return Reference(out_of_reach=gaps)
         tokens, targets, inputs = limit_data(graph, base)
-        rules = parameterize(derivation, optimizer) if rules is None else rules
         rows = compare(graph, derivation, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
                        buffers=buffers, **compare_kwargs)

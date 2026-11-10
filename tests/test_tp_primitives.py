@@ -657,6 +657,186 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     assert len(errors) >= 3 and all(abs(err) <= tol + 0.15 for _, err, tol in errors)
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_scan_limit_training_matches_finite_width(optimizer):
+    from tensor_engine.primitives.scan import conformance_graph
+
+    tokens, targets, inputs = data(positions=4, dense=8)
+    cmp = limit_vs_finite(conformance_graph(), optimizer, {"in": 16, "width": 16, "state": 4, "out": 8},
+                          tokens, targets, 1, inputs=inputs, gradients=True, ratios=(16, 64))
+    scans = {"cumsum_positions", "cumprod_positions", "cumsum_state"}
+    grads = {f"grad {name}" for name in scans | {"W_in", "W_grid"}}
+    # the gradients shrink with the width: compared below the default floor
+    for ratio, names, steps, floor in ((64, scans, (0, 1), 1e-3), (16, grads, (0,), 0.0)):
+        assert_matches(cmp, ratio, names=names, floor=floor)
+        assert {(step, name) for (step, (name, _)), _, _ in cmp.errors(ratio, names, floor)} == \
+            {(step, name) for step in steps for name in names}
+
+
+@pytest.mark.parametrize("fn", ["sum", "prod"])
+@pytest.mark.parametrize("axis,noncanonical", [(1, False), (-1, False), (0, True), (-1, True)])
+@pytest.mark.parametrize("orders", ["constant", "mixed", "vanishing", "separated"])
+def test_scan_limit_values_and_vjps(fn, axis, noncanonical, orders):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    if noncanonical:
+        source.layout = (Mono(), "batch", feature)
+    output = graph.scan(source, "prefix", fn, axis)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 4, "out": 3}, virtual=2, sample=8)
+    shape = (4, 2, 4) if noncanonical else (2, 4, 4)
+    # Negative and zero factors, including lines with two zeros on either scanned axis.
+    leading = torch.tensor([[-1., 0., 2., -0.5], [0., -2., 0., 1.],
+                            [0., -1., 2., 3.], [1., 2., -0.5, 4.]], dtype=torch.float64)[None].repeat(2, 1, 1)
+    if noncanonical:
+        leading = leading.transpose(0, 1)
+    exponent = {"vanishing": Fraction(-1, 4), "separated": Fraction(-1)}.get(orders, 0)
+    value = Series.of(leading, exponent)
+    if orders == "mixed":
+        value.add_term(Fraction(-1, 8), torch.full(shape, 0.25, dtype=torch.float64), {})
+        value.add_term(Fraction(-1, 4), leading.flip(axis) / 4, {})
+    node = Node(value, model.act_axes(source), shape, "x")
+    actual = of(output.producer).limit(output.producer, model, [node], 0, "prefix@0")
+    assert actual.axes == model.act_axes(output)
+    assert actual.shape == shape and actual.name == "prefix@0"
+    seed = torch.linspace(-1, 1, 32, dtype=torch.float64).reshape(shape)
+    if orders == "separated" and fn == "prod":
+        # a gradient row mixing prefixes of orders further apart than the window is truncated by design: read the last only
+        seed = seed * torch.zeros(shape[axis]).index_fill_(0, torch.tensor([-1]), 1).reshape(
+            [-1 if i == axis % 3 else 1 for i in range(3)])
+    model.tape.backward([(actual, Series.of(seed))])
+    for ratio in (1, 4, 16):
+        executed_input = series_at(value, ratio).detach().requires_grad_()
+        expected = getattr(torch, "cum" + fn)(executed_input, axis)
+        torch.testing.assert_close(series_at(actual.value, ratio), expected)
+        gradient, = torch.autograd.grad(expected, executed_input, seed)
+        torch.testing.assert_close(series_at(node.grad, ratio), gradient)
+
+
+def test_scan_prod_gradient_truncation_error_shrinks_at_the_window_rate():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    output = graph.scan(source, "prefix", "prod", 1)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 1, "out": 3}, virtual=1, sample=8)
+    array = torch.tensor([1., -2., 3., 4.], dtype=torch.float64).reshape(1, 4, 1)
+    value = Series.of(array, -1)
+    node = Node(value, model.act_axes(source), array.shape, "x")
+    actual = of(output.producer).limit(output.producer, model, [node], 0, "prefix@0")
+    seed = torch.linspace(-1, 1, 4, dtype=torch.float64).reshape(1, 4, 1)
+    model.tape.backward([(actual, Series.of(seed))])
+    errors = []
+    for ratio in (16, 64, 256):
+        executed_input = series_at(value, ratio).detach().requires_grad_()
+        gradient, = torch.autograd.grad(executed_input.cumprod(1), executed_input, seed)
+        errors.append(((series_at(node.grad, ratio) - gradient).abs() / gradient.abs()).flatten())
+    # rows 0 and 1 drop terms two or more orders below their leading one: the relative error falls like r^-2 (a factor 16
+    # per width factor of 4, up to the polynomial's O(1) coefficients); rows 2 and 3 keep every order
+    for row in range(2):
+        assert errors[1][row] < errors[0][row] / 8 and errors[2][row] < errors[1][row] / 8
+    assert max(e[2:].max() for e in errors) < 1e-12
+
+
+def test_series_prune_keeps_each_coordinates_leading_window():
+    from tensor_engine.tp.series import WINDOW, Series
+
+    far = Fraction(-3) * WINDOW
+    # coordinate 0 leads at 0 and has a term beyond its window; coordinate 1 first appears at `far`
+    series = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
+    series.add_term(far, torch.tensor([5., 7.], dtype=torch.float64), {})
+    series.prune()
+    assert sorted(series.terms) == [far, 0]
+    assert series.terms[far].coef.tolist() == [5., 7.]
+    alone = Series.of(torch.tensor([1., 1.], dtype=torch.float64), 0)
+    alone.add_term(far, torch.tensor([5., 7.], dtype=torch.float64), {})
+    assert sorted(alone.prune().terms) == [0]
+
+
+def test_scan_later_prefix_survives_selection_and_vjp_beyond_the_series_window():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    output = graph.scan(source, "prefix", "prod", 1)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 1, "out": 3}, virtual=1, sample=8)
+    array = torch.tensor([1., -2., 3., 4.], dtype=torch.float64).reshape(1, 4, 1)
+    value = Series.of(array, -1)
+    node = Node(value, model.act_axes(source), array.shape, "x")
+    prefixes = of(output.producer).limit(output.producer, model, [node], 0, "prefix@0")
+    selected = model.fixed_map(prefixes, lambda a: a[:, -1:], prefixes.axes, "last")
+    model.tape.backward([(selected, Series.of(torch.ones(selected.shape, dtype=torch.float64)))])
+    for ratio in (1, 4, 16):
+        executed_input = series_at(value, ratio).detach().requires_grad_()
+        expected = executed_input.cumprod(1)[:, -1:]
+        gradient, = torch.autograd.grad(expected.sum(), executed_input)
+        torch.testing.assert_close(series_at(selected.value, ratio), expected)
+        torch.testing.assert_close(series_at(node.grad, ratio), gradient)
+
+
+@pytest.mark.parametrize("fn", ["sum", "prod"])
+def test_scan_limit_preserves_joint_gaussian_moments(fn):
+    import math
+    import numpy as np
+
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    source = graph.input("x", width, encoding="dense")
+    output = graph.scan(source, "prefix", fn, 1)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"width": 8, "out": 3}, virtual=1, sample=8)
+    # Exact Gaussian quadrature: every position reads the same normal variable, with a signed scale.
+    points, weights = np.polynomial.hermite.hermgauss(8)
+    z = torch.tensor(points * math.sqrt(2), dtype=torch.float64)
+    weights = torch.tensor(weights / math.sqrt(math.pi), dtype=torch.float64)
+    scales = torch.tensor([1., -2., 0.5, 3.], dtype=torch.float64)
+    array = (scales[:, None] * z)[None]
+    model.layout.add_source("shared", (width,))
+    node = Node(Series.of(array, parity={"shared": -1}), model.act_axes(source), array.shape, "x")
+    actual = of(output.producer).limit(output.producer, model, [node], 0, "prefix@0")
+    values = actual.value.coef(0)[0]
+
+    def normal_moment(degree):
+        return 0 if degree % 2 else math.prod(range(1, degree, 2))
+
+    degrees = [1] * 4 if fn == "sum" else list(range(1, 5))
+    factors = scales.cumsum(0) if fn == "sum" else scales.cumprod(0)
+    mean = torch.tensor([factors[i] * normal_moment(k) for i, k in enumerate(degrees)], dtype=torch.float64)
+    covariance = torch.tensor([
+        [factors[i] * factors[j] * (normal_moment(k + l) - normal_moment(k) * normal_moment(l))
+         for j, l in enumerate(degrees)] for i, k in enumerate(degrees)
+    ], dtype=torch.float64)
+    measured_mean = values @ weights
+    centered = values - measured_mean[:, None]
+    torch.testing.assert_close(measured_mean, mean)
+    torch.testing.assert_close((centered * weights) @ centered.T, covariance)
+
+
 def test_delta_rule_limit():
     """The scan unrolled into series operations: a short memory of T = 6 positions, q and k L2-normalised over the
     growing key dim, a sigmoid write strength and a per-channel bounded decay."""
@@ -1145,6 +1325,114 @@ def test_dropout_limit(per):
 
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------
 
+@pytest.mark.parametrize("normalize", [False, True])
+@pytest.mark.parametrize("k", [1, 2, 4])
+def test_fixed_mono_route_matches_dim_and_torch_values_and_vjps(normalize, k):
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    gen = torch.Generator().manual_seed(18)
+    scores = torch.rand(2, 3, 4, generator=gen, dtype=torch.float64) + 1
+    values = torch.randn(2, 3, 4, 3, generator=gen, dtype=torch.float64)
+    correction = torch.randn(values.shape, generator=gen, dtype=torch.float64)
+    seed = torch.randn(2, 3, 3, generator=gen, dtype=torch.float64)
+    for mono in (False, True):
+        g = Graph()
+        over, feature = g.dim("members", base_size=4), g.dim("feature")
+        s = g.input("scores", over, encoding="dense")
+        v = g.input("values", (over, feature), encoding="dense")
+        top = Mono() if mono else g.dim("top", base_size=k)
+        routed = g.route(s, v, over, top, "routed", normalize=normalize, base_scale=1.5,
+                         scale=Mono.of(width=Fraction(-1, 2)), **({"top_base_size": k} if mono else {}))
+        g.loss(g.linear(routed, g.dim("out"), "W_out"))
+        d = derive_for(g, SGD)
+        base = {"members": 4, "feature": 3, "out": 2, **({} if mono else {"top": k})}
+        model = LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=2, sample=8)
+        sn = Node(Series.of(scores), ("B", "P", over), scores.shape, "scores")
+        vn = Node(Series.of(values) + Series.of(correction, Fraction(-1, 2)),
+                  ("B", "P", over, feature), values.shape, "values")
+        output = of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
+        model.tape.backward([(output, Series.of(seed))])
+        for ratio in (4, 16):
+            finite_scores = scores.clone().requires_grad_()
+            finite_values = (values + correction * ratio ** -0.5).requires_grad_()
+            expected = torch_ops.route(finite_scores, finite_values, k, normalize, 1.5 * ratio ** -0.5)
+            torch.testing.assert_close(series_at(output.value, ratio), expected)
+            (expected * seed).sum().backward()
+            for node, finite in ((sn, finite_scores), (vn, finite_values)):
+                grad = None if node.grad is None else series_at(node.grad, ratio)
+                torch.testing.assert_close(torch.zeros_like(finite) if grad is None else grad, finite.grad)
+
+
+def mono_route(top, reference=3):
+    g = Graph()
+    over, feature = g.dim("members", base_size=4, width=1), g.dim("feature")
+    scores = g.input("scores", over, encoding="dense")
+    values = g.input("values", (over, feature), encoding="dense")
+    return g.route(scores, values, over, top, "routed", top_base_size=reference).producer
+
+
+@pytest.mark.parametrize("top, ratios, members, message", [
+    (Mono.of(width=Fraction(-1, 2)), {"width": 2}, 4, "2.12.*not an integer"),
+    (Mono.of(width=-1), {"width": 4}, 4, "0.75.*not an integer"),
+    (Mono.of(width=-1), {"width": 12}, 4, "0.25.*not an integer"),
+    (Mono.of(width=1), {"width": 2}, 4, "k = 6.*4 members"),
+    (Mono.of(width=1), {}, 4, "axis 'width'.*no ratio"),
+], ids=["fractional", "below-one", "far-below-one", "above-members", "missing-axis"])
+def test_mono_route_refuses_an_unexecutable_top_count(top, ratios, members, message):
+    from types import SimpleNamespace
+    from tensor_engine.primitives.route import executed_k
+
+    ctx = SimpleNamespace(size=lambda d: members, ratios=ratios)
+    with pytest.raises(ValueError, match=f"route routed.*{message}"):
+        executed_k(mono_route(top), ctx)
+
+
+def test_mono_route_executes_an_integer_count_and_dim_count_above_members_is_refused():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.route import executed_k
+
+    ctx = SimpleNamespace(size=lambda d: 8, ratios={"width": 2})
+    assert executed_k(mono_route(Mono.of(width=1)), ctx) == 6
+    g = Graph()
+    over, feature = g.dim("members", base_size=4), g.dim("feature")
+    routed = g.route(g.input("scores", over, encoding="dense"), g.input("values", (over, feature), encoding="dense"),
+                     over, g.dim("top", base_size=3), "routed")
+    ctx = SimpleNamespace(size=lambda d: {"members": 2, "top": 3}[d.name], ratios={})
+    with pytest.raises(ValueError, match="k = 3.*2 members"):
+        executed_k(routed.producer, ctx)
+
+
+def test_mono_route_scales_recorded_count_and_refuses_growing_width_limit():
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    g = Graph()
+    over, feature = g.dim("members", base_size=4, width=1), g.dim("feature")
+    scores = g.input("scores", over, encoding="dense")
+    values = g.input("values", (over, feature), encoding="dense")
+    routed = g.route(scores, values, over, Mono.of(width=1), "routed", top_base_size=2)
+    g.loss(g.linear(routed, g.dim("out"), "W_out"))
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD,
+                       {"members": 4, "feature": 3, "out": 2}, virtual=2, sample=8)
+    s = torch.arange(1, 9, dtype=torch.float64).reshape(1, 1, 8)
+    v = torch.arange(24, dtype=torch.float64).reshape(1, 1, 8, 3)
+    model.ctx.ratios = {"width": 2}
+    torch.testing.assert_close(of(routed.producer).run(routed.producer, [s, v], None, model.ctx),
+                               torch_ops.route(s, v, 4, True, 1.0))
+    sn = Node(Series.of(s), ("B", "P", over), s.shape)
+    vn = Node(Series.of(v), ("B", "P", over, feature), v.shape)
+    with pytest.raises(NotImplementedError, match="growing-member limit rule"):
+        of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
+
+
 @pytest.mark.parametrize("normalize, optimizer", [(True, MUON), (False, ADAM)], ids=["renormalised-muon", "raw-adam"])
 def test_feature_softmax_limit(normalize, optimizer):
     """A router's probabilities over a fixed number of experts, renormalised over the selection or read raw. Read raw,
@@ -1453,17 +1741,17 @@ VALUE_CHECKED = {
     "keymask": "test_compressed_attention_limit", "pool": "test_compressed_attention_limit",
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
-    "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
+    "route": "test_moe_limit; test_fixed_mono_route_matches_dim_and_torch_values_and_vjps",
+    "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits",
     "offset": "test_lerp_and_offset_limits; test_fixed_table_values_and_broadcast_vjps",
     "feature_softmax": "test_feature_softmax_limit",
+    "scan": "test_scan_limit_values_and_vjps",
 }
-# Primitives without a limit, with the reason for their exclusion.
+# Primitives with no limit, with the reason.
 NO_LIMIT: dict[str, str] = {
     "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
-                  "the pairs, which the tape's per-axis series do not carry",
-    "scan": "a prefix sum or product along an axis needs the covariance statistics along that axis, which the tape's "
-            "per-axis series do not carry"}
+                  "the pairs, which the tape's per-axis series do not carry"}
 
 
 def test_every_primitive_has_a_limit_or_a_justified_exclusion():

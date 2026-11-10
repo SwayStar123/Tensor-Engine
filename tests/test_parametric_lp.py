@@ -612,10 +612,33 @@ def test_sparse_factorization_shares_rank_selection_and_affine_solve():
     )
 
 
+def test_affine_combination_is_the_exact_fraction_sum():
+    """`_affine_combination` equals Σ coefficient·form in Fraction arithmetic, entry for entry and as Fractions, over the
+    shortest of k and the forms' lengths, on random sparse forms with zero coefficients and mixed denominators."""
+    from tensor_engine._parametric_affine import _affine_combination
+
+    def entry(rng):
+        if rng.random() < 0.15:     # large coprime denominators
+            return Fraction(rng.choice([-1, 1]) * rng.randrange(1, 10**19), rng.choice([10**9 + 7, 2**61 - 1, 10**18 + 9]))
+        return Fraction(rng.choice([0, 0, 0, 1, -1, 2, -3, 5]), rng.choice([1, 1, 2, 3, 4, 6]))
+
+    rng = random.Random(0)
+    for _ in range(500):
+        k = rng.randint(0, 4)
+        terms = [(rng.choice([0, 1, -1, entry(rng)]),
+                  (entry(rng), tuple(entry(rng) for _ in range(k + rng.choice([0, 0, 1, -1]) if k else k))))
+                 for _ in range(rng.randint(0, 5))]
+        size = min([k] + [len(form[1]) for _, form in terms])
+        result = _affine_combination(terms, k)
+        assert result == (sum((c * form[0] for c, form in terms), Fraction(0)),
+                          tuple(sum((c * form[1][i] for c, form in terms), Fraction(0)) for i in range(size)))
+        assert all(type(value) is Fraction for value in (result[0], *result[1]))
+
+
 def test_sparse_factorization_eliminates_exactly_as_a_pass_over_every_row():
     """`_SparseFactorization.add` visits only the rows whose pivot the new row holds: the rows, and so the solve, are
     those of eliminating against every earlier row in order, on random sparse systems with cancellations."""
-    from tensor_engine._parametric_affine import _affine_add, _affine_scale
+    from tensor_engine._parametric_affine import _affine_scale
     from tensor_engine.parametric_explore import _SparseFactorization
 
     def every_row(rows, form, rhs):
@@ -632,7 +655,8 @@ def test_sparse_factorization_eliminates_exactly_as_a_pass_over_every_row():
                     row[column] = updated
                 else:
                     row.pop(column, None)
-            rhs = _affine_add(rhs, _affine_scale(-factor, existing_rhs))
+            rhs = (rhs[0] - factor * existing_rhs[0],
+                   tuple(a - factor * b for a, b in zip(rhs[1], existing_rhs[1])))
         return row, rhs
 
     rng = random.Random(0)
@@ -706,3 +730,56 @@ def test_a_region_on_a_boundary_ray_of_the_cone_has_a_representative_point():
     region = ParameterRegion(nonnegative=((F(0), (F(-1), F(0))), (F(0), (F(-1), F(1))), (F(0), (F(0), F(1)))))
     point = _relative_interior(region, 2)
     assert point is not None and point[0] == 0 and point[1] > 0
+
+
+def _plain_family():
+    return ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(1)}, affine(0, 1)),), (), (0,))
+
+
+def _direct_disjunctive_family():
+    return ParametricFamily(
+        ("x",), ("u",), (ParametricRow({0: Fraction(1)}, affine(0, 1)),), (), (0,),
+        ((ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, affine(0, -1)),)),
+          ParametricBranch(rows=(ParametricRow({0: Fraction(-1)}, affine(-1, -1)),))),),
+    )
+
+
+def _branched_disjunctive_family():
+    return ParametricFamily(
+        ("x",), ("u", "v"), (), (), (0,),
+        ((ParametricBranch(rows=(
+            ParametricRow({0: Fraction(1)}, affine(0, 1, Fraction(-1499, 1000))),
+            ParametricRow({0: Fraction(1)}, affine(0, -1, Fraction(1501, 1000))),
+        )), ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0, 0, 0)),))),),
+    )
+
+
+def _symbolic_family():
+    return ParametricFamily(("x",), ("u",), (ParametricRow({0: Fraction(1)}, Mono.of(u=1)),), (), (0,))
+
+
+@pytest.mark.parametrize("build, path", [
+    (_plain_family, "_explore"),
+    (_direct_disjunctive_family, "_explore_disjunction"),
+    (_branched_disjunctive_family, "_explore_branched_relaxation"),
+    (_symbolic_family, "_explore_symbolic"),
+])
+def test_explore_verifies_its_atlas_on_every_path(monkeypatch, build, path):
+    """`explore` returns only an atlas `verify_atlas` passes, on each family kind (solve relies on it)."""
+    import tensor_engine.parametric_explore as parametric
+
+    family = build()
+    reached = []
+    original = getattr(parametric, path)
+
+    def spy(candidate):
+        reached.append(candidate is family)
+        return original(candidate)
+
+    monkeypatch.setattr(parametric, path, spy)
+    # Only the top-level family is rejected: its internal sub-explorations must pass, so the final check is what raises.
+    monkeypatch.setattr(parametric, "verify_atlas",
+                        lambda candidate, atlas: ["probe"] if candidate is family else [])
+    with pytest.raises(parametric.AtlasUncertified, match="probe"):
+        explore(family)
+    assert True in reached
