@@ -254,7 +254,7 @@ def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
 def _live() -> bool:
     """Whether a call must run, not replay: a replay would skip the backward regimes read (by gradient index), the
     shift of the readings, an attribution's tags and reported maxes (`claims.attainment.Symbolic`), or the lower marks
-    and bound sides (`claims.core.lower_marks`, `bound_sides`)."""
+    and bound sides (`claims.core.bound_sides`)."""
     return regimes_active() or shifting() or attribution() is not None or maxes_hooked() or direction_active()
 
 

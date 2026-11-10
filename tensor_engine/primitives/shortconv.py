@@ -53,9 +53,11 @@ def tested(sigma: Expr, taps: Expr = Ref("taps")) -> Expr:
 
 def aligned_window(sigma: Expr, x: Expr, coherent: Expr | None = None) -> Expr:
     """The window of ``x`` under taps ``sigma``: ``coherent`` (default its coherent term) if the activations contract
-    aligned, else the CLT term (`ACTIVATION_ALIGNMENT`); the coherent term bounds any (Cauchy-Schwarz)."""
+    aligned, else the CLT term (`ACTIVATION_ALIGNMENT`)."""
     aligned = window(sigma, x, 0) if coherent is None else coherent
     read = If(str_eq(Str("activation_alignment"), "aligned"), aligned, window(sigma, x, 1))
+    # the coherent term bounds any window (claims.SHORTCONV_WINDOW (2)); ``coherent`` reads its value, its tested use
+    # (`tested`) only what attains it
     return Under((ACTIVATION_ALIGNMENT,), read, over=Ref("taps"), upper=window(sigma, x, 0))
 
 
@@ -75,7 +77,8 @@ DELTA = with_taps(Acting(
         If(And(present_(DX), present_(GROWN)), aligned_window(GROWN, DX), NOTHING)),
     init=(1,), grown=(2,), decorrelates=True))
 # the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
-# the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
+# the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule;
+# the grown taps' coherent term is Cauchy-Schwarz's bound for any taps (claims.SHORTCONV_WINDOW (2)): its own upper
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
                          If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps"),
                                                      upper=window(GROWN, G, 0)), NOTHING)))

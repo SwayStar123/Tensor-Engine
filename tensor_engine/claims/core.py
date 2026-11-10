@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -11,7 +11,7 @@ from typing import Any, Callable, Mapping, NamedTuple
 
 from ..assumptions import Stated
 from ..errors import NoUpperReading
-from ..exponents import ONE, ZERO, Envelope, Mono, exact_key, sweeping
+from ..exponents import ONE, ZERO, Affine, Envelope, Mono, exact_key, sweeping, unswept, without_axes
 
 F = Fraction
 
@@ -31,10 +31,9 @@ _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
 _ATTRIBUTION: ContextVar[Any] = ContextVar("claim_attribution", default=None)
-# the open `lower_marks` registry and `bound_sides` log; the rule reading inside (`reading_at`); the regimes a claim is
-# read without (`reading_without`)
-_MARKS: ContextVar[list | None] = ContextVar("lower_marks", default=None)
-_SIDES: ContextVar[list | None] = ContextVar("bound_sides", default=None)
+# (sides, marks or None) of an open `bound_sides`; the rule reading inside (`reading_at`); the regimes a claim is read
+# without (`reading_without`)
+_SIDES: ContextVar[tuple[list, list | None] | None] = ContextVar("bound_sides", default=None)
 _SITE: ContextVar[tuple[str, str] | None] = ContextVar("reading_site", default=None)
 _WITHOUT: ContextVar[frozenset[str]] = ContextVar("reading_without", default=frozenset())
 
@@ -53,24 +52,17 @@ def attributing(recorder):
 
 
 @contextmanager
-def unlogged():
-    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads` or `regimes_read`
-    block (an analysis re-running a rule, `attainment.Symbolic`)."""
-    tokens = [var.set(None) for var in (_USED, _READS, _REGIMES)]
+def unlogged(comparison: bool = False):
+    """Inside the block no claim reading is logged in an enclosing `claims_used`, `claim_reads`, `regimes_read` or
+    `bound_sides` block (an analysis re-running a rule, `attainment.Symbolic`). ``comparison``: nor shifted, attributed,
+    read without a regime or per swept slice: a reading only compared, on every ray (`rulelang.Under.upper`)."""
+    cleared = [(var, None) for var in (_USED, _READS, _REGIMES, _SIDES, _SITE)]
+    if comparison:
+        cleared += [(_SHIFT, None), (_ATTRIBUTION, None), (_WITHOUT, frozenset())]
+    tokens = [(var, var.set(value)) for var, value in cleared]
     try:
-        yield
-    finally:
-        for var, token in zip((_REGIMES, _READS, _USED), reversed(tokens)):
-            var.reset(token)
-
-
-@contextmanager
-def bare():
-    """Inside the block readings log, shift, attribute and mark nothing (`unlogged`, and no `shifted`, `attributing` or
-    `lower_marks` or `bound_sides` block): a comparison reading, not one the result rests on (`rulelang.Under.upper`)."""
-    tokens = [(var, var.set(None)) for var in (_USED, _READS, _REGIMES, _SHIFT, _ATTRIBUTION, _MARKS, _SIDES)]
-    try:
-        yield
+        with unswept() if comparison else nullcontext():
+            yield
     finally:
         for var, token in reversed(tokens):
             var.reset(token)
@@ -257,16 +249,14 @@ def growing(count: Mono | None) -> bool:
 
 
 # ----- bound direction: which side of a reading rests on its regime ------------------------------------------------
-# A reading resting on a regime (`read_under` at a growing count) is upper-free where it is at most its regime-free
-# upper bound on every ray (`Claim.upper_terms`, `rulelang.Under.upper`): the regime only makes it attained. Any other
-# reading's upper side rests on the regime too. The regimes are logged as before either way.
+# A reading resting on a regime at a growing count is upper-free where it is at most its regime-free upper bound on
+# every ray (`Claim.upper_terms`, `rulelang.Under.upper`): the regime only attains it. Regimes are logged either way.
 
-LOWER_MARK = "?lower"   # the axis prefix `lower_marks` tags an upper-free reading's terms with
+LOWER_MARK = "?lower"   # the axis prefix `bound_sides(marked=True)` tags an upper-free reading's terms with
 
 
 class Use(NamedTuple):
-    """A reading resting on ``stated``, in op ``op``'s rule ``phase``, for its input ``input``'s gradient (None: not
-    a gradient)."""
+    """A reading resting on ``stated`` in op ``op``'s rule ``phase``, for input ``input``'s gradient (None: none)."""
     stated: tuple[Stated, ...]
     op: str
     phase: str
@@ -274,33 +264,21 @@ class Use(NamedTuple):
 
 
 @contextmanager
-def lower_marks():
-    """The `Use` of each upper-free reading inside, ``marks[k]`` for the reading whose terms are tagged with the fresh
-    axis ``LOWER_MARK<k>``: a tag survives what the rules do with the term, so it shows which results rest on the
-    reading's lower side. Recorded rule calls are not replayed inside (`rule_memo`)."""
-    marks: list[Use] = []
-    token = _MARKS.set(marks)
+def bound_sides(marked: bool = False):
+    """(sides, marks): (`Use`, upper-free) of each reading inside resting on a regime; ``marked``: each upper-free
+    reading's terms tagged with the axis ``LOWER_MARK<k>``, ``marks[k]`` its `Use` (else marks is None). Recorded rule
+    calls are not replayed inside (`rule_memo`)."""
+    found: tuple[list, list | None] = ([], [] if marked else None)
+    token = _SIDES.set(found)
     try:
-        yield marks
-    finally:
-        _MARKS.reset(token)
-
-
-@contextmanager
-def bound_sides():
-    """(`Use`, upper-free) of each reading inside resting on a regime: False where its upper side rests on it too.
-    Recorded rule calls are not replayed inside (`rule_memo`)."""
-    sides: list[tuple[Use, bool]] = []
-    token = _SIDES.set(sides)
-    try:
-        yield sides
+        yield found
     finally:
         _SIDES.reset(token)
 
 
 def direction_active() -> bool:
-    """Whether a `lower_marks` or `bound_sides` block is open."""
-    return _MARKS.get() is not None or _SIDES.get() is not None
+    """Whether a `bound_sides` block is open."""
+    return _SIDES.get() is not None
 
 
 @contextmanager
@@ -315,7 +293,7 @@ def reading_at(op: str, phase: str):
 
 @contextmanager
 def reading_without(names: frozenset[str]):
-    """A claim read inside whose regime is named reads only its regime-free terms, or raises (`Assumptions.without`)."""
+    """A claim read inside whose regime is named reads only its `upper_terms`, or raises (`Assumptions.without`)."""
     token = _WITHOUT.set(names)
     try:
         yield
@@ -323,20 +301,18 @@ def reading_without(names: frozenset[str]):
         _WITHOUT.reset(token)
 
 
-def _use(stated: tuple[Stated, ...]) -> Use:
-    op, phase = _SITE.get() or ("", "")
-    return Use(stated, op, phase, _GRADIENT_OF.get() if phase == "backward" else None)
-
-
-def read_upper_free(stated: tuple[Stated, ...], terms: list, over: Mono | None) -> list:
-    """``terms``, an upper-free reading resting on ``stated`` where ``over`` grows: logged in an open `bound_sides`, each
-    tagged with a fresh lower mark in an open `lower_marks`."""
-    if not direction_active() or not stated or not growing(over):
+def read_side(stated: tuple[Stated, ...], terms: list, over: Mono | None, upper_free: bool) -> list:
+    """``terms``, a reading resting on ``stated``, its side logged in an open `bound_sides` where ``over`` grows (and,
+    upper-free in a marked one, each term tagged with a fresh lower mark)."""
+    found = _SIDES.get()
+    if found is None or not stated or not growing(over):
         return terms
-    use = _use(stated)
-    if (sides := _SIDES.get()) is not None:
-        sides.append((use, True))
-    if (marks := _MARKS.get()) is None:
+    if (site := _SITE.get()) is None:
+        raise RuntimeError(f"{', '.join(r.name for r in stated)} read outside a rule (`reading_at`)")
+    use = Use(stated, *site, _GRADIENT_OF.get() if site[1] == "backward" else None)
+    sides, marks = found
+    sides.append((use, upper_free))
+    if not upper_free or marks is None:
         return terms
     out = []
     for t in terms:
@@ -345,11 +321,11 @@ def read_upper_free(stated: tuple[Stated, ...], terms: list, over: Mono | None) 
     return out
 
 
-def read_two_sided(stated: tuple[Stated, ...], over: Mono | None) -> None:
-    """Log a reading whose upper side rests on ``stated`` too in an open `bound_sides`, where ``over`` grows."""
-    sides = _SIDES.get()
-    if sides is not None and stated and growing(over):
-        sides.append((_use(stated), False))
+def unmarked(term):
+    """``term`` without its lower marks."""
+    if isinstance(term, Affine):
+        return Affine(without_axes(term.const, LOWER_MARK), term.coeffs)
+    return without_axes(term, LOWER_MARK)
 
 
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
@@ -376,9 +352,8 @@ class Claim:
     (`solve._attained_terms`); its readings the ATTAINS table does not list read upper_only (`attainment.Table`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
-    (`regimes_read`). ``upper_terms``: the terms that bound the output from above without ``regime`` (proved so),
-    which only makes them attained: a reading of these alone is upper-free (`read_upper_free`), and read without the
-    regime (`Assumptions.without`) it still holds as a bound. ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
+    (`regimes_read`). ``upper_terms``: terms that are upper bounds without ``regime``, which only attains them
+    (`read_side`, `Assumptions.without`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
     read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
@@ -455,10 +430,7 @@ class Claim:
         else:
             out = _evaluate(self, inputs)
         if self.regime is not None and direction_active() and self.regime.name not in _WITHOUT.get():
-            if self._upper_free():
-                out = read_upper_free((self.regime,), out, self._over(inputs))
-            else:
-                read_two_sided((self.regime,), self._over(inputs))
+            out = read_side((self.regime,), out, self._over(inputs), self._upper_free())
         if (shift := _SHIFT.get()) is not None:
             out = shift(self, inputs, out)
         if (recorder := _ATTRIBUTION.get()) is not None:

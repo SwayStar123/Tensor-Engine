@@ -29,7 +29,7 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong, Deviation, FixedSums, Flag, If,
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, activation_gain, aligned_gain,
-                        claim, common_part, present, semantics, str_eq)
+                        claim, common_part, gradient_reading, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
                    derived_factor, gradient_formed, passes, product_sum, rescaled)
@@ -54,8 +54,8 @@ VALUES_CHANGE = Sum(present("MUL_DELTA", a=X, b=VALUES, db=Change(1)), Ref("gain
 
 
 def weight_gradient(how):
-    """The weights' gradient dw_i = s sum_r g_r x_ir with the values' common part read ``how``
-    (claims.COEFFICIENT_GRADIENT); aligned, Cauchy-Schwarz's bound for any g."""
+    """The weights' gradient dw_i = s sum_r g_r x_ir, the values' common part read ``how``
+    (claims.COEFFICIENT_GRADIENT)."""
     return claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED, mean=Sum(VALUES, common_part(SUMMED, how)), noise=VALUES,
                  factor=K)
 
@@ -133,8 +133,7 @@ class Mix(Primitive):
         # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
         # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
         # independent terms at init
-        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), weight_gradient(Str("gradient_coherence")), SUMMED,
-                        upper=weight_gradient("aligned")),
+        backward=(gradient_reading((COEFFICIENT_GRADIENT_INDEPENDENCE,), weight_gradient, SUMMED),
                   Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
                                                              aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
                         Var("targets_size"))))
