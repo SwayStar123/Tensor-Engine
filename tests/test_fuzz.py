@@ -363,11 +363,11 @@ def test_the_tp_cost_cap_records_an_execution_timeout(monkeypatch):
     graph = build(recipe)
 
     def timed_out(fn, args, seconds):
-        assert fn is run._tp_entry and args == (recipe, graph, ADAM, {})
+        assert fn is run._single_thread_call and args == (run._tp_entry, (recipe, graph, ADAM, {}))
         assert seconds == run.TP_SECONDS
-        raise run._Overtime("synthetic deadline")
+        raise run.Overtime("synthetic deadline")
 
-    monkeypatch.setattr(run, "_timed_call", timed_out)
+    monkeypatch.setattr(run, "timed_call", timed_out)
     assert run.tp_entry(recipe, graph, ADAM, {}) == {
         "optimizer": "adam", "status": "timed_out", "reason": "synthetic deadline"}
 

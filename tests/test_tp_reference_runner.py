@@ -1,10 +1,8 @@
 """`experiments.tp_reference`'s summary: real rows grouped by (quantity, op kind, verdict family), open rows one by
 one, out-of-reach entries and failed runs by reason family, row kinds per (source, optimizer)."""
-import ctypes
 import json
 import math
 import multiprocessing
-import os
 import random
 import subprocess
 import sys
@@ -17,7 +15,9 @@ import torch
 
 from experiments import tp_reference as runner
 from experiments.fuzz.graphs import random_recipe
-from experiments.fuzz.run import RETRIED, Undecided, WorkerLost, _map, _Overtime, _timed_call, read_lines, timed_record
+from experiments.fuzz.run import RETRIED, Undecided, _map, read_lines, timed_record
+from experiments.timed import Overtime, WorkerLost, timed_call
+from tests.synthetic_worker import _synthetic_worker
 from experiments.tp_reference import (format_summary, generic_bases, shrink_tasks, still_real, summary,
                                       verdict_family)
 from tensor_engine import ADAM, SGD, Graph, Mono
@@ -219,40 +219,19 @@ def test_generic_bases_cancel_shared_dims_with_multiplicity():
     _assert_executed_regroups(g, base)
 
 
-class _Unpicklable(Exception):
-    def __reduce__(self):
-        raise TypeError("cannot cross the pipe")
-
-
-def _synthetic_worker(mode, marker=None):
-    if marker is not None:
-        Path(marker).write_text(str(os.getpid()))
-    if mode == "hang":
-        ctypes.CDLL(None).sleep(120)  # one native call no signal handler interrupts: the parent must terminate it
-    if mode == "refuse":
-        raise ValueError("synthetic failure")
-    if mode == "crash":
-        raise RuntimeError("synthetic crash")
-    if mode == "unpicklable":
-        raise _Unpicklable("synthetic")
-    if mode == "exit":
-        os._exit(7)
-    return {"status": "ran", "value": mode}
-
-
 @pytest.fixture(scope="module")
 def hang_seconds():
     """A deadline that outlasts the worker's startup on this machine now (three times a measured clean run)."""
     start = time.monotonic()
-    _timed_call(_synthetic_worker, ("startup",), 120)
-    return max(15.0, 3 * (time.monotonic() - start))
+    timed_call(_synthetic_worker, ("startup",), 120)
+    return max(3.0, 3 * (time.monotonic() - start))
 
 
 def _nested_timed_worker(args):
     mode, seconds, marker = args
     try:
-        return _timed_call(_synthetic_worker, (mode, marker), seconds)
-    except _Overtime:
+        return timed_call(_synthetic_worker, (mode, marker), seconds)
+    except Overtime:
         return {"status": "timed_out"}
 
 
@@ -263,8 +242,8 @@ def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path, h
         before = {child.pid for child in multiprocessing.active_children()}
         marker = tmp_path / "started"
         start = time.monotonic()
-        with pytest.raises(_Overtime):
-            _timed_call(_synthetic_worker, ("hang", marker), hang_seconds)
+        with pytest.raises(Overtime):
+            timed_call(_synthetic_worker, ("hang", marker), hang_seconds)
         assert marker.exists(), "the native wait must actually start before the deadline"
         assert time.monotonic() - start < hang_seconds + 10
         assert unrelated.is_alive()
@@ -273,7 +252,7 @@ def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path, h
         unrelated.terminate()
         unrelated.join()
         unrelated.close()
-    assert _timed_call(_synthetic_worker, ("retry",), 60) == {"status": "ran", "value": "retry"}
+    assert timed_call(_synthetic_worker, ("retry",), 60) == {"status": "ran", "value": "retry"}
 
 
 @pytest.mark.parametrize("workers", [1, 2])
@@ -288,12 +267,12 @@ def test_timed_tasks_work_inside_sweep_workers_and_recover(workers, tmp_path, ha
 
 def test_timed_task_carries_the_workers_exception_and_loss():
     with pytest.raises(ValueError, match="synthetic failure") as raised:
-        _timed_call(_synthetic_worker, ("refuse",), 60)
+        timed_call(_synthetic_worker, ("refuse",), 60)
     assert "in the timed worker" in "".join(raised.value.__notes__)
     with pytest.raises(WorkerLost, match="code 7"):
-        _timed_call(_synthetic_worker, ("exit",), 60)
+        timed_call(_synthetic_worker, ("exit",), 60)
     with pytest.raises(RuntimeError, match="unpicklable _Unpicklable: synthetic"):
-        _timed_call(_synthetic_worker, ("unpicklable",), 60)
+        timed_call(_synthetic_worker, ("unpicklable",), 60)
 
 
 @pytest.mark.parametrize("mode, status, message", [
@@ -308,7 +287,7 @@ def test_timed_record_classifies_by_the_exception_type(mode, status, message):
 
 def test_a_deadline_must_be_positive():
     with pytest.raises(ValueError, match="positive"):
-        _timed_call(_synthetic_worker, ("retry",), 0)
+        timed_call(_synthetic_worker, ("retry",), 0)
 
 
 def test_timed_record_reports_a_deadline_as_timed_out():
@@ -455,7 +434,7 @@ def test_code_identity_hashes_the_lazily_imported_sources():
     root = Path(runner.__file__).resolve().parents[1]
     runner.code_identity()
     loaded = {p.relative_to(root).as_posix() for p in runner.first_party_files(root, list(sys.modules.values()))}
-    assert {"tests/cached.py", "tests/tp_models.py", "tools/desiderata_scan.py"} <= loaded
+    assert {"experiments/timed.py", "tests/cached.py", "tests/tp_models.py", "tools/desiderata_scan.py"} <= loaded
 
 
 def test_code_identity_changes_with_a_hashed_file_and_torch(tmp_path, monkeypatch):
