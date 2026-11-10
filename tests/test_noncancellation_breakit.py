@@ -1,5 +1,5 @@
-"""Adversarial cases for `noncancellation`'s certificates, each executed through `GraphModel`: a graph passing the guard
-whose co-leading contributions cancel (xfail until the guard is narrowed), and per kind a graph just outside it whose
+"""Adversarial cases for `noncancellation`'s certificates, each executed through `GraphModel`: a graph that passed the
+first guard while its co-leading contributions cancel (now refused), and per kind a graph just outside it whose
 contributions cancel, on which `attained part not cancelled` stays stated."""
 from fractions import Fraction as F
 
