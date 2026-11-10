@@ -1,4 +1,6 @@
-import TensorEngine.Proofs.AttnBall.Query.Assembly
+import TensorEngine.Proofs.AttnBall.Query.InvMeanSquare
+import TensorEngine.Proofs.AttnBall.Query.Keys
+import TensorEngine.Proofs.AttnBall.SmallBall
 
 /-! Mean absolute value (Adam's E|delta|): lemmas. -/
 

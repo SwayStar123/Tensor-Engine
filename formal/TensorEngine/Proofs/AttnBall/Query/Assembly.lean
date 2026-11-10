@@ -1,4 +1,6 @@
 import TensorEngine.Proofs.AttnBall.Query.InvMeanSquare
+import TensorEngine.Proofs.AttnBall.Query.Keys
+import TensorEngine.Proofs.SoftmaxMeasurable
 
 /-! Assembly over the executed chain. -/
 

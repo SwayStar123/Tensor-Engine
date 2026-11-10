@@ -1,7 +1,7 @@
 /- W_q's backward through one causal attention row at init: the executed chain
    delta^q = rmsnormGainVjp(q) ∘ contractBackA ∘ causalSoftmaxBackRow applied to the probability cotangent dP. -/
-import TensorEngine.Proofs.AttnBall.Query.Assembly
 import TensorEngine.Proofs.AttnBall.Query.AbsBound
+import TensorEngine.Proofs.AttnBall.Query.Assembly
 import TensorEngine.Proofs.AttnBall.Query.UpperBound
 
 open MeasureTheory ProbabilityTheory

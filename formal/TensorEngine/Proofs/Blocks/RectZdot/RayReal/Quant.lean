@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Blocks.RectZdot.RayReal.Det
+import TensorEngine.Proofs.Programs.Stability.Program
 
 /-! The setup of `RayReal` and the quantitative stability of the inputs (`avg_prob`). -/
 

@@ -1,14 +1,13 @@
-import TensorEngine.Proofs.DepthRay.Basic
-import TensorEngine.Proofs.DepthRay.StreamScale
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Programs.Stability.Basic
-import TensorEngine.Proofs.Programs.Stability.Tail
+import Mathlib.Analysis.Calculus.Deriv.MeanValue
+import Mathlib.Analysis.Calculus.Deriv.Pow
+import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.Complex.Exponential
+import Mathlib.Analysis.InnerProductSpace.Basic
 
 /-! The Euler iterates `qseq` of q' = c² F(q) and the discrete Gronwall comparison of a perturbed path with them. -/
 
 set_option linter.unusedSectionVars false
 
-open MeasureTheory ProbabilityTheory
 
 open scoped ENNReal
 

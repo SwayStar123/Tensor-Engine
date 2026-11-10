@@ -1,10 +1,3 @@
-import TensorEngine.Proofs.DepthRay.Basic
-import TensorEngine.Proofs.DepthRay.StreamScale
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Programs.Stability.Basic
-import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.DepthRay.InitLimit.Euler
-import TensorEngine.Proofs.DepthRay.InitLimit.Row
 import TensorEngine.Proofs.DepthRay.InitLimit.Core
 
 /-! The side-branch hypotheses `Side` and the martingale moment bounds, Kolmogorov tail `Nsum_tail`. -/

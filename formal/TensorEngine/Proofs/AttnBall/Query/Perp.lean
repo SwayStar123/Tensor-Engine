@@ -1,9 +1,7 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.Norm
-import TensorEngine.Proofs.AttnBall.SmallBall
 import TensorEngine.Proofs.Composition.Lemmas
 import TensorEngine.Proofs.Positivity.Attention
-import TensorEngine.Proofs.SoftmaxMeasurable
 
 /-! The component orthogonal to x, the query matrix and the score and RMS-norm VJP bounds. -/
 

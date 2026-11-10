@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.AttnBall.Query
-import TensorEngine.Proofs.AttnBall.Query.Keys
 import TensorEngine.Proofs.TrainedAttention.NormDet
 
 namespace TensorEngine

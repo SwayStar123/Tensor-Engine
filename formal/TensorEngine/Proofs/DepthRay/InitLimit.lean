@@ -14,13 +14,7 @@
    the joint-ray limit. It verifies the forward α = ½ stream reading (`Rules.PreNorm.valsHalf`: the stream is Θ(1) at
    every depth) as an order-independent width-depth limit at init. -/
 import TensorEngine.Proofs.DepthRay.Basic
-import TensorEngine.Proofs.DepthRay.StreamScale
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.Programs.Stability.Basic
-import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.DepthRay.InitLimit.Euler
-import TensorEngine.Proofs.DepthRay.InitLimit.Row
-import TensorEngine.Proofs.DepthRay.InitLimit.Core
 import TensorEngine.Proofs.DepthRay.InitLimit.Moments
 import TensorEngine.Proofs.DepthRay.InitLimit.ReluRow
 

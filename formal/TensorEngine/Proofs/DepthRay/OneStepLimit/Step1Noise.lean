@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.DepthRay.OneStepLimit.InitBwd
+import TensorEngine.Proofs.DepthRay.OneStepLimit.InitFwd
 /-! The step-1 stream: leave-one-out sensitivity in L² (`x1_loo_L2`) and the init-weight noise (`noise_L2`). -/
 
 open MeasureTheory ProbabilityTheory Finset

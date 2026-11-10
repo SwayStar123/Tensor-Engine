@@ -7,14 +7,12 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Calculus
-import TensorEngine.Proofs.Calculus.AdamExecuted
-import TensorEngine.Proofs.Calculus.Gram
-import TensorEngine.Proofs.Calculus.Semi
-import TensorEngine.Proofs.Calculus.MaxNorm
-import TensorEngine.Proofs.Calculus.Tangent
-import TensorEngine.Proofs.Calculus.Moments
 import TensorEngine.Proofs.AttnCalc.NewtonSchulz
 import TensorEngine.Proofs.AttnCalc.Rotated
+import TensorEngine.Proofs.Calculus.AdamExecuted
+import TensorEngine.Proofs.Calculus.Gram
+import TensorEngine.Proofs.Calculus.Moments
+import TensorEngine.Proofs.Calculus.Tangent
 
 open MeasureTheory ProbabilityTheory
 

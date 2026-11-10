@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.DepthRay.Basic
-import TensorEngine.Proofs.DepthRay.StreamScale
+import Mathlib.Probability.Independence.Integration
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Stability.Tail
 

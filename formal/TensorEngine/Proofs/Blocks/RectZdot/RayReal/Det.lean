@@ -1,6 +1,5 @@
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
-import TensorEngine.Proofs.Programs.Stability.Program
 
 /-! Deterministic estimates for bounded Lipschitz nonlinearities (the inputs of `RayReal`). -/
 

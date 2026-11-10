@@ -5,12 +5,10 @@ import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Function.L2Space
 import Mathlib.Topology.Order.IntermediateValue
 import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
 /-! One-step tanh instance: Gaussian moments, the column/row laws and their zero-step values. -/
 
 open MeasureTheory ProbabilityTheory
-open TensorEngine.Programs TensorEngine.Programs.GenX
 
 noncomputable section
 

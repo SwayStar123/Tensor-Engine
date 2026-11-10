@@ -885,17 +885,18 @@ def render_lean_modules(name: str, description: str, derivation, calls: list[Lex
         if problems:
             raise ValueError(f"{name} {u.label}: invalid uniqueness certificate: {problems}")
     _uniqueness_controls(uniqueness)      # raises if the checker's negative controls are not rejected
-    pruning, base = "TensorEngine.Proofs.Solver.Pruning", f"TensorEngine.Proofs.Solver.{name}"
+    check, pruning = "TensorEngine.Proofs.Solver.Check", "TensorEngine.Proofs.Solver.Pruning"
+    base = f"TensorEngine.Proofs.Solver.{name}"
     modules, searches = {}, []
     for k, (cert, call, u) in enumerate(zip(certs, calls, uniqueness)):
         body = "\n".join([_lean_cert(cert, call), _lean_pruning(k, call), _lean_uniqueness(u),
                           f"theorem unique{k}_check : uniqueOk {u.label} = true := by decide +kernel\n"])
         modules[f"{name}/Solve{k}.lean"] = _lean_module(
-            name, f"the LP certificate, pruning and uniqueness data of solve {k} of {description}", [pruning], body)
+            name, f"the LP certificate, pruning and uniqueness data of solve {k} of {description}", [check], body)
     for k, search in enumerate(derivation.certificates):
         if isinstance(search, SearchCertificate):
             modules[f"{name}/Search{k}.lean"] = _lean_module(
-                name, f"the retained exhaustive union search {k} of {description}", [pruning],
+                name, f"the retained exhaustive union search {k} of {description}", [check],
                 _lean_search(k, search))
             searches.append(k)
     uniqueness_labels = [f"{u.label}_lp" if u.lp.base_row_count is not None and u.lp.base_row_count < len(u.lp.rows)

@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.AttnBall.Query.Assembly
+import TensorEngine.Proofs.AttnBall.Query.InvMeanSquare
+import TensorEngine.Proofs.AttnBall.Query.Perp
 
 /-! Upper bound: E |delta|^2 < ∞ needs E[1 / |q|^2] < ∞, true for d >= 3 (lemmas). -/
 

@@ -2,8 +2,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.GqaWit
-import TensorEngine.Proofs.Blocks.Train
+import TensorEngine.Proofs.Programs.Gauss
 
 /-! Gram-Schmidt of the two stream vectors and the conditional Gaussian law of the dense rows given them. -/
 

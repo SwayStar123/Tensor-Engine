@@ -2,7 +2,6 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Calculus.Semi
 
 /-! Restricting pairings to sub-blocks, the damped LMOs and the max-norm witnesses. -/
 

@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.AttnBall.Query.Keys
+import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.AdamPositions.Model
 
 /-! The query: E[1 / (ms(q) + eps)] >= 1 / (v + eps), and the probability cotangent. -/
 
