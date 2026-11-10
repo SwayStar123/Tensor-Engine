@@ -128,14 +128,6 @@ theorem lintegral_sq_lin {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (v
   rw [hg.integral_sq_lin]
   simp_rw [sq]
 
-end TensorEngine.AttnQuery
-
-open MeasureTheory ProbabilityTheory
-
-namespace TensorEngine.AttnQuery
-
-open Ops
-
 /-! ### Assembly over the executed chain -/
 
 theorem perp_mul {d : ℕ} (x v : Fin d → ℝ) (γ : ℝ) (c : Fin d) :

@@ -867,7 +867,7 @@ def _all_checks(statement: str, lemmas: list[str]) -> str:
 
 
 def _unique_check(k: int, u: UniquenessCertificate) -> str:
-    """`unique<k>_check`: the kernel evaluates `uniqueOk` but its symmetries, which come from their modules."""
+    """`unique<k>_check`: kernel evaluation of `uniqueOk` with the gauge conjunct from the per-gauge modules."""
     head = f"theorem unique{k}_check : uniqueOk {u.label} = true := by"
     if not u.gauge:
         return f"{head} decide +kernel\n"

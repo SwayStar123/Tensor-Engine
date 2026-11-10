@@ -1,8 +1,7 @@
 # Done
-- **Smaller Lean modules (task 116, 2026-11-10).** The solver-certificate generator writes one module per solve and
-  per retained search (umbrella keeps the lists and theorems); eight hand-written proof files split along their
-  sections. Names, statements and `#print axioms` unchanged; worst one-edit re-check 55.7 s -> 40.6 s (one indivisible
-  kernel check), most modules 5-15 s.
+- **Smaller Lean modules (task 116, 2026-11-10).** Solver certificates: one module per solve, per gauge check and per
+  search; eight hand-written proof files split along their sections. Statements and `#print axioms` unchanged;
+  worst one-edit re-check 55.7 s -> 17.7 s (mean 6.4 s over 164 modules).
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,

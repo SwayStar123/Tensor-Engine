@@ -112,14 +112,6 @@ theorem lintegral_norm_lin_lower {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMe
         · rw [Set.indicator_of_notMem hω]
           exact bot_le
 
-end TensorEngine.AttnQuery
-
-open MeasureTheory ProbabilityTheory
-
-namespace TensorEngine.AttnQuery
-
-open Ops
-
 /-- The RMS-norm VJP is at most |u| / sqrt(ms(x) + eps) (eps >= 0). -/
 theorem rmsnormVjp_sq_le {n : ℕ} (eps : ℝ) (heps : 0 ≤ eps) (u x : Fin n → ℝ) :
     ∑ i, rmsnormVjp eps u x i ^ 2 ≤ (∑ i, u i ^ 2) / (meanSquare n x + eps) := by
