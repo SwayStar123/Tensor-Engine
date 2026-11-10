@@ -81,22 +81,31 @@ def _expected_max(keys: int) -> float:
     return torch.trapezoid(x * density, x).item()
 
 
+def _finite_key_bias(keys: int, sigma: float) -> tuple[float, float]:
+    """Exact O(1/k) delta-method biases of K_eff / k = (mean w)^2 / mean(w^2) and of -log(mean w), w = e^(sigma Z),
+    from the lognormal moments mu_m = E w^m = e^(m^2 sigma^2 / 2)."""
+    m1, m2, m3, m4 = (math.exp(m * m * sigma ** 2 / 2) for m in (1, 2, 3, 4))
+    k_eff = ((m2 - m1 ** 2) / m2 - 2 * m1 * (m3 - m1 * m2) / m2 ** 2 + m1 ** 2 * (m4 - m2 ** 2) / m2 ** 3) / keys
+    return k_eff, (m2 - m1 ** 2) / (2 * m1 ** 2 * keys)
+
+
 def test_gaussian_scores_spread_without_c_over_keys():
-    """Per draw: K_eff / k -> e^(-sigma^2) and log(k p_max) = sigma max_k Z - sigma^2 / 2 + O(k^-1/2); each mean is
-    checked within 4 standard errors (sample sd / sqrt(draws)), and log(k p_max) grows without bound."""
+    """Per draw: K_eff / k -> e^(-sigma^2) and log(k p_max) = sigma max_k Z - sigma^2 / 2 + O(1/k); each mean is
+    checked within 4 standard errors of its limit plus `_finite_key_bias` (sample sd / sqrt(draws)), and log(k p_max) grows without bound."""
     gen, draws = torch.Generator().manual_seed(0), 128
     sigma = math.sqrt(1 - RHO)
     logs = []
-    # O(k^-1/2) bias of K_eff / k, 0.12 k^-1/2 (0.0075 at 256 from a 2000-draw run): 0.001 at 2^14, ~1 standard error
-    for power in (14, 16, 17):
+    for power in (8, 12, 16):
         keys = 2 ** power
         scores = (math.sqrt(RHO) * torch.randn(draws, 1, 1, generator=gen, dtype=torch.float64)
                   + sigma * torch.randn(draws, 1, keys, generator=gen, dtype=torch.float64))
         p = softmax(scores, "none")[:, 0]
-        for values, expected in ((1 / p.square().sum(-1) / keys, math.exp(-sigma ** 2)),
-                                 (torch.log(keys * p.max(-1).values), sigma * _expected_max(keys) - sigma ** 2 / 2)):
+        bias = _finite_key_bias(keys, sigma)
+        for values, expected, shift in ((1 / p.square().sum(-1) / keys, math.exp(-sigma ** 2), bias[0]),
+                                        (torch.log(keys * p.max(-1).values),
+                                         sigma * _expected_max(keys) - sigma ** 2 / 2, bias[1])):
             error = values.std().item() / math.sqrt(draws)
-            assert abs(values.mean().item() - expected) < 4 * error, (keys, values.mean().item(), expected, error)
+            assert abs(values.mean().item() - expected - shift) < 4 * error, (keys, values.mean().item(), expected, error)
         logs.append(torch.log(keys * p.max(-1).values))
     for low, high in zip(logs, logs[1:]):
         error = math.sqrt((low.var() + high.var()).item() / draws)
