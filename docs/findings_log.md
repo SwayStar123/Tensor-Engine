@@ -49,13 +49,15 @@ uniformly integrable losses, an identified global minimiser and a tuning toleran
 
 P47 1-2. The hybrid limit's denominator is sqrt(V/g2(t)) + e, not sqrt(V) + e (constant-magnitude Rademacher noise:
 the executed divisor is sigma + e from step one); slow Adam's limit includes its entrance at t = 0 and holds at e = 0
-with 0/0 = 0. `HYBRID_LIMIT` and `SLOW_MEMORY_RESPONSE` state the corrected equations (on paper, not formalised).
+with 0/0 = 0; slow sign's holds under moving Lipschitz covariance with Sigma_ii >= lambda > 0 (P47 open item 1).
+`HYBRID_LIMIT` and `SLOW_MEMORY_RESPONSE` state the corrected equations (on paper, not formalised).
 
 ## 2026-11-10 — Step RMS, step diffusion and the beta clock are readings, not identities
 
 P47 6(d)-(e). State RMS does not substitute into a nonlinear readout; a sign step's pathwise innovation derivative
 vanishes while its statistical response does not; the EMA lifetime weight is exp(c1 t) log((1 - e^-c1)/(1 - e^-c1 t)),
-not one; a clock constant can survive at a < 1 and no nonlinear weak-error rate is established. `FILTERED_RMS`,
+not one; a clock constant can survive at a < 1, no nonlinear weak-error rate is established, and a Borel
+homogeneous readout gets different limits under the two clock renderings (P47 open item 4). `FILTERED_RMS`,
 `STEP_DIFFUSION_RESPONSE` and `BETA_CLOCK_KEPT` say so; exponents unchanged.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention

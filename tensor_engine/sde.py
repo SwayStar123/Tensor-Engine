@@ -157,8 +157,9 @@ SLOW_MEMORY_RESPONSE = Stated(
     "converges jointly with the parameters from its zero init, entrance included: d theta = -c (M / g1) / (sqrt(V / "
     "g2) + e) dt - l theta dt, dM = c1 (F - M) dt + c1 Sigma^1/2 dW, dV = c2 (diag Sigma - V) dt, g_i = 1 - exp(-c_i "
     "t), M0 = V0 = 0. Adam: proved on paper for e >= 0 (0/0 read as 0 where e = 0 meets V = 0) under Lipschitz F, "
-    "bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments (P47 1), not yet formalised; a sign readout only "
-    "for constant or positive C^1 diagonal noise amplitude; any other readout assumes it.",
+    "bounded elliptic Lipschitz Sigma^1/2 and uniform fourth moments (P47 1), not yet formalised; sign: with d theta "
+    "= -c sign(M) dt - l theta dt, for bounded Lipschitz Sigma^1/2 with Sigma_ii >= lambda > 0 (P47 open-problem item "
+    "1, on paper); any other readout assumes it.",
 )
 CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "centred response with nonzero susceptibility",
@@ -184,9 +185,10 @@ BETA_CLOCK_KEPT = Stated(
     "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 eq. "
     "4.1, unverified) would keep the rate exactly instead. On a clock (B/D)^a the two differ by O((B/D)^(2a)) in beta "
     "and their geometric kernels by O((B/D)^a) in l1 (P47 6(d), on paper); no weak-error rate of the nonlinear "
-    "solution is established, and a clock's constant can survive in the limit at a < 1 (P47 (FV)). No identity proves "
-    "either optimal. The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at "
-    "beta = 0 the rate has no clock.",
+    "solution is established (for a general homogeneous readout the two can give different limits, P47 open-problem "
+    "item 4), and a clock's constant can survive in the limit at a < 1 (P47 (FV)). No identity proves either optimal. "
+    "The rate follows the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate "
+    "has no clock.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(
@@ -222,12 +224,13 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly "
     "with the parameters to a diffusion in the parameter alone, its fast state averaged, with a Poisson-corrector "
-    "drift at the drift's order (not zero in general: P47 (FV)) and convergent effective coefficients. Proved on paper "
-    "only in subclasses (P47 4: Gaussian fast sign at constant force and covariance, bounded-force Rademacher fast "
-    "Adam, Adam under a moving noise scale on one clock a < 1/4); the squared-weight exponent does not imply it "
-    "(refused where a run-clock tail carries the filter's DC gain, `_squared_weight_ratio`). At finite K the "
-    "readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, moves the "
-    "optimal lr (measured on sign: findings 2026-11-06).",
+    "drift at the drift's order (not zero in general: P47 (FV)) and convergent effective coefficients. Proved on "
+    "paper only in subclasses (P47 4: Gaussian fast sign at constant force and covariance, bounded-force Rademacher "
+    "fast Adam, Adam under a moving Rademacher noise scale on one clock (B/D)^a, every 0 < a < 1); it fails for "
+    "general fast Adam under the fourth-moment oracle (skewed noise escapes, P47 open-problem item 3); the "
+    "squared-weight exponent does not imply it (refused where a run-clock tail carries the filter's DC gain, "
+    "`_squared_weight_ratio`). At finite K the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - "
+    "a)/2) on a clock (B/D)^a, moves the optimal lr (measured on sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
