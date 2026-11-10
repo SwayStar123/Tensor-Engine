@@ -11336,7 +11336,7 @@ unembed  vocab x d_model             n^-1        1         B D^-1           D^(-
   grad embed: n^(-1/2)
   grad tokens: 1
   issues=[]
-  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'symmetric activation input', 'non-lazy tensors', 'nondegenerate reads', 'inits held on joint rays', 'random backward independence', 'sgd sized by its largest gradient', 'attainment step undetermined']
+  stated=['uniform ids', 'norm eps dominance', 'bounded radial share', 'vanishing Z-dot', 'update-input alignment', 'product change moments', 'spread attention', 'uniform head scores', 'depth coherence policy', 'grown-map near identity', 'grown-map attainment', 'symmetric activation input', 'non-lazy tensors', 'nondegenerate reads', 'random backward independence', 'sgd sized by its largest gradient', 'attainment step undetermined']
   factors={'scores': 1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]

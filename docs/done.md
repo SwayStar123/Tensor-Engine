@@ -1,4 +1,10 @@
 # Done
+- **Held inits floated (task 117, 2026-11-10).** `solve._float_held` floats the inits held on joint rays over the
+  whole cone in the joint-ray rows (certified atlas, other pins as on a joint ray); where it takes every returned rule
+  and no row constant was derived at the held inits (built shares, grown starts, previous-solve reads, exchanges) the
+  statement is dropped, pretrained inits aside (grid: 1 of 115 models, 13 of 1300 uses; rank: 0 / 12); where it moves
+  past them a `NotMaximal` gives the certified family's gap. The explorer's unbounded-stage certificate no longer
+  crashes.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
