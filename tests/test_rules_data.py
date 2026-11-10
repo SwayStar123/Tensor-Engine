@@ -9,12 +9,12 @@ from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mon
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
-from tensor_engine.errors import CertificateValidationError, DerivationError
-from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
-                                       GradientScale, NORM_EPS_DOMINANCE)
+from tensor_engine.errors import CertificateValidationError, DerivationError, NoUpperReading
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, DECAY_EQUILIBRIUM, DEPTH_COHERENCE,
+                                       GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, GradientScale, NORM_EPS_DOMINANCE)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.rules_data import _ablations, _load_stated, _stated
+from tensor_engine.rules_data import COEFFICIENTS, _ablations, _load_stated, _stated, _value
 from tensor_engine.roles import ParamRole, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
@@ -364,7 +364,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 19
+    assert data["schema_version"] == 20
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -527,7 +527,7 @@ def test_mlp_entry_provenance():
     assert {name: {coefficient: set(dependencies) for coefficient, dependencies in entries.items()}
             for name, entries in loaded.provenance.items()} == mlp_dependencies
     assert mlp_data["provenance"]["method"] == "single-toggle ablation"
-    assert mlp_data["provenance"]["stated_items"] == "global (not toggleable)"
+    assert mlp_data["provenance"]["stated_items"] == "assumption:without where a reading uses its upper side, else global"
     assert any(label.startswith("assumption:init_coherent:")
                for label in mlp_data["provenance"]["requires"])
 
@@ -585,14 +585,19 @@ def test_existing_propagation_share_is_also_flipped():
 
 def test_a_derivation_note_does_not_block_provenance():
     """An eps crossover (here `attn_norm`'s fixed eps along seq, over values of their own tokens) is no failure of an
-    ablation: none is blocked by it, and the coefficients keep their dependencies."""
+    ablation: none but reading without eps dominance itself (no reading is free of it) is blocked by it, and the
+    coefficients keep their dependencies."""
     from tensor_engine.model_zoo.models import attention_block
     d = derive_for(attention_block(output="norm", unit=True, own_values=True), ADAM)
     assert d.eps_crossovers()
     data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8},
                         include_provenance=True)
-    assert not [why for whys in data["provenance"]["requires"].values() for why in whys
-                if NORM_EPS_DOMINANCE.name in why]
+    without = f"assumption:without:{NORM_EPS_DOMINANCE.name}"
+    assert not [why for label, whys in data["provenance"]["requires"].items() for why in whys
+                if NORM_EPS_DOMINANCE.name in why and label != without]
+    with pytest.raises(NoUpperReading) as error:
+        d.safe_rule(NORM_EPS_DOMINANCE.name)
+    assert data["provenance"]["requires"][without] == [f"solver failure: {error.value}"]
     assert any(entry["depends_on"] for p in data["parameters"].values() for entry in p["entries"].values())
 
 
@@ -809,3 +814,75 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+def _safe_export(model: str, optimizer, assumptions: str):
+    from tests.derivation_grid import ASSUMPTIONS, GRAPHS
+    d = derive_for(GRAPHS[model](), optimizer, ASSUMPTIONS[assumptions])
+    rules = parameterize(d, optimizer)
+    data = export_rules(d, rules, optimizer=optimizer, base_sizes={"width": 32, "seq": 8, "depth": 4},
+                        include_safe=True)
+    return d, rules, data, load_rules(json.loads(json.dumps(data)))
+
+
+def _changed(rules, safe) -> dict:
+    """Per parameter, the coefficients ``safe`` changes from ``rules``."""
+    changed = {name: {c: getattr(safe[name], c) for c in COEFFICIENTS if getattr(safe[name], c) != getattr(rule, c)}
+               for name, rule in rules.items()}
+    return {name: entries for name, entries in changed.items() if entries}
+
+
+def test_the_safe_rule_without_activation_alignment_is_exported_beside_the_maximal_one():
+    """attn_plain's independent activations read attention's sums below the aligned gain: without activation alignment
+    W_v's and W_o's init and W_o's lr move (to the derivation at aligned activations, its own upper bound), and the
+    gradients they read move eps. Each parameter's ``safe`` holds exactly the coefficients that move, beside the
+    unchanged maximal entries, and both load back."""
+    from tests.derivation_grid import ASSUMPTIONS, GRAPHS
+    d, rules, data, loaded = _safe_export("attn_plain", ADAM, "indep_act_beta_half")
+    name = ACTIVATION_ALIGNMENT.name
+    aligned = parameterize(derive_for(GRAPHS["attn_plain"](), ADAM, replace(ASSUMPTIONS["indep_act_beta_half"],
+                                                                         activation_alignment="aligned")), ADAM)
+    expected = _changed(rules, aligned)
+    assert {n for n, c in expected.items() if {"init_std", "lr"} & c.keys()} == {"W_v", "W_o"}
+    assert data["safe_rules"]["assumptions"][name] == {"derived": True,
+                                                       "notes": [str(i) for i in d.safe_rule(name).issues]}
+    assert {n: p["safe"][name] for n, p in data["parameters"].items() if name in p["safe"]} == {
+        n: {c: _value(aligned[n], c) for c in changed} for n, changed in expected.items()}
+    assert {n: by[name] for n, by in loaded.safe.items() if name in by} == expected
+    assert loaded.safe_computed and loaded.safe_rules[name][0] and loaded.rules == rules
+
+
+def test_no_safe_rule_is_exported_where_no_reading_is_free_of_its_assumption():
+    """transformer/adam's upper uses all rest on assumptions with no reading free of them: no parameter carries a
+    safe rule, and each is listed as not derived, with why."""
+    d, _, data, loaded = _safe_export("transformer", ADAM, "default")
+    assert set(data["safe_rules"]["assumptions"]) == set(d.upper_uses())
+    for name, entry in data["safe_rules"]["assumptions"].items():
+        with pytest.raises(NoUpperReading) as error:
+            d.safe_rule(name)
+        assert entry == {"derived": False, "notes": [f"no assumption-free rule derived: {error.value}"]}
+    assert not any(p["safe"] for p in data["parameters"].values()) and not any(loaded.safe.values())
+
+
+def test_muons_flat_backward_exports_the_rule_without_backward_alignment():
+    """Muon's flat grown part reads the backward below its Frobenius bound: the rule without backward alignment is
+    derived, and the parameters' ``safe`` entries are the coefficients it moves (eps, read off the larger gradient)."""
+    d, rules, data, loaded = _safe_export("mlp2_relu", MUON, "default")
+    name = BACKWARD_ALIGNMENT.name
+    expected = _changed(rules, parameterize(d.safe_rule(name), MUON))
+    assert expected and data["safe_rules"]["assumptions"][name]["derived"]
+    assert {n: by[name] for n, by in loaded.safe.items() if name in by} == expected
+
+
+def test_an_upper_used_assumption_is_ablated_by_reading_without_it():
+    """`_ablations` toggles each assumption whose upper side a reading uses by reading without it; provenance then
+    records the coefficients that rule moves (Muon's eps without backward alignment) under ``assumption:without``."""
+    d, rules, safe_data, _ = _safe_export("mlp2_relu", MUON, "default")
+    labels = {label for label, _ in _ablations(d)}
+    assert {label for label in labels if label.startswith("assumption:without:")} == {
+        f"assumption:without:{name}" for name in d.upper_uses()}
+    data = export_rules(d, rules, optimizer=MUON, base_sizes={"width": 32}, include_provenance=True)
+    moved = {(n, c) for n, p in safe_data["parameters"].items() for c in p["safe"].get(BACKWARD_ALIGNMENT.name, ())}
+    assert moved and moved == {(n, c) for n, p in data["parameters"].items() for c, entry in p["entries"].items()
+                               if "assumption:without" in entry["depends_on"]}
+    assert not data["safe_rules"]["computed"] and not any(p["safe"] for p in data["parameters"].values())

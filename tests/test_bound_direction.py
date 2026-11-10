@@ -5,13 +5,15 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, rules
-from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
+from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, rules
+from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, COEFFICIENT_GRADIENT_INDEPENDENCE, Stated
 from tensor_engine.claims.core import (LOWER_MARK, bound_sides, lower_marks, reading_at, reading_without,
                                        regimes_read)
 from tensor_engine.claims.streammix import COEFFICIENT_GRADIENT
 from tensor_engine.errors import NoUpperReading
 from tensor_engine.exponents import ONE, Mono, axes_carried, without_axes
+from tensor_engine.rules_data import COEFFICIENTS
+from tensor_engine.solve import evaluate_resolved
 from tests.derivation_grid import ASSUMPTIONS, GRAPHS
 
 N = Mono.of(width=1)
@@ -131,3 +133,50 @@ def test_a_claims_upper_terms_bound_it_without_its_regime():
     assert regimes == [] and marks == []
     with pytest.raises(ValueError, match="without a regime"):
         replace(COEFFICIENT_GRADIENT, upper_terms=(0,))
+
+
+def _coefficients(d, optimizer) -> dict:
+    return {(name, c): getattr(rule, c) for name, rule in parameterize(d, optimizer).items() for c in COEFFICIENTS}
+
+
+@pytest.mark.parametrize("model, optimizer, assumptions, moves", [
+    ("attn_plain", ADAM, "indep_act_beta_half", {ACTIVATION_ALIGNMENT.name}),
+    ("mlp2_relu", MUON, "default", {BACKWARD_ALIGNMENT.name}), ("transformer", ADAM, "default", set()),
+    ("transformer", SGD, "init_grads", {COEFFICIENT_GRADIENT_INDEPENDENCE.name})])
+def test_the_safe_rule_differs_only_where_an_upper_side_is_used_and_the_maximal_rule_fails_without_it(
+        model, optimizer, assumptions, moves):
+    """Of every assumption a reading of the derivation rests on, the rule without it (`Derivation.safe_rule`) moves a
+    coefficient only if `upper_uses` names it. The maximal scales evaluated without it violate a row (or do not settle)
+    exactly where the safe scales differ; where they agree, that evaluation's gradients are the safe rule's, which
+    the coefficients moved (eps, a gradient-linear lr) are read off."""
+    with bound_sides() as sides:
+        d = derive_for(GRAPHS[model](), optimizer, ASSUMPTIONS[assumptions])
+    maximal, uses = _coefficients(d, optimizer), d.upper_uses()
+    evaluate = lambda a: evaluate_resolved(d.graph, d.scales, a, d.evaluated_factors, unsettled=True)    # noqa: E731
+    base = evaluate(d.assumptions)
+    moved = set()
+    for name in sorted({s.name for use, _ in sides for s in use.stated}):
+        try:
+            safe = d.safe_rule(name)
+        except NoUpperReading:
+            continue
+        if _coefficients(safe, optimizer) == maximal:
+            continue
+        moved.add(name)
+        assert name in uses
+        without = evaluate(replace(d.assumptions, without=(name,)))
+        violated = not without.settled or bool(set(without.issues) - set(base.issues))
+        assert violated == (_rules(safe) != _rules(d))
+        if not violated:
+            assert {p: r.grad for p, r in safe.params.items()} == {p: r.grad for p, r in without.params.items()}
+    assert moved == moves
+
+
+def test_an_upper_use_without_an_assumption_free_reading_derives_no_safe_rule():
+    """transformer/adam's two-sided readings have no upper bound free of their assumption: `safe_rule` raises, and
+    every assumption it states at an upper use is one of these."""
+    d = derive_for(GRAPHS["transformer"](), ADAM, ASSUMPTIONS["default"])
+    assert d.upper_uses()
+    for name in d.upper_uses():
+        with pytest.raises(NoUpperReading):
+            d.safe_rule(name)

@@ -91,11 +91,15 @@ json.dumps(rule_document)  # versioned, JSON-safe coefficients for another train
 
 Every coefficient is an exact rational monomial or min/max envelope, zero initialization, or not applicable. With
 provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
-untoggleable primitive statements remain global. It intentionally omits O(1) constants
-such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
+an assumption whose upper side a reading uses is toggled by `assumption:without:<name>`, other statements remain
+global. It intentionally omits O(1) constants such as the base learning rate: theory does not determine them.
+Record the optimizer and gauge beside the document.
 `load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
-exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
+exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`. Where a
+reading uses an assumption's upper side (`Derivation.upper_uses`), the rule derived without it (`Derivation.safe_rule`)
+is exported beside the maximal one: each parameter's `safe` lists the coefficients it changes, and `safe_rules` says per
+assumption whether one was derived (else why not).
 
 For a hand-built IR, the same path starts with a `Graph`:
 

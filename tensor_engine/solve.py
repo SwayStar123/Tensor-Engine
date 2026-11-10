@@ -60,7 +60,7 @@ import copy
 import itertools
 import math
 import re
-from functools import cached_property, reduce
+from functools import cached_property, partial, reduce
 from math import gcd
 
 import highspy
@@ -72,7 +72,7 @@ from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import claim_reads, claims_used, regimes_read, shifted
+from .claims.core import Use, bound_sides, claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
@@ -387,6 +387,10 @@ class Derivation(DesiderataReport):
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
+    # re-runs the call that derived it without the named assumptions (`safe_rule`); None: not a `derive(_for)` result
+    rederive: Callable[[tuple[str, ...]], Derivation] | None = field(default=None, repr=False, compare=False)
+    upper_memo: dict | None = field(default=None, repr=False, compare=False)     # `upper_uses`
+    safe_memo: dict = field(default_factory=dict, repr=False, compare=False)     # `safe_rule`, by assumption
 
     @property
     def settled(self) -> bool:
@@ -423,6 +427,29 @@ class Derivation(DesiderataReport):
         if axis not in self.reach:
             self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
+
+    def upper_uses(self) -> dict[str, tuple[Use, ...]]:
+        """By assumption, the readings at the returned rules whose upper side rests on it (`claims.core.bound_sides`):
+        only there can the rule read without it (`safe_rule`) differ. Re-evaluated on first call (`_upper_uses`)."""
+        if self.upper_memo is None:
+            self.upper_memo = _upper_uses(self)
+        return self.upper_memo
+
+    def safe_rule(self, name: str) -> Derivation:
+        """The derivation without the assumption ``name`` (`Assumptions.without`): the rule if it fails, reported beside
+        this maximal one. Memoised; raises `NoUpperReading` (or the re-derivation's error) where none is derived."""
+        if self.rederive is None:
+            raise DerivationError("an evaluation of given scales (`evaluate`), not a derivation: none is re-derived")
+        if name not in self.safe_memo:
+            try:
+                self.safe_memo[name] = self.rederive((name,))
+            except CertificateValidationError:
+                raise
+            except DerivationError as error:
+                self.safe_memo[name] = error
+        if isinstance(found := self.safe_memo[name], DerivationError):
+            raise found
+        return found
 
     @property
     def unresolved(self) -> list[str]:
@@ -2474,14 +2501,40 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     """
     from .provenance import memoized     # cycle: provenance imports solve
     with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
-        return _read_without(_derive_for(graph, optimizer, assumptions, init_independent_of, init), assumptions)
+        d = _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+    return _read_without(d, assumptions, partial(_called_without, derive_for, assumptions, graph=graph,
+                                                 optimizer=optimizer, init_independent_of=init_independent_of, init=init))
 
 
-def _read_without(d: Derivation, assumptions: Assumptions) -> Derivation:
-    """``d``, which must state none of the assumptions it was derived without (`Assumptions.without`)."""
+def _read_without(d: Derivation, assumptions: Assumptions, rederive: Callable) -> Derivation:
+    """``d``, which must state none of the assumptions it was derived without (`Assumptions.without`), given the call
+    re-deriving it (`Derivation.rederive`)."""
     if kept := sorted({s.name for s in d.stated} & set(assumptions.without)):
         raise NoUpperReading(f"derived without {', '.join(kept)}, the derivation still rests on it")
+    d.rederive = rederive
     return d
+
+
+def _called_without(call: Callable, assumptions: Assumptions, without: tuple[str, ...], **arguments) -> Derivation:
+    """``call`` at ``assumptions`` read without the assumptions ``without`` too."""
+    return call(assumptions=replace(assumptions, without=assumptions.without + without), **arguments)
+
+
+def _upper_uses(d: Derivation) -> dict[str, tuple[Use, ...]]:
+    """`Derivation.upper_uses`: the two-sided readings (`bound_sides`) of an evaluation at its returned scales, and of
+    the init-scale one where its steps are sized by it (`ParamResult.grad_init`)."""
+    from .provenance import memoized     # cycle: provenance imports solve
+    at = [d.assumptions]
+    if any(r.grad_init is not None for r in d.params.values()):
+        at.append(replace(d.assumptions, gradient_scale=GradientScale.INIT))
+    with memoized(dict(d.derived_with[1]) if d.derived_with else {}), bound_sides() as sides:
+        for assumptions in at:
+            evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors, unsettled=True)
+    out: dict[str, tuple[Use, ...]] = {}
+    for use, upper_free in sides:
+        for stated in () if upper_free else use.stated:
+            out[stated.name] = tuple(dict.fromkeys(out.get(stated.name, ()) + (use,)))
+    return out
 
 
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
@@ -2771,7 +2824,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
     diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
     return _read_without(_derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init,
-                                         optimizer), assumptions)
+                                         optimizer), assumptions,
+                         partial(_called_without, derive, assumptions, graph=graph,
+                                 init_independent_of=init_independent_of, init=init, optimizer=optimizer))
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
