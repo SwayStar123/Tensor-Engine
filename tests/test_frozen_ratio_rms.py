@@ -3,16 +3,17 @@ through the shipped `Elementwise.execute`, and the executed controls just outsid
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive
+from tensor_engine import ADAM, Mono, derive
 from tensor_engine.calculus import Elementwise, Sphere
 from tensor_engine.claims import FROZEN_RATIO_RMS
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import FILTERED_RMS, INNOVATION_MODEL, Innovations, TrainingScale, schedule
+from tensor_engine.sde import FILTERED_RMS, EpsilonResponse, INNOVATION_MODEL, Innovations, TrainingScale, schedule
 
 WEAK = TrainingScale.weak_force()
 BASE = (0.9, 0.99)
@@ -21,7 +22,7 @@ R_MEAN, SIGMA = 0.3, 1.0
 
 def _measure(factor, eps, innovations="gaussian", replicas=4000, steps=200, seed=0):
     """E u^2 of the executed step at step n over independent frozen-parameter gradient histories, with the base
-    betas' gaps scaled by ``factor`` (the clock transfer) and n = steps / factor; also A = E m^2, s and M0."""
+    betas' gaps scaled by ``factor`` (the clock transfer) and n = steps / factor; also A = E m^2, s, M0, n and b2."""
     b1, b2 = (1 - factor * (1 - b) for b in BASE)
     n = round(steps / factor)
     generator = torch.Generator().manual_seed(seed)
@@ -37,8 +38,7 @@ def _measure(factor, eps, innovations="gaussian", replicas=4000, steps=200, seed
     mean_square = R_MEAN ** 2 + SIGMA ** 2 * float(np.sum(a * a))
     s = math.sqrt(R_MEAN ** 2 + SIGMA ** 2)
     m0 = 2 * (1 - b1 ** 2) / (b2 - b1 ** 2)
-    c_sq = float(np.sum(((1 - b2) * b2 ** lags / (1 - b2 ** n)) ** 2))
-    return (u ** 2).mean().item(), mean_square, s, m0, c_sq
+    return (u ** 2).mean().item(), mean_square, s, m0, n, b2
 
 
 FACTORS = (1.0, 0.5, 0.25, 0.125)
@@ -48,8 +48,8 @@ FACTORS = (1.0, 0.5, 0.25, 0.125)
 def test_measured_step_lies_in_the_proved_sandwich_across_clock_transfers(eps):
     ratios = []
     for factor in FACTORS:
-        second, mean_square, s, m0, c_sq = _measure(factor, eps)
-        assert c_sq <= 3 / 128            # the claim's hypothesis 2 max(1/n, 1 - b2) <= 3/128 bounds it
+        second, mean_square, s, m0, n, b2 = _measure(factor, eps)
+        assert 2 * max(1 / n, 1 - b2) <= 3 / 128        # the claim's hypothesis, at this factor
         scale = mean_square / (s + eps) ** 2
         assert scale / 8 <= second <= (4 + 15 * m0) * scale
         ratios.append(second / scale)
@@ -81,6 +81,8 @@ def test_the_guard_keeps_the_statement_outside_its_hypotheses():
     sign_symmetric = TrainingScale.weak_force()
     object.__setattr__(sign_symmetric, "innovations", Innovations.SIGN_SYMMETRIC)
     assert _proved(Elementwise(), sign_symmetric, betas=BASE, eps=1e-8) == [()]
+    fixed_dominant = replace(WEAK, epsilon_response=EpsilonResponse.FIXED_DOMINANT)   # the engine reads eps >> s
+    assert _proved(Elementwise(), fixed_dominant, betas=BASE, eps=1e-8) == [()]
 
 
 def _param(name):
@@ -101,9 +103,14 @@ def test_heavy_tailed_innovations_break_the_reading_through_the_shipped_step():
     while the same scalings under Gaussian innovations stay inside it (above)."""
     ratios = []
     for factor in FACTORS:
-        second, mean_square, s, _, _ = _measure(factor, 1e-2, innovations="cauchy")
+        second, mean_square, s, *_ = _measure(factor, 1e-2, innovations="cauchy")
         ratios.append(second / (mean_square / (s + 1e-2) ** 2))
-    assert ratios[-1] < 1 / 8 < 1.0 and ratios[0] / ratios[-1] > 3
+    assert ratios[-1] < 1 / 8 and ratios[0] / ratios[-1] > 3
     sign_symmetric = TrainingScale.weak_force()
     object.__setattr__(sign_symmetric, "innovations", Innovations.SIGN_SYMMETRIC)
     assert _proved(Elementwise(), sign_symmetric, betas=BASE, eps=1e-8) == [()]
+
+
+def test_gradient_coupled_l2_is_not_discharged():
+    assert _proved(Elementwise(), betas=BASE, eps=1e-8) == [(FROZEN_RATIO_RMS.name,)]
+    assert _proved(Elementwise(), betas=BASE, eps=1e-8, parameter_scale=Mono()) == [()]

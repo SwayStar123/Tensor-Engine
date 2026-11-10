@@ -1,4 +1,4 @@
-"""Clock-level claim behind `sde.BETA_CLOCK_KEPT` and `sde.SLOW_MEMORY_RESPONSE` (pro answer P47 6(d), reconciled in
+"""Clock-level claim behind `sde.BETA_CLOCK_KEPT` (pro answer P47 6(d), reconciled in
 `pro_answers_compare/P47.md`): a frozen EMA at a slow clock has a continuum kernel, so transferred scales share it.
 Lean: statement in `Generated/BetaClockKernel.lean`, proof in `Proofs/BetaClockKernel.lean`."""
 from __future__ import annotations
@@ -13,8 +13,7 @@ LEAN_OPENS: tuple[str, ...] = ()
 SDE_BETA_CLOCK_EQUIVALENCE = Claim(
     name="sde_beta_clock_equivalence",
     used_by=("sde.BETA_CLOCK_KEPT, clock level: the frozen bias-corrected EMA (and the uncorrected heavy-ball "
-             "kernel) at 1 - beta = c h, the gap transfer torch_bridge.param_groups executes keeping c; "
-             "special case of sde.SLOW_MEMORY_RESPONSE"),
+             "kernel) at 1 - beta = c h, the gap transfer torch_bridge.param_groups executes keeping c"),
     statement=("Lean: with beta = 1 - c h, c h <= 1/2, 0 <= j <= k: the heavy-ball kernel |beta^(k-j) - "
                "e^(-c(t-s))| <= 2 c h (t = k h, s = j h). With m = 1 - e^(-c delta) > 0, c h <= m/4, t >= delta, "
                "the bias-corrected EMA weight a_kj = (1 - beta) beta^(k-j) / (1 - beta^k) satisfies |a_kj / h - "

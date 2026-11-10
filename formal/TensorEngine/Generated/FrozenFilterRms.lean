@@ -8,7 +8,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- Lean: gradients r + s xi_k with pairwise independent, mean-zero, unit-variance L2 xi_k (variance s^2 per entry, mean r), 0 <= b < 1, n >= 1 steps, m = min(n, 1/(1 - b)). Bias-corrected EMA weights (sum 1): E m^2 = r^2 + s^2 W, W = (1 - b)(1 + b^n)/((1 + b)(1 - b^n)) in [max(1/n, (1 - b)/2), 2 max(1/n, 1 - b)]. Heavy ball (uncorrected, weights b^j): E m^2 = P^2 r^2 + s^2 V with P = sum_{j<n} b^j in [m/2, m] and V = sum_{j<n} b^(2j) in [m/4, m]. The engine's reading is these two-sided orders: mean r times the gain, noise s times the root of the squared-weight sum (the gain times sqrt(1/m) = sqrt(m) for the heavy ball), the larger of the two (`sde._filter_rms`). Not proved here: that iid Gaussian innovations hold (`sde.INNOVATION_MODEL`, stated), the dominance's base mean and noise, a clock that is not a power of B/D (the engine refuses it). Another correlation of the noise gives another second moment (tests/test_frozen_filter_rms.py).
+/-- Lean: gradients r + s xi_k, xi_k pairwise independent, mean-zero, unit-variance, 0 <= b < 1, n steps, m = min(n, 1/(1 - b)). Bias-corrected EMA: E m^2 = r^2 + s^2 W, W in [max(1/n, (1 - b)/2), 2 max(1/n, 1 - b)]. Heavy ball: E m^2 = P^2 r^2 + s^2 V, P in [m/2, m], V in [m/4, m]. Frozen law only.
     Used by: `sde.schedule`: proves `filtered step RMS` for a linear first-moment readout whose executed filter is the bias-corrected EMA (`Ops.emaWeights`) or the SGD heavy ball (`Rules.Actions.sgdBuf`), under iid Gaussian innovations at a frozen parameter (`sde.INNOVATION_MODEL`, stated at the same use).
     Read by (generated): sde.schedule. -/
 def sde_frozen_filter_rms_identity : Prop :=

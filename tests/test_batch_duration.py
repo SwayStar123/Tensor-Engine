@@ -510,7 +510,7 @@ DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedu
 
 NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
              *(Elementwise(moment=moment) for moment in ("block", "factored"))]
-NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
+NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(),
                    Elementwise(power=2, memory_class="fixed"),
                    *(Elementwise(moment=moment, memory_class="fixed")
                      for moment in ("block", "factored"))]
@@ -785,15 +785,24 @@ def test_the_innovation_claims_are_transform_data_of_per_entry_adam_only():
 def test_innovations_leave_transforms_without_claims_unchanged_and_unstated(transform, innovations):
     scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
     before = schedule(transform, with_innovations(scale, None), betas=(0.9, 0.99))
-    discharged = replace(FILTERED_RMS, proved=(SDE_FROZEN_FILTER_RMS.name,))
-    for after in (schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)),
-                  schedule(transform, scale, betas=(0.9, 0.99))):
-        if discharged in after.assumes:     # the one change: a linear readout's frozen filter, which states the law
-            assert transform.linear and sum(item.name == INNOVATION_MODEL for item in after.assumes) == 1
-            after = replace(after, assumes=tuple(FILTERED_RMS if item == discharged else item
-                                                 for item in after.assumes if item.name != INNOVATION_MODEL))
-        assert after == before
+    assert schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)) == before
+    assert schedule(transform, scale, betas=(0.9, 0.99)) == before
     assert before.offset_certificate_status.value != "passed"
+
+
+@pytest.mark.parametrize("innovations", [None, Innovations.SIGN_SYMMETRIC])
+def test_a_linear_fixed_readout_changes_only_by_the_frozen_filter_discharge_under_gaussian_innovations(innovations):
+    transform = Identity(memory_class="fixed")
+    scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
+    before = schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99))
+    gaussian = schedule(transform, scale, betas=(0.9, 0.99))
+    assert not any(item.name == INNOVATION_MODEL for item in before.assumes)
+    assert sum(item.name == INNOVATION_MODEL for item in gaussian.assumes) == 1
+    stated = {item.name: item for item in gaussian.assumes}
+    assert stated[FILTERED_RMS.name].proved == (SDE_FROZEN_FILTER_RMS.name,)
+    rest = tuple(item for item in gaussian.assumes if item.name not in (INNOVATION_MODEL, FILTERED_RMS.name))
+    assert rest == tuple(item for item in before.assumes if item.name != FILTERED_RMS.name)
+    assert replace(gaussian, assumes=before.assumes) == before
 
 
 @pytest.mark.parametrize("field", ["rho3", "eps_bias"])
