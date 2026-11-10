@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Co-leading attained gradient contributions can cancel: 143 more models state non-cancellation
+
+Two attained backward contributions of the same exponent can cancel exactly (h = Wx read as h + (u − h): torch's
+W.grad ≡ 0, though each path is attained). The engine now certifies a summed gradient attained only where one
+contribution is strictly above the rest on every growing axis; otherwise it states `attained part not cancelled`
+(12 → 155 of 195 models, mean 36.51 → 37.24 per model). No coefficient, maximal or safe, moves on the derivation grid.
+Discharging it needs a graph-decidable non-cancellation theorem (P48, open).
+
 ## 2026-11-10 — Under muP an assumption's lower side is rarely unneeded: attained and upper-only terms tie
 
 Task 112 estimated about 2.5 fewer stated assumptions per model from reading lower-only assumptions upper-only
