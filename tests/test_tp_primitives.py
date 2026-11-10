@@ -827,6 +827,91 @@ def test_dropout_limit(per):
 
 # ----- routing (stacks of matrices and routed experts: tests/test_tp_grouped.py) ----------------------------------------
 
+@pytest.mark.parametrize("normalize", [False, True])
+@pytest.mark.parametrize("k", [1, 2, 4])
+def test_fixed_mono_route_matches_dim_and_torch_values_and_vjps(normalize, k):
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    gen = torch.Generator().manual_seed(18)
+    scores = torch.rand(2, 3, 4, generator=gen, dtype=torch.float64) + 1
+    values = torch.randn(2, 3, 4, 3, generator=gen, dtype=torch.float64)
+    correction = torch.randn(values.shape, generator=gen, dtype=torch.float64)
+    seed = torch.randn(2, 3, 3, generator=gen, dtype=torch.float64)
+    for mono in (False, True):
+        g = Graph()
+        over, feature = g.dim("members", base_size=4), g.dim("feature")
+        s = g.input("scores", over, encoding="dense")
+        v = g.input("values", (over, feature), encoding="dense")
+        top = Mono() if mono else g.dim("top", base_size=k)
+        routed = g.route(s, v, over, top, "routed", normalize=normalize, base_scale=1.5,
+                         scale=Mono.of(width=Fraction(-1, 2)), **({"top_base_size": k} if mono else {}))
+        g.loss(g.linear(routed, g.dim("out"), "W_out"))
+        d = derive_for(g, SGD)
+        base = {"members": 4, "feature": 3, "out": 2, **({} if mono else {"top": k})}
+        model = LimitModel(g, d, parameterize(d, SGD), SGD, base, virtual=2, sample=8)
+        sn = Node(Series.of(scores), ("B", "P", over), scores.shape, "scores")
+        vn = Node(Series.of(values) + Series.of(correction, Fraction(-1, 2)),
+                  ("B", "P", over, feature), values.shape, "values")
+        output = of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
+        model.tape.backward([(output, Series.of(seed))])
+        for ratio in (4, 16):
+            finite_scores = scores.clone().requires_grad_()
+            finite_values = (values + correction * ratio ** -0.5).requires_grad_()
+            expected = torch_ops.route(finite_scores, finite_values, k, normalize, 1.5 * ratio ** -0.5)
+            torch.testing.assert_close(series_at(output.value, ratio), expected)
+            (expected * seed).sum().backward()
+            for node, finite in ((sn, finite_scores), (vn, finite_values)):
+                grad = None if node.grad is None else series_at(node.grad, ratio)
+                torch.testing.assert_close(torch.zeros_like(finite) if grad is None else grad, finite.grad)
+
+
+@pytest.mark.parametrize("mono", [False, True])
+def test_route_rejects_top_count_exceeding_current_members(mono):
+    from types import SimpleNamespace
+    from tensor_engine.primitives.route import executed_k
+
+    g = Graph()
+    over, feature = g.dim("members", base_size=4), g.dim("feature")
+    scores = g.input("scores", over, encoding="dense")
+    values = g.input("values", (over, feature), encoding="dense")
+    top = Mono() if mono else g.dim("top", base_size=3)
+    routed = g.route(scores, values, over, top, "routed", **({"top_base_size": 3} if mono else {}))
+    ctx = SimpleNamespace(size=lambda d: {"members": 2, "top": 3}[d.name], ratios={})
+    with pytest.raises(ValueError, match="k = 3.*2 members"):
+        executed_k(routed.producer, ctx)
+
+
+def test_mono_route_scales_recorded_count_and_refuses_growing_width_limit():
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    g = Graph()
+    over, feature = g.dim("members", base_size=4, width=1), g.dim("feature")
+    scores = g.input("scores", over, encoding="dense")
+    values = g.input("values", (over, feature), encoding="dense")
+    routed = g.route(scores, values, over, Mono.of(width=1), "routed", top_base_size=2)
+    g.loss(g.linear(routed, g.dim("out"), "W_out"))
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD,
+                       {"members": 4, "feature": 3, "out": 2}, virtual=2, sample=8)
+    s = torch.arange(1, 9, dtype=torch.float64).reshape(1, 1, 8)
+    v = torch.arange(24, dtype=torch.float64).reshape(1, 1, 8, 3)
+    model.ctx.ratios = {"width": 2}
+    torch.testing.assert_close(of(routed.producer).run(routed.producer, [s, v], None, model.ctx),
+                               torch_ops.route(s, v, 4, True, 1.0))
+    sn = Node(Series.of(s), ("B", "P", over), s.shape)
+    vn = Node(Series.of(v), ("B", "P", over, feature), v.shape)
+    with pytest.raises(NotImplementedError, match="growing-member limit rule"):
+        of(routed.producer).limit(routed.producer, model, [sn, vn], 0, "routed@0")
+
+
 @pytest.mark.parametrize("normalize, optimizer", [(True, MUON), (False, ADAM)], ids=["renormalised-muon", "raw-adam"])
 def test_feature_softmax_limit(normalize, optimizer):
     """A router's probabilities over a fixed number of experts, renormalised over the selection or read raw. Read raw,
@@ -1134,11 +1219,12 @@ VALUE_CHECKED = {
     "keymask": "test_compressed_attention_limit", "pool": "test_compressed_attention_limit",
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
-    "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
+    "route": "test_fixed_mono_route_matches_dim_and_torch_values_and_vjps",
+    "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
     "feature_softmax": "test_feature_softmax_limit",
 }
-# primitives with no limit, with the reason (empty: every registered primitive has one)
+# Primitives with no limit, with the reason.
 NO_LIMIT: dict[str, str] = {
     "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
                   "the pairs, which the tape's per-axis series do not carry",

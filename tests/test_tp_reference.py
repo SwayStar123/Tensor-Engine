@@ -127,6 +127,79 @@ def test_optimizer_without_a_limit_rule_lists_every_parameter():
     assert all(g.reason and g.triage == UNSUPPORTED for g in result.out_of_reach)
 
 
+def test_live_unstepped_parameter_needs_no_transform_limit():
+    import copy
+    import torch
+    from tensor_engine.calculus import Assignment
+    from tensor_engine.tp.finite import finite_trace
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tests.tp_checks import series_at
+
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, g.dim("hidden"), "W_in")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    optimizer = Assignment([(lambda p, _: p.name == "W_in", LION, None),
+                            (lambda p, _: True, SGD, None)], "unstepped-lion")
+    d = derive_for(g, optimizer)
+    rules = parameterize(d, optimizer)
+    assert rules["W_in"].lr is not None
+    rules["W_in"] = replace(rules["W_in"], lr=None)
+    assert d.graph.params["W_in"].trainable and rules["W_out"].lr is not None
+    base = {"in": 4, "hidden": 3, "out": 2}
+    result = limit_reference(d, base, lr=0.05, rules=rules, **{**CHEAP, "steps": 2})
+    assert result.applicable and result.rows, result.out_of_reach
+
+    tokens, targets, inputs = limit_data(d.graph, base)
+    frozen = copy.deepcopy(d.graph)
+    frozen.params["W_in"].trainable = False
+    finite = finite_trace(d.graph, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=0.05)
+    expected = finite_trace(frozen, d, rules, optimizer, base, {}, tokens, targets, 2, inputs=inputs, base_lr=0.05)
+    assert finite["grads"][0][("W_in", 0)].abs().max() > 0
+    for step in range(3):
+        for key, value in finite["params"][step].items():
+            torch.testing.assert_close(value, expected["params"][step][key], rtol=0, atol=0)
+        torch.testing.assert_close(finite["params"][step]["W_in__0"], finite["params"][0]["W_in__0"],
+                                   rtol=0, atol=0)
+    assert not torch.equal(finite["params"][0]["W_out__0"], finite["params"][-1]["W_out__0"])
+
+    model = LimitModel(d.graph, d, rules, optimizer, base, base_lr=0.05, virtual=2, sample=8)
+    for key, node in model.params.items():
+        node.value = Series.of(finite["params"][0][key].double() * finite["mult"][key])
+        model.param_init[key] = node.value
+    trace = model.train(tokens, targets, 2, inputs)
+    for step, recorded in enumerate(trace.values):
+        for key, value in recorded.items():
+            for ratio in (4, 16):
+                torch.testing.assert_close(series_at(value, ratio), expected["values"][step][key].double(),
+                                           rtol=1e-5, atol=1e-6)
+    assert all(update["W_in__0"] is None for update in trace.updates)
+    assert model.state["W_in__0"] == {}
+
+    # Restoring a real step must restore the unsupported-transform refusal, even at zero base lr.
+    stepped = {**rules, "W_in": replace(rules["W_in"], lr=Mono())}
+    refused = limit_reference(d, base, lr=0.0, rules=stepped, **CHEAP)
+    assert [(gap.name, gap.category, gap.triage) for gap in refused.out_of_reach] == [
+        ("W_in", "transform", UNSUPPORTED)]
+    assert refused.rows == []
+
+
+@pytest.mark.parametrize("normalize", [False, True])
+def test_fixed_mono_routing_reference_matches_dim_routing(normalize):
+    from tensor_engine.primitives.route import moe_block
+
+    base = {"vocab": 8, "d_model": 8, "ff": 8, "experts": 4, "topk": 2, "shared_ff": 8}
+    dim_graph, mono_graph = (moe_block(normalize=normalize) for _ in range(2))
+    route = next(op for op in mono_graph.ops if op.kind == "route")
+    route.attrs["top_dim"] = None
+    dim_d, mono_d = (derive_for(graph, SGD) for graph in (dim_graph, mono_graph))
+    expected = run(dim_d, base, **CHEAP)
+    assert expected.applicable and expected.rows, expected.out_of_reach
+    actual = run(mono_d, base, **CHEAP)
+    assert_rows_are_compares(actual, expected.rows)
+
+
 def test_every_op_and_parameter_out_of_reach_is_listed(monkeypatch):
     """The score_bias case under Lion, with a planted second kind without a limit rule (softmax): every op of both
     kinds and every trained parameter is listed."""
