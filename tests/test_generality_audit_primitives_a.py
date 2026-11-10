@@ -229,15 +229,16 @@ def test_a_lookup_routed_to_every_member_keeps_the_lookup_law(normalize):
 
 def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
     """Only a primitive whose rule gives the slots a parameter multiplies at once (a norm gain's statistic) has its
-    hard count checked against them: a linear map over shrinking broadcast copies (copies ~ compression^-1, as
-    `weight_gradient` receives it) keeps its count, batch x copies."""
+    hard count checked against them: a linear map over shrinking broadcast copies (copies ~ compression^-1) keeps its
+    count, batch x copies. No real graph reaches this: `param_geometry` refuses a shrinking hard use count at build,
+    so the count is set on the derived op, which only the weight-gradient rule reads."""
     g = Graph()
-    copies, d = g.dim("copies"), g.dim("d", width=1)
-    g.loss(g.linear(g.input("x", (copies, d), encoding="dense"), g.dim("out", width=1), "W", over=(d,)))
+    g.loss(g.linear(g.input("x", g.dim("d", width=1), encoding="dense"), g.dim("out", width=1), "W",
+                        positions=Mono.of(compression=-1)))
     derivation = derive_for(g, SGD)
     op = next(o for o in g.ops if o.output.name == "W")
-    shrinking = Mono.of(compression=-1)
-    op.attrs["uses"] = shrinking
-    assert weight_gradient(op, derivation, shrinking).length == Mono.of(batch=1, compression=-1)
+    op.attrs["uses"] = Mono.of(compression=-1)
+    (gradient,) = [a for a in of(op).accumulations(op, derivation) if a.what == "weight gradient"]
+    assert gradient.length == Mono.of(batch=1, compression=-1)
     with pytest.raises(ValueError, match="statistic spans"):
-        weight_gradient(op, derivation, shrinking, spans=ONE)
+        weight_gradient(op, derivation, op.attrs["uses"], spans=ONE)
