@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; one-step uniform convergence holds iff keys <= width^(1/(2 beta))
+
+P42's open-item answers (pro_answers_open/P42.md, referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.
+- **Noncancellation (item 3).** With every weight in [a/k, b/k], a/k |v - mean v| <= |J v| <= b/k |v - mean v|, so the
+  two-sided derivative needs |v - mean v| >= eps |v| exactly (per key: |v_k - sum p v| >= eps V). Spread does not give
+  it (constant v), nor does repeated-key spread replace the weight bounds (two types: ratio 4 delta (1 - delta)).
+  The old clause ("not concentrated on their weighted mean") is replaced by this condition.
+- **Uniform convergence (item 1).** After one step the fixed-keys limits hold uniformly over keys <= width^gamma iff
+  gamma < 1/(2 beta) (beta the averaged-loss score rate; 1 at the derived rate); T >= 2 stays open, now stated.
+- **Conditional tail (item 2), refuted:** two steps at the equicorrelated critical rate give conditional score
+  variance Omega(S/n), not polylog(n)/n. The engine never stated that estimate (no such text in tensor_engine/), so
+  nothing changed.
+- `KEY_COUNT_SCORE_RATE` now says the rate is undetermined in general and the derived keys^0 is confirmed only for
+  equicorrelated tokens under a linear loss. Tests: tests/test_spread_attention.py.
+
 ## 2026-11-10 — No lr exponent along the keys holds for every token Gram and loss; Gaussian scores spread without C / keys
 
 P42 (pro_answers_compare/P42.md, task 114c) refutes two things the engine said about attention over a growing key count.

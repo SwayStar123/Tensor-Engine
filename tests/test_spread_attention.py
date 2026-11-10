@@ -6,7 +6,10 @@
     targets Theta(keys); the derivation states `KEY_COUNT_SCORE_RATE` where the keys grow and not where they are fixed;
   * `test_gaussian_scores_spread_without_c_over_keys`: Theta(1) Gaussian scores through the executed softmax keep
     K_eff / keys -> e^(-sigma^2) while the largest weight is keys^(-1+o(1)), above every C / keys (P42 F7), the case
-    `SPREAD_ATTENTION` now separates from a bounded score range.
+    `SPREAD_ATTENTION` now separates from a bounded score range;
+  * `test_derivative_needs_noncancellation`: the executed softmax backward (autograd) sits between a/k and b/k times
+    |v - mean v| for weights in [a/k, b/k], annihilates a constant v at uniform weights, and two equally frequent key
+    types (K_eff >= k/2, p_max <= 2/k) give the ratio 4 delta (1 - delta) -> 0 (P42 open item 3).
 """
 from __future__ import annotations
 
@@ -84,3 +87,30 @@ def test_gaussian_scores_spread_without_c_over_keys():
         assert abs(measured / predicted - 1) < 0.1, (keys, measured, predicted)
         scaled.append(predicted)
     assert scaled[-1] > 2.5 * scaled[0]         # grows like e^{sigma sqrt(2 ln k)}: no C / keys
+
+
+def _vjp(scores: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """J v for the executed softmax over one row of keys (J symmetric: the backward is the Jacobian product)."""
+    s = scores.clone().view(1, 1, -1).requires_grad_(True)
+    (softmax(s, "none")[0, 0] @ v).backward()
+    return s.grad.view(-1)
+
+
+def test_derivative_needs_noncancellation():
+    keys, gen = 64, torch.Generator().manual_seed(0)
+    scores = torch.rand(keys, generator=gen, dtype=torch.float64)          # range 1: weights in [e^-1/k, e/k]
+    p = softmax(scores.view(1, 1, -1), "none").view(-1)
+    a, b = keys * p.min().item(), keys * p.max().item()
+    for _ in range(20):
+        v = torch.randn(keys, generator=gen, dtype=torch.float64)
+        ratio = _vjp(scores, v).norm().item() / (v - v.mean()).norm().item() * keys
+        assert a - 1e-12 <= ratio <= b + 1e-12
+    assert _vjp(torch.zeros(keys, dtype=torch.float64), torch.ones(keys, dtype=torch.float64)).abs().max() < 1e-15
+    m = keys // 2
+    for delta in (0.25, 1e-2, 1e-4):
+        scores = torch.tensor([math.log(1 - delta)] * m + [math.log(delta)] * m, dtype=torch.float64)
+        p = softmax(scores.view(1, 1, -1), "none").view(-1)
+        assert p.max() <= 2 / keys and 1 / p.square().sum() >= keys / 2
+        v = torch.tensor([1.0] * m + [-1.0] * m, dtype=torch.float64)
+        ratio = _vjp(scores, v).norm().item() / (v.norm().item() / keys)
+        assert abs(ratio - 4 * delta * (1 - delta)) < 1e-12
