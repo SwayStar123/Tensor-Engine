@@ -241,6 +241,9 @@ FORGETTING_CONDITION = Stated(
 )
 
 
+INNOVATION_MODEL = "iid Gaussian innovations, frozen parameter"
+
+
 class StationaryResponse(Choice):
     CENTRED = "centred"
     SKEWED = "skewed"
@@ -505,11 +508,15 @@ def _response_stays_stated(scale: TrainingScale, scope: ResponseScope, betas, ep
     return None
 
 
-def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope, betas, joint: str) -> Stated:
-    """What the transform's response claims prove under iid Gaussian innovations at a frozen parameter, and what stays
-    assumed (``joint``: the memory class's moving-parameter limit)."""
+def _gaussian_response_assumption(data: TransformRuleData, scope: ResponseScope | None, betas, joint: str) -> Stated:
+    """The one stated innovation model (iid Gaussian innovations at a frozen parameter), with what the transform's
+    response claims prove under it (``scope``; None: a transform without them, whose frozen-filter claims read it) and
+    what stays assumed (``joint``: the memory class's moving-parameter limit)."""
+    if scope is None:
+        return Stated(INNOVATION_MODEL, "The gradient innovations are iid Gaussian at a frozen parameter (per entry: "
+                                        f"mean r, variance sigma^2), which the frozen-filter claims read.{joint}")
     checked = "betas not given, so not checked" if betas is None else f"checked at betas {betas}"
-    return Stated("iid Gaussian innovations, frozen parameter",
+    return Stated(INNOVATION_MODEL,
                   f"Proved in Lean for the executed step under iid Gaussian innovations: {scope.proved} "
                   f"({_claim_names(data.response_claims)}). Uniform over the window when {scope.window} "
                   f"({checked}): {scope.window_why}. {scope.gaps}{joint}")
