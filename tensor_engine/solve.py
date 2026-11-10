@@ -2627,11 +2627,12 @@ UPPER_BOUND_MEAN = ("; the parameter's gradient is read at its largest order, an
                     "smaller, a gradient-scaled lr is too small and eps larger than the gradient it tracks")
 
 
-def _count_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
+def _count_scale(graph: Graph, count, inferred: tuple[Mono, ...] | None = None) -> tuple[Mono, ...] | None:
     """An upper bound on a per-example count's scale, the max of these terms, each without negative powers (a count is
-    at least one): of a layout entry or `count_value` expression ("batch" is one per example); None where it is not
-    known (a traced extent of no recorded scale, a remainder, a slice of a growing count from a start or to a stop it
-    does not bound, a divisor that is a sum, a convolution whose window grows)."""
+    at least one): of a layout entry or `count_value` expression ("batch" is one per example, "infer", a batch axis
+    that may hold merged positions, ``inferred``); None where it is not known (a traced extent of no recorded scale, a
+    remainder, a slice of a growing count from a start or to a stop it does not bound, a divisor that is a sum, a
+    convolution whose window grows)."""
     from .graph import Dim
     if count is None:
         count = graph.seq
@@ -2639,7 +2640,9 @@ def _count_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
         count = count.size
     if isinstance(count, Mono):
         return (Mono.from_dict({axis: power for axis, power in count.powers if power > 0}),)
-    if count == "batch" or type(count) is int:
+    if count == "infer":
+        return inferred
+    if count == "batch" or _is_int(count):
         return (ONE,)
     if not isinstance(count, tuple):
         raise ValueError(f"unknown count {count!r}")
@@ -2649,14 +2652,14 @@ def _count_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
     kind, *args = count
     if kind == "slice":
         source, start, stop, step = args
-        scale = _count_scale(graph, source)
-        nonnegative = [type(bound) is int and bound >= 0 for bound in (start, stop)]
-        if scale == (ONE,) or nonnegative[1] or (type(start) is int and start < 0 and stop is None):
+        scale = _count_scale(graph, source, inferred)
+        nonnegative = [_is_int(bound) and bound >= 0 for bound in (start, stop)]
+        if scale == (ONE,) or nonnegative[1] or (_is_int(start) and start < 0 and stop is None):
             return (ONE,)                                   # a fixed count, or at most |start| or stop of it
-        if not (start is None or nonnegative[0]) or not (stop is None or type(stop) is int):
+        if not (start is None or nonnegative[0]) or not (stop is None or _is_int(stop)):
             return None
         args, kind = (source, ONE if step is None else step), "floordiv"
-    scales = [_count_scale(graph, arg) for arg in args]
+    scales = [_count_scale(graph, arg, inferred) for arg in args]
     if None in scales:
         return None
     if kind == "add":
@@ -2673,6 +2676,10 @@ def _count_scale(graph: Graph, count) -> tuple[Mono, ...] | None:
     return tuple(dict.fromkeys(_count_scale(graph, term - divisor[0])[0] for term in source))
 
 
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _grows(scale: tuple[Mono, ...] | None) -> bool:
     """Whether a `_count_scale` may grow (None: not known, so it may)."""
     return scale is None or any(term.powers for term in scale)
@@ -2681,12 +2688,12 @@ def _grows(scale: tuple[Mono, ...] | None) -> bool:
 def _no_count_grows(graph: Graph) -> bool:
     """Whether no position count of ``graph`` may grow: its ``seq``, ``positions`` and per-example ``uses``, its traced
     extents (`Graph.position_extents`), its contractions' key and query counts and its recorded layouts' position
-    entries."""
+    entries (an inferred batch axis holds only positions some other entry counts)."""
     counts = [graph.seq, graph.positions, graph.uses - Mono.of(batch=graph.uses.get("batch")),
               *(("input", *key) for key in graph.position_extents),
               *(op.attrs[side] for op in graph.ops for side in ("keys", "queries") if side in op.attrs)]
     leads = [_layout_lead(t) for t in graph.tensors.values() if t.physical_layout is not None]
-    return None not in leads and not any(_grows(_count_scale(graph, count)) for count in counts + leads)
+    return None not in leads and not any(_grows(_count_scale(graph, count, (ONE,))) for count in counts + leads)
 
 
 def _layout_lead(t: Tensor) -> tuple | None:
@@ -2704,9 +2711,9 @@ def _layout_lead(t: Tensor) -> tuple | None:
 def _lead_scale(graph: Graph, t: Tensor, counts_fixed: bool) -> tuple[Mono, ...] | None:
     """An upper bound on the scale of ``t``'s positions per example: its recorded layout's (`_layout_lead`), a pairwise
     tensor's query x key pairs (`contracted_pairs`), else those of the first input of the op making it, a graph
-    input's ``seq`` (the default layout, `validate._lead_entries`). A position change with no recorded layout is
-    fixed where ``counts_fixed`` (`_no_count_grows`) and the change does not shrink the features (which a regroup
-    could move into positions); else None."""
+    input's ``seq`` (the default layout, `validate._lead_entries`). A position change with no recorded layout, and an
+    inferred batch axis, are fixed where ``counts_fixed`` (`_no_count_grows`) and the change does not shrink the
+    features (which a regroup could move into positions); else None."""
     while t.physical_layout is None:
         pairs = contracted_pairs(t)
         if pairs is not None:
@@ -2721,7 +2728,7 @@ def _lead_scale(graph: Graph, t: Tensor, counts_fixed: bool) -> tuple[Mono, ...]
             return (ONE,) if not shrinks and counts_fixed else None
         t = t.producer.inputs[0]
     lead = _layout_lead(t)
-    return None if lead is None else _count_scale(graph, lead)
+    return None if lead is None else _count_scale(graph, lead, (ONE,) if counts_fixed else None)
 
 
 def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
