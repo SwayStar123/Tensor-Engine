@@ -550,15 +550,44 @@ def _refusal(d, base):
     return refusal
 
 
-def test_a_rope_with_a_module_buffer_is_refused_naming_the_buffer():
-    """The limit has no module to load a frequency buffer at its virtual size: a refusal, not a crash."""
+def test_a_rope_buffer_requires_a_provider_and_accepts_a_declared_family():
+    from tensor_engine import RotaryFrequencies
+
     g = Graph(positions=Mono.of(positions=1))
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.rope(g.linear(g.input("x", d_in), n, "W_in"), "rotated", over=n, buffer="inv_freq")
     g.loss(g.linear(h, d_out, "W_out"))
-    refusal = _refusal(derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8})
+    d, base = derive_for(g, ADAM), {"in": 8, "hidden": 16, "out": 8}
+    refusal = _refusal(d, base)
     assert (refusal.kind, refusal.triage) == ("NotImplementedError", UNSUPPORTED)
     assert "inv_freq" in refusal.reason
+    buffers = {"inv_freq": RotaryFrequencies()}
+    result = run(d, base, buffers=buffers, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, buffers=buffers, **CHEAP))
+    assert ("forward", "rotated") in result.kinds
+    assert ("grad", "rotated") in result.kinds
+
+
+@pytest.mark.parametrize("kind", ["rope", "offset", "scale"])
+def test_fixed_buffer_reference_rows_match_compare(kind):
+    import torch
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"), encoding="dense")
+    if kind == "rope":
+        y = graph.rope(x, "mapped", over=x.dims[0], buffer="table", inverse=True, position_scale=0.5)
+        table = torch.tensor([0.7, 0.2, 0.01])
+    else:
+        y = graph.offset(x, "mapped", table="table") if kind == "offset" else graph.scale(x, Mono(), "mapped")
+        y.producer.attrs.update(buffer="table", physical_rank=3, buffer_axis=2, table_divide=True)
+        table = torch.linspace(0.5, 1.5, 6)
+    hidden = graph.linear(y, graph.dim("hidden", width=1), "W_in")
+    graph.loss(graph.linear(hidden, graph.dim("out"), "W_out"))
+    d, base = derive_for(graph, SGD), {"in": 6, "hidden": 8, "out": 3}
+    buffers = {"table": table}
+    result = run(d, base, buffers=buffers, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, buffers=buffers, **CHEAP))
+    assert ("forward", "mapped") in result.kinds
 
 
 def test_inconsistent_merge_bases_are_refused_up_front_naming_the_dims():

@@ -17,6 +17,7 @@ _EXPORTS = {
     "capture": ("Capture", "Law", "Obligation", "Outcome"),
     "graph": ("Graph",),
     "init_law": ("InitLaw",),
+    "buffers": ("BufferFamily", "RotaryFrequencies"),
     "calculus": ("ADAM", "ADAM_MINI", "LION", "MUON", "SGD", "SHAMPOO", "SHAMPOO2", "SOAP", "Assignment", "Chain",
                  "DecayRadius", "Elementwise", "GapOrder", "Grafted", "Identity", "Kronecker", "Manifold", "ManifoldPer",
                  "ManifoldStep", "MemoryClass", "MemoryClocks", "Momentum", "Optimizer", "Orthogonal", "Rotated",

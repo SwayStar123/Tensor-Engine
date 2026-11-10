@@ -157,13 +157,18 @@ class Scale(Primitive):
         return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
-        if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return model.tape.scale(xs[0], model.factor(op), name)
+        x = xs[0]
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            table = _table(op, x.zeros(model.dtype), model.context(op))
+            model.check_table(op, table, x.axes)
+            fn = (lambda value: value / table) if op.attrs.get("table_divide") else (lambda value: value * table)
+            x = model.linear_map(op, x, fn, name + ".table")
+        return model.tape.scale(x, model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            raise NotImplementedError(f"scale {op.output.name}: a scalar fluctuation RMS does not specify its "
+                                      "joint law with the fixed table")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
 

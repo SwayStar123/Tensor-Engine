@@ -3325,6 +3325,20 @@ class _Builder:
         values = [record[frequencies.name] for record in self.exact_records]
         if any(tuple(value.shape) != (size // 2,) for value, size in zip(values, sizes)):
             raise FrontendError(f"rope {node.name}: the frequency buffer does not hold one frequency per pair")
+        families = [getattr(model, "tensor_engine_buffer_families", {}).get(frequencies.target)
+                    for model in self.models]
+        if any(family is not None for family in families):
+            from .buffers import BufferFamily, RotaryFrequencies
+            if not all(isinstance(family, (BufferFamily, RotaryFrequencies)) and family == families[0]
+                       for family in families):
+                raise FrontendError(f"rope {node.name}: buffer family must be declared consistently between builds")
+            if isinstance(families[0], RotaryFrequencies):
+                for value, size in zip(values, sizes):
+                    expected = families[0].base ** (-torch.arange(0, size, 2, dtype=value.dtype,
+                                                                 device=value.device) / size)
+                    if not torch.allclose(value, expected, rtol=1e-6, atol=1e-12):
+                        raise FrontendError(f"rope {node.name}: frequency buffer differs from its declared family")
+            return {"buffer": frequencies.target, "buffer_family": families[0]}
         if all(torch.equal(value, values[0]) for value in values[1:]):
             return {"frequencies": tuple(values[0].tolist())}
         return {"buffer": frequencies.target}

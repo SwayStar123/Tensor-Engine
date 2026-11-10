@@ -732,6 +732,7 @@ def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
     from tensor_engine.primitives.offset import Offset
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.program import LimitModel
 
     graph = Graph()
     width, fixed = graph.dim("width", width=1), graph.dim("fixed")
@@ -744,11 +745,287 @@ def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
         tape = Tape(Layout(graph, {"width": 2, "fixed": 3}, ratio))
         values = torch.arange(2 * ratio * 3, dtype=torch.float64).reshape(2 * ratio, 3)
         node = Node(Series.of(values), (width, fixed), values.shape)
-        model = type("Limit", (), {"dtype": torch.float64, "tape": tape, "ctx": None})()
+        model = type("Limit", (), {"dtype": torch.float64, "tape": tape, "buffers": {}, "layout": tape.layout,
+                                   "context": lambda self, op: None, "check_table": LimitModel.check_table})()
         out = Offset().limit(y.producer, model, [node], 0, "shifted")
         assert out.axes == (width, fixed)
         assert out.value.lead == 0
         torch.testing.assert_close(out.value.terms[0].coef, values + table)
+
+
+def _buffer_limit_model(kind, attrs, *, growing=False, buffers=None, virtual=4):
+    from tensor_engine.tp.program import LimitModel
+
+    graph = Graph()
+    source = graph.input("x", graph.dim("in"), encoding="dense")
+    base = {"in": 6, "classes": 3}
+    if growing:
+        source = graph.linear(source, graph.dim("width", width=1), "lift")
+        base["width"] = 2
+    if kind == "rope":
+        output = graph.rope(source, "mapped", over=source.dims[-1], **attrs)
+    elif kind == "scale":
+        output = graph.scale(source, Mono.of(width=Fraction(-1, 4)), "mapped", base_factor=1.7)
+        output.producer.attrs.update(attrs)
+    else:
+        output = graph.offset(source, "mapped", table="table")
+        output.producer.attrs.update(attrs)
+    graph.loss(graph.linear(output, graph.dim("classes"), "readout"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, base,
+                       buffers=buffers, virtual=virtual, sample=16)
+    return model, model.graph.tensors["mapped"].producer
+
+
+@pytest.mark.parametrize("kind,divide,rsqrt", [("offset", False, False), ("scale", False, False),
+                                            ("scale", True, False), ("scale", False, True)])
+@pytest.mark.parametrize("storage", ["recorded", "buffer"])
+@pytest.mark.parametrize("broadcast", ["feature", "position"])
+def test_fixed_table_values_and_broadcast_vjps(kind, divide, rsqrt, storage, broadcast):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    table = torch.linspace(0.3, 2.1, 6 if broadcast == "feature" else 18, dtype=torch.float64)
+    if broadcast == "position":
+        table = table.reshape(3, 6)
+    attrs = {"table_divide": divide}
+    if rsqrt:
+        attrs["buffer_rsqrt_shift"] = 0.2
+    if storage == "recorded":
+        attrs["table_value"] = table.tolist()
+        buffers = None
+    else:
+        attrs.update(buffer="table", physical_rank=3, buffer_order=(0, 1, 2))
+        buffers = {"table": table}
+    model, op = _buffer_limit_model(kind, attrs, buffers=buffers)
+    gen = torch.Generator().manual_seed(41)
+    value = Series()
+    seed = Series()
+    for exponent in (0, Fraction(-1, 2), -1):
+        value.add_term(exponent, torch.randn(2, 3, 6, generator=gen, dtype=torch.float64), {})
+        seed.add_term(exponent, torch.randn(2, 3, 6, generator=gen, dtype=torch.float64), {})
+    x = Node(value, model.act_axes(op.inputs[0]), (2, 3, 6), "source")
+    actual = of(op).limit(op, model, [x], 0, "mapped")
+    model.tape.backward([(actual, seed)])
+    for ratio in (1, 4, 16):
+        physical = series_at(value, ratio).requires_grad_()
+        if kind == "offset":
+            expected = physical + table
+        else:
+            multiplier = (table + 0.2).rsqrt() if rsqrt else table
+            expected = physical / multiplier if divide else physical * multiplier
+            expected = expected * (1.7 * ratio ** (-1 / 4))
+        grad, = torch.autograd.grad(expected, physical, series_at(seed, ratio))
+        torch.testing.assert_close(series_at(actual.value, ratio), expected)
+        torch.testing.assert_close(series_at(x.grad, ratio), grad)
+
+
+@pytest.mark.parametrize("inverse", [False, True])
+@pytest.mark.parametrize("family", [False, True])
+def test_buffer_rope_values_and_vjps(inverse, family):
+    from tensor_engine.buffers import RotaryFrequencies
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.rope import rotary
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    law = RotaryFrequencies(base=37.0)
+    frequencies = torch.tensor([0.8, 0.3, 0.07], dtype=torch.float64)
+    model, op = _buffer_limit_model("rope", {"buffer": "omega", "inverse": inverse, "position_scale": 1.5},
+                                    growing=family, buffers={"omega": law if family else frequencies})
+    size = model.layout.vsize(op.attrs["over"])
+    if family:
+        frequencies = 37.0 ** (-torch.arange(0, size, 2, dtype=torch.float64) / size)
+    gen = torch.Generator().manual_seed(17)
+    value, seed = Series(), Series()
+    for exponent in (0, Fraction(-1, 2), -1):
+        value.add_term(exponent, torch.randn(2, 3, size, generator=gen, dtype=torch.float64), {})
+        seed.add_term(exponent, torch.randn(2, 3, size, generator=gen, dtype=torch.float64), {})
+    x = Node(value, model.act_axes(op.inputs[0]), (2, 3, size), "source")
+    actual = of(op).limit(op, model, [x], 0, "mapped")
+    model.tape.backward([(actual, seed)])
+    for ratio in (1, 4, 16):
+        physical = series_at(value, ratio).requires_grad_()
+        expected = rotary(physical, inverse=inverse, position_scale=1.5, frequencies=frequencies)
+        grad, = torch.autograd.grad(expected, physical, series_at(seed, ratio))
+        torch.testing.assert_close(series_at(actual.value, ratio), expected)
+        torch.testing.assert_close(series_at(x.grad, ratio), grad)
+
+
+@pytest.mark.parametrize("kind", ["scale", "offset", "rope"])
+def test_growing_buffer_without_joint_law_is_refused(kind):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    attrs = {"buffer": "table"}
+    if kind != "rope":
+        attrs.update(physical_rank=3, buffer_axis=2)
+    model, op = _buffer_limit_model(kind, attrs, growing=True,
+                                    buffers={"table": torch.ones(4 if kind == "rope" else 8)})
+    x = Node(Series.of(torch.ones(2, 3, 8, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 8))
+    with pytest.raises(NotImplementedError, match="table.*declared joint width family"):
+        of(op).limit(op, model, [x], 0, "mapped")
+
+
+@pytest.mark.parametrize("kind", ["scale", "offset"])
+def test_coupled_buffer_profile_preserves_coordinate_order(kind):
+    from tensor_engine.buffers import BufferFamily
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    def profile(op, ctx):
+        return torch.linspace(0.5, 1.5, ctx.size(op.inputs[0].dims[-1]), dtype=torch.float64)
+
+    family = BufferFamily("uniform profile on [0.5, 1.5], feature equals profile squared", profile)
+    model, op = _buffer_limit_model(kind, {"buffer": "table", "physical_rank": 3, "buffer_axis": 2},
+                                    growing=True, buffers={"table": family})
+    table = profile(op, model.ctx)
+    value = table.square().expand(2, 3, -1)
+    x = Node(Series.of(value), model.act_axes(op.inputs[0]), value.shape)
+    actual = of(op).limit(op, model, [x], 0, "mapped")
+    expected = value + table if kind == "offset" else value * table * 1.7
+    torch.testing.assert_close(series_at(actual.value, 1), expected)
+    model.tape.backward([(actual, Series.of(torch.ones_like(value)))])
+    torch.testing.assert_close(series_at(x.grad, 1), torch.ones_like(value) if kind == "offset"
+                               else (table * 1.7).expand_as(value))
+    assert any(family.law in issue for issue in model.issues)
+
+
+def test_generated_frequency_family_joint_position_covariance():
+    import math
+    import numpy as np
+    from tensor_engine import RotaryFrequencies
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.rope import rotary
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    base, position_scale = 37.0, 1.5
+    nodes, weights = np.polynomial.legendre.leggauss(128)
+    frequencies = torch.from_numpy(base ** (-(nodes + 1) / 2))
+    differences = position_scale * (torch.arange(3)[:, None] - torch.arange(3)[None, :])
+    expected = (torch.cos(differences[..., None] * frequencies) * torch.from_numpy(weights / 2)).sum(-1)
+    for virtual in (64, 256):
+        model, op = _buffer_limit_model("rope", {"buffer": "omega", "position_scale": position_scale},
+                                        growing=True, buffers={"omega": RotaryFrequencies(base)}, virtual=virtual)
+        size = model.layout.vsize(op.attrs["over"])
+        a = torch.cat([torch.ones(size // 2), torch.zeros(size // 2)]).double().expand(1, 3, -1)
+        b = 1 - a
+        rotated = []
+        for value in (a, b):
+            x = Node(Series.of(value), model.act_axes(op.inputs[0]), value.shape)
+            actual = of(op).limit(op, model, [x], 0, "mapped").value.coef(0)
+            omega = base ** (-torch.arange(0, size, 2, dtype=torch.float64) / size)
+            torch.testing.assert_close(actual, rotary(value, position_scale=position_scale, frequencies=omega))
+            rotated.append(actual[0])
+        # The two basis responses give the exact covariance of shared independent N(0,1) pair entries.
+        covariance = sum(value @ value.T for value in rotated) / size
+        error_bound = 2 * position_scale * math.log(base) / (2 * (size // 2))
+        torch.testing.assert_close(covariance, expected, atol=error_bound, rtol=0)
+
+
+@pytest.mark.parametrize("declared_base", [37.0, 19.0])
+def test_traced_rotary_preserves_declared_frequency_family(declared_base):
+    from torch import nn
+    from tensor_engine import FrontendError, RotaryFrequencies
+    from tensor_engine.frontend import trace
+    from tensor_engine.primitives.rope import rotary
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width, bias=False)
+            self.out = nn.Linear(width, 3, bias=False)
+            self.register_buffer("inv_freq", 37.0 ** (-torch.arange(0, width, 2, dtype=torch.float64) / width))
+            self.tensor_engine_buffer_families = {"inv_freq": RotaryFrequencies(declared_base)}
+
+        def forward(self, x):
+            return self.out(rotary(self.proj(x), inverse=True, position_scale=1.5, frequencies=self.inv_freq))
+
+    example = lambda _: (torch.randn(2, 3, 4),)  # noqa: E731
+    if declared_base != 37.0:
+        with pytest.raises(FrontendError, match="frequency buffer differs from its declared family"):
+            trace(Rotary, example, (8, 16), {"x": "BTF"}, check=True)
+        return
+    traced = trace(Rotary, example, (8, 16), {"x": "BTF"}, check=True)
+    rope, = [op for op in traced.graph.ops if op.kind == "rope"]
+    assert rope.attrs["buffer_family"] == RotaryFrequencies(37.0)
+    derivation = derive_for(traced.graph, SGD)
+    model = LimitModel(traced.graph, derivation, parameterize(derivation, SGD), SGD, dict(traced.base_sizes),
+                       virtual=4, sample=16)
+    gen = torch.Generator().manual_seed(19)
+    tokens = torch.zeros(2, 3, dtype=torch.long)
+    inputs = {"x": torch.randn(2, 3, 4, generator=gen, dtype=torch.float64)}
+    values = model.forward(tokens, inputs=inputs)
+    source = values[(rope.inputs[0].name, 0)]
+    actual = values[(rope.output.name, 0)]
+    width = source.shape[-1]
+    physical = series_at(source.value, 1).requires_grad_()
+    omega = Rotary(width).inv_freq
+    expected = rotary(physical, inverse=True, position_scale=1.5, frequencies=omega)
+    torch.testing.assert_close(series_at(actual.value, 1), expected)
+    seed = torch.randn(actual.shape, generator=gen, dtype=torch.float64)
+    model.tape.backward([(actual, Series.of(seed))])
+    grad, = torch.autograd.grad(expected, physical, seed)
+    torch.testing.assert_close(series_at(source.cotangent(), 1), grad)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+@pytest.mark.parametrize("positions", [2, 4])
+def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.tp.program import LimitModel
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("in"), encoding="dense")
+    hidden = graph.linear(x, graph.dim("hidden"), "hidden")
+    rotated = graph.rope(hidden, "rotated", over=hidden.dims[-1], buffer="omega", inverse=True, position_scale=0.5)
+    scaled = graph.scale(rotated, Mono(), "scaled", base_factor=1.3)
+    shifted = graph.offset(scaled, "shifted", table="table")
+    selection = (("getitem", (slice(None, ("input", "x", 1)),)), ("unsqueeze", (0,)))
+    for node in (scaled, shifted):
+        node.producer.attrs.update(buffer="table", table_selection=selection)
+    scaled.producer.attrs["table_divide"] = True
+    graph.loss(graph.linear(shifted, graph.dim("out"), "readout"))
+    base = {"in": 4, "hidden": 6, "out": 3}
+    buffers = {"omega": torch.tensor([0.8, 0.3, 0.02], dtype=torch.float64),
+               "table": torch.linspace(0.4, 1.7, 36, dtype=torch.float64).reshape(6, 6)}
+    derivation = derive_for(graph, optimizer)
+    rules = parameterize(derivation, optimizer)
+    model = LimitModel(graph, derivation, rules, optimizer, base, buffers=buffers,
+                       base_lr=0.02, base_eps=0.03, virtual=4, sample=16)
+    finite = GraphModel(graph, derivation, rules, Shape(base, AxisRatios({"width": 1}), {})).double()
+    with torch.no_grad():
+        for key, value in model.params.items():
+            finite.params[key].copy_(series_at(value.value, 1) / finite.multiplier(key.rsplit("__", 1)[0]))
+        for (name, _), storage in finite._fixed_buffer_names.items():
+            setattr(finite, storage, buffers[name].clone())
+    opt = EngineOptimizer(param_groups(finite, 0.02, 0.03, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    gen = torch.Generator().manual_seed(42)
+    tokens = torch.zeros(2, positions, dtype=torch.long)
+    targets = torch.randint(0, 3, tokens.shape, generator=gen)
+    inputs = {"x": torch.randn(2, positions, 4, generator=gen, dtype=torch.float64)}
+    for step in range(3):
+        actual = model.forward(tokens, step=step, inputs=inputs)
+        logits, recorded = finite(tokens, record=True, retain_grad=True, inputs=inputs)
+        for name in ("hidden", "rotated", "scaled", "shifted", "readout"):
+            torch.testing.assert_close(series_at(actual[(name, 0)].value, 1), recorded[name][0])
+        model.backward(targets)
+        opt.zero_grad()
+        loss_fn(logits, targets).backward()
+        for name in ("hidden", "rotated", "scaled", "shifted", "readout"):
+            torch.testing.assert_close(series_at(actual[(name, 0)].cotangent(), 1), recorded[name][0].grad)
+        model.step(step + 1)
+        opt.step()
+        for key, value in model.params.items():
+            torch.testing.assert_close(series_at(value.value, 1),
+                                       finite.params[key] * finite.multiplier(key.rsplit("__", 1)[0]))
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -783,11 +1060,13 @@ def test_traced_position_table_offset_limit(optimizer):
     assert_matches(cmp, 32, names={"add"}, at_least=2)
 
 
-def test_runtime_selected_table_offset_limit_at_two_extents():
-    """A fixed (positions, vocab) table cropped to the runtime positions: the limit adds table[:T] at each extent."""
+@pytest.mark.parametrize("operation", ["offset", "multiply", "divide"])
+def test_runtime_selected_table_affine_limit_at_two_extents(operation):
+    """The real module's table[:T] is selected at each runtime extent, in values and VJPs."""
     from torch import nn
     from tensor_engine.frontend import trace
     from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
 
     class Cropped(nn.Module):
         def __init__(self, width):
@@ -797,18 +1076,33 @@ def test_runtime_selected_table_offset_limit_at_two_extents():
             self.register_buffer("table", 2 * torch.randn(8, 16, generator=torch.Generator().manual_seed(1)))
 
         def forward(self, tokens):
-            return self.out(self.embed(tokens)) + self.table[: tokens.shape[1]]
+            x = self.out(self.embed(tokens))
+            table = self.table[: tokens.shape[1]]
+            if operation == "offset":
+                return x + table
+            return x / table if operation == "divide" else x * table
 
     traced = trace(Cropped, lambda _m: (torch.randint(0, 16, (2, 6)),), (8, 16), {"tokens": "BT"})
-    (offset,) = [op for op in traced.graph.ops if op.kind == "offset"]
-    assert "table_selection" in offset.attrs
+    (mapped,) = [op for op in traced.graph.ops if "table_selection" in op.attrs]
     derivation = derive_for(traced.graph, ADAM)
     model = LimitModel(traced.graph, derivation, parameterize(derivation, ADAM), ADAM, dict(traced.base_sizes),
                        virtual=4, sample=16, seed=0)
     for positions in (6, 3):
         tokens, _, _ = data(positions=positions)
-        coef = model.forward(tokens)[("add", 0)].value.terms[0].coef
-        torch.testing.assert_close(coef, Cropped(8).table[:positions].to(coef.dtype).expand(2, positions, 16))
+        values = model.forward(tokens)
+        source, actual = values[(mapped.inputs[0].name, 0)], values[(mapped.output.name, 0)]
+        seed = torch.linspace(-1, 1, 2 * positions * 16, dtype=model.dtype).reshape(actual.shape)
+        model.tape.backward([(actual, Series.of(seed))])
+        for ratio in (1, 4):
+            physical = series_at(source.value, ratio).requires_grad_()
+            table = Cropped(8).table[:positions].to(model.dtype)
+            if operation == "offset":
+                expected = physical + table
+            else:
+                expected = physical / table if operation == "divide" else physical * table
+            torch.testing.assert_close(series_at(actual.value, ratio), expected)
+            grad, = torch.autograd.grad(expected, physical, seed)
+            torch.testing.assert_close(series_at(source.cotangent(), ratio), grad)
 
 
 @pytest.mark.parametrize("per", ["coordinate", "example"])
@@ -1125,7 +1419,8 @@ VALUE_CHECKED = {
     "unfold": "test_unfold_limit_rejects",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
-    "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
+    "mul": "tests/test_tp_limit.py", "scale": "test_fixed_table_values_and_broadcast_vjps",
+    "rope": "test_buffer_rope_values_and_vjps",
     "stream": "tests/test_tp_limit.py", "reshape": "tests/test_tp_limit.py", "contract": "tests/test_tp_limit.py",
     "softmax": "tests/test_tp_limit.py", "attend": "tests/test_tp_limit.py", "residual": "tests/test_tp_limit.py",
     "sink_softmax": "test_sink_softmax_limit", "mix": "test_mix_limit", "sinkhorn": "test_sinkhorn_limit",
@@ -1135,10 +1430,10 @@ VALUE_CHECKED = {
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
     "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
-    "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+    "lerp": "test_lerp_and_offset_limits", "offset": "test_fixed_table_values_and_broadcast_vjps",
     "feature_softmax": "test_feature_softmax_limit",
 }
-# primitives with no limit, with the reason (empty: every registered primitive has one)
+# Primitives without a limit, with the reason for their exclusion.
 NO_LIMIT: dict[str, str] = {
     "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
                   "the pairs, which the tape's per-axis series do not carry",

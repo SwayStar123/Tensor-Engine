@@ -160,10 +160,9 @@ class Offset(Primitive):
         import torch
         from ..tp.series import Series
         from ..tp.tape import Node
-        if "table_value" in op.attrs:
-            value = _constant(op, torch.zeros((), dtype=model.dtype), model.ctx)
-            if value.ndim > len(xs[0].axes):
-                raise ValueError(f"offset {op.output.name}: table rank {value.ndim} exceeds input rank {len(xs[0].axes)}")
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            value = _constant(op, torch.zeros((), dtype=model.dtype), model.context(op))
+            model.check_table(op, value, xs[0].axes)
             axes = xs[0].axes[-value.ndim:] if value.ndim else ()
             constant = Node(Series.of(value), axes, tuple(value.shape))
         else:
