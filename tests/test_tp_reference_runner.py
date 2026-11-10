@@ -1,10 +1,8 @@
 """`experiments.tp_reference`'s summary: real rows grouped by (quantity, op kind, verdict family), open rows one by
 one, out-of-reach entries and failed runs by reason family, row kinds per (source, optimizer)."""
-import ctypes
 import json
 import math
 import multiprocessing
-import os
 import random
 import subprocess
 import sys
@@ -17,8 +15,11 @@ import torch
 
 from experiments import tp_reference as runner
 from experiments.fuzz.graphs import random_recipe
-from experiments.fuzz.run import RETRIED, Undecided, WorkerLost, _map, _Overtime, _timed_call, read_lines, timed_record
-from experiments.tp_reference import generic_bases, shrink_tasks, still_real, summary, verdict_family
+from experiments.fuzz.run import RETRIED, Undecided, _map, read_lines, timed_record
+from experiments.timed import Overtime, WorkerLost, timed_call
+from tests.synthetic_worker import _synthetic_worker
+from experiments.tp_reference import (format_summary, generic_bases, shrink_tasks, still_real, summary,
+                                      verdict_family)
 from tensor_engine import ADAM, SGD, Graph, Mono
 from tensor_engine.primitives import of
 from tensor_engine.torch_ops import ENCODINGS
@@ -71,8 +72,9 @@ def test_summary_groups_real_rows_and_reasons():
     assert s["short"] == {"zoo/a/sgd": 4}
     assert s["open"] == ["zoo/a/sgd: grad g step 0 engine 0 TP -1/2: open: rests on 'm'; the limit ...",
                          "zoo/a/sgd: forward y step 0 engine 0 TP -1/2: checked from above only"]
-    assert dict(s["reach"]) == {("unsupported", "score_bias", "op kind '_' has no limit rule"): 2,
-                                ("timed_out", "", "over the N s deadline"): 1}
+    assert dict(s["reach"]) == {("unsupported", "score_bias", "op kind '_' has no limit rule"): 2}
+    assert dict(s["cut_short"]) == {("timed_out", "over the 1 s deadline"): ["corpus/m/muon"]}
+    assert "x1 timed_out | over the 1 s deadline: corpus/m/muon" in format_summary(s)
     assert dict(s["status"]) == {("zoo", "sgd", "ran"): 2, ("fuzz", "adam", "out_of_reach"): 2,
                                  ("corpus", "muon", "timed_out"): 1}
 
@@ -217,40 +219,19 @@ def test_generic_bases_cancel_shared_dims_with_multiplicity():
     _assert_executed_regroups(g, base)
 
 
-class _Unpicklable(Exception):
-    def __reduce__(self):
-        raise TypeError("cannot cross the pipe")
-
-
-def _synthetic_worker(mode, marker=None):
-    if marker is not None:
-        Path(marker).write_text(str(os.getpid()))
-    if mode == "hang":
-        ctypes.CDLL(None).sleep(120)  # one native call no signal handler interrupts: the parent must terminate it
-    if mode == "refuse":
-        raise ValueError("synthetic failure")
-    if mode == "crash":
-        raise RuntimeError("synthetic crash")
-    if mode == "unpicklable":
-        raise _Unpicklable("synthetic")
-    if mode == "exit":
-        os._exit(7)
-    return {"status": "ran", "value": mode}
-
-
 @pytest.fixture(scope="module")
 def hang_seconds():
     """A deadline that outlasts the worker's startup on this machine now (three times a measured clean run)."""
     start = time.monotonic()
-    _timed_call(_synthetic_worker, ("startup",), 120)
-    return max(15.0, 3 * (time.monotonic() - start))
+    timed_call(_synthetic_worker, ("startup",), 120)
+    return max(3.0, 3 * (time.monotonic() - start))
 
 
 def _nested_timed_worker(args):
     mode, seconds, marker = args
     try:
-        return _timed_call(_synthetic_worker, (mode, marker), seconds)
-    except _Overtime:
+        return timed_call(_synthetic_worker, (mode, marker), seconds)
+    except Overtime:
         return {"status": "timed_out"}
 
 
@@ -261,8 +242,8 @@ def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path, h
         before = {child.pid for child in multiprocessing.active_children()}
         marker = tmp_path / "started"
         start = time.monotonic()
-        with pytest.raises(_Overtime):
-            _timed_call(_synthetic_worker, ("hang", marker), hang_seconds)
+        with pytest.raises(Overtime):
+            timed_call(_synthetic_worker, ("hang", marker), hang_seconds)
         assert marker.exists(), "the native wait must actually start before the deadline"
         assert time.monotonic() - start < hang_seconds + 10
         assert unrelated.is_alive()
@@ -271,7 +252,7 @@ def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path, h
         unrelated.terminate()
         unrelated.join()
         unrelated.close()
-    assert _timed_call(_synthetic_worker, ("retry",), 60) == {"status": "ran", "value": "retry"}
+    assert timed_call(_synthetic_worker, ("retry",), 60) == {"status": "ran", "value": "retry"}
 
 
 @pytest.mark.parametrize("workers", [1, 2])
@@ -286,12 +267,12 @@ def test_timed_tasks_work_inside_sweep_workers_and_recover(workers, tmp_path, ha
 
 def test_timed_task_carries_the_workers_exception_and_loss():
     with pytest.raises(ValueError, match="synthetic failure") as raised:
-        _timed_call(_synthetic_worker, ("refuse",), 60)
+        timed_call(_synthetic_worker, ("refuse",), 60)
     assert "in the timed worker" in "".join(raised.value.__notes__)
     with pytest.raises(WorkerLost, match="code 7"):
-        _timed_call(_synthetic_worker, ("exit",), 60)
+        timed_call(_synthetic_worker, ("exit",), 60)
     with pytest.raises(RuntimeError, match="unpicklable _Unpicklable: synthetic"):
-        _timed_call(_synthetic_worker, ("unpicklable",), 60)
+        timed_call(_synthetic_worker, ("unpicklable",), 60)
 
 
 @pytest.mark.parametrize("mode, status, message", [
@@ -302,6 +283,11 @@ def test_timed_record_classifies_by_the_exception_type(mode, status, message):
     assert record["status"] == status
     if message:
         assert record["message"] == message
+
+
+def test_a_deadline_must_be_positive():
+    with pytest.raises(ValueError, match="positive"):
+        timed_call(_synthetic_worker, ("retry",), 0)
 
 
 def test_timed_record_reports_a_deadline_as_timed_out():
@@ -448,7 +434,7 @@ def test_code_identity_hashes_the_lazily_imported_sources():
     root = Path(runner.__file__).resolve().parents[1]
     runner.code_identity()
     loaded = {p.relative_to(root).as_posix() for p in runner.first_party_files(root, list(sys.modules.values()))}
-    assert {"tests/cached.py", "tests/tp_models.py", "tools/desiderata_scan.py"} <= loaded
+    assert {"experiments/timed.py", "tests/cached.py", "tests/tp_models.py", "tools/desiderata_scan.py"} <= loaded
 
 
 def test_code_identity_changes_with_a_hashed_file_and_torch(tmp_path, monkeypatch):
@@ -524,9 +510,10 @@ def test_a_shrink_stops_undecided_and_is_retried(tmp_path, monkeypatch):
 def test_summary_does_not_count_duplicate_successful_rows():
     record = {"source": "zoo", "graph": "a", "optimizer": "sgd", "status": "ran", "run_id": "a",
               "rows": [_row("forward", "h", "real", "TP smaller")]}
-    records = [record, record, {**record, "status": "timed_out", "rows": []}]
+    cut = {**record, "status": "timed_out", "rows": [], "reason": "over the 1 s deadline"}
+    records = [record, record, cut]
     assert dict(summary(records)["kinds"]) == {("zoo", "sgd", "real"): 1}
-    records.append({**record, "run_id": "new-code", "status": "timed_out", "rows": []})
+    records.append({**cut, "run_id": "new-code"})
     assert dict(summary(records)["kinds"]) == {}
     assert dict(summary(records)["status"]) == {("zoo", "sgd", "timed_out"): 1}
     records.append({**record, "run_id": "new-code"})

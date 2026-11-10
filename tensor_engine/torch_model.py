@@ -135,6 +135,7 @@ class GraphModel(torch.nn.Module):
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self._fixed_buffer_names: dict[tuple[str, int], str] = {}
+        self._buffer_families = {op.attrs["buffer"]: op for op in graph.ops if "buffer_family" in op.attrs}
         for op in graph.ops:
             if "buffer" not in op.attrs:
                 continue
@@ -193,6 +194,9 @@ class GraphModel(torch.nn.Module):
         if key not in self._fixed_buffer_names:
             raise ValueError(f"unknown fixed graph buffer {name!r} at layer {layer}")
         value = getattr(self, self._fixed_buffer_names[key])
+        if value.numel() == 0 and name in self._buffer_families:     # a declared family: its values at this shape
+            op = self._buffer_families[name]
+            return op.attrs["buffer_family"].sample(op, self.ctx).to(self._dtype_anchor)
         if value.numel() == 0:
             raise ValueError(f"fixed graph buffer {name!r} at layer {layer} has not been loaded")
         return value

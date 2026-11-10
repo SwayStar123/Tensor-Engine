@@ -155,7 +155,7 @@ class Expand(Gather, Primitive):
         copies = tuple(d for d, src in zip(op.output.dims, op.attrs["sources"])
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
         fn = model.fn(op)
-        if op.inputs[0].physical_layout is None and xs[0].axes[:3] == ("B", "P", "K"):
+        if op.inputs[0].physical_layout is None and xs[0].pairwise:
             out = model.fixed_map(xs[0], fn, ("B", "P", "K", *op.output.dims), name, sums=copies,
                                   expected_axes=("B", "P", "K", *op.inputs[0].dims))
         else:

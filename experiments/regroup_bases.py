@@ -1,6 +1,6 @@
 """Positive integer base sizes satisfying simultaneous regroup equations."""
-from collections import Counter
 import math
+from collections import Counter
 
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
