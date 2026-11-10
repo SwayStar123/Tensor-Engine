@@ -14,7 +14,8 @@ class BufferFamily:
 
     Samples must share the input features' coordinate order, including coupled profiles; independent
     resampling is invalid, and a sample holds one value per coordinate of the axes it covers. The stated law
-    must converge jointly with those features. ``ctx`` need only provide ``size(dim)``. Modules declare
+    must converge jointly with those features. ``ctx`` provides ``size(dim)`` and, for families over runtime
+    positions, ``runtime_size(name, axis)`` (None where there is no run). Modules declare
     families in ``tensor_engine_buffer_families``, keyed by their qualified buffer names; the frontend checks
     each against the recorded buffer at every traced size.
     """
@@ -53,9 +54,11 @@ class RotaryFrequencies(BufferFamily):
 class AlibiSlopes(BufferFamily):
     """The ALiBi bias -m_h (i - j) over query i, key j <= i (Press et al., arXiv 2108.12409, section 3: bias
     m [-(i-1), ..., 0], slopes the geometric sequence from 2^(-8/H) with that ratio), laid out (query, key, head) at
-    the run's position count ``positions`` = (input name, axis). The slopes m_h = 2^(-span (h+1)/H) are the
-    right-Riemann grid of u ~ U(0, 1], so a functional with Lipschitz constant L in the slope has error at most
-    L span ln(2) / (2H); the bias above the diagonal, which the causal mask hides, continues the same formula."""
+    the run's position count ``positions`` = (input name, axis). m_h = 2^(-span (h+1)/H) is Press et al.'s closed
+    form for H a power of two, used here for every H (the paper interleaves otherwise; a traced model with other
+    head counts is refused by the frontend's check against its recorded table). The slopes are the right-Riemann
+    grid of u ~ U(0, 1], so a functional with Lipschitz constant L in the slope has error at most L span ln(2) / (2H);
+    the bias above the diagonal, which the causal mask hides, continues the same formula."""
 
     law: str = field(init=False, compare=False)
     sample: Callable = field(init=False, compare=False)
@@ -72,7 +75,7 @@ class AlibiSlopes(BufferFamily):
     def _sample(self, op, ctx):
         if op.kind != "offset" or len(op.output.dims) != 1:
             raise ValueError("AlibiSlopes requires an offset of scores with one head axis")
-        if getattr(ctx, "runtime_size", None) is None:
+        if ctx.runtime_size is None:
             raise ValueError("AlibiSlopes needs the run's position extent")
         heads = ctx.size(op.output.dims[0])
         slopes = 2.0 ** (-self.span * torch.arange(1, heads + 1, dtype=torch.float64) / heads)
