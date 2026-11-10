@@ -79,6 +79,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   mixed with ids, unnormed input) stays an issue; below the crossover along seq the flat read over-estimates (strict
   xfail; -0.19 / -0.22; the crossover is an undetermined constant). β stays a data assumption; no constant from
   m + λP. Also position_reduce a nonnegative op's mean. → findings 2026-11-10, P36 (#143)
+  Lean: attend's overlap branch has no soundness theorem (`hao = none`; the attention bounds read `coherentEnd`).
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

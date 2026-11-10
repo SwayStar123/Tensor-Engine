@@ -322,9 +322,11 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "per-op lower claims (`LowHyp`: the linear init identity, rms_norm_output_lower, a ReLU's half second "
         "moment, a sum's non-cancellation, with the dominance a max-of-two rule needs checked on the computed "
         "exponents), and feeds them to the norm's delta bridge. Concrete networks (Rules/Examples.lean, whose Lean "
-        "evaluation the differential test checks equal to solve's): `mlp2_relu_adam_bounds` (the dump's mlp2_relu, "
+        "evaluation the differential test checks equal to solve's, componentwise where solve's is piecewise): `mlp2_relu_adam_bounds` (the dump's mlp2_relu, "
         "Adam), `attn_plain_adam_bounds` (the dump's attn_plain attention block, Adam: embedding, RMS norm, "
-        "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding) and "
+        "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding; its proof reads "
+        "the coherent end `coherentEnd`, which evaluates to the same values, so the attention's score-value covariance "
+        "branch is not covered) and "
         "`deep_adam_bounds` (the dump's deep transformer, Adam: one representative layer for L = N^depth layers on "
         "a residual stream, QK-norm, GELU MLP, branch multiplier depth^-1; the stream's change computed at its fixed "
         "point after two sweeps, the stream ops covered by StreamHyp) state the "
@@ -552,7 +554,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_norm_rms_lower", "forward_stream_lower", "forward_residual_lower", "forward_residual_tied_lower",
     "forward_gain_lower",
     "forward_add_lower", "lowHyp_sound", "fold_lower", "evaluate_sound_lower", "Attn.evaluate_eq",
-    "attn_plain_adam_bounds",
+    "Attn.coherentEnd_evaluate_eq", "attn_plain_adam_bounds",
     # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer
     "delta_norm_gen_sound", "normOutput_chParam", "deltaHyp_norm_sound", "forward_norm_lower", "get_maxList_le",
     "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",

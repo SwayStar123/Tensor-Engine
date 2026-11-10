@@ -53,7 +53,8 @@ def ops : List GOp :=
      (queries := some Exp.one) (factor := some Exp.one),
    plain "keymask" "window" [15] [width 1] (width 1) (width (-1/2)) (keys := some Exp.one) (queries := some Exp.one),
    plain "softmax" "probs" [16] [width 1] (width 1) (width (-1/2)) (keys := some Exp.one) (queries := some Exp.one),
-   plain "attend" "attn" [17, 8] [width 1, width 1] (width 1) (keys := some Exp.one) (queries := some Exp.one),
+   { plain "attend" "attn" [17, 8] [width 1, width 1] (width 1) (keys := some Exp.one) (queries := some Exp.one) with
+     inputs := [17, 8, 16] },
    plain "reshape" "merge" [18] [width 1] (width 1) (width (-1/2)),
    Ex.linear a "W_o" 19 (width 1) (width 1) (width (-1/2)) (width (-1)) (width (-1/2)),
    plain "add" "res_attn" [1, 20] [width 1, width 1] (width 1),
