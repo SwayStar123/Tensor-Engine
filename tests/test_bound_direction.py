@@ -230,6 +230,13 @@ def test_the_aligned_gain_bounds_any_sum(size):
     assert np.ones(size).sum() == pytest.approx(bound, rel=1e-9)
 
 
+def test_a_regime_declaration_is_no_reading():
+    """hdit's norms declare their regime reads on unit scales (`semantics.regime_reads`, read by the graph's canonical
+    classes): no side is logged there, so the derivation runs in a `bound_sides` block and derives the same rule."""
+    with bound_sides() as (sides, _):
+        sided = derive_for(GRAPHS["hdit"](), SGD, ASSUMPTIONS["default"])
+    assert sides and _rules(sided) == _rules(derive_for(GRAPHS["hdit"](), SGD, ASSUMPTIONS["default"]))
+
 
 def _coefficients(d, optimizer) -> dict:
     return {(name, c): getattr(rule, c) for name, rule in parameterize(d, optimizer).items() for c in COEFFICIENTS}
@@ -297,3 +304,15 @@ def test_an_upper_use_without_an_assumption_free_reading_derives_no_safe_rule():
             d.safe_rule(name)
         errors.append(error.value)
     assert errors[0] is not errors[1] and str(errors[0]) == str(errors[1])
+
+
+@pytest.mark.parametrize("model", ["moe", "moe_unnormalized"])
+@pytest.mark.parametrize("optimizer", ["muon", "hyperp"])
+def test_the_safe_rule_reads_the_upper_bound_alike_on_the_cone_and_its_rays(model, optimizer):
+    """Without backward alignment the transposed gains read their Frobenius bound whatever the summed count: a
+    routed expert's flat update over growing positions reads above that bound at a fixed fan-out, so reading it only
+    where the count grows made the single-axis graphs' gradients differ from the cone's (no certificate)."""
+    from tests.derivation_grid import OPTIMIZERS
+    d = derive_for(GRAPHS[model](), OPTIMIZERS[optimizer], ASSUMPTIONS["default"])
+    safe = d.safe_rule(BACKWARD_ALIGNMENT.name)
+    assert safe.settled and BACKWARD_ALIGNMENT not in safe.stated

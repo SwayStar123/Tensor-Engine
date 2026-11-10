@@ -379,8 +379,10 @@ class Claim:
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``regime_terms``: the terms resting on it (None: every term); a read whose terms resting on it
     are at most its other terms on every ray rests on nothing. ``upper_terms``: terms that are upper bounds without
-    ``regime``, which only attains them (`read_side`, `Assumptions.without`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
-    read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
+    ``regime`` (by convention proved as an unconditional conjunct of ``lean_identity``; not checked mechanically), which
+    only attains them (`read_side`, `Assumptions.without`). ``over``: the exponent argument counting the terms of the
+    sum the regime's premise is about; a read at a count that does not grow logs nothing (`read_under`). None: the
+    premise is not about a growing sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.

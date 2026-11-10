@@ -15,6 +15,7 @@ import TensorEngine.Generated.Attention
 import TensorEngine.Proofs.AttentionBasic
 import TensorEngine.Proofs.AttnCalc.Softmax
 import TensorEngine.Proofs.AttnCalc2.SelfContract
+import TensorEngine.Proofs.CauchySchwarz
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttnCond.Gaussian
 import TensorEngine.Proofs.AttnCond.Norm
@@ -234,8 +235,11 @@ theorem attend_backward_probs_scaling_holds : attend_backward_probs_scaling := b
   congr 2 <;> ring
 
 theorem attend_backward_probs_identity_holds : attend_backward_probs_identity := by
+  refine ⟨?_, fun Tq Tk d g v q k => ?_⟩
+  swap
+  · rw [attendBackP_apply]
+    exact sq_sum_mul_le_rpow_ms d _ (by norm_num) (g q) (v k)
   intro Ω _ _ Tq Tk d s g μ ξ q k hL2 horth hmean hvar
-  refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
   simp only [attendBackP_apply]
   exact weighted_mean_plus_noise_uncorr (fun c => g q c) (fun c => μ k c) s (ξ k) hL2 horth hmean hvar
 
@@ -284,9 +288,8 @@ theorem attend_backward_probs_independent {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ c, MemLp (ξ k c) 2) (hind : iIndepFun (ξ k)) (hmean : ∀ c, ∫ ω, ξ k c ω = 0)
     (hvar : ∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
-        = (∑ c, g q c * μ k c) ^ 2 + (∑ c, g q c ^ 2) * s ^ 2 ∧
-      (∑ c, g q c * μ k c) ^ 2 ≤ (∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2 :=
-  attend_backward_probs_identity_holds Tq Tk d s g μ ξ q k hL2
+        = (∑ c, g q c * μ k c) ^ 2 + (∑ c, g q c ^ 2) * s ^ 2 :=
+  attend_backward_probs_identity_holds.1 Tq Tk d s g μ ξ q k hL2
     (uncorrelated_of_iIndepFun (ξ k) hL2 hind hmean) hmean hvar
 
 end TensorEngine

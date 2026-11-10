@@ -19,6 +19,7 @@ import TensorEngine.Generated.StreamMix
 import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.CauchySchwarz
 import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
@@ -89,8 +90,11 @@ theorem weighted_sum_orthogonal_scaling_holds : weighted_sum_orthogonal_scaling 
 /-! ### coefficient_gradient -/
 
 theorem coefficient_gradient_identity_holds : coefficient_gradient_identity := by
+  refine ⟨?_, fun K s g v => ?_⟩
+  swap
+  · rw [mul_pow]
+    exact mul_le_mul_of_nonneg_left (sq_sum_mul_le_rpow_ms K _ (by norm_num) g v) (sq_nonneg s)
   intro Ω _ _ K s σ g μ ξ hL2 horth hmean hvar
-  refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
   have h := weighted_mean_plus_noise_uncorr g μ σ ξ hL2 horth hmean hvar
   have hexp : ∀ ω, (s * ∑ c, g c * (μ c + ξ c ω)) ^ 2 = s ^ 2 * (∑ c, g c * (μ c + ξ c ω)) ^ 2 :=
     fun ω => by ring
