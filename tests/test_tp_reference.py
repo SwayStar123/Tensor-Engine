@@ -58,6 +58,42 @@ def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
     assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
 
 
+@pytest.mark.parametrize("kind", ["unfold", "spatial_transform", "spatial_pool"])
+def test_fixed_spatial_maps_reference_rows_are_compares(kind):
+    from importlib import import_module
+
+    graph = import_module(f"tensor_engine.primitives.{kind}").conformance_graph()
+    base = {"in": 16, "width": 16, "out": 8}
+    if kind == "unfold":
+        base["taps"] = 4
+    d = derive_in_limit_regime(graph, SGD, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    names = {op.output.name for op in graph.ops if op.kind == kind}
+    assert names <= {row.name for row in result.rows if row.quantity == "forward"}
+
+
+@pytest.mark.parametrize("kind", ["max", "adaptive_max"])
+def test_tied_spatial_maxima_reference_runs_through_training(kind):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    hidden = graph.scale(hidden, Mono.of(width=Fraction(-1, 2)), "small")
+    hidden = graph.offset(hidden, "tied", value=1.)
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    config = {"kind": kind, "output_size": 1} if kind == "adaptive_max" else {"kind": kind, "kernel_size": 2}
+    pooled = graph.spatial_pool(spatial, "pool", config)
+    tokens = graph.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
+    graph.loss(graph.linear(tokens, graph.dim("out"), "W_out"))
+    base = {"in": 16, "width": 16, "out": 8}
+    d = derive_in_limit_regime(graph, SGD, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    assert any(row.name == "pool" and row.quantity == "forward" for row in result.rows)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_mlp_rows_are_compares(optimizer):

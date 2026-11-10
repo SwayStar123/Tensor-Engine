@@ -8,6 +8,7 @@ operations (bilinear moments, smooth maps, fixed linear maps, a selection), so t
 backward pass through it and the update rules acting on its parameters at once. The widths are two ratios of a base of
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
+import math
 import re
 from fractions import Fraction
 
@@ -1115,14 +1116,14 @@ def test_exact_dimension_extent_rejects_mismatched_executor_base_size():
 
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
 
-# Finite-width comparisons or explicit unsupported-layout rejection: kind -> test.
+# Executed value comparisons: kind -> test.
 VALUE_CHECKED = {
     "feature_reduce": "test_feature_reduce_limit",
     "zero": "test_zero_limit_has_exact_values_and_backward_runs",
     "position_reduce": "test_position_reduce_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
-    "unfold": "test_unfold_limit_rejects",
+    "unfold": "test_unfold_limit_matches_torch",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
     "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
@@ -1138,7 +1139,7 @@ VALUE_CHECKED = {
     "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
     "feature_softmax": "test_feature_softmax_limit",
 }
-# primitives with no limit, with the reason (empty: every registered primitive has one)
+# Primitives without a limit rule and their remaining blockers.
 NO_LIMIT: dict[str, str] = {
     "score_bias": "a table read at a fixed (query, key) index table has no tape rule: its rows repeat unequally over "
                   "the pairs, which the tape's per-axis series do not carry",
@@ -1179,25 +1180,168 @@ def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient
     assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not
 
 
-def test_unfold_limit_rejects():
-    from tensor_engine.primitives import of
-    from tensor_engine.primitives.unfold import conformance_graph
+def _fixed_map_model(graph, base):
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.tape import Layout, Tape
 
-    op = next(op for op in conformance_graph().ops if op.kind == "unfold")
-    rule = of(op)
-    covariance = "sliding-window position covariance"
-    calls = {
-        "limit": (lambda: rule.limit(op, None, [], 0, "unfold@0"),
-                  f"unfold@0: unfold TP requires {covariance} statistics"),
-        "predict": (lambda: rule.predict(op, [], None), f"{op.output.name}: unfold moment statistics are not implemented"),
-        "first_step": (lambda: rule.first_step(op, [], None, None),
-                       f"{op.output.name}: unfold requires first-step gradient statistics"),
-        "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
-                              f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
-    }
-    for hook, (call, message) in calls.items():
-        with pytest.raises(NotImplementedError, match=re.escape(message)):
-            call()
+    model = LimitModel.__new__(LimitModel)
+    model.layout = Layout(graph, base, 1)
+    model.tape = Tape(model.layout, torch.float64)
+    model.ctx = None
+    return model
+
+
+@pytest.mark.parametrize("config,recorded", [
+    ({"kind": "tensor", "dimension": 1, "size": 3, "step": 1}, False),
+    ({"kind": "tensor", "dimension": -2, "size": 2, "step": 2}, True),
+    *[({"kind": "spatial", "kernel_size": (2, 3), "stride": (1, 2), "padding": (1, 1),
+        "dilation": (2, 1), "split_taps": split}, True) for split in (False, True)],
+])
+def test_unfold_limit_matches_torch(config, recorded):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    x = graph.input("x", feature, encoding="dense")
+    spatial = config["kind"] == "spatial"
+    if spatial:
+        x.layout = ("batch", feature, 3, 5)
+        shape, count = (2, 2, 3, 5), 6
+    else:
+        if recorded:
+            x.layout = ("batch", 7, feature)
+        else:
+            x.layout = None
+        shape, count = (2, 7, 2), config["size"]
+    output = graph.unfold(x, (feature, taps), "windows", config)
+    model = _fixed_map_model(graph, {"feature": 2, "taps": count})
+    leading = torch.arange(math.prod(shape), dtype=torch.float64).reshape(shape) / 7
+    lower = leading.flip(-1) - 2
+    value = Series.of(leading)
+    value.add_term(Fraction(-1, 2), lower, {})
+    node = Node(value, model.act_axes(x), shape, "x")
+    actual = of(output.producer).limit(output.producer, model, [node], 0, "windows@0")
+
+    def executed(value):
+        if not spatial:
+            return value.unfold(config["dimension"], config["size"], config["step"])
+        kwargs = {k: v for k, v in config.items() if k not in ("kind", "split_taps")}
+        result = torch.nn.functional.unfold(value, **kwargs)
+        return result.reshape(result.shape[0], 2, count, -1)
+
+    for ratio in (4, 25):
+        expected = executed(leading + lower / math.sqrt(ratio))
+        retained = sum(float(ratio) ** float(e) * t.coef for e, t in actual.value.items())
+        torch.testing.assert_close(retained, expected)
+    seed = torch.arange(math.prod(actual.shape), dtype=torch.float64).reshape(actual.shape) / 13
+    model.tape.backward([(actual, Series.of(seed))])
+    physical = leading.clone().requires_grad_()
+    (executed(physical) * seed).sum().backward()
+    torch.testing.assert_close(node.grad.coef(0), physical.grad)
+
+
+def test_unfold_joint_covariance_preserves_overlapping_coordinates():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    x = graph.input("x", feature, encoding="dense")
+    out = graph.unfold(x, (feature, taps), "windows", {
+        "kind": "tensor", "dimension": 1, "size": 2, "step": 1})
+    model = _fixed_map_model(graph, {"feature": 6, "taps": 2})
+    root = torch.tensor([[1., 0., 0.], [0.5, 1., 0.], [1., -1., 2.]], dtype=torch.float64)
+    points = math.sqrt(3) * torch.cat([torch.eye(3), -torch.eye(3)], dim=1).double()
+    coordinates = (root @ points).unsqueeze(0)
+    node = Node(Series.of(coordinates), model.act_axes(x), tuple(coordinates.shape))
+    actual = of(out.producer).limit(out.producer, model, [node], 0, "windows@0")
+    samples = actual.value.coef(0).permute(0, 1, 3, 2).reshape(4, 6)
+    gather = torch.eye(3, dtype=torch.float64)[torch.tensor([0, 1, 1, 2])]
+    torch.testing.assert_close(samples @ samples.T / 6, gather @ root @ root.T @ gather.T)
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_spatial_unfold_full_model_keeps_channel_tap_storage(split):
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+
+    graph = Graph()
+    width, taps = graph.dim("width", width=1), graph.dim("taps", base_size=4)
+    hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 3, 3), source_batch_axis=0)
+    windows = graph.unfold(spatial, (width, taps), "windows", {
+        "kind": "spatial", "kernel_size": 2, "stride": 1, "split_taps": split})
+    order = (0, 3, 1, 2) if split else (0, 2, 1)
+    moved = graph.reshape(windows, windows.dims, "moved", order=order)
+    if not split:
+        combined = graph.dim("combined", width=1)
+        moved = graph.reshape(moved, (combined,), "combined_view")
+        moved.producer.attrs["physical_identity"] = True
+        moved.layout = ("batch", 4, combined)
+    graph.loss(graph.linear(moved, graph.dim("out"), "W_out"))
+    base = {"in": 3, "width": 2, "taps": 4, "out": 2}
+    if not split:
+        base["combined"] = 8
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, base, virtual=1)
+    tokens, _, inputs = data(positions=9, dense=3)
+    values = model.forward(tokens, inputs=inputs)
+    physical = values[("spatial", 0)].value.coef(0)
+    gathered = torch.nn.functional.unfold(physical, 2)
+    expected = gathered.reshape(physical.shape[0], physical.shape[1], 4, 4)
+    torch.testing.assert_close(values[("windows", 0)].value.coef(0), expected)
+    actual = values[("combined_view" if not split else "moved", 0)]
+    expected = gathered.transpose(1, 2) if not split else expected.permute(order)
+    torch.testing.assert_close(actual.value.coef(0), expected)
+    seed = torch.arange(math.prod(actual.shape), dtype=torch.float64).reshape(actual.shape)
+    model.tape.backward([(actual, Series.of(seed))])
+    oracle = physical.clone().requires_grad_()
+    result = torch.nn.functional.unfold(oracle, 2)
+    result = result.transpose(1, 2) if not split else result.reshape(oracle.shape[0], oracle.shape[1], 4, 4).permute(order)
+    (result * seed).sum().backward()
+    torch.testing.assert_close(values[("spatial", 0)].grad.coef(0), oracle.grad)
+
+
+def test_traced_merged_spatial_unfold_limit_matches_executed_storage():
+    from torch import nn
+
+    from tensor_engine.frontend import trace
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+
+    class Windows(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width, bias=False)
+            self.head = nn.Linear(4 * width, 2, bias=False)
+
+        def forward(self, x):
+            hidden = self.projection(x).transpose(1, 2)
+            image = hidden.reshape(hidden.shape[0], hidden.shape[1], 3, 3)
+            return self.head(torch.nn.functional.unfold(image, 2).transpose(1, 2))
+
+    traced = trace(Windows, lambda _: (torch.randn(2, 9, 3),), (4, 8), {"x": "BTF"})
+    graph = traced.graph
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       dict(traced.base_sizes), virtual=1)
+    tokens, _, inputs = data(positions=9, dense=3)
+    values = model.forward(tokens, inputs=inputs)
+    gather = next(op for op in graph.ops if op.kind == "unfold")
+    view = next(op for op in graph.ops if op.inputs == (gather.output,))
+    source = values[(gather.inputs[0].name, 0)]
+    actual = values[(view.output.name, 0)]
+    physical = source.value.coef(0)
+    torch.testing.assert_close(actual.value.coef(0), torch.nn.functional.unfold(physical, 2))
+    seed = torch.arange(math.prod(actual.shape), dtype=torch.float64).reshape(actual.shape)
+    model.tape.backward([(actual, Series.of(seed))])
+    oracle = physical.clone().requires_grad_()
+    (torch.nn.functional.unfold(oracle, 2) * seed).sum().backward()
+    torch.testing.assert_close(source.grad.coef(0), oracle.grad)
 
 
 def test_position_reduce_limit():
@@ -1256,7 +1400,7 @@ def test_spatial_pool_tp_physical_layout_matches_torch(kind, config):
     spatial.producer.attrs.update(physical_shape=("batch", features, height, width), source_batch_axis=0)
     pooled = graph.spatial_pool(spatial, "pool", {"kind": kind, **config},
                                 input_sizes=(2, 16, height, width))
-    tokens_out = graph.reshape(pooled, pooled.dims, "tokens")
+    tokens_out = graph.reshape(pooled, pooled.dims, "tokens", order=(0, 2, 3, 1))
     graph.loss(graph.linear(tokens_out, graph.dim("out"), "W_out"))
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
@@ -1272,46 +1416,43 @@ def test_spatial_pool_tp_physical_layout_matches_torch(kind, config):
         "adaptive_max": torch.nn.functional.adaptive_max_pool2d,
     }
     for exponent, term in source.value.terms.items():
-        expected = functions[kind](term.coef, **config).flatten(2).transpose(1, 2)
+        expected = functions[kind](term.coef, **config)
         torch.testing.assert_close(actual.value.coef(exponent), expected)
 
 
 @pytest.mark.parametrize("transform", [
     ("interpolate", (2, 3)),
+    ("interpolate", (1.5, 0.75)),
     ("pad", (-1, 2, 1, -1), 0),
     ("pad", (-1, 2, 1, -1), 0.25),
 ])
 def test_spatial_transform_tp_physical_layout_matches_torch(transform):
     from fractions import Fraction
-    from types import SimpleNamespace
 
     from tensor_engine import Graph
     from tensor_engine.primitives import of
     from tensor_engine.tp.series import Series
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Node
 
     height, width = 3, 4
     graph = Graph()
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, height, width)
     output = graph.spatial_transform(x, "transform", transform,
                                      input_shape=("batch", feature, height, width),
                                      input_sizes=(1, 2, height, width))
-    leading = torch.arange(24, dtype=torch.float64).reshape(1, height * width, 2)
+    leading = torch.arange(24, dtype=torch.float64).reshape(1, 2, height, width)
     lower = torch.arange(24, 48, dtype=torch.float64).reshape_as(leading)
     value = Series.of(leading)
     value.add_term(Fraction(-1), lower, {})
-    node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
-    tape = Tape(Layout(graph, {"feature": 2}, 1), torch.float64)
-    model = SimpleNamespace(
-        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
-        ctx=None,
-        smooth=lambda fn, op, source, axes, name: tape.smooth(fn, [source], [1], axes, name=name),
-    )
+    model = _fixed_map_model(graph, {"feature": 2})
+    node = Node(value, model.act_axes(x), tuple(leading.shape), "x")
+    tape = model.tape
 
     actual = of(output.producer).limit(output.producer, model, [node], 0, "transform@0")
-    physical_leading = leading.transpose(1, 2).reshape(1, 2, height, width)
-    physical_lower = lower.transpose(1, 2).reshape(1, 2, height, width)
+    physical_leading = leading
+    physical_lower = lower
     if transform[0] == "interpolate":
         expected_leading = torch.nn.functional.interpolate(
             physical_leading, scale_factor=transform[1], mode="nearest")
@@ -1320,8 +1461,6 @@ def test_spatial_transform_tp_physical_layout_matches_torch(transform):
     else:
         expected_leading = torch.nn.functional.pad(physical_leading, transform[1], value=transform[2])
         expected_lower = torch.nn.functional.pad(physical_lower, transform[1], value=0)
-    expected_leading = expected_leading.flatten(2).transpose(1, 2)
-    expected_lower = expected_lower.flatten(2).transpose(1, 2)
     torch.testing.assert_close(actual.value.coef(0), expected_leading)
     torch.testing.assert_close(actual.value.coef(-1), expected_lower)
 
@@ -1332,44 +1471,45 @@ def test_spatial_transform_tp_physical_layout_matches_torch(transform):
     else:
         expected = torch.nn.functional.pad(physical, transform[1], value=transform[2])
     expected.sum().backward()
-    torch.testing.assert_close(node.grad.coef(0), physical.grad.flatten(2).transpose(1, 2))
+    expected_grad = physical.grad
+    torch.testing.assert_close(node.grad.coef(0), expected_grad)
+    for ratio in (4, 16):
+        torch.testing.assert_close(series_at(actual.value, ratio), expected_leading + expected_lower / ratio)
 
 
 @pytest.mark.parametrize("kind", ["max", "adaptive_max"])
-def test_spatial_max_pool_tp_rejects_tied_leading_winner(kind):
+def test_spatial_max_pool_tp_tied_leading_winner_matches_torch(kind):
     from fractions import Fraction
-    from types import SimpleNamespace
 
     from tensor_engine import Graph
     from tensor_engine.primitives import of
     from tensor_engine.tp.series import Series
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Node
 
     graph = Graph()
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 2, 2)
     config = {"kind": kind, "output_size": 1} if kind == "adaptive_max" else {
         "kind": kind, "kernel_size": 2}
     pooled = graph.spatial_pool(x, "pool", config, input_shape=("batch", feature, 2, 2),
                                 input_sizes=(1, 1, 2, 2))
-    leading = torch.ones(1, 4, 1, dtype=torch.float64)
-    lower = torch.tensor([1, 2, 3, 4], dtype=torch.float64).reshape(1, 4, 1)
+    leading = torch.ones(1, 1, 2, 2, dtype=torch.float64)
+    lower = torch.tensor([1, 2, 3, 4], dtype=torch.float64).reshape(1, 1, 2, 2)
     value = Series.of(leading)
     value.add_term(Fraction(-1), lower, {})
-    node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
-    tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
-    model = SimpleNamespace(
-        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
-        ctx=None,
-        smooth=lambda fn, op, source, axes, name: tape.smooth(
-            fn, [source], [1], axes, name=name),
-    )
+    model = _fixed_map_model(graph, {"feature": 1})
+    node = Node(value, model.act_axes(x), tuple(leading.shape), "x")
+    tape = model.tape
 
-    with pytest.raises(NotImplementedError, match=rf"pool@0: {kind} TP series requires a unique leading winner"):
-        of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
+    actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
+    torch.testing.assert_close(actual.value.coef(0), torch.ones(1, 1, 1, 1, dtype=torch.float64))
+    torch.testing.assert_close(actual.value.coef(-1), torch.full((1, 1, 1, 1), 4., dtype=torch.float64))
+    tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
+    torch.testing.assert_close(node.grad.coef(0), lower.eq(4).double())
 
-    physical_leading = leading.permute(0, 2, 1).reshape(1, 1, 2, 2).requires_grad_()
-    physical_lower = lower.permute(0, 2, 1).reshape(1, 1, 2, 2)
+    physical_leading = leading.clone().requires_grad_()
+    physical_lower = lower
     fn = torch.nn.functional.adaptive_max_pool2d if kind == "adaptive_max" else torch.nn.functional.max_pool2d
     kwargs = {"output_size": 1} if kind == "adaptive_max" else {"kernel_size": 2}
     for ratio in (10, 100, 1000):
@@ -1387,83 +1527,53 @@ def test_spatial_max_pool_tp_rejects_tied_leading_winner(kind):
     ("adaptive_max", {"output_size": (3, 2)}),
 ])
 @pytest.mark.parametrize("tied", [False, True])
-def test_vectorized_max_pool_winner_check_matches_brute_force(kind, config, tied):
-    from tensor_engine.primitives.spatial_pool import _max_pool_unique_winners
+def test_vectorized_max_pool_winners_match_torch(kind, config, tied):
+    from tensor_engine.primitives.spatial_pool import _max_pool_winners
+    from tensor_engine.tp.series import Series
 
     torch.manual_seed(1234)
     value = torch.randn(2, 3, 5, 6, dtype=torch.float64)
     if tied:
         value[0, 0].zero_()
 
-    if kind == "adaptive_max":
-        output = torch.nn.functional.adaptive_max_pool2d(value, **config)
-    else:
-        output = torch.nn.functional.max_pool2d(value, **config)
-    expected = torch.empty_like(output, dtype=torch.bool)
-    for batch in range(value.shape[0]):
-        for channel in range(value.shape[1]):
-            for row in range(output.shape[2]):
-                for column in range(output.shape[3]):
-                    if kind == "adaptive_max":
-                        row_start = row * value.shape[2] // output.shape[2]
-                        row_end = ((row + 1) * value.shape[2] + output.shape[2] - 1) // output.shape[2]
-                        column_start = column * value.shape[3] // output.shape[3]
-                        column_end = ((column + 1) * value.shape[3] + output.shape[3] - 1) // output.shape[3]
-                        window = value[batch, channel, row_start:row_end, column_start:column_end]
-                    else:
-                        kernel = config["kernel_size"]
-                        stride = config["stride"]
-                        padding = config["padding"]
-                        dilation = config["dilation"]
-                        entries = []
-                        for kernel_row in range(kernel[0]):
-                            input_row = row * stride[0] - padding[0] + kernel_row * dilation[0]
-                            for kernel_column in range(kernel[1]):
-                                input_column = column * stride[1] - padding[1] + kernel_column * dilation[1]
-                                if 0 <= input_row < value.shape[2] and 0 <= input_column < value.shape[3]:
-                                    entries.append(value[batch, channel, input_row, input_column])
-                        window = torch.stack(entries)
-                    expected[batch, channel, row, column] = (
-                        (window == output[batch, channel, row, column]).sum() == 1)
+    fn = torch.nn.functional.adaptive_max_pool2d if kind == "adaptive_max" else torch.nn.functional.max_pool2d
+    output, expected = fn(value, return_indices=True, **config)
+    actual, shape, _ = _max_pool_winners(Series.of(value), lambda a: a, value.shape, config, kind == "adaptive_max")
+    assert shape == output.shape
+    torch.testing.assert_close(actual.reshape_as(expected), expected)
 
-    torch.testing.assert_close(_max_pool_unique_winners(value, config, kind == "adaptive_max"), expected)
 
 
 @pytest.mark.parametrize("kind", ["max", "adaptive_max"])
 def test_spatial_max_pool_tp_unique_winner_forward_and_backward_oracle(kind):
     from fractions import Fraction
-    from types import SimpleNamespace
 
     from tensor_engine import Graph
     from tensor_engine.primitives import of
     from tensor_engine.tp.series import Series
-    from tensor_engine.tp.tape import Layout, Node, Tape
+    from tensor_engine.tp.tape import Node
 
     graph = Graph()
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 2, 2)
     config = {"kind": kind, "output_size": 1} if kind == "adaptive_max" else {
         "kind": kind, "kernel_size": 2}
     pooled = graph.spatial_pool(x, "pool", config, input_shape=("batch", feature, 2, 2),
                                 input_sizes=(1, 1, 2, 2))
-    leading = torch.tensor([4, 3, 2, 1], dtype=torch.float64).reshape(1, 4, 1)
-    lower = torch.tensor([1, 2, 3, 9], dtype=torch.float64).reshape(1, 4, 1)
+    leading = torch.tensor([4, 3, 2, 1], dtype=torch.float64).reshape(1, 1, 2, 2)
+    lower = torch.tensor([1, 2, 3, 9], dtype=torch.float64).reshape(1, 1, 2, 2)
     value = Series.of(leading)
     value.add_term(Fraction(-1), lower, {})
-    node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
-    tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
-    model = SimpleNamespace(
-        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
-        ctx=None,
-        smooth=lambda fn, op, source, axes, name: tape.smooth(
-            fn, [source], [1], axes, name=name),
-    )
+    model = _fixed_map_model(graph, {"feature": 1})
+    node = Node(value, model.act_axes(x), tuple(leading.shape), "x")
+    tape = model.tape
 
     actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
-    torch.testing.assert_close(actual.value.coef(0), torch.tensor([[[4.]]], dtype=torch.float64))
-    torch.testing.assert_close(actual.value.coef(-1), torch.tensor([[[1.]]], dtype=torch.float64))
+    torch.testing.assert_close(actual.value.coef(0), torch.tensor([[[[4.]]]], dtype=torch.float64))
+    torch.testing.assert_close(actual.value.coef(-1), torch.tensor([[[[1.]]]], dtype=torch.float64))
     tape.backward([(actual, Series.of(torch.ones_like(actual.value.coef(0))))])
-    expected_gradient = torch.tensor([1, 0, 0, 0], dtype=torch.float64).reshape(1, 4, 1)
+    expected_gradient = torch.tensor([1, 0, 0, 0], dtype=torch.float64).reshape(1, 1, 2, 2)
     torch.testing.assert_close(node.grad.coef(0), expected_gradient)
 
 
@@ -1487,7 +1597,181 @@ def test_spatial_pool_tp_rejects_unknown_fluctuation_covariance(kind):
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"in": 16, "hidden": 16, "out": 8}, virtual=2, sample=16, fluctuations=False)
     tokens, _, inputs = data(positions=15, dense=16)
-    message = ("pool@0: .*max TP series requires a unique leading winner" if "max" in kind
-               else "pool: spatial_pool fluctuation requires position covariance")
+    message = "pool: spatial_pool fluctuation requires position covariance"
     with pytest.raises(NotImplementedError, match=message):
         model.forward(tokens, inputs=inputs)
+
+
+@pytest.mark.parametrize("kind,config", [
+    ("max", {"kernel_size": (2, 3), "stride": 1, "padding": (1, 1), "dilation": (2, 1), "ceil_mode": True}),
+    ("adaptive_max", {"output_size": (3, 4)}),
+])
+@pytest.mark.parametrize("tie", ["later", "persistent", "zero"])
+def test_spatial_pool_lexicographic_series_and_scatter(kind, config, tie):
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 3, 5)
+    out = graph.spatial_pool(x, "pool", {"kind": kind, **config})
+    model = _fixed_map_model(graph, {"feature": 2})
+    shape = (1, 2, 3, 5)
+    value = Series()
+    if tie != "zero":
+        value = Series.of(torch.ones(shape, dtype=torch.float64))
+        value.add_term(Fraction(-1, 4), torch.full(shape, 2., dtype=torch.float64), {})
+        value.add_term(Fraction(-1, 2), torch.full(shape, -3., dtype=torch.float64), {})
+        last = torch.arange(30, dtype=torch.float64).reshape(shape).flip(-1)
+        if tie == "persistent":
+            last.fill_(4)
+        value.add_term(Fraction(-3, 4), last, {})
+    node = Node(value, model.act_axes(x), shape, "x")
+    actual = of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
+    fn = torch.nn.functional.max_pool2d if kind == "max" else torch.nn.functional.adaptive_max_pool2d
+    seed = torch.arange(1, math.prod(actual.shape) + 1, dtype=torch.float64).reshape(actual.shape)
+    model.tape.backward([(actual, Series.of(seed))])
+    for ratio in (16, 256):
+        physical = (series_at(value, ratio) if value.terms else torch.zeros(shape, dtype=torch.float64))
+        physical = physical.clone().requires_grad_()
+        expected = fn(physical, **config)
+        retained = series_at(actual.value, ratio)
+        if retained is None:
+            retained = torch.zeros(actual.shape, dtype=torch.float64)
+        torch.testing.assert_close(retained, expected)
+        (expected * seed).sum().backward()
+        torch.testing.assert_close(node.grad.coef(0), physical.grad)
+
+
+def test_spatial_max_pool_selection_keeps_nonlinear_source_metadata():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Families, Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature", width=1)
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 1, 2)
+    out = graph.spatial_pool(x, "pool", {"kind": "max", "kernel_size": (1, 2)})
+    model = _fixed_map_model(graph, {"feature": 2})
+    model.layout.add_source("z", (feature,))
+    coefficients = torch.tensor([[[[-1., 1.]], [[1., -1.]]]], dtype=torch.float64)
+    value = Series.of(coefficients, parity={"z": -1}, dependencies=Families.of({"family"}))
+    node = Node(value, model.act_axes(x), tuple(coefficients.shape))
+    actual = of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
+    torch.testing.assert_close(actual.value.coef(0), torch.ones(actual.shape, dtype=torch.float64))
+    assert dict(actual.value.terms[0].parity) == {"z": 0}
+    assert actual.value.terms[0].dependencies == Families.of({"family"})
+    model.tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
+    assert dict(node.grad.terms[0].parity) == {"z": 0}
+    torch.testing.assert_close(node.grad.coef(0), coefficients.gt(0).double())
+
+
+def test_spatial_pool_ignores_noise_below_a_separated_winner():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Families, Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 1, 2)
+    out = graph.spatial_pool(x, "pool", {"kind": "max", "kernel_size": (1, 2)})
+    model = _fixed_map_model(graph, {"feature": 1})
+    leading = torch.tensor([[[[2., 1.]]]], dtype=torch.float64)
+    value = Series.of(leading)
+    value.add_term(Fraction(-1), leading.flip(-1), {"noise": -1}, dependencies=Families.of({"noise"}))
+    node = Node(value, model.act_axes(x), tuple(leading.shape))
+    actual = of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
+    assert not actual.value.terms[0].parity
+    assert not actual.value.terms[0].dependencies
+    assert dict(actual.value.terms[-1].parity) == {"noise": -1}
+    model.tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
+    assert not node.grad.terms[0].parity
+    assert not node.grad.terms[0].dependencies
+
+
+def test_spatial_pool_all_padding_window_is_explicitly_unsupported():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 1, 1)
+    out = graph.spatial_pool(x, "pool", {"kind": "max", "kernel_size": 2, "dilation": 2, "padding": 1})
+    model = _fixed_map_model(graph, {"feature": 1})
+    value = torch.ones(1, 1, 1, 1, dtype=torch.float64)
+    assert torch.isneginf(torch.nn.functional.max_pool2d(value, 2, dilation=2, padding=1)).all()
+    node = Node(Series.of(value), model.act_axes(x), tuple(value.shape))
+    with pytest.raises(NotImplementedError, match="all-padding window"):
+        of(out.producer).limit(out.producer, model, [node], 0, "pool@0")
+
+
+@pytest.mark.parametrize("kind", ["nearest", "avg", "max", "adaptive_avg", "adaptive_max"])
+def test_spatial_map_then_physical_reshape_preserves_executed_order(kind):
+    from types import SimpleNamespace
+
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 2, 3)
+    if kind == "nearest":
+        mapped = graph.spatial_transform(x, "mapped", ("interpolate", (1, 1)))
+        fn = lambda value: torch.nn.functional.interpolate(value, scale_factor=(1, 1), mode="nearest")
+    else:
+        config = {"output_size": (2, 3)} if "adaptive" in kind else {"kernel_size": 1}
+        mapped = graph.spatial_pool(x, "mapped", {"kind": kind, **config})
+        functions = {"avg": torch.nn.functional.avg_pool2d, "max": torch.nn.functional.max_pool2d,
+                     "adaptive_avg": torch.nn.functional.adaptive_avg_pool2d,
+                     "adaptive_max": torch.nn.functional.adaptive_max_pool2d}
+        fn = lambda value: functions[kind](value, **config)
+    output = graph.reshape(mapped, mapped.dims, "tokens")
+    output.producer.attrs.update(physical_shape=("batch", 6, feature), source_batch_axis=0)
+    model = _fixed_map_model(graph, {"feature": 2})
+    model.ctx = SimpleNamespace(size=model.layout.vsize)
+    coefficients = torch.arange(12, dtype=torch.float64).reshape(1, 2, 2, 3)
+    node = Node(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
+    intermediate = of(mapped.producer).limit(mapped.producer, model, [node], 0, "mapped@0")
+    actual = of(output.producer).limit(output.producer, model, [intermediate], 0, "tokens@0")
+    oracle = coefficients.clone().requires_grad_()
+    expected = fn(oracle).reshape(1, 6, 2)
+    torch.testing.assert_close(actual.value.coef(0), expected)
+    seed = torch.arange(12, dtype=torch.float64).reshape(1, 6, 2)
+    model.tape.backward([(actual, Series.of(seed))])
+    (expected * seed).sum().backward()
+    torch.testing.assert_close(node.grad.coef(0), oracle.grad)
+
+
+def test_spatial_map_rejects_conflicting_verified_storage():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    out = graph.spatial_transform(x, "pad", ("pad", (1, 1), 0),
+                                  input_shape=("batch", feature, 1, 2), input_sizes=(1, 2, 1, 2))
+    model = _fixed_map_model(graph, {"feature": 2})
+    coefficients = torch.ones(1, 2, 2, dtype=torch.float64)
+    node = Node(Series.of(coefficients), model.act_axes(x), tuple(coefficients.shape))
+    with pytest.raises(ValueError, match="physical layout disagrees"):
+        of(out.producer).limit(out.producer, model, [node], 0, "pad@0")
+
+
+def test_resize_layout_uses_executed_float_rounding():
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 10, 10)
+    out = graph.spatial_transform(x, "resize", ("interpolate", (0.7, 0.7)))
+    executed = torch.nn.functional.interpolate(torch.zeros(1, 2, 10, 10), scale_factor=(0.7, 0.7), mode="nearest")
+    assert out.physical_layout[2:] == executed.shape[2:]

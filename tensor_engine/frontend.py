@@ -6608,6 +6608,7 @@ class _Builder:
                                  {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
         output.producer.attrs["physical_identity"] = True
+        output.layout = ("batch", output_feature, gathered.physical_layout[-1])
         self.traced.tensor_nodes[gathered.name] = node.name
         return Value(output, [Axis("batch"), Axis("feat", output_feature),
                               Axis("pos", runtime_position=position)],

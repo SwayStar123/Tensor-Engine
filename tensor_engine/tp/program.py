@@ -508,6 +508,8 @@ class LimitModel:
         if isinstance(tensor_or_dims, Tensor):
             layout = tensor_or_dims.physical_layout
             if layout is not None:
+                from ..physical_layout import expanded
+                layout = expanded(layout)
                 canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
                              and layout[2:] == tensor_or_dims.dims)
                 if canonical:
@@ -540,12 +542,13 @@ class LimitModel:
         return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
-                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = ()) -> Node:
+                  expected_axes: tuple | None = None, what: str = "fixed map", segments: tuple = (),
+                  selection: Series | None = None) -> Node:
         """The single checked path for fixed maps, including maps of internal tape nodes."""
         expected = x.axes if expected_axes is None else expected_axes
         if x.axes != expected:
             raise ValueError(f"{what} is {x.axes}, expected {expected}")
-        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments)
+        return self.tape.linear_map(x, fn, axes, name, sums=sums, segments=segments, selection=selection)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:

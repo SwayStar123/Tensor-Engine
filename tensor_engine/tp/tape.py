@@ -31,7 +31,7 @@ from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
 from ..graph import Dim, Graph
-from ..provenance import OWN, Parity, source_mask
+from ..provenance import OWN, Parity, par_generic, source_mask
 
 
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
@@ -498,12 +498,25 @@ class Tape:
             return [Pull(plain, out.cov.times(s), out.rad, out.over)]
         return self.record(node, [x], vjp, exact=True)
 
-    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = ()) -> Node:
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (), segments: tuple = (),
+                   selection: Series | None = None) -> Node:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`). ``segments``: a regroup's (`regroup`): it
-        maps its keys' dims forward and its gradient's back (`Layout.regrouped`)."""
+        maps its keys' dims forward and its gradient's back (`Layout.regrouped`). ``selection`` carries the keys
+        deciding a piecewise-linear gather; later keys cannot affect an earlier output coefficient."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
-        out = self._regrouped(x.value.map(fn), segments)
+        def selected(series, forward=False):
+            if selection is None:
+                return series
+            out = Series()
+            for e, term in series.terms.items():
+                keys = [t for exponent, t in selection.items() if not forward or exponent >= e]
+                parity = par_generic(*(t.parity for t in keys))
+                dependencies = Families().union(*(t.dependencies for t in keys))
+                out.terms[e] = Term.of([(c, par_mul(p, parity), d | dependencies) for c, p, d in term.parts()], term.origin)
+            return out
+
+        out = selected(self._regrouped(x.value.map(fn), segments), forward=True)
         for t in out.terms.values():
             for _, parity, _ in t.parts():
                 self.layout.keeps_derived_axes(parity, axes, name)
@@ -512,7 +525,7 @@ class Tape:
 
         def vjp(g: Series):
             back = _linear_vjp(fn, x.zeros(self.dtype))
-            return [self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.name)]
+            return [selected(self._summed_map(self._regrouped(g, inverse), lambda c: back(c)[0], sums, x.name))]
         return self.record(node, [x], vjp)
 
     def _regrouped(self, series: Series, segments: tuple) -> Series:

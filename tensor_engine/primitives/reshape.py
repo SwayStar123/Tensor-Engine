@@ -53,6 +53,19 @@ def _row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
 def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
     """The links of the executed axis pairs (input, output) that are features on both sides; refused where a pair
     places a feature on a non-feature axis or another dim."""
+    from ..physical_layout import expanded, factors
+
+    def spans(layout):
+        offsets, start = [], 0
+        for axis in layout:
+            count = len(factors(axis))
+            offsets.append(range(start, start + count))
+            start += count
+        return offsets
+
+    left, right = spans(before), spans(after)
+    pairs = [(i, j) for p, q in pairs for i, j in zip(left[p], right[q], strict=True)]
+    before, after = expanded(before), expanded(after)
     x_at = _features(op.inputs[0], before)
     y_at = _features(op.output, after)
     links = []
@@ -467,6 +480,13 @@ class Reshape(Gather, Primitive):
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
+        from ..physical_layout import PhysicalLayout, factors
+
+        layouts = [t.physical_layout for t in (op.inputs[0], op.output)]
+        if any(layout is not None and any(len(factors(axis)) > 1 for axis in layout) for layout in layouts):
+            source, target = (PhysicalLayout(t, model) for t in (op.inputs[0], op.output))
+            fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
+            return model.linear_map(op, xs[0], fn, name)
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
