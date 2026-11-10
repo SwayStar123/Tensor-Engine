@@ -18,8 +18,8 @@
   the Muon case only. Exact-LP layer, atlas affine sums, release-gate statistics (cached t quantiles, `argmin_reach`
   reuse, a BVLS bound screen) with identical results. Derivation golden byte-identical.
 - **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
-  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 40 +
-  68, DeepSeek 2800 + 17419 → 22364 + 8415).
+  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 44 +
+  65, DeepSeek 2800 + 17419 → 53585 + 6731).
   Gate 2.1: a divergence-valid drift gate on a local C⁰ estimand (t where a test's support is observed, P38's
   certified signs elsewhere) with a joint t across widths (cubic 0.95 at 21 seeds, was 39; mnar 31, was refused); the interim
   refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.
