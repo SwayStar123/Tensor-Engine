@@ -98,7 +98,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
-- **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
+- **P0.5 TP limit calculator.** Scan: a growing scan axis needs a separate process limit; the `cumsum_state` grad row is compared only at r=16 with floor 0. Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
   Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
   is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
   uses reading copies of the rows from different blocks are underived (issue, full reading); own rows written over

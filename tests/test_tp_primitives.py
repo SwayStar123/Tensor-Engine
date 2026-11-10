@@ -664,11 +664,11 @@ def test_scan_limit_training_matches_finite_width(optimizer):
     cmp = limit_vs_finite(conformance_graph(), optimizer, {"in": 16, "width": 16, "state": 4, "out": 8},
                           tokens, targets, 1, inputs=inputs, gradients=True, ratios=(16, 64))
     scans = {"cumsum_positions", "cumprod_positions", "cumsum_state"}
-    # the gradients shrink with the width: past the comparison floor at r = 64, and cumsum_state's already at r = 16
-    grads = {f"grad {name}" for name in ("cumsum_positions", "cumprod_positions", "W_in", "W_grid")}
-    for ratio, names, steps in ((64, scans, (0, 1)), (16, grads, (0,))):
-        assert_matches(cmp, ratio, names=names)
-        assert {(step, name) for (step, (name, _)), _, _ in cmp.errors(ratio, names)} == \
+    grads = {f"grad {name}" for name in scans | {"W_in", "W_grid"}}
+    # the gradients shrink with the width: compared below the default floor
+    for ratio, names, steps, floor in ((64, scans, (0, 1), 1e-3), (16, grads, (0,), 0.0)):
+        assert_matches(cmp, ratio, names=names, floor=floor)
+        assert {(step, name) for (step, (name, _)), _, _ in cmp.errors(ratio, names, floor)} == \
             {(step, name) for step in steps for name in names}
 
 
@@ -706,7 +706,7 @@ def test_scan_limit_values_and_vjps(fn, axis, noncanonical, orders):
     assert actual.axes == model.act_axes(output)
     assert actual.shape == shape and actual.name == "prefix@0"
     seed = torch.linspace(-1, 1, 32, dtype=torch.float64).reshape(shape)
-    if orders == "separated":
+    if orders == "separated" and fn == "prod":
         # a gradient row mixing prefixes of orders further apart than the window is truncated by design: read the last only
         seed = seed * torch.zeros(shape[axis]).index_fill_(0, torch.tensor([-1]), 1).reshape(
             [-1 if i == axis % 3 else 1 for i in range(3)])
@@ -717,6 +717,52 @@ def test_scan_limit_values_and_vjps(fn, axis, noncanonical, orders):
         torch.testing.assert_close(series_at(actual.value, ratio), expected)
         gradient, = torch.autograd.grad(expected, executed_input, seed)
         torch.testing.assert_close(series_at(node.grad, ratio), gradient)
+
+
+def test_scan_prod_gradient_truncation_error_shrinks_at_the_window_rate():
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    output = graph.scan(source, "prefix", "prod", 1)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 1, "out": 3}, virtual=1, sample=8)
+    array = torch.tensor([1., -2., 3., 4.], dtype=torch.float64).reshape(1, 4, 1)
+    value = Series.of(array, -1)
+    node = Node(value, model.act_axes(source), array.shape, "x")
+    actual = of(output.producer).limit(output.producer, model, [node], 0, "prefix@0")
+    seed = torch.linspace(-1, 1, 4, dtype=torch.float64).reshape(1, 4, 1)
+    model.tape.backward([(actual, Series.of(seed))])
+    errors = []
+    for ratio in (16, 64, 256):
+        executed_input = series_at(value, ratio).detach().requires_grad_()
+        gradient, = torch.autograd.grad(executed_input.cumprod(1), executed_input, seed)
+        errors.append(((series_at(node.grad, ratio) - gradient).abs() / gradient.abs()).flatten())
+    # rows 0 and 1 drop terms two or more orders below their leading one: the relative error falls like r^-2 (a factor 16
+    # per width factor of 4, up to the polynomial's O(1) coefficients); rows 2 and 3 keep every order
+    for row in range(2):
+        assert errors[1][row] < errors[0][row] / 8 and errors[2][row] < errors[1][row] / 8
+    assert max(e[2:].max() for e in errors) < 1e-12
+
+
+def test_series_prune_keeps_each_coordinates_leading_window():
+    from tensor_engine.tp.series import WINDOW, Series
+
+    far = Fraction(-3) * WINDOW
+    # coordinate 0 leads at 0 and has a term beyond its window; coordinate 1 first appears at `far`
+    series = Series.of(torch.tensor([1., 0.], dtype=torch.float64), 0)
+    series.add_term(far, torch.tensor([5., 7.], dtype=torch.float64), {})
+    series.prune()
+    assert sorted(series.terms) == [far, 0]
+    assert series.terms[far].coef.tolist() == [5., 7.]
+    alone = Series.of(torch.tensor([1., 1.], dtype=torch.float64), 0)
+    alone.add_term(far, torch.tensor([5., 7.], dtype=torch.float64), {})
+    assert sorted(alone.prune().terms) == [0]
 
 
 def test_scan_later_prefix_survives_selection_and_vjp_beyond_the_series_window():

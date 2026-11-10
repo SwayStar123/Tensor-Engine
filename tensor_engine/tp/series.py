@@ -257,7 +257,7 @@ class Series:
         return Series({e: t.mapped(fn) for e, t in self.terms.items()}).prune()
 
     def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop zero orders/parts and orders outside every coordinate's leading window."""
+        """Drop zero orders/parts; an order is kept if any coordinate's leading window reaches it."""
         terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
         for e, t in terms.items():
             if t.comps:
