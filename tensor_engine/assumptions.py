@@ -831,9 +831,15 @@ ALIGNED_HEAD_CHANGE = Stated(
 
 UNIFORM_HEAD_SCORES = Stated(
     "uniform head scores",
-    "with a growing retained score axis (heads, positions) at a fixed contracted size, every score and score change "
-    "is bounded uniformly along it and no head carries more than a fixed multiple of the average share; at Gaussian "
-    "init this holds only up to the log factor of a max over the axis, which exponents do not resolve")
+    "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "
+    "score changes and head shares as averages along it (mean squares), which converge at a fixed step count (heads, "
+    "canonical-rate SGD: shown in P43 via the Tensor Programs master theorem, not formalised). No bound uniform "
+    "along it holds: over H heads the max of the score d^-1/2 q.k is ~ ln(H) / sqrt(d) at Gaussian init, the max "
+    "score change O_P(ln^3 H), O_P(ln^5 H) (attained) after SGD steps 1, 2 (ln^(2t+1) given stable queries or "
+    "frozen output layers, H^o(1) otherwise); with a positive mean change the max / mean share is up to ln^6, ln^10 "
+    "H (ln^(4t+2)), changes alone included. Log factors exponents do not resolve; but the smallest weight over heads "
+    "is H^-beta (beta = max_qr sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens), so no per-head softmax constant is "
+    "uniform")
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",

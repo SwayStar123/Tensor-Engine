@@ -754,9 +754,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     `HeadSup` and score bounds |S| ≤ M0, |dS| ≤ M1 are HYPOTHESES: the operator-norm event does not imply them for growing H
     (`trained_attention_heads_finding`, `heads_concentration`: a matrix with one nonzero row puts all of W dx in one head, H
     times the average share). By a hand argument, at Gaussian init these hold with N-independent constants only with
-    probability → 0 (maxima over H·T heads and keys grow like √(2 ln HT)), so this variant is close to vacuous as stated;
-    numerically (shipped Adam, widths 32–4096, 8–512 heads) the max/mean head share grows only logarithmically and no
-    exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule survives an adversarial
+    probability → 0 (maxima over H·T heads and keys grow like ln(HT)/√D, products of Gaussians: P43), so this variant is
+    close to vacuous as stated; numerically (shipped Adam, widths 32–4096, 8–512 heads) the max/mean head share grows
+    only logarithmically and no exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule survives an adversarial
     one-head concentration is open;
   - consistent with finding 9: upper bounds only, no attainment asserted, no hypothesis implies nonzero step-1 scores;
   - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ` (value independence) needs distinct tokens:
