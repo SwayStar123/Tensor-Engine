@@ -531,8 +531,9 @@ outside it they refuse loudly.
 
 Edit loop on one file: `python tools/lean_check.py <file> [--save]` keeps a Lean incremental snapshot
 (`--incr-save`/`--incr-load`) in `formal/.lake/incr/` and re-elaborates from the first changed command (a one-line
-edit at the end of `Proofs/Solver/NgptAdam.lean`: ~4 s instead of 45 s on Linux; on Windows, where no stat key is sound
-and every guarded file is hashed in full, ~12 s measured with that mode forced on Linux). Each check first runs `lake setup-file`, which
+edit at the end of `Proofs/Solver/NgptAdam.lean`: ~4 s instead of 45 s on Linux). On Windows the check hashes every
+guarding file in full (~12 s on the real project), because `st_ctime` there is the creation time, so no stat key proves a
+file unchanged. Each check first runs `lake setup-file`, which
 rebuilds stale imports as `lake build` would and gives the module's Lake options. A snapshot is reused only if the
 content of every file it was taken against, the toolchain, `lakefile.toml`, `lake-manifest.json`, the
 `LEAN_`/`LAKE_`/`ELAN_` environment, the setup options and plugins are unchanged; inputs changing during a run discard
