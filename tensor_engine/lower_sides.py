@@ -80,24 +80,32 @@ def _statuses(d: Derivation, parts, readers: dict) -> dict[tuple, int]:
             scale = read.attained_scale(view)
             out["read", read] = 2 if scale is None or not ONE.le(scale) else 1 if read in uncancelled else 0
 
-    def attained(name: str) -> bool:
-        change, part = d.delta[name], parts.attained.get(name)
-        return change is None or (part is not None and change.le(part))
+    def change(name: str, covered) -> int:
+        """A change's certificate: its attained part covering ``covered`` (0 where the whole change is attained), its
+        rest strictly below that part (else 1)."""
+        part = parts.attained.get(name)
+        if name not in parts.unattained:
+            return 0
+        if part is None or not covered.le(part):
+            return 2
+        rest = parts.unattained[name]
+        return 0 if rest is None or _strictly_below(rest, part) else 1
     if d.assumptions.gradient_scale == GradientScale.TRAINING:
-        for name, change in d.delta.items():
-            if change is not None and not change.le(d.forward[name]):
-                trained = mono_max([d.forward[name], change])
+        for name, delta in d.delta.items():
+            if delta is not None and not delta.le(d.forward[name]):     # read at its change where it outgrows its init
                 part = parts.attained.get(name)
-                out["trained", name] = 0 if trained.le(mono_max([d.forward[name]] + ([part] if part else []))) else 2
-    for name, change in d.delta.items():
-        if change is not None and not _strictly_below(change, ONE):
-            out["row", name] = 0 if attained(name) else 2
+                trained = mono_max([d.forward[name], delta])
+                out["trained", name] = change(name, trained if part is None or not trained.le(
+                    mono_max([d.forward[name], part])) else part)
+    for name, delta in d.delta.items():
+        if delta is not None and not _strictly_below(delta, ONE):
+            out["row", name] = change(name, delta)
     ops = {op.output.name: op for op in d.graph.ops}
     for reading, expr, bound in parts.required:
         if reading is not None and reading[1] == "delta" and not _strictly_below(expr, bound):
-            op = ops[reading[0]]
-            met = reading[0] not in parts.rested.ops and all(attained(t.name) for t in rules.operands(op))
-            out["requirement", reading[0]] = max(out.get(("requirement", reading[0]), 0), 0 if met else 2)
+            found = [2 if reading[0] in parts.rested.ops else 0] + [
+                change(t.name, d.delta[t.name]) for t in rules.operands(ops[reading[0]]) if d.delta[t.name] is not None]
+            out["requirement", reading[0]] = max(out.get(("requirement", reading[0]), 0), *found)
     return out
 
 

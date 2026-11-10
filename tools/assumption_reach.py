@@ -1,8 +1,8 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
 on it, its ladder rung, and its status on each model: the rung, or for one with a check (`Stated.check`) the check's
 verdict on that model (checked, refuted or unmeasured). The headline is the count still unchecked (status stated,
-refuted or unmeasured); computed, never hand-kept. `NotMaximal` issues are counted apart ("not maximal"): an
-assumption reclassified into one is not a discharge.
+refuted or unmeasured); computed, never hand-kept. `NotMaximal` issues are counted apart ("not maximal", an
+assumption a rule is maximal under by its family): an assumption reclassified into one is not a discharge.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -132,9 +132,13 @@ def assess(derivation, rules_list, model) -> dict[str, dict]:
     return describe(found, verdicts(found, model))
 
 
+MAXIMAL_UNDER = "maximal under "
+
+
 def not_maximal_key(issue: NotMaximal) -> str:
-    """The group of a `NotMaximal` issue; the one place to extend (e.g. by the `Stated` its maximality rests on)."""
-    return str(issue)[:60]
+    """The group of a `NotMaximal` issue: the family of the `Stated` it is maximal under (`lower_sides`), else the first
+    60 characters of its text."""
+    return MAXIMAL_UNDER + family(issue.stated.name) if issue.stated is not None else str(issue)[:60]
 
 
 def analyse(model: str) -> tuple[str, dict]:
@@ -201,7 +205,8 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             "(derivation-level statements count 0).", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
-    out += ["", "## Not maximal", "", "`NotMaximal` issues by the first 60 characters of their text.", ""]
+    out += ["", "## Not maximal", "", "`NotMaximal` issues by the family they are maximal under (never counted as stated), else by the "
+            "first 60 characters of their text.", ""]
     out += _table(["issue", "models", "issues"],
                   [[k, len(e["models"]), e["issues"]] for k, e in sorted(not_maximal_reach(dump).items())])
     out += ["", "## Checks not confirmed", "", "each refuted op set and unmeasured reason, and the models it holds on.",

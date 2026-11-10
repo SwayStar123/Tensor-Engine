@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NotMaximal, Rung, Stated
+from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, NORM_EPS_DOMINANCE, NotMaximal, Rung, Stated
 from tensor_engine.claims import CLAIMS
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
@@ -206,3 +206,10 @@ def test_not_maximal_is_counted_apart_from_stated_and_reported_per_issue_group()
     shown = reach.report(before, golden_only=True)
     assert "| alpha | 1 | 2 |" in shown
     assert row(shown, "m1").startswith("| m1 | 1 | 1 | 2 |")
+
+
+def test_a_not_maximal_issue_resting_on_an_assumption_is_keyed_by_its_family():
+    """`lower_sides`' `NotMaximal` carries the `Stated` the rule is maximal under: keyed by its family, never its text."""
+    under = NotMaximal("W: stable without it", ("W",), "derive it", ACTIVATION_ALIGNMENT)
+    assert reach.not_maximal_key(under) == "maximal under activation alignment"
+    assert reach.not_maximal_key(NotMaximal("x" * 80, ("W",), "fix")) == "x" * 60
