@@ -23,6 +23,10 @@
   fixed-member bracket now needs a positive score floor): 6806 → 6698 stated, 34.90 → 34.35 per model. Atoms, parity and
   slice signs checked bitwise on 14 executed graphs, odd slots on every primitive's tapes; the alike flag only through
   its energy spread at two widths (4 graphs), not as an exchangeability test.
+- **P39 sandwich for the engine's limit map (task 121, 2026-11-11).** `transpose_sandwich_limit`: on
+  `VardimReal.Spec.stage` a transposed use after its matrix's forward uses is H + r Σ⟨ξ, X⟩ dir with the sandwich's
+  hypotheses (zero pivots allowed), finite width via `netsor_master_vardim_real_pl`; P51 Theorem 1A's deterministic
+  step (`transpose_event_core`).
 - **P39 transposed-use bounds (task 114a, 2026-11-10).** Random backward independence, the norm's radial share and
   the limits' non-Gaussianity corrected to the reconciled statements (findings 2026-11-10); Lean cores of the ordered
   sandwich, the unordered bounds and the radial product bound (`claims.transpose_bounds`); executed counterexamples

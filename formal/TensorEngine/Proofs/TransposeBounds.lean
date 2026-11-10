@@ -1,6 +1,9 @@
 /- Proofs of the TransposeBounds claims (`tensor_engine/claims/transpose_bounds.py`), from
-   `Proofs/TransposeBounds/{Core,Limit,Width}.lean`. -/
+   `Proofs/TransposeBounds/{Core,Limit,Width,Event}.lean`. -/
 import TensorEngine.Generated.TransposeBounds
+import TensorEngine.Proofs.TransposeBounds.Event
+import TensorEngine.Proofs.TransposeBounds.LimitWitness
+import TensorEngine.Proofs.TransposeBounds.Width
 
 namespace TensorEngine
 
@@ -12,6 +15,11 @@ theorem transpose_sandwich_limit_identity_holds : transpose_sandwich_limit_ident
   refine ⟨TransposeBounds.sandwich_limit S ρ P hρ hk htr hord, fun n hn => ?_⟩
   obtain ⟨hZ, hX, -⟩ := TransposeBounds.sandwich_width S ρ P hρ hk htr hord n hn
   exact ⟨hZ, hX⟩
+
+theorem transpose_event_core_identity_holds : transpose_event_core_identity :=
+  ⟨fun S T Ξ Pc δ y p c ρ x q hρ hx hq0 hqx hadj hop hPc hgram hp hy hc =>
+    TransposeBounds.transpose_event_bound S T Ξ Pc δ y p c ρ x q hρ hx hq0 hqx hadj hop hPc hgram hp hy hc,
+    TransposeBounds.event_errors_le⟩
 
 theorem transpose_unordered_identity_holds : transpose_unordered_identity :=
   fun ξ dir X H q h hξ hd hq hh hHn => TransposeBounds.unordered ξ dir X H q h hξ hd hq hh hHn

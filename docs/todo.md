@@ -108,12 +108,15 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   logits is strictly positive without one (no such floor kind): Mixtral and Qwen3-MoE state it again.
   The act backward lower bounds pair phi'(z) with phi'(-z) on a Gaussian, but no input-law reading is stated for them
   (`positivity.READINGS` lists forward keys only): pre-existing, found in review.
-  Random backward independence (task 121): Lean has the ordered sandwich on the limit row map
-  (`transpose_sandwich_limit`) for a fixed moment-free program whose classes all grow. No graph reaches it: a
-  fixed-size loss input is a moment read fed back (its gradient), a growing one has no given gradient. Open: moment
-  feedback with deterministic limits, the fixed-size ends, then a per-source chronology guard. Depth is P51 Theorem
-  1A (unformalised): n >= C eps^-2 [L + log(L/delta)] at O(L) uses, bounded aspect ratio and consumers. The trained
-  reading and the norm's bounded radial share (P51 Theorem 1B) stay stated.
+  Random backward independence (task 121): Lean has the ordered sandwich on the engine's limit row map, at finite
+  width too (`transpose_sandwich_limit`), for a fixed moment-free program whose classes all grow. No graph reaches it:
+  a fixed-size loss input is a moment read fed back (its gradient), a growing one has no given gradient. Open: moment
+  feedback with deterministic limits, the fixed-size ends, then a per-source chronology guard (aliases, ties, copies
+  one source; forward, loss and reverse pass). Depth is P51 Theorem 1A: n >= C eps^-2 [L + log(L/delta)] at O(L) uses,
+  bounded aspect ratio and consumers; only its deterministic step is in Lean (`transpose_event_core`), missing Lemma 2
+  (adaptive Gaussian conditioning: T^T delta = p + P_S^perp Xi c, |c| = |delta|, Xi a fresh iid table), Lemma 3
+  (chi-square Gram tail with a 1/4-net, 2 9^r e^-u, the operator bound) and the union bound. The trained reading and the
+  norm's bounded radial share (P51 Theorem 1B, its LayerNorm subspace form) stay stated.
   The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
   stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
   uncorrelated gradient.
