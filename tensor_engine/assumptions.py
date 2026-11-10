@@ -674,9 +674,10 @@ CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(
     "sign, so the general quantity is the actual-transform optimizer-response fraction. With G = c x + R, E x^2 = 1, "
     "E x^4 <= kappa, the two-sided order q_1 |c| / sqrt(v + kappa c^2) <= |mu| <= q_2 |c| / sqrt(v) holds for R "
     "conditionally symmetric with small-ball bounds, or median zero and log-concave (not formalised); a nonzero median "
-    "costs an additive loss, and median zero with radial small-ball bounds alone fails (mu = c^2). The uniform "
-    "conditional-kernel bounds on h(t) = E sign(t + R) are necessary and sufficient for it. v is a variance scale only "
-    "under a tail-energy bound.",
+    "costs an additive loss, and median zero with radial small-ball bounds alone fails (mu = c^2). Uniformly over a "
+    "class of conditional remainder laws (every normalised x), that order with sign mu = sign c holds iff every law's "
+    "kernel h(t) = E sign(t + R) has h(0) = 0 and q_1 min(1, t/sqrt v) <= h(t), -h(-t) <= q_2 min(1, t/sqrt v) for t > 0, "
+    "up to the constant conversion q_1 = a/sqrt 2, q_2 = b. v is a variance scale only under a tail-energy bound.",
     consequence=("sign_response_sum",),
     special_cases=("sign_update_coherence", "gaussian_effective_positions"),
 )
@@ -702,7 +703,8 @@ TESTED_USE_NONCANCELLATION = Stated(
     "conditionally symmetric given x with small-ball (or log-concave, constant C) bounds, E x^4 <= kappa, and the "
     "response mu aligned with sign c within a rho <= |mu| <= b rho (that scalar bound is not formalised): E y^2 >= "
     "tau n + a^2 n (n - 1) rho^2 (tau = 1 for atomless laws, else 1/2), and Pr(y^2 >= lambda A_* D) >= "
-    "(1 - lambda)^2 / K_* with K_0 = (kappa + 3)/tau^2, K_* = K_0 + 2 sqrt K_0 + 3. Probability 1 - delta needs the "
+    "(1 - lambda)^2 / K_* for 0 < lambda < 1, with D = n + n^2 rho^2, A_* = min(tau/2, a^2), K_0 = (kappa + 3)/tau^2 and "
+    "K_* = K_0 + 2 sqrt K_0 + 3 (claim `sign_sum_small_ball`). Probability 1 - delta needs the "
     "coherent regime n/P_eff >= 4/(a^2 delta). Under dependence it needs a conditional-independence or aggregate "
     "covariance / fourth-moment certificate: scalar marginals, P_eff and a nonzero aggregate gradient do not imply "
     "it. A joint-law assumption on activations, backward signals and any data-dependent mixing weights.",
