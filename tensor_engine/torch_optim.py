@@ -38,6 +38,7 @@ from .torch_precond import TransformGroups
 
 DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
 DEFAULT_BETAS = (0.9, 0.99)      # the base betas of measured steps
+PROVED_STEP_BOUND = "proved_step_bound"      # a group key set by `torch_bridge.param_groups`: see `_validate_clocks`
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
@@ -57,6 +58,23 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
         return {**config, "sphere": False, "per": "matrix", "step": "raw"}
     config |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
     return config if manifold.constraint is None else {**config, "constraint": manifold.constraint}
+
+
+def validate_proved_step_bound(group):
+    """The floating-point side of `adam_clock_bound` (e), which is proved in real arithmetic: rendered beta2 > 0
+    (kappa h < 1) and eps >= sqrt(tiny) / (1 - beta2) in every dtype of the group (derivation: docs/findings_log.md)."""
+    name = group.get("name", "")
+    if not group["betas"][1] > 0:
+        raise ValueError(f"param group {name!r}: a proved step bound needs the rendered beta2 > 0, got {group['betas']}")
+    if group.get("eps") is None:
+        raise ValueError(f"param group {name!r}: a proved step bound needs the group's eps")
+    for p in group["params"]:
+        dtypes = {p.dtype, *([p.grad.dtype] if p.grad is not None else [])}
+        floor = max(math.sqrt(torch.finfo(dtype).tiny) for dtype in dtypes) / (1 - group["betas"][1])
+        if not group["eps"] >= floor:
+            raise ValueError(f"param group {name!r}: eps {group['eps']} is below sqrt(tiny) / (1 - beta2) = "
+                             f"{floor} in {sorted(map(str, dtypes))}: g^2 underflows in the second moment, "
+                             "outside the proved step bound")
 
 
 class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
@@ -114,10 +132,24 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
+        self._validate_clocks(group)
         self._validate_decay(group)
         self._validate_tangent(group)
         if group["constraint"] == "stiefel":
             self._project_stiefel(group)
+
+    @staticmethod
+    def _validate_clocks(group):
+        """Betas in [0, 1), eps >= 0; a group with a proved step bound also passes `validate_proved_step_bound`.
+        Runs each step (cheap): groups are plain dicts, and a later `.half()` changes the dtypes.
+        """
+        name = group.get("name", "")
+        if len(group["betas"]) != 2 or not all(0 <= beta < 1 for beta in group["betas"]):
+            raise ValueError(f"param group {name!r}: betas {group['betas']} must be two values in [0, 1)")
+        if group.get("eps") is not None and not group["eps"] >= 0:
+            raise ValueError(f"param group {name!r}: eps {group['eps']} must be >= 0")
+        if group.get(PROVED_STEP_BOUND):
+            validate_proved_step_bound(group)
 
     @staticmethod
     def _validate_tangent(group):
@@ -200,6 +232,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     @torch.no_grad()
     def step(self):
         for group in self.param_groups:
+            self._validate_clocks(group)
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")

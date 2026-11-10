@@ -74,6 +74,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                          f"schedules would read the step as independent examples): {IN_BATCH_SCORES.statement}")
     exposures = parameter_exposures(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
+    base = optimizer.base
     result = {}
     for name, r in d.params.items():
         if r.mu is None:         # frozen or untrained: no step
@@ -88,6 +89,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             scheduled = schedule(data, group, exposure=exposures[name],
+                                 betas=base.betas if base else None, eps=base.eps if base else None,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except ValueError as error:
             raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
@@ -1008,14 +1010,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     damped = eps is not None and eps > 0
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     ratio_rms_proved = _ratio_rms_proved(data, scale, memory, betas, eps, beta1, beta2, parameter_scale, eps_response)
-    equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1]
-    if data.second_moment_normalised and second_moves and not (equal_betas and damped):
-        # equal betas: S_t = 1 (adam_direction_bound (c)); adam_clock_bound (e): one clock keeps
-        # kappa = (1 - b2)/(1 - b1) < 1 of base betas 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and
-        # `torch_bridge.param_groups` renders only betas in [0, 1): 0 < h <= 1, kappa h < 1
-        one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        proved = ((ADAM_CLOCK_BOUND.name,) if one_slow_clock and damped and data.transform.step_form is StepForm.ADAM
-                  else ())
+    if data.second_moment_normalised and second_moves:
+        # adam_clock_bound (e) (kappa = (1 - b2)/(1 - b1) in (0, 1], so equal betas too): one clock, base betas
+        # 0 <= b1 <= b2 < 1 with b2 > 0, and `torch_bridge.param_groups` renders only betas in [0, 1) with b2 > 0
+        # (h <= 1, kappa h < 1)
+        one_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] <= betas[1] < 1 and betas[1] > 0
+        proved = (ADAM_CLOCK_BOUND.name,) if one_clock and damped and data.transform.step_form is StepForm.ADAM else ()
         assumptions.append(replace(MOVING_BETA_STEP_BOUND, proved=proved))
     scope = data.response_scope
     stays_stated = None         # why a stated law leaves this response with claims stated

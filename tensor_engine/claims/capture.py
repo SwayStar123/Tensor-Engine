@@ -28,6 +28,31 @@ CAPTURE_FRAME = Claim(
 """,
 )
 
+_F = "Real.sqrt (∑ i, ∑ l, g i l ^ 2)"
+
+ATTAINED_DAMPING_FLOOR = Claim(
+    name="attained_damping_floor",
+    used_by=("assumptions.ATTAINED_STEP_MAGNITUDE entails assumptions.NORMALISATION_FLOOR (`calculus.deduplicated` "
+             "drops the floor beside it at the same use)"),
+    statement=("For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0, "
+               "as `EngineOptimizer` requires): with ||g||_F > 0 (an attained step is nonzero), `attained step "
+               "magnitude`'s damping clause there, c eps <= ||g||_F for a share c > 0, is the `damped normalisation "
+               "floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c); with it `capture_frame`'s lower bound "
+               "(17/25)^2 ||g u||^2 / (||g||_F + eps)^2 on the executed direction's action is at least (17/25)^2 v0^2 "
+               "||g u||^2 / ||g||_F^2 for every u. Without ||g||_F > 0 the implication fails (g = 0, eps = 0)."),
+    terms=(),
+    entails=(("attained step magnitude", "damped normalisation floor"),),
+    lean_identity=f"""
+(∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c → 0 < {_F} →
+  (c * eps ≤ {_F} ↔ c / (1 + c) ≤ {_F} / ({_F} + eps)) ∧
+  (c * eps ≤ {_F} → ∀ u : Fin n → ℝ,
+    (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
+      ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2)) ∧
+¬ (∀ (m n : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c →
+  c * eps ≤ {_F} → c / (1 + c) ≤ {_F} / ({_F} + eps))
+""",
+)
+
 CAPTURE_DESCENT = Claim(
     name="capture_descent",
     used_by="capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents)",
@@ -165,6 +190,7 @@ TIED_COHERENCE = Claim(
 
 CLAIMS: tuple[Claim, ...] = (
     CAPTURE_FRAME,
+    ATTAINED_DAMPING_FLOOR,
     CAPTURE_DESCENT,
     LINEAR_MEAN_DECOMPOSITION,
     LEDGER_BOUND,

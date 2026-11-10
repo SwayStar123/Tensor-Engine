@@ -19,6 +19,23 @@ exactly lr L_j, L_j = (1 - beta^(K-j))/(1 - beta). Adam's ratio step is within [
 once 2 max(1/n, 1 - beta2) <= 3/128, M0 = 2(1 - b1^2)/(b2 - b1^2) (bounded along one slow clock). With curvature
 (a moving parameter) the lifetime is damped by a factor that grows with the horizon at fixed lr x curvature: the
 frozen premise, stated once in the innovation model, carries that.
+## 2026-11-10 — The moving-beta discharge needs an eps floor in floating point
+
+`adam_clock_bound` is real-arithmetic. Each executed step loses less than tiny = finfo(dtype).tiny of v (underflow, flush),
+so v misses <= tiny/(1 - b2); bias correction makes v_hat miss <= tiny/(1 - b2)^2; sqrt subadditivity then keeps the
+step within the real bound once eps >= sqrt(tiny)/(1 - b2) (underflow only shrinks m). Executed: fp32, eps 1e-30,
+g 1e-25 gave a step > 1e3 x the bound under PROVED, before the floor. Enforced in `param_groups` and `EngineOptimizer`.
+
+## 2026-11-10 — Three of the four "duplicate" assumptions are not entailed; Muon's capture never entailed attainment
+
+Task 118. Checked at the same use, through executed ops (`tests/test_entailment.py`):
+- the saturated Newton–Schulz branch does not imply `orthogonal_flat_spectrum`: singular values 1 (x4) and 1e-4 (x4)
+  keep half the directions in the branch, and the output's singular values are 0.765 vs 0.024. Only ||O||_F^2 ~ r follows;
+- balanced exposure contradicts `routed member selected every step` (selected at 0.231 of steps at N = 64, k = 2, P = 8);
+- `orthogonal input-covariance capture` => `attained step magnitude` (prose) was false: kappa_in is scale-free (gradient
+  scaled 1e-9 below eps: step 1.91 -> 0.081, capture 1.02 -> 1.007). Muon matrices now state attainment.
+- `attained step magnitude` does imply `damped normalisation floor` at `Ops.orthogonalise` (claim
+  `attained_damping_floor`): the one proved entailment. Net -0.17 instances per model, not the 0.5–0.9 estimated.
 
 ## 2026-11-10 — Independent gradients hold the decay radius only when centred
 

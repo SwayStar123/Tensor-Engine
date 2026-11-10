@@ -3,6 +3,15 @@
   `frozen_ratio_rms`, `sde_beta_clock_equivalence`. `filtered step RMS` and `linear step-diffusion response` proved per
   use for executed linear heavy-ball readouts; slow one-clock Adam's step RMS proved when base betas
   and eps are given. Beta clock kept and the slow-memory limit stay stated (kernel equivalence a special case).
+- **Proved entailment and descriptor betas (task 118, 2026-11-10).** `Stated.entails` needs a Lean claim and one
+  per-parameter rule drops the child (deduplicated, reported apart from rungs): `damped normalisation floor` beside
+  `attained step magnitude` (`attained_damping_floor`); the other three analysed pairs are not entailed, and Muon's
+  capture no longer hides attainment. Base betas / eps live on the descriptor and `Rule.base`, the only source of
+  executed betas; `adam_clock_bound` discharges the moving-beta bound there, with an eps floor against underflow.
+- **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
+  loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
+  exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
+  becomes a check as `PRIMITIVES` is built.
 - **P47 refutations (task 114d, 2026-11-10).** The batch / duration assumptions P47 refutes as stated now state
   the sharp version (susceptibility, sign CDF criterion, response law, corrector drift, slow / hybrid limits, risk
   transfer, RMS / lifetime / clock readings); mixed-clock Lion refused; counterexamples run through the executed
@@ -21,10 +30,6 @@
   clock transfer; frozen linear-filter second moments), FilterStates (fixed-memory stationary state; Adam entrance and
   bias-correction bounds), FilterWitnesses (centred finite-support law with negative Adam susceptibility at t = 2; sign
   response from the CDF on concrete laws). No diffusion limit; no discharges attached.
-- **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
-  loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
-  exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,
-  becomes a check as `PRIMITIVES` is built.
 - **P49 acted on (task 114f, 2026-11-10).** `spread attention` restated to its sufficient conditions. Theory (P49): in
   the limit, spread at the critical keys rate fails at t = 3; convergence at zeta_T. Executed, at fixed S and finite
   width: the third update resolved in sign only, and a finite-size K_eff drop, neither a refutation of asymptotic

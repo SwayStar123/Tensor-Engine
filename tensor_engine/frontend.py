@@ -815,9 +815,10 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, base_betas: tuple[float, float]) -> list[dict]:
+                     *, base_betas: tuple[float, float] | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
-        engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
+        engine-scaled lr, betas (``base_betas``), eps (``base_eps``, required where the rule scales it; both declared
+        on an ``optimizer`` instead if it has a base) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
         built, ratios = self._check_built_at(

@@ -41,7 +41,9 @@ def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
     """Fixed and growing vocabularies have equal coefficients; only Muon capture laws differ."""
     d_fixed, fixed = _rules(lookup_mlp(vocab_grows=False), opt)
     d_grows, grows = _rules(lookup_mlp(vocab_grows=True), opt)
-    assert {k: replace(r, capture=None) for k, r in grows.items()} == {k: replace(r, capture=None) for k, r in fixed.items()}
+    def coefficients(rules):    # the capture and the records deduplicated beside its premises differ by law
+        return {k: replace(r, capture=None, deduplicated=()) for k, r in rules.items()}
+    assert coefficients(grows) == coefficients(fixed)
     if opt is MUON:
         assert {r.capture.law for r in fixed.values()} == {Law.FRAME}
         assert {r.capture.law for r in grows.values()} == {Law.UNKNOWN}

@@ -35,10 +35,10 @@ import functools
 import math
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
+from .assumptions import NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _linear_map, _rank_cap, read_rank)
+                       _checked_rank, _linear_map, _rank_cap, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError
 from .exponents import ONE, Mono, mono_max, mono_min
@@ -547,8 +547,8 @@ UNIT_ROW_MOMENT = Stated(
     "fixed by its saturated branch's band, so a rows block's V is (1 - beta^t) / fan_in up to a band constant: the "
     "post-moment's eps is a guard set by its base constant and the step attains its magnitude. Read off exponents only "
     "where fan_out grows strictly slower than fan_in and R (`Orthogonal.unit_rows`): it holds once those have grown "
-    "past fan_out. Equal exponents (a fixed fan_out against a fixed R, d_ff against d) are not decided: attainment.",
-    entails=(ATTAINED_STEP_MAGNITUDE,))
+    "past fan_out. Equal exponents (a fixed fan_out against a fixed R, d_ff against d) are not decided. Its "
+    "guarded eps is not a proved `attained step magnitude`, which is stated beside it.")
 ENTRY_REWEIGHT_ALIGNED = Stated(
     "entry_reweight_aligned",
     "Q / sqrt(V) per entry of an aligned Q is rank one only if Q's entries share one magnitude (Newton-Schulz of a "
@@ -567,7 +567,7 @@ class PostSecondMoment(Wrapper):
     smaller, the inner's damped quantity (`SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
     cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
     flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
-    `attained step magnitude` unless V is deterministic (``inner_unit_rows``, `UNIT_ROW_MOMENT`). Vectors run the
+    `attained step magnitude` (a deterministic V, ``inner_unit_rows``, adds `UNIT_ROW_MOMENT`). Vectors run the
     inner's vector rule; the step correlation is the inner's, V read as slowly varying and even over blocks (Adam's
     approximation)."""
     inner: Transform = Orthogonal()
@@ -644,8 +644,9 @@ class PostSecondMoment(Wrapper):
         # the group's one eps: the inner's and sqrt(V)'s (`SHARED_DAMPING`)
         return (*(self.inner.damping or ()), self._root)
 
-    def needs_attained_step(self, capture_kept=True):
-        return not _entails_attainment(self.own_assumptions)    # its own eps damps the step whatever the inner
+    @property
+    def needs_attained_step(self):
+        return True     # its own eps damps the step whatever the inner
 
     def resolved(self, geometry):
         inner = self.inner.resolved(geometry)

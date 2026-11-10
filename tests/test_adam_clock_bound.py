@@ -10,11 +10,16 @@ import pytest
 import torch
 
 from tensor_engine import Mono
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
-from tensor_engine.calculus import Elementwise
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, Rung
+from tensor_engine.calculus import ADAM, Chain, Elementwise
 from tensor_engine.claims import ADAM_CLOCK_BOUND
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND, AdEMAMix, Corrected
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.solve import derive_for
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import PROVED_STEP_BOUND, EngineOptimizer
 
 
 def _steps(transform, gradients, betas, eps=0.0):
@@ -128,19 +133,22 @@ def test_the_clock_discharge_needs_a_positive_eps():
     assert proved(eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
 
 
-def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
-    """Equal betas give S_t = 1 (`adam_direction_bound` (c)) only where the step is defined: at eps = 0 a zero state
-    and g = 0 are 0/0 = nan on the executed step, so the bound stays stated without a positive eps."""
+def test_equal_betas_are_proved_at_a_positive_eps_only():
+    """Equal betas are kappa = 1 of `adam_clock_bound` (e): proved where it holds (b > 0, eps > 0), else stated: at
+    eps = 0 a zero state and g = 0 are 0/0 = nan on the executed step; at b = 0 the rendered b2 may be 0 (kappa h = 1)."""
     assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.9))[0])
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def stated(**kwargs):
-        return [s.proved for s in schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs).assumes
-                if s.name == MOVING_BETA_STEP_BOUND.name]
+    def proved(betas, **kwargs):
+        found = [s.proved for s in schedule(Elementwise(), scale, betas=betas, **kwargs).assumes
+                 if s.name == MOVING_BETA_STEP_BOUND.name]
+        assert len(found) == 1
+        return found[0]
 
-    assert stated() == [()]
-    assert stated(eps=0.0) == [()]
-    assert stated(eps=1e-8) == []
+    assert proved((0.9, 0.9)) == ()
+    assert proved((0.9, 0.9), eps=0.0) == ()
+    assert proved((0.9, 0.9), eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
+    assert proved((0.0, 0.0), eps=1e-8) == ()
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -256,3 +264,256 @@ def test_the_paper_warmups_do_not_restore_uniformity_in_the_duration():
         assert got >= lower
         finals.append(got)
     assert finals[1] > 20 * finals[0]
+
+
+# the shipped path: descriptor base betas -> `parameter_schedules` -> `parameterize` rules -> `param_groups` ->
+# `EngineOptimizer`, on a small model whose beta complements both scale with the duration (`one_minus_beta` ~ B / D)
+TRAINING = TrainingScale.weak_force()
+BASE = {"in": 8, "hidden": 6, "out": 4}
+
+
+def _ratios(tokens):
+    return {"width": 2.0, "depth": 1.0, "batch": 1.0, "tokens": tokens}
+
+
+def _shipped(optimizer, tokens=4.0, dtype=torch.float64):
+    """(rules, engine groups) for ``optimizer`` on the small mlp, the groups read from the descriptor's base."""
+    graph = mlp(depth=1)
+    d = derive_for(graph, optimizer)
+    rules = parameterize(d, optimizer, training=TRAINING)
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, Shape(BASE, _ratios(tokens), {})).to(dtype)
+    return rules, model, param_groups(model, 1e-3, optimizer=optimizer)
+
+
+def _bound_rungs(rules):
+    """The rung of `MOVING_BETA_STEP_BOUND` at every stepped parameter."""
+    return {rule.param: s.rung for rule in rules.values() if rule.status is Status.STEPPED
+            for s in rule.assumes if s.name == MOVING_BETA_STEP_BOUND.name}
+
+
+def _clock_hypotheses(group):
+    """`adam_clock_bound` (e)'s hypotheses on the executed group's constant rendered betas and eps."""
+    a, b = group["betas"]
+    h, kappa = 1 - a, (1 - b) / (1 - a)
+    return 0 < kappa <= 1 and 0 < h <= 1 and kappa * h < 1 and group["eps"] >= 0
+
+
+def _run(model, groups, history):
+    """Step an `EngineOptimizer` on the gradient history (every entry of every parameter gets g_t): the largest
+    entry of the last step per unit lr (0 at the first step of a zero gradient with eps 0 is nan)."""
+    optimizer = EngineOptimizer(groups)
+    last = 0.0
+    for g in history:
+        before = {k: p.detach().clone() for k, p in model.params.items()}
+        for p in model.params.values():
+            p.grad = torch.full_like(p, g)
+        optimizer.step()
+        lrs = {group["name"]: group["lr"] for group in groups}
+        last = max(((p.detach() - before[k]).abs().max() / lrs[k]).item() if not torch.isnan(p).any() else math.nan
+                   for k, p in model.params.items())
+    return last
+
+
+def test_the_descriptors_base_betas_prove_the_moving_beta_bound_through_the_shipped_path():
+    """ADAM at base betas (0.9, 0.999), eps 1e-8, both on the duration clock: every stepped parameter's bound is proved
+    exactly where `adam_clock_bound` (e)'s hypotheses hold on its executed group, and the step on the extremal history
+    stays below kappa^-1/2 (kappa = 1/10 at the rendered betas, which the rule's factor keeps)."""
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8))
+    rungs = _bound_rungs(rules)
+    assert set(rungs) == {group["name"].rsplit("__", 1)[0] for group in groups}
+    assert all(_clock_hypotheses(group) for group in groups)
+    assert set(rungs.values()) == {Rung.PROVED}
+    a, b = groups[0]["betas"]
+    assert (a, b) == pytest.approx((1 - 0.1 / 4, 1 - 0.001 / 4))
+    got = _run(model, groups, _extremal(a, b, 400))
+    assert got == pytest.approx(math.sqrt(_cs_squared(a, b, 400)), rel=1e-6)
+    assert got <= ((1 - b) / (1 - a)) ** -0.5
+
+
+def _rung_of_the_bound(optimizer):
+    return set(_bound_rungs(_shipped(optimizer)[0]).values())
+
+
+def test_eps_zero_stays_stated_and_executes_to_nan():
+    """Base eps 0: stated (a zero state and gradient are 0/0 on the executed step); the same group at eps > 0 is
+    proved and its zero-gradient step is 0."""
+    stated = ADAM.with_base((0.9, 0.999), 0.0)
+    rules, model, groups = _shipped(stated)
+    assert set(_bound_rungs(rules).values()) == {Rung.STATED}
+    assert math.isnan(_run(model, groups, [0.0]))
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8))
+    assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    assert _run(model, groups, [0.0]) == 0.0
+
+
+@pytest.mark.parametrize("betas", [(0.9, 0.8), (0.9, 0.81), (0.7, 0.55)])
+def test_betas_outside_the_clock_box_stay_stated_and_the_step_outgrows_it(betas):
+    """b1 >= b2 at a duration ratio 1/2 (the complements double, so the rendered b2 <= b1^2, `adam_clock_bound` (c)): the
+    bound stays stated, and the executed step on the extremal history exceeds the proved case's bound kappa^-1/2 =
+    sqrt(10) tenfold (at its closed form S_t, still growing)."""
+    rules, model, groups = _shipped(ADAM.with_base(betas, 1e-8), tokens=0.5)
+    assert set(_bound_rungs(rules).values()) == {Rung.STATED}
+    a, b = groups[0]["betas"]
+    assert not _clock_hypotheses(groups[0]) and b <= a * a
+    got = _run(model, groups, _extremal(a, b, 200))
+    assert got == pytest.approx(math.sqrt(_cs_squared(a, b, 200)), rel=1e-6) and got > 10 * math.sqrt(10)
+
+
+def test_a_second_moment_of_another_clock_or_family_stays_stated():
+    """The descriptor's base betas never discharge a step that is not Adam's per-entry one."""
+    for transform in (Elementwise(moment="rows"), Corrected(Elementwise()), AdEMAMix()):
+        rules, _, _ = _shipped(Chain(transform).with_base((0.9, 0.999), 1e-8))
+        assert set(_bound_rungs(rules).values()) == {Rung.STATED}, transform
+
+
+@pytest.mark.parametrize("memory", [1000.0, 10.0])
+def test_ademamix_slow_bound_stays_stated_and_is_executed_unbounded_only_past_mu_kappa_2(memory):
+    """Base betas (0.8, 0.99) at a duration ratio 1/2, kappa = 1/20 rendered: at memory 1000 (mu kappa = 50 >= 2) the
+    forward-decaying history takes the executed step past 20 along the Lean mirror; at memory 10 (mu kappa = 1/2) it stays
+    below `ademamix_slow_moment` (d)'s bound. Both keep the slow-moment bound and the moving-beta bound stated (no
+    discharge covers AdEMAMix)."""
+    transform = AdEMAMix(alpha=5.0, memory=memory)
+    rules, model, groups = _shipped(Chain(transform).with_base((0.8, 0.99), 1e-8), tokens=0.5)
+    for name in (ADEMAMIX_SLOW_BOUND.name, MOVING_BETA_STEP_BOUND.name):
+        assert {s.rung for rule in rules.values() if rule.status is Status.STEPPED
+                for s in rule.assumes if s.name == name} == {Rung.STATED}
+    a, b = groups[0]["betas"]
+    c = 1 - (1 - a) / memory
+    history = [1e6 * (b / c) ** k for k in range(1500)]
+    got = _run(model, groups, history)
+    assert got == pytest.approx(_ademamix_dir(history, a, c, b, 5.0, 1e-8)[-1], rel=1e-6)
+    if memory * (1 - b) / (1 - a) >= 2:
+        assert c * c > b and got > 20
+    else:
+        assert c * c < b and got <= math.sqrt(_K(a, b)) + 5.0 * math.sqrt(_K(c, b))
+
+
+def test_the_rules_recorded_base_is_the_only_source_of_the_executed_betas():
+    """The groups render from the base the derivation's claims were made at (`Rule.base`): another descriptor's base (eps
+    0, b2 <= b1^2), a base mutated after `parameterize`, and base_betas / base_eps beside it are all refused (each would
+    run the proved bound at a step that is NaN or grows without bound), and a rule without a recorded base needs base_betas."""
+    graph = mlp(depth=1)
+    declared = ADAM.with_base((0.9, 0.999), 1e-8)
+    d = derive_for(graph, declared)
+    rules = parameterize(d, declared, training=TRAINING)
+    model = GraphModel(graph, d, rules, Shape(BASE, _ratios(0.5), {})).double()
+    for other in (ADAM.with_base((0.9, 0.999), 0.0), ADAM.with_base((0.9, 0.81), 1e-8)):
+        with pytest.raises(ValueError, match="rule was derived at"):
+            param_groups(model, 1e-3, optimizer=other)
+    mutated = ADAM.with_base((0.9, 0.999), 1e-8)
+    mutated.base = ADAM.with_base((0.9, 0.81), 0.0).base
+    with pytest.raises(ValueError, match="rule was derived at"):
+        param_groups(model, 1e-3, optimizer=mutated)
+    with pytest.raises(ValueError, match="omit base_betas"):
+        param_groups(model, 1e-3, optimizer=declared, base_betas=(0.9, 0.81))
+    with pytest.raises(ValueError, match="omit base_betas"):
+        param_groups(model, 1e-3, 0.0, optimizer=declared)
+    groups = param_groups(model, 1e-3, optimizer=declared)
+    assert all(group["eps"] > 0 and _clock_hypotheses(group) for group in groups)
+    plain = parameterize(derive_for(graph, ADAM), ADAM, training=TRAINING)
+    unrecorded = GraphModel(graph, d, plain, Shape(BASE, _ratios(0.5), {}))
+    with pytest.raises(ValueError, match="base_betas is required"):
+        param_groups(unrecorded, 1e-3, 1e-8, optimizer=ADAM)
+    with pytest.raises(ValueError, match="declares a base the rule was not derived at"):
+        param_groups(unrecorded, 1e-3, optimizer=declared)
+    assert set(_bound_rungs(plain).values()) == {Rung.STATED}
+
+
+def test_a_base_without_eps_is_refused():
+    with pytest.raises(TypeError):
+        ADAM.with_base((0.9, 0.999))
+    with pytest.raises(ValueError, match="eps"):
+        ADAM.with_base((0.9, 0.999), -1e-8)
+
+
+@pytest.mark.parametrize("betas, eps", [((1.0, 1.0), 1e-8), ((-0.1, 0.5), 1e-8), ((0.9, 1.5), 1e-8), ((0.9, 0.99), -1.0)])
+def test_the_engine_optimizer_refuses_groups_outside_the_clock_domain(betas, eps):
+    """Hand-edited groups run NaN (betas 1) or a growing state: refused at construction and, if edited, at the step."""
+    _, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8))
+    bad = [{**group, "betas": betas, "eps": eps} for group in groups]
+    with pytest.raises(ValueError, match="betas|eps"):
+        EngineOptimizer(bad)
+    optimizer = EngineOptimizer(groups)
+    for p in model.params.values():
+        p.grad = torch.ones_like(p)
+    optimizer.param_groups[0].update(betas=betas, eps=eps)
+    with pytest.raises(ValueError, match="betas|eps"):
+        optimizer.step()
+
+
+def _stated_groups(eps, dtype):
+    """The same model and betas with no declared base, so the bound is only stated and groups carry no floor."""
+    graph = mlp(depth=1)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM, training=TRAINING)
+    model = GraphModel(graph, d, rules, Shape(BASE, _ratios(4.0), {})).to(dtype)
+    return rules, model, param_groups(model, 1e-3, eps, optimizer=ADAM, base_betas=(0.9, 0.999))
+
+
+def test_an_eps_below_the_dtype_floor_is_refused_where_the_bound_is_proved_and_runs_where_it_is_stated():
+    """fp32 at eps 1e-30, g = 1e-25: g^2 = 1e-50 underflows, V = 0 and the step is m_hat / eps, far past kappa^-1/2."""
+    with pytest.raises(ValueError, match="underflows"):
+        _shipped(ADAM.with_base((0.9, 0.999), 1e-30), dtype=torch.float32)
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8), dtype=torch.float32)
+    assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    assert all(group[PROVED_STEP_BOUND] for group in groups)
+    with pytest.raises(ValueError, match="underflows"):
+        EngineOptimizer([{**group, "eps": 1e-30} for group in groups])
+    rules, model, groups = _stated_groups(1e-30, torch.float32)
+    assert set(_bound_rungs(rules).values()) == {Rung.STATED}
+    assert not any(PROVED_STEP_BOUND in group for group in groups)
+    a, b = groups[0]["betas"]
+    assert _run(model, groups, [1e-25] * 3) > 1e3 * ((1 - b) / (1 - a)) ** -0.5
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_at_the_eps_floor_an_underflowing_gradient_stays_within_the_bound(dtype):
+    """At eps = sqrt(tiny) / (1 - b2) (rendered) the executed step on g^2 below tiny is within kappa^-1/2."""
+    probe = _shipped(ADAM.with_base((0.9, 0.999), 1.0), dtype=dtype)[2]
+    b2 = probe[0]["betas"][1]
+    base_eps = math.sqrt(torch.finfo(dtype).tiny) / (1 - b2) / probe[0]["eps"]
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), base_eps), dtype=dtype)
+    assert all(_clock_hypotheses(group) for group in groups)
+    a, b = groups[0]["betas"]
+    g = math.sqrt(torch.finfo(dtype).tiny) / 8
+    assert torch.tensor(g, dtype=dtype) ** 2 < torch.finfo(dtype).tiny
+    # 1e-2: the step is a few rounded ops (unit roundoff 2^-8 in bf16, 2^-24 in fp32), so it may exceed the real bound
+    assert _run(model, groups, [g] * 3) <= (1 + 1e-2) * ((1 - b) / (1 - a)) ** -0.5
+
+
+def test_a_later_dtype_conversion_below_the_floor_is_refused_at_the_step():
+    """eps 1e-8 clears fp32's floor (~4e-16 at the rendered b2) but not fp16's (sqrt(tiny) = 8e-3): `.half()` after
+    construction is caught at the step."""
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8), dtype=torch.float32)
+    optimizer = EngineOptimizer(groups)
+    model.half()
+    for p in model.params.values():
+        p.grad = torch.ones_like(p)
+    with pytest.raises(ValueError, match="underflows"):
+        optimizer.step()
+
+
+def test_equal_betas_are_proved_and_bounded_by_one_and_refused_below_the_floor():
+    """(0.9, 0.9) at eps 1e-8: PROVED, the executed step stays within kappa^-1/2 = 1; at eps 1e-30 in fp32 the floor
+    refuses it (g = 1e-25 would step m_hat / eps)."""
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.9), 1e-8), tokens=1.0)
+    assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    a, b = groups[0]["betas"]
+    assert a == b and all(_clock_hypotheses(group) for group in groups)
+    assert _run(model, groups, _extremal(a, b, 400)) <= 1 + 1e-9
+    with pytest.raises(ValueError, match="underflows"):
+        _shipped(ADAM.with_base((0.9, 0.9), 1e-30), dtype=torch.float32)
+
+
+def test_param_groups_refuse_a_rendered_beta2_of_zero():
+    """Equal base betas 1/2 at half the tokens render (0, 0): kappa h = 1, outside `adam_clock_bound` (e)."""
+    with pytest.raises(ValueError, match="rendered beta2 > 0"):
+        _shipped(ADAM.with_base((0.5, 0.5), 1e-8), tokens=0.5)
+
+
+def test_a_proved_group_with_a_rendered_beta2_of_zero_is_refused():
+    """kappa h < 1 of `adam_clock_bound` (e) fails at b2 = 0, which `param_groups` could render from a factor."""
+    group = {"params": [torch.zeros(1)], "direction": "adam", "betas": (0.5, 0.0), "eps": 1.0, PROVED_STEP_BOUND: True}
+    with pytest.raises(ValueError, match="beta2 > 0"):
+        EngineOptimizer([group])

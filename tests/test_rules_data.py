@@ -364,7 +364,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 19
+    assert data["schema_version"] == 20
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -809,3 +809,69 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
         export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})
+
+
+def test_a_rules_declared_base_round_trips_and_keeps_its_proved_bound():
+    from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, Rung
+    from tensor_engine.sde import TrainingScale
+    optimizer = ADAM.with_base((0.9, 0.999), 1e-8)
+    graph = mlp(depth=1)
+    derivation = derive_for(graph, optimizer)
+    training = TrainingScale.weak_force()
+    rules = parameterize(derivation, optimizer, training=training)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=optimizer, training=training,
+                                           base_sizes={"width": 8, "batch": 1, "tokens": 1})))
+    loaded = load_rules(data).rules
+    assert {n: r.base for n, r in loaded.items()} == {n: r.base for n, r in rules.items()}
+    assert all(r.base.betas == (0.9, 0.999) and r.base.eps == 1e-8 for r in loaded.values())
+    rungs = {s.rung for r in loaded.values() for s in r.assumes if s.name == MOVING_BETA_STEP_BOUND.name}
+    assert rungs == {Rung.PROVED}
+
+
+def _muon_export():
+    derivation = derive_for(mlp(depth=1), MUON)
+    rules = parameterize(derivation, MUON)
+    return derivation, rules, json.loads(json.dumps(export_rules(derivation, rules, optimizer=MUON,
+                                                                 base_sizes={"width": 32})))
+
+
+def test_deduplicated_records_round_trip_with_their_parent_and_claim():
+    derivation, rules, data = _muon_export()
+    assert derivation.deduplicated
+    loaded = load_rules(data).rules
+    assert loaded == rules
+    for name, records in derivation.deduplicated.items():
+        assert loaded[name].deduplicated == records
+        exported = data["parameters"][name]["deduplicated"]
+        assert [(r["child"]["name"], r["parent"]["name"], r["claim"]) for r in exported] == [
+            (r.child.name, r.parent.name, r.claim) for r in records]
+        assert loaded[name].capture.stated == rules[name].capture.stated
+        assert {r.child for r in records} & set(loaded[name].capture.stated) == set()
+
+
+@pytest.mark.parametrize("tamper,message", [
+    (lambda record, parameter: parameter["rests_on"].remove(record["parent"]), "not in the parameter's rests_on"),
+    (lambda record, parameter: record.update(claim="capture_frame"), "does not declare"),
+    (lambda record, parameter: record.update(claim="no_such_claim"), "does not declare"),
+    (lambda record, parameter: record["child"].update(name="another assumption"), "does not declare"),
+    (lambda record, parameter: parameter["rests_on"].append(record["child"]), "yet in the parameter's rests_on"),
+])
+def test_a_tampered_deduplicated_record_is_refused(tamper, message):
+    derivation, _, data = _muon_export()
+    name = next(iter(derivation.deduplicated))
+    parameter = data["parameters"][name]
+    tamper(parameter["deduplicated"][0], parameter)
+    with pytest.raises(ValueError, match=message):
+        load_rules(data)
+
+
+@pytest.mark.parametrize("evidence", [{"proved": ["capture_frame"]}, {"irreducible": "a fact"}])
+def test_a_parent_with_evidence_that_does_not_discharge_the_child_is_refused(evidence):
+    derivation, _, data = _muon_export()
+    parameter = data["parameters"][next(iter(derivation.deduplicated))]
+    record = parameter["deduplicated"][0]
+    parent = next(item for item in parameter["rests_on"] if item == record["parent"])
+    parent.update(evidence)
+    record["parent"].update(evidence)
+    with pytest.raises(ValueError, match="orphaned"):
+        load_rules(data)

@@ -6,8 +6,7 @@ from functools import cache
 import pytest
 
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Rung, Stated
-from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE
+from tensor_engine.assumptions import Rung, Stated
 from tensor_engine.claims import CLAIMS
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
@@ -31,10 +30,8 @@ def by_rung(data):
 @pytest.mark.parametrize("graph, optimizer", MODELS + CAPTURE_MODELS)
 def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     d, rules_list = derived(graph, optimizer)
-    _, rests, deduplicated = reach.analyse(f"grid:{graph} / {optimizer} / default")
-    data = {name: {"params": sorted(set(rests.get(name, {"params": ()})["params"])
-                                    | set(deduplicated.get(name, {"params": ()})["params"]))}
-            for name in rests.keys() | deduplicated.keys()}
+    _, analysed = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    data = analysed["stated"]
     assert {s.name for s in d.stated} <= data.keys()
     for param, items in d.param_stated.items():
         for s in items:
@@ -55,7 +52,9 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
                                   *(s for capture in d.capture.values() for s in capture.stated),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
-    assert reach.unchecked(rests) == sum(1 for name, s in stated.items() if s.rung is Rung.STATED and name in rests)
+    assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
+    dropped = {(param, record.child.name) for param, records in d.deduplicated.items() for record in records}
+    assert {(param, name) for name, a in analysed["deduplicated"].items() for param in a["params"]} == dropped
 
 
 def test_models_are_the_grid_and_rank_labels():
@@ -75,12 +74,10 @@ def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp
     monkeypatch.setattr(reach, "models", lambda golden_only: [f"grid:{label}" for label in LABELS[:2]])
     path = tmp_path / "reach.json"
     reach.main(["--golden-only", "--jobs", "1", "--json", str(path)])
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    dump = saved["rests"]
-    assert dump.keys() == saved["deduplicated"].keys() == {f"grid:{label}" for label in LABELS[:2]}
+    dump = json.loads(path.read_text(encoding="utf-8"))
+    assert dump.keys() == {f"grid:{label}" for label in LABELS[:2]}
     for model, data in dump.items():
-        _, rests, deduplicated = reach.analyse(model)
-        assert (data, saved["deduplicated"][model]) == (rests, deduplicated)
+        assert data == json.loads(json.dumps(reach.analyse(model)[1]))
     out = capsys.readouterr().out
     assert "corpus: skipped (--golden-only)" in out
     assert all(f"| {model} |" in out for model in dump)
@@ -127,17 +124,17 @@ def test_evidence_that_does_not_discharge_the_assumption_raises(evidence):
     d, rules_list = derived("attn_plain", "adam")
     moved, moved_rules = _move(d, rules_list, _first_stated(d), **evidence)
     with pytest.raises(ValueError, match="registered claim|does not declare|not a validate function"):
-        reach.describe(reach.rests_on(moved, moved_rules)[0])
+        reach.describe(reach.rests_on(moved, moved_rules))
 
 
 def test_a_claim_that_declares_the_discharge_moves_exactly_that_one(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list)[0])
+    before = reach.describe(reach.rests_on(d, rules_list))
     target = _first_stated(d)
     name = next(iter(CLAIMS))
     monkeypatch.setitem(CLAIMS, name, replace(CLAIMS[name], discharges=(target.name,)))
     moved, moved_rules = _move(d, rules_list, target, proved=(name,))
-    after = reach.describe(reach.rests_on(moved, moved_rules)[0])
+    after = reach.describe(reach.rests_on(moved, moved_rules))
     assert {n for n in before if before[n] != after[n]} == {target.name}
     assert after[target.name]["rung"] == Rung.PROVED
     expected = by_rung(before)
@@ -149,21 +146,21 @@ def test_a_claim_that_declares_the_discharge_moves_exactly_that_one(monkeypatch)
 
 def test_a_declared_check_still_counts_unchecked_at_this_head(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list)[0])
+    before = reach.describe(reach.rests_on(d, rules_list))
     target = _first_stated(d)
     monkeypatch.setattr(validate.conformance, "checks", (target.name,), raising=False)
     moved, moved_rules = _move(d, rules_list, target, check="conformance")
-    after = reach.describe(reach.rests_on(moved, moved_rules)[0])
+    after = reach.describe(reach.rests_on(moved, moved_rules))
     assert after[target.name]["rung"] == Rung.CHECKED
     assert reach.unchecked(after) == reach.unchecked(before)
 
 
 def test_one_irreducible_assumption_moves_exactly_that_one():
     d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list)[0])
+    before = reach.describe(reach.rests_on(d, rules_list))
     target = _first_stated(d)
     moved, moved_rules = _move(d, rules_list, target, irreducible="a fact about the data")
-    after = reach.describe(reach.rests_on(moved, moved_rules)[0])
+    after = reach.describe(reach.rests_on(moved, moved_rules))
     assert after.keys() == before.keys()
     assert after[target.name]["rung"] == Rung.IRREDUCIBLE
     changed = {name for name in before if before[name] != after[name]}
@@ -177,8 +174,8 @@ def test_one_irreducible_assumption_moves_exactly_that_one():
 
 def test_every_family_reported_is_in_the_inventory():
     for label in LABELS:
-        _, data, _ = reach.analyse(f"grid:{label}")
-        assert {a["family"] for a in data.values()} <= set(reach.inventory())
+        _, data = reach.analyse(f"grid:{label}")
+        assert {a["family"] for a in data["stated"].values()} <= set(reach.inventory())
 
 
 def test_an_instance_matching_no_family_raises():
@@ -196,11 +193,12 @@ def test_prefix_instances_resolve_to_their_longest_family(monkeypatch):
 def test_compare_reports_the_difference_of_two_dumps():
     dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
     before = {"m": dumps[0], "gone": dumps[1]}
-    after = {"m": {name: dict(a, rung=Rung.PROVED.value) for name, a in dumps[0].items()}, "new": dumps[1]}
+    after = {"m": {"stated": {name: dict(a, rung=Rung.PROVED.value) for name, a in dumps[0]["stated"].items()},
+                   "deduplicated": {}}, "new": dumps[1]}
     text = reach.compare(before, after)
-    assert f"| m | {reach.unchecked(before['m'])} | {reach.unchecked(after['m'])} |" in text
-    assert f"| gone | {reach.unchecked(before['gone'])} | - |" in text
-    assert f"| new | - | {reach.unchecked(after['new'])} |" in text
+    assert f"| m | {reach.unchecked(before['m']['stated'])} | {reach.unchecked(after['m']['stated'])} |" in text
+    assert f"| gone | {reach.unchecked(before['gone']['stated'])} | - |" in text
+    assert f"| new | - | {reach.unchecked(after['new']['stated'])} |" in text
     h0, h1 = reach.headline(before), reach.headline(after)
     assert f"| unchecked | {h0['unchecked']} | {h1['unchecked']} |" in text
     assert h1["unchecked"] < h0["unchecked"]
@@ -211,11 +209,11 @@ def test_compare_reports_the_difference_of_two_dumps():
 def test_capture_premises_are_attributed_to_their_parameters():
     d, _ = derived("mlp2_relu", "muon")
     assert d.capture
-    _, data, _ = reach.analyse("grid:mlp2_relu / muon / default")
+    _, data = reach.analyse("grid:mlp2_relu / muon / default")
     for param, capture in d.capture.items():
         assert capture.stated
         for s in capture.stated:
-            assert param in data[s.name]["params"]
+            assert param in data["stated"][s.name]["params"]
 
 
 def dump_of(*entries):
@@ -223,8 +221,8 @@ def dump_of(*entries):
     name = next(n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK))
     dump = {}
     for model, instance, params in entries:
-        dump.setdefault(model, {})[name.removesuffix(reach.PREFIX_MARK) + instance] = {
-            "rung": Rung.STATED.value, "family": name, "params": params}
+        dump.setdefault(model, {"stated": {}, "deduplicated": {}})["stated"][
+            name.removesuffix(reach.PREFIX_MARK) + instance] = {"rung": Rung.STATED.value, "family": name, "params": params}
     return name, dump
 
 
@@ -238,7 +236,7 @@ def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
     rows = reach.family_reach(dump)
     assert rows.keys() == set(reach.inventory())
     assert all(not e["models"] and not e["params"] for f, e in rows.items() if f != name)
-    text = reach.report(dump, {}, True)
+    text = reach.report(dump, True)
     unexercised = [f for f in reach.inventory() if f != name]
     assert unexercised
     for f in unexercised:
@@ -246,17 +244,8 @@ def test_every_inventory_family_has_a_row_and_unexercised_ones_are_marked():
 
 
 def test_compare_reports_a_family_removed_from_the_inventory():
-    dump = {"m": {"gone assumption": {"rung": "stated", "family": "gone assumption", "params": ["w"]}}}
-    other = {"m": {}}
+    dump = {"m": {"stated": {"gone assumption": {"rung": "stated", "family": "gone assumption", "params": ["w"]}},
+                  "deduplicated": {}}}
+    other = {"m": {"stated": {}, "deduplicated": {}}}
     out = reach.compare(dump, other)
     assert "| gone assumption (removed from the inventory) | 1 | - |" in out
-
-
-def test_an_assumption_another_stated_one_entails_is_reported_as_deduplicated_not_as_resting():
-    """Muon's orthogonal capture entails attained step magnitude (`Stated.entails`) on the matrices it states beside;
-    only the biases, which state it unentailed, count as resting on it."""
-    _, rests, deduplicated = reach.analyse("grid:mlp2_relu / muon / default")
-    assert ATTAINED_STEP_MAGNITUDE in ORTHOGONAL_INPUT_CAPTURE.entails
-    name = ATTAINED_STEP_MAGNITUDE.name
-    assert ORTHOGONAL_INPUT_CAPTURE.name in rests and name in deduplicated and name in rests
-    assert not set(deduplicated[name]["params"]) & set(rests[name]["params"])

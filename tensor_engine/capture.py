@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .assumptions import Choice, ExactRank, Stated
+from .assumptions import NORMALISATION_FLOOR, Choice, ExactRank, Stated
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -108,6 +108,7 @@ class Capture:
     persistence: Obligation
     depth: Obligation | None          # None: not in a block repeated along a growing depth
     law_stated: tuple[Stated, ...] = ()
+    deduplicated: tuple[Stated, ...] = ()     # premises dropped beside a parent (`Derivation.deduplicated`)
 
     @property
     def obligations(self) -> tuple[tuple[str, Obligation], ...]:
@@ -117,24 +118,16 @@ class Capture:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return tuple(dict.fromkeys(
+        return tuple(s for s in dict.fromkeys(
             (*self.law_stated, *(s for _, part in self.obligations
-              if part.outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) for s in part.stated))))
+              if part.outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) for s in part.stated)))
+            if s not in self.deduplicated)
 
 
 OWN_FRAME_GAP = Stated(
     "own-frame gap",
     "The update's own inputs satisfy C >= c (tr C / r) P_S on a bounded-rank range S, with c bounded below.",
     consequence=("capture_frame",))
-NORMALISATION_FLOOR = Stated(
-    "damped normalisation floor",
-    "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
-    "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
-    "magnitude`, which every capture bound carries (claim `capture_frame`). With eps = e c_n, e > 0, on the scale "
-    "c_n of Y's relative Frobenius scale s = lim ||Y||_F / c_n (if that limit exists), it holds exactly when s > 0 "
-    "(eventually v0 = s / (s + 2 e); at s = 0 the ratio tends to 0; claim `damping_floor_limit`; zero damping has no "
-    "such converse); it says nothing of the frame, filter or overlap premises.",
-    consequence=("capture_frame",), special_cases=("damping_floor_limit",))
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.",

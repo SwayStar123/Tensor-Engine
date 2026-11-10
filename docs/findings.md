@@ -11,6 +11,9 @@ spread with a largest weight keys^(-1+o(1)); converged scores need not spread: a
 
 Over growing heads the exponents read head averages, which converge; maxima over heads grow polylogarithmically
 (`head-averaged scores`, [log](findings_log.md#2026-11-10--uniform-head-scores-are-refuted-as-stated-head-averages-converge-maxima-over-heads-grow-polylogarithmically)).
+Entailment between stated assumptions counts only with a Lean implication at the same use; of the four analysed
+duplicates only `attained step magnitude` => `damped normalisation floor` holds, and Muon's capture never entailed
+attainment ([log](findings_log.md#2026-11-10--three-of-the-four-duplicate-assumptions-are-not-entailed-muons-capture-never-entailed-attainment)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
@@ -552,6 +555,8 @@ before they are relied on.
 
 - [float32 optimizer states drift the executed beta from the rendered clock at long horizons](findings_log.md#2026-11-10--float32-optimizer-states-drift-the-executed-beta-from-the-rendered-clock-at-long-horizons)
 - [The frozen-filter readings are exact for heavy ball and bracketed for slow one-clock Adam](findings_log.md#2026-11-10--the-frozen-filter-readings-are-exact-for-heavy-ball-and-bracketed-for-slow-one-clock-adam)
+- [The moving-beta discharge needs an eps floor in floating point](findings_log.md#2026-11-10--the-moving-beta-discharge-needs-an-eps-floor-in-floating-point)
+- [Three of the four "duplicate" assumptions are not entailed; Muon's capture never entailed attainment](findings_log.md#2026-11-10--three-of-the-four-duplicate-assumptions-are-not-entailed-muons-capture-never-entailed-attainment)
 - [Independent gradients hold the decay radius only when centred](findings_log.md#2026-11-10--independent-gradients-hold-the-decay-radius-only-when-centred)
 - [Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative](findings_log.md#2026-11-10--centring-does-not-make-adams-susceptibility-positive-a-centred-three-point-law-makes-it-negative)
 - [Sign's susceptibility exists iff the filtered state's law has a positive density at zero](findings_log.md#2026-11-10--signs-susceptibility-exists-iff-the-filtered-states-law-has-a-positive-density-at-zero)
