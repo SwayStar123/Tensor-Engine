@@ -16,6 +16,7 @@ import sys
 
 import numpy as np
 import sympy as sp
+from scipy.interpolate import CubicSpline
 from scipy.optimize import linprog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
@@ -29,6 +30,17 @@ GRID = tuple(verdicts.STEP * np.arange(-3, 4))    # W's registered grid as offse
 LAWS = ("cubic", "quartic", "edge", "diverge")
 X = np.linspace(GRID[0], GRID[-1], 241)    # argmin scan and anchor points (step 1/80 octave)
 LAW_OFFSETS = tuple(coupled_optimum.law_offsets())
+
+
+def not_a_knot(grid):
+    """p38's object, the not-a-knot spline's cardinal pieces on ``grid``: pieces × ascending power × points."""
+    return CubicSpline(grid, np.eye(len(grid))).c[::-1].transpose(1, 0, 2)
+
+
+def not_a_knot_optimum(grid, curve):
+    """The global argmin over the grid's span of the not-a-knot spline through ``curve`` (an end allowed)."""
+    spline = CubicSpline(grid, curve)
+    return float(min([grid[0], grid[-1], *spline.derivative().roots(extrapolate=False)], key=spline))
 
 
 def slope_weights(count):
@@ -56,12 +68,12 @@ def counterexample_1():
     for (_, c, left), (_, _, right) in zip(pieces, pieces[1:]):
         if any(sp.diff(left - right, t, d).subs(t, c) != 0 for d in range(3)):
             failures.append(f"B not C² at {c}")
-    shipped = verdicts._pieces(tuple(range(7)))
+    shipped = not_a_knot(tuple(range(7)))
     for j in range(6):
         local = sp.Poly(piece(j + sp.Rational(1, 2)).subs(t, u + j), u).all_coeffs()[::-1]
         local = [float(Fraction(int(c.p), int(c.q))) for c in local] + [0.0] * (4 - len(local))
-        if local != list(shipped[j][:, 6]):
-            failures.append(f"B's piece {j} differs from `verdicts._pieces`")
+        if np.abs(np.array(local) - shipped[j][:, 6]).max() > 1e-12:
+            failures.append(f"B's piece {j} differs from the not-a-knot spline's")
     f = [(a, b, sp.expand(t**3 + sp.Rational(9072, 11) * e)) for a, b, e in pieces]
     f0 = f[0][2]
     low = sp.Rational(3, 8)
@@ -97,8 +109,8 @@ def counterexample_1():
         failures.append("Corollary 2.1's gap")
     values = [j**3 for j in range(6)]
     for last, want in ((216, 0.0), (216 + 9072 / 11, 0.375)):
-        if abs(coupled_optimum.true_optimum(np.arange(7.0), values + [last]) - want) > 1e-9:
-            failures.append(f"shipped spline's argmin with last value {last}")
+        if abs(not_a_knot_optimum(np.arange(7.0), values + [last]) - want) > 1e-9:
+            failures.append(f"the not-a-knot spline's argmin with last value {last}")
     return failures
 
 
@@ -157,7 +169,7 @@ def lemma_14():
 
 
 def theorem_15():
-    """Theorem 15's embedding on W's grid in the shipped spline: failures (the Neyman-Pearson step is a proof check)."""
+    """Theorem 15's embedding on W's grid in the shipped interpolant: failures (the Neyman-Pearson step is a proof check)."""
     widths = len(WIDTHS)
     c = np.arange(widths) - (widths - 1) / 2
     weights = [float(a) for a in slope_weights(widths)]
@@ -189,7 +201,7 @@ PROOF_CHECKS = {
 def claims():
     """(claim, status, detail) rows."""
     rows = [("Counterexample 1 + Corollary 2.1 arithmetic", counterexample_1(), "B: grid values, C² at 2,3,4, equals "
-             "the shipped `_pieces`; f's closed form, f', f(3/8) = −621/704, unique minimiser (Sturm), interval bounds, "
+             "scipy's not-a-knot pieces; f's closed form, f', f(3/8) = −621/704, unique minimiser (Sturm), interval bounds, "
              "drift table; Chernoff gap 91")]
     rows.append(("Lemma 10 + Theorem 13 (13), exhaustive", [e for n, p in ((3, 2), (4, 2), (5, 2), (3, 3), (4, 3))
                                                           for e in joint_exhaustive(n, p)],
@@ -197,7 +209,7 @@ def claims():
                  "marginal and orbit superuniformity; the dominance step then follows (N₊ ≥ k ⟹ p_j ≤ α/p)"))
     rows.append(("Lemma 14 + Section 4 table", lemma_14(), "b_16(15) = 17/65536, b_16(14) = 137/65536, 2b_16(13) = "
                  "697/32768 (13 minimal), k(16, α/2p) = 15 at p = 18, 24, 30; discreteness 10, 10, 11 / 6 (attained)"))
-    rows.append(("Theorem 15", theorem_15(), "x² − 2(a + λc_w)x reproduced by the shipped spline, D = λ; "
+    rows.append(("Theorem 15", theorem_15(), "x² − 2(a + λc_w)x reproduced by the shipped interpolant, D = λ; "
                  "Neyman-Pearson bound: proof check"))
     rows.append(("Lemma 17", lemma_17(), "Σ_{n=2}^{N} 1/(n(n−1)) = 1 − 1/N exactly"))
     rows += [(name, [], f"proof check: {note}") for name, note in PROOF_CHECKS.items()]
@@ -210,7 +222,7 @@ class Basis:
     """The cardinal not-a-knot basis b_g on X over GRID, and Lemma 7's pairwise differences for one reference point."""
 
     def __init__(self, reference):
-        pieces = verdicts._pieces(GRID)
+        pieces = not_a_knot(GRID)
         j = np.minimum(((X - GRID[0]) / verdicts.STEP).astype(int), len(GRID) - 2)
         local = X - np.asarray(GRID)[j]
         self.b = np.einsum("mk,mkg->mg", local[:, None] ** np.arange(4), pieces[j])
@@ -303,16 +315,17 @@ def observed_contrasts(basis, losses):
 
 
 def t_reach(losses, tau):
-    """#148's gate 2.1 on fully observed blocks: per width `verdicts.argmin_reach` at LEVEL / W toward each side, the
-    OLS-weighted bounds within ±``tau`` (TOST); a diverged run or no interior minimum fails."""
+    """#148's gate 2.1 on fully observed blocks: per width `verdicts.argmin_reach` (t's only, slope and gaps at LEVEL /
+    (2W) each) toward each side, the OLS-weighted bounds within ±``tau`` (TOST); a diverged run or no interior minimum
+    fails. The shipped interpolant, not p38's not-a-knot spline: the calibration laws' argmins agree on both."""
     if not np.isfinite(losses).all():
         return False
     z = np.log2(WIDTHS) - np.mean(np.log2(WIDTHS))
     a = z / (z @ z)
     share = verdicts.LEVEL / np.count_nonzero(a)
     try:
-        low, high = (sum(a_k * verdicts.argmin_reach(GRID, losses[:, k], side * np.sign(a_k), share)
-                         for k, a_k in enumerate(a) if a_k) for side in (-1, 1))
+        low, high = (sum(a_k * verdicts.argmin_reach(GRID, losses[:, k], side * np.sign(a_k), share / 2, share / 2,
+                                                     0) for k, a_k in enumerate(a) if a_k) for side in (-1, 1))
     except ValueError:
         return False
     return -tau < low and high < tau
@@ -377,7 +390,7 @@ def witness(basis, h, ranges, boxes, tau):
             point = last if side * weights[w] >= 0 else first
             theta.append(basis.feasible(point, low, high, median[w]))
         curves = [np.insert(t_w, basis.reference, 0.0) for t_w in theta]
-        drift = sum(w * coupled_optimum.true_optimum(np.asarray(GRID), curve) for w, curve in zip(weights, curves))
+        drift = sum(w * not_a_knot_optimum(np.asarray(GRID), curve) for w, curve in zip(weights, curves))
         if abs(drift) >= tau:
             return np.concatenate(theta), drift
     return None

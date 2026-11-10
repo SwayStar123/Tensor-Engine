@@ -412,15 +412,16 @@ def test_gate_pipeline_reads_seed_1s_extension_and_cuts_at_divergence():
 
 def test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missing():
     """Seed 1 finite everywhere, compared seed 2 diverging at the top grid point of every width, 16 compared seeds whose
-    curves differ by a constant: the collector passes the inf through, the t reaches stand down (no t bounds) and the
-    sign reaches, their slope test cutting with 15 certified seeds of 16 at every width, show the drift fixed."""
+    curves differ by a constant: the collector passes the inf through; the tests reading the top point stand their t's
+    down (the t's alone keep the top pieces, so do not show the drift fixed) and their sign tests, the slope cutting
+    with 15 certified seeds of 16 at every width, do."""
     grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["engine"], sweep.PROTOCOL["grid_points"]["W"])
     runs = [{"stage": "W", "arch": "llama", "arm": "engine", "width": width, "log2_lr": x, "seed": seed,
              "val_loss": None if (seed, x) == (2, grid[-1]) else 1 + 2 * (x - grid[3]) ** 2 + 1e-3 * seed,
              "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid
             for seed in range(1, 18)]
     status, _, found = collect._arm21(runs, "llama", "engine")
-    assert status == "PASS" and found["t_bounds"] is None and found["sign_bounds"] == found["bounds"]
+    assert status == "PASS" and not found["t_alone"]["fixed"]
     assert all(math.isinf(table[0][-1]) for _, table in collect._seed_curves(runs, "llama", "engine", range(2, 18)))
 
 
@@ -428,9 +429,10 @@ def test_gate_pipeline_holds_its_level_when_divergence_depends_on_the_loss():
     """Missing not at random: from the top grid point on, a run diverges iff its loss exceeds its mean by z = 2.054 sd
     (p = 2 %), noise sd 1e-3, 16 compared seeds, three widths. At either null edge ±τ the collector declares fixed at
     most at the level. At drift 0 it provably can pass: a width with at most one diverged compared seed (probability
-    q = P(Bin(16, p) ≤ 1) or more, seed 1's own divergence cutting the point) is shown by its t reach or by the sign
-    slope test's 15 certified seeds of 16, so the pass rate is at least q³ (0.885); some passes need the sign reaches.
-    Two diverged seeds at a width leave its sign reach the whole span (the method's limit at 16 seeds)."""
+    q = P(Bin(16, p) ≤ 1) or more, seed 1's own divergence cutting the point) is shown by its t's where no test reads
+    the top point and by the sign slope test's 15 certified seeds of 16 where one does, so the pass rate is at least
+    q³ (0.885); some passes need the sign tests. Two diverged seeds at a width leave its top pieces uncut (the method's
+    limit at 16 seeds)."""
     widths, offsets, reps, sd, z = coupled_optimum.WIDTHS, coupled_optimum.law_offsets(), 300, 1e-3, 2.054
 
     def law(slope):
@@ -464,7 +466,7 @@ def test_gate_pipeline_holds_its_level_at_tiny_noise():
 @pytest.mark.parametrize("seeds", [2, 16, 256])
 def test_gate_pipeline_fails_the_reviews_well_jumping_drift(seeds):
     """The review's counterexample through the collector: f(−x), 1 + x², f(x), f a double well (minima 0 and 1),
-    noise sd 1e-6, the spline optima drifting 0.946 per doubling: the truth is in the null and never passes."""
+    noise sd 1e-6, the interpolant optima drifting 0.903 per doubling: the truth is in the null and never passes."""
     widths, offsets = coupled_optimum.WIDTHS, coupled_optimum.law_offsets()
     well = lambda x: 1 + x**4 / 4 - 1.4 * x**3 / 3 + 0.2 * x**2
     law = coupled_optimum.GateLaw(widths, offsets, np.array([well(-offsets), 1 + offsets**2, well(offsets)]),

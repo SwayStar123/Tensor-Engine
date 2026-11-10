@@ -264,18 +264,21 @@ def law_offsets():
 
 
 def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0):
-    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior spline optimum on the registered
-    grid), each shifted along log lr so its `verdicts.spline_optimum` there lies on the line of ``slope`` per doubling
-    through ``centre``, with noise covariance ``sigma`` and divergence probability ``diverge``."""
+    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior minimum on the registered grid),
+    each shifted along log lr so its own argmin lies on the line of ``slope`` per doubling through ``centre``, with
+    noise covariance ``sigma`` and divergence probability ``diverge``. The estimand's argmins (`verdicts.spline_optimum`)
+    lie on the line for cubic shapes; on others they may not (the C⁰ interpolant's argmin jumps across knots), so
+    `gate_rates` reads the truth from the estimand."""
     offsets = law_offsets()
     grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
+    xs = np.linspace(grid[0], grid[-1], 3001)
     axis = np.log2(widths)
     means = []
     for k, target in enumerate(centre + slope * (axis - axis.mean())):
-        at = verdicts.spline_optimum(grid, shape(k, np.asarray(grid)))
-        shift = brentq(lambda c: verdicts.spline_optimum(grid, shape(k, np.asarray(grid) - c)) - target,
-                       target - at - verdicts.STEP / 4, target - at + verdicts.STEP / 4, xtol=1e-12)
-        means.append(shape(k, offsets - shift))
+        i = int(np.argmin(shape(k, xs)))
+        slope_at = lambda x: shape(k, x + 1e-5) - shape(k, x - 1e-5)    # its root: the argmin, to ~1e-10
+        at = brentq(slope_at, xs[i - 1], xs[i + 1], xtol=1e-13)
+        means.append(shape(k, offsets - (target - at)))
     return GateLaw(tuple(widths), offsets, np.array(means), np.asarray(sigma, dtype=float),
                    np.broadcast_to(diverge, (len(widths), len(offsets))), np.full((len(widths), len(offsets)), np.inf))
 
@@ -347,23 +350,16 @@ def calibration_counts(names, reps, record=None, seed=7):
     return {name: law_count(calibration_law(name, 0.0, record), reps, seed) for name in names}
 
 
-def true_optimum(grid, curve):
-    """The global argmin over the grid's span of the not-a-knot spline through ``curve`` (an end allowed)."""
-    spline = CubicSpline(grid, curve)
-    candidates = [grid[0], grid[-1], *spline.derivative().roots(extrapolate=False)]
-    return float(min(candidates, key=spline))
-
-
 def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
     """{"pass", "beyond t", "diverged", "diverged seeds", "null", "null pass"}: over ``reps`` draws of ``law``'s runs,
     W's widths and seeds 1..n + 1 standing in for the protocol's, the rate at which the collector (`collect._arm21`;
     Engine rows for ``test`` "fixed", SP rows for "falls") passes gate 2.1, the rate of passes the t bounds alone would
     not give (`optimum_drift`'s "t_alone"), the share of draws with a compared run diverged inside seed 1's block, the
     mean count per width of compared seeds with such a run, the share of draws whose truth is in the test's null, and
-    the pass rate among those. The runs are the sweep's: seed 1 on the registered grid
-    plus `sweep.extension_lrs`, the compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of
-    `true_optimum` of ``law``'s mean on those blocks; null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's draw is the
-    same at every n (common random numbers)."""
+    the pass rate among those. The runs are the sweep's: seed 1 on the registered grid plus `sweep.extension_lrs`, the
+    compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of `verdicts.interpolant_minimum`'s
+    argmin of ``law``'s mean on those blocks; null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's draw is the same
+    at every n (common random numbers)."""
     arm = "engine" if test == "fixed" else "sp"
     tau = analyze.drift_tolerance(arch)
     centre = sweep.PROTOCOL["centres"][arch][arm]
@@ -397,7 +393,8 @@ def gate_rates(law, n, reps, seed=0, arch="llama", test="fixed"):
                 blocks.append(block)
             status, _, found = collect._arm21(runs, arch, arm)
             passed = status == "PASS"
-            truth = sum(a_k * true_optimum(np.asarray(grid) - centre, law.mean[k][[index[x] for x in grid]])
+            truth = sum(a_k * verdicts.interpolant_minimum(np.asarray(grid) - centre,
+                                                          law.mean[k][[index[x] for x in grid]])[0]
                         for k, (a_k, grid) in enumerate(zip(a, blocks)))
             null = bool(abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9)
             hits["pass"] += passed
