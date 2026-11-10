@@ -5,13 +5,14 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
+from tensor_engine import (ADAM, LION, MUON, SGD, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError, NoUpperReading
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, DECAY_EQUILIBRIUM, DEPTH_COHERENCE,
-                                       GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, GradientScale, NORM_EPS_DOMINANCE)
+                                       GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, GradientScale, NORM_EPS_DOMINANCE,
+                                       PRODUCT_CHANGE_MOMENTS)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import COEFFICIENTS, _ablations, _load_stated, _stated, _value
@@ -364,7 +365,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 20
+    assert data["schema_version"] == 21
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -844,12 +845,37 @@ def test_the_safe_rule_without_activation_alignment_is_exported_beside_the_maxim
                                                                          activation_alignment="aligned")), ADAM)
     expected = _changed(rules, aligned)
     assert expected and _changed(rules, parameterize(d.safe_rule(name), ADAM)) == expected
-    assert data["safe_rules"]["assumptions"][name] == {"derived": True,
-                                                       "notes": [str(i) for i in d.safe_rule(name).issues]}
+    entry = data["safe_rules"]["assumptions"][name]
+    assert {key: entry[key] for key in ("derived", "notes")} == {"derived": True,
+                                                                 "notes": [str(i) for i in d.safe_rule(name).issues]}
     assert {n: p["safe"][name] for n, p in data["parameters"].items() if name in p["safe"]} == {
         n: {c: _value(aligned[n], c) for c in changed} for n, changed in expected.items()}
     assert {n: by[name] for n, by in loaded.safe.items() if name in by} == expected
     assert loaded.safe_rules[name][0] and loaded.rules == rules
+
+
+def test_the_exported_safe_rule_carries_the_premises_it_adds():
+    """Read without activation alignment the window's Cauchy-Schwarz upper stands in, which rests on product change
+    moments: the maximal derivation does not state it, so the safe rule's own premises (its stated list and each
+    rule's) are exported beside it and load back."""
+    from tests.derivation_grid import ASSUMPTIONS
+    from tests.rulecheck_differential_shared import growing_shortconv_graph
+    d = derive_for(growing_shortconv_graph(), SGD, ASSUMPTIONS["indep_act_beta_half"])
+    rules = parameterize(d, SGD)
+    data = export_rules(d, rules, optimizer=SGD, base_sizes={"width": 32, "seq": 8, "depth": 4, "kernel": 3},
+                        include_safe=True)
+    name = ACTIVATION_ALIGNMENT.name
+    safe = d.safe_rule(name)
+    safe_rules = parameterize(safe, SGD)
+    assert PRODUCT_CHANGE_MOMENTS not in d.stated and PRODUCT_CHANGE_MOMENTS in safe.stated
+    entry = data["safe_rules"]["assumptions"][name]
+    assert PRODUCT_CHANGE_MOMENTS.name in {item["name"] for item in entry["rests_on"]}
+    assert PRODUCT_CHANGE_MOMENTS.name not in {item["name"] for item in data["derivation_rests_on"]}
+    assert entry["parameter_rests_on"] == {n: [_stated(item) for item in rule.assumes]
+                                           for n, rule in safe_rules.items()}
+    loaded = load_rules(json.loads(json.dumps(data))).safe_rules[name]
+    assert loaded[2] == tuple(dict.fromkeys((*safe.stated, *(i for r in safe_rules.values() for i in r.assumes))))
+    assert loaded[3] == {n: rule.assumes for n, rule in safe_rules.items()}
 
 
 def test_no_safe_rule_is_exported_where_no_reading_is_free_of_its_assumption():
@@ -863,7 +889,8 @@ def test_no_safe_rule_is_exported_where_no_reading_is_free_of_its_assumption():
             continue
         with pytest.raises(NoUpperReading) as error:
             d.safe_rule(name)
-        assert entry == {"derived": False, "notes": [f"no assumption-free rule derived: {error.value}"]}
+        assert entry == {"derived": False, "notes": [f"no assumption-free rule derived: {error.value}"],
+                         "rests_on": [], "parameter_rests_on": {}}
         underived += 1
     assert underived
     assert data["parameters"] and all(p["safe"] == {} for p in data["parameters"].values())

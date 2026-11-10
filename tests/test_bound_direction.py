@@ -1,6 +1,6 @@
-"""Bound direction at the reading level (`claims.core.bound_sides`, `Assumptions.without`): a reading at most its
-regime-free upper bound is upper-free, its regime only attains it; read without the regime it takes that upper bound,
-and a reading with none refuses."""
+"""Bound direction at the reading level (`claims.core.bound_sides`, `Assumptions.without`): a reading its regime-free upper
+bound is at most (`upper <= reading`) is upper-free, its regime only attains it; read without the regime it takes that
+upper bound, and a reading with none refuses."""
 from dataclasses import replace
 
 import numpy as np
