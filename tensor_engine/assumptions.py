@@ -847,7 +847,8 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
     "a feature concatenation's training backward reads each part's gradient slice as its consumers' updates build it "
     "when their columns are proportional to the input's (`Optimizer.column_response` 1), an upper bound where they are "
     "alike (0); stated where a consumer downstream declares neither (a spectral step's whitening of its input depends "
-    "on its rank), whose slices the reading is not shown to bound")
+    "on its rank), where a response-1 consumer has other uses (their inputs drive its columns too), or where a path "
+    "reaches the loss through no matrix: slices the reading is not shown to bound")
 
 
 # stated by `parameterize` for training scales on a graph with a positions axis

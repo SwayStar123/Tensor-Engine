@@ -74,6 +74,9 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
     for param, items in derivation.param_stated.items():
         for item in items:
             add(item, param)
+    for param, capture in derivation.capture.items():
+        for item in capture.stated:
+            add(item, param)
     for rules in rules_list:
         for param, rule in rules.items():
             for item in rule.assumes:
@@ -172,14 +175,14 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
-    reach: dict[str, dict] = defaultdict(lambda: {"rungs": set(), "models": set(), "params": 0})
+    reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in inventory()}
     for model, data in dump.items():
         for a in data.values():
             entry = reach[a["family"]]
             entry["rungs"].add(a["rung"])
             entry["models"].add(model)
-            entry["params"] += len(a["params"])
-    return reach
+            entry["pairs"].update((model, param) for param in a["params"])
+    return {name: {**e, "params": len(e["pairs"])} for name, e in reach.items()}
 
 
 def report(dump: dict[str, dict], golden_only: bool) -> str:
@@ -188,10 +191,10 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     out += [f"- {k}: {v:.2f}" if isinstance(v, float) else f"- {k}: {v}" for k, v in headline(dump).items()]
     reach = family_reach(dump)
     rows = sorted(reach.items(), key=lambda kv: (-len(kv[1]["models"]), -kv[1]["params"], kv[0]))
-    out += ["", "## Families", "", "params: distinct parameters resting on it per model, summed over models "
-            "(derivation-level statements count 0).", ""]
+    out += ["", "## Families", "", "params: distinct (model, parameter) pairs resting on it "
+            "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
-                  [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
+                  [[f, ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
     out += ["", "## Checks not confirmed", "",
             "each refuted op set and unmeasured or partial reason, and the models it holds on.", ""]
     found: dict[tuple, int] = defaultdict(int)

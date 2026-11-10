@@ -37,7 +37,7 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
              "built share of W_out: its evaluation does not settle inside the cone; the per-axis share 1 is kept, "
              "joint optimality is not checked"]
     d = SimpleNamespace(joint_optimality_unchecked=notes, held_inits=("W_in", "W_a", "W_b", "W_out"),
-                        params={name: SimpleNamespace(sigma=Mono()) for name in graph.params})
+                        params={name: SimpleNamespace(sigma=Mono()) for name in graph.params}, evaluated_factors={})
     items, by_param, issues = solve._held_stated(graph, d)
     assert [s.name for s in items] == ["inits held on joint rays", "per-axis product kept"]
     held, kept = items
@@ -52,7 +52,7 @@ def test_every_unchecked_note_is_stated_for_its_parameters():
     assert own["W_in"] == [held.statement.replace("W_in, W_a, W_b, W_out", "W_in")]
     whole = SimpleNamespace(joint_optimality_unchecked=[f"every sigma / mu / alpha over (inner, outer): no stable "
                                                         f"point along inner=1, outer=1 (probe); {KEPT}"],
-                            held_inits=(), params=dict.fromkeys(graph.params))
+                            held_inits=(), params=dict.fromkeys(graph.params), evaluated_factors={})
     items, by_param, issues = solve._held_stated(graph, whole)
     assert [s.name for s in items] == ["per-axis product kept"] and set(by_param) == set(graph.params) and not issues
 
@@ -82,9 +82,26 @@ def test_a_crossed_init_held_above_its_joint_bound_is_not_derived():
     d = derive_for(graph, ADAM)
     uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
-    assert isinstance(solve._crossed_init_held(graph, "merge", d.params["merge"].sigma, "why"), NotMaximal)
-    above = solve._crossed_init_held(graph, "merge", bound + Mono.of(width=1, outer=1), "why")
+    assert isinstance(solve._crossed_init_held(graph, {}, "merge", d.params["merge"].sigma, "why"), NotMaximal)
+    above = solve._crossed_init_held(graph, {}, "merge", bound + Mono.of(width=1, outer=1), "why")
     assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds the largest stable init" in above
+
+
+@pytest.mark.parametrize("factor", [Mono.of(outer=-1), Mono.of(inner=-2, outer=-2)], ids=str)
+def test_a_crossed_init_held_is_bounded_with_its_uses_multiplier(factor):
+    """A multiplier on merge's use moves its held stored init by the inverse factor and leaves the effective init
+    sigma + factor unchanged: the stored init is bounded by its uses' stable bound over that factor, so it is still a
+    `NotMaximal` gap, not `NotDerived`."""
+    graph = two_stage_stack()
+    for op in graph.ops:
+        if op.param is not None and op.param.name == "merge":
+            op.attrs["factor"] = factor
+    d = derive_for(graph, ADAM)
+    (issue,) = (i for i in d.issues if i.params == ("merge",) and "held at" in i)
+    uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
+    bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
+    assert isinstance(issue, NotMaximal), issue
+    assert (d.params["merge"].sigma + factor).le(bound) and f"keep stable, {bound - factor} " in issue
 
 
 def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():
