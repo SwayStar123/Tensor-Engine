@@ -1836,7 +1836,7 @@ b_out  out              1           0         B D^-1           D^(-1/2)         
   grad W_in: n^-1
   grad x: 1
   issues=[]
-  stated=['uniform ids', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'trained random backward non-cancellation', 'backward alignment', 'sgd sized by its largest gradient', 'readout coherence']
+  stated=['uniform ids', 'update-input alignment', 'canonical built part', 'unit crossover constant', 'random backward independence', 'backward alignment', 'sgd sized by its largest gradient', 'readout coherence']
   factors={}
   coupled=[]
   joint_optimality_unchecked=[]

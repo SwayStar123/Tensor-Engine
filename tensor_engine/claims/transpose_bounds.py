@@ -1,9 +1,8 @@
 """The transposed-use bounds of P39 (`Proofs/TransposeBounds/Core.lean`): Hilbert-space cores of the ordered sandwich,
 the unordered bounds and the radial share of a norm's output gradient. They are the algebraic steps once the limit row
 map supplies the decomposition and its orthogonality (P39's reconciliation proves that from the rectangular master
-theorem; not formalised here). The first two cover `RANDOM_BACKWARD_INDEPENDENCE`'s readings where
-`provenance.transpose_bounds` decides their hypotheses (`provenance.transposed_bound`); the radial share, a special case
-of the norm's `bounded radial share`, no rule reads."""
+theorem; not formalised here). Special cases of `RANDOM_BACKWARD_INDEPENDENCE` and the norm's `bounded radial share`;
+no rule reads them."""
 from __future__ import annotations
 
 import math
@@ -20,8 +19,7 @@ _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
 TRANSPOSE_SANDWICH = Claim(
     name="transpose_sandwich",
-    used_by="provenance.transposed_bound (the init reading of claims.LINEAR_BACKWARD_RANDOM: "
-            "RANDOM_BACKWARD_INDEPENDENCE not stated where provenance.transpose_bounds decides the hypotheses)",
+    used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its reading under per-matrix ordering); read by no rule",
     statement=("A transposed use whose matrix's forward uses all came first (P39, ordered sandwich), in a real inner "
                "product space (the width limit's L² over the limit row map's Gaussians): ξ_t the forward uses' "
                "Gaussians and dir_t their Gram-Schmidt directions (nonzero pivots), both orthonormal; X the use's "
@@ -50,8 +48,7 @@ TRANSPOSE_SANDWICH = Claim(
 
 TRANSPOSE_UNORDERED = Claim(
     name="transpose_unordered",
-    used_by="provenance.transposed_bound (the trained reading of claims.LINEAR_BACKWARD_RANDOM: above at most a "
-            "constant, its lower side stated, assumptions.random_backward_uncancelled)",
+    used_by="RANDOM_BACKWARD_INDEPENDENCE (special case: its upper side in any order of uses); read by no rule",
     statement=("A use of a matrix in any order of its uses (P39, no ordering): ξ_t, dir_t the opposite orientation's "
                "Gaussians and directions (orthonormal), X the use's input, H its Gaussian part with ‖H‖² = q ‖X‖² "
                "(q = 1 forward, fan_out / fan_in transposed; h = the use's input over output size: fan_in / fan_out "

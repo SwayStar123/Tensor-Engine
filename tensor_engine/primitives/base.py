@@ -440,17 +440,6 @@ class Primitive:
         """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op)."""
         return {}
 
-    def backward_certificates(self, op: Op) -> dict:
-        """The backward regimes (`claims.core.regimes_read`) a bound of `provenance.transpose_bounds` may cover at this
-        use: regime -> query(bounds, op, gradient scale), the claim covering it there or None."""
-        return {}
-
-    def outside_program(self, op: Op) -> str | None:
-        """Why the op at init, or its backward, is outside the program class of the transposed-use bounds
-        (`provenance.program_outside`: fixed pseudo-Lipschitz functions of its inputs' and its parameter's entries at
-        each place and of width averages, any denominator bounded below); None inside. Default: not classified."""
-        return f"{self.kind} {op.output.name}: not classified in the transposed-use bounds' program class"
-
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim

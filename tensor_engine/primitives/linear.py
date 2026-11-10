@@ -6,8 +6,8 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, RANDOM_BACKWARD_INDEPENDENCE,
-                           TRAINED_GAIN_READING, VANISHING_Z_DOT)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
+                           VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -207,16 +207,6 @@ class Linear(Primitive):
 
     def certificates(self, op):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
-
-    def backward_certificates(self, op):
-        return {RANDOM_BACKWARD_INDEPENDENCE: provenance.transposed_bound}
-
-    def outside_program(self, op):
-        if "kernel" in op.attrs:
-            return f"linear {op.output.name}: a convolution sums its matrix's products over a window of positions"
-        if _selects(op) and provenance.grows(op.inputs[0].dims):
-            return f"linear {op.output.name}: its one-hot input grows, no vector of O(1) entries"
-        return None             # W x or W^T x, its backward the other orientation (the chronology's subject)
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

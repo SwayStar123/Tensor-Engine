@@ -22,9 +22,6 @@ class Add(Primitive):
     affine = True
     sums_operands = True
 
-    def outside_program(self, op):
-        return None             # a sum
-
     def axis_links(self, op):
         return same_axes(op, [0, 1])
 

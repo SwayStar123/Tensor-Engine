@@ -44,7 +44,6 @@ class Facts:
     sliced: dict[str, dict[str, frozenset[tuple]]] = field(default_factory=dict)
     draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
-    values: dict[str, str | None] = field(default_factory=dict)    # each parameter's value at init (`_values`)
 
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
@@ -152,7 +151,7 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
 
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset) -> Facts:
     from .primitives import of
-    facts = Facts(draws=_random_draws(values), flips=flips, values=values)
+    facts = Facts(draws=_random_draws(values), flips=flips)
     atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
     for t in graph.tensors.values():
         if t.producer is None:

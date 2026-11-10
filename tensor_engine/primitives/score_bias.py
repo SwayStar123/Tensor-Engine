@@ -29,9 +29,6 @@ class ScoreBias(Bias):
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
-    def outside_program(self, op):
-        return f"score_bias {op.output.name}: reads table rows by an index table over position pairs"
-
     def axis_links(self, op):
         dims = param_axes(op, "out_dims")[1:]           # stored (rows, *dims), dims a suffix of x's
         return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)

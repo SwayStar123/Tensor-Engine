@@ -21,9 +21,6 @@ class Mul(Primitive):
     layout_preserving = True
     equivariant = True
 
-    def outside_program(self, op):
-        return None             # a product of entries: pseudo-Lipschitz
-
     def axis_links(self, op):
         return same_axes(op, [0, 1])
 

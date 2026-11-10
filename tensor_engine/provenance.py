@@ -25,9 +25,6 @@ From that the module derives what the engine otherwise configures:
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
   passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
   Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
-* `transpose_bounds`: per matrix, whether P39's transposed-use bounds cover the backward products of its uses (the
-  unrolled init program's chronology, its draw, aspect ratio and the program's class, `program_outside`), which
-  `backward_regimes` reads per use and phase (`transposed_bound`).
 * `update_structures`: the structure of each matrix's update in the Tensor Programs limit (fixed
   batch x positions): SGD and Muon give finite-rank updates built from the uses' own inputs, Adam an
   entrywise function of them; all act coherently ("aligned") on the use's current input, because
@@ -53,12 +50,11 @@ from fractions import Fraction
 from itertools import product
 
 from . import lineage, rule_memo
-from .assumptions import BroadcastMean, GradientScale, Propagation, Stated, Structure, random_backward_uncancelled
-from .claims import TRANSPOSE_SANDWICH, TRANSPOSE_UNORDERED
+from .assumptions import BroadcastMean, Propagation, Stated, Structure
 from .claims.core import regimes_active
 from .exponents import ONE, Mono, mono_max
 from .bitmask import Registry
-from .graph import Count, Dim, Graph, Param, Reduction, Tensor, along_scale, total_size
+from .graph import Graph, Param, Tensor, along_scale
 from .param_geometry import is_lookup_input
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -190,11 +186,8 @@ def source_mask(names) -> int:
     return _SOURCES.mask(names)
 
 
-TP_AXIS = "width"           # the axis the Tensor Programs limit takes
-
-
 def grows(dims) -> bool:
-    return any(d.size.get(TP_AXIS) > 0 for d in dims)
+    return any(d.size.get("width") > 0 for d in dims)
 
 
 def count_grows(count: Mono) -> bool:
@@ -930,140 +923,23 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
     return out
 
 
-# ----- the transposed-use bounds (P39: claims.TRANSPOSE_SANDWICH, TRANSPOSE_UNORDERED) ----------------------------
-
-def _sizes(value, key: str = ""):
-    """(Mono, kind) for every size in an op attribute: "dim" (a feature dim's), "factor" (the op's multiplier) or
-    "count" (any other: a depth, a number of positions, uses, keys or members)."""
-    if isinstance(value, Dim):
-        yield value.size, "dim"
-    elif isinstance(value, Mono):
-        yield value, "factor" if key == "factor" else "count"
-    elif isinstance(value, Count):
-        yield value.scale, "count"
-    elif isinstance(value, Reduction):
-        yield from _sizes(value.extents)
-    elif isinstance(value, Mapping):
-        for k, v in value.items():
-            yield from _sizes(v, k)
-    elif isinstance(value, (tuple, list, set, frozenset)):
-        for v in value:
-            yield from _sizes(v, key)
-
-
-def program_outside(graph: Graph) -> str | None:
-    """Why the unrolled init program (the forward pass in graph order, then the backward) is outside the class of the
-    transposed-use bounds (P39: a finite program of Gaussian matrices whose sides grow at fixed ratios along `TP_AXIS`,
-    fixed pseudo-Lipschitz maps and moments with denominators bounded below), None inside. Outside: a size growing
-    along another axis or a count growing at all (a longer program: depth, positions, uses), a growing graph input (an
-    initial vector of the data's law), a parameter of unknown value (pretrained, a kept table, copies of different
-    laws), read through a value map or a ball, an op outside (`Primitive.outside_program`)."""
-    from . import measurable
-    from .primitives import of
-    dims = [d for t in graph.tensors.values() for d in t.dims] + [d for p in graph.params.values() for d in p.shape]
-    off = [f"{d.name} grows along {', '.join(d.size.axes)}" for d in dims if set(d.size.axes) - {TP_AXIS}]
-    off += [f"{t.name}, a graph input, grows" for t in graph.tensors.values() if t.producer is None and grows(t.dims)]
-    off += [f"the graph's {name} count grows along {', '.join(count.axes)}" for name, count in
-            (("key", graph.seq), ("position", graph.positions), ("use", graph.uses)) if count != ONE]
-    init = (memoized_state() or {}).get("init", {})
-    off += [f"{name}'s init scale grows along {', '.join(m.axes)}" for name, m in init.items()
-            if isinstance(m, Mono) and set(m.axes) - {TP_AXIS}]
-    for op in graph.ops:
-        for size, kind in _sizes(op.attrs):
-            if kind == "count" and size != ONE or kind != "count" and set(size.axes) - {TP_AXIS}:
-                off.append(f"{op.output.name}: a {kind} grows along {', '.join(size.axes)}")
-        p = op.param
-        if p is not None and (op.value_mapped or p.ball is not None):
-            off.append(f"{op.output.name} reads {p.name} through a map or a ball")
-        if (reason := of(op).outside_program(op)) is not None:
-            off.append(reason)
-    values = measurable.analyse(graph).values
-    off += [f"{name} is a {value} at init" for name, value in values.items() if value not in (None, "random draw")]
-    return off[0] if off else None
-
-
-@dataclass(frozen=True)
-class TransposeBound:
-    """Why a matrix's transposed products are not covered (None: covered): ``ordered`` at init by the sandwich
-    (claims.TRANSPOSE_SANDWICH: two-sided, [1, 1 + rho] of the CLT size), ``unordered`` in training by the any-order
-    bound (claims.TRANSPOSE_UNORDERED: above, at most (1 + rho^1/2)^2 of it; below 0 for a square matrix)."""
-    ordered: str | None
-    unordered: str | None
-
-
-def transpose_bounds(graph: Graph, optimizer=None) -> dict[str, TransposeBound]:
-    """Per matrix parameter, whether P39's bounds cover the transposed products of its uses. Both need the program in
-    the class (`program_outside`), both sides growing at a fixed ratio (rho's exponent zero on every axis) and an
-    i.i.d. Gaussian draw (`measurable.Facts.draws`: every storage copy one draw of the sign-symmetric base law; the
-    derivation's init law is the Gaussian, `init_law.stated` reports another). The sandwich also needs every forward
-    use of the matrix in one orientation, so every backward product (the other one) comes after all of them; the
-    any-order bound, a training map in the class: every trained step linear in its gradient
-    (`Optimizer.gradient_linear`, no manifold), over a fixed number of steps (the derivation's TP reading)."""
-    from . import measurable
-    from .param_geometry import param_geometry
-    from .primitives import of
-    program = program_outside(graph)
-    draws = measurable.analyse(graph).draws
-    if optimizer is None:
-        training = "no optimizer: the training map is not given"
-    else:
-        geometry = param_geometry(graph)
-        steps = [name for name, p in graph.params.items() if p.trainable and not (
-            optimizer.gradient_linear(p, geometry[name]) and optimizer.manifold_for(p, geometry[name]) is None)]
-        training = f"{steps[0]}'s step is not linear in its gradient" if steps else None
-    orientations: dict[str, set[bool]] = {}
-    for op in graph.ops:
-        if op.param is not None:
-            orientations.setdefault(op.param.name, set()).add(of(op).param_transposed(op))
-    out = {}
-    for name, p in graph.params.items():
-        if not p.is_matrix:
-            continue
-        matrix = program or (
-            f"{name}: a side does not grow" if not (grows(p.out_dims) and grows(p.in_dims)) else
-            f"{name}: its sides grow at different rates" if total_size(p.out_dims) != total_size(p.in_dims) else
-            f"{name}: no Gaussian draw at init" if name not in draws else None)
-        both = f"{name}: used in both orientations at init" if len(orientations.get(name, ())) > 1 else None
-        out[name] = TransposeBound(matrix or both, matrix or training)
-    return out
-
-
-def transposed_bound(bounds: dict[str, TransposeBound], op, gradient_scale) -> tuple | None:
-    """What stays stated in place of the CLT reading of ``op``'s backward product (claims.LINEAR_BACKWARD_RANDOM: (k
-    W^T g)_j^2 = k^2 s^2 fan_out ms(g), the sandwich's lower end exactly) at ``gradient_scale``: nothing at init under
-    the two-sided sandwich; in training under the any-order bound, its lower side (the claim, stated per use by
-    `backward_regimes`); None: not covered."""
-    bound = bounds.get(op.param.name)
-    if bound is None:
-        return None
-    exact = gradient_scale == GradientScale.INIT        # the sandwich is two-sided, the any-order bound only above
-    covering, why = (TRANSPOSE_SANDWICH, bound.ordered) if exact else (TRANSPOSE_UNORDERED, bound.unordered)
-    return None if why is not None else () if exact else (covering,)
-
-
 # ----- the regimes backward readings rest on, given to the parameters whose gradients pass them --------------------
 
-def backward_regimes(graph: Graph, assumptions, scales: dict, optimizer=None) -> dict[str, tuple[Stated, ...]]:
+def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
     """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
     gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream). A
     parameter's own gradient reading (`rules.param_activation`) must read only regimes its op's `Primitive.stated`
-    gives the parameter (raises otherwise). A regime a bound covers at its use in this phase
-    (`Primitive.backward_certificates`, ``optimizer``: the training map) is replaced by what that bound leaves stated:
-    nothing, or a lower side, stated with the uses it covers (`assumptions.random_backward_uncancelled`)."""
+    gives the parameter (raises otherwise)."""
     from . import primitives, rules
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
-    bounds = transpose_bounds(graph, optimizer)
     flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-        covered = {r: query(bounds, op, assumptions.gradient_scale)
-                   for r, query in primitives.of(op).backward_certificates(op).items()}
-        flows[op] = [(t.name, tuple(dict.fromkeys(left for index, r in regimes if index == i
-                                                  for left in ((r,) if covered.get(r) is None else covered[r]))))
+        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index == i)))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         if op.param is not None and op.param.trainable:
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
@@ -1093,15 +969,11 @@ def backward_regimes(graph: Graph, assumptions, scales: dict, optimizer=None) ->
         if reached == entering:
             break
         entering = reached
-    read = [(op, t, regimes) for op in graph.ops if op.output.name in live
-            for t, regimes in flows[op] if regimes and upstream[t]]
-    lower = random_backward_uncancelled(f"{op.output.name} ({op.param.name})" for op, _, regimes in read
-                                        if TRANSPOSE_UNORDERED in regimes)
     out: dict[str, tuple[Stated, ...]] = {}
-    for op, t, regimes in read:
-        for name in sorted(upstream[t]):
-            out[name] = tuple(dict.fromkeys(out.get(name, ()) + tuple(
-                lower if r is TRANSPOSE_UNORDERED else r for r in regimes)))
+    for op in (op for op in graph.ops if op.output.name in live):
+        for t, regimes in flows[op]:
+            for name in sorted(upstream[t]) if regimes else ():
+                out[name] = tuple(dict.fromkeys(out.get(name, ()) + regimes))
     return out
 
 

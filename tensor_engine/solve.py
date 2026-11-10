@@ -2500,7 +2500,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             d.unsettled += (why,)
             d.issues.append(why)
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
-        init_regimes = backward_regimes(graph, init_scale, d.scales, optimizer)
+        init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
@@ -2707,7 +2707,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             for name, gradient in steps.eps_gradients.items():
                 derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
-        for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales, optimizer).items():
+        for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items

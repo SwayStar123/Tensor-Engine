@@ -41,9 +41,6 @@ class Grouped(Linear):
 
     builders = ("grouped", "grouped_conv")
 
-    def outside_program(self, op):
-        return f"grouped {op.output.name}: its members' outputs are blocks of one stacked space (not reduced here)"
-
     def axis_links(self, op):
         # output (group, *out); weight (group | out | in). A conv's input is its merged channels (group x inp): the
         # group's own axis only where it is the group (depthwise), its members' channels not one of the weight's sides

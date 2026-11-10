@@ -18,9 +18,6 @@ class Stream(Primitive):
     elementwise = True
     stream_role = "start"
 
-    def outside_program(self, op):
-        return None             # the identity
-
     def axis_links(self, op):
         return same_axes(op, [0])
 

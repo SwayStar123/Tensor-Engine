@@ -260,14 +260,6 @@ class Act(Primitive):
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 
-    def outside_program(self, op):
-        # phi' g in the backward is pseudo-Lipschitz where phi is smooth (no breakpoint, no clamped executor) with
-        # bounded phi' (a global Lipschitz constant); the registry's such members have phi'' bounded too
-        a = ACTIVATIONS[op.attrs["fn"]]
-        if a.breakpoints or a.lipschitz is None or a.float32_contraction is not None:
-            return f"act {op.output.name}: {op.attrs['fn']}' is not pseudo-Lipschitz (a kink, a clamp or unbounded)"
-        return None
-
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
 
