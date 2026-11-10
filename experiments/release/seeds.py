@@ -243,25 +243,10 @@ def margin_power(spread, seeds, level, one_sided, tolerance):
     return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (tolerance / (k * spread)) ** 2, df))
 
 
-def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
-    """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
-    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), and every
-    slope check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power POWER (`margin_power`), an
-    `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
-    the pilot cannot support it). Each test is powered at its plug-ins' least favourable end within the pilot's
-    (1 − ``confidence``) region (`bounded`; a slope's spread at its `upper_spread`), so the count is an upper
-    confidence bound on the count the true values need: the true count is the binding test's, whose region covers its
-    true values with probability ≥ ``confidence`` (no Bonferroni across tests; to `bounded`'s approximations).
-    ``confidence`` None: the pilot's estimates plugged in. The band and se are those of the smallest power as one
-    simulated curve (every row shares the draws), not of per-row crossings. A pilot row undetermined other than as
-    reported, with a <= 0 or a non-finite a or spread, whose law curve is not positive (`decayed`) or whose
-    covariance is singular on the lack-of-fit residuals (Σ_z) leaves the count undetermined, as does a confidence
-    region reaching an effect no count powers or a count beyond CAP. Each lack-of-fit test is the gate's at ``level``
-    (`coord.lack_of_fit`, normalised by the pilot's mean). A row whose decayed mean μ lies in its null set, where the
-    test holds its level at every count, cannot be shown free of a slow decay: it keeps its tests but sets no decay
-    power (``decay_unpowered``); under the bound only where μ's whole confidence region lies in K (`bounded`), under
-    the plug-in where μ̂ does (`in_null`). Each effect records the gate's normaliser (``scale``) and whether its row
-    failed in the pilot (the slope check, the lack-of-fit test)."""
+def bounded_effects(rows, confidence=CONFIDENCE):
+    """`seed_count`'s plug-ins: (the low-side effects of the pilot's ``rows``, each with its ``bound`` (`bounded`; the
+    estimates where ``confidence`` is None); the slope checks with their spreads (`upper_spread` under ``confidence``);
+    the reasons the pilot cannot support a count)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -285,7 +270,7 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
         e["decay_distance"] = 0.0 if e["decay_unpowered"] else float(two_cone_distance(mu, cov, generators))
     slopes = [slope_check(row) for row in rows if row["slope"] is not None]
     if reasons or not (fits or slopes):
-        return None, reasons or ["the pilot has neither a low-side fit nor a slope check"]
+        return effects, [], reasons or ["the pilot has neither a low-side fit nor a slope check"]
     for e in effects:
         if confidence is None:
             e["bound"] = {"a": e["a"], "spread": e["spread"],
@@ -295,10 +280,35 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
         if why:
             reasons.append(why)
     if reasons:
-        return None, reasons
+        return effects, [], reasons
     spreads = [(c, c.se * math.sqrt(c.seeds)) for c in slopes]
     if confidence is not None:
         spreads = [(c, upper_spread(spread, c.seeds - 1, 1 - confidence)) for c, spread in spreads]
+    return effects, spreads, reasons
+
+
+def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
+    """(the seed count at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged) reaches POWER at
+    ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`, over ``draws`` draws), and every
+    slope check's margin (`coord.slope_check`) is within SLOPE_TOLERANCE with power POWER (`margin_power`), an
+    `estimate` up to CAP of the smallest of these powers; each fit's a, spread and powers. None, with the reasons, where
+    the pilot cannot support it). Each test is powered at its plug-ins' least favourable end within the pilot's
+    (1 − ``confidence``) region (`bounded`; a slope's spread at its `upper_spread`), so the count is an upper
+    confidence bound on the count the true values need: the true count is the binding test's, whose region covers its
+    true values with probability ≥ ``confidence`` (no Bonferroni across tests; to `bounded`'s approximations).
+    ``confidence`` None: the pilot's estimates plugged in. The band and se are those of the smallest power as one
+    simulated curve (every row shares the draws), not of per-row crossings. A pilot row undetermined other than as
+    reported, with a <= 0 or a non-finite a or spread, whose law curve is not positive (`decayed`) or whose
+    covariance is singular on the lack-of-fit residuals (Σ_z) leaves the count undetermined, as does a confidence
+    region reaching an effect no count powers or a count beyond CAP. Each lack-of-fit test is the gate's at ``level``
+    (`coord.lack_of_fit`, normalised by the pilot's mean). A row whose decayed mean μ lies in its null set, where the
+    test holds its level at every count, cannot be shown free of a slow decay: it keeps its tests but sets no decay
+    power (``decay_unpowered``); under the bound only where μ's whole confidence region lies in K (`bounded`), under
+    the plug-in where μ̂ does (`in_null`). Each effect records the gate's normaliser (``scale``) and whether its row
+    failed in the pilot (the slope check, the lack-of-fit test)."""
+    effects, spreads, reasons = bounded_effects(rows, confidence)
+    if reasons:
+        return None, reasons
 
     def powers(e, seeds):
         b = e["bound"]
@@ -323,6 +333,70 @@ def seed_count(rows, level, draws=DRAWS, confidence=CONFIDENCE):
             None if mu is None else float(two_cone_distance(mu, cov, generators)))}
         del e["fit"]
     return {**count, "confidence": confidence, "slope_spreads": [spread for _, spread in spreads]}, effects
+
+
+def at_pilot(rows, n):
+    """``rows`` with their estimates read as from a pilot of ``n`` seeds: each per-seed spread kept (a's, a slope's) and
+    its standard error that spread over √n; each fit's df n − 1, Σ's too where it is the pilot's own (not another
+    record's, `seed_options.plug_in`)."""
+    return [{**row, "slope": row["slope"] and {**row["slope"], "seeds": n,
+                                               "se": row["slope"]["se"] * math.sqrt(row["slope"]["seeds"] / n)},
+             "low_side": [{**fit, "df": n - 1, "sigma_df": n - 1 if fit["sigma_df"] == fit["df"] else fit["sigma_df"],
+                           "se": fit["se"] * math.sqrt((fit["df"] + 1) / n)} for fit in row["low_side"]]}
+            for row in rows]
+
+
+def expected_count(rows, level, n, draws=DRAWS):
+    """The count a pilot of ``n`` seeds is expected to give: `seed_count`'s bound on ``rows``' estimates read at that
+    size (`at_pilot`)."""
+    return seed_count(at_pilot(rows, n), level, draws)
+
+
+def pilot_size(rows, level, start, step=2 ** 0.25, draws=DRAWS):
+    """The rows' pilot size n ≥ ``start`` minimising the seeds measured, n + its `expected_count` at ``level``:
+    {"n", "count": its count (`estimate`), "first": the smallest n whose every confidence region is resolved
+    (`bounded_effects` gives no reason; exact, as each region shrinks with n), "grid", "totals": {n: n + its count, None
+    where it has none} at every size evaluated}; None where no size ≤ CAP gives a count. The scan: a geometric grid by
+    ``step`` from "first" until n alone reaches the best total, a ternary search for the least total over the integers
+    between the best grid point's neighbours, then bisection for the smallest size reaching it; n the smallest size of
+    the least total evaluated. Guaranteed: a total no larger than the grid's least; where the total is unimodal on the
+    bracket, its smallest minimiser. Not guaranteed: unimodality, so a lower total between other grid points is not
+    excluded. Every count shares `decay_power`'s draws (common random numbers), so totals differ by the pilot size, not
+    by the draws; each count's Monte Carlo band is reported, not propagated into the choice."""
+    first = smallest(lambda n: not bounded_effects(at_pilot(rows, n))[2], start, CAP)
+    if first is None:
+        return None
+    counts = {}
+
+    def total(n):
+        if n not in counts:
+            counts[n] = expected_count(rows, level, n, draws)[0]
+        return math.inf if counts[n] is None else n + counts[n]["n"]
+
+    grid, best = [first], math.inf
+    while grid[-1] < min(best, CAP):
+        best = min(best, total(grid[-1]))
+        grid.append(max(grid[-1] + 1, math.ceil(grid[-1] * step)))
+    if best == math.inf:
+        return None
+    k = min(range(len(grid) - 1), key=lambda i: total(grid[i]))
+    edge, low, high = grid[max(k - 1, 0)], grid[max(k - 1, 0)], grid[k + 1]
+    while high - low > 2:
+        third = (high - low) // 3
+        if total(low + third) < total(high - third):
+            high -= third
+        else:
+            low += third
+    for m in range(low, high + 1):
+        total(m)
+    least = min(map(total, list(counts)))
+    high = min(m for m in counts if total(m) == least)
+    while high - edge > 1 and total(edge) > least:     # the least total's smallest size, by bisection
+        middle = (edge + high) // 2
+        edge, high = (edge, middle) if total(middle) <= least else (middle, high)
+    n = min(counts, key=lambda m: (total(m), m))
+    return {"n": n, "count": counts[n], "first": first, "grid": grid[:-1],
+            "totals": {m: None if c is None else m + c["n"] for m, c in sorted(counts.items())}}
 
 
 def conformance_count(record, level, confidence=CONFIDENCE):

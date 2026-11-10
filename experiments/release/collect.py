@@ -337,7 +337,8 @@ def _arm21(runs, arch, arm):
     """One arm's gate-2.1 decision as (status, note, `verdicts.optimum_drift`'s record or None): the compared seeds
     (`sweep.w_compared_seeds`) on each W width's seed-1 block (`_seed_curves`; a compared seed's divergence there is a
     missing loss, a complete width whose seed-mean spline has no interior minimum fails); the Engine's drift slope shown within
-    ±τ, SP's below 0 (`verdicts.optimum_drift`: Bonferroni t and sign argmin reaches, exact, PROTOCOL 2.1)."""
+    ±τ, SP's below 0 (`verdicts.optimum_drift`: per-width t and sign argmin reaches and the joint t over
+    widths, exact, PROTOCOL 2.1)."""
     tau = analyze.drift_tolerance(arch)
     try:
         found = verdicts.optimum_drift(_seed_curves(runs, arch, arm, sweep.w_compared_seeds()),

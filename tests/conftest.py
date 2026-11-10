@@ -117,7 +117,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[pool-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[route-forward-up]",
     "test_conformance.py::test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run[score_bias-forward-up]",
-    "test_coupled_analysis.py::test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau",
     "test_constants.py::test_gaussian_mean_vector_matches_isserlis[covariance3]",
     "test_copies.py::test_positive_epsilon_keeps_the_certified_init_gate_gradients",
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",

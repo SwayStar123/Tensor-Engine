@@ -8,18 +8,20 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama's seed count pending the user's choice (95 % bound / plug-in): 128–2048 no bound at the 6-seed pilot
-    (plug-in 461028), (a) 4096 as a sixth width 274 / 28, (a)+(b) 206 / 21 and 221 / 23, (a)+(c) 45 / 13 and
-    100 / 18. → PROTOCOL change log 2026-11-07 (seed-count options, count bound)
+  - Llama: registered 24-seed pilot minimising pilot + count (expected count 56, total 80). → PROTOCOL change log
+    2026-11-10 (pilot size)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
-    get a registered 2800-seed pilot (expected count 17419, ≈ 0.7 GPU-h with the gate; PROTOCOL change log 2026-11-09,
-    DeepSeek's pilot); its conformance count needs a pilot in more than 15 GB.
+    get a registered 2313-seed pilot (expected count 7916, ≈ 0.36 GPU-h with the gate; PROTOCOL change log 2026-11-10,
+    pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
+    implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
   - Gate 2.1 (task 96, PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09; drift-0
-    power 1.00 on the toy, 0.14–0.39 on the synthetic laws); the divergence fail rule is interim pending P38's
-    divergence-valid exact test. A test using the widths' joint law instead of Bonferroni
-    would need fewer seeds. It tests the spline argmin's drift, the true argmin's only up to unbounded interpolation errors;
-    the toy optimum drift's open items (findings 2026-11-07).
+    power 0.12–0.36 on the synthetic laws); divergence-valid (task 104) but ≈ 0 power where a compared run diverges
+    inside the block: the global spline makes one missing loss uncertify its seed; power there needs a local estimand
+    or certified bounds on diverged losses (P38 §3). P38's joint sign-flip refinement gains nothing here (p38_checks).
+    A test using the widths' joint law instead of Bonferroni would need fewer seeds. It tests the spline argmin's
+    drift, the true argmin's only up to unbounded interpolation errors; the toy optimum drift's open items (findings
+    2026-11-07).
     `hf_transfer` / `hdit_transfer` / HDiT JUPITER: no drift decision (never PASS; fail only when undetermined) until a
     registered design runs compared seeds on seed 1's whole window at a count with power (their change logs
     2026-11-08). Gate 1a.1: PATH_MIX's path count N would shrink K by 1 − 1/N if stated
@@ -78,6 +80,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
+- **(C) Attention's score-scale floor.** q, k, v of one input read o ~ max(T^-β/2, sd(z)·rank^-½) v; attend reads
+  Θ(1) (`Dependence.across`), exact along seq at a fixed width, an over-estimate below the crossover and on joint rays
+  seq ~ d (the ids issue; strict xfails), and wherever the derived logits shrink (the logits issue). Its rule needs the
+  scores' scale and the Gram's width part (a rule-language input), then the attention constants; position_reduce a
+  nonnegative op's mean. → findings 2026-11-08, P36 (#143)
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.
@@ -93,6 +100,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
+  Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
+  symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.

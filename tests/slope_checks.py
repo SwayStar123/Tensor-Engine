@@ -14,3 +14,14 @@ def slope_check(quantity: str, name: str, engine: float, ratios, per_ratio_seeds
     ``floor`` as `Check`."""
     f = validate.fit(np.log(np.array(ratios, dtype=float)), per_ratio_seeds, power)
     return Check(quantity, name, engine, f.slope, f.se, len(per_ratio_seeds[0]), **kwargs)
+
+
+def ratio_check(graph, derivation, optimizer, axis: str, ratios, base: dict, quantity: str, num: str, den: str,
+                **measure_kwargs) -> Check:
+    """The measured slope of ``num`` over ``den`` (one RMS each of ``quantity``, paired per seed) along ``axis`` against
+    the derivation's."""
+    _, _, data, _ = validate.measure(graph, optimizer, axis, ratios, base, {}, derivation=derivation, **measure_kwargs)
+    values = getattr(derivation, quantity)
+    engine = validate.engine_slope(values[num] - values[den], axis, ratios)
+    per_seed = [[a / b for a, b in zip(data[r][(quantity, num)], data[r][(quantity, den)])] for r in ratios]
+    return slope_check(quantity, f"{num} / {den}", engine, ratios, per_seed)

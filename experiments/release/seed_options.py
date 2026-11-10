@@ -3,7 +3,8 @@ checkout's `coord.criteria`: the count `seeds.seed_count` derives under (b) a fr
 slope checks and low-side fits (`coord.n_row_tests`; the rest to module_conformance) and (c) the seed-noise variance
 scaled, beside the registered split; option (a), a sixth width, is a pilot at those widths. Optionally Σ and the spread of a from a better-determined record (a
 `coupled_widths` record's design, same law and effect). Each count is `seeds.seed_count`'s upper confidence bound,
-the pilot's estimates plugged in beside it; ``--coverage`` checks the bound's coverage by simulation (`coverage`)."""
+the pilot's estimates plugged in beside it; ``--coverage`` checks the bound's coverage by simulation (`coverage`),
+``--pilot-size`` derives the rows' pilot size (`seeds.pilot_size`)."""
 
 import argparse
 from functools import cache
@@ -21,16 +22,16 @@ from tensor_engine.validate import fit as slope_fit
 from .coord import (ARCHS, ARMS, DECAY, ERROR_RATE, SLOPE_TOLERANCE, _config, criteria, fit_passes, judge_at,
                     law_arguments, low_side, n_row_tests, pilot_seeds, slope_check, test_level)
 from .seeds import (CAP, CONFIDENCE, DRAWS, POWER, conformance_count, decayed, estimate, in_null, margin_power,
-                    seed_count)
+                    pilot_size, seed_count)
 
 SPLITS = (1.0, 0.9, 0.5)    # (b): the rows' tests' share of ERROR_RATE (1.0: the registered split of one family)
 NOISE = (1.0, 0.25, 0.5)    # (c): the seed-noise variance factor
 
 
-def rejudge(pilot):
-    """The pilot's rows by `coord.criteria` on its recorded RMS (fresh derivations; not judged)."""
+def rejudge(pilot, arms=ARMS):
+    """The pilot's rows of ``arms`` by `coord.criteria` on its recorded RMS (fresh derivations; not judged)."""
     widths, rows = pilot["widths"], []
-    for arm in ARMS:
+    for arm in arms:
         args = SimpleNamespace(steps=pilot["steps"], log2_lr=-8 if arm == "engine" else -10)
         _, derivation = predicted(_config(args, pilot["arch"], arm, widths[0], 1, widths))
         old = [row for row in pilot["criteria"] if row["arm"] == arm]
@@ -204,6 +205,28 @@ def coverage(rows, tests, pilot, pilots, rng, reps=2000, draws=DRAWS, cap=CAP):
     return found
 
 
+def print_pilot_size(pilot, rows, conformance, out):
+    """`seeds.pilot_size` of the pilot's ``rows`` at the registered level (their tests and ``conformance``'s), from
+    `coord.pilot_seeds`' size, written to ``out`` and printed."""
+    level = test_level(n_row_tests(rows) + (0 if conformance is None else conformance["tests"]))
+    judge_at(rows, level)
+    start = len(pilot_seeds(len(pilot["widths"])))
+    found = pilot_size(rows, level, start)
+    out.write_text(json.dumps({"level": level, "pilot_seeds": len(pilot["seeds"]), "start": start, **(found or {})},
+                              indent=1) + "\n")
+    name = f"{pilot['arch']} (arms {sorted({row['arm'] for row in rows})}, level {level:.3g})"
+    if found is None:
+        print(f"{name}: no pilot size up to {CAP} gives a count")
+        return 1
+    n, count = found["n"], found["count"]
+    print(f"{name}: pilot {n} seeds, count {count['n']} [{count['band'][0]}, {count['band'][1]}] (MC se "
+          f"{count['se']:.2g}), total {n + count['n']} [{n + count['band'][0]}, {n + count['band'][1]}]; every region "
+          f"resolved from {found['first']} seeds")
+    print("  totals on the grid: " + ", ".join(f"{m}: {found['totals'][m]}" for m in found["grid"]))
+    print("  totals refined: " + ", ".join(f"{m}: {t}" for m, t in found["totals"].items() if m not in found["grid"]))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("pilot", type=Path, help="a coord.py --pilot JSON, or with --coverage a coupled_widths record")
@@ -216,6 +239,9 @@ def main():
     parser.add_argument("--pilot-seeds", type=int, help="--coverage's pilot size (default `pilot_seeds`)")
     parser.add_argument("--reps", type=int, default=2000, help="--coverage's draws per count of the truth's gate")
     parser.add_argument("--truth-cap", type=int, default=CAP, help="--coverage's largest truth count simulated")
+    parser.add_argument("--arms", default=",".join(ARMS), help="the arms whose rows are re-judged, comma-separated")
+    parser.add_argument("--pilot-size", action="store_true", help="the registered option's pilot size minimising "
+                        "pilot + count (`seeds.pilot_size`) instead of the options")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.coverage:
@@ -242,10 +268,12 @@ def main():
             print(f"  e.g. {reason}")
         return 0
     pilot = json.loads(args.pilot.read_text())
-    rows = rejudge(pilot)
+    rows = rejudge(pilot, args.arms.split(","))
     if args.sigma_from:
         rows = plug_in(rows, json.loads(args.sigma_from.read_text()), args.design)
     conformance = (json.loads(args.conformance_from.read_text()) if args.conformance_from else pilot)["conformance"]
+    if args.pilot_size:
+        return print_pilot_size(pilot, rows, conformance, args.out)
     found = options(rows, conformance)
     args.out.write_text(json.dumps(found, indent=1) + "\n")
     for name, f in found.items():

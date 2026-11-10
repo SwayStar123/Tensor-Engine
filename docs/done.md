@@ -2,6 +2,11 @@
 - **The gates' levels in Lean (task 107 goal 1, 2026-11-10).** On task 104's gates: 1a.1's certified two-cone
   rejection (`two_cone_level`, `polar_shift`, `certified_distance_formula`) and 2.1's drift bounds under any divergence
   (`drift_level`, `sign_tail_domination`), each given its Gaussian law as a stated assumption the reports print.
+- **Exact gate nulls (task 104, 2026-11-09).** Gate 1a.1: P37's two-cone lack-of-fit test against the exact path-mix
+  cone, certified rejections, power rule re-derived; registered pilots minimise pilot + count (Llama 7 + 274 → 24 +
+  56, DeepSeek 2800 + 17419 → 2313 + 7916).
+  Gate 2.1: a divergence-valid drift gate (P38's certified signs on the reach tests, OR-ed with the t reach); the interim
+  refusal removed. P37 / P38 checked (`experiments/p37_checks.py`, `p38_checks.py`); findings 2026-11-09.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
@@ -12,6 +17,13 @@
   a torch.nn module is a leaf only with a module rule; stacks paired by block structure wherever they sit; a parameter
   tensor is one engine parameter however often read; expand copy axes from axis provenance (GQA with n_kv == n_rep,
   MQA); unsupported constructs raise FrontendError; encoding constants; multiplier markers free along depth (UD5).
+- **Attention over one input's maps reads its values' scale (2026-11-08).** attend declares `Dependence.across`
+  (probabilities, values); through ids only an issue (an upper bound on joint rays and below the crossover).
+- **Shared-input averages beyond the delta rule (2026-11-07).** pool's values and logits of one input read coherent
+  (`Dependence.across`); attention's score-scale floor and position_reduce's nonnegative means are strict xfails (P36 (#143)).
+- **Delta rule: shared-input memory sum and self-query score (p26, 2026-11-07).** Keys and values of one graph input
+  meet across positions (`Dependence.across`): read coherent, an issue through growing inputs only; q is k reads its own
+  score aligned in the backward. claims.DELTA_RULE_SHARED_PROJECTION / _SELF_READ, proved.
 - **Repeated writes accumulate coherently (task 101, 2026-11-08).** A stream write splits into its part identical in
   every block (`roles._block_means`: computed outside the block or from nothing differing, carried by exact linear own
   rules) and a rest shown mean zero by a block-local sign-symmetric draw; the first is read as one vector (L), the rest

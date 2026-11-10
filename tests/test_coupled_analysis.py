@@ -369,14 +369,15 @@ def test_gate_pipeline_holds_its_level_at_the_tolerance(slope):
 
 
 def test_gate_pipeline_fires_at_drift_0_before_a_drift_of_half_tau():
-    """Loss noise sd 0.2 (r = 0.2): a drift of τ/2 is shown fixed only at a larger count than no drift; SP's test shows a
-    fall of τ at its own count. The counts' Monte Carlo bands do not overlap."""
+    """Loss noise sd 0.05 (r = σ/(κh²) = 0.1: parabola curvature κ = 2, grid step h = 0.5), so the counts are about 5 and
+    8: a drift of τ/2 is shown fixed only at a larger count than no drift; SP's test shows a fall of τ at its own count.
+    The counts' Monte Carlo bands (100 reps, se 0.022 on the power) do not overlap: they sit 2-3 counts apart."""
     rng = np.random.default_rng(6)
     mean = coupled_optimum.drifting_curves(GRID, AXIS, parabolas([0.1, 0.0, -0.1]), 0.0)
-    cube = mean[:, :, None] + 0.2 * rng.standard_normal((3, len(GRID), 400))
-    base = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500)
-    half = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500, slope=TAU / 2)
-    falls = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 500, slope=-TAU, test="falls")
+    cube = mean[:, :, None] + 0.05 * rng.standard_normal((3, len(GRID), 400))
+    base = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 100)
+    half = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 100, slope=TAU / 2)
+    falls = coupled_optimum.gate_count(cube, GRID, coupled_optimum.WIDTHS, 100, slope=-TAU, test="falls")
     assert base["band"][1] < half["band"][0] and falls["n"] >= 2
 
 
