@@ -633,8 +633,9 @@ def regime_reads(rs: RuleSet, op) -> tuple:
     p = None if op.param is None else rules.ParamScales(ONE, ONE, ONE)
     env = _Env(rs, "forward", op, [ONE] * len(op.inputs), [], None, p, recorder, lambda: recorder.assumptions,
                lambda: recorder.factor(op))
-    for effect in effects:
-        evaluate(effect, env)
+    with unlogged():        # a declaration on unit scales, not a reading the derivation rests on
+        for effect in effects:
+            evaluate(effect, env)
     marked = [(n, (_regime_input(n, op), n.what)) for n in walk(rs.forward) if isinstance(n, Regime)]
     divisors = {key for n, key in marked if n.divisor}
     desiderata = {key for n, key in marked if n.desideratum}

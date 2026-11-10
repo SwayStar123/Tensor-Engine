@@ -226,3 +226,11 @@ def test_the_aligned_gain_bounds_any_sum(size):
     for x in (rng.standard_normal(size), np.abs(rng.standard_normal(size)), np.ones(size)):
         assert abs(x.sum()) <= bound * _rms(x) * (1 + 1e-9)
     assert np.ones(size).sum() == pytest.approx(bound, rel=1e-9)
+
+
+def test_a_regime_declaration_is_no_reading():
+    """hdit's norms declare their regime reads on unit scales (`semantics.regime_reads`, read by the graph's canonical
+    classes): no side is logged there, so the derivation runs in a `bound_sides` block and derives the same rule."""
+    with bound_sides() as (sides, _):
+        sided = derive_for(GRAPHS["hdit"](), SGD, ASSUMPTIONS["default"])
+    assert sides and _rules(sided) == _rules(derive_for(GRAPHS["hdit"](), SGD, ASSUMPTIONS["default"]))
