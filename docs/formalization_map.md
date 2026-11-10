@@ -55,9 +55,9 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29542 of 334122 lines); **claim-count share: 20%** (213 of 1055 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46331 of 334122 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37855 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29542 of 334270 lines); **claim-count share: 20%** (213 of 1055 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46331 of 334270 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37865 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -70,8 +70,8 @@ The line volume is dominated by a few large files. All bridge figures describe c
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 47225 | 14.1% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100694 | 30.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 106991 | 32.0% | none (research) |
+| extra | 100815 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 107018 | 32.0% | none (research) |
 | unreached | 3017 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -142,11 +142,11 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | SignStein | 1055 | 0% | cited | 0 / 8 | - | 130 (0) |
 | shared: TransposeBounds, VardimPL, VardimPoincare | 1040 | 0% | extra | - | - | 0 (0) |
 | HyperFeedback | 1028 | 0% | research | 0 / 3 | - | 249 (0) |
+| TransposeBounds | 963 | 0% | extra | 0 / 5 | - | 93 (0) |
 | AdamPositions | 884 | 32% | extra | 0 / 6 | - | 94 (0) |
 | Schedules | 875 | 65% | rule | 13 / 16 | calculus, sde | 225 (0) |
 | Vardim | 870 | 0% | extra | 0 / 19 | - | 217 (0) |
 | Routing | 817 | 100% | rule | 11 / 11 | primitives | 175 (0) |
-| TransposeBounds | 815 | 0% | extra | 0 / 5 | - | 83 (0) |
 | AdamRelu | 789 | 0% | research | 0 / 9 | - | 97 (0) |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
 | Pairing | 779 | 0% | research | 0 / 14 | - | 172 (0) |
@@ -230,7 +230,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-474 of 3256 theorem roots.
+474 of 3258 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
