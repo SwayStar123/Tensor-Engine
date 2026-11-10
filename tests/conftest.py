@@ -59,8 +59,9 @@ from tools import test_select
 
 ROOT = Path(__file__).parent.parent
 CLASSES = pytest.StashKey[dict]()     # the xdist controller's {file: classes of its collected tests}, from its workers
-CHANGED_SELECTION = pytest.StashKey[list]()
-FREEZING = pytest.StashKey[bool]()      # whether this run freezes survivors (`module_boundary`): nothing was frozen     # --changed-since: the test files to collect
+CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
+# whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
+FREEZING = pytest.StashKey[bool]()
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
