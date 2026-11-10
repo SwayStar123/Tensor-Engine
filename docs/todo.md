@@ -82,7 +82,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   repository (`shutil.which`); module state deeper than four levels or past the node budget, and methods' closure
   cells, compare by identity (a fresh token there charged every frame and coupled every test); a frame's settle covers
   the modules its code can reach (its own, its imports, local ones too, and the modules those hold), so state reached
-  only through objects of an unreached module is missed.
+  only through objects of an unreached module is missed; pytest's own fixtures' state is untracked. Measured cost of
+  strictness: an untrackable test (clock, subprocess: the release trains) that fills a shared memo (`graph._CANONICAL`)
+  makes every later reader in its worker untrackable, since an entry's computing frame is a dependency of its readers;
+  per-file worker processes or per-entry records would lift it.
   → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)

@@ -517,7 +517,10 @@ class Recording:
             RECORDER.pop(record)
             record.flags |= result_record.random_flags(before, result_record.State())
             fixturedef.result_record = record
-            if fixturedef.cached_result is not None:    # its value: what a test changes in it, a later one reads
+            # its value: what a test changes in it, a later one reads (a repository fixture's only: pytest's own, like
+            # `tmp_path_factory`, change with its bookkeeping every test, untracked like any library's state)
+            code = getattr(fixturedef.func, "__code__", None)
+            if fixturedef.cached_result is not None and code is not None and result_record.relative(code.co_filename):
                 RECORDER.watch(f"fixture {fixturedef.argname} {id(fixturedef)}", fixturedef.cached_result[0])
 
 
