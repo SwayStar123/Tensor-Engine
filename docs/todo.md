@@ -94,10 +94,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them (195 models, 7296 unchecked before
   #164 / #167 / #168 / #169; triage in #155). Open, by reach:
-  - Attainment by dominance: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
-    it, whatever dominates (`COEFFICIENT_GRADIENT`, `SINKHORN_STEP_DERIVATIVE`, `ROUTE_FLIP` too). It blocks the
-    upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
-    exemption is the other blocker (WIP: branch `cl-assume-attained-wip`).
+  - Attainment by dominance: gradient claims are certified at the returned rules (`solve.gradient_attainment`,
+    task 112 goal 2); the solve and the desiderata witnesses (`weak_params`, `Read.change_attained`) still read the
+    structural `unattained_gradients` (task 112 goal 3). A per-channel desiderata exemption blocks the upper-only move
+    for backward alignment (170) and readout coherence (151 + 25) (WIP: branch `cl-assume-attained-wip`).
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
