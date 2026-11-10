@@ -2732,7 +2732,7 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
                         f"structure{UPPER_BOUND_MEAN if built else ''}",
-                        irreducible="" if mean.training_only else "the user's declared loss/data statistic")
+                        irreducible="the user's declared loss/data statistic" if mean.supplied else "")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
@@ -3411,7 +3411,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
             if mean.statistic is None:
                 default = f"user-supplied broadcast mean at {name}"
                 mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
-            mean = replace(mean, training_only=False)
+            mean = replace(mean, training_only=False, supplied=True)
         inferred_means[name] = mean
     means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)

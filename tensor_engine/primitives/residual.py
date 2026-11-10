@@ -281,14 +281,15 @@ class Residual(Primitive):
         return (ins[0] * 2, NORMALIZED_EPS) if _normalized(op) else None     # it divides by sqrt(ms + eps)
 
     def eps_statistic(self, op, xs, w, ctx):
+        """Reads the step ``w``: unmeasurable on a user's module, which records no used parameter."""
         if not _normalized(op):
             return None
         if w is None:
             raise UnsupportedMeasurementError(f"{op.output.name}: its renormalised sum reads its step, which the "
                                               "executor does not read")
         from ..torch_ops import NORMALIZED_EPS, interpolated
-        h = interpolated(xs[0], xs[1], w, ctx.factor(op))
-        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True), NORMALIZED_EPS
+        h = interpolated(xs[0].double(), xs[1].double(), w.double(), ctx.factor(op))
+        return h.pow(2).mean(tuple(range(-len(op.output.dims), 0)), keepdim=True), NORMALIZED_EPS, 0.0
 
     def renormalises_output(self, op):
         return _normalized(op)

@@ -186,8 +186,8 @@ class DepthRead(Primitive):
         return functools.reduce(Mono.min, ins) * 2, KEY_EPS      # each source's keys divide by sqrt(ms + eps)
 
     def eps_statistic(self, op, xs, w, ctx):
-        values = source_values(xs[0], xs[1] if _partial(op) else None)
-        return values.pow(2).mean(tuple(range(3, values.dim())), keepdim=True), KEY_EPS     # as `source_keys`
+        values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)
+        return values.pow(2).mean(tuple(range(3, values.dim())), keepdim=True), KEY_EPS, 0.0     # as `source_keys`
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,

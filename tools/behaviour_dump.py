@@ -73,7 +73,7 @@ def derivation() -> str:
         return "\n".join(out)
 
     buf = []
-    for label, make, opt, a in derivation_cases():
+    for label, make, opt, a, _ in derivation_cases():
         head = f"=== {label}"
         try:
             d = derive_for(make(), opt, a)
@@ -170,12 +170,12 @@ def _rank_auto_lines() -> list[str]:
 # ======================================================================================================
 
 UNIT_GAUGE_OPTIMIZERS = ("adam", "hyperp", "synthesis")
-BASE = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 
 
 def _model_cases():
     """GraphModel cases: name -> (graph builder, base sizes, base depth per stream)."""
     from tensor_engine.model_zoo import models as M
+    from tests.derivation_grid import BASE, MLP_BASE
     return {
         "deep_modern": (lambda: M.deep_transformer(modern=True), BASE, {"stream": 2}),
         "deep_pos_bias": (lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
@@ -183,7 +183,7 @@ def _model_cases():
         "deep_normalized": (lambda: M.deep_transformer(stream="normalized", logit_scale=True, modern=True),
                             BASE, {"stream": 2}),
         "deep_tied": (lambda: M.deep_transformer(tied=True), BASE, {"stream": 2}),
-        "mlp": (lambda: M.mlp(2), {"in": 16, "hidden": 16, "out": 8}, {}),
+        "mlp": (lambda: M.mlp(2), MLP_BASE, {}),
         "attn_unit": (lambda: M.attention_block("norm", unit=True), BASE, {}),
     }
 

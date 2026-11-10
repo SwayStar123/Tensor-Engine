@@ -6,7 +6,7 @@ import pytest
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Rung, Stated
 from tensor_engine.claims import CLAIMS
-from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
+from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
 from tools import assumption_reach as reach
 
@@ -42,7 +42,7 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     stated = {s.name: s for s in (*d.stated, *(s for items in d.param_stated.values() for s in items),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
-    run = validate.ShippedModel(d, OPTIMIZERS[optimizer])
+    run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
     confirmed = {s.name for s in stated.values() if s.check and getattr(validate, s.check)(run).confirmed}
     assert reach.unchecked(data) == sum(1 for s in stated.values()
                                         if s.rung is Rung.STATED or (s.check and s.name not in confirmed))
@@ -130,6 +130,13 @@ def test_a_check_counts_as_checked_only_where_it_confirms():
     assert all("no base build" in reason for reason in unbuilt["unmeasured"].values())
     report = reach.report({"confirmed": confirmed, "refuted": refuted}, golden_only=True)
     assert f"| {NORM_EPS_DOMINANCE.name} | refuted | norm | 1 |" in report
+
+
+def test_a_grid_model_is_checked_at_its_declared_base_build():
+    """The grid declares each graph's base build (`derivation_grid.BASE_BUILDS`): the tool runs the check there."""
+    _, data = reach.analyse("grid:attn_plain / adam / default")
+    found = data[NORM_EPS_DOMINANCE.name]
+    assert found["status"] == "checked" and not found["unmeasured"] and not found["partial"]
 
 
 def test_every_family_reported_is_in_the_inventory():

@@ -249,12 +249,13 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
-    mean applies at every gradient scale.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``supplied``
+    marks a mean the user gave in place of the graph-derived one (`solve._for`): it applies at every gradient scale.
     """
     exponent: Mono | None
     statistic: str | None = None
     training_only: bool = False
+    supplied: bool = False
 
 
 def attained_divisors(names) -> Stated:
@@ -851,7 +852,8 @@ PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
     "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)",
-    irreducible="how the tokens per step grow (more sequences or longer ones) is the user's batch schedule")
+    irreducible="the user's declared positions: parameterize refuses positions naming the training's batch or tokens "
+                "axis, but one grown with them under another name (longer sequences) is not visible in the IR")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(

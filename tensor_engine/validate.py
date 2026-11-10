@@ -26,7 +26,7 @@ import functools
 import itertools
 import math
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Callable, Mapping, NamedTuple, Sequence
 
@@ -1280,9 +1280,12 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
 @dataclass(frozen=True)
 class Verdict:
     """A check's reading of one assumption on one model: per op it covers (by output), each seed's margin (the
-    assumption holds on the op where every margin is at least 1); ``unmeasured``: the ops it could not read, and why."""
+    assumption holds on the op where every margin is at least 1); ``unmeasured``: the ops it could not read (at some
+    seed), and why; ``partial``: measured ops some of whose sampled rows it could not read, and why. Every op the check
+    covers is in ``margins`` or ``unmeasured``."""
     margins: dict[str, tuple[float, ...]]
     unmeasured: dict[str, str]
+    partial: dict[str, str] = field(default_factory=dict)
 
     @property
     def refuted(self) -> tuple[str, ...]:
@@ -1290,14 +1293,16 @@ class Verdict:
 
     @property
     def confirmed(self) -> bool:
-        """Every op measured and none refuted: the assumption holds on this model."""
-        return not self.refuted and not self.unmeasured
+        """Some op measured, every op on every sampled row, none refuted: the assumption holds on this model."""
+        return bool(self.margins) and not self.refuted and not self.unmeasured and not self.partial
 
 
 @dataclass(frozen=True)
 class ShippedModel:
     """The shipped model (`GraphModel`) of ``derivation`` at its base build at init, on random batches of ``data``'s
-    laws: ``base`` sizes (None: each dim's declared ``base_size``), ``base_depth`` blocks (None: the graph's)."""
+    laws: each dim's declared ``base_size`` updated by ``base``, ``base_depth`` blocks (None: the graph's).
+    ``data`` and ``init_law`` are the user's, which the derivation does not record: by default uniform tokens and
+    targets (`DataLaw`) and Gaussian entries (the law the init claims are proved for)."""
     derivation: Derivation
     optimizer: object
     base: Mapping[str, int] | None = None
@@ -1310,19 +1315,21 @@ class ShippedModel:
     def executions(self, ops, seed: int) -> dict:
         """Per op of ``ops``: its executions at ``seed``, (inputs, used parameter, ctx) each, or why none is read."""
         graph = self.derivation.graph
-        base = self.base if self.base is not None else {
-            d.name: d.base_size for d in graph.dims.values() if d.base_size is not None}
+        base = {d.name: d.base_size for d in graph.dims.values() if d.base_size is not None} | dict(self.base or {})
         base_depth = self.base_depth if self.base_depth is not None else graph.base_depths
         missing = [d for d in graph.dims if d not in base] + [s for s in roles.blocks(graph) if s not in base_depth]
-        if missing:
+        if missing:     # the build sizes every dim and block, not only the checked ops' own
             return {op: f"no base build: no base size for {', '.join(missing)}" for op in ops}
+        independent = self.derivation.derived_with[0] if self.derivation.derived_with else ()
         model, inputs = _model_and_inputs(graph, self.optimizer, base, {}, batch=self.batch, seq=self.seq, seed=seed,
                                           base_depth=base_depth, data=self.data, derivation=self.derivation,
-                                          init_independent_of=(), init_law=self.init_law)
+                                          init_independent_of=independent, init_law=self.init_law)
         model.tape = []
         try:
             with torch.no_grad():
                 model(None, inputs=inputs)
+        except NotImplementedError as error:        # an op the executor does not run
+            return {op: f"the shipped model does not execute: {error}" for op in ops}
         finally:
             tape, model.tape = model.tape, None
         return {op: [(xs, None if op.param is None else model.used_parameter(op, layer), model.ctx)
@@ -1352,15 +1359,18 @@ class UserModule:
         return _node_positions(_symbolic_trace(model, self.example(model)), self.traced.stack_outside)
 
     def _located(self, op) -> list | str:
-        """Per input of ``op``: (its structural position, role, its executed layout), or why one is not located."""
+        """Per input of ``op``: (its structural position, its executed layout), or why one is not located."""
         found = []
         for t in op.inputs:
             try:
                 position, role = _structural_position(self.traced, self._base_positions, t.name)
             except UnsupportedMeasurementError as error:
                 return str(error)
+            if role is not None:
+                return (f"{t.name}: an intermediate ({role}) of a fused node's reference path, not a tensor the "
+                        "module records")
             layout = self.traced.executed_layouts.get(t.name)
-            if layout is None or role is not None:
+            if layout is None:
                 return f"{t.name}: no recorded layout maps its module tensor to the executed one"
             found.append((position, layout))
         return found
@@ -1389,48 +1399,70 @@ class UserModule:
                       for t, (position, layout) in zip(op.inputs, found)]
             if any(x is None for xs in values for x in xs):
                 out[op] = f"{op.output.name}: a module tensor's rank differs from its recorded layout's"
+            elif len({len(xs) for xs in values}) > 1:
+                counts = ", ".join(f"{t.name} {len(xs)}" for t, xs in zip(op.inputs, values))
+                out[op] = f"{op.output.name}: its inputs are recorded at different numbers of executions ({counts})"
             else:
                 out[op] = [(xs, None, None) for xs in zip(*values)]
         return out
 
 
-def _smallest_ratio(op, executions) -> float | str:
-    """The smallest ratio of a row's normalising moment to its epsilon over ``executions`` of ``op`` (exact zeros,
-    handled structurally, left out; inf for a zero epsilon), or why there is none."""
-    ratios = []
+def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
+    """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
+    zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
+    an uncentred one), or why there is none. A non-finite moment raises."""
+    ratios, rows, zero = [], 0, 0
     for xs, w, ctx in executions:
         try:
-            found = of(op).eps_statistic(op, [x.double() for x in xs], w, ctx)
+            found = of(op).eps_statistic(op, xs, w, ctx)
         except UnsupportedMeasurementError as error:
             return str(error)
         if found is None:
             raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
                                       "no epsilon statistic (`Primitive.eps_statistic`)")
-        moment, eps = found
-        rows = moment[moment > 0]
-        if rows.numel():
-            ratios.append(math.inf if eps == 0 else (rows.min() / eps).item())
+        moment, eps, floor = found
+        if not torch.isfinite(moment).all():
+            raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
+        read = moment > floor
+        rows += moment.numel()
+        zero += int((~read).sum())
+        if read.any():
+            ratios.append(math.inf if eps == 0 else (moment[read].min() / eps).item())
     if not ratios:
-        return "no row with a nonzero moment executed"
-    return min(ratios)
+        return "no row with a moment above its rounding floor executed"
+    return min(ratios), rows, zero
 
 
 def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> Verdict:
     """`assumptions.NORM_EPS_DOMINANCE` checked at init: per op stating it, each seed's smallest ratio of a sampled
-    row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1). It validates; it
-    sets no coefficient."""
+    row's normalising moment to its epsilon (`_smallest_ratio`; the claim's eps <= ms holds at 1); an op whose
+    sampled rows include zero ones (data-dependent: not the claim's) is partial. It validates; it sets no
+    coefficient."""
     d = model.derivation
     ops = [op for op in d.graph.ops if NORM_EPS_DOMINANCE in of(op).stated(op, d.assumptions)]
     margins: dict[str, list[float]] = {op.output.name: [] for op in ops}
     unmeasured: dict[str, str] = {}
+    zero_rows = {op.output.name: [0, 0] for op in ops}
     for seed in range(first_seed, first_seed + seeds):
-        for op, found in model.executions(ops, seed).items():
+        try:
+            executed = model.executions(ops, seed)
+        except UnsupportedMeasurementError as error:
+            executed = {op: str(error) for op in ops}
+        if unread := [op.output.name for op in ops if op not in executed]:
+            raise ValueError(f"{type(model).__name__}.executions returned nothing for {', '.join(unread)}")
+        for op in ops:
+            found = executed[op]
             reading = found if isinstance(found, str) else _smallest_ratio(op, found)
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
             else:
-                margins[op.output.name].append(reading)
-    return Verdict({name: tuple(found) for name, found in margins.items() if found}, unmeasured)
+                ratio, rows, zero = reading
+                margins[op.output.name].append(ratio)
+                zero_rows[op.output.name][0] += zero
+                zero_rows[op.output.name][1] += rows
+    partial = {name: f"{zero} of {rows} sampled rows have a zero moment (at most its rounding floor)"
+               for name, (zero, rows) in zero_rows.items() if zero}
+    return Verdict({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------

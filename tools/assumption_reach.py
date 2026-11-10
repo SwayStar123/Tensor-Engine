@@ -1,7 +1,7 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
 on it, its ladder rung, and its status on each model: the rung, or for one with a check (`Stated.check`) the check's
-verdict on that model (checked, refuted or unmeasured). The headline is the count still unchecked (status stated,
-refuted or unmeasured); computed, never hand-kept.
+verdict on that model (checked, refuted, unmeasured or partial). The headline is the count still unchecked (status
+stated, refuted, unmeasured or partial); computed, never hand-kept.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -25,13 +25,14 @@ from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  #
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
-STATUSES = (*(r.value for r in RUNGS), "refuted", "unmeasured")
-UNCHECKED = (Rung.STATED.value, "refuted", "unmeasured")
+STATUSES = (*(r.value for r in RUNGS), "refuted", "unmeasured", "partial")
+UNCHECKED = (Rung.STATED.value, "refuted", "unmeasured", "partial")
 
 
 @cache
 def _grid_cases() -> dict:
-    return {label: (make, optimizer, assumptions) for label, make, optimizer, assumptions in derivation_cases()}
+    return {label: (make, optimizer, assumptions, build) for label, make, optimizer, assumptions, build
+            in derivation_cases()}
 
 
 @cache
@@ -85,15 +86,16 @@ def verdicts(found: dict[str, tuple[Stated, list[str]]], model) -> dict:
 
 def describe(found: dict[str, tuple[Stated, list[str]]], checked: dict) -> dict[str, dict]:
     """Per assumption: its rung, status (``checked``: the verdict of each one with a check), family and parameters; a
-    check's refuted ops, and its unmeasured ops with their reasons."""
+    check's refuted ops, and its unmeasured and partial ops with their reasons."""
     out = {}
     for name, (item, params) in found.items():
         entry = out[name] = {"rung": item.rung.value, "status": item.rung.value, "family": family(name),
                              "params": params}
         if item.check:
             verdict = checked[name]
-            entry["status"] = "checked" if verdict.confirmed else "refuted" if verdict.refuted else "unmeasured"
-            entry.update(refuted=list(verdict.refuted), unmeasured=verdict.unmeasured)
+            entry["status"] = ("checked" if verdict.confirmed else "refuted" if verdict.refuted
+                               else "unmeasured" if verdict.unmeasured or not verdict.margins else "partial")
+            entry.update(refuted=list(verdict.refuted), unmeasured=verdict.unmeasured, partial=verdict.partial)
     return out
 
 
@@ -108,9 +110,9 @@ def _derive(model: str):
     corpus models on their module, traced as the corpus test traces it."""
     kind, name = model.split(":", 1)
     if kind == "grid":
-        make, optimizer, assumptions = _grid_cases()[name]
+        make, optimizer, assumptions, (base, base_depth) = _grid_cases()[name]
         d = derive_for(make(), optimizer, assumptions)
-        return d, optimizer, RULE_SETTINGS, validate.ShippedModel(d, optimizer)
+        return d, optimizer, RULE_SETTINGS, validate.ShippedModel(d, optimizer, base, base_depth)
     if kind == "rank":
         make, optimizer = _rank_cases()[name]
         d = derive_for(make(), optimizer)
@@ -178,15 +180,16 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             "(derivation-level statements count 0).", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[f, ", ".join(r for r in RUNGS if r in e["rungs"]), len(e["models"]), e["params"]] for f, e in rows])
-    out += ["", "## Checks not confirmed", "", "each refuted op set and unmeasured reason, and the models it holds on.",
-            ""]
+    out += ["", "## Checks not confirmed", "",
+            "each refuted op set and unmeasured or partial reason, and the models it holds on.", ""]
     found: dict[tuple, int] = defaultdict(int)
     for data in dump.values():
         for name, a in data.items():
             if a["status"] == "refuted":
                 found[name, "refuted", ", ".join(a["refuted"])] += 1
-            for op, reason in a.get("unmeasured", {}).items():
-                found[name, "unmeasured", f"{op}: {reason}"] += 1
+            for status in ("unmeasured", "partial"):
+                for op, reason in a.get(status, {}).items():
+                    found[name, status, f"{op}: {reason}"] += 1
     out += _table(["assumption", "status", "ops / reason", "models"], [[*key, n] for key, n in sorted(found.items())])
     out += ["", "## Models", ""]
     out += _table(["model", "stated", "unchecked", *STATUSES[1:]],
