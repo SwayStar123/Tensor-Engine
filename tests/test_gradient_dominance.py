@@ -319,7 +319,7 @@ def test_a_gradient_parts_rerun_that_does_not_settle_is_refused_and_stated_as_an
     with pytest.raises(solve.Unsettled, match="a split stream did not settle"):
         gradient_parts(replace(d, grad_parts=None))
     d = replace(d, grad_parts=None, issues=[], stated=(), param_stated={})
-    solve._state_gradient_attainment(d, ADAM, None)
+    solve._state_gradient_attainment(d, ADAM)
     assert d.issues == ["gradient attainment not certified: its split re-run did not settle (`gradient_parts`): "
                         "a split stream did not settle"]
     assert d.stated == () and d.param_stated == {}
