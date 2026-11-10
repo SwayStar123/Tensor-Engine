@@ -10,16 +10,22 @@ so v misses <= tiny/(1 - b2); bias correction makes v_hat miss <= tiny/(1 - b2)^
 step within the real bound once eps >= sqrt(tiny)/(1 - b2) (underflow only shrinks m). Executed: fp32, eps 1e-30,
 g 1e-25 gave a step > 1e3 x the bound under PROVED, before the floor. Enforced in `param_groups` and `EngineOptimizer`.
 
-## 2026-11-10 — Three of the four "duplicate" assumptions are not entailed; Muon's capture never entailed attainment
+## 2026-11-10 — A prose entailment hid `attained step magnitude` at every Muon matrix
 
-Task 118. Checked at the same use, through executed ops (`tests/test_entailment.py`):
+`orthogonal input-covariance capture` declared (in prose) that it entails attainment, so `calculus.reduced` dropped
+attainment at every certified-capture Muon matrix. False: kappa_in is scale-free. Executed through `EngineOptimizer`
+with the gradient 1e-9 below eps, the step falls 1.91 -> 0.081 while the capture stays 1.02 -> 1.007. Attainment is now
+stated there (151 -> 162 models, 1760 -> 2035 params), and entailment needs a Lean claim (task 118).
+
+## 2026-11-10 — Of the four analysed duplicate assumptions, one is entailed
+
+Task 118, at the same use, through executed ops (`tests/test_entailment.py`):
+- `attained step magnitude` implies `damped normalisation floor` at `Ops.orthogonalise` (`attained_damping_floor`):
+  deduplicated at 40 models, 246 params;
 - the saturated Newton–Schulz branch does not imply `orthogonal_flat_spectrum`: singular values 1 (x4) and 1e-4 (x4)
-  keep half the directions in the branch, and the output's singular values are 0.765 vs 0.024. Only ||O||_F^2 ~ r follows;
-- balanced exposure contradicts `routed member selected every step` (selected at 0.231 of steps at N = 64, k = 2, P = 8);
-- `orthogonal input-covariance capture` => `attained step magnitude` (prose) was false: kappa_in is scale-free (gradient
-  scaled 1e-9 below eps: step 1.91 -> 0.081, capture 1.02 -> 1.007). Muon matrices now state attainment.
-- `attained step magnitude` does imply `damped normalisation floor` at `Ops.orthogonalise` (claim
-  `attained_damping_floor`): the one proved entailment. Net -0.17 instances per model, not the 0.5–0.9 estimated.
+  keep half the directions in the branch and the output's are 0.765 vs 0.024; only ||O||_F^2 ~ r follows;
+- balanced exposure contradicts `routed member selected every step` (0.231 of steps at N = 64, k = 2, P = 8);
+- `orthogonal input-covariance capture` entails nothing (entry above).
 
 ## 2026-11-10 — Independent gradients hold the decay radius only when centred
 

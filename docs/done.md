@@ -1,9 +1,9 @@
 # Done
-- **Proved entailment and descriptor betas (task 118, 2026-11-10).** `Stated.entails` needs a Lean claim and one
-  per-parameter rule drops the child (deduplicated, reported apart from rungs): `damped normalisation floor` beside
-  `attained step magnitude` (`attained_damping_floor`); the other three analysed pairs are not entailed, and Muon's
-  capture no longer hides attainment. Base betas / eps live on the descriptor and `Rule.base`, the only source of
-  executed betas; `adam_clock_bound` discharges the moving-beta bound there, with an eps floor against underflow.
+- **Proved entailment and descriptor betas (task 118, 2026-11-10).** `Stated.entails` needs a Lean claim; one
+  per-parameter rule drops the child (deduplicated, not discharged): `damped normalisation floor` beside `attained step
+  magnitude` (`attained_damping_floor`). A false prose entailment that hid attainment at Muon matrices is gone. Every
+  optimizer carries base betas / eps (default or `with_base`), recorded on the rules as the only source of executed
+  values; `adam_clock_bound` proves the moving-beta bound there, with an eps floor against float underflow.
 - **Master defects 2 (2026-11-10).** `weight_scales` reads a parameter #141 drops (`Derivation.dropped`: zero at init,
   loss-invariant, gpt's key biases) as zero, not "no derived rule"; the loop-change differential also refuses #149's
   exact fixed point (the cap alone no longer changes the answer); `rules._certified`'s per-call guard, unreachable,

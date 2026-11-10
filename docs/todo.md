@@ -138,10 +138,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
-  - moving-beta step bounds (P45): `adam_clock_bound` discharges it only where a descriptor declares its base
-    (`Optimizer.with_base`; no preset declares one, so the grid still states it); `ademamix slow-moment bound` is never
-    discharged; per-step-beta `adamDirS`, `ademamixDir`, `slowDir` are Python-checked mirrors without a Lean
-    differential; kappa in (1, 2) toward h -> 0, P45 R8 / R6 and P47's L^p bound are not in Lean.
+  - moving-beta step bounds (P45): proved only for Adam's step at constant betas (a proved group refuses edits);
+    no beta schedule (a warmup) can be declared, and `ademamix slow-moment bound` is never discharged; `adamDirS`,
+    `ademamixDir`, `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0,
+    P45 R8 / R6 and P47's L^p bound are not in Lean.
   - entailment (task 118): restate `orthogonal_flat_spectrum` as the reading ||O||_F^2 ~ r it feeds and prove it from
     the saturated branch (the spectrum itself is not implied); `unit_row_moment` => attained step magnitude in Lean.
 - **Theory Q2.** The zero-init depth read, the α = 1 stream `delta` decay (Q1, the fixed-filter sign / polar rule,

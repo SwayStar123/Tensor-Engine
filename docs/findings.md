@@ -6,9 +6,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-10)
 
-Entailment between stated assumptions counts only with a Lean implication at the same use; of the four analysed
-duplicates only `attained step magnitude` => `damped normalisation floor` holds, and Muon's capture never entailed
-attainment ([log](findings_log.md#2026-11-10--three-of-the-four-duplicate-assumptions-are-not-entailed-muons-capture-never-entailed-attainment)).
+Entailment between stated assumptions counts only with a Lean implication at the same use; of four analysed
+duplicates only `attained step magnitude` => `damped normalisation floor` holds, and a false prose entailment had hidden
+attainment at every Muon matrix ([log](findings_log.md#2026-11-10--a-prose-entailment-hid-attained-step-magnitude-at-every-muon-matrix)).
 
 Measured slopes at small sizes sit off the engine's exponents by more than their seed-set band, gated at offsets recorded on held-out seed sets or as strict expected misses ([findings log](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)). SGD W_r's 0.47 against the engine's 1.0 is not finite-size: a worst-case bound W_r does not attain (embed does).
 
@@ -549,7 +549,8 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The moving-beta discharge needs an eps floor in floating point](findings_log.md#2026-11-10--the-moving-beta-discharge-needs-an-eps-floor-in-floating-point)
-- [Three of the four "duplicate" assumptions are not entailed; Muon's capture never entailed attainment](findings_log.md#2026-11-10--three-of-the-four-duplicate-assumptions-are-not-entailed-muons-capture-never-entailed-attainment)
+- [A prose entailment hid `attained step magnitude` at every Muon matrix](findings_log.md#2026-11-10--a-prose-entailment-hid-attained-step-magnitude-at-every-muon-matrix)
+- [Of the four analysed duplicate assumptions, one is entailed](findings_log.md#2026-11-10--of-the-four-analysed-duplicate-assumptions-one-is-entailed)
 - [Independent gradients hold the decay radius only when centred](findings_log.md#2026-11-10--independent-gradients-hold-the-decay-radius-only-when-centred)
 - [Centring does not make Adam's susceptibility positive: a centred three-point law makes it negative](findings_log.md#2026-11-10--centring-does-not-make-adams-susceptibility-positive-a-centred-three-point-law-makes-it-negative)
 - [Sign's susceptibility exists iff the filtered state's law has a positive density at zero](findings_log.md#2026-11-10--signs-susceptibility-exists-iff-the-filtered-states-law-has-a-positive-density-at-zero)
