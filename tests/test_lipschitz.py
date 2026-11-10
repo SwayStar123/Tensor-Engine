@@ -1030,10 +1030,10 @@ def _ball_table_model(p, tied, multiplier=1.0):
     return GraphModel(g, derivation, rules, Shape(sizes, {"width": 1.0, "scale": multiplier}, {})).double()
 
 
-def _adam(model):
+def _adam(model, optimizer=ADAM_EPS):
     from tensor_engine import EngineOptimizer
     from tensor_engine.torch_model import param_groups
-    return EngineOptimizer(param_groups(model, 0.05, optimizer=ADAM_EPS))
+    return EngineOptimizer(param_groups(model, 0.05, optimizer=optimizer))
 
 
 def _ids(ids):
@@ -1138,7 +1138,7 @@ def test_projected_norms_read_the_max_norm_of_a_traced_nn_embedding_through_its_
     certificate, engine = L.certify_module(traced, TiedHead(16).double(), {"width": 16}, 5)
     (lookup,) = [n for n, (_, op, _) in certificate.weights.items() if "parameter_map" in op.attrs and op.param.ball]
     engine(tokens)
-    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, _adam(engine))
+    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, _adam(engine, ADAM))
     assert projected[lookup] == pytest.approx(BALL_RADIUS * 16 ** (-1 / 3), rel=1e-12)
     assert measured[lookup] < projected[lookup]
     assert {n for n in measured if projected[n] != measured[n]} == {lookup}

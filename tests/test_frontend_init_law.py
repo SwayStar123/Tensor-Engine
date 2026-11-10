@@ -82,7 +82,7 @@ def test_init_rescales_the_module_tensor_to_the_rules_rms(setup):
 def test_codegen_runtime_matches_init(setup):
     traced, rules = setup
     model = Tables(64)
-    code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, numeric_scales=derive(traced.graph).numeric_scales)
+    code = generate(traced, model, rules, {"width": 64}, 1e-3, numeric_scales=derive(traced.graph).numeric_scales)
     assert {name for name, kind, _ in code.init if kind == "rescaled"} == set(KEPT)
     assert code.stated == traced.init_(Tables(64), rules, {"width": 64})
     engine, generated = Tables(64), Tables(64)
@@ -101,7 +101,7 @@ def test_kept_init_of_a_zero_tensor_is_refused(setup):
     with torch.no_grad():
         model.slopes.zero_()
     before = {key: value.clone() for key, value in model.state_dict().items()}
-    code = generate(traced, Tables(32), rules, {"width": 32}, 1e-3, 1e-8,
+    code = generate(traced, Tables(32), rules, {"width": 32}, 1e-3,
                     numeric_scales=derive(traced.graph).numeric_scales)
     for init in (lambda: traced.init_(model, rules, {"width": 32}), lambda: code.load()["init_"](model)):
         with pytest.raises(ValueError, match="slopes"):
@@ -128,7 +128,7 @@ def test_kept_init_of_a_growing_fan_in_is_refused():
     with pytest.raises(ValueError, match="lin.weight: a use sums over a growing fan-in"):
         traced.init_(Shifted(32), rules, {"width": 32})
     with pytest.raises(ValueError, match="lin.weight: a use sums over a growing fan-in"):
-        generate(traced, Shifted(32), rules, {"width": 32}, 1e-3, 1e-8,
+        generate(traced, Shifted(32), rules, {"width": 32}, 1e-3,
                  numeric_scales=derive(traced.graph).numeric_scales)
 
 
