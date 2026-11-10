@@ -225,10 +225,10 @@ class Check:
             return None
         # t > z at any finite df, so every n up to (z se / allowance)^2 S misses: the scan starts there (less 1e-9 for
         # the float bound's rounding)
-        z = stats.norm.ppf(self._quantile(level))
-        start = max(self.seeds + 1, math.floor((z * self.se / allowance) ** 2 * self.seeds * (1 - 1e-9)))
-        if start > 2 ** 53:
+        bound = stats.norm.ppf(self._quantile(level)) * self.se / allowance
+        if bound > math.sqrt(2 ** 53 / self.seeds):     # before squaring: a tiny allowance overflows the square
             raise ValueError(f"{self.quantity} {self.name}: allowance {allowance} needs more than 2^53 seeds")
+        start = max(self.seeds + 1, math.floor(bound ** 2 * self.seeds * (1 - 1e-9)))
         while True:    # `margin` at each n from start up, a block of at most `SCAN_BLOCK` counts at a time
             n = np.arange(start, start + min(start, SCAN_BLOCK))
             hits = np.flatnonzero(stats.t.ppf(self._quantile(level), n - 1) * self.se * np.sqrt(self.seeds / n)

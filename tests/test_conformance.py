@@ -2085,3 +2085,9 @@ def test_seeds_needed_scans_in_bounded_blocks(monkeypatch):
     assert check.seeds_needed(allowance, level) == n
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
         check.seeds_needed(1e-12, level)
+
+
+def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
+    """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
+    with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
+        _check(0.0).seeds_needed(1e-300, 0.05)
