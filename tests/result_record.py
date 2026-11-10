@@ -601,7 +601,7 @@ class Recorder:
             if (rel := _directory(entry or ".")) is not None:
                 self.read_input("d", rel)
         for parent in (folder, *folder.parents):
-            if (rel := relative(parent / "conftest.py")) is not None:
+            if (rel := relative(parent / "conftest.py")) is not None:   # test-select: stat'ed, not loaded
                 self.read_input("s", rel)
 
     def _handed(self, path: str, writing: bool):
@@ -680,7 +680,7 @@ class Recorder:
         """``import_module``: a repository module imported by name is reached (its import and import-time part)."""
         @functools.wraps(import_module)
         def imported(*args, **kwargs):
-            module = import_module(*args, **kwargs)
+            module = import_module(*args, **kwargs)     # test-select: the caller's own import
             if self.stack and not self.busy and (rel := relative(getattr(module, "__file__", None) or "")):
                 self.stack[-1].codes.add(("<module>", rel))
                 self.reaching.add(rel)
@@ -928,8 +928,8 @@ def _imported_by(code, rel: str) -> set[str]:
 @functools.cache
 def _import_names(code, rel: str) -> tuple[str, ...]:
     """The module names ``code``'s import statements name (``from a import b``: ``a`` and ``a.b``)."""
-    package = rel.removesuffix(".py").removesuffix("/__init__").replace("/", ".") if rel.endswith("__init__.py") \
-        else rel.removesuffix(".py").replace("/", ".").rpartition(".")[0]
+    dotted = rel.removesuffix(".py").replace("/", ".")
+    package = dotted.removesuffix(".__init__") if dotted.endswith(".__init__") else dotted.rpartition(".")[0]
     found, constants = [], []
     for instruction in dis.get_instructions(code):
         if instruction.opname == "LOAD_CONST":
