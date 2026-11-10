@@ -30,8 +30,8 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "ademamix slow-moment bound",
     "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
     "produces (carried for alpha > 0; alpha = 0 is Adam's step). At fixed betas the unmultiplied slow term "
-    "|m2| / (sqrt(v_hat) + eps) is bounded over every gradient history iff beta3^2 < beta2 (`ademamix_slow_moment`), "
-    "which the paper's (0.9, 0.999, 0.9999) breaks.",
+    "|m2| / (sqrt(v_hat) + eps) is bounded uniformly over time and every gradient history iff beta3^2 < beta2 "
+    "(`ademamix_slow_moment`), which the paper's (0.9, 0.999, 0.9999) breaks.",
     special_cases=("ademamix_slow_moment",),
 )
 MARS_APPROXIMATE = Stated(
