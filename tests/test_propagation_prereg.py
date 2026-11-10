@@ -311,9 +311,8 @@ POSTHOC_CHANGED = {
     "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
-    # The share of W's detached use is 0 (built through the opposite orientation): its rules do not change. R reads
-    # a = Wᵀc ~ n^-1/2 (a fixed-size sum of W's entries): init 1 makes z3 = R a Θ(1), where the engine before task 81
-    # (#142, findings 2026-11-06) left it at n^-1/2.
+    # W's rules do not change; R's init is 1, not n^-1/2, because a = Wᵀc has entries ~ n^-1/2 so z3 = Σ R a
+    # stays Θ(1) (since #142, 3e680d9bb).
     **{f"tied_roundtrip/{optimizer}": {"R"} for optimizer in ("adam", "sgd", "muon")},
 }
 

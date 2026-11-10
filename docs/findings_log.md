@@ -3,6 +3,10 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — tied_roundtrip's R init is 1 since #142
+
+R reads a = Wᵀc ~ n^-1/2, so init 1 keeps z3 = Σ R a Θ(1) (before #142 it was n^-1/2); W's rules are unchanged. The frozen posthoc data is updated.
+
 ## 2026-11-10 — Attention reads its score-value covariance, m + lambda P, exponents only
 
 Task 105 (gpt-6-pro p36, checked independently: `results/pro_checks/p36_check.md`). Over one exactly normed input of

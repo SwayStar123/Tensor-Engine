@@ -296,7 +296,7 @@ def _stack_growths(stack: Stack, ray: Mapping[str, Fraction], leaf) -> dict[str,
 
 def weight_scales(certificate, derivation, init: bool = True, steps: bool = True) -> dict[str, Scale | str | None]:
     """Each weight symbol's growth under the derived rules (a `solve.Derivation`; a str: why none is derived; None:
-    zero): the larger of its ``init`` part, the effective init entry scale times a random block's gain in the use's
+    zero, including a parameter `solve.unstepped_graph` dropped: zero at init, identically zero gradient): the larger of its ``init`` part, the effective init entry scale times a random block's gain in the use's
     norm (`param_geometry.use_norm`), and its ``steps`` part, a step's entry scale times fan-in for operator and row
     norms (attained by an aligned rank-one step; for a flat-spectrum step, Muon's or a dual's, the spectral norm's
     gain is fan_in - rank / 2, `rules.update_gains`), else 1; a step of any other structure is bounded by the aligned
@@ -307,7 +307,7 @@ def weight_scales(certificate, derivation, init: bool = True, steps: bool = True
     def scale(op):
         result = derivation.params.get(op.param.name)
         if result is None and op.param.name in derivation.unstepped and op.param.name not in derivation.unreached:
-            return None         # dropped by `solve.unstepped_graph`: zero at init, identically zero gradient
+            return None
         if result is None:
             return f"{op.param.name}: no derived rule"
         if "parameter_map" in op.attrs:

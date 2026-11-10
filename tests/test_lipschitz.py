@@ -1288,6 +1288,22 @@ def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
         assert L.measure(y, "rms", 1) <= out.size.evaluate(values) * TOL
 
 
+def test_weight_scales_reads_a_dropped_zero_parameter_as_zero_and_an_unreached_one_as_underived():
+    """A bias before a softmax is shift-invariant: zero at init with identically zero gradient, `unstepped_graph`
+    drops it, so its weight is zero (None); a parameter no loss reaches has no derived rule."""
+    graph = Graph()
+    copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
+    vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
+    scores = graph.contract(vectors, vectors, over=channel, name="scores")
+    graph.loss(graph.softmax(graph.bias(scores, "score_shift", dims=(features,), param_name="shift"), "p"))
+    graph.linear(graph.input("y", graph.dim("in"), encoding="dense"), graph.dim("out", width=1), "W_unused")
+    d = derive(graph)
+    assert set(d.unstepped) == {"shift", "W_unused"} and d.unreached == {"W_unused"}
+    scales = G.weight_scales(L.certify(build(graph, derivation=d), SEQ), d)
+    assert scales["shift__0|score_shift"] is None
+    assert scales["W_unused__0|W_unused"] == "W_unused: no derived rule"
+
+
 def test_growth_reads_the_claims(monkeypatch):
     """`claims.RESIDUAL_PRODUCT` gives the product of a stream's blocks' factors and `claims.GROWTH_ALGEBRA` combines
     the exponents: changing either changes the derived growth."""

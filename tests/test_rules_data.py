@@ -651,7 +651,8 @@ def test_a_derived_overlap_is_ablated_to_the_coherent_end():
     ablations = {label: a for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")}
     assert set(ablations) == {"assumption:across_overlaps:attn"}
     ablated = derive(attention_block(), ablations["assumption:across_overlaps:attn"])
-    assert ablated.forward["attn"] == ablated.forward["W_v"] != derivation.forward["attn"]
+    assert ablated.forward["attn"] == ablated.forward["W_v"]
+    assert ablated.forward["attn"] != derivation.forward["attn"]
 
 
 def test_depth_tie_does_not_ablate_the_derived_grown_map_coherence(monkeypatch):

@@ -166,6 +166,9 @@ def _ablations(derivation: Derivation):
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
     }
+    # a member's label key: init_coherent holds tensors, across_overlaps (op, Mono) pairs, the rest names
+    member_key = {"init_coherent": lambda tensor: tensor.name, "across_overlaps": lambda pair: pair[0]}
+    seen: set[str] = set()
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary
@@ -220,8 +223,12 @@ def _ablations(derivation: Derivation):
             for member in members:
                 alternative = (tuple(item for item in selected if item != member)
                                if member in selected else selected + (member,))
-                key = member[0] if isinstance(member, tuple) else getattr(member, "name", member)    # (op, value)
-                yield f"assumption:{name}:{key}", replace(assumptions, **{name: alternative})
+                key = member_key.get(name, str)(member)
+                label = f"assumption:{name}:{key}"
+                if label in seen:
+                    raise DerivationError(f"two {name} members share the label {label!r}")
+                seen.add(label)
+                yield label, replace(assumptions, **{name: alternative})
             continue
         for alternative, ablated in _alternatives(assumptions, name):
             yield f"assumption:{name}:{alternative}", ablated
