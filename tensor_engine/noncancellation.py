@@ -11,7 +11,7 @@ from . import primitives, provenance
 from .assumptions import RANDOM_BACKWARD_INDEPENDENCE, Assumptions, GradientScale
 from .claims import NONCANCEL_DISJOINT_SUPPORT, NONCANCEL_INNOVATION
 from .claims.core import Claim
-from .graph import Op
+from .graph import Op, total_size
 from .primitives.base import random_draw
 
 
@@ -71,25 +71,26 @@ def _innovation(reads: list[Read], sizes: list, scales: dict, assumptions: Assum
     return None
 
 
-def forward_innovation(op: Op, pair: tuple[int, int], facts) -> Certificate | None:
+def forward_innovation(op: Op, pair: tuple[int, int], facts, axes: set[str]) -> Certificate | None:
     """At init, ``op`` is a plain sum (`Primitive.plain_sum`) and one operand of ``pair`` is W z (`Primitive.matrix_input`)
-    for a random draw (`random_draw`) not tied, its rows growing along some axis, which z, the other operand s and every other input are independent of
-    (`measurable` atoms, ``facts``). Given everything but W, W z's rows are iid centred Gaussians N(0, k^2 G) (G: z's
-    Gram over positions), so per row the innovation lemma (claims.NONCANCEL_INNOVATION, F the sibling's entry, which
-    reads no xi) gives E[|s + W z|^2 | rest] = |s|^2 + E[|W z|^2 | rest] exactly, and the deviation from it over the
-    n_out iid rows has conditional sd at most (sqrt(2) + 1) n_out^-1/2 of that (Chebyshev: realised, not only in mean;
-    a fixed-size random factor of s or z is conditioned on, never shared with W's rows; on a ray keeping n_out fixed
-    the Gaussian small-ball bound P(|s + W z|^2 < delta E[.|rest]) <= c(n_out) delta^(n_out/2) holds). Init only: NONCANCELLING is
-    read at init alone (`provenance.correlated_operands`)."""
-    if not primitives.of(op).plain_sum:
+    for a random draw (`random_draw`) not tied, its row count n_out growing along every scaling axis of the graph
+    (``axes``, `Graph.scaling_axes`: every axis the sum's law can move along), which z, the other operand s and every
+    other input are independent of (`measurable` atoms, ``facts``). Given everything but W, W z's rows are iid centred
+    Gaussians N(0, k^2 G) (G: z's Gram over positions), so per row the innovation lemma (claims.NONCANCEL_INNOVATION,
+    F the sibling's entry, which reads no xi) gives E[|s + W z|^2 | rest] = |s|^2 + E[|W z|^2 | rest] exactly, and the
+    deviation from it over the n_out iid rows has conditional sd at most (sqrt(2) + 1) n_out^-1/2 of that (Chebyshev),
+    which vanishes on every ray: realised, not only in mean. A fixed-size random factor of s or z is conditioned on,
+    never shared with W's rows. Init only: NONCANCELLING is read at init alone (`provenance.correlated_operands`)."""
+    if not primitives.of(op).plain_sum or not axes:
         return None
     for k in pair:
         producer = op.inputs[k].producer
         if producer is None or producer.param is None or producer.param.tied or not random_draw(producer):
             continue
-        rows = [producer.output.dims[k] for group in primitives.of(producer).axis_links(producer)
-                for k in {s[1] for s in group if s[0] == "out"} if any(s[0] == "param" for s in group)]
-        if not (primitives.of(producer).matrix_input(producer, 0) and any(provenance.count_grows(d.size) for d in rows)):
+        rows = {s[1] for group in primitives.of(producer).axis_links(producer) if any(s[0] == "param" for s in group)
+                for s in group if s[0] == "out"}
+        n_out = total_size(tuple(producer.output.dims[j] for j in rows))
+        if not (primitives.of(producer).matrix_input(producer, 0) and all(n_out.get(a) > 0 for a in axes)):
             continue
         w = producer.param.name
         if all(facts.independent(t, w) for t in (producer.inputs[0], *(t for i, t in enumerate(op.inputs) if i != k))):

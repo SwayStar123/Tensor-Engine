@@ -663,7 +663,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     from . import measurable, noncancellation       # cycle: both read provenance
     from .primitives import of
     prov = init_provenance(graph, init)
-    facts = measurable.analyse(graph, init)
+    facts, axes = measurable.analyse(graph, init), graph.scaling_axes
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
@@ -704,7 +704,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd,
-                       certificate=noncancellation.forward_innovation(op, (i, j), facts))
+                       certificate=noncancellation.forward_innovation(op, (i, j), facts, axes))
                 met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)
