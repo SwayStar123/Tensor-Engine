@@ -32,8 +32,8 @@ ROUTE_NORMALIZER = Claim(
                "sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised "
                "weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in "
                "[a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score "
-               "at a fixed ratio b / a (spread routing weights, stated by the route primitive): S has scale "
-               "top + score, so each weight has scale score - (top + score) = -top."),
+               "at a fixed ratio b / a (spread routing weights, stated by the route primitive where N grows): S has "
+               "scale top + score, so each weight has scale score - (top + score) = -top."),
     terms=((("top", F(1)), ("score", F(1))),),
     lean_identity="""
 ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) →
@@ -136,7 +136,7 @@ ROUTE_WEIGHTS_SPLIT = Claim(
                "the isotropic law's rotation invariance, is not formalised), |g| = G. Raw values (u = 0) with "
                "per-member rates c_e (dw_e = -c_e <g, v_e>): E |x_e|^2 = c_e^2 G^2 s^2 (D + 2), along g^ "
                "G^2 s^2 ((sum c_e)^2 + 2 sum c_e^2), off it G^2 s^2 (D - 1) sum c_e^2. Values centred at their mean "
-               "(u = the mean, normalised weights at spread routing's uniform 1/k) with one rate c: along g^ "
+               "(u = the mean, normalised weights at their uniform 1/k) with one rate c: along g^ "
                "c^2 G^2 s^2 ((k - 1)^2 + 2 (k - 1)), off it c^2 G^2 s^2 (k - 1)(D - 1): k - 1 members' worth, so "
                "relative to the raw values (k^2 - 1) / (k^2 + 2k) along g^ and (k - 1) / k off it, the two factors "
                "selected-mean centering reads (stated by the route primitive). So at uniform rates the routed "
@@ -237,8 +237,9 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
                "M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and "
                "Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically "
                "max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes "
-               "differ by bounded factors (spread routing weights, stated by the route primitive; the position-wise "
-               "Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's "
+               "differ by bounded factors (each scaled by its position's routing weight; stated as routed sign "
+               "coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route "
+               "and the parameter are those of the dense sign rule), so the sign update's "
                "coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (this step is stated, not proved; Lean "
                "proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = "
                "s^positions, k = s^top, N = s^members: max(0, positions + top - members)."),

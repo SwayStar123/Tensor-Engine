@@ -1,5 +1,7 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
-on it and its ladder rung. The headline is the count still unchecked (rung STATED); computed, never hand-kept.
+on it and its ladder rung. The headline is the count still unchecked (rung STATED); computed, never hand-kept. A coefficient whose capture
+obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as `derivation_rests_on`
+exports); it is reported undetermined instead.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -79,6 +81,7 @@ def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
             for name, (item, params) in found.items()}
 
 
+@cache
 def _corpus_cases() -> dict:
     from tests.test_community_model_corpus import CASES
     return {case.name: case for case in CASES if case.expected is None}
@@ -111,6 +114,15 @@ def analyse(model: str) -> tuple[str, dict]:
 def models(golden_only: bool) -> list[str]:
     grid = [f"grid:{label}" for label, *_ in derivation_cases()] + [f"rank:{label}" for label, *_ in rank_cases()]
     return grid if golden_only else grid + [f"corpus:{name}" for name in _corpus_cases()]
+
+
+def heaviest_first(labels: list[str]) -> list[str]:
+    """Corpus models (traced, slowest) first, then the grid by graph size, so the pool's tail is the cheap models."""
+    def size(label: str) -> int:
+        kind, name = label.split(":", 1)
+        return {"grid": lambda: len(_grid_cases()[name][0]().ops),
+                "rank": lambda: len(_rank_cases()[name][0]().ops)}.get(kind, lambda: 1 << 30)()
+    return sorted(labels, key=size, reverse=True)
 
 
 def unchecked(data: dict) -> int:
@@ -180,9 +192,10 @@ def main(argv=None) -> None:
     parser.add_argument("--json", type=Path, help="write the per-model data here")
     parser.add_argument("--compare", type=Path, help="print a before/after table against this earlier --json file")
     args = parser.parse_args(argv)
+    inventory()  # the AST scan runs once here, not once per forked worker
+    labels = models(args.golden_only)
     with ProcessPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(analyse, models(args.golden_only)))
-    dump = dict(results)
+        dump = dict(pool.map(analyse, heaviest_first(labels)))
     if args.json:
         args.json.write_text(json.dumps(dump, indent=1, sort_keys=True), encoding="utf-8")
     if args.compare:

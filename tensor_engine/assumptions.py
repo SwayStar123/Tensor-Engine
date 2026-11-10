@@ -179,8 +179,10 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
-    confirms or refutes it on the user's module; ``irreducible``: why it is a fact of the user's data or intent."""
+    derived; not part of its identity.
+
+    ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
+    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -264,8 +266,8 @@ def attained_divisors(names) -> Stated:
 
 
 def attained_change_uncancelled(uses) -> Stated:
-    """Readings of an attained change whose unattained part is not shown smaller (`solve.unattained_below`); ``uses``:
-    a description of each read."""
+    """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
+    (`solve.unattained_below`); ``uses``: a description of each."""
     return Stated("attained change not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change as a lower bound of the whole, "
                   "whose unattained part (a claim, update or input part) is not shown strictly below it on every axis "
@@ -373,10 +375,9 @@ VALUE_CHANGE_COHERENCE = Stated(
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
-    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Stated only where x may depend on W at init "
-    "(`linear.input_may_depend_on_weight`): otherwise W is independent of x and the reading is exact. The trained "
-    "W0 dx is read by the propagation split (claims.PROPAGATION_SPLIT), not here.",
+    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: E ∂Z^x/∂Ẑ^{Wᵀy} = 0 "
+    "(`docs/papers/tp3.md` 9b). Stated where x may depend on W (`linear.input_may_depend_on_weight`); elsewhere "
+    "the reading is exact.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
@@ -731,7 +732,9 @@ ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated). It needs the M summands' sizes, "
+    "each scaled by its position's routing weight, to differ by bounded factors: a router whose weight on the member "
+    "concentrates on a few positions lowers the effective count below M at any member count N")
 
 UNSPLIT_ROUTED_UPDATE = Stated(
     "unsplit routed update",

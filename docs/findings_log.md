@@ -12,6 +12,15 @@ gradient sized at the larger of the init-scale and training-scale gradients) is 
 leaves the step below its derived update where the gradient sits at the smaller scale (`NotMaximal`, `solve.peak_sized_step`);
 only the training-scale step that falls below its attained reading rests on `SGD_PEAK`.
 
+## 2026-11-09 — Vanishing Z-dot was over-stated; spread routing is needed only where members grow or a sign update reads M
+
+Task 110. The CLT reading of W x at init is exact where W is drawn independently of x, so `vanishing Z-dot` is stated
+only where x may depend on W (pretrained, tied upstream, or depth-tied reading its block's stream). Spread routing
+weights are size-independent at fixed member count N (sqrt(sum w^2) in [k^-1/2, 1], S / s_max in [1, k], s_max / s_RMS
+in [1, N^1/2]), so the route states them only where N grows; the per-position weight-ratio premise of P_eff = Theta(M)
+moved into `routed sign coherence` (stated where M grows), and `selected-mean centering` carries its own uniformity
+premise. Non-lazy tensors whose attained change reaches their natural scale now state `attained change not cancelled`.
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent
