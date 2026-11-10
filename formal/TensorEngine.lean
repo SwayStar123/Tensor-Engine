@@ -94,3 +94,5 @@ import TensorEngine.Axioms.HyperDepth
 import TensorEngine.Axioms.Readouts
 import TensorEngine.Axioms.RouteFlips
 import TensorEngine.Axioms.GrownMap
+import TensorEngine.Axioms.StepShare
+import TensorEngine.Axioms.SignStein

@@ -300,8 +300,8 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
-        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Derivation and
-        checks: docs/findings.md.
+        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Gaussian model; in general c is the
+        actual response mu, P_eff ~ mu^-2 (claims.SIGN_RESPONSE_SUM). Derivation and checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if part not in ("whole", "coherent", "own"):

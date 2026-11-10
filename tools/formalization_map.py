@@ -498,8 +498,11 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own maximality": ("convention — the router's lr is sized by its scores' own Theta(1) step; the routed "
                                 "output's maximality does not force it (p22 Theorem 13)"),
     "boundary avoidance": ("conditional modelling assumption, not proved — trained scores keep a positive selection "
-                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); task 95 measured the tie "
-                           "surviving on a vanishing ray with N - k >= 2, not certified from structure"),
+                           "margin (p22 Theorem 14, at init only; Counterexamples A and B); neither established nor "
+                           "refuted in general: task 95 measured the tie on a vanishing ray with N - k >= 2 on p25's "
+                           "model, and #177's reviews found guarded graphs keeping the cutoff"),
+    "resonant base constants": ("stated exclusion, not checked — the base constants avoid p25's codimension-one "
+                                "resonances (lr * lambda = 1, a resonant zero contrast, the stream collapse)"),
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
@@ -626,7 +629,8 @@ ASSUMPTION_DISPOSITIONS = {
                          "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
                          "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
                          "not covered; no derived exponent depends on the law"),
-    "probed effective positions": ("diagnostic — finite-size joint-gradient P_eff for the supplied examples, stored "
+    "probed effective positions": ("diagnostic — finite-size joint-gradient covariance P_eff (a sign update's only "
+                                   "for jointly Gaussian coordinates) for the supplied examples, stored "
                                    "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
@@ -679,6 +683,8 @@ RESEARCH_AREA_REASONS = {
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
+    "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
+    "SignStein": "special cases of the sign-update coherence and noncancellation assumptions (P41); no rule reads them",
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
