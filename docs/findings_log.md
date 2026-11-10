@@ -3,19 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-10 — Exact training symmetries reach no trained reading of the five symmetry families; rotated operands discharge at init
+## 2026-11-10 — The five symmetry families need loss symmetries that do not exist; rotated operands discharge at init
 
-Task 122. The executed training map is equivariant under a parameter transform only where the loss is invariant
-under it: then theta_t(g theta_0) = g theta_t(theta_0) and trained tensors keep their init parity under g. Every
-executed transform (21) commutes bit for bit with a hidden-unit flip of an odd activation (`test_training_symmetry`).
-But the readings task 122 targeted need flips the loss does not have: a routed member's output alone (the route sums
-w_e v_e; trained members' value cosine 0.48 +- 0.03 after 10 Adam steps against 0.008 +- 0.007 at init), one
-LayerNorm coordinate (centring moves the rest), or the input of gelu / silu / hardswish / hardsigmoid (not odd).
-Symmetric activation input and operand coordinates uncorrelated are read at init only (forward attainment over F; the
-contraction's init CLT moment), so no trained part exists there. Symmetry gives zero raw cross moments and equal
-second moments, never independence or concentration. At init, slice flips through uncentred norms and head splits,
-plus a rotation of equal-moment pairs, certify the rotated operands of all 13 rotary models (break-it: ~1900 fuzzed
-graphs, no counterexample).
+Task 122. Training keeps a parameter symmetry g exactly when the loss is invariant under g: then theta_t(g theta_0) =
+g theta_t(theta_0) (bit for bit through all 21 executed transforms, a hidden-unit flip of an odd activation). The five
+families need flips the loss lacks: one routed member's output (the route sums w_e v_e: trained members' value cosine
+0.48 +- 0.03 after 10 Adam steps vs 0.008 +- 0.007 at init), one LayerNorm coordinate (centring), or the input of a
+non-odd activation; symmetric activation input and operand coordinates are read at init only. Symmetry gives zero raw
+cross moments and equal second moments, never independence. At init, slice flips through uncentred norms and head
+splits plus a rotation of equal-moment pairs certify the rotated operands of all 13 rotary models.
 
 ## 2026-11-10 — Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy
 

@@ -99,7 +99,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
   Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
   alone. Training symmetries (task 122) discharge no trained reading: the loss has no flip negating one routed member
-  (trained members correlate, executed) or one LayerNorm coordinate (centring), and the paired activations are not odd.
+  (trained members correlate, executed) or one LayerNorm coordinate (centring), and the paired activations are not odd;
+  so `measurable` stays init only and the per-transform Lean equivariance lemmas are unwritten (no rule would read
+  them). A hand-written rotate_half and the clamped l2 norm keep rotated operands stated.
   Open: split uncorrelated selected members (ROUTE_FORWARD at init, the flip term at trained scale) and LayerNorm
   uncorrelated coordinates (first step only) into per-phase readings; trained and cotangent dependence; per-position
   atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
