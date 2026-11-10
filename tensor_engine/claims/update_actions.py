@@ -148,6 +148,7 @@ ADAM_DIRECTION_BOUND = Claim(
 
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
+    discharges=("moving-beta step bound",),
     used_by=("`sde.schedule`: proves `moving-beta step bound` for Adam's step when both betas run on one clock from "
              "base betas 0 <= b1 < b2 < 1 (part (e)); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
     statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "

@@ -20,6 +20,7 @@ _SPACE = "{E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
 DECAY_TANGENT_MOMENTUM = Claim(
     name="decay_tangent_momentum",
+    discharges=("decay equilibrium on a scale-invariant weight",),
     used_by=("assumptions.DECAY_EQUILIBRIUM_TANGENT (proved: parameterization.parameterize cites it where "
              "rescaling.scale_invariant finds an exact one-parameter gauge per copy and the step is an unweighted "
              "one-pole linear filter with pole beta in [0, 1)) and assumptions.DECAY_EQUILIBRIUM (its special case)"),
