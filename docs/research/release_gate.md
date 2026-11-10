@@ -20,12 +20,12 @@ The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction 
 derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
 (`slurm/coord_chain.sh`); the current counts from CPU pilots are PROTOCOL change log 2026-11-09, exact gate null
-(Llama 260, plug-in 24, at its 7-seed pilot; DeepSeek 8599 expected at its 1800-seed pilot).
+and 2026-11-10, pilot size (registered pilots minimise pilot + count: Llama 24 + 56, DeepSeek 2313 + 7916).
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the count is an upper 95 % confidence bound over the
   pilot's sampling error (PROTOCOL change log 2026-11-07, count bound; the plug-in undercounts in about half of
   pilots); measured on #148's gate, it was undetermined in 93 % of simulated 6-seed Llama pilots, finite in 94 % at
   48 seeds (median ×8.1 the truth); under the exact null Llama's bound is 260 / 84 / 52 / 40 at 7 / 14 / 28 / 56
-  pilot seeds: the pilot size is the user's choice; (ii) power is per row,
+  pilot seeds, hence the registered 24; (ii) power is per row,
   not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
 
 ## DeepSeek is not release-ready
