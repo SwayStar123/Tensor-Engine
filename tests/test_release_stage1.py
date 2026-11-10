@@ -1715,15 +1715,16 @@ def test_pilot_seeds_leave_every_hotelling_test_three_denominator_df():
         assert len(coord.pilot_seeds(widths)) - (widths - 2) == 3
 
 
-def test_rows_pilot_seeds_take_a_registered_size_at_the_models_registered_widths_only():
+def test_rows_pilot_seeds_take_a_registered_size_at_the_models_registered_widths_only(monkeypatch):
     """`coord.PILOT_SIZES` sizes the rows' pilot at its model's registered widths; a model without an entry, or other
     widths, run `coord.pilot_seeds` (no extra seeds)."""
     first = coord.PILOT_FIRST_SEED
-    assert "llama" not in coord.PILOT_SIZES
+    assert set(coord.PILOT_SIZES) == set(coord.ARCHS)
+    for arch, size in coord.PILOT_SIZES.items():
+        assert coord.rows_pilot_seeds(arch, list(coord.WIDTHS[arch])) == range(first, first + size)
+        assert coord.rows_pilot_seeds(arch, [128, 256, 512]) == coord.pilot_seeds(3)
+    monkeypatch.setattr(coord, "PILOT_SIZES", {})
     assert coord.rows_pilot_seeds("llama", list(coord.WIDTHS["llama"])) == coord.pilot_seeds(len(coord.WIDTHS["llama"]))
-    assert coord.rows_pilot_seeds("deepseek", list(coord.WIDTHS["deepseek"])) == range(
-        first, first + coord.PILOT_SIZES["deepseek"])
-    assert coord.rows_pilot_seeds("deepseek", [128, 256, 512]) == coord.pilot_seeds(3)
 
 
 def test_coord_pilot_runs_the_registered_size_on_its_rows_and_pilot_seeds_on_module_conformance(tmp_path):

@@ -1,3 +1,4 @@
+import itertools
 import json
 import math
 
@@ -766,12 +767,10 @@ def test_a_pilot_too_small_to_resolve_the_decay_gives_no_bound_and_the_pilot_tha
         assert bounds(needed) and not bounds(needed - 1)
 
 
-def _at_pilot(rows, n):
-    """``rows`` with each fit's estimates (a, its spread, Σ, the normaliser's per-width mean and sd) as from a pilot of
-    ``n`` seeds."""
-    return [{**row, "low_side": [{**fit, "df": n - 1, "sigma_df": n - 1,
-                                  "se": fit["se"] * math.sqrt((fit["df"] + 1) / n)} for fit in row["low_side"]]}
-            for row in rows]
+def _straddling():
+    """A one-row pilot at `coord.pilot_seeds`' size whose decayed row's region straddles K."""
+    return [{**row, "slope": None} for row in _rows(np.random.default_rng(5), len(coord.pilot_seeds(len(RATIOS))),
+                                                     quantities=("x",))]
 
 
 def test_a_row_straddling_at_the_small_pilot_is_resolved_by_the_pilot_size_it_names():
@@ -779,18 +778,56 @@ def test_a_row_straddling_at_the_small_pilot_is_resolved_by_the_pilot_size_it_na
     `seeds.pilot_needed` seeds; its estimates from a pilot of that size bound it, one seed short they still straddle
     (K = {0}: its gap does not move with the pilot). At the named size the gap's lower end is about 0, so its count
     is far above one from a pilot four times larger, which is finite and above the plug-in."""
-    small = len(coord.pilot_seeds(len(RATIOS)))
-    rows = [{**row, "slope": None} for row in _rows(np.random.default_rng(5), small, quantities=("x",))]
+    rows = _straddling()
+    small = len(rows[0]["rms"]["100"])
     n, (reason,) = _count(rows, seeds.CONFIDENCE)
     assert n is None and "straddles its null set's boundary" in reason
     needed = int(reason.rsplit("a pilot of ", 1)[1].split()[0])
     assert needed > small
-    _, short = _count(_at_pilot(rows, needed - 1), seeds.CONFIDENCE)
+    _, short = _count(seeds.at_pilot(rows, needed - 1), seeds.CONFIDENCE)
     assert ["straddles" in r for r in short] == [True]
-    at_needed, found = _count(_at_pilot(rows, needed), seeds.CONFIDENCE)
+    at_needed, found = _count(seeds.at_pilot(rows, needed), seeds.CONFIDENCE)
     assert at_needed is not None or not any("straddles" in r for r in found)
-    larger = _count(_at_pilot(rows, 4 * needed), seeds.CONFIDENCE)[0]
+    larger = _count(seeds.at_pilot(rows, 4 * needed), seeds.CONFIDENCE)[0]
     assert _count(rows)[0] < larger < (seeds.CAP if at_needed is None else at_needed)
+
+
+def test_the_expected_count_at_the_pilots_own_size_is_its_count():
+    rows = _rows(np.random.default_rng(5), 30, noise=QUIET)
+    level = coord.test_level(coord.n_row_tests(rows))
+    found = seeds.seed_count(rows, level)
+    assert found[0] is not None and seeds.expected_count(rows, level, 30) == found
+
+
+def test_the_pilot_size_minimises_pilot_plus_count():
+    """Slope checks alone (cheap counts, spreads 0.5 and 0.25 from 4 seeds): `seeds.pilot_size` from 4 seeds finds the
+    smallest of the least totals n + `seeds.expected_count`, every size from 4 to where n alone reaches it evaluated."""
+    rows = [{**_row(q, _rms(np.random.default_rng(1), 4)), "low_side": [], "slope": {"se": spread / 2, "seeds": 4}}
+            for q, spread in (("x", 0.5), ("y", 0.25))]
+    level = coord.test_level(coord.n_row_tests(rows))
+    coord.judge_at(rows, level)
+    found = seeds.pilot_size(rows, level, 4, draws=400)
+    totals = {}
+    for n in itertools.takewhile(lambda n: n < min(totals.values(), default=math.inf), itertools.count(4)):
+        totals[n] = n + seeds.expected_count(rows, level, n, 400)[0]["n"]
+    best = min(totals, key=lambda n: (totals[n], n))
+    assert best > found["grid"][1] and found["n"] == best and found["first"] == 4
+    assert found["count"]["n"] == totals[best] - best and found["totals"][best] == totals[best]
+    assert not set(found["totals"]) <= set(found["grid"])     # the integer search refined the grid
+
+
+def test_the_pilot_size_skips_the_sizes_leaving_a_region_straddling():
+    """`seeds.pilot_size` scans from the size the straddling row names (`seeds.pilot_needed`; one seed short it still
+    straddles, `test_a_row_straddling_at_the_small_pilot_is_resolved_by_the_pilot_size_it_names`): no smaller size is
+    evaluated; that size's count is beyond CAP, and the minimiser has one."""
+    rows = _straddling()
+    (reason,) = _count(rows, seeds.CONFIDENCE)[1]
+    needed = int(reason.rsplit("a pilot of ", 1)[1].split()[0])
+    level = coord.test_level(coord.n_row_tests(rows))
+    found = seeds.pilot_size(rows, level, len(rows[0]["rms"]["100"]), draws=400)
+    assert found["first"] == needed == found["grid"][0] == min(found["totals"]) and found["totals"][needed] is None
+    assert found["totals"][found["n"]] == found["n"] + found["count"]["n"] == min(
+        t for t in found["totals"].values() if t is not None)
 
 
 def test_an_effect_whose_lower_bound_is_not_positive_gives_no_bound():

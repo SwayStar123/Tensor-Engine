@@ -46,11 +46,10 @@ ERROR_RATE = 0.05
 WIDTHS = {"llama": (128, 256, 512, 1024, 2048, 4096), "deepseek": (128, 256, 512, 1024, 2048)}
 STEPS = 10    # PROTOCOL 1a.1
 PILOT_FIRST_SEED = 10 ** 6    # PROTOCOL 1a.1: the pilot's first seed (`pilot_seeds`); `main` keeps the gate's 1..n below
-# PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`) where `pilot_seeds`
-# left a row's count bound straddling its null set: the largest `seeds.pilot_needed` over those rows in the model's CPU
-# pilot, rounded up to two significant figures (change log 2026-11-09, exact gate null: 1743, engine keymask_1); a row
-# still straddling at that size leaves no count (`seeds.bounded`)
-PILOT_SIZES = {"deepseek": 1800}
+# PROTOCOL 1a.1, per model at its registered widths: the rows' pilot size (`rows_pilot_seeds`; other widths and
+# module_conformance keep `pilot_seeds`), the size minimising pilot + count read from the model's CPU pilot
+# (`seeds.pilot_size`, `seed_options.py --pilot-size`); a row still straddling at it leaves no count (`seeds.bounded`)
+PILOT_SIZES = {"llama": 24, "deepseek": 2313}
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side test and slope margin must reach at the count its pilot derives
 # PROTOCOL 1a.1: the slowest vanishing the low side must detect at that count, RMS ~ its law times n^-DECAY
 DECAY = 0.3
