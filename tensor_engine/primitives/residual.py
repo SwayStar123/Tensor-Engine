@@ -47,9 +47,9 @@ STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("nor
 BRANCH_FACTOR = If(NORMALIZED, Sum(K, Need(Var("sigma"), "the step's sigma")), K)
 SUMMED = dict(stream=STREAM, factor=K, depth=DEPTH, branch=BRANCH)      # the stream plus the branches over depth
 # a stream change compounded through the L blocks' near-identity grown maps (the grown-map channel, read coherently,
-# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY,
-# which needs the per-block action at most L^-1 relative to the stream: required), plus the coherent depth sum of the
-# per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
+# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY;
+# this tested L^-1 check is necessary for its hypothesis, not sufficient: `GROWN_MAP_NEAR_IDENTITY`), plus the
+# coherent depth sum of the per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
 GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"),
                                                                      And(present_(Change(0)), present_(Change(1)))))
 GROWN_RESPONSE = Let("per_block", Sum(BRANCH_FACTOR, Change(1)), Do(

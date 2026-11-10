@@ -192,5 +192,8 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 
 ## Open questions (not tasks yet)
 
+Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
+gate term on one event over depths, and an L⁻¹ check for hyper_residual / depth_push.
+
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`

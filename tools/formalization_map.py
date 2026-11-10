@@ -378,7 +378,10 @@ ASSUMPTION_DISPOSITIONS = {
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
-    "grown-map near identity": "conditional modelling assumption — the grown map's full operator-norm deviation from the identity is not derived from the propagated direction",
+    "grown-map near identity": "conditional modelling assumption — the block's full Jacobian change (init factors, update operators, sandwiched gate term) within K / L at every depth on one event; a 1/L update-gain budget does not give it (counterexample tested); the certificates are proved (claims.GROWN_DEPTH_CERTIFICATE, claims.GROWN_STEP_CERTIFICATE), their hypotheses are not derived",
+    "grown update operator: sign": "conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested)",
+    "grown update operator: independent": "conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails",
+    "grown update operator: fractional coherence": "conditional modelling assumption — only the deterministic bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved",
     "gradient-linear lr at the training gradient": "conditional modelling assumption — the update sits below maximal by the init-scale / training-scale gradient ratio until training aligns the sum",
     "unit loss gradient per coordinate": ("conditional modelling assumption — a loss over a scaled dim need not have a "
                                            "Theta(1) gradient per coordinate (cross-entropy with them as classes: RMS "

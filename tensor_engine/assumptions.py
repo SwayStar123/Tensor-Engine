@@ -428,11 +428,43 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
-    "For every depth L and block l, assume the grown map's full operator norm ||A_l^(L) - I|| is at most its "
-    "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
-    "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
-    "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
+    "For one K over every depth L and block l, on one common event, the grown map has ||A_l^(L) - I|| <= K / L "
+    "(claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1). The engine checks only a block's tested change against L^-1, "
+    "which does not bound the sandwiched gate term W2^0 (D - D0) W1^0, the init factors or each update's operator "
+    "(`grown update operator`); claims.GROWN_STEP_CERTIFICATE's sufficient budgets (first layer 1 / (L sqrt(h))) are "
+    "not checked. hyper_residual and depth_push lack even the tested L^-1 check, and their transport normalisation does "
+    "not supply it (an exact consensus mix still compounds (1 + a)^L).",
     consequence=("forced_response_near_identity",),
+    special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
+)
+
+# The update-operator part of `GROWN_MAP_NEAR_IDENTITY`, per update structure (`rules.grown_operator`)
+SIGN_UPDATE_OPERATOR = Stated(
+    "grown update operator: sign",
+    "A sign-like update's RMS operator norm is within a constant of its tested gain n / sqrt(t), t = min(P_eff, n). In "
+    "the Gaussian sign model (S_ij = sign(g_i^T Lambda^1/2 h_j), iid Gaussian g_i, h_j, Lambda != 0) a theorem (not "
+    "formalised) gives, with probability >= 1 - 6 exp(-min(m, n) / (128 pi^2)), F / (64 pi^1.5) <= ||S||_op <= 512 F, "
+    "F = max(sqrt(m n / P_*), sqrt(m) + sqrt(n)), P_* <= P_eff the best-direction coherence; so this needs t = O(P_*) "
+    "and t = O(fan_out), and tested positions do not certify it. That event is per matrix, not the common one over "
+    "depths `grown-map near identity` assumes.",
+    special_cases=("normalized_update_operator",),
+)
+
+INDEPENDENT_UPDATE_OPERATOR = Stated(
+    "grown update operator: independent",
+    "An independent update's RMS operator norm is within a constant of its tested gain sqrt(n): for iid Rademacher or "
+    "normalised Gaussian entries it is sqrt(n) (1 + sqrt(n / m)) (1 + o_P(1)) as sqrt(m) + sqrt(n) -> infinity, "
+    "uniformly in the aspect ratio (Bai-Yin, not formalised; a distributional limit, not a samplewise bound nor the "
+    "common event over depths `grown-map near identity` assumes), so this needs fan_in = O(fan_out); entries drawn iid "
+    "and then normalised can be heavy-tailed and outgrow it.",
+    special_cases=("normalized_update_operator",),
+)
+
+FRACTIONAL_UPDATE_OPERATOR = Stated(
+    "grown update operator: fractional coherence",
+    "An update read with a fractional coherence has its RMS operator norm within a constant of its tested gain (only "
+    "the bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved).",
+    special_cases=("normalized_update_operator",),
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
