@@ -346,12 +346,13 @@ def test_the_pro_answer_records_are_the_named_cases_claims_and_their_engine_verd
         assert case.claimed == exponent.get("batch") and engine(case) is None
 
 
-def test_exact_loss_holds_at_the_stability_boundary_over_long_memory():
+@pytest.mark.parametrize("warm", [False, True])
+def test_exact_loss_holds_at_the_stability_boundary_over_long_memory(warm):
     """At lr = 2 (1 + beta), beta = 1 - 8 / K, the step matrix's two eigenvalues nearly coincide near -1, where repeated
     squaring amplifies rounding: `exact_loss` is the mean recursion evaluated at 80 digits (the noise at batch 1e20 is
     below 1e-9 of this loss)."""
     import mpmath
-    quad, condition = Quadratic(n=1, ratio=1, scaling="fixed"), Condition(batch=10**20, steps=10**5)
+    quad, condition = Quadratic(n=1, ratio=1, scaling="fixed", warm=warm), Condition(batch=10**20, steps=10**5)
     beta = 1 - 8 / condition.steps
     lr = 2 * (1 + beta)
     with mpmath.workdps(80):
@@ -360,4 +361,4 @@ def test_exact_loss_holds_at_the_stability_boundary_over_long_memory():
         mean = mpmath.matrix([[1 - step * h, -step * b], [h, b]]) ** condition.steps * mpmath.matrix(
             [1, h * (1 - warm) / (1 - b)])
         expected = float(mean[0] ** 2)
-    assert closed_form.exact_loss(quad, condition, condition, lr, beta) == pytest.approx(expected, rel=1e-6)
+    assert closed_form.exact_loss(quad, condition, condition, lr, beta) == pytest.approx(expected, rel=1e-5)

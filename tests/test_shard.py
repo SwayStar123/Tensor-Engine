@@ -164,6 +164,19 @@ def reports(nodeid, keywords=(), skipped=False):
             report(nodeid, keywords, when="teardown", duration=0.0)]
 
 
+def test_a_class_runs_only_through_a_call_that_ran_an_xfail_included():
+    plugin = FileTimes([])
+    skipped_in_call = [report("a.py::test_1", ["slow"], when="setup", duration=0.0),
+                       report("a.py::test_1", ["slow"], "skipped"), report("a.py::test_1", ["slow"], when="teardown")]
+    xfailed = [report("a.py::test_2", when="setup", duration=0.0),
+               SimpleNamespace(**vars(report("a.py::test_2", outcome="skipped", duration=5.0)), wasxfail="known"),
+               report("a.py::test_2", when="teardown", duration=0.0)]
+    for rep in (*skipped_in_call, *xfailed):
+        plugin.pytest_runtest_logreport(rep)
+    table = {"a.py": {"slow": 40.0, "fast": 9.0}}
+    assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 5.0, "slow": 40.0}}
+
+
 def test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_skipped():
     plugin = FileTimes([])
     for rep in (*reports("a.py::test_1"), *reports("a.py::test_2", ["slow"]),

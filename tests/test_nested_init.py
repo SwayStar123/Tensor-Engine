@@ -1,5 +1,7 @@
 """Nested (coupled-width) init (`experiments.nested_init`): widths share one seed-and-name-keyed master array of iid
 draws, so each width's marginal law is the independent draw's."""
+import sys
+
 import numpy as np
 import pytest
 import torch
@@ -183,8 +185,13 @@ def test_concurrent_fills_are_the_serial_fills():
     from concurrent.futures import ThreadPoolExecutor
     seeds = range(4)
     serial = [nested_init.nested_normal_(torch.empty(128, 128, dtype=torch.float64), 1.0, s, "w") for s in seeds]
-    for _ in range(3):
-        with ThreadPoolExecutor(4) as pool:
-            parallel = list(pool.map(
-                lambda s: nested_init.nested_normal_(torch.empty(128, 128, dtype=torch.float64), 1.0, s, "w"), seeds))
-        assert all(torch.equal(a, b) for a, b in zip(serial, parallel))
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)     # threads interleave between any two bytecodes
+    try:
+        for _ in range(3):
+            with ThreadPoolExecutor(4) as pool:
+                parallel = list(pool.map(lambda s: nested_init.nested_normal_(
+                    torch.empty(128, 128, dtype=torch.float64), 1.0, s, "w"), seeds))
+            assert all(torch.equal(a, b) for a, b in zip(serial, parallel))
+    finally:
+        sys.setswitchinterval(interval)
