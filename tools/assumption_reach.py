@@ -218,7 +218,15 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     return "\n".join(out) + "\n"
 
 
+def with_status(dump: dict[str, dict]) -> dict[str, dict]:
+    """``dump`` with every record's status: an earlier tool's (none) its rung, a checked one stated (no check ran)."""
+    def status(a):
+        return a["status"] if "status" in a else Rung.STATED.value if a["rung"] == Rung.CHECKED.value else a["rung"]
+    return {m: {name: dict(a, status=status(a)) for name, a in data.items()} for m, data in dump.items()}
+
+
 def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
+    before = with_status(before)
     out = ["# Before / after", ""]
     h0, h1 = headline(before), headline(after)
     out += _table(["headline", "before", "after"], [[k, f"{h0[k]:.2f}" if k.startswith("mean") else h0[k],

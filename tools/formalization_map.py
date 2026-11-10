@@ -606,7 +606,6 @@ ASSUMPTION_DISPOSITIONS = {
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
-    "memory clock gap orders": "unverified reading — each clock's gap order in D/B (`calculus.gap_order`) follows pro answer p15 §4.1, not formalised",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
                             "follows Haar moments (`step_constants.haar_inv_width`; tested, not proved), outputs read "

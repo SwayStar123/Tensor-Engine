@@ -171,9 +171,44 @@ def test_a_declared_check_counts_checked_only_where_its_verdict_confirms(monkeyp
     passed = reach.describe(found, confirmed(found))
     assert passed[target.name]["rung"] == Rung.CHECKED and passed[target.name]["status"] == "checked"
     assert reach.unchecked(passed) == reach.unchecked(before) - 1
-    for verdict in (validate.Verdict({"op": (0.5,)}, {}), validate.Verdict({}, {"op": "not executed"})):
+    for verdict in (validate.Verdict({"op": (0.5,)}, {}), validate.Verdict({}, {"op": "not executed"}),
+                    validate.Verdict({"op": ()}, {})):
         failed = reach.describe(found, {**confirmed(found), target.name: verdict})
         assert reach.unchecked(failed) == reach.unchecked(before)
+
+
+def test_an_op_with_no_observation_is_unmeasured():
+    """An empty per-op measurement confirms nothing: the op is unmeasured, and the tool counts it unchecked."""
+    d, rules_list = derived("attn_plain", "adam")
+    target = _first_stated(d)
+    empty = validate.Verdict({"norm": (), "other": (2.0,)}, {})
+    assert not empty.confirmed and "norm" in empty.unmeasured and empty.margins == {"other": (2.0,)}
+    moved, moved_rules = _move(d, rules_list, target, check="conformance")
+    found = reach.rests_on(moved, moved_rules)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(validate.conformance, "checks", (target.name,), raising=False)
+        data = reach.describe(found, {**confirmed(found), target.name: empty})
+    assert data[target.name]["status"] == "unmeasured" and "norm" in data[target.name]["unmeasured"]
+    assert reach.unchecked(data) == reach.unchecked(described(d, rules_list))
+
+
+def _exp_of_data() -> Graph:
+    """Dense x -> W_in -> exp -> W_out: exp's on-range premise rests on the data's bounded entries."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in", base_size=16), encoding="dense"), g.dim("hidden", width=1, base_size=32),
+                 "W_in")
+    g.loss(g.linear(g.act(h, "exp", "e"), g.dim("out", base_size=8), "W_out"))
+    return g
+
+
+def test_undeclared_data_facts_count_unchecked():
+    """Uniform ids and bounded dense entries are facts of data the derivation is not given: stated, so unchecked."""
+    _, ids = reach.analyse("grid:attn_plain / adam / default")
+    d = derive_for(_exp_of_data(), ADAM)
+    dense = reach.assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
+    for data, name in ((ids, "uniform ids"), (dense, "bounded data entries at x")):
+        assert data[name]["rung"] == data[name]["status"] == Rung.STATED.value
+        assert reach.unchecked(data) == reach.unchecked({n: a for n, a in data.items() if n != name}) + 1
 
 
 def test_one_irreducible_assumption_moves_exactly_that_one():
@@ -265,6 +300,15 @@ def test_compare_reports_the_difference_of_two_dumps():
     assert h1["unchecked"] < h0["unchecked"]
     for name, family in reach.family_reach(before).items():
         assert f"| {name} | {len(family['models'])} | " in text
+
+
+def test_compare_reads_an_earlier_dump_without_statuses():
+    """An earlier tool's records carry only a rung: each counts at it, a checked one (no confirming execution then)
+    as unchecked."""
+    legacy = {"m": {name: {"rung": rung, "family": name, "params": ["w"]}
+                    for name, rung in (("a", "checked"), ("b", "irreducible"), ("c", "stated"))}}
+    text = reach.compare(legacy, {"m": {}})
+    assert "| m | 2 | 0 |" in text
 
 
 def test_capture_premises_are_attributed_to_their_parameters():

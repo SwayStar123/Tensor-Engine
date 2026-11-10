@@ -672,8 +672,7 @@ def bounded_data(name: str) -> Stated:
         f"bounded data entries at {name}",
         f"The dense data input {name} has entries |x| <= M_data = O(1) at every size (e.g. normalised pixels; not "
         "Gaussian noise or heavy-tailed raw data). An on-range activation's input premise downstream rests on it; a "
-        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).",
-        irreducible="the entries' range is the data's: the graph sees only the input's shape")
+        "sub-Gaussian law would not do (a random linear map of it is not sub-Gaussian at every size).")
 
 
 MOVING_BETA_STEP_BOUND = Stated(
@@ -869,9 +868,7 @@ INPUT_PROPORTIONAL_UPDATE = Stated(
 PER_TOKEN_POSITIONS = Stated(
     "per-token positions",
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
-    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)",
-    irreducible="the user's declared positions: parameterize refuses positions naming the training's batch or tokens "
-                "axis, but one grown with them under another name (longer sequences) is not visible in the IR")
+    "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
 # stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
 NOMINAL_SHAPE_RMS = Stated(
@@ -1019,8 +1016,7 @@ UNIFORM_IDS = Stated(
     "id with chance 1 / size), so a typical row's gradient sums batch x uses / size terms (at uses ~ size the largest "
     "carries a log factor) and its mean-loss gradient is max(1 / size, 1 / uses) of one use's (`vocabulary.read_share`): "
     "its lr, eps and decay rest on it. A skewed law (Zipf) gives its top id more terms and a larger gradient; `breaks` "
-    "bounds the safe size from above only for a K that is attained",
-    irreducible="the ids' law is the data's: the graph sees only the vocabulary's size")
+    "bounds the safe size from above only for a K that is attained")
 
 
 INDEPENDENT_TOKENS = Stated(

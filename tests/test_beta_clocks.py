@@ -7,7 +7,6 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import Rung
 from tensor_engine.calculus import (Chain, Elementwise, GapOrder, Identity, MemoryClass, MemoryClocks, Orthogonal,
                                     gap_order, transform_rule_data)
 from tensor_engine.model_zoo.models import mlp
@@ -44,11 +43,9 @@ def test_the_declared_class_is_reported_with_the_clocks_symbolic_betas():
     clocks = MemoryClocks(H / 2, H)
     result = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, memory_clocks=clocks),
                       _scale(**DECLARED))
-    (declared,) = [item for item in result.assumes if item.name == "optimizer memory class"]
-    (orders,) = [item for item in result.assumes if item.name == "memory clock gap orders"]
-    assert "declares slow memory" in declared.statement and declared.rung is Rung.IRREDUCIBLE
-    assert f"first {GapOrder.FAST.value}, second {GapOrder.SLOW.value}" in orders.statement
-    assert "unverified" in orders.statement and orders.rung is Rung.STATED
+    (stated,) = [item for item in result.assumes if item.name == "optimizer memory class"]
+    assert "declares slow memory" in stated.statement
+    assert f"first {GapOrder.FAST.value}, second {GapOrder.SLOW.value}" in stated.statement
     assert not isinstance(result.lr, Undetermined)      # a fast clock derives under a declared response
 
 
@@ -60,8 +57,7 @@ def test_a_clock_outlasting_the_run_derives_as_the_slow_clock_when_bias_correcte
     result = schedule(data, _scale(**DECLARED))
     slow = schedule(transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(H, H)), _scale(**DECLARED))
     assert (result.lr, result.update) == (slow.lr, slow.update)
-    (orders,) = [item for item in result.assumes if item.name == "memory clock gap orders"]
-    assert GapOrder.BEYOND.value in orders.statement
+    assert GapOrder.BEYOND.value in next(item for item in result.assumes if item.name == "optimizer memory class").statement
 
 
 @pytest.mark.parametrize("clocks", [MemoryClocks(H * 2, H), MemoryClocks(H, H * 2)], ids=str)
