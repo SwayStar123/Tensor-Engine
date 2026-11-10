@@ -1,4 +1,4 @@
-"""Tasks for `timed_call`'s tests, in a module that imports nothing heavy so a spawned worker starts at once."""
+"""Tasks for `timed_call`'s tests, in a module that avoids torch and tensor_engine so a spawned worker starts quickly."""
 import ctypes
 import os
 from pathlib import Path

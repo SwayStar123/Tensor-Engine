@@ -2625,7 +2625,8 @@ def _alibi_attention(family=None):
     x = g.linear(g.input("tokens", vocab), d, "embed")
     q, k, v = (g.linear(x, (heads, head_dim), f"W_{name}") for name in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
-    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=family or AlibiSlopes(("tokens", 1)), physical_rank=4)
+    family = family or AlibiSlopes(("tokens", 1))
+    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=family, physical_rank=4)
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
     g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "readout"))
     return g
@@ -2652,6 +2653,22 @@ def test_alibi_family_buffer_values_and_vjps_in_the_finite_executor(ratio):
     scores, biased = recorded["scores"][0], recorded["scores_alibi"][0]
     torch.testing.assert_close(biased - scores, _alibi_table(2 * ratio, 6).expand_as(scores))
     torch.testing.assert_close(biased.grad, scores.grad)
+
+
+def test_loaded_buffer_must_equal_its_declared_family_at_the_current_sizes():
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+
+    graph = _alibi_attention()
+    derivation = derive_for(graph, SGD)
+    shape = Shape(ALIBI_BASE, AxisRatios({"width": 2}), {})
+    finite = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    tokens, _, _ = data(positions=6)
+    finite(tokens)
+    finite._fixed_buffer_0 = _alibi_table(4, 6)
+    finite(tokens)
+    finite._fixed_buffer_0 = _alibi_table(4, 6) * 1.5
+    with pytest.raises(ValueError, match="differs from its declared family"):
+        finite(tokens)
 
 
 @pytest.mark.parametrize("virtual", [4, 16, 64])
