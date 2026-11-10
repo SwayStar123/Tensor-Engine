@@ -2322,23 +2322,24 @@ def _one_step(case: str, n: int, seed: int, sign: float, optimizer: str):
     return rank.detach().topk(TOP).indices, (cut[0] - cut[1]).item()
 
 
-def _limit_gap(case: str, selected, sign: float, optimizer: str) -> float:
+def _limit_gap(case: str, selected: tuple[int, ...], sign: float, optimizer: str) -> float:
     """The cutoff gap of the n -> infinity ranking after the step, from the loss gradients at a zero ranking (m the
-    selected mask, a the values): through z, ``a`` sigmoid'(0) a m / 4, ``b`` the softmax Jacobian at p = 1/N,
-    a m / 4 - sum(a m) / 16, ``c`` and ``d`` the aux weights plus a m; through ``c``'s bias, a m. Each moves the ranking
-    by -ETA times the gradient (SGD) or its sign (Adam's first step; x = 1 keeps a row's entries one sign)."""
+    selected mask, a the values): the routed term's ``sign`` times a m / 4 for ``a`` (sigmoid'(0) = 1/4), the softmax
+    Jacobian at p = 1/N's a m / 4 - sum(a m) / 16 for ``b``, a m for ``c`` and ``d`` plus their aux weights; ``c``'s
+    bias takes the routed term again. Each moves the ranking by -ETA times the gradient (SGD) or its sign (Adam's first
+    step; x = 1 keeps a row's entries one sign)."""
     mask = torch.zeros(MEMBERS, dtype=torch.float64)
     mask[list(selected)] = 1
     a, c = torch.tensor(VALUES, dtype=torch.float64), torch.tensor(AUX_WEIGHTS, dtype=torch.float64)
-    through_z = {"a": sign * a * mask / 4, "b": sign * (a * mask / 4 - (a * mask).sum() / 16), "c": c + a * mask,
-                 "d": c + a * mask}[case]
-    paths = (through_z, a * mask) if case == "c" else (through_z,)
+    routed = sign * {"a": a * mask / 4, "b": a * mask / 4 - (a * mask).sum() / 16}.get(case, a * mask)
+    paths = (routed + c, routed) if case == "c" else (routed + c,) if case == "d" else (routed,)
     step = (lambda g: g) if optimizer == "sgd" else torch.sign
     cut = (-ETA * sum(step(g) for g in paths)).sort(descending=True).values[TOP - 1:TOP + 1]
     return (cut[0] - cut[1]).item()
 
 
-COUNTEREXAMPLE_CASES = [("a", 1.0), ("a", -1.0), ("b", 1.0), ("b", -1.0), ("c", 1.0), ("d", 1.0)]
+COUNTEREXAMPLE_CASES = [(case, sign) for case in "abcd" for sign in (1.0, -1.0)]
+
 
 
 @pytest.mark.parametrize("optimizer", ["sgd", "adam"])
@@ -2346,13 +2347,13 @@ COUNTEREXAMPLE_CASES = [("a", 1.0), ("a", -1.0), ("b", 1.0), ("b", -1.0), ("c", 
 def test_counterexample_routers_keep_an_uncontested_cutoff_through_the_executed_route(case, sign, optimizer):
     """The limit ranking's cutoff gap is positive for every initial selection (Theta(1): no tie), and one step through
     `torch_ops.route` and autograd lands within half of it at every width and seed. ``sign``: the routed output
-    minimised or maximised (c, d: with the reviews' auxiliary loss, minimised)."""
+    minimised or maximised (c, d: beside the reviews' auxiliary loss)."""
     least = min(_limit_gap(case, s, sign, optimizer) for s in itertools.combinations(range(MEMBERS), TOP))
     assert least > 0, (case, sign, optimizer, least)
     for n in WIDTHS:
         for seed in range(SEEDS):
             selected, gap = _one_step(case, n, seed, sign, optimizer)
-            limit = _limit_gap(case, selected.tolist(), sign, optimizer)
+            limit = _limit_gap(case, tuple(selected.tolist()), sign, optimizer)
             assert abs(gap - limit) < least / 2, (case, n, seed, gap, limit)
 
 
