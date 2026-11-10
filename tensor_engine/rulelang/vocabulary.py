@@ -166,6 +166,8 @@ VARS: dict[str, Callable] = {
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
     # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,
+    # the op's `Assumptions.across_overlaps` entry (absent: none)
+    "across_overlap": lambda env: dict(env.a.across_overlaps or ()).get(env.op.output.name),
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")

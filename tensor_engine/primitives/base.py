@@ -672,7 +672,7 @@ class Primitive:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
-        xs = [derivation.forward[t.name] for t in op.inputs]
+        xs = [derivation.forward[t.name] for t in rules.operands(op)]
         self.forward(op, xs, p, reading)
         return reading.required, self.delta(op, xs, dxs, p, reading)
 

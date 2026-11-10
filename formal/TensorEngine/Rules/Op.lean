@@ -28,6 +28,7 @@ structure Assumptions where
   updateRanks : List (String × RankSetting) := []   -- per-parameter rank of a "flat" update (cap or exact)
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
   coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
+  acrossOverlaps : List (String × Exp) := []   -- per average reading its score-value covariance: P^1/2's exponent
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
   broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it

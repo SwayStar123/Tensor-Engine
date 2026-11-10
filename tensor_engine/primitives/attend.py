@@ -15,7 +15,7 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
+from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Cat, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
 from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
@@ -26,6 +26,7 @@ from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain
 
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
+VALUES_COMMON = common_part(softmax.VISIBLE, Str("value_independence"))     # the values' common part over the keys
 
 
 class Attend(Primitive):
@@ -115,10 +116,13 @@ class Attend(Primitive):
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
         # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
-        # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`)
-        forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1),
-                            mean=Sum(Input(1), If(COHERENT_AVERAGE, common_part(softmax.VISIBLE, "aligned"),
-                                                  common_part(softmax.VISIBLE, Str("value_independence")))))),
+        # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`), or,
+        # met only across the keys through one input of a derived overlap, that part or the score-value covariance
+        # sd(logits) P^1/2 (the logits' scale xs[2]; P36, `provenance.GRAM_ACROSS_POSITIONS`)
+        forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1), mean=Sum(
+            Input(1), If(COHERENT_AVERAGE, If(Absent(Var("across_overlap")), common_part(softmax.VISIBLE, "aligned"),
+                                              Cat(VALUES_COMMON, Sum(Input(2), Var("across_overlap")))),
+                         VALUES_COMMON)))),
         # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
         delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
         backward=(
@@ -132,7 +136,8 @@ class Attend(Primitive):
             Under((VALUES_GRADIENT_INDEPENDENCE,),
                   claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
                         mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
-                  softmax.ATTENDING)))
+                  softmax.ATTENDING)),
+        reads_logits=True)
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 

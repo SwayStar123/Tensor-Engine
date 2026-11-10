@@ -576,11 +576,18 @@ GRAM_ACROSS_POSITIONS = Stated(
     "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
     "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant), and through a "
     "nonlinear map (rank up to min(T, d)) an assumption on the data and the map's kernel, E[K(x_s, x_r)^2] = Theta(1); "
-    "a vanishing kernel leaves the reading an upper bound. An average whose init moment carries the meeting "
-    "(`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E m^2), rho the "
-    "values' mean correlation across positions (ids: the chance two positions hold one id, 1/vocab for uniform ids) "
-    "and m the row mass: exact for exchangeable positions and weights independent of the values' Gram (the score rows' "
-    "law, `softmax.SCORE_ROWS`); self-attention over repeated ids also repeats their scores, which that law drops")
+    "a vanishing kernel leaves the reading an upper bound. An average reading its score-value covariance "
+    "(`Assumptions.across_overlaps`; P36, unverified constants: exponents only, no constant comes from it) over a "
+    "normed input h (|h|^2 = n) of fresh i.i.d. query, key and value maps (`score_input`) reads E o^2 / E v^2 ~ m + "
+    "lambda P, m = w^T C w (the values' common part at value_independence beta, a stated data law: ids' collision "
+    "share, a dense input's mean), lambda the scores' variance (O(1): softmax's input bound), P = w^T (C o C) w: "
+    "Theta(1) over a fixed-size dense input, max(m, 1/d) over ids h normalises from a d-wide lookup (`gram_overlap`); "
+    "the upper comparison at Theta(1) scores needs head dim > 32 lambda. An average whose init moment carries the "
+    "meeting (`Dependence.across_moment`: attend, pool) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), "
+    "rho the values' mean correlation across positions (ids: the chance two positions hold one id, 1/vocab for uniform "
+    "ids) and M the row mass: exact for exchangeable positions and weights independent of the values' Gram (the score "
+    "rows' law, `softmax.SCORE_ROWS`); self-attention over repeated ids also repeats their scores, which that law "
+    "drops, and it omits the score-value covariance (at Theta(1) scores a constant for it needs P36's integral (6))")
 
 UNCORRELATED_COORDINATES = Stated(
     "operand coordinates uncorrelated",
@@ -604,7 +611,8 @@ class Correlated:
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
-    ``across``: a meeting only across positions (not at the same ones)."""
+    ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
+    its `score_input` (`gram_overlap`), None where not derived."""
     op: str
     kind: str
     reason: str
@@ -617,6 +625,7 @@ class Correlated:
     logits: str | None = None
     count: Mono | None = None
     across: bool = False
+    overlap: Mono | None = None
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -716,7 +725,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "count^-beta (value_independence; position ids: count^-1); past it the operands meet only "
                          "through their maps' overlap, ~ 1 / width: read coherent, exact along the count at a fixed "
                          "width past the crossover, an upper bound below it and where the width grows with the count "
-                         "(attention: o ~ max(seq^-beta/2, sd(scores) width^-1/2) v, measured; P36 (#143))")
+                         "(attention over a fresh normed lookup reads it: `gram_overlap`)")
             across = dict(issue=issue, repeated_ids=repeats, count=averaged,
                           logits=None if dependence.logits is None else dependence.logits.name)
             if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
@@ -727,9 +736,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                             tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
                 continue
             else:
+                h = None if dependence.logits is None else score_input(graph, dependence.logits, b)
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                       across=True, **across)
+                       across=True, overlap=None if h is None else gram_overlap(graph, h, prov), **across)
             gram.append(op.output.name)
         for i, dim in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             if i in coherent:
@@ -767,6 +777,69 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     stated += [stated_for(s, labels) for s, labels in ((GIVEN_INPUT, given), (UNCORRELATED_COORDINATES, rotated),
                                                        (GRAM_ACROSS_POSITIONS, gram)) if labels]
     return found, tuple(dict.fromkeys(stated))
+
+
+def _held(t: Tensor) -> Tensor:
+    """``t`` back through the ops returning an input's values unchanged (`Primitive.value_preserving_inputs`)."""
+    from .primitives import of
+    while t.producer is not None and (kept := of(t.producer).value_preserving_inputs(t.producer)):
+        t = t.producer.inputs[kept[0]]
+    return t
+
+
+def _fresh_map(t: Tensor, graph: Graph) -> tuple[Tensor, Param] | None:
+    """(x, W) where ``t`` is, through value-preserving ops, one matrix use of x by a fresh random parameter W: drawn
+    i.i.d. at init (not zero, constant, pretrained or held) and read by no other op (not tied)."""
+    from .primitives import of
+    op = _held(t).producer
+    if op is None or not of(op).applies_matrix or op.param is None:
+        return None
+    p = op.param
+    if p.zero_init or p.pretrained or p.tied or p.init_law == "const" or p.name in graph.fixed_inits:
+        return None
+    return op.inputs[0], p
+
+
+def score_input(graph: Graph, logits: Tensor, values: Tensor) -> Tensor | None:
+    """P36's input H of an average: the values a fresh random map of H, the logits a pairwise contraction of two more
+    (distinct parameters), and H exactly normed at init (`Primitive.renormalises_output`); None otherwise."""
+    from .primitives import of
+    op = _held(logits).producer
+    if op is None or not of(op).contracts_pairs:
+        return None
+    maps = [_fresh_map(t, graph) for t in (*op.inputs, values)]
+    if None in maps or len({x for x, _ in maps}) != 1 or len({id(p) for _, p in maps}) != 3:
+        return None
+    h = _held(maps[0][0])
+    return h if h.producer is not None and of(h.producer).renormalises_output(h.producer) else None
+
+
+def gram_overlap(graph: Graph, h: Tensor, prov: InitProvenance) -> Mono | None:
+    """The exponent of P^1/2 (P36: P = w^T (C o C) w over the normalised Gram C across positions of the normed input
+    ``h``) beyond what the values' common part m bounds; None where structure does not derive it. Over a fixed-size dense
+    graph input: Theta(1) (its kernel's, `GRAM_ACROSS_POSITIONS`); over ids whose fresh lookup ``h`` normalises: E P =
+    pi + (1 - pi) / d over d features, pi (their own Gram, E m = pi) below m: 1 / d; features that grow, or ids through
+    more than their lookup: the data law's (not derived)."""
+    from .primitives import of
+    inputs = [graph.tensors[name] for name in sorted(prov.reads[h.name])]
+    if any(not is_lookup_input(t) and count_grows(t.size) for t in inputs):
+        return None
+    if not all(is_lookup_input(t) for t in inputs):
+        return ONE
+    looked = _fresh_map(h.producer.inputs[0], graph)
+    return None if looked is None or not is_lookup_input(looked[0]) else h.size * Fraction(-1, 2)
+
+
+def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:
+    """`Assumptions.across_overlaps` derived from structure: the averages whose rules read their score-value covariance
+    (`rulelang.RuleSet.reads_logits`) meeting only across positions through an input whose overlap is derived."""
+    from .primitives import of
+    found = []
+    for c in correlated_operands(graph)[0]:
+        rule_set = of(graph.tensors[c.op].producer).rule_set
+        if c.overlap is not None and rule_set is not None and rule_set.reads_logits:
+            found.append((c.op, c.overlap))
+    return tuple(sorted(found))
 
 
 def averages(graph: Graph) -> tuple[str, ...]:

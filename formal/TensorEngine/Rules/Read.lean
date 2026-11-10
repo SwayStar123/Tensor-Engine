@@ -67,6 +67,10 @@ def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD 
 def averageCoherence (op : OpInfo) (a : Assumptions) (otherwise : String) : String :=
   if a.coherentAverages.contains op.outputName then "aligned" else otherwise
 
+/-- `vocabulary.VARS["across_overlap"]`: the op's `Assumptions.across_overlaps` entry (none: absent). -/
+def acrossOverlapOf (op : OpInfo) (a : Assumptions) : Option Exp :=
+  (a.acrossOverlaps.find? (·.1 == op.outputName)).map (·.2)
+
 /-- `rules.built_share`: the share of the change that op's input has built through its weight's transpose. -/
 def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
   match a.propagation.shares.find? (·.1 == op.outputName) with
