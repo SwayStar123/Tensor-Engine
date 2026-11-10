@@ -931,8 +931,8 @@ def test_clean():
     assert "result cache: untrackable: 1 draws from an unseeded global generator" in second.out
 
 
-def test_reading_a_secret_named_variable_is_untrackable(tmp_path):
-    # guards review 6: such a variable is not hashed (its value must not be stored), so a test reading it cannot be reused
+def test_a_credential_like_variable_is_a_keyed_input(tmp_path):
+    # guards review 6: every variable is hashed (keyed, so a stored digest reveals nothing); a new value reruns
     project = fresh(tmp_path, {"pytest.ini": "[pytest]\n", "sample_tests/test_t.py": '''\
 import os
 
@@ -941,9 +941,9 @@ def test_x():
     assert os.environ.get("TOKEN_LIMIT") in (None, "1", "2")
 '''})
     assert run(project, env={"TOKEN_LIMIT": "1"}).why == "1 no record"
+    assert run(project, env={"TOKEN_LIMIT": "1"}).why == "no misses"
     second = run(project, env={"TOKEN_LIMIT": "2"})
-    assert (second.ran, second.cached, second.why) == (1, 0, "1 untrackable")
-    assert "result cache: untrackable: 1 reads a secret-named variable" in second.out
+    assert (second.ran, second.cached, second.why) == (1, 0, "1 changed")
 
 
 def test_a_marker_keyword_value_changes_the_start(tmp_path):

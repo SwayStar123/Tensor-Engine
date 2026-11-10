@@ -465,6 +465,7 @@ class Recording:
         item.stash[REASON] = HIT if reused else "runs"     # a verify run runs its would-be hits
         if reused:
             return (yield)
+        RECORDER.rotate()
         record = RECORDER.push(result_record.Record())
         try:
             return (yield)

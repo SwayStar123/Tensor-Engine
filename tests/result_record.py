@@ -21,10 +21,10 @@ import contextlib
 import decimal
 import functools
 import hashlib
+import hmac
 import itertools
 import os
 import random
-import re
 import sys
 import threading
 import time
@@ -56,7 +56,7 @@ NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.send
 WATCHED = {"os.listdir", "os.scandir", "os.rename", *SPAWNS, *NETWORK}
 UNTRACKED_ENVIRONMENT = ("PYTEST_", "PY_COLORS", "RESULT_CACHE_")    # set per worker and test by pytest, xdist, this
 SHELL_VARIABLES = {"_", "OLDPWD", "PWD", "SHLVL"}         # the shell's bookkeeping (the working directory is a setting)
-SECRET = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL", re.IGNORECASE)   # never hashed: reading one is a flag
+DIGEST_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "result cache").encode()    # whoever reads the store has it
 CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
 LOCAL_CLOCKS = {"localtime": 0, "gmtime": 0, "ctime": 0, "asctime": 0, "strftime": 1}   # read the clock without a time
 WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
@@ -123,13 +123,13 @@ def listing_digest(rel: str) -> str:
 
 
 def environment_digest(name: str) -> str:
-    """The hash of environment variable ``name`` ("*": the whole environment but the run's own and the shell's
-    variables); a secret's presence only."""
+    """The keyed hash of environment variable ``name`` ("*": the whole environment but the run's own and the shell's
+    variables). Keyed (`DIGEST_KEY`), so a stored digest of a credential cannot be checked against guesses."""
     if name == "*":
         return source_index.digest(repr(sorted((k, environment_digest(k)) for k in os.environ
                                                if tracked_variable(k))))
     value = os.environ.get(name)
-    return "absent" if value is None else "set" if SECRET.search(name) else source_index.digest(value)
+    return "absent" if value is None else hmac.new(DIGEST_KEY, value.encode(), "sha256").hexdigest()[:20]
 
 
 def tracked_variable(name) -> bool:
@@ -406,6 +406,14 @@ class Recorder:
             sys.monitoring.restart_events()
         return record
 
+    def rotate(self):
+        """Close the frame below the tests (configure, collection, the time between tests) and open a fresh one: a
+        running frame is re-read by every closure that reaches it, so none may grow for a whole run."""
+        if len(self.stack) == 1:
+            bottom = self.pop(self.stack[0])
+            self.close(bottom)
+            self.push(Record())
+
     def pop(self, record: Record) -> Record:
         with self.quiet():
             self._end_imports(above=record)
@@ -575,9 +583,6 @@ class Recorder:
                     top.environment[key] = None
                     if writer is not top:
                         top.fills.add(_handed_by(writer))
-                elif SECRET.search(key):        # its value is not hashed, so a change of it would not be seen
-                    top.environment[key] = None
-                    recorder.flag("reads a secret-named variable")
                 else:
                     with recorder.quiet():
                         top.environment[key] = environment_digest(key)
@@ -685,14 +690,28 @@ class Recorder:
 
     # ---- closure
     def close(self, record: Record):
-        """``record``'s closure: the bits of every piece it reaches and the flags of every record it reaches, frozen
-        once the frame has ended (a frame still running, linked through a fill, is read as it is now)."""
+        """``record``'s (bits of every piece it reaches, flags): frozen once the frame has ended; the groups of
+        fillers it deferred (a frame still running) are folded here, at the end."""
         with self.quiet():
-            return self._close(record)
+            bits, flags, deferred = self._close(record)
+            groups = [self.folded[group][3] for group in deferred]
+            bits, flags, still = self._fold(groups, record, (bits, set(flags), frozenset()))
+            for group in still:     # a frame still running (the one below the tests): read as it is now
+                total = self.folded[group]
+                carries = total[3].handed if isinstance(total[3], Fills) else True
+                fillers = list(total[3].records if isinstance(total[3], Fills) else total[3].values())
+                for other in fillers[total[0]:]:
+                    if other is not record and other.closure is not CLOSING:
+                        other_bits, other_flags, _ = self._close(other)
+                        bits, flags = bits | other_bits, flags | (other_flags if carries else set())
+            return bits, frozenset(flags)
 
-    def _fold(self, groups, record, bits, flags):
-        """Add the closures of the frames in ``groups`` (`Fills`, or a module's fillers by id), each group's closed
-        ones folded once into its running total (a run's later tests read the same fillers again and again)."""
+    def _fold(self, groups, record, found):
+        """Add to ``found`` (bits, flags, deferred groups) the closures of the frames in ``groups`` (`Fills`, or a
+        module's fillers by id), each group's closed ones folded once into its running total (a run's later tests read
+        the same fillers again and again). A group with a frame still running (or being closed) is deferred: whoever
+        reads this closure later folds the group again, once that frame has closed."""
+        bits, flags, deferred = found
         for group in groups:
             fillers = list(group.records if isinstance(group, Fills) else group.values())
             total = self.folded.setdefault(id(group), [0, 0, frozenset(), group, False])
@@ -702,20 +721,19 @@ class Recorder:
                 try:
                     while total[0] < len(fillers) and fillers[total[0]] is not record and fillers[total[0]].closure \
                             is not CLOSING and not any(frame is fillers[total[0]] for frame in self.stack):
-                        other_bits, other_flags = self._close(fillers[total[0]])
-                        total[1] |= other_bits
-                        total[2] = total[2] | other_flags if carries else total[2]
+                        other = self._close(fillers[total[0]])
+                        total[1] |= other[0]
+                        total[2] = total[2] | other[1] if carries else total[2]
                         total[0] += 1
                 finally:
                     total[4] = False
             bits, flags = bits | total[1], flags | total[2]
-            for other in fillers[total[0]:]:     # not folded yet (running, being closed, the record): as it is now
-                if other is not record:
-                    other_bits, other_flags = self._close(other)
-                    bits, flags = bits | other_bits, flags | (other_flags if carries else set())
-        return bits, flags
+            if any(other is not record for other in fillers[total[0]:]):
+                deferred = deferred | {id(group)}
+        return bits, flags, deferred
 
     def _close(self, record: Record):
+        """(bits, flags, deferred groups) of ``record`` (`close`)."""
         if record.closure is not None:
             return record.closure
         running = any(frame is record for frame in self.stack)
@@ -733,34 +751,46 @@ class Recorder:
                     roots.add(("u", rel, at[1]))
                 else:
                     roots |= {("b", rel, name) for name in at[1]} or {("e", rel)}
-        bits, flags = self.pieces.closure(roots), set(record.flags)
         # a cache entry brings the flags raised computing it (added on read); every other link and hand-off (module
         # state, fixture values, files, environment variables) its frame's flags
-        bits, flags = self._fold([self.module_fills.setdefault(owner, {}) for owner in record.watching], record, bits, flags)
-        bits, flags = self._fold(list(record.fills), record, bits, flags)
-        for other in list(record.links):
-            if other is not record:
-                other_bits, other_flags = self._close(other)
-                bits, flags = bits | other_bits, flags | other_flags
-        touched = 0
-        while new := bits & self.pieces.touch_mask & ~touched:
-            touched |= new
-            while new:
-                low = new & -new
-                new ^= low
-                rel = self.pieces.touch_bits[low.bit_length() - 1]
-                if rel in EARLY:
-                    bits |= 1 << self.pieces.bit(("f", rel, file_digest(rel)))
-                if rel in self.imports and self.imports[rel] is not record:
-                    other_bits, other_flags = self._close(self.imports[rel])
-                    bits, flags = bits | other_bits, flags | other_flags
-                bits, flags = self._fold([self.module_fills.setdefault(rel, {})], record, bits, flags)
+        found = self.pieces.closure(roots), set(record.flags), frozenset()
+        found = self._fold([self.module_fills.setdefault(owner, {}) for owner in record.watching], record, found)
+        found = self._fold(list(record.fills), record, found)
+        linked, touched, refolded = list(record.links), 0, set()
+        while True:
+            for other in linked:
+                # a frame still running (an import in progress) is reached again, closed, by every later reader of
+                # these bits (its module's bit leads back to it)
+                if other is not record and not any(frame is other for frame in self.stack):
+                    other = self._close(other)
+                    found = found[0] | other[0], found[1] | other[1], found[2] | other[2]
+            linked = []
+            while new := found[0] & self.pieces.touch_mask & ~touched:
+                touched |= new
+                while new:
+                    low = new & -new
+                    new ^= low
+                    rel = self.pieces.touch_bits[low.bit_length() - 1]
+                    if rel in EARLY:
+                        found = found[0] | 1 << self.pieces.bit(("f", rel, file_digest(rel))), found[1], found[2]
+                    if rel in self.imports and self.imports[rel] is not record:
+                        linked.append(self.imports[rel])
+                    found = self._fold([self.module_fills.setdefault(rel, {})], record, found)
+            again = [self.folded[group][3] for group in found[2] - refolded]     # deferred by linked closures
+            refolded |= found[2]
+            if again:
+                kept = found[2]
+                found = self._fold(again, record, (found[0], found[1], frozenset()))
+                found = found[0], found[1], found[2] | (kept - refolded)
+            if not linked and not again:
+                break
+        closure = found[0], frozenset(found[1]), found[2]
         if running:
             record.closure = None
-            return bits, frozenset(flags)
-        record.closure = bits, frozenset(flags)
+            return closure
+        record.closure = closure
         record.codes = record.reads = record.environment = None
-        return record.closure
+        return closure
 
 
 RECORDER: Recorder | None = None     # this process's, once `tests.result_cache` installed it
@@ -771,7 +801,7 @@ def declared(sources):
     return _Declared(RECORDER, sources) if RECORDER is not None else contextlib.nullcontext()
 
 
-CLOSING = (0, frozenset())      # a record's closure while it is being computed
+CLOSING = (0, frozenset(), frozenset())     # a record's closure while it is being computed
 
 
 class Fills:
