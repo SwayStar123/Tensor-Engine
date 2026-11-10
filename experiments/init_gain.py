@@ -50,6 +50,7 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict
     """Per weight, the mean over seeds of |W0 dx|_rms / (sigma sqrt(fan_in) |dx|_rms) at each ratio (dx: the change of the
     weight's input tensor over one step). ``widen``: powers of n^1/2 added to a weight's derived init."""
     spec = CASES[case]
+    optimizer = optimizer.with_base((0.9, 0.99), BASE_EPS / 8)     # base_eps / seq
     graph = spec["graph"]()
     d = derive_for(graph, optimizer, init_independent_of=("depth",) if spec["depth"] else ())
     rules = parameterize(d, optimizer)
@@ -74,8 +75,7 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict
             before = rec[spec["tensor"]][0].detach().clone()
             w0 = {name: next(v for k, v in model.params.items() if k.startswith(name + "__")).detach().clone()
                   for name in spec["weights"]}
-            EngineOptimizer(param_groups(model, 1e-3, BASE_EPS / 8, optimizer=optimizer,
-                                         base_betas=(0.9, 0.99))).step()   # base_eps / seq
+            EngineOptimizer(param_groups(model, 1e-3, optimizer=optimizer)).step()
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
             dx = rec2[spec["tensor"]][0] - before

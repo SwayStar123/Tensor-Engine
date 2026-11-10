@@ -21,7 +21,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import mix_streams
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _draw_inputs, _model_and_inputs, _ratios, _record_pass
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
@@ -135,7 +135,7 @@ def step_change(eps, L, seed, arm):
                                       init_independent_of=("depth",))
     logits, rec, _ = _record_pass(graph, model, inputs, batch=BATCH, seq=SEQ, data=None)
     before, stream = logits.detach(), rec["res"][-1].detach()
-    EngineOptimizer(param_groups(model, ETA, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)).step()
+    EngineOptimizer(param_groups(model, ETA, optimizer=ADAM)).step()
     with torch.no_grad():
         (after,), rec2 = model(None, record=True, inputs=inputs)
     return {"logits": rms(after - before) / rms(before), "stream": rms(rec2["res"][-1] - stream) / rms(stream)}

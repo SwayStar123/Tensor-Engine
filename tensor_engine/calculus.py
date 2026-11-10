@@ -67,10 +67,11 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class BaseHyperparameters:
-    """The base betas and eps every param group scales: a derivation records them on its rules and
-    `torch_bridge.param_groups` renders only from there (an undamped step does not read eps)."""
-    betas: tuple[float, float]
-    eps: float
+    """The base betas and eps every param group scales (defaults: those the shipped optimizer executes): a derivation
+    records them on its stepped rules and `torch_bridge.param_groups` renders only from there (an undamped step does
+    not read eps)."""
+    betas: tuple[float, float] = (0.9, 0.99)
+    eps: float = 1e-12
 
     def __post_init__(self):
         if len(self.betas) != 2 or not all(0 <= beta < 1 for beta in self.betas):
@@ -89,10 +90,10 @@ class Optimizer:
     ``r.geometry``).
     """
     name = "optimizer"
-    base: BaseHyperparameters | None = None    # None: not declared, so no claim rests on the betas or eps
+    base = BaseHyperparameters()
 
     def with_base(self, betas: tuple[float, float], eps: float) -> Optimizer:
-        """This optimizer with its base betas and eps declared: the values its executed param groups scale."""
+        """This optimizer with its base betas and eps overridden: the values its executed param groups scale."""
         out = copy.copy(self)
         out.base = BaseHyperparameters(tuple(betas), eps)
         return out
@@ -3223,7 +3224,8 @@ class Sphere(Assignment):
     ``direction``: optimizer of matrices whose fan-in and fan-out both grow (e.g. Muon for MuonH), and of vectors
     (its vector rule, unconstrained); ``edge``: that of the other matrices (default: the same; HyperP uses Adam).
     ``per``, ``step``: the manifold. ``exclude_input``: keep matrices with a fixed fan-in (one-hot embeddings, patch
-    and stem projections) off the sphere, running ``edge`` (HyperP keeps the token embedding free).
+    and stem projections) off the sphere, running ``edge`` (HyperP keeps the token embedding free). Its base is
+    ``direction``'s (``edge`` must declare the same).
     """
     def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: ManifoldPer = ManifoldPer.MATRIX,
                  step: ManifoldStep = ManifoldStep.NORMALIZED, exclude_input: bool = False):
@@ -3233,10 +3235,13 @@ class Sphere(Assignment):
             (f", {sphere.step}" if sphere.step is not ManifoldStep.NORMALIZED else "") + \
             (", input free" if exclude_input else "") + ")"
         edge = edge or direction
+        if edge.base != direction.base:
+            raise ValueError(f"direction and edge declare different bases: {direction.base} vs {edge.base}")
         rules = [(is_vector, direction, None)]
         if exclude_input:
             rules.append((fixed_fan_in, edge, None))
         super().__init__(rules + [(both_fans_grow, direction, sphere), (is_matrix, edge, sphere)], name)
+        self.base = direction.base
 
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import

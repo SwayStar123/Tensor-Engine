@@ -194,7 +194,8 @@ def test_schedule_part_keeps_the_run_displacement(optimizer, scale, walk):
     steps = schedule(optimizer.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), scale).steps
     for name, (quantity, assumes) in scheduled.items():
         assert quantity.open is None and assumes == schedule(
-            optimizer.rule_data_for(d.params[name].param, d.params[name].geometry), scale).assumes
+            optimizer.rule_data_for(d.params[name].param, d.params[name].geometry), scale,
+            betas=optimizer.base.betas, eps=optimizer.base.eps).assumes
         part = quantity.exponent - without[name][0].exponent
         assert part * walk + steps == Mono(), name
         assert not part.axes - {"batch", "tokens"}
@@ -244,7 +245,8 @@ def test_crossings_at_supplied_base_only(law):
     assert STEP_SCALE not in hidden.assumes
     trained = next(r for r in stagnation(d, ADAM, BF16, law, level, {"W_h1": (weight, step)}, {"width": 64}, WEAK)
                    if r.param == "W_h1")
-    scheduled = schedule(ADAM.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), WEAK).assumes
+    scheduled = schedule(ADAM.rule_data_for(d.params["W_h1"].param, d.params["W_h1"].geometry), WEAK,
+                         betas=ADAM.base.betas, eps=ADAM.base.eps).assumes
     assert STEP_SCALE in trained.assumes and set(scheduled) <= set(trained.assumes)
 
 

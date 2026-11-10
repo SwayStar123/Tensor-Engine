@@ -20,7 +20,6 @@ import mpmath as mp
 import torch
 
 from tensor_engine import step_constants as sc
-from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, Exact
@@ -367,14 +366,14 @@ def test_the_logit_moment_of_a_readout_reads_its_claim(monkeypatch):
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
     model = GraphModel(g, d, rules, Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
-    out = sc.step_constants(model, ADAM, batch=4, betas=DEFAULT_BETAS)
+    out = sc.step_constants(model, ADAM, batch=4)
     hidden = MLP_BASE["hidden"]
     moments = {key[0]: p.logit_moment for key, p in out.params.items()}
     assert moments["W_out"] == 1.0                              # the readout itself: identity Jacobian
     assert moments["b_h1"] == pytest.approx(1 + (MLP_BASE["out"] + 1) / hidden)
     changed = ConstClaim(**{**READOUT_COHERENCE.__dict__, "formula": lambda w, n: 2.0 / n})
     patch_claim(monkeypatch, sc, "READOUT_COHERENCE", changed)
-    out = sc.step_constants(model, ADAM, batch=4, betas=DEFAULT_BETAS)
+    out = sc.step_constants(model, ADAM, batch=4)
     assert {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"] == pytest.approx(
         1 + (MLP_BASE["out"] + 1) * 2.0 / hidden)
 
@@ -504,7 +503,7 @@ def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():
     def constants(graph, optimizer):
         d = derive_for(graph, optimizer)
         model = GraphModel(graph, d, parameterize(d, optimizer), Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
-        return sc.step_constants(model, optimizer, batch=4, betas=DEFAULT_BETAS)
+        return sc.step_constants(model, optimizer, batch=4)
 
     def stated(graph, optimizer):
         return {s.name for s in constants(graph, optimizer).stated}

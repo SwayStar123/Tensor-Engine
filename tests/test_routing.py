@@ -1683,10 +1683,11 @@ def test_a_softmax_router_renormalised_at_top_one_is_held_at_its_init(normalize)
     the library path keeps it at its derived init with no optimizer group (it still selects, against the balancing
     bias). Read raw (Switch), it trains."""
     t = _trace("softmax", normalize, k=1)
-    rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
+    adam = ADAM.with_base((0.9, 0.99), 1e-8)
+    rules_ = parameterize(derive_for(t.graph, adam), adam)
     assert rules_["router.weight"].init_std is not None and (rules_["router.weight"].lr is None) is normalize
     groups = t.param_groups(MoE(32, 4, 1, router="softmax", normalize=normalize), rules_, {"width": 32, "experts": 4},
-                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+                            1e-2, optimizer=adam)
     assert ("router.weight" in {g["name"] for g in groups}) is not normalize
 
 
@@ -1694,9 +1695,9 @@ def test_traced_param_groups_step_each_member():
     from tensor_engine.torch_optim import EngineOptimizer
     t = _trace("sigmoid")
     model = MoE(32, 4)
-    d = derive_for(t.graph, MUON)
-    groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON,
-                            base_betas=(0.9, 0.99))
+    muon = MUON.with_base((0.9, 0.99), 1e-8)
+    d = derive_for(t.graph, muon)
+    groups = t.param_groups(model, parameterize(d, muon), {"width": 32, "experts": 4}, 1e-2, optimizer=muon)
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
     assert by_name["router.weight"]["group_ndim"] == 0

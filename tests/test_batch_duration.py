@@ -15,9 +15,9 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine.assumptions import Monotonicity, Stated
-from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
-                                    Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
-                                    Rotated, TransformRuleData, executed_transforms, horizon_power,
+from tensor_engine.calculus import (BaseHyperparameters, DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain,
+                                    Elementwise, Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum,
+                                    Orthogonal, Rotated, TransformRuleData, executed_transforms, horizon_power,
                                     transform_rule_data)
 from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
@@ -35,7 +35,6 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                parameter_schedules, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import references as ref
 
 
@@ -386,8 +385,7 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
                           {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
-                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01,
-                              base_betas=(0.9, 0.99))
+                          optimizer=optimizer, graph=graph, base_weight_decay=0.01)
     assert groups[0]["gradient_coupled_l2"] is True
 
 
@@ -396,14 +394,14 @@ def test_declared_clocks_reach_the_rendered_betas():
     batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^2."""
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
-    optimizer = Chain(Elementwise(), memory_clocks=clocks)
+    optimizer = Chain(Elementwise(), memory_clocks=clocks).with_base((0.8, 0.6), BaseHyperparameters().eps)
     graph = mlp(biases=False)
     training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                           {"width": 1, "batch": 1, "tokens": 4}, 1.0,
-                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
+                          optimizer=optimizer, graph=graph,
                           base_weight_decay=0.0)
     assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
@@ -425,7 +423,7 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         parameter = torch.nn.Parameter(effective.clone() / multiplier)
         parameter.grad = effective_grad.clone() * multiplier
         groups = param_groups({"W_h1": parameter}, {"W_h1": rule}, ratios, 0.01,
-                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99))
+                              optimizer=optimizer, graph=graph, base_weight_decay=0.1)
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
@@ -1096,8 +1094,7 @@ def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False)
     rule = parameterize(derive_for(graph, SGD), SGD, training=HEAVY_BALL)["W_h1"]
     ratios = {"width": 1, "batch": batch / 16, "tokens": tokens / 2048}
     weight = torch.nn.Parameter(torch.full((100, 200), init, dtype=torch.float64))
-    groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=SGD, graph=graph,
-                          base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
+    groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=SGD, graph=graph, base_weight_decay=base_weight_decay)
     if ungained:
         groups[0]["weight_decay"] *= rule.one_minus_beta1.value(ratios)
     optimizer, gen = EngineOptimizer(groups, momentum=None), torch.Generator().manual_seed(0)

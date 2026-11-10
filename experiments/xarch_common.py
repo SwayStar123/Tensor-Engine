@@ -58,7 +58,6 @@ BASES = bases_root()      # pretrained GPT bases for the LoRA task
 PRETRAINING = "mup"                           # the preset the bases are pretrained with (`xarch_pretrain`)
 TUNED = ("sp", "mup", "hyperp", "hyperp_spectral")
 WARMUP = 0.05
-SPHERE_EPS = 1e-12                           # base eps of the engine sphere arms (as every engine experiment)
 ADAM_EPS = 1e-8                              # base eps of the Adam arms (PyTorch's default)
 
 if DEVICE == "cuda":
@@ -222,14 +221,16 @@ def trace_task(task_name: str, pretrained=None):
 def engine(task_name: str, preset: str):
     """Trace the task's model (one block per stack, two widths) and derive the preset's rules. A pretrained task's
     frozen base is declared pretrained with the optimizer of the preset that pretrained it (`PRETRAINING`), so its
-    init and grown part are the plain model's under that optimizer (`Graph.freeze(pretrained=...)`)."""
+    init and grown part are the plain model's under that optimizer (`Graph.freeze(pretrained=...)`). Returns the trace, the
+    rules and the preset's optimizer at the arm's base eps (the Adam arm's is PyTorch's default)."""
     task = TASKS[task_name]
     geometry = PRESETS[preset]
+    optimizer = geometry.optimizer.with_base((0.9, 0.99), ADAM_EPS) if preset == "mup" else geometry.optimizer
     traced = trace_task(task_name, PRESETS[PRETRAINING].optimizer if task.pretrained else None)
-    d = derive_for(traced.graph, geometry.optimizer)
+    d = derive_for(traced.graph, optimizer)
     if d.issues:
         raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.issues}")
-    return traced, parameterize(d, geometry.optimizer, geometry.gauge), geometry
+    return traced, parameterize(d, optimizer, geometry.gauge), optimizer
 
 
 def base_path(width: int, depth: int) -> Path:
@@ -303,7 +304,7 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
     depths = {a: depth for a in set(task.stacks.values())}
     preset = {"mup": "mup", "sp": None}.get(method, "hyperp")
     if preset is not None:
-        traced, rules, geometry = engine(task.name, preset)
+        traced, rules, optimizer = engine(task.name, preset)
         traced.init_(model, rules, {"width": width, **depths})
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
@@ -317,14 +318,13 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
         scale = {"width": width, **depths}
-        groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, base_weight_decay=wd,
-                                               base_betas=(0.9, 0.99)))
+        groups = trainable(traced.param_groups(model, rules, scale, lr, base_weight_decay=wd))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
 
     # engine sphere arms (HyperP geometry)
-    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, SPHERE_EPS,
-                                           optimizer=geometry.optimizer, base_betas=(0.9, 0.99)))
+    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr,
+                                           optimizer=optimizer))
     if groups_hook is not None:
         groups_hook(groups, model)
     opt = (SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer)(groups)

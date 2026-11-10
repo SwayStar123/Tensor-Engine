@@ -38,13 +38,13 @@ def strip_axis(rules, derivation, axis):
     return stripped, replace(derivation, factors=factors)
 
 
-def measure(graph, derivation, rules, ratios, steps, seed, base_lr, base_eps):
+def measure(graph, derivation, rules, ratios, steps, seed, base_lr):
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(BASE, ratios, BASE_DEPTH)).cuda()
     gen = torch.Generator(device="cuda").manual_seed(1234)
     tokens = torch.randint(0, BASE["vocab"], (BATCH, SEQ), device="cuda", generator=gen)
     targets = torch.randint(0, BASE["vocab"], (BATCH, SEQ), device="cuda", generator=gen)
-    opt = torch.optim.Adam(param_groups(model, base_lr, base_eps, base_betas=(0.9, 0.99)))
+    opt = torch.optim.Adam(param_groups(model, base_lr))
     with torch.no_grad():
         _, before = model(tokens, record=True)
     for _ in range(steps):
@@ -81,7 +81,7 @@ def main():
         results[label] = {}
         for ratio in ratios_list:
             ratios = {"width": 1.0, "depth": 1.0, args.axis: float(ratio)}
-            per_seed = [measure(graph, d, r, ratios, args.steps, s, args.lr, 1e-12) for s in range(args.seeds)]
+            per_seed = [measure(graph, d, r, ratios, args.steps, s, args.lr) for s in range(args.seeds)]
             results[label][ratio] = {k: sum(m[k] for m in per_seed) / len(per_seed) for k in per_seed[0]}
         print(f"\n{label}: RMS change after {args.steps} Adam steps vs {args.axis} ratio")
         print("ratio  " + "  ".join(f"{k:>9}" for k in show))

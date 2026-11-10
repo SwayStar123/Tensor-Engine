@@ -9,25 +9,22 @@ from __future__ import annotations
 
 import torch
 
-from . import BASE_EPS
 from ..torch_model import AxisRatios, GraphModel, Shape, param_groups
 from ..validate import _mean_loss
-from ..torch_optim import DEFAULT_EPS, EngineOptimizer
+from ..torch_optim import EngineOptimizer
 
 
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
-                 base_depth: dict | None = None, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float | None = None, seed: int = 0, inputs: dict | None = None) -> dict:
+                 base_depth: dict | None = None, base_lr: float = 1e-2,
+                 momentum: float | None = None, seed: int = 0, inputs: dict | None = None) -> dict:
     """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
 
-    ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
-    None: the damping-free limit, run at `torch_optim.DEFAULT_EPS` (times each rule's eps exponent); the result's
-    ``base_eps`` is the value run.
+    The betas and eps are the optimizer's base (``rules`` derived at it); the zero-gradient limit assumes damping
+    dominates finite-width noise. The result's ``base_eps`` is the value run.
     """
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {}))
-    base_eps = DEFAULT_EPS if base_eps is None else base_eps
-    groups = param_groups(model, base_lr, base_eps, optimizer=optimizer, base_betas=betas)
+    groups = param_groups(model, base_lr, optimizer=optimizer)
     opt = EngineOptimizer(groups, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):
@@ -42,7 +39,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
                       if x.grad is not None})
         opt.step()
     mult = {k: model.multiplier(k.rsplit("__", 1)[0]) for k in model.params}
-    return {"values": values, "grads": grads, "params": params, "mult": mult, "base_eps": base_eps}
+    return {"values": values, "grads": grads, "params": params, "mult": mult, "base_eps": optimizer.base.eps}
 
 
 def rms(x: torch.Tensor) -> float:

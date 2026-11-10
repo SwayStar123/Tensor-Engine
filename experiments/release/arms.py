@@ -101,9 +101,7 @@ def make_groups(cfg, model, info):
         rules,
         target_scale(cfg),
         base_lr,
-        cfg.eps,
         base_weight_decay=cfg.weight_decay,
-        base_betas=tuple(cfg.betas),
     )
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
@@ -240,6 +238,7 @@ def _engine_key(cfg):
         cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
+        (tuple(cfg.betas), cfg.eps),
     )
 
 
@@ -252,7 +251,7 @@ TRACE_BATCH = 8    # the trace's per-step uses equal coord's run; other stages' 
 
 def _builders(key):
     """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _ = key
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _, _ = key
     axes = dict(axes_items)
     example = lambda model: (torch.randint(0, vocab, (TRACE_BATCH, seq)),)
     if arch == "llama":
@@ -356,9 +355,10 @@ def _update_entry(optimizer, param, geometry):
 
 def engine_conformance(cfg, **options):
     """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
-    builder, example = _builders(_engine_key(cfg))
+    key = _engine_key(cfg)
+    builder, example = _builders(key)
     traced, derivation, rules = _engine(cfg)
-    return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
+    return module_conformance(builder, example, traced, derivation, rules, ADAM.with_base(*key[9]), **options)
 
 
 @lru_cache(maxsize=None)
@@ -368,11 +368,12 @@ def _cached_engine(key, gauge):
     batch, tokens = key[8]
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
-    derivation = derive_for(traced.graph, ADAM)
+    adam = ADAM.with_base(*key[9])
+    derivation = derive_for(traced.graph, adam)
     if derivation.issues:
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
-    rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(traced))
+    rules = parameterize(derivation, adam, gauge_object, training=engine_training(traced))
     for name, rule in rules.items():
         for coefficient in (
             "lr",

@@ -39,7 +39,7 @@ RATE_ODDS = tuple(rate / (1.0 - rate) for rate in RATES)
 MOVEMENT_MARGIN = min(right - left for left, right in zip(RATE_ODDS, RATE_ODDS[1:]))
 LRS = tuple(2.0 ** e for e in range(-12, -6))        # 2^-12 .. 2^-7
 N_TRAIN, N_VAL, N_TEST, NOISE, BATCH = 1024, 2048, 4096, 0.2, 64
-EVAL_EVERY, BASE_EPS, WARMUP = 2, 1e-12, 50
+EVAL_EVERY, WARMUP = 2, 50
 
 
 # ----- graph, data ---------------------------------------------------------------------------------------------------
@@ -122,7 +122,7 @@ def evaluate(model, split):
 def run(family: str, depth: int, p0: float, lr: float, seed: int, epochs: int) -> dict:
     t0 = time.time()
     graph, d, model = build(family, depth, p0, seed)
-    groups = param_groups(model, lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
+    groups = param_groups(model, lr, optimizer=ADAM)
     base = [g["lr"] for g in groups]
     before = [parameter.detach().clone() for group in groups for parameter in group["params"]]
     opt = EngineOptimizer(groups)

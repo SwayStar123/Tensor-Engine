@@ -432,7 +432,7 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
                        seed=0, base_eps=None).train(tokens, targets, 2)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
-                       base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
+                       base_depth={"stream": 2}, base_lr=0.02, seed=0)
     from tensor_engine.onset import block_null
     null = block_null(graph)          # derived by the engine from the graph (`onset`): the read and, with exact
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}     # column sums (eps = 0), the mixing gates

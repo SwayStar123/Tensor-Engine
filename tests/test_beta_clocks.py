@@ -92,13 +92,13 @@ def test_an_examples_clock_moves_each_gap_by_the_batch_ratio():
     """Memory kept in examples, 1 - beta ~ B (p15 §4.1): B' = 8 B moves each gap by 8 (the linear convention, not
     beta^8)."""
     batch = Mono.of(batch=1)
-    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
+    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch)).with_base((0.99, 0.999), 1e-8)
     graph = mlp(biases=False)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale(**DECLARED))["W_h1"]
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (batch, batch)
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                           {"width": 1, "batch": 8, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
-                          base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
+                          base_weight_decay=0.0)
     assert groups[0]["betas"] == pytest.approx((1 - 8 * 0.01, 1 - 8 * 0.001), rel=1e-12)
 
 
@@ -110,8 +110,7 @@ def test_the_executed_heavy_ball_runs_the_rendered_beta():
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale())["W_h1"]
     ratios = {"width": 1, "batch": 4, "tokens": 1}
     weight = torch.nn.Parameter(torch.zeros(3, 3, dtype=torch.float64))
-    groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=optimizer, graph=graph,
-                          base_betas=(0.9, 0.99))
+    groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=optimizer, graph=graph)
     beta = 1 - 0.1 * H.value(ratios)
     assert groups[0]["betas"][0] == pytest.approx(beta, rel=1e-15)
     lr, steps = groups[0]["lr"], 7

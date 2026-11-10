@@ -147,10 +147,15 @@ def mlp(width: int) -> nn.Module:
     return MLP(width, D_IN, 1)
 
 
-def engine_mlp():
+def adam_at(base_eps: float):
+    """The engine's Adam at the arm's base betas and eps (`BETAS`)."""
+    return ADAM.with_base(BETAS, base_eps)
+
+
+def engine_mlp(base_eps: float = 1e-8):
     traced = trace(mlp, lambda m: (torch.randn(4, D_IN),), (64, 128), {"x": "BF"})
-    d = derive_for(traced.graph, ADAM)
-    return traced, d, parameterize(d, ADAM)
+    d = derive_for(traced.graph, adam_at(base_eps))
+    return traced, d, parameterize(d, adam_at(base_eps))
 
 
 def teacher(seed: int, noise: float = 0.1):
@@ -183,7 +188,7 @@ def update_run(seed: int, width: int, arm: str, steps: int, short: int, lr: floa
         for pm, pb in zip(master.parameters(), model.parameters()):
             pm.copy_(pb)
     stepped = model if arm == "bf16 params" else master
-    groups = traced.param_groups(stepped, rules, {"width": width}, lr, base_eps=1e-8, base_betas=BETAS)
+    groups = traced.param_groups(stepped, rules, {"width": width}, lr)
     opt = torch.optim.Adam(groups, foreach=False)
     fc2 = stepped.fc2.weight
     out = {"lr": next(g["lr"] for g in opt.param_groups if g["params"][0] is fc2),
@@ -274,8 +279,7 @@ def flush():
                 model = mlp(width)
                 traced.init_(model, rules, {"width": width})
                 model = model.half()
-                groups = traced.param_groups(model, rules, {"width": width}, 1e-3, base_eps=base_eps,
-                                             base_betas=BETAS)
+                groups = traced.param_groups(model, parameterize(d, adam_at(base_eps)), {"width": width}, 1e-3)
                 opt = torch.optim.Adam(groups, foreach=False)
                 x, y = teacher(seed)(torch.Generator().manual_seed(seed), 64)
                 ((model(x.half()) - y.half()) ** 2).mean().backward()
@@ -379,14 +383,15 @@ ARMS = {    # parameter dtype, optimizer, base eps, bf16 states on fp32 paramete
 }
 
 
-def train_run(seed: int, arm: str, width: int, steps: int, traced, rules):
+def train_run(seed: int, arm: str, width: int, steps: int, traced, d):
     dtype, path, base_eps, bf16_states = ARMS[arm]
+    rules = parameterize(d, adam_at(base_eps))
     torch.manual_seed(seed)
     model = mlp(width)
     traced.init_(model, rules, {"width": width})
     model = model.to(dtype)
-    groups = traced.param_groups(model, rules, {"width": width}, 3e-3, base_eps=base_eps, base_betas=BETAS,
-                                 optimizer=ADAM if path == "engine" else None)
+    groups = traced.param_groups(model, rules, {"width": width}, 3e-3,
+                                 optimizer=adam_at(base_eps) if path == "engine" else None)
     if path == "engine":
         opt = EngineOptimizer(groups)
         for p in model.parameters() if bf16_states else ():     # no dtype option: states are allocated like the grad
@@ -416,10 +421,10 @@ def train_run(seed: int, arm: str, width: int, steps: int, traced, rules):
 
 def train():
     """Held-out MSE; the hidden matrix's E[v] / E[v_null] and median per-entry step ratio sqrt(v_null / v)."""
-    traced, _, rules = engine_mlp()
+    traced, d, _ = engine_mlp()
     steps, width = 6000, 256
     for arm in ARMS:
-        runs = [train_run(seed, arm, width, steps, traced, rules) for seed in SEEDS]
+        runs = [train_run(seed, arm, width, steps, traced, d) for seed in SEEDS]
         print(arm)
         for i, (t, *_) in enumerate(runs[0]):
             cols = np.array([r[i][1:] for r in runs])

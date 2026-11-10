@@ -140,6 +140,12 @@ def derivation(optimizer, gradient_scale="training"):
 
 
 @functools.cache
+def _at_eps(optimizer):
+    """``optimizer`` at the executed base eps (one object per optimizer, so the derivations stay cached)."""
+    return optimizer.with_base((0.9, 0.99), 1e-8)
+
+
+@functools.cache
 def _rules(optimizer):
     return parameterize(derivation(optimizer), optimizer)
 
@@ -159,12 +165,13 @@ def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: in
         raise ValueError(f"backward_steps must be positive, got {backward_steps}")
     torch.manual_seed(1729)
     traced = _traced()
+    optimizer = _at_eps(optimizer)
     rules = _rules(optimizer)
     torch.manual_seed(seed)
     model = RoutedBlock(width, width)
     shape = {"width": width, "experts": width}
     traced.init_(model, rules, shape)
-    groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, shape, 2e-2, optimizer=optimizer)
     engine = EngineOptimizer(groups, momentum=0.0)
     router_before = model.router.weight.detach().clone()
     generator = torch.Generator().manual_seed(10_000 + seed)

@@ -14,11 +14,10 @@ import torch
 from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, LOSS_INVARIANT_PARAMETER, ZERO_PRODUCTS
-from tensor_engine.calculus import ManifoldStep, Sphere, transform_named
+from tensor_engine.calculus import BaseHyperparameters, ManifoldStep, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, untrained
 from tensor_engine.parameterization import parameterize
@@ -86,7 +85,7 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     W.grad = torch.zeros_like(W)
     with pytest.raises(ValueError, match="zero weight at its first step has no scale to step relative to"):
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
-                         "eps": DEFAULT_EPS}]).step()
+                         "eps": BaseHyperparameters().eps}]).step()
 
 
 @pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH + RELATIVE])
@@ -179,11 +178,12 @@ def test_a_cancelled_key_bias_gradient_is_a_rounding_residue_that_adam_makes_a_f
 @pytest.mark.parametrize("optimizer", [ADAM, LION], ids=["adam", "lion"])
 def test_the_engine_gives_a_cancelled_parameter_no_group(optimizer):
     """gpt's key biases are not stepped by the derivation (`Derivation.unstepped`), so no optimizer group holds them."""
+    optimizer = optimizer.with_base(BETAS, 1e-8)
     graph, d = derived("gpt", optimizer)
     assert set(d.unstepped) == {"b_k0", "b_k1"} and not set(d.unstepped) & set(d.params)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {}))
-    names = [group["name"] for group in param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=BETAS)]
+    names = [group["name"] for group in param_groups(model, 1e-2, optimizer=optimizer)]
     assert "b_q0__0" in names and not {"b_k0__0", "b_k1__0"} & set(names)
 
 
@@ -193,12 +193,13 @@ def test_computed_copies_stay_bitwise_identical_at_the_tested_shapes():
     """mHC's stream copies and their norm (`copies.computed`), executed on CPU in fp32 and bf16 and after Adam steps at
     these shapes: every copy along the stream axis is bitwise the first (not a guarantee at every shape, see the next
     test)."""
-    graph, d = derived("mhc", ADAM)
+    adam = ADAM.with_base(BETAS, 1e-8)
+    graph, d = derived("mhc", adam)
     for dtype in (torch.float32, torch.bfloat16):
         torch.manual_seed(0)
-        model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
+        model = GraphModel(graph, d, parameterize(d, adam), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
                                                                   {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
-        optimizer = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+        optimizer = EngineOptimizer(param_groups(model, 1e-2, optimizer=adam))
         for _ in range(3):
             (logits,), recorded = model(None, record=True, inputs={"tokens": torch.eye(8, dtype=dtype)})
             for name in ("stream", "xh"):

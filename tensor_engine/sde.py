@@ -88,7 +88,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             scheduled = schedule(data, group, exposure=exposures[name],
-                                 betas=base.betas if base else None, eps=base.eps if base else None,
+                                 betas=base.betas, eps=base.eps,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except ValueError as error:
             raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error

@@ -28,12 +28,11 @@ def data():
 @pytest.mark.parametrize("task", sorted(SIZES))
 @pytest.mark.parametrize("preset", ["mup", "hyperp"])
 def test_traces_and_groups_cover_trainable_parameters(task, preset):
-    traced, rules, geometry = X.engine(task, preset)
+    traced, rules, optimizer = X.engine(task, preset)
     width, depth = SIZES[task]
     model = X.TASKS[task].build(width, depth)
-    optimizer = geometry.optimizer if preset == "hyperp" else None
-    groups = traced.param_groups(model, rules, {"width": width, "depth": depth}, 1e-3, 1e-8, optimizer=optimizer,
-                                 base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, {"width": width, "depth": depth}, 1e-3,
+                                 optimizer=optimizer if preset == "hyperp" else None)
     assert {g["name"] for g in groups} == {n for n, p in model.named_parameters() if p.requires_grad}
     assert all(math.isfinite(g["lr"]) and g["lr"] > 0 for g in groups)
     if preset == "hyperp":
@@ -51,7 +50,7 @@ def test_every_arm_trains(task, method, data):
 
 
 def test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups(data):
-    traced, rules, geometry = X.engine("lora", "hyperp")
+    traced, rules, _ = X.engine("lora", "hyperp")
     arm = X.make_arm(X.TASKS["lora"], "hyperp", 64, 2, seed=0, lr=1e-3, allow_random_base=True)
     names = {n for n, p in arm.model.named_parameters() if p.requires_grad}
     assert names and all(".A." in n or ".B." in n for n in names)

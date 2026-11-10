@@ -6,12 +6,12 @@ import pytest
 import torch
 
 import tensor_engine
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, ExactRank
-from tensor_engine.calculus import (ADAM, MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS,
-                                    Chain, Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated,
-                                    Wrapper, executed_transforms, with_settings)
+from tensor_engine.calculus import (BaseHyperparameters, ADAM, MOMENTUM, ORTHOGONAL_INPUT_CAPTURE,
+                                    UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS, Chain, Elementwise, Grafted, Identity,
+                                    Kronecker, Optimizer, Orthogonal, Rotated, Wrapper, executed_transforms,
+                                    with_settings)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
@@ -454,7 +454,7 @@ def _executed_change(group, size, retract=True):
     basis = torch.linalg.qr(torch.randn(cols, k, generator=gen, dtype=torch.float64))[0]
     p = torch.nn.Parameter(torch.randn(rows, cols, generator=gen, dtype=torch.float64))
     p.grad = torch.randn(rows, k, generator=gen, dtype=torch.float64) @ basis.T
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [p], "lr": 1.0, "transform": Orthogonal(),
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": BaseHyperparameters().eps, "params": [p], "lr": 1.0, "transform": Orthogonal(),
                                   **group}])
     start = p.detach().clone()
     if not retract:

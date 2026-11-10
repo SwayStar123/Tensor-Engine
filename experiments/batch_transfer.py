@@ -42,7 +42,7 @@ def train(data, rules, batch, lr_base, tokens, scaled, seed=0):
     lr = lr_base * (math.sqrt(ratio) if scaled else 1.0)
     b1 = 1 - (1 - BETA1) * (ratio if scaled else 1.0)
     b2 = 1 - (1 - BETA2) * (ratio if scaled else 1.0)
-    opt = torch.optim.Adam(param_groups(model, lr, 1e-12, base_betas=(0.9, 0.99)), betas=(b1, b2))
+    opt = torch.optim.Adam(param_groups(model, lr), betas=(b1, b2))
     rng = np.random.default_rng(seed)
     steps = tokens // (batch * SEQ)
     for _ in range(steps):

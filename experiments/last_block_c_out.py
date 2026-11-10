@@ -27,7 +27,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import GPT
 
 HEAD, DEPTH = 32, 4
-LR, EPS = 2.0 ** -8, 1e-8
+LR = 2.0 ** -8
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)
 BASES = Path(__file__).resolve().parents[1] / "results" / "t5" / "bases"
 
 
@@ -56,8 +57,7 @@ def pretrain(setup, width: int, steps: int, seed: int, data, batch: int, log2_lr
     model = build(width)
     depths = {"depth": DEPTH}
     traced.init_(model, rules, {"width": width, **depths})
-    opt = torch.optim.AdamW(traced.param_groups(model, rules, {"width": width, **depths}, 2.0 ** log2_lr, EPS,
-                                                base_betas=(0.9, 0.99)), betas=(0.9, 0.99),
+    opt = torch.optim.AdamW(traced.param_groups(model, rules, {"width": width, **depths}, 2.0 ** log2_lr), betas=(0.9, 0.99),
                             weight_decay=0.0)
     warm = max(1, steps // 20)
     sched = torch.optim.lr_scheduler.LambdaLR(
@@ -85,8 +85,8 @@ def build(width: int, depth: int = DEPTH):
 def engine():
     t = trace(lambda w: build(w, 1), lambda m: (torch.randint(0, 256, (2, SEQ)),), (64, 128), {"idx": "BT"},
               stacks={"h": "depth"})
-    d = derive_for(t.graph, ADAM)
-    return t, d, parameterize(d, ADAM)
+    d = derive_for(t.graph, ADAM_EPS)
+    return t, d, parameterize(d, ADAM_EPS)
 
 
 def run(setup, width: int, seed: int, steps: int, data, batch: int, base: dict | None = None) -> list[dict]:
@@ -97,7 +97,7 @@ def run(setup, width: int, seed: int, steps: int, data, batch: int, base: dict |
     traced.init_(model, rules, {"width": width, **depths})
     if base is not None:
         model.load_state_dict(base)          # a pretrained base: everything is then trained, as the LoRA 'full' arm
-    groups = traced.param_groups(model, rules, {"width": width, **depths}, LR, EPS, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, {"width": width, **depths}, LR)
     opt = torch.optim.AdamW(groups, betas=(0.9, 0.99), weight_decay=0.0)
     eps_of = {id(p): g["eps"] for g in groups for p in g["params"]}
     outputs = {}

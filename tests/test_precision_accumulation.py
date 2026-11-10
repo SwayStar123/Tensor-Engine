@@ -55,7 +55,7 @@ pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads 
 ROWS = 512
 SET_RUNS = 2        # independently initialised models in one seed set
 SR_DRAWS = 3
-TORCH_ADAM_BETAS, TORCH_ADAM_EPS = (0.9, 0.999), 1e-8      # torch.optim.Adam's defaults, the measured runs'
+TORCH_ADAM = ADAM.with_base((0.9, 0.999), 1e-8)      # torch.optim.Adam's defaults, the measured runs'
 BASE = {"vocab": 64, "d_model": 32, "heads": 1, "head_dim": 32}     # head_dim >= 8: K >= 8 in every case
 # d_model 8 .. 128: the aligned sums (a norm's squares) stay at u |sum| / |term| <= 0.04 in fp16, inside round to
 # nearest's model; `test_nearest_departs_early_for_terms_near_zero` shows it failing beyond
@@ -198,7 +198,7 @@ def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1
     torch.manual_seed(seed)
     ratios = {"width": width, "seq": 1.0, "depth": depth, "groups": 1.0, "compression": 1.0, "granularity": 1.0,
               **(axes or {})}
-    return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, ratios, base_depth)).double()
+    return GraphModel(graph, d, parameterize(d, TORCH_ADAM), Shape(base, ratios, base_depth)).double()
 
 
 def run(width: float, seq: int, batch: int, seed: int, setup: str, depth: float, axes, reads: tuple[str, ...]):
@@ -1277,7 +1277,7 @@ def test_trained_readout_forward_gain():
                 model = model_at(width, seed)
                 x = torch.randn(16, 8, round(BASE["d_model"] * width), dtype=torch.float64)
                 target = torch.randn(16, 8, BASE["vocab"], dtype=torch.float64)
-                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS, base_betas=TORCH_ADAM_BETAS))
+                optimizer = torch.optim.Adam(param_groups(model, 1e-2))
                 for _ in range(steps):
                     optimizer.zero_grad()
                     (logits,), _ = model(None, inputs={"x": x})
@@ -1316,7 +1316,7 @@ def test_trained_depth_gain_is_an_upper_bound():
                 torch.manual_seed(100 + seed)
                 x = torch.randn(16, 8, 16, dtype=torch.float64)
                 target = torch.randn(16, 8, 8, dtype=torch.float64)
-                optimizer = torch.optim.Adam(param_groups(model, 1e-2, TORCH_ADAM_EPS, base_betas=TORCH_ADAM_BETAS))
+                optimizer = torch.optim.Adam(param_groups(model, 1e-2))
                 for _ in range(steps):
                     optimizer.zero_grad()
                     (y,), _ = model(None, inputs={"x": x})

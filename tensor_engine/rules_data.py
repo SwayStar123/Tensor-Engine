@@ -21,7 +21,7 @@ from .provenance import averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -105,8 +105,10 @@ def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[De
     return tuple(records)
 
 
-def _load_base(data, name: str) -> BaseHyperparameters | None:
+def _load_base(data, name: str, status: Status) -> BaseHyperparameters | None:
     if data is None:
+        if status is Status.STEPPED:
+            raise ValueError(f"{name}.base: a stepped rule must record its base betas and eps")
         return None
     try:
         return BaseHyperparameters(tuple(data["betas"]), data["eps"])
@@ -580,7 +582,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             exposure=exposure,
                             role=role,
                             plain_step=parameter["plain_step"],
-                            status=rule_status, base=_load_base(parameter["base"], name))
+                            status=rule_status, base=_load_base(parameter["base"], name, rule_status))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

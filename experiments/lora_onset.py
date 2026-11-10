@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from experiments.tp_frozen_order import OUT
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine.calculus import BaseHyperparameters
 from tensor_engine.onset import orders
 from tensor_engine.tp.finite import finite_trace, rms
 from tests.tp_models import lora_stack
@@ -54,12 +55,13 @@ def predictions(opt, steps: int) -> tuple[dict, dict]:
 
 def run(opt, lr: float, eps, steps: int, ratio: float, seed: int) -> dict:
     """{(quantity, name, step): RMS} at one width, plus ("init", name, 0) for the init values."""
+    opt = opt.with_base((0.9, 0.99), BaseHyperparameters().eps if eps is None else eps)
     d = derive_for(lora_stack(), opt)
     gen = torch.Generator().manual_seed(1000 + seed)
     tokens = torch.arange(BASE["vocab"])[:, None]
     targets = torch.randint(0, BASE["vocab"], (BASE["vocab"], 1), generator=gen)
     tr = finite_trace(d.graph, d, parameterize(d, opt), opt, BASE, {"width": ratio}, tokens, targets, steps,
-                      base_depth=BASE_DEPTH, base_lr=lr, base_eps=eps, seed=seed)
+                      base_depth=BASE_DEPTH, base_lr=lr, seed=seed)
     out = {}
     names = {name for name, _ in tr["values"][0]}
     for name in names:

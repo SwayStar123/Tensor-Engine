@@ -275,7 +275,7 @@ def second_moments():
         trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=64, sample=256, seed=seed) \
             .train(TOKENS, TARGETS, steps)
         finite = finite_trace(g, d, rules, ADAM, BASE, {"width": 32.0}, TOKENS, TARGETS, steps, base_lr=0.02,
-                              base_eps=None, seed=seed)
+                              seed=seed)
         for name in ("A", "B", "y"):
             for t in range(1, steps + 1):
                 lim, fin = out.setdefault((name, t), ([], []))
