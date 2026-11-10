@@ -43,7 +43,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     rendered from it alone: ``base_betas`` and ``base_eps`` must be omitted, and a given ``optimizer`` must declare the
     same base. A rule without one needs ``base_betas`` (and no ``optimizer`` base).
     """
-    from .torch_optim import PROVED_STEP_BOUND
+    from .torch_optim import PROVED_STEP_BOUND, validate_proved_step_bound
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
     given_betas, given_eps = base_betas, base_eps
@@ -83,6 +83,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group[PROVED_STEP_BOUND] = True
         if rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
+        if group.get(PROVED_STEP_BOUND):
+            validate_proved_step_bound(group)
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
         if base_weight_decay is not None:
@@ -103,7 +105,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
 def _base_values(name: str, rule: Rule, optimizer, betas, eps) -> tuple[tuple[float, float], float | None]:
     """The base betas and eps ``rule``'s group renders from: its recorded base, else the caller's."""
-    declared = getattr(optimizer, "base", None)
+    declared = optimizer.base if optimizer is not None else None
     if rule.base is not None:
         if betas is not None or eps is not None:
             raise ValueError(f"{name}: its rule was derived at a declared base: omit base_betas and base_eps")

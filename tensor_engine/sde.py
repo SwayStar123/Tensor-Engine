@@ -930,15 +930,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     second_moves = beta2 != Mono()
     if beta1 != Mono() or second_moves:
         assumptions.append(BETA_CLOCK_KEPT)
-    # both readings below are theorems of Adam's executed step (`adam_direction_bound` (c), `adam_clock_bound` (e)) at a
-    # base eps > 0 (at eps = 0 the executed 0/0 of a zero state and gradient is nan where Lean reads 0)
-    adam_damped = eps is not None and eps > 0 and data.transform.step_form is StepForm.ADAM
-    equal_betas = beta1 == beta2 and betas is not None and betas[0] == betas[1] > 0     # (c) needs b > 0
-    if data.second_moment_normalised and second_moves and not (equal_betas and adam_damped):
-        # equal betas: S_t = 1; adam_clock_bound (e): one clock keeps kappa = (1 - b2)/(1 - b1) < 1 of base betas
-        # 0 <= b1 < b2 < 1 (BETA_CLOCK_KEPT), and `torch_bridge.param_groups` renders only betas in [0, 1): h <= 1
-        one_slow_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] < betas[1] < 1
-        proved = (ADAM_CLOCK_BOUND.name,) if one_slow_clock and adam_damped else ()
+    if data.second_moment_normalised and second_moves:
+        # adam_clock_bound (e) (kappa = (1 - b2)/(1 - b1) in (0, 1], so equal betas too): one clock, base betas
+        # 0 <= b1 <= b2 < 1 with b2 > 0, and `torch_bridge.param_groups` renders only betas in [0, 1) with b2 > 0
+        # (h <= 1, kappa h < 1); eps > 0 because at eps = 0 the executed 0/0 of a zero state and gradient is nan
+        one_clock = beta1 == beta2 and betas is not None and 0 <= betas[0] <= betas[1] < 1 and betas[1] > 0
+        adam_damped = eps is not None and eps > 0 and data.transform.step_form is StepForm.ADAM
+        proved = (ADAM_CLOCK_BOUND.name,) if one_clock and adam_damped else ()
         assumptions.append(replace(MOVING_BETA_STEP_BOUND, proved=proved))
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     scope = data.response_scope

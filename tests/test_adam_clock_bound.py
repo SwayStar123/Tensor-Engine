@@ -133,19 +133,22 @@ def test_the_clock_discharge_needs_a_positive_eps():
     assert proved(eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
 
 
-def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
-    """Equal betas give S_t = 1 (`adam_direction_bound` (c)) only where the step is defined: at eps = 0 a zero state
-    and g = 0 are 0/0 = nan on the executed step, so the bound stays stated without a positive eps."""
+def test_equal_betas_are_proved_at_a_positive_eps_only():
+    """Equal betas are kappa = 1 of `adam_clock_bound` (e): proved where it holds (b > 0, eps > 0), else stated: at
+    eps = 0 a zero state and g = 0 are 0/0 = nan on the executed step; at b = 0 the rendered b2 may be 0 (kappa h = 1)."""
     assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.9))[0])
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def stated(**kwargs):
-        return [s.proved for s in schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs).assumes
-                if s.name == MOVING_BETA_STEP_BOUND.name]
+    def proved(betas, **kwargs):
+        found = [s.proved for s in schedule(Elementwise(), scale, betas=betas, **kwargs).assumes
+                 if s.name == MOVING_BETA_STEP_BOUND.name]
+        assert len(found) == 1
+        return found[0]
 
-    assert stated() == [()]
-    assert stated(eps=0.0) == [()]
-    assert stated(eps=1e-8) == []
+    assert proved((0.9, 0.9)) == ()
+    assert proved((0.9, 0.9), eps=0.0) == ()
+    assert proved((0.9, 0.9), eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
+    assert proved((0.0, 0.0), eps=1e-8) == ()
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -450,11 +453,13 @@ def _stated_groups(eps, dtype):
 
 def test_an_eps_below_the_dtype_floor_is_refused_where_the_bound_is_proved_and_runs_where_it_is_stated():
     """fp32 at eps 1e-30, g = 1e-25: g^2 = 1e-50 underflows, V = 0 and the step is m_hat / eps, far past kappa^-1/2."""
-    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-30), dtype=torch.float32)
+    with pytest.raises(ValueError, match="underflows"):
+        _shipped(ADAM.with_base((0.9, 0.999), 1e-30), dtype=torch.float32)
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8), dtype=torch.float32)
     assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
     assert all(group[PROVED_STEP_BOUND] for group in groups)
     with pytest.raises(ValueError, match="underflows"):
-        EngineOptimizer(groups)
+        EngineOptimizer([{**group, "eps": 1e-30} for group in groups])
     rules, model, groups = _stated_groups(1e-30, torch.float32)
     assert set(_bound_rungs(rules).values()) == {Rung.STATED}
     assert not any(PROVED_STEP_BOUND in group for group in groups)
@@ -473,6 +478,7 @@ def test_at_the_eps_floor_an_underflowing_gradient_stays_within_the_bound(dtype)
     a, b = groups[0]["betas"]
     g = math.sqrt(torch.finfo(dtype).tiny) / 8
     assert torch.tensor(g, dtype=dtype) ** 2 < torch.finfo(dtype).tiny
+    # 1e-2: the step is a few rounded ops (unit roundoff 2^-8 in bf16, 2^-24 in fp32), so it may exceed the real bound
     assert _run(model, groups, [g] * 3) <= (1 + 1e-2) * ((1 - b) / (1 - a)) ** -0.5
 
 
@@ -488,8 +494,26 @@ def test_a_later_dtype_conversion_below_the_floor_is_refused_at_the_step():
         optimizer.step()
 
 
-def test_equal_betas_at_zero_stay_stated_as_adam_direction_bound_c_needs_b_positive():
-    """`adam_direction_bound` (c) is for 0 < b: at equal base betas 0 the bound is not dropped."""
-    scale = TrainingScale(Mono.of(tokens=-1))
-    assert MOVING_BETA_STEP_BOUND in schedule(Elementwise(), scale, betas=(0.0, 0.0), eps=1e-8).assumes
-    assert MOVING_BETA_STEP_BOUND not in schedule(Elementwise(), scale, betas=(0.9, 0.9), eps=1e-8).assumes
+def test_equal_betas_are_proved_and_bounded_by_one_and_refused_below_the_floor():
+    """(0.9, 0.9) at eps 1e-8: PROVED, the executed step stays within kappa^-1/2 = 1; at eps 1e-30 in fp32 the floor
+    refuses it (g = 1e-25 would step m_hat / eps)."""
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.9), 1e-8), tokens=1.0)
+    assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    a, b = groups[0]["betas"]
+    assert a == b and all(_clock_hypotheses(group) for group in groups)
+    assert _run(model, groups, _extremal(a, b, 400)) <= 1 + 1e-9
+    with pytest.raises(ValueError, match="underflows"):
+        _shipped(ADAM.with_base((0.9, 0.9), 1e-30), dtype=torch.float32)
+
+
+def test_param_groups_refuse_an_eps_below_the_floor():
+    """The groups are documented for torch.optim.AdamW, so `param_groups` itself enforces what the bound needs."""
+    with pytest.raises(ValueError, match="underflows"):
+        _shipped(ADAM.with_base((0.9, 0.999), 1e-30), dtype=torch.float32)
+
+
+def test_a_proved_group_with_a_rendered_beta2_of_zero_is_refused():
+    """kappa h < 1 of `adam_clock_bound` (e) fails at b2 = 0, which `param_groups` could render from a factor."""
+    group = {"params": [torch.zeros(1)], "direction": "adam", "betas": (0.5, 0.0), "eps": 1.0, PROVED_STEP_BOUND: True}
+    with pytest.raises(ValueError, match="beta2 > 0"):
+        EngineOptimizer([group])

@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — The moving-beta discharge needs an eps floor in floating point
+
+`adam_clock_bound` is real-arithmetic. Each executed step loses less than tiny = finfo(dtype).tiny of v (underflow, flush),
+so v misses <= tiny/(1 - b2); bias correction makes v_hat miss <= tiny/(1 - b2)^2; sqrt subadditivity then keeps the
+step within the real bound once eps >= sqrt(tiny)/(1 - b2) (underflow only shrinks m). Executed: fp32, eps 1e-30,
+g 1e-25 gave a step > 1e3 x the bound under PROVED, before the floor. Enforced in `param_groups` and `EngineOptimizer`.
+
 ## 2026-11-10 — Three of the four "duplicate" assumptions are not entailed; Muon's capture never entailed attainment
 
 Task 118. Checked at the same use, through executed ops (`tests/test_entailment.py`):

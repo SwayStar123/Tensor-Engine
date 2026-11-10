@@ -650,8 +650,9 @@ class Transform:
 
 
 def deduplicated(assumptions) -> tuple[Deduplicated, ...]:
-    """Each of ``assumptions`` (one use) another of them implies (`Stated.deduplicates`), with that parent and its
-    claim; the members of an entailment cycle (of any length) are all kept."""
+    """Each of ``assumptions`` (one use) a kept other of them implies (`Stated.deduplicates`), with that parent and its
+    claim: a chain A -> B -> C drops B beside A, and C only if A implies it directly (else C stays, its parent being
+    dropped); the members of an entailment cycle (of any length) are all kept."""
     unique = tuple(dict.fromkeys(assumptions))
     implied = {s: [c for c in unique if c is not s and s.deduplicates(c)] for s in unique}
 
@@ -666,8 +667,15 @@ def deduplicated(assumptions) -> tuple[Deduplicated, ...]:
                     todo.append(c)
         return False
 
-    return tuple(Deduplicated(child, parent, parent.entailment(child)) for child in unique for parent in unique
-                 if child in implied[parent] and not reaches(child, parent))
+    # the pairs outside cycles form a DAG, so the recursion ends
+    parents = {child: [p for p in unique if child in implied[p] and not reaches(child, p)] for child in unique}
+
+    @functools.cache
+    def kept_parents(child) -> tuple:
+        return tuple(p for p in parents[child] if not kept_parents(p))
+
+    return tuple(Deduplicated(child, parent, parent.entailment(child)) for child in unique
+                 for parent in kept_parents(child))
 
 
 def uncertified_capture(assumptions) -> tuple:

@@ -738,7 +738,8 @@ NORMALISATION_FLOOR = Stated(
     "bound carries (claim `capture_frame`). With eps = e c_n, e > 0, on the scale "
     "c_n of Y's relative Frobenius scale s = lim ||Y||_F / c_n (if that limit exists), it holds exactly when s > 0 "
     "(eventually v0 = s / (s + 2 e); at s = 0 the ratio tends to 0; claim `damping_floor_limit`; zero damping has no "
-    "such converse); it says nothing of the frame, filter or overlap premises.",
+    "such converse); it says nothing of the frame, filter or overlap premises. Deduplicated beside its parent, its "
+    "special_cases are not reported at that use.",
     consequence=("capture_frame",), special_cases=("damping_floor_limit",))
 
 ATTAINED_STEP_MAGNITUDE = Stated(

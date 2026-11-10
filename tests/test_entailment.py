@@ -80,9 +80,18 @@ def test_a_cycle_of_any_length_drops_none_of_its_members(monkeypatch, cycle):
     members = tuple(s[n] for n in cycle)
     assert all(s[p].deduplicates(s[c]) for p, c in pairs)
     assert deduplicated(members) == ()
-    # an implied tail outside the cycle is dropped; with a member absent the chain drops along it
+    # an implied tail outside the cycle is dropped; with a member absent only the first link of the chain drops
     assert deduplicated((*members, s["z"])) == (Deduplicated(s["z"], s[cycle[-1]], FLOOR_CLAIM),)
-    assert [r.child.name for r in deduplicated(members[:-1])] == list(cycle[1:-1])
+    assert [r.child.name for r in deduplicated(members[:-1])] == list(cycle[1:-1][:1])
+
+
+def test_a_chain_drops_a_child_only_beside_a_kept_parent(monkeypatch):
+    """A -> B -> C: B goes beside A, but C's parent B is gone, so C stays unless A implies it directly."""
+    s = _chain(monkeypatch, "abc", (("a", "b"), ("b", "c")))
+    assert deduplicated((s["a"], s["b"], s["c"])) == (Deduplicated(s["b"], s["a"], FLOOR_CLAIM),)
+    s = _chain(monkeypatch, "abc", (("a", "b"), ("b", "c"), ("a", "c")))
+    assert deduplicated((s["a"], s["b"], s["c"])) == (Deduplicated(s["b"], s["a"], FLOOR_CLAIM),
+                                                      Deduplicated(s["c"], s["a"], FLOOR_CLAIM))
 
 
 def test_only_a_claimed_entailment_from_a_stated_or_jointly_proved_parent_drops_a_child(monkeypatch):

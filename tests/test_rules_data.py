@@ -854,6 +854,7 @@ def test_deduplicated_records_round_trip_with_their_parent_and_claim():
     (lambda record, parameter: record.update(claim="capture_frame"), "does not declare"),
     (lambda record, parameter: record.update(claim="no_such_claim"), "does not declare"),
     (lambda record, parameter: record["child"].update(name="another assumption"), "does not declare"),
+    (lambda record, parameter: parameter["rests_on"].append(record["child"]), "yet in the parameter's rests_on"),
 ])
 def test_a_tampered_deduplicated_record_is_refused(tamper, message):
     derivation, _, data = _muon_export()
@@ -861,4 +862,16 @@ def test_a_tampered_deduplicated_record_is_refused(tamper, message):
     parameter = data["parameters"][name]
     tamper(parameter["deduplicated"][0], parameter)
     with pytest.raises(ValueError, match=message):
+        load_rules(data)
+
+
+@pytest.mark.parametrize("evidence", [{"proved": ["capture_frame"]}, {"irreducible": "a fact"}])
+def test_a_parent_with_evidence_that_does_not_discharge_the_child_is_refused(evidence):
+    derivation, _, data = _muon_export()
+    parameter = data["parameters"][next(iter(derivation.deduplicated))]
+    record = parameter["deduplicated"][0]
+    parent = next(item for item in parameter["rests_on"] if item == record["parent"])
+    parent.update(evidence)
+    record["parent"].update(evidence)
+    with pytest.raises(ValueError, match="orphaned"):
         load_rules(data)
