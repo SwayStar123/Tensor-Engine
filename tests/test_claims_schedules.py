@@ -160,19 +160,34 @@ def test_moment_candidates_come_from_the_claim(monkeypatch):
 
 
 def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta1():
+    from dataclasses import replace
+
     from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
     from tensor_engine.calculus import MemoryClocks, transform_rule_data
+    from tensor_engine.claims import ADAM_CLOCK_BOUND
+    from tensor_engine.filter_transforms import AdEMAMix, Corrected
     scale = TrainingScale(Mono.of(tokens=-1))
 
     def stated(transform, **kwargs):
         return MOVING_BETA_STEP_BOUND in schedule(transform, scale, **kwargs).assumes
+
+    def proved(transform, **kwargs):
+        bound = replace(MOVING_BETA_STEP_BOUND, proved=(ADAM_CLOCK_BOUND.name,))
+        return bound in schedule(transform, scale, **kwargs).assumes
 
     def clocked(first, second):
         return transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(tokens=first),
                                                                              Mono.of(tokens=second)))
 
     assert stated(Elementwise())                                     # slow: both clocks scale, betas not declared equal
-    assert stated(Elementwise(), betas=(0.9, 0.95))
+    assert proved(Elementwise(), betas=(0.9, 0.95))                  # one clock, b2 slower: adam_clock_bound (e)
+    assert stated(Elementwise(), betas=(0.9, 0.85))                  # kappa = 3/2: unbounded once h >= 2 - kappa
+    assert stated(Elementwise(), betas=(0.9, 1.0))                   # b2 = 1: outside (e)
+    assert stated(Elementwise(), betas=(-0.5, 0.9))                  # b1 < 0: h > 1, outside (e)
+    assert stated(AdEMAMix(), betas=(0.9, 0.95))                     # not Adam's step: the slow term
+    assert stated(Corrected(Elementwise()), betas=(0.9, 0.95))       # Adam on the corrected gradient
+    assert stated(Elementwise(moment="rows"), betas=(0.9, 0.95))     # not Adam's per-entry step
+    assert stated(clocked(-2, -1), betas=(0.9, 0.95))                # different clocks: kappa -> 0
     assert not stated(Elementwise(), betas=(0.9, 0.9))               # proved: adam_direction_bound (c)
     assert stated(Elementwise(memory_class="hybrid"), betas=(0.9, 0.9))   # b1 fixed, b2 moving: a spike after zeros
     assert not stated(Elementwise(memory_class="fixed"), betas=(0.9, 0.95))   # b2 fixed: no moving second moment
