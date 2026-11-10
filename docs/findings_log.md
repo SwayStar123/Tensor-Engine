@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — The series window is per coordinate: a coordinate zero at the top order keeps its own leading terms
+
+TP limit (gap G2). `Series.prune` dropped every order more than `WINDOW` below the series' overall leading order, so a
+coordinate exactly zero at the top order silently lost its own leading terms (fixed-axis prefix products: row j first
+appears at order -j). The window now runs below each coordinate's own leading order. A zoo sweep (master vs the stack,
+same runner and load) adds 2-10 compared `Z-dot raw moment SEM` rows on W_q / W_up / W_down per attention graph, all
+`agree` (attention_head_dim / SGD: 58 to 62 such rows with only `tp/series.py` changed). Earlier comparisons were not
+wrong, only missing those rows: no verdict changed in the zoo. The other `WINDOW` uses already read it relative to a
+value's own lead (`dropout.limit`'s correction exponent) or only gain kept orders (`select`'s tie-break).
+
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
 P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius

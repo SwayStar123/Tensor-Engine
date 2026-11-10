@@ -76,7 +76,8 @@ def check_records(records, seeds, optimizers, only_axes=None):
                 assert s.reason is not None or s.name in r["op_kinds"]
         if "width" in r["axes"]:
             assert sorted(t["optimizer"] for t in r["tp"]) == sorted(derived)
-            assert all(t["status"] in {"ran", "timed_out", "worker_lost", "not_applicable", "rejected", "crashed"} for t in r["tp"])
+            assert all(t["status"] in {"ran", "timed_out", "worker_lost", "not_applicable", "rejected", "crashed"}
+                       for t in r["tp"])
 
 
 def test_sweep_accounts_for_every_recipe(swept):
@@ -362,11 +363,11 @@ def test_the_tp_cost_cap_records_an_execution_timeout(monkeypatch):
     graph = build(recipe)
 
     def timed_out(fn, args, seconds):
-        assert fn is run._tp_entry and args == (recipe, graph, ADAM, {})
+        assert fn is run._single_thread_call and args == (run._tp_entry, (recipe, graph, ADAM, {}))
         assert seconds == run.TP_SECONDS
-        raise run._Overtime("synthetic deadline")
+        raise run.Overtime("synthetic deadline")
 
-    monkeypatch.setattr(run, "_timed_call", timed_out)
+    monkeypatch.setattr(run, "timed_call", timed_out)
     assert run.tp_entry(recipe, graph, ADAM, {}) == {
         "optimizer": "adam", "status": "timed_out", "reason": "synthetic deadline"}
 

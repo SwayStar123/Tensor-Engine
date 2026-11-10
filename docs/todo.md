@@ -96,8 +96,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   message, dependency-ordered, prior results as givens.
 
 ## Next: engine theory and correctness
-- TP limit: a width-varying `Mono` route top (growing-member limit) is refused, not derived.
 
+- **TP limit: width-varying `Mono` route top** (refused in `Route.limit`). With members growing as the top (k/N = f)
+  the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
+  (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
+  r^-1/2 series (a threshold's expansion needs the score density) or the weights' mean over the selected tail.
 - **Test-result cache (task 111).** The fast tier is 20 min of real computing per PR: reuse a pass only when all the test
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
@@ -106,7 +109,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
-- **P0.5 TP limit calculator.** Scan: a growing scan axis needs a separate process limit; the `cumsum_state` grad row is compared only at r=16 with floor 0. Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
+- **P0.5 TP limit calculator.** Scan: a growing scan axis needs a separate process limit; the `cumsum_state` grad row is compared only at r=16 with floor 0; a cumprod gradient mixing prefixes more than `WINDOW` apart is truncated (error r^-2, `test_scan_prod_gradient_truncation_error_shrinks_at_the_window_rate`). Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
   Own fraction (task 97): the Lean rule model reads linear's coherent branch at the input's full scale (the split
   is `solve._forward`'s, unmodelled); own rows through attention or contractions are underived (issue, full reading);
   uses reading copies of the rows from different blocks are underived (issue, full reading); own rows written over
@@ -121,6 +124,23 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   A random bias whose entries another use reads is a parity source (`provenance.reread_params`): sound, but slices of
   it read apart (a packed random `in_proj_bias`) are then read coherently, an upper bound (a joint flip of apart
   sources is not modelled). `Bias.law` reads a random bias as Gaussian under every init law.
+  Zoo sweep blockers (stack, 231 runs, 162 ran; each a missing piece, none a `limit_reference` verdict):
+  - G10 width-growing graph inputs (14): hdit `fourier` (adam, sgd), `lookup_mlp*` and `prenorm_attention_block` `x`
+    refused at `program.py` (no particle draw for an input with a width-growing dim);
+  - G4 concat along features (3, `cat_norm`): `concat.limit` runs only `along="positions"`;
+  - a dim growing like width^p, p not 0 or 1 (3, `slow_stream`'s `mid`, p = 1/2): `tape.py` takes only fixed or
+    linear dims;
+  - InvalidState (4: `readout_into_stack`, `two_stage_stack` under Adam and Muon; SGD runs): the derivation's stream
+    sweep stops unconverged (below, "stream least fixed points");
+  - copy-sum CLT self-correlation (2, `topk_moe_growing_experts` Adam, SGD): `tape.py` refuses a sum reading one source
+    through two slots, the fluctuation correlated with its own summands has no exponent or parity rule;
+  - Muon rank regime (3 gaps in 1 run, `topk_moe_growing_experts`): the limit's counted rank (R <= tBP) still differs
+    from the derivation's r^±1 for the growing-expert group after `derive_in_limit_regime`;
+  - `merge` base uses (1, `hdit` Muon): rank 'auto' needs base uses the zoo graph does not declare, and `generic_bases`
+    derives none;
+  - 120 s deadline (38 runs, 2 workers): `deep_transformer_*` variants, `multi_stream*`,
+    `transformer_glu`, `transformer_qk_norm`, and SGD of `transformer_plain`, `transformer_head_dim`,
+    `dropout_attention*`, `untied_unit_logits`: cost, not a theory gap.
   → `research/tp_calculator.md`
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
