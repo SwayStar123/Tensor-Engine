@@ -13,7 +13,8 @@ from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_s
 from tensor_engine.onset import untrained
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
-from tensor_engine.step_damping import Estimate, _built_deficit, damping
+from tensor_engine import provenance
+from tensor_engine.step_damping import Estimate, _built_deficit, _damping, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
@@ -249,6 +250,17 @@ def test_uncertain_updates_do_not_taint_an_independent_branch():
     assert result.steps["W_q"][1].status == "exact"
     assert result.change[1]["scores"].status == "exact"
     assert result.change[1]["independent_W"].status == "exact"
+
+
+def test_damping_reads_the_init_provenance_once(monkeypatch):
+    """Damping evaluates under its derivation's zero set (`provenance.memoized`): the init provenance the stream updates'
+    write means read is computed once, and the report is the one computed without the memo."""
+    d = derive_for(deep_transformer(), ADAM)
+    calls, real = [], provenance._init_provenance
+    monkeypatch.setattr(provenance, "_init_provenance", lambda graph, zero: calls.append(zero) or real(graph, zero))
+    report = damping(d, ADAM)
+    assert len(calls) == 1
+    assert report == _damping(d, ADAM, 3)
 
 
 def test_undamped_steps_reproduce_the_derivation():

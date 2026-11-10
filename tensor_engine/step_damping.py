@@ -10,6 +10,7 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
+from .provenance import memoized
 from .solve import Derivation, evaluate_resolved, evaluate_with_shares
 
 @dataclass(frozen=True)
@@ -144,6 +145,11 @@ def _response_degree(optimizer, param, geometry) -> int:
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
+    with memoized(derivation.derived_with[1] if derivation.derived_with else {}):     # the derivation's zero set
+        return _damping(derivation, optimizer, steps)
+
+
+def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     d = replace(derivation, stated=tuple(dict.fromkeys(
         derivation.stated + (MOMENTUM_NONCANCELLATION,))))
     graph = d.graph
