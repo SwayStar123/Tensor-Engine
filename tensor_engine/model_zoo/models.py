@@ -175,7 +175,7 @@ def completep_transformer(branch_scale=None) -> Graph:
     a = layer_norm(h, "ln_attn")
     q, k, v = (lin(a, (heads, head_dim), f"W_{name}") for name in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
-    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=AlibiSlopes(), physical_rank=4)
+    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=AlibiSlopes(("tokens", 1)), physical_rank=4)
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
     h = add(h, lin(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     m = layer_norm(h, "ln_mlp")

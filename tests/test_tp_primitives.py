@@ -2114,7 +2114,7 @@ def _alibi_attention(family=None):
     x = g.linear(g.input("tokens", vocab), d, "embed")
     q, k, v = (g.linear(x, (heads, head_dim), f"W_{name}") for name in "qkv")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
-    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=family or AlibiSlopes(), physical_rank=4)
+    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=family or AlibiSlopes(("tokens", 1)), physical_rank=4)
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
     g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "readout"))
     return g
@@ -2196,7 +2196,7 @@ def test_alibi_family_refusals():
         with pytest.raises(error, match=message):
             model.forward(tokens)
 
-    refused(AlibiSlopes(positions=("other", 1)), ValueError, "runtime extent source input 'other'")
+    refused(AlibiSlopes(("other", 1)), ValueError, "runtime extent source input 'other'")
     refused(BufferFamily("one slope per head", lambda op, ctx: torch.ones(6, 6, 3, dtype=torch.float64)), ValueError,
             "one slope per head.*shape")
     refused(BufferFamily("one slope", lambda op, ctx: torch.ones((), dtype=torch.float64)), ValueError,
@@ -2204,4 +2204,4 @@ def test_alibi_family_refusals():
     with pytest.raises(ValueError, match="needs its name, family and physical rank together"):
         Graph().offset(Graph().input("x", Graph().dim("n")), "shifted", buffer="alibi")
     with pytest.raises(ValueError, match="positive"):
-        AlibiSlopes(span=0.0)
+        AlibiSlopes(("tokens", 1), span=0.0)

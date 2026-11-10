@@ -69,6 +69,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   axis crashes the limit (gaussian.py shapes) and, with the prefix a copy axis, `derive_for` (copies.py KeyError);
   a table scale's fluctuation RMS (no joint law with the table) is refused; a traced module cannot declare
   `AlibiSlopes` (the frontend samples families without runtime extents, and its table is (heads, T, T));
+  a family-declared buffer in a block (one law at every layer) is still read as per-layer and differing by
+  `roles._per_block` / `solve._tied_stated`: exempting it changes derivations (sqrt L vs L reads), left until a golden check;
   per-index-space keys cost transformer limit runs 1.1-1.6x (`series.smooth`); the sweep runner's worker crashes on
   forward-AD state after a cap overrun; the frontend records no executed layout for a conv's output or a permute's
   input, so `Reshape.axis_links` refuses every 2-D conv to token front-end (hf_vit, timm-ViT, the UNet; out of the

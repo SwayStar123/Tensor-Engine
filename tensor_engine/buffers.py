@@ -59,7 +59,7 @@ class AlibiSlopes(BufferFamily):
 
     law: str = field(init=False, compare=False)
     sample: Callable = field(init=False, compare=False)
-    positions: tuple[str, int] = ("tokens", 1)
+    positions: tuple[str, int]
     span: float = 8.0
 
     def __post_init__(self):
