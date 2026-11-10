@@ -26,10 +26,11 @@ QUAD_ESTIMATE = mp.mpf(10) ** -30   # mp.quad's error estimate (an estimate, not
 QUAD_BUDGET = mp.mpf(10) ** -25     # ... and comparisons allow this numerical tolerance, >= 1e15 below every gap
 SLACK = mp.mpf(10) ** -30           # tolerance on dps-40 closed forms (a few hundred operations)
 UNIT = mp.mpf(2) ** -53             # float64 unit roundoff
-ACTIVATION_ULPS = 16                # assumed accuracy of torch's float64 tanh / ndtr (libm-level), in units of UNIT
+ACTIVATION_ULPS = 16                # torch's float64 tanh / ndtr accuracy in units of UNIT (`_check_shipped` checks it)
 SIGN = Elementwise(damped=False)
 DRAWS = 2 ** 21
 CUT = 8                             # draws are bounded on max |Z_i| <= CUT
+CHECKED = 64                        # draws whose activations `_check_shipped` evaluates in mpmath
 CHECKS = 29                         # `_check_shipped` calls in this module
 FAMILY_LEVEL = mp.mpf(10) ** -4     # failure probability of all of them together (union bound)
 LEVEL = (FAMILY_LEVEL / CHECKS - DRAWS * 2 * mp.ncdf(-CUT)) / 2     # each two-sided Bernstein bound
@@ -107,29 +108,36 @@ def _bernstein(variance, spread):
     return (spread * log / 3 + mp.sqrt((spread * log / 3) ** 2 + 2 * variance * log * DRAWS)) / DRAWS
 
 
-def _check_shipped(latent, values, tested, g, numerator, energy, rho):
+def _check_shipped(latents, values, tested, rows, g, numerator, energy, rho):
     """The shipped mu^2 lies in the Bernstein interval of E[x sign G] = ``numerator``, E x^2 = ``energy`` for
-    |x| <= |latent| + 1, truncated at CUT (with its bias); the covariance prediction (2/pi) rho^2 does not.
+    |x| <= |latents[0]| + 1, truncated at CUT (with its bias); the covariance prediction (2/pi) rho^2 does not.
 
-    Bernstein covers the ideal variables (exact activations of the float64 draws). float64: no draw's |G| is within
-    4 ACTIVATION_ULPS UNIT sum |g_p v_p| of 0, so no sign differs from the ideal one (activations within
-    ACTIVATION_ULPS, the four-term sum within gamma_4); the two means of DRAWS terms move by at most (gamma_DRAWS +
-    3 ACTIVATION_ULPS UNIT) times the means of |x| + 1 and (|x| + 1)^2 (a centre |c| <= 1 included), and the final
-    squares and quotient by four roundings."""
-    assert bool((tested.abs() <= latent.abs() + 1).all())
+    Bernstein covers the ideal variables (exact activations of the float64 draws). float64: activation p is within
+    ACTIVATION_ULPS UNIT (|v_p| + |latent_p|) (absolute near underflow, as torch's ndtr is), checked against mpmath
+    (``rows(i)``) on the CHECKED draws of smallest margin |G| / sum |g_p| (|v_p| + |latent_p|), the only ones near a
+    flip, and on CHECKED random draws; with the four-term sum's gamma_4, no draw whose |G| exceeds 4 ACTIVATION_ULPS
+    UNIT sum |g_p| (|v_p| + |latent_p|) (all of them) has a sign other than the ideal one. The two means of DRAWS terms
+    move by at most gamma_DRAWS + 3 ACTIVATION_ULPS UNIT times the means of 2 (|latent_0| + 1) and its square (the
+    activation bound there sample-checked, not proved), and the final squares and quotient by four roundings."""
+    assert bool((tested.abs() <= latents[0].abs() + 1).all())
     coefficients = torch.tensor(g, dtype=torch.float64)[:, None]
     gradient = (coefficients.T @ values)[0]
-    margin = 4 * ACTIVATION_ULPS * float(UNIT) * (coefficients.abs().T @ values.abs())[0]
-    assert bool((gradient.abs() > margin).all())
+    scale = (coefficients.abs().T @ (values.abs() + latents.abs()))[0]
+    assert bool((gradient.abs() > 4 * ACTIVATION_ULPS * float(UNIT) * scale).all())
+    nearest = (gradient.abs() / scale).argsort()[:CHECKED]
+    sample = torch.randperm(DRAWS, generator=torch.Generator().manual_seed(1))[:CHECKED]
+    for i in torch.cat((nearest, sample)).tolist():
+        for value, latent, exact in zip(values[:, i].tolist(), latents[:, i].tolist(), rows(i)):
+            assert abs(value - exact) <= ACTIVATION_ULPS * UNIT * (abs(exact) + abs(latent))
     shipped = float(probes.optimizer_response_fraction(
         [(values, coefficients, tested[None])], SIGN, betas=(0.0, 0.0), eps=0.0))
     rounding = DRAWS * UNIT / (1 - DRAWS * UNIT) + 3 * ACTIVATION_ULPS * UNIT
     pdf, tail = mp.npdf(CUT), mp.ncdf(-CUT)
     a_lo, a_hi = _ends(_pm(numerator, _bernstein(_ends(energy)[1], 2 * (CUT + 1)) + 2 * pdf + 2 * tail
-                           + rounding * float((tested.abs() + 1).mean())))
+                           + rounding * float(2 * (latents[0].abs() + 1).mean())))
     b_lo, b_hi = _ends(_pm(energy, _bernstein(10 + 12 * mp.sqrt(2 / mp.pi), (CUT + 1) ** 2)
                            + 2 * (CUT * pdf + tail) + 4 * pdf + 2 * tail
-                           + rounding * float((tested.abs() + 1).square().mean())))
+                           + rounding * float(4 * (latents[0].abs() + 1).square().mean())))
     assert b_lo > 0
     lo = (0 if a_lo <= 0 <= a_hi else min(a_lo ** 2, a_hi ** 2) / b_hi) * (1 - UNIT) ** 4
     hi = max(a_lo ** 2, a_hi ** 2) / b_lo * (1 + UNIT) ** 4
@@ -161,7 +169,9 @@ def test_independent_tanh_positions_have_covariance_peff_five_and_vanishing_sign
                  * 2 * mp.ncdf(-c / s))
         assert _meets(s * numerator / mp.iv.sqrt(q), lower, mp.sqrt(2 / mp.pi) * big_l)
         t1, t2 = torch.tanh(s * z1), torch.tanh(s * z2)
-        _check_shipped(z1, torch.stack((t1, t2)), t1, (1.0, 2.0), numerator, q, 1 / mp.iv.sqrt(5))
+        rows = lambda i: [mp.tanh(s * mp.mpf(z1[i].item())), mp.tanh(s * mp.mpf(z2[i].item()))]
+        _check_shipped(torch.stack((z1, z2)), torch.stack((t1, t2)), t1, rows, (1.0, 2.0), numerator, q,
+                       1 / mp.iv.sqrt(5))
 
 
 # Upper, valid on u >= 0: (p_hi - tanh)' = tanh^2 - u^2 + 2u^4/3 >= 0, by tanh >= u - u^3/3 (whose derivative gap is
@@ -250,7 +260,9 @@ def test_shared_latent_tanh_family_separates_response_from_covariance(k):
         if 2 * math.log(2) < k < 3:
             assert signed_bounds[1] < 0
         t = torch.tanh(eps * z)
-        _check_shipped(z, torch.stack((t, torch.tanh(2 * eps * z))), t / eps, g, numerator, energy, signed)
+        rows = lambda i: [mp.tanh(c * eps * mp.mpf(z[i].item())) for c in (1, 2)]
+        _check_shipped(torch.stack((z, z)), torch.stack((t, torch.tanh(2 * eps * z))), t / eps, rows, g, numerator,
+                       energy, signed)
 
 
 def test_independent_rademacher_terms_cancel_on_half_the_draws():
@@ -358,10 +370,11 @@ def _relu_root(centred):
     return float((lo + hi) / 2)
 
 
-def _relu_draws(act, g, centre):
+def _relu_draws(act, exact, centre):
     z, w = _draws(2)
     a = act(z)
-    return z, torch.stack((a, act(-z), act(w), act(-w))), a - centre
+    rows = lambda i: [exact(sign * mp.mpf(v[i].item())) for v in (z, w) for sign in (1, -1)]
+    return torch.stack((z, z, w, w)), torch.stack((a, act(-z), act(w), act(-w))), a - centre, rows
 
 
 def _torch_relu(z):
@@ -392,7 +405,7 @@ def test_relu_upper_family_covariance_vanishes_while_the_response_does_not(centr
         response = _response(_relu, g, lambda y: y, (0,))
         exact = _tested(response, _relu_moments(), _relu_moments()["m"] if centred else 0)
         assert _meets(exact[0] / mp.iv.sqrt(exact[1]), *[_relu_response(g, centred)] * 2)
-        _check_shipped(*_relu_draws(_torch_relu, g, centre), g, *_tested(response, _relu_moments(), centre), rho)
+        _check_shipped(*_relu_draws(_torch_relu, _relu, centre), g, *_tested(response, _relu_moments(), centre), rho)
 
 
 @pytest.mark.parametrize("centred", [False, True])
@@ -410,7 +423,7 @@ def test_relu_lower_family_has_zero_response_and_positive_covariance(centred):
     rho = _covariance(_relu_moments(), g)
     assert _meets(abs(rho), *[abs(mp.pi - 2 * kk) / (2 * mp.pi * _sigma() * mp.sqrt(q_k))] * 2)
     assert _ends(abs(rho))[0] >= (2 * mp.sqrt(3) - mp.pi) / (6 * mp.pi * _sigma())
-    _check_shipped(*_relu_draws(_torch_relu, g, centre), g, *_tested(response, _relu_moments(), centre), rho)
+    _check_shipped(*_relu_draws(_torch_relu, _relu, centre), g, *_tested(response, _relu_moments(), centre), rho)
 
 
 GELU_SIZES = (512, 2048, 8192)
@@ -454,7 +467,7 @@ def _gelu_case(s, g, centred):
     rho_bound = 2 * eta / _sigma() + 2 * delta / mp.sqrt(_ends(_gradient_variance(_relu_moments(), g))[0])
     centre = float(moments["m"].mid) if centred else 0.0
     torch_act = lambda z: z * torch.special.ndtr(s * z)
-    shipped = (*_relu_draws(torch_act, g, centre), g, *_tested(response, moments, centre))
+    shipped = (*_relu_draws(torch_act, act, centre), g, *_tested(response, moments, centre))
     return moments, _covariance(moments, g), mu, mu_bound, rho_bound, shipped
 
 
