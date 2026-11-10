@@ -1,7 +1,7 @@
 """Non-cancellation certificates (`noncancellation`): co-leading attained gradient contributions read on disjoint
-coordinates of the summed tensor, or one of them an init-time transposed use of a Gaussian matrix used once (its
-innovation), cannot cancel, so the gradient there is attained, not tied (`solve._summed_rest`); coefficients do not
-move."""
+coordinates of the summed tensor, or init-time transposed uses of Gaussian matrices used once (innovations) whose top
+is at least every sibling on every ray, cannot cancel, so the gradient there is attained, not tied
+(`solve._summed_rest`); coefficients do not move."""
 from dataclasses import replace
 from fractions import Fraction as F
 
@@ -448,3 +448,63 @@ def test_a_shared_weight_can_cancel():
     assert all(float(a.square().sum()) > 0 and torch.equal(a + b, torch.zeros_like(a)) for a, b in exact)
     assert all(torch.equal(2 * b, -a) for a, b in half)
     assert not uncancelled(exact) and not uncancelled(half)
+
+
+def two_rays() -> Graph:
+    """h = W x read by fresh W_a, W_b (hidden -> mid), each scaled down along its own axis (a, c) and added to a fresh
+    map of x into its readout: W_a's contribution is the larger along c, W_b's along a, neither on every ray."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h = g.linear(x, g.dim("hidden", width=1), "h")
+    out = g.dim("out")
+    for side, axis in (("a", "a"), ("b", "c")):
+        mid = g.dim(f"mid_{side}", width=1)
+        low = g.scale(g.linear(h, mid, f"W_{side}"), Mono.of(**{axis: -1}), f"low_{side}")
+        g.loss(g.linear(g.add(g.linear(x, mid, f"z_{side}"), low, f"sum_{side}"), out, f"y_{side}"))
+    return g
+
+
+def ray_energies(g: Graph, d, ratios: dict) -> tuple[float, list[float]]:
+    """Summed over `SEEDS` at init: |h's gradient|^2 and each of W_a's, W_b's contributions' |.|^2."""
+    rules, whole, parts = parameterize(d, ADAM), 0.0, [0.0, 0.0]
+    for seed in SEEDS:
+        torch.manual_seed(seed)
+        model = GraphModel(g, d, rules, Shape({"in": 6, "hidden": 8, "mid_a": 8, "mid_b": 8, "out": 3}, ratios, {}))
+        outs, recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(4, 8, 6)})
+        sum((y * torch.randn_like(y)).sum() for y in outs).backward(retain_graph=True)
+        h = recorded["h"][0]
+        total = h.grad.clone()         # before the per-reader passes, whose retained gradients add to it
+        a, b = (torch.autograd.grad(recorded[f"W_{s}"][0], h, recorded[f"W_{s}"][0].grad, retain_graph=True)[0]
+                for s in "ab")
+        assert torch.allclose(a + b, total, atol=1e-5)
+        whole += float(total.square().sum())
+        parts = [p + float(c.square().sum()) for p, c in zip(parts, (a, b))]
+    return whole, parts
+
+
+# |a + b|^2 / max(|a|^2, |b|^2) - 1 = the smaller's share + a cross term of mean 0. Calibration (held-out seeds
+# 1000-1191, 32 pools of 6) at ratio 16 along a or c: the pooled sd is 0.003 at width 1, 0.002 at 4: 3 sigma
+ENVELOPE_MARGIN = 0.01
+
+
+@pytest.mark.parametrize("width", [1, 4])
+def test_innovations_peaking_on_different_rays_certify_their_envelope(width, monkeypatch):
+    """Two fresh innovations, each the larger contribution on its own ray: no single one is a top on every ray, their
+    envelope is (`_innovation`). Executed along both rays, h's gradient keeps the larger contribution's energy, and the
+    larger one is the one the derivation says."""
+    sizes = {}
+
+    def spy(reads, found, scales, assumptions):
+        sizes.update({op.param.name: size for (op, _), size in zip(reads, found)})
+        return certify(reads, found, scales, assumptions)
+    certify, g = noncancellation.certificate, two_rays()
+    monkeypatch.setattr(noncancellation, "certificate", spy)
+    d = derive_for(g, ADAM, INIT)
+    assert d.noncancelled == {("grad", "h"): INNOVATION}
+    assert not sizes["W_a"].le(sizes["W_b"]) and not sizes["W_b"].le(sizes["W_a"])
+    for axis in "ac":
+        ratios = {"width": width, "a": 1, "c": 1} | {axis: 16}
+        whole, parts = ray_energies(g, d, ratios)
+        derived = [sizes[f"W_{s}"].value(ratios) for s in "ab"]
+        assert parts.index(max(parts)) == derived.index(max(derived))
+        assert whole >= (1 - ENVELOPE_MARGIN) * max(parts)
