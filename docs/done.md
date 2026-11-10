@@ -1,4 +1,7 @@
 # Done
+- **P49 acted on (task 114f, 2026-11-10).** `spread attention` restated: spread at the critical keys rate fails at
+  t = 3 (test through the executed SGD steps), convergence for every fixed T at zeta_T; Lean `softmax_score_comparison`,
+  `softmax_concentration` on the executed softmax; no discharge.
 - **P42 / P43 acted on (task 114c, 2026-11-10).** `key-count score rate` stated where keys grow; `spread attention`
   and `head-averaged scores` (was `uniform head scores`) corrected to the reconciled results; Lean `SpreadAttention`,
   `HeadScores` on the executed softmax; no discharge.

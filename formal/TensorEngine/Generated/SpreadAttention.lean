@@ -53,4 +53,39 @@ def softmax_derivative_noncancellation_identity : Prop :=
         ∑ k, Ops.causalSoftmaxBackRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) (fun j : Fin (2 * m) => if (j : ℕ) < m then (1 : ℝ) else -1) k ^ 2
           < (c / (((q : ℕ) : ℝ) + 1)) ^ 2 * ∑ k, (if k ≤ q then (fun j : Fin (2 * m) => if (j : ℕ) < m then (1 : ℝ) else -1) k ^ 2 else 0)
 
+/-- Executed causal row q, K = q + 1 unmasked keys, P and P' the weights of scores s and s', K_eff = 1 / sum_k P_k^2, P_max the largest weight. If |s_j - s'_j| <= r (r >= 0) on every unmasked j, then for every unmasked k e^{-2r} P'_k <= P_k <= e^{2r} P'_k, e^{-4r} K_eff(s') <= K_eff(s) <= e^{4r} K_eff(s'), and P_max within e^{+-2r} of P'_max. Sharpness: the 2 in e^{2r} cannot be lowered: for every r > 0 and c < e^{2r} some K and scores in [-r, r] (one key at r, the others at -r) against s' = 0 have P_k > c P'_k.
+    Used by: assumptions.SPREAD_ATTENTION (P49: transfer of the limit's spread / concentration to the executed row under a raw-score error r; P49 Lemma 3, (79)-(81)). -/
+def softmax_score_comparison_identity : Prop :=
+  (∀ (T : ℕ) (q : Fin T) (s s' : Fin T → ℝ) (r : ℝ), 0 ≤ r → (∀ j, j ≤ q → |s j - s' j| ≤ r) →
+      (∀ k, k ≤ q → Real.exp (-(2 * r)) * Ops.causalSoftmaxRow q s' k ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ Real.exp (2 * r) * Ops.causalSoftmaxRow q s' k) ∧
+      (Real.exp (-(4 * r)) * (1 / ∑ k, Ops.causalSoftmaxRow q s' k ^ 2) ≤ 1 / ∑ k, Ops.causalSoftmaxRow q s k ^ 2 ∧
+        1 / ∑ k, Ops.causalSoftmaxRow q s k ^ 2 ≤ Real.exp (4 * r) * (1 / ∑ k, Ops.causalSoftmaxRow q s' k ^ 2)) ∧
+      ∀ pm pm' : ℝ, ((∃ k, k ≤ q ∧ Ops.causalSoftmaxRow q s k = pm) ∧ ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ pm) →
+        ((∃ k, k ≤ q ∧ Ops.causalSoftmaxRow q s' k = pm') ∧ ∀ k, k ≤ q → Ops.causalSoftmaxRow q s' k ≤ pm') →
+        Real.exp (-(2 * r)) * pm' ≤ pm ∧ pm ≤ Real.exp (2 * r) * pm') ∧
+    ∀ r : ℝ, 0 < r → ∀ c : ℝ, c < Real.exp (2 * r) → ∃ (n : ℕ) (s : Fin (n + 1) → ℝ), (∀ j, |s j| ≤ r) ∧
+      c * Ops.causalSoftmaxRow (Fin.last n) (fun _ => 0) (Fin.last n) < Ops.causalSoftmaxRow (Fin.last n) s (Fin.last n)
+
+/-- Executed causal row q, P its weights, K_eff = 1 / sum_k P_k^2. (1) For a set A of unmasked keys with mass m_A = sum_{k in A} P_k > 0: K_eff <= |A| / m_A^2 (Cauchy-Schwarz). (2) P_max >= 1 / K_eff. (3) For any unmasked key top, the mass of the unmasked keys outside A is at most sum over them of e^{s_j - s_top}; (4) the unmasked keys with s_j <= s_top - h carry mass at most (their number) e^{-h}. Witness: K = 2m keys in two types of m, scores t and 0, A the first type, top key 0: m_A = e^t / (e^t + 1), K_eff = m (e^t + 1)^2 / (e^t^2 + 1) < |A| / m_A^2, A is a strict subset, and the outside mass 1 / (e^t + 1) is below its bound m e^{-t}.
+    Used by: assumptions.SPREAD_ATTENTION (P49: a set A of unmasked keys holding mass m_A forces K_eff <= |A| / m_A^2 and P_max >= 1 / K_eff; the mass outside A is bounded by the scores' gap to a top key; P49 Lemma 3's finite core). -/
+def softmax_concentration_identity : Prop :=
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T)), (∀ k ∈ A, k ≤ q) →
+      0 < ∑ k ∈ A, Ops.causalSoftmaxRow q s k → 1 / ∑ k, Ops.causalSoftmaxRow q s k ^ 2 ≤ (A.card : ℝ) / (∑ k ∈ A, Ops.causalSoftmaxRow q s k) ^ 2) ∧
+    (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (pm : ℝ), ((∃ k, k ≤ q ∧ Ops.causalSoftmaxRow q s k = pm) ∧ ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ pm) →
+      ∑ k, Ops.causalSoftmaxRow q s k ^ 2 ≤ pm) ∧
+    (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T)) (top : Fin T), top ≤ q →
+      (∑ k, if k ≤ q ∧ k ∉ A then Ops.causalSoftmaxRow q s k else 0) ≤ ∑ j, if j ≤ q ∧ j ∉ A then Real.exp (s j - s top) else 0) ∧
+    (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (top : Fin T) (h : ℝ), top ≤ q →
+      (∑ k, if k ≤ q ∧ s k ≤ s top - h then Ops.causalSoftmaxRow q s k else 0)
+        ≤ ((Finset.univ.filter fun k => k ≤ q ∧ s k ≤ s top - h).card : ℝ) * Real.exp (-h)) ∧
+    ∀ (m : ℕ) (q : Fin (2 * m)), (q : ℕ) + 1 = 2 * m → ∀ t : ℝ,
+      (∀ k ∈ (Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m), k ≤ q) ∧ (∃ k, k ≤ q ∧ k ∉ (Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m)) ∧
+      (∑ k ∈ (Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m), Ops.causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k) = Real.exp t / (Real.exp t + 1) ∧
+      1 / ∑ k, Ops.causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k ^ 2
+        = (m : ℝ) * (Real.exp t + 1) ^ 2 / (Real.exp t ^ 2 + 1) ∧
+      1 / ∑ k, Ops.causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k ^ 2 < ((Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m).card : ℝ) / (∑ k ∈ (Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m), Ops.causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k) ^ 2 ∧
+      (∀ top : Fin (2 * m), (top : ℕ) = 0 →
+        (∑ k, if k ≤ q ∧ k ∉ (Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m) then Ops.causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k else 0) = 1 / (Real.exp t + 1) ∧
+        1 / (Real.exp t + 1) < ∑ j, if j ≤ q ∧ j ∉ (Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m) then Real.exp ((fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) j - (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) top) else 0)
+
 end TensorEngine

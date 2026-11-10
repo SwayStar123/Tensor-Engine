@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Trained attention at the critical keys rate concentrates after three updates; score convergence for every fixed T
+
+P49 (gpt-6-pro, pro_answers/p49.txt; referee pro_answers/verify/p49.md: 14 correct, one gap repaired by sigma_0 = 1),
+folded into `SPREAD_ATTENTION`.
+- **Refuted: spread at the critical rate for all T.** beta = 2/3 (keys^-1/3 at the sum loss, which normalises the
+  two-step scores), equicorrelated tokens (rho = 1/2), constant squared targets, eta = 1/100: the third update's
+  simultaneous query/key cross term gives the last row a nonconstant score profile of scale keys^(59/3), so
+  K_eff / keys -> 0 and keys P_max -> infinity on every macroscopic row, at every T >= 3, even at widths where the
+  scores converge. Through t = 2 those rows spread. The engine stated no such discharge; the
+  keys^-1/3 normalisation (P42) holds for two steps only. Test: the executed SGD steps on the attention graph match
+  the three-step limit, which concentrates as keys grow.
+- **Comparison theorem for every fixed T.** Over realizable Grams and losses with a common L, the scores' error
+  after T steps is O((1 + theta)^zeta_T sqrt(log(S + 1) / n)), theta = eta keys^beta,
+  zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15, was e_2 = 146), without the log for boundedly many
+  distinct tokens. Sufficient
+  only: antipodal tokens fail from gamma >= 1 / (2 beta T); the sharp thresholds stay open.
+- **Not discharged:** repeated-key spread and the one-token case need token facts the graph does not decide.
+Tests: tests/test_spread_attention.py. Lean: `softmax_score_comparison`, `softmax_concentration`.
+
 ## 2026-11-10 — Spread attention's derivative needs an exact noncancellation condition; uniformly over realizable Grams, one-step convergence over keys <= width^gamma holds iff gamma < 1/(2 beta)
 
 P42's open-item answers (pro_answers_open/P42.md; referee: no WRONG or GAP), folded into `SPREAD_ATTENTION`.

@@ -1,5 +1,6 @@
-/- Proofs of area SpreadAttention (`tensor_engine/claims/spread_attention.py`): repeated-key spread and the softmax
-   derivative's noncancellation condition (P42). -/
+/- Proofs of area SpreadAttention (`tensor_engine/claims/spread_attention.py`): repeated-key spread, the softmax
+   derivative's noncancellation condition (P42), and the score comparison and concentration bounds (P49). -/
+import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Data.Fintype.Fin
 import TensorEngine.Generated.SpreadAttention
@@ -243,5 +244,256 @@ theorem softmax_derivative_noncancellation_identity_holds : softmax_derivative_n
       exact pow_lt_pow_left₀ hXY (by positivity) (by norm_num)
     field_simp
     nlinarith [hsq, hm]
+
+/-! ### Score comparison and concentration (P49) -/
+
+lemma causalSoftmaxRow_Z_pos {T : ℕ} (q : Fin T) (s : Fin T → ℝ) :
+    0 < ∑ j, (if j ≤ q then Real.exp (s j) else 0) :=
+  lt_of_lt_of_le (by simpa using Real.exp_pos (s q))
+    (Finset.single_le_sum (f := fun j => if j ≤ q then Real.exp (s j) else 0)
+      (fun j _ => by split_ifs <;> positivity) (Finset.mem_univ q))
+
+lemma exp_neg_mul_le {x a b : ℝ} (h : a ≤ Real.exp x * b) : Real.exp (-x) * a ≤ b :=
+  calc Real.exp (-x) * a ≤ Real.exp (-x) * (Real.exp x * b) := mul_le_mul_of_nonneg_left h (Real.exp_pos _).le
+    _ = b := by rw [← mul_assoc, ← Real.exp_add]; simp
+
+/-- Raw scores within r of each other: each weight is within e^{2r} (one side; the other by symmetry). -/
+lemma causalSoftmaxRow_le_exp_mul {T : ℕ} (q : Fin T) (s s' : Fin T → ℝ) (r : ℝ)
+    (h : ∀ j, j ≤ q → |s j - s' j| ≤ r) (k : Fin T) :
+    causalSoftmaxRow q s k ≤ Real.exp (2 * r) * causalSoftmaxRow q s' k := by
+  by_cases hk : k ≤ q
+  swap
+  · rw [causalSoftmaxRow_masked q s k hk, causalSoftmaxRow_masked q s' k hk]; simp
+  have hZ := causalSoftmaxRow_Z_pos q s
+  have hZ' := causalSoftmaxRow_Z_pos q s'
+  have hZle : ∑ j, (if j ≤ q then Real.exp (s' j) else 0)
+      ≤ Real.exp r * ∑ j, (if j ≤ q then Real.exp (s j) else 0) := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun j _ => ?_
+    split_ifs with hj
+    · rw [← Real.exp_add]
+      exact Real.exp_le_exp.mpr (by linarith [(abs_le.mp (h j hj)).1])
+    · simp
+  have hnum : Real.exp (s k) ≤ Real.exp r * Real.exp (s' k) := by
+    rw [← Real.exp_add]
+    exact Real.exp_le_exp.mpr (by linarith [(abs_le.mp (h k hk)).2])
+  have e2 : Real.exp (2 * r) = Real.exp r * Real.exp r := by rw [← Real.exp_add]; ring_nf
+  rw [causalSoftmaxRow_eq, causalSoftmaxRow_eq]
+  simp only [hk, ↓reduceIte]
+  rw [← mul_div_assoc, div_le_div_iff₀ hZ hZ', e2]
+  calc Real.exp (s k) * ∑ j, (if j ≤ q then Real.exp (s' j) else 0)
+      ≤ (Real.exp r * Real.exp (s' k)) * (Real.exp r * ∑ j, (if j ≤ q then Real.exp (s j) else 0)) :=
+        mul_le_mul hnum hZle hZ'.le (by positivity)
+    _ = _ := by ring
+
+lemma abs_sub_comm_hyp {T : ℕ} {q : Fin T} {s s' : Fin T → ℝ} {r : ℝ} (h : ∀ j, j ≤ q → |s j - s' j| ≤ r) :
+    ∀ j, j ≤ q → |s' j - s j| ≤ r := fun j hj => by rw [abs_sub_comm]; exact h j hj
+
+lemma causalSoftmaxRow_sq_sum_le_exp {T : ℕ} (q : Fin T) (s s' : Fin T → ℝ) (r : ℝ)
+    (h : ∀ j, j ≤ q → |s j - s' j| ≤ r) :
+    ∑ k, causalSoftmaxRow q s k ^ 2 ≤ Real.exp (4 * r) * ∑ k, causalSoftmaxRow q s' k ^ 2 := by
+  have e4 : Real.exp (4 * r) = Real.exp (2 * r) ^ 2 := by rw [← Real.exp_nat_mul]; ring_nf
+  rw [Finset.mul_sum]
+  refine Finset.sum_le_sum fun k _ => ?_
+  calc causalSoftmaxRow q s k ^ 2 ≤ (Real.exp (2 * r) * causalSoftmaxRow q s' k) ^ 2 :=
+        pow_le_pow_left₀ (causalSoftmaxRow_nonneg q s k) (causalSoftmaxRow_le_exp_mul q s s' r h k) 2
+    _ = _ := by rw [e4]; ring
+
+lemma one_div_le_exp_mul {X X' e : ℝ} (hX : 0 < X) (hX' : 0 < X') (h : X' ≤ e * X) : 1 / X ≤ e * (1 / X') := by
+  rw [mul_one_div, div_le_div_iff₀ hX hX']
+  linarith
+
+/-- The finite core of the score transfer: weights, K_eff and P_max move by at most e^{2r}, e^{4r}, e^{2r}. -/
+theorem causalSoftmaxRow_score_comparison {T : ℕ} (q : Fin T) (s s' : Fin T → ℝ) (r : ℝ)
+    (h : ∀ j, j ≤ q → |s j - s' j| ≤ r) :
+    (∀ k, k ≤ q → Real.exp (-(2 * r)) * causalSoftmaxRow q s' k ≤ causalSoftmaxRow q s k ∧
+        causalSoftmaxRow q s k ≤ Real.exp (2 * r) * causalSoftmaxRow q s' k) ∧
+      (Real.exp (-(4 * r)) * (1 / ∑ k, causalSoftmaxRow q s' k ^ 2) ≤ 1 / ∑ k, causalSoftmaxRow q s k ^ 2 ∧
+        1 / ∑ k, causalSoftmaxRow q s k ^ 2 ≤ Real.exp (4 * r) * (1 / ∑ k, causalSoftmaxRow q s' k ^ 2)) ∧
+      ∀ pm pm' : ℝ, ((∃ k, k ≤ q ∧ causalSoftmaxRow q s k = pm) ∧ ∀ k, k ≤ q → causalSoftmaxRow q s k ≤ pm) →
+        ((∃ k, k ≤ q ∧ causalSoftmaxRow q s' k = pm') ∧ ∀ k, k ≤ q → causalSoftmaxRow q s' k ≤ pm') →
+        Real.exp (-(2 * r)) * pm' ≤ pm ∧ pm ≤ Real.exp (2 * r) * pm' := by
+  have hs := abs_sub_comm_hyp h
+  refine ⟨fun k _ => ⟨exp_neg_mul_le (causalSoftmaxRow_le_exp_mul q s' s r hs k),
+      causalSoftmaxRow_le_exp_mul q s s' r h k⟩, ⟨?_, ?_⟩, fun pm pm' ⟨⟨k, hk, hkp⟩, hpm⟩ ⟨⟨k', hk', hkp'⟩, hpm'⟩ => ?_⟩
+  · exact exp_neg_mul_le (one_div_le_exp_mul (causalSoftmaxRow_sq_sum_pos q s')
+      (causalSoftmaxRow_sq_sum_pos q s) (causalSoftmaxRow_sq_sum_le_exp q s s' r h))
+  · exact one_div_le_exp_mul (causalSoftmaxRow_sq_sum_pos q s) (causalSoftmaxRow_sq_sum_pos q s')
+      (causalSoftmaxRow_sq_sum_le_exp q s' s r hs)
+  · refine ⟨exp_neg_mul_le ?_, ?_⟩
+    · rw [← hkp']
+      exact (causalSoftmaxRow_le_exp_mul q s' s r hs k').trans
+        (mul_le_mul_of_nonneg_left (hpm k' hk') (Real.exp_pos _).le)
+    · rw [← hkp]
+      exact (causalSoftmaxRow_le_exp_mul q s s' r h k).trans
+        (mul_le_mul_of_nonneg_left (hpm' k hk) (Real.exp_pos _).le)
+
+/-- Sharpness of e^{2r}: one key at r among n + 1, the others at -r, against all-zero scores. -/
+lemma softmax_score_sharp (r : ℝ) (hr : 0 < r) (c : ℝ) (hc : c < Real.exp (2 * r)) :
+    ∃ (n : ℕ) (s : Fin (n + 1) → ℝ), (∀ j, |s j| ≤ r) ∧
+      c * causalSoftmaxRow (Fin.last n) (fun _ => 0) (Fin.last n) < causalSoftmaxRow (Fin.last n) s (Fin.last n) := by
+  have hE : 0 < Real.exp r := Real.exp_pos r
+  have hA : Real.exp (2 * r) = Real.exp r * Real.exp r := by rw [← Real.exp_add]; ring_nf
+  obtain ⟨n, hn⟩ := exists_nat_gt (Real.exp (2 * r) * (c - 1) / (Real.exp (2 * r) - c))
+  rw [div_lt_iff₀ (by linarith)] at hn
+  refine ⟨n, fun j => if j = Fin.last n then r else -r, fun j => ?_, ?_⟩
+  · dsimp only
+    split_ifs
+    · exact (abs_of_pos hr).le
+    · rw [abs_neg, abs_of_pos hr]
+  · have hall : ∀ j : Fin (n + 1), j ≤ Fin.last n := fun j => Fin.le_last j
+    have hne : ∀ i : Fin n, (Fin.castSucc i = Fin.last n) = False := fun i => eq_false (Fin.castSucc_lt_last i).ne
+    rw [causalSoftmaxRow_eq, causalSoftmaxRow_eq]
+    simp only [hall, ↓reduceIte, Real.exp_zero, Fin.sum_univ_castSucc, hne, Finset.sum_const, Finset.card_univ,
+      Fintype.card_fin, nsmul_eq_mul, mul_one, Real.exp_neg]
+    have hn1 : (0 : ℝ) < n + 1 := by positivity
+    have hEF : Real.exp r * (Real.exp r)⁻¹ = 1 := mul_inv_cancel₀ hE.ne'
+    rw [← mul_div_assoc, div_lt_div_iff₀ (by positivity) (by positivity)]
+    refine lt_of_mul_lt_mul_left (a := Real.exp r) ?_ hE.le
+    have e1 : Real.exp r * (c * 1 * (n * (Real.exp r)⁻¹ + Real.exp r)) = c * (Real.exp r * Real.exp r) + c * n := by
+      linear_combination (c * n) * hEF
+    rw [hA] at hn
+    push_cast
+    nlinarith
+
+lemma causalSoftmaxRow_concentration {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T))
+    (hA : 0 < ∑ k ∈ A, causalSoftmaxRow q s k) :
+    1 / ∑ k, causalSoftmaxRow q s k ^ 2 ≤ (A.card : ℝ) / (∑ k ∈ A, causalSoftmaxRow q s k) ^ 2 := by
+  have hsub : ∑ k ∈ A, causalSoftmaxRow q s k ^ 2 ≤ ∑ k, causalSoftmaxRow q s k ^ 2 :=
+    Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun k _ _ => sq_nonneg _
+  rw [div_le_div_iff₀ (causalSoftmaxRow_sq_sum_pos q s) (pow_pos hA 2), one_mul]
+  exact sq_sum_le_card_mul_sum_sq.trans (mul_le_mul_of_nonneg_left hsub (Nat.cast_nonneg _))
+
+lemma causalSoftmaxRow_sq_sum_le_max {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (pm : ℝ)
+    (hmax : (∃ k, k ≤ q ∧ causalSoftmaxRow q s k = pm) ∧ ∀ k, k ≤ q → causalSoftmaxRow q s k ≤ pm) :
+    ∑ k, causalSoftmaxRow q s k ^ 2 ≤ pm := by
+  obtain ⟨⟨k0, hk0, rfl⟩, hle⟩ := hmax
+  exact causalSoftmaxRow_sq_sum_le q s _ fun k => by
+    by_cases hk : k ≤ q
+    · exact hle k hk
+    · rw [causalSoftmaxRow_masked q s k hk]; exact causalSoftmaxRow_nonneg q s k0
+
+/-- A weight is at most e^{s_k - s_top}: the partition sum contains the top key. -/
+lemma causalSoftmaxRow_le_exp_sub {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (k top : Fin T) (hk : k ≤ q)
+    (htop : top ≤ q) : causalSoftmaxRow q s k ≤ Real.exp (s k - s top) := by
+  have hz := Finset.single_le_sum (f := fun j => if j ≤ q then Real.exp (s j) else 0)
+    (fun j _ => by split_ifs <;> positivity) (Finset.mem_univ top)
+  simp only [htop, ↓reduceIte] at hz
+  rw [causalSoftmaxRow_eq, Real.exp_sub]
+  simp only [hk, ↓reduceIte]
+  exact div_le_div_of_nonneg_left (Real.exp_pos _).le (Real.exp_pos _) hz
+
+lemma causalSoftmaxRow_outside_mass {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (A : Finset (Fin T)) (top : Fin T)
+    (htop : top ≤ q) :
+    (∑ k, if k ≤ q ∧ k ∉ A then causalSoftmaxRow q s k else 0)
+      ≤ ∑ j, if j ≤ q ∧ j ∉ A then Real.exp (s j - s top) else 0 := by
+  refine Finset.sum_le_sum fun k _ => ?_
+  split_ifs with h
+  · exact causalSoftmaxRow_le_exp_sub q s k top h.1 htop
+  · exact le_rfl
+
+lemma causalSoftmaxRow_far_mass {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (top : Fin T) (h : ℝ) (htop : top ≤ q) :
+    (∑ k, if k ≤ q ∧ s k ≤ s top - h then causalSoftmaxRow q s k else 0)
+      ≤ ((Finset.univ.filter fun k => k ≤ q ∧ s k ≤ s top - h).card : ℝ) * Real.exp (-h) := by
+  calc (∑ k, if k ≤ q ∧ s k ≤ s top - h then causalSoftmaxRow q s k else 0)
+      = ∑ k ∈ Finset.univ.filter (fun k => k ≤ q ∧ s k ≤ s top - h), causalSoftmaxRow q s k :=
+        (Finset.sum_filter _ _).symm
+    _ ≤ ∑ k ∈ Finset.univ.filter (fun k => k ≤ q ∧ s k ≤ s top - h), Real.exp (-h) :=
+        Finset.sum_le_sum fun k hk => by
+          obtain ⟨hkq, hks⟩ := (Finset.mem_filter.mp hk).2
+          exact (causalSoftmaxRow_le_exp_sub q s k top hkq htop).trans (Real.exp_le_exp.mpr (by linarith))
+    _ = _ := by rw [Finset.sum_const, nsmul_eq_mul]
+
+/-- The two-type row: the first type's mass is e^t / (e^t + 1). -/
+lemma two_type_mass {m : ℕ} (q : Fin (2 * m)) (hq : (q : ℕ) + 1 = 2 * m) (t : ℝ) :
+    ∑ k ∈ Finset.univ.filter (fun j : Fin (2 * m) => (j : ℕ) < m),
+        causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k
+      = Real.exp t / (Real.exp t + 1) := by
+  have hm := two_type_m_pos q
+  have hE : 0 < Real.exp t := Real.exp_pos t
+  rw [Finset.sum_filter]
+  have hpt : ∀ k : Fin (2 * m), (if (k : ℕ) < m then causalSoftmaxRow q
+      (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k else 0)
+      = if (k : ℕ) < m then Real.exp t / ((m : ℝ) * (Real.exp t + 1)) else 0 := fun k => by
+    rw [two_type_row q hq]; split_ifs <;> rfl
+  simp only [hpt, two_type_sum]
+  field_simp
+  ring
+
+/-- The two-type row: K_eff = m (e^t + 1)² / (e^{2t} + 1). -/
+lemma two_type_keff {m : ℕ} (q : Fin (2 * m)) (hq : (q : ℕ) + 1 = 2 * m) (t : ℝ) :
+    1 / ∑ k, causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k ^ 2
+      = (m : ℝ) * (Real.exp t + 1) ^ 2 / (Real.exp t ^ 2 + 1) := by
+  have hm := two_type_m_pos q
+  have hE : 0 < Real.exp t := Real.exp_pos t
+  have hpt : ∀ k : Fin (2 * m), causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k ^ 2
+      = if (k : ℕ) < m then (Real.exp t / ((m : ℝ) * (Real.exp t + 1))) ^ 2
+        else (1 / ((m : ℝ) * (Real.exp t + 1))) ^ 2 := fun k => by
+    rw [two_type_row q hq]; split_ifs <;> rfl
+  simp only [hpt, two_type_sum]
+  field_simp
+
+/-- The two-type row: the second type's mass is 1 / (e^t + 1). -/
+lemma two_type_outside {m : ℕ} (q : Fin (2 * m)) (hq : (q : ℕ) + 1 = 2 * m) (t : ℝ) :
+    (∑ k, if k ≤ q ∧ k ∉ Finset.univ.filter (fun j : Fin (2 * m) => (j : ℕ) < m) then
+        causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k else 0)
+      = 1 / (Real.exp t + 1) := by
+  have hm := two_type_m_pos q
+  have hE : 0 < Real.exp t := Real.exp_pos t
+  have hall : ∀ j : Fin (2 * m), j ≤ q := fun j => Fin.le_def.mpr (by omega)
+  have hpt : ∀ k : Fin (2 * m), (if k ≤ q ∧ k ∉ Finset.univ.filter (fun j : Fin (2 * m) => (j : ℕ) < m) then
+      causalSoftmaxRow q (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k else 0)
+      = if (k : ℕ) < m then 0 else 1 / ((m : ℝ) * (Real.exp t + 1)) := fun k => by
+    simp only [hall, true_and, Finset.mem_filter, Finset.mem_univ]
+    rw [two_type_row q hq]; split_ifs <;> simp_all
+  simp only [hpt, two_type_sum]
+  field_simp
+  ring
+
+/-- The bound's side: Σ over the second type of e^{s_j - s_top} = m e^{-t}, top a first-type key. -/
+lemma two_type_outside_bound {m : ℕ} (q : Fin (2 * m)) (hq : (q : ℕ) + 1 = 2 * m) (t : ℝ)
+    (top : Fin (2 * m)) (htop : (top : ℕ) = 0) :
+    (∑ j, if j ≤ q ∧ j ∉ Finset.univ.filter (fun j : Fin (2 * m) => (j : ℕ) < m) then
+        Real.exp ((fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) j
+          - (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) top) else 0)
+      = m * Real.exp (-t) := by
+  have hm := two_type_m_pos q
+  have hm0 : 0 < m := by exact_mod_cast hm
+  have hall : ∀ j : Fin (2 * m), j ≤ q := fun j => Fin.le_def.mpr (by omega)
+  have hpt : ∀ k : Fin (2 * m), (if k ≤ q ∧ k ∉ Finset.univ.filter (fun j : Fin (2 * m) => (j : ℕ) < m) then
+      Real.exp ((fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) k
+        - (fun j : Fin (2 * m) => if (j : ℕ) < m then t else 0) top) else 0)
+      = if (k : ℕ) < m then 0 else Real.exp (-t) := fun k => by
+    simp only [hall, true_and, Finset.mem_filter, Finset.mem_univ, htop, hm0, ↓reduceIte]
+    split_ifs <;> simp_all
+  simp only [hpt, two_type_sum]
+  ring
+
+theorem softmax_score_comparison_identity_holds : softmax_score_comparison_identity :=
+  ⟨fun _ q s s' r _ h => causalSoftmaxRow_score_comparison q s s' r h, softmax_score_sharp⟩
+
+theorem softmax_concentration_identity_holds : softmax_concentration_identity := by
+  refine ⟨fun _ q s A _ hA => causalSoftmaxRow_concentration q s A hA,
+    fun T q s pm hmax => causalSoftmaxRow_sq_sum_le_max q s pm hmax,
+    fun T q s A top htop => causalSoftmaxRow_outside_mass q s A top htop,
+    fun T q s top h htop => causalSoftmaxRow_far_mass q s top h htop, fun m q hq t => ?_⟩
+  have hm := two_type_m_pos q
+  have hm1 : (1 : ℝ) ≤ m := by exact_mod_cast (by have := q.isLt; omega : 0 < m)
+  have hall : ∀ j : Fin (2 * m), j ≤ q := fun j => Fin.le_def.mpr (by omega)
+  have hE : 0 < Real.exp t := Real.exp_pos t
+  have hcard : ((Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m).card : ℝ) = m := by
+    have : (Finset.univ.filter fun j : Fin (2 * m) => (j : ℕ) < m).card = m := by
+      rw [Fin.card_filter_val_lt]; omega
+    exact_mod_cast this
+  refine ⟨fun k _ => hall k, ⟨⟨m, by omega⟩, hall _, by simp⟩, two_type_mass q hq t, two_type_keff q hq t, ?_,
+    fun top htop => ⟨two_type_outside q hq t, ?_⟩⟩
+  · rw [two_type_keff q hq t, two_type_mass q hq t, hcard, div_pow,
+      show (m : ℝ) / (Real.exp t ^ 2 / (Real.exp t + 1) ^ 2) = m * (Real.exp t + 1) ^ 2 / Real.exp t ^ 2 by
+        field_simp]
+    rw [div_lt_div_iff₀ (by positivity) (by positivity)]
+    have : 0 < (m : ℝ) * (Real.exp t + 1) ^ 2 := by positivity
+    nlinarith
+  · rw [two_type_outside_bound q hq t top htop, Real.exp_neg, ← div_eq_mul_inv, div_lt_div_iff₀ (by positivity) hE]
+    nlinarith
 
 end TensorEngine

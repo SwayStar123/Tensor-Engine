@@ -8,5 +8,7 @@ namespace TensorEngine
 
 #print axioms softmax_repeated_key_spread_identity_holds
 #print axioms softmax_derivative_noncancellation_identity_holds
+#print axioms softmax_score_comparison_identity_holds
+#print axioms softmax_concentration_identity_holds
 
 end TensorEngine

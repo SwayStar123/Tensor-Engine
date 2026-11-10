@@ -165,6 +165,10 @@ FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
 SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normalised Grams", "|l'(0)| <= 1",
                           "a common Lipschitz constant L on l'", "the boundary excluded", "not for each model",
                           "beta <= 0 is not covered")
+# P49 (pro_answers/p49.txt (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
+SPREAD_ALL_T_SCOPE = ("theta = eta keys^beta", "zeta_2 = 15", "common L", "gamma >= 1 / (2 beta T)", "beta = 2/3",
+                      "equicorrelated tokens", "constant squared targets", "rho = 1/2", "eta = 1/100",
+                      "K_eff / keys -> 0")
 # P43 (pro_answers_compare/P43.md 4, 8; pro_answers_open/P43.md 1, 4): the smallest weight's regimes and scope
 SMALLEST_WEIGHT_REGIMES = ("at init, H^(-beta_p + o_P(1))", "(p + 1)^-1 exp(-O_P(ln^k_t H))",
                            "Theta_P(ln^3 H) at t = 1", "Theta_P(ln^5 H) at t = 2", "fixed positions S, d and T",
@@ -179,8 +183,9 @@ def _findings_entry(title_start):
 
 @pytest.mark.parametrize("stated, entry, scope", [
     (SPREAD_ATTENTION, "2026-11-10 — Spread attention's derivative", SPREAD_THRESHOLD_SCOPE),
+    (SPREAD_ATTENTION, "2026-11-10 — Trained attention at the critical keys rate", SPREAD_ALL_T_SCOPE),
     (HEAD_AVERAGED_SCORES, "2026-11-10 — Uniform head scores are refuted", SMALLEST_WEIGHT_REGIMES)])
-def test_p42_p43_results_keep_their_source_scope(stated, entry, scope):
+def test_pro_results_keep_their_source_scope(stated, entry, scope):
     """The assumption and its findings entry name each hypothesis and regime of the source result they quote.
 
     It guards against dropped hypotheses, not wrong values, which the source-anchored lists and the review cover."""

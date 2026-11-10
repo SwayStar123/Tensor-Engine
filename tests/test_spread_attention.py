@@ -3,6 +3,10 @@
   * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
     lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
     squared losses.
+  * `test_step3_formula_is_the_shipped_training`: three executed steps give P49's third-update scores (constant squared
+    targets), and the J terms of that update are resolved.
+  * `test_three_updates_concentrate_at_the_critical_rate`: at beta = 2/3, rho = 1/2, eta = 1/100 the trained attention
+    concentrates after three updates on the final row, while two updates keep it spread.
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
   * `test_rate_needs_trained_logits`: it is stated only where a trained parameter's gradient reaches the logits.
@@ -48,6 +52,62 @@ def _step2_scores(gram: np.ndarray, a: float, dloss) -> np.ndarray:
     return -2 * a * gram @ d @ gram
 
 
+def _softmax_rows(scores: np.ndarray) -> np.ndarray:
+    """Causal row softmax (entries q <= p), computed in place."""
+    scores[np.triu_indices(len(scores), 1)] = -np.inf
+    scores -= scores.max(1, keepdims=True)
+    np.exp(scores, out=scores)
+    scores /= scores.sum(1, keepdims=True)
+    return scores
+
+
+def _step3_scores(cmul, size: int, a: float, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Limit scores of ``rows`` after two and after three SGD steps (P49 section 1, constant squared targets, sum loss
+    with coefficient ``a`` on every weight); ``cmul(X)`` is C X for the token Gram C. u = U^T 1, w = C u; the value
+    readout after two steps is Lemma 1 (31); H = a G1, J = a G2 with G_pq = P_pq (f_p - 1)(b_q - f_p) for the
+    readout b and output f = P b of that step; s2 = -2 C H C and
+    s3 = s2 - 2CJC - CHCH^T CJC - CJCH^T CHC - 2CJCH^T CJC (P49 (49))."""
+    count = np.arange(1, size + 1)
+
+    def window(x):                                                      # U x
+        return np.cumsum(x) / count
+
+    def window_t(x):                                                    # U^T x
+        return np.cumsum((x / count)[::-1])[::-1]
+
+    def right(x):                                                       # x C (C symmetric)
+        return cmul(x.T).T
+
+    def attention_gradient(weights, b, f):                              # a G for output f = weights b, in place
+        weights *= (a * (f - 1))[:, None]
+        weights *= b[None, :] - f[:, None]
+        return weights
+
+    u = window_t(np.ones(size))
+    w = cmul(u)
+    b1 = 3 * a * w
+    f1 = window(b1)
+    h = np.tri(size) / count[:, None]
+    attention_gradient(h, b1, f1)
+    v = cmul(window_t(3 * a * window(w) - 1))
+    big_b, big_a = u @ w, u @ v
+    k = 3 * a - 6 * a ** 3 * big_a + a ** 5 * (3 * big_a ** 2 - big_a * big_b)
+    m = -6 * a ** 3 * (big_b - big_a) + 6 * a ** 5 * big_a * (big_b - big_a)
+    b2 = k * (w - v) + m * v
+    s2 = -2 * right(cmul(h))
+    s2_rows = s2[rows]
+    p2 = _softmax_rows(s2)
+    j = attention_gradient(p2, b2, p2 @ b2)
+    picks = np.zeros((len(rows), size))
+    picks[np.arange(len(rows)), rows] = 1
+    chc = right(cmul(picks.T).T @ h)
+    cjc = right(cmul(picks.T).T @ j)
+    chch = right(chc @ h.T)
+    cjch = right(cjc @ h.T)
+    s3 = -2 * chc - 2 * cjc - right(chch @ j) - right(cjch @ h) - 2 * right(cjch @ j)
+    return s2_rows, s3
+
+
 def _dloss(loss) -> callable:
     def derivative(f: np.ndarray) -> np.ndarray:
         x = torch.tensor(f, dtype=D64, requires_grad=True)
@@ -62,9 +122,10 @@ def _seq_exponent(rules, readout: str) -> float:
     return float(along.pop())
 
 
-def _executed_scores(gram: np.ndarray, loss, width: int, seed: int) -> np.ndarray:
-    """Scores after two executed SGD steps on sum_p loss(f_p) at the engine's lr rules (base lr 1, so a = S^e): the
-    shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by `EngineOptimizer`."""
+def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int = 2, lr: float = 1.0) -> np.ndarray:
+    """Scores after ``steps`` executed SGD steps on sum_p loss(f_p) at the engine's lr rules and base lr ``lr`` (so
+    a = lr S^e): the shipped `GraphModel` on the attention graph with frozen tokens of Gram ``gram``, stepped by
+    `EngineOptimizer`."""
     size = len(gram)
     graph = _engine_graph()
     derivation = derive_for(graph, SGD)
@@ -73,8 +134,8 @@ def _executed_scores(gram: np.ndarray, loss, width: int, seed: int) -> np.ndarra
     model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
     model.params["U__0"].requires_grad_(False)                       # frozen token representations
     tokens = {"tokens": torch.tensor(np.linalg.cholesky(gram))[None]}
-    optimizer = EngineOptimizer(param_groups(model, 1.0, optimizer=SGD, base_betas=DEFAULT_BETAS))
-    for _ in range(2):
+    optimizer = EngineOptimizer(param_groups(model, lr, optimizer=SGD, base_betas=DEFAULT_BETAS))
+    for _ in range(steps):
         optimizer.zero_grad()
         (f,), _ = model(None, inputs=tokens)
         loss(f[0, :, 0]).sum().backward()
@@ -89,21 +150,73 @@ def _mean_square(scores: np.ndarray) -> float:
     return float((np.tril(scores) ** 2).sum() / len(scores) ** 2)
 
 
+def _assert_agrees(measured: np.ndarray, predicted: np.ndarray, se: float) -> None:
+    """The seed mean of ``measured`` (seeds x entries q <= p) is within ``se`` standard errors of ``predicted`` entry by
+    entry and in the per-seed slope of the measured on the predicted (it pools the entries, so it resolves a rescaled
+    update the entry bands do not)."""
+    seeds = len(measured)
+    error = measured.std(0, ddof=1) / math.sqrt(seeds)
+    assert (np.abs(measured.mean(0) - predicted) < se * np.maximum(error, 1e-12)).all()
+    slopes = (measured * predicted).sum((1, 2)) / (predicted ** 2).sum()
+    assert abs(slopes.mean() - 1) < se * slopes.std(ddof=1) / math.sqrt(seeds), slopes.mean()
+
+
 def test_step2_formula_is_the_shipped_training():
     """Over seeds, the executed scores (entries q <= p) agree with the formula's limit within SE standard errors of the
-    seed mean, for the two losses of the rate counterexample, entry by entry and in the per-seed slope of the measured
-    on the predicted scores (it pools the entries, so it resolves a rescaled update the entry bands do not). Width 1024
-    leaves an O(1/width) shift, far below the seed spread; a t_23 tail beyond 5 has probability 5e-5 per check."""
+    seed mean, for the two losses of the rate counterexample (`_assert_agrees`). Width 1024 leaves an O(1/width) shift,
+    far below the seed spread; a t_23 tail beyond 5 has probability 5e-5 per check."""
     size, width, seeds, se = 4, 1024, 24, 5
     gram = (1 - RHO) * np.eye(size) + RHO
     a = size ** _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
     for loss in (SQUARED, LINEAR):
         predicted = np.tril(_step2_scores(gram, a, _dloss(loss)))
         measured = np.stack([np.tril(_executed_scores(gram, loss, width, seed)) for seed in range(seeds)])
-        error = measured.std(0, ddof=1) / math.sqrt(seeds)
-        assert (np.abs(measured.mean(0) - predicted) < se * np.maximum(error, 1e-12)).all()
-        slopes = (measured * predicted).sum((1, 2)) / (predicted ** 2).sum()
-        assert abs(slopes.mean() - 1) < se * slopes.std(ddof=1) / math.sqrt(seeds), slopes.mean()
+        _assert_agrees(measured, predicted, se)
+
+
+def test_step3_formula_is_the_shipped_training():
+    """Three executed steps agree with `_step3_scores` as in the two-step test (`_assert_agrees`, t_63 tail beyond 5
+    below 1e-5 per check), and the third update's J terms are resolved: the per-seed slope of the executed scores minus
+    s2 on s3 - s2 is within SE standard errors of 1 and more than 8 standard errors from 0. a = 0.3 keeps the third step
+    well above the seed spread (width 1024) and the softmax unsaturated (the limit's J terms grow like a^9 and beyond
+    a ~ 0.32 the executed training leaves the limit)."""
+    size, width, seeds, se, a = 4, 1024, 64, 5, 0.3
+    gram = (1 - RHO) * np.eye(size) + RHO
+    e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
+    s2, s3 = (np.tril(x) for x in _step3_scores(lambda x: gram @ x, size, a, np.arange(size)))
+    measured = np.stack([np.tril(_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e))
+                         for seed in range(seeds)])
+    _assert_agrees(measured, s3, se)
+    slopes = ((measured - s2) * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
+    error = slopes.std(ddof=1) / math.sqrt(seeds)
+    assert abs(slopes.mean() - 1) < se * error and slopes.mean() > 8 * error, (slopes.mean(), error)
+
+
+def _row_stats(row: np.ndarray) -> tuple[float, float, float]:
+    """K_eff / S, S p_max and the score range of a softmax over one row of S keys."""
+    p = np.exp(row - row.max())
+    p /= p.sum()
+    return 1 / (p ** 2).sum() / len(row), len(row) * p.max(), float(np.ptp(row))
+
+
+def test_three_updates_concentrate_at_the_critical_rate():
+    """P49: beta = 2/3 (a = eta S^(beta - 1)), equicorrelated tokens, constant squared targets. On the final row the
+    spread (K_eff / S, S p_max) is lost between S = 2048 and 8192: K_eff / S falls, S p_max and the score range per log S
+    grow, as the limit (30) says (the range scale is Lambda_S ~ S^(59/3), above log S from S ~ 3000), while two updates
+    keep it spread: `softmax_uniform_init`'s bound K_eff / S >= exp(-2 range) holds and the t = 2 range stays below
+    the t = 3 one."""
+    rho, eta = RHO, 1 / 100
+    c = 1 - rho
+    stats3, stats2 = [], []
+    for size in (2048, 4096, 8192):
+        s2, s3 = _step3_scores(lambda x: c * x + rho * x.sum(0), size, eta * size ** (-1 / 3), np.array([size - 1]))
+        stats3.append(_row_stats(s3[0]))
+        stats2.append(_row_stats(s2[0]))
+    k3, m3, range3 = np.array(stats3).T
+    k2, _, range2 = np.array(stats2).T
+    assert (np.diff(k3) < 0).all() and (np.diff(m3) > 0).all(), (k3, m3)
+    assert (np.diff(range3 / np.log([2048, 4096, 8192])) > 0).all(), range3
+    assert (k2 >= np.exp(-2 * range2)).all() and (range2 < range3).all(), (k2, range2, range3)
 
 
 def test_score_rate_depends_on_loss_and_gram():
