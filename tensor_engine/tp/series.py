@@ -393,7 +393,8 @@ def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: t
     for _, coefficient in sorted(squared.items(), reverse=True):
         above |= tied & (coefficient > 0)
         tied &= coefficient == 0
-    above |= tied                    # clamp_min differentiates its input at equality
+    if bool(tied.any()) and eps <= 0:
+        raise ValueError("an L2 normalisation has a zero divisor (zero input and nonpositive epsilon)")
     remaining, branches = above.clone(), []
     for _, term in x.items():
         support = square_sum(term.coef.square()) != 0
@@ -401,8 +402,6 @@ def l2_clamp_branches(x: Series, square_sum, eps: float, factor: Scalar, like: t
         if bool(mask.any()):
             branches.append(mask)
         remaining &= ~support
-    if bool(remaining.any()):
-        raise ValueError("an L2 normalisation has a zero divisor (zero input and nonpositive epsilon)")
     return ~above, branches
 
 

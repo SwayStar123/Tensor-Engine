@@ -1157,7 +1157,7 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant):
     tokens = torch.zeros(3, 4, dtype=torch.long)
     targets = torch.randint(0, 3, (3, 4), generator=gen)
     cmp = limit_vs_finite(graph, SGD, {"in": 4, "width": 8, "out": 3}, tokens, targets, 1, inputs=inputs,
-                          ratios=(16, 64), virtual=32, limit_seeds=3, finite_seeds=4, gradients=True)
+                          ratios=(16, 64), virtual=32, limit_seeds=12, finite_seeds=16, gradients=True)
     names = {"norm", "W_in", "grad norm", "grad W_in"}
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, names, floor=0)

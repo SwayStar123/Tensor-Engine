@@ -49,8 +49,8 @@ def test_l2_clamp_threshold_series_follow_f_normalize_values_and_vjps(direction)
     if direction == 1:
         assert errors[1] < errors[0] / 4
     if direction == 0:
-        # Persistent equality uses clamp_min's derivative 1, hence the radial gradient vanishes.
-        torch.testing.assert_close(series_at(x.cotangent(), 16), torch.tensor([[[0., -0.4]]], dtype=torch.float64))
+        # Persistent equality is clamped (clamp_min passes no gradient at its threshold): the gradient is seed / eps.
+        torch.testing.assert_close(series_at(x.cotangent(), 16), seed)
 
 
 @pytest.mark.parametrize("side", [-1, 1])
