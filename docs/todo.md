@@ -94,7 +94,7 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** `tools/assumption_reach.py` counts them (195 models, 7296 unchecked before
   #164 / #167 / #168 / #169; triage in #155). Open, by reach:
-  - Dominance-aware attainment: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
+  - Leading-path-aware attainment: `solve.unattained_gradients` calls a gradient attained if any attained path reaches
     it, whatever dominates (`COEFFICIENT_GRADIENT`, `SINKHORN_STEP_DERIVATIVE`, `ROUTE_FLIP` too). It blocks the
     upper-only move for backward alignment (170) and readout coherence (151 + 25); a per-channel desiderata
     exemption is the other blocker (WIP: branch `cl-assume-attained-wip`).
