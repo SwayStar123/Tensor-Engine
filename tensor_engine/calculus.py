@@ -476,15 +476,21 @@ class Transform:
 
     @property
     def pins_flat_rank(self) -> bool:
-        """A flat step at no rank cap whose entry size does not read its counted rank (a norm of its own fixes it): its
-        RMS operator, entry sqrt(fi fo / r), carries the step's actual rank r, so reading r = min(fans) needs a rank
-        premise (`with_rank_premise`). A lone polar step's entries carry sqrt(r) (its operator does not), so it is
-        not."""
-        if self.structure != Structure.FLAT or self.cap is not None:
+        """A flat step whose entry size does not read its counted rank (a norm of its own fixes it): its RMS operator,
+        entry n / sqrt(r), carries the actual rank r, so its counted rank is a premise (`with_rank_premise`)."""
+        if self.structure != Structure.FLAT or self.cap == ONE or (isinstance(self.cap, ExactRank) and self.cap.read):
             return False
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
-        full, one = self.entry(*probe), with_settings(self, rank="one").entry(*probe)
-        return full.le(one) and one.le(full)
+        try:
+            other = self.ranked(RANK_PROBE)
+        except ValueError:          # it refuses a growing cap (Sign(M), an entrywise post-moment): probe rank one
+            other = self.ranked("one")
+        a, b = self.ranked("full").entry(*probe), other.entry(*probe)
+        return a.le(b) and b.le(a)
+
+    def ranked(self, cap) -> Transform:
+        """This transform with its step's rank cap set to ``cap`` (only the part whose rank the step has)."""
+        return with_settings(self, rank=cap)
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
@@ -645,13 +651,12 @@ def _entails_attainment(assumptions) -> bool:
     return any(ATTAINED_STEP_MAGNITUDE in s.entails for s in assumptions)
 
 
-def with_rank_premise(transform: Transform, assumptions: tuple) -> tuple:
-    """``assumptions`` with `FULL_RANK_GRADIENT` where ``transform`` pins a flat step's entries (`pins_flat_rank`) and
-    none of them already premises that step's rank (it, or a declared `Stated.rank_one_lift`, e.g. Sign(M)'s spread;
-    a premised rank may be one no fixed rank can replace, the linear Newton-Schulz branch's)."""
-    if any(s == FULL_RANK_GRADIENT or s.rank_one_lift for s in assumptions) or not transform.pins_flat_rank:
+def with_rank_premise(transform: Transform, assumptions: tuple, rank_source: tuple) -> tuple:
+    """``assumptions`` plus `flat_rank_premise` where ``transform`` pins a flat step's entries, unless ``rank_source``
+    (the assumptions of the part whose rank the step has) already premises that rank."""
+    if any(s in RANK_PREMISES or s.rank_one_lift for s in rank_source) or not transform.pins_flat_rank:
         return assumptions
-    return (*assumptions, FULL_RANK_GRADIENT)
+    return (*assumptions, flat_rank_premise(transform.cap))
 
 
 def reduced(assumptions) -> tuple:
@@ -762,7 +767,8 @@ class Wrapper(Transform):
                 and not _entails_attainment(self.own_assumptions))
 
     def assumptions_for(self, first_update):
-        return reduced(with_rank_premise(self, self.inner.assumptions_for(first_update) + tuple(self.own_assumptions)))
+        inner = self.inner.assumptions_for(first_update)
+        return reduced(with_rank_premise(self, inner + tuple(self.own_assumptions), inner))
 
     def vectors(self):
         return dataclasses.replace(self, inner=self.inner.vectors())
@@ -775,6 +781,9 @@ class Wrapper(Transform):
 
     def full_rank(self):
         return dataclasses.replace(self, inner=self.inner.full_rank())
+
+    def ranked(self, cap):
+        return dataclasses.replace(self, inner=self.inner.ranked(cap))
 
     def _inner_step(self, g, state, t, betas, eps, weight):
         self._executed()
@@ -1370,10 +1379,26 @@ FULL_RANK_GRADIENT = Stated(
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
     "spanning them (a fixed-size input set such as vocab < width caps R). Declared uses per step and distinct inputs "
     "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.")
+CAPPED_RANK_GRADIENT = Stated(
+    "capped_rank_gradient",
+    "Each step's gradient reaches its counted rank r = min(R, b_in, b_out) for a declared cap R (r itself for a declared "
+    "`ExactRank`): a cap bounds the rank above only, and a flat step whose entries do not read r "
+    "(`Transform.pins_flat_rank`) has an RMS operator ~ entry n / sqrt(actual rank). Declared counts below the cap set "
+    "the rank instead (`declared_rank`); otherwise it is stated.")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
     "al.'s model; the Tensor Programs limit's fixed batch).")
+
+
+RANK_PREMISES = (FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT, RANK_ONE_GRADIENT)
+RANK_PROBE = Mono.of(fan_in=Fraction(1, 3), fan_out=Fraction(1, 5))     # a cap below both fans, asymmetric in them
+
+
+def flat_rank_premise(cap) -> Stated:
+    """The premise of a flat step's counted rank where its entries do not carry it: no cap, `FULL_RANK_GRADIENT`; a
+    declared cap or rank, `CAPPED_RANK_GRADIENT`."""
+    return FULL_RANK_GRADIENT if cap is None else CAPPED_RANK_GRADIENT
 
 
 def _checked_rank(owner: str, rank, block=None):
@@ -1397,7 +1422,9 @@ RANK_READING = Stated(
     "rank reading",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
     "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
-    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. r is the term smallest there, with "
+    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. These counts bound the rank above; "
+    "reading r as the rank assumes the terms' inputs and backward signals span r independent directions (repeated or "
+    "low-span inputs lower it). r is the term smallest there, with "
     "its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
     "it falls below one term per step (`ROUTED_SELECTION`). Past a crossover (`Derivation.crossovers`) "
     "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
@@ -1655,6 +1682,10 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
                        (*fans, cap), tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
 
 
+def _cap_size(cap: Mono | ExactRank) -> Mono:
+    return cap.r if isinstance(cap, ExactRank) else cap
+
+
 def counts_declared(geometry: ParamGeometry) -> bool:
     """Whether the graph declares every count rank "auto" reads (`read_rank`): the uses per step (a trace's or a
     measurement's base_uses), the fans' and the distinct inputs' base sizes, a routed share. There a rank "full" that
@@ -1664,10 +1695,13 @@ def counts_declared(geometry: ParamGeometry) -> bool:
     return None not in bases and UNRECORDED not in geometry.routed
 
 
-def declared_rank(assumes: tuple, geometry: ParamGeometry) -> bool:
-    """Whether rules resting on ``assumes`` read their rank "auto": they rest on a full rank (`FULL_RANK_GRADIENT`) and
-    the graph declares the counts that read it (`counts_declared`), which cap R, so they are used, not overridden."""
-    return FULL_RANK_GRADIENT in assumes and counts_declared(geometry)
+def declared_rank(assumes: tuple, geometry: ParamGeometry, transform: Transform) -> bool:
+    """Whether rules resting on ``assumes`` read their rank "auto": they rest on a full or capped rank
+    (`FULL_RANK_GRADIENT`, `CAPPED_RANK_GRADIENT`), the graph declares the counts that read it (`counts_declared`), and
+    under ``transform``'s cap those counts bind below it (else the cap stays, its premise stated)."""
+    if not {FULL_RANK_GRADIENT, CAPPED_RANK_GRADIENT} & set(assumes) or not counts_declared(geometry):
+        return False
+    return transform.cap is None or read_rank(geometry, transform).chosen.size.le(_cap_size(transform.cap))
 
 
 def full_rank_premise(assumes: tuple, geometry: ParamGeometry) -> RankReading | None:
@@ -2588,7 +2622,8 @@ class Grafted(Transform):
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
         epses = {eps for part in (self.norm, self.direction) if (eps := part.eps(*probe)) is not None}
         shared = (SHARED_DAMPING,) if len(epses) == 2 else ()
-        return reduced(with_rank_premise(self, norm + self.direction.assumptions_for(first_update) + shared))
+        direction = self.direction.assumptions_for(first_update)
+        return reduced(with_rank_premise(self, norm + direction + shared, direction))
 
     @property
     def structure(self):
@@ -2615,6 +2650,9 @@ class Grafted(Transform):
 
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
+
+    def ranked(self, cap):
+        return Grafted(self.norm, self.direction.ranked(cap))
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
@@ -2778,7 +2816,7 @@ class Chain(Optimizer):
     def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
         """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
         transform = self.transform if param.is_matrix else self.vectors
-        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry):    # "auto": no assumes yet
+        if transform.unresolved_rank or not declared_rank(transform.assumes, geometry, transform):  # "auto": no assumes
             return transform
         return with_settings(transform, rank="auto")
 
@@ -2990,10 +3028,11 @@ class Manifold(Constraint):
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
 
     def stated_for(self, structure, cap):
-        """A normalised step's lr is its update's entry scale, which a flat update's counted rank sets (a rank-r
-        normalised step's spectral norm is ~ R / sqrt(r)): at no cap, `FULL_RANK_GRADIENT`."""
-        full = self.step == "normalized" and structure == Structure.FLAT and cap is None
-        return self.assumes + ((FULL_RANK_GRADIENT,) if full else ())
+        """A normalised step's lr is its update's entry scale, so a flat update's operator carries its actual rank:
+        its counted rank is a premise (`flat_rank_premise`) unless it is one or read off the graph."""
+        read = cap == ONE or (isinstance(cap, ExactRank) and cap.read)
+        pinned = self.step == "normalized" and structure == Structure.FLAT and not read
+        return self.assumes + ((flat_rank_premise(cap),) if pinned else ())
 
     def eps(self, inner):
         return None if self.undamped else inner()
@@ -3079,7 +3118,8 @@ class Assignment(Optimizer):
         for applies, optimizer, manifold in self.rules:
             if applies(param, geometry):
                 manifold = manifold if manifold is not None and manifold.holds(param) else None
-                if declared_rank(self._manifold_stated(param, geometry, optimizer, manifold), geometry):
+                stated = self._manifold_stated(param, geometry, optimizer, manifold)
+                if declared_rank(stated, geometry, optimizer.transform_for(param, geometry)):
                     optimizer = optimizer.with_settings(rank="auto")
                 if manifold is not None and manifold.step == "tangent":
                     transform = optimizer.transform_for(param, geometry)

@@ -12,29 +12,40 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, rules, torch_ops
 from tensor_engine.assumptions import (FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY, INDEPENDENT_UPDATE_OPERATOR,
                                        SIGN_UPDATE_OPERATOR, ExactRank, Structure)
-from tensor_engine.calculus import (FULL_RANK_GRADIENT, Assignment, Chain, Elementwise, Grafted, Orthogonal, Sphere,
-                                   with_rank_premise)
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, Assignment, Chain, Elementwise, Grafted,
+                                   Orthogonal, Sphere, with_rank_premise)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import DENSE
 from tensor_engine.param_geometry import is_matrix
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import NORMUON, UnitRMS
+from tensor_engine.update_norms import ADAMUON, NORMUON, UnitRMS
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
 
 EPS = sys.float_info.epsilon
 DOUBLE = dict(dtype=torch.float64)
 N = Mono.of(width=1)
 OPERATOR_READINGS = {SIGN_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR}
+CAP = Mono.of(width="1/2")       # a flat update's rank cap
 EXACT_POLAR = Orthogonal(orthogonaliser="exact_polar")
 EXACT_MUON = Chain(EXACT_POLAR, "muon_exact_polar")    # a flat spectrum exactly
 EXACT_GRAFT = Chain(Grafted(Elementwise(), EXACT_POLAR), "adam#muon")
 # flat steps whose entries a norm of their own fixes (`Transform.pins_flat_rank`): their operator carries the rank
-PINNED = {"adam#muon": EXACT_GRAFT, "sphere(adam#muon, raw)": Sphere(EXACT_GRAFT, step="raw"),
-          "unit_rms(muon)": Chain(UnitRMS(EXACT_POLAR, 0.2, by="actual"), "unit_rms(muon)"), "normuon": NORMUON,
-          "relative(muon)": Chain(Relative(EXACT_POLAR), "relative(muon)")}
-CAP = Mono.of(width="1/2")       # a flat update's rank cap
+CAPPED_POLAR = Orthogonal(orthogonaliser="exact_polar", rank=CAP)
+EXECUTED_PINNED = {
+    "adam#muon": (EXACT_GRAFT, FULL_RANK_GRADIENT),
+    "unit_rms(muon)": (Chain(UnitRMS(EXACT_POLAR, 0.2, by="actual"), "unit_rms(muon)"), FULL_RANK_GRADIENT),
+    "normuon": (NORMUON, FULL_RANK_GRADIENT),
+    "relative(muon)": (Chain(Relative(EXACT_POLAR), "relative(muon)"), FULL_RANK_GRADIENT),
+    "adamuon#muon": (Chain(Grafted(ADAMUON.transform, EXACT_POLAR), "adamuon#muon"), FULL_RANK_GRADIENT),
+    "adam#muon[cap]": (Chain(Grafted(Elementwise(), CAPPED_POLAR), "adam#muon[cap]"), CAPPED_RANK_GRADIENT),
+    "adam#muon[exact]": (Chain(Grafted(Elementwise(), Orthogonal(orthogonaliser="exact_polar", rank=ExactRank(CAP))),
+                               "adam#muon[exact]"), CAPPED_RANK_GRADIENT),
+    "unit_rms(muon[cap])": (Chain(UnitRMS(CAPPED_POLAR, 0.2, by="actual"), "unit_rms(muon[cap])"), CAPPED_RANK_GRADIENT),
+    "relative(muon[cap])": (Chain(Relative(CAPPED_POLAR), "relative(muon[cap])"), CAPPED_RANK_GRADIENT)}
+# a sphere's retraction adds a multiple of W to its step: executed on declared counts, stated on undeclared ones
+PINNED = {**EXECUTED_PINNED, "sphere(adam#muon, raw)": (Sphere(EXACT_GRAFT, step="raw"), FULL_RANK_GRADIENT)}
 
 
 def _op(u: torch.Tensor) -> float:
@@ -48,7 +59,8 @@ def _rms_operator(u: torch.Tensor) -> float:
 
 
 def _svd_slack(u: torch.Tensor) -> float:
-    """The rounding of `_rms_operator`: LAPACK's singular values are within max(m, n) eps ||U||_2 (backward stable)."""
+    """The rounding of `_rms_operator`: LAPACK's SVD is backward stable, its singular values within p(m, n) eps
+    ||U||_2 for a modest p; p = max(m, n) is a heuristic choice of it, not a derived constant."""
     m, n = u.shape
     return math.sqrt(n / m) * max(m, n) * EPS * _op(u)
 
@@ -84,12 +96,10 @@ def _block(x, w1, w2, act: str, kappa: float):
 
 @pytest.mark.parametrize("depth", (64, 256))
 def test_the_engines_step_budget_leaves_the_full_jacobian_change_above_inverse_depth(depth):
-    """P44 open answer (3) at the engine's own coefficients (kappa = L^-1/2, W_a's entry step L^-1/2 / N; N = L): SGD's
-    aligned grown maps are certified at their tested gain and the block's tested change is <= 3 / L, yet one
-    engine-sized step whose output gradient sits on a row with pre-activation in [0, 1/4] moves that tanh gate by
-    c0 >= sech^2(1/4) - sech^2(1), so on the event ||P_v⊥ w_i||, ||z_i|| >= 1/2 the full Jacobian change is
-    >= kappa c0 / 4 = c0 sqrt(L) / (4 L), above every fixed K / L: `grown-map near identity` stays stated. With the
-    identity activation (unchanged gates) the same step gives <= ||W2|| / L: the step budget is not necessary there."""
+    """P44 open answer (3) at the engine's coefficients (kappa = L^-1/2, N = L): SGD's grown maps are certified and the
+    tested change is <= 3 / L, yet one engine-sized step on a row with pre-activation in [0, 1/4] moves its tanh gate by
+    >= c0, so ||Delta A|| >= kappa c0 / 4, above every K / L: `grown-map near identity` stays stated. With unchanged
+    gates (identity) the same step gives <= ||W2|| / L."""
     d = derive_for(_branch(), SGD)
     assert d.grown_operators == {"W_a": (), "W_b": ()} and not d.issues
     assert GROWN_MAP_NEAR_IDENTITY in d.stated
@@ -109,11 +119,16 @@ def test_the_engines_step_budget_leaves_the_full_jacobian_change_above_inverse_d
     w_i, z_i = w1[i] - (w1[i] @ v) * v, w2[:, i]          # row i off v (the update's input), column i
     c0 = math.cosh(0.25) ** -2 - math.cosh(1.0) ** -2
     assert torch.linalg.vector_norm(w_i) >= 0.5 and torch.linalg.vector_norm(z_i) >= 0.5
-    rounding = n * EPS * kappa * g1 * g2        # autograd's Jacobian entries: length-n sums, each term <= kappa g1 g2
+    # |fl(J) - J| <= gamma kappa |W2| |W1| |N| entrywise (three products of length-n sums and the norm's few ops,
+    # gamma = (3n + 8) eps; |D| <= 1, N = s (I - v v^T), ||N||_F <= sqrt(n) + 1); Frobenius bounds the operator norm
+    # and is submultiplicative over |.|; two Jacobians, then the subtraction's eps (||J0||_F + ||J1||_F)
+    fro = lambda t: torch.linalg.matrix_norm(t).item()      # noqa: E731
+    products = 2 * (3 * n + 8) * EPS * kappa * fro(w2) * (fro(w1) + fro(step)) * (math.sqrt(n) + 1)
     for act in ("tanh", "identity"):
         jacobian = [torch.autograd.functional.jacobian(lambda y, w=w: _block(y, w, w2, act, kappa), x)
                     for w in (w1, w1 + step)]
         change = jacobian[1] - jacobian[0]
+        rounding = products + EPS * (fro(jacobian[0]) + fro(jacobian[1]))
         tested = kappa * torch.linalg.vector_norm(_block(x, w1 + step, w2, act, 1) - _block(x, w1, w2, act, 1))
         assert tested / math.sqrt(n) <= kappa * g2 / math.sqrt(n) <= 3 / depth     # the engine's tested L^-1 check
         if act == "tanh":
@@ -236,19 +251,12 @@ def test_mixed_assignments_decide_each_use_from_its_descriptor():
         assert dict(d.assumptions.update_ranks)[flat] == CAP
 
 
-def test_exact_rank_flat_updates_are_certified():
-    """A declared ExactRank r: the flat gain fi - r/2 is the operator norm (claims.FLAT_UPDATE_ACTION) whatever r."""
-    for r in (Mono(), CAP, N):
-        a = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", ExactRank(r)), ("W_b", ExactRank(r))))
-        assert derive(_contraction_branch(), a).grown_operators == {"W_a": (), "W_b": ()}
-
-
 def test_gate_change_is_first_order():
     """claims.GROWN_BLOCK_JACOBIAN's scalar witness through the executed sin: its gate phi' (autograd's) changes the
     branch w2 sin(w1 x) by w2 (phi'(w1 + e) - phi'(w1)) w1, of slope -w2 w1 sin w1 at e = 0, not o(e). The forward
     difference's error is at most the Taylor remainder |w1 w2| max|phi'''| e / 2 plus the rounding of two phi' values
     (each within eps of |phi'| <= 1) over e: |w1 w2| 2 eps / e."""
-    w1, w2, e = 0.7, 1.3, 1e-7
+    w1, w2, e = 0.7, 1.3, 1e-7      # w1 + e rounds by <= eps/2 |w1 + e|: with cos's half ulp, each phi' within eps
 
     def gate(z: float) -> float:
         z = torch.tensor(z, requires_grad=True, **DOUBLE)
@@ -288,30 +296,35 @@ def _batch_one_step(optimizer, d, n: int, seed: int, lr: float = 1.0) -> torch.T
 
 @pytest.mark.parametrize("name", PINNED)
 def test_a_pinned_flat_step_reads_the_declared_rank(name):
-    """A flat step whose entries its own norm fixes: on a graph declaring one use per step the rank is read (one), and
-    the executed rank-one step's normalised RMS operator is within its tested gain (certified). Read at min(fans)
-    instead, the gain would be sqrt(n) against the executed n."""
-    d = derive_for(_declared_branch(), PINNED[name])
+    """A flat step whose entries its own norm fixes (with or without a rank cap): on a graph declaring one use per step
+    the rank is read (one), and the executed rank-one step's normalised RMS operator is within its tested gain."""
+    optimizer, _ = PINNED[name]
+    d = derive_for(_declared_branch(), optimizer)
     assert d.grown_operators["W_a"] == ()
     for n in (64, 256):
-        step = _batch_one_step(PINNED[name], d, n, seed=n)
+        step = _batch_one_step(optimizer, d, n, seed=n)
         unit = step / step.pow(2).mean().sqrt()
         assert _rms_operator(unit) <= _tested_gain(d, "W_a", n) + _svd_slack(unit)
 
 
 @pytest.mark.parametrize("name", PINNED)
-def test_a_pinned_flat_step_on_undeclared_counts_states_full_rank(name):
-    """Negative control: without declared counts the same step reads r = min(fans) and states `full_rank_gradient`,
-    the premise a rank-one step (executed: normalised RMS operator n, gain sqrt(n)) violates. A sphere's retraction
-    adds a multiple of W to its step, so there only the statement is checked."""
-    d = derive_for(_branch(), PINNED[name])
-    assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT in d.stated
-    if update_config(PINNED[name], d.graph.params["W_a"], d.params["W_a"].geometry)["sphere"]:
-        return
+def test_a_pinned_flat_step_on_undeclared_counts_states_its_rank(name):
+    """Negative control: without declared counts the step reads its counted rank and states that premise
+    (`full_rank_gradient`, or `capped_rank_gradient` under a cap)."""
+    optimizer, premise = PINNED[name]
+    d = derive_for(_branch(), optimizer)
+    assert d.grown_operators["W_a"] == () and premise in d.stated
+
+
+@pytest.mark.parametrize("name", EXECUTED_PINNED)
+def test_a_rank_one_pinned_step_breaks_its_stated_premise(name):
+    """What that premise excludes, executed: a rank-one step's normalised RMS operator is n, above its tested gain."""
+    optimizer, _ = EXECUTED_PINNED[name]
+    d = derive_for(_branch(), optimizer)
     n = 64
-    step = _batch_one_step(PINNED[name], d, n, seed=n)
+    step = _batch_one_step(optimizer, d, n, seed=n)
     unit = step / step.pow(2).mean().sqrt()
-    assert math.isclose(_tested_gain(d, "W_a", n), math.sqrt(n))
+    assert _tested_gain(d, "W_a", n) <= n / 2
     assert abs(_rms_operator(unit) - n) <= _svd_slack(unit) + n * math.sqrt(n) * EPS * 8     # 8 roundings an entry
 
 
@@ -319,7 +332,7 @@ def test_a_pinned_flat_step_on_undeclared_counts_states_full_rank(name):
 def test_a_flat_step_whose_entries_carry_the_rank_needs_no_rank_premise(transform):
     """Polar's entries carry sqrt(r) (as does a shape-fixed RMS of them): at the engine's lr its executed rank-one step
     stays within mu N^gain at r = min(fans), with no rank premise."""
-    assert not transform.pins_flat_rank and with_rank_premise(transform, ()) == ()
+    assert not transform.pins_flat_rank and with_rank_premise(transform, (), ()) == ()
     optimizer = Chain(transform, "flat")
     d = derive_for(_branch(), optimizer)
     assert d.grown_operators["W_a"] == () and FULL_RANK_GRADIENT not in d.stated
@@ -331,10 +344,12 @@ def test_a_flat_step_whose_entries_carry_the_rank_needs_no_rank_premise(transfor
 
 
 def test_a_bare_flat_declaration_states_its_rank():
-    """A bare `derive` declaring flat updates and no rank reads r = min(fans): stated, not certified; a declared rank
-    certifies."""
+    """A bare `derive` declaring flat updates solves their entries free of the rank, so the gain's counted rank is a
+    premise: `full_rank_gradient` with no rank, `capped_rank_gradient` under a declared cap or `ExactRank`."""
     d = derive(_branch(), Assumptions(update_alignment=Structure.FLAT))
     assert d.grown_operators == {"W_a": (FULL_RANK_GRADIENT,), "W_b": (FULL_RANK_GRADIENT,)}
     assert FULL_RANK_GRADIENT in d.stated
-    ranked = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", N), ("W_b", N)))
-    assert derive(_branch(), ranked).grown_operators == {"W_a": (), "W_b": ()}
+    for rank in (CAP, ExactRank(CAP), ExactRank(N)):
+        ranked = Assumptions(update_alignment=Structure.FLAT, update_ranks=(("W_a", rank), ("W_b", rank)))
+        d = derive(_contraction_branch(), ranked)
+        assert d.grown_operators == {"W_a": (CAPPED_RANK_GRADIENT,), "W_b": (CAPPED_RANK_GRADIENT,)}

@@ -98,6 +98,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
+from .calculus import flat_rank_premise
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, init_coherence, stated_for, along_axis)
@@ -5073,10 +5074,8 @@ def _growing_updates(graph: Graph) -> list[Op]:
 def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:
     """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
     maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`). A flat
-    structure no optimizer gave (a bare `derive`'s `update_alignment`) and no rank declared pins nothing: its rank
-    r = min(fans) rests on `FULL_RANK_GRADIENT` (a descriptor's transform states it where its entries need it,
-    `calculus.with_rank_premise`)."""
-    from .calculus import FULL_RANK_GRADIENT
+    structure no optimizer gave (a bare `derive`) has solved, rank-free entries: its counted rank is a premise
+    (`calculus.flat_rank_premise`)."""
     from .primitives.linear import read_fans
     branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
                 for t in op.inputs[1:]]
@@ -5088,9 +5087,8 @@ def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> lis
             continue
         how = rules.param_structure(op, a)
         reading = rules.grown_operator(*read_fans(op), how)
-        if (reading == () and how == Structure.FLAT and op.param.name not in dict(a.structures)
-                and rules.update_rank(op, a) is None):
-            reading = (FULL_RANK_GRADIENT,)
+        if reading == () and how == Structure.FLAT and op.param.name not in dict(a.structures):
+            reading = (flat_rank_premise(rules.update_rank(op, a)),)
         out.append((op, reading))
     return out
 
