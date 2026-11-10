@@ -475,9 +475,13 @@ class DeltaRule(Primitive):
         if not provenance.grows(q.dims[-1:]):
             return provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
         pq, pk = (provenance.summed_parity(s[slot], sweep.out, q.dims[-1:]) for slot in ("q", "k"))
-        coherent = q is k or not provenance.odd_product(pq, pk)
+        repeated = [provenance.repeated_along(t, q.dims[-1:], sweep.out) for t in (q, k)]    # as `Contract`'s
+        correlated = all(r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, (q, k)))
+        coherent = q is k or not provenance.odd_product(pq, pk) or correlated
         if q is k:
             reason = "an operand with itself"
+        elif correlated and any(repeated):
+            reason = f"q and k read {', '.join(sorted(set().union(*repeated)))} at several coordinates"
         elif coherent:
             reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
         else:

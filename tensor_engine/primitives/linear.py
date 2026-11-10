@@ -380,8 +380,8 @@ class Linear(Primitive):
             coherent = not provenance.odd_product(src, provenance.without_fixed(x, sweep.out, summed_side(op)))
             reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
-            # an LLN limit is deterministic; a CLT fluctuation is a Gaussian leaf of W (as the Gaussian part of W x),
-            # one fixed draw shared by every term of a later growing sum where it is of fixed size
+            # an LLN limit is deterministic; a CLT sum flips with W (its own-values flip as for a Gaussian W x), but
+            # one of fixed size is a single draw to every later growing sum: read as deterministic there
             if coherent or not provenance.grows(op.output.dims):
                 return {}
             return provenance.par_mul(provenance.without_own(x), src)

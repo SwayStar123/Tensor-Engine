@@ -247,7 +247,7 @@ class InitProvenance:
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
-    grown: dict[str, frozenset] = field(default_factory=dict)        # parameter -> the axes its size grows along
+    param_axes: dict[str, frozenset] = field(default_factory=dict)   # parameter -> the axes its size grows along
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
                                             # adding none (random biases and dropout masks are no lineage source)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
@@ -415,7 +415,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
-                         grown={name: frozenset(growing_axes(p.shape)) for name, p in graph.params.items()})
+                         param_axes={name: frozenset(growing_axes(p.shape)) for name, p in graph.params.items()})
     deterministic = set(zeros)
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
@@ -476,10 +476,10 @@ def without_fixed(parity: Mapping, out: InitProvenance, over) -> Parity:
     """The part of ``parity`` that can zero a sum over the growing dims ``over``: a parameter whose size grows along
     none of the axes they grow along is, along those, one draw shared by every term (whatever reshapes or broadcasts
     follow), so a part odd under it keeps a nonzero mean for that draw. Only those are dropped: a source growing with
-    the sum is kept even when the sum's dims do not name it (a reshape renames dims), and keys of other sources are
-    always kept (conservative: CLT)."""
+    the sum is kept even when the sum's dims do not name it (a reshape renames dims); copies of a growing source's
+    entries along the summed dims are read from lineage (`repeated_along`)."""
     axes = growing_axes(over)
-    return Parity.of(parity).without(source_mask(k for s, grown in out.grown.items() if not grown & axes
+    return Parity.of(parity).without(source_mask(k for s, grows_on in out.param_axes.items() if not grows_on & axes
                                                  for k in (s, s + OWN)))
 
 
@@ -487,6 +487,13 @@ def summed_parity(parity: Mapping, out: InitProvenance, over) -> Parity:
     """An operand's parity as a coherence verdict over the growing dims ``over`` reads it: without its pretrained
     sources (their sign flip is no symmetry of their law) and its fixed-size ones along them (`without_fixed`)."""
     return without_fixed(without_sources(parity, out.pretrained), out, over)
+
+
+def repeated_along(t: Tensor, over, out: InitProvenance) -> list[str]:
+    """The sources ``t`` reads one entry of at several coordinates of the growing dims ``over``
+    (`lineage.repeated_along`): its terms of a sum over them are correlated whatever the parities say."""
+    return sorted({k for dim in over if grows((dim,))
+                   for k in lineage.repeated_along(out.lineage[t.name], t.dims.index(dim), dim.base_size)})
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:

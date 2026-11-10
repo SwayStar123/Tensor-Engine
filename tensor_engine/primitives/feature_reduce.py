@@ -5,7 +5,7 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import lineage, provenance
+from .. import provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
@@ -196,8 +196,7 @@ class FeatureReduce(Primitive):
         if provenance.grows(over):
             read = sweep.out.lineage[x.name]
             random = read.keys() - sweep.out.inputs
-            repeated = sorted({k for dim in over if provenance.grows((dim,))
-                               for k in lineage.repeated_along(read, x.dims.index(dim), dim.base_size)})
+            repeated = provenance.repeated_along(x, over, sweep.out)
             even = random and not provenance.zero_mean(x.name, sweep.out)
             odd = ", ".join(k for k, v in xs[0].items() if v == -1)
             reason = (f"its entries read {', '.join(repeated)} at several coordinates" if repeated else

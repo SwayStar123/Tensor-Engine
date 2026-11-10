@@ -5463,7 +5463,7 @@ def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> O
 
 
 def _own_component(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> Own:
-    """``target``'s input's own component: its weight's rows, the whole output of an upstream use of the same parameter,
+    """``target``'s input's own component: its weight's rows, one term of an upstream use of the same parameter,
     carried along the tensors `provenance` marks with the weight's own key (a tensor without it has none) by
     `Primitive.own_gains` read on exponents. A stream's start, read at a typical layer, also carries what its blocks
     wrote: a fixed point of `_own_walk` within one pass per stream and one more. Where its uses (the parameter's
@@ -5517,8 +5517,8 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
     own: dict[Tensor, dict] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
-        if op.param is target.param:
-            own[op.output] = {fwd[op.output]: frozenset()}
+        if op.param is target.param:      # one term of its sum: the target's row times one input entry
+            own[op.output] = {algebra.param(op) + algebra.factor(op) + fwd[op.inputs[0]]: frozenset()}
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"
