@@ -179,8 +179,10 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
-    confirms or refutes it on the user's module; ``irreducible``: why it is a fact of the user's data or intent."""
+    derived; not part of its identity.
+
+    ``proved``: claims proving it from weaker premises in the rule's setting. ``check``: the `validate` function that
+    confirms or refutes it on the user's module. ``irreducible``: why it is a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
