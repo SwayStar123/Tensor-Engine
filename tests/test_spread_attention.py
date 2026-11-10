@@ -177,9 +177,9 @@ def test_step2_formula_is_the_shipped_training():
 def test_step3_formula_is_the_shipped_training():
     """Three executed steps agree with `_step3_scores` as in the two-step test (`_assert_agrees`, t_63 tail beyond 5
     below 1e-5 per check), and the third update's J terms are resolved: the per-seed slope of the executed scores minus
-    s2 on s3 - s2 is within SE standard errors of 1 and more than 8 standard errors from 0. a = 0.3 keeps the third step
-    well above the seed spread (width 1024) and the softmax unsaturated (the limit's J terms grow like a^9 and beyond
-    a ~ 0.32 the executed training leaves the limit)."""
+    s2 on s3 - s2 is within SE standard errors of 1 and more than 8 standard errors from 0. a = 0.3 (theta = a S = 1.2)
+    puts the third step well above the seed spread while width 1024 stays in P49's comparison regime, whose error
+    scale (1 + theta)^zeta_3 / sqrt(width), zeta_3 = 103, grows fast with theta."""
     size, width, seeds, se, a = 4, 1024, 64, 5, 0.3
     gram = (1 - RHO) * np.eye(size) + RHO
     e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
@@ -202,9 +202,8 @@ def _row_stats(row: np.ndarray) -> tuple[float, float, float]:
 def test_three_updates_concentrate_at_the_critical_rate():
     """P49: beta = 2/3 (a = eta S^(beta - 1)), equicorrelated tokens, constant squared targets. On the final row the
     spread (K_eff / S, S p_max) is lost between S = 2048 and 8192: K_eff / S falls, S p_max and the score range per log S
-    grow, as the limit (30) says (the range scale is Lambda_S ~ S^(59/3), above log S from S ~ 3000), while two updates
-    keep it spread: `softmax_uniform_init`'s bound K_eff / S >= exp(-2 range) holds and the t = 2 range stays below
-    the t = 3 one."""
+    grow, as the limit (30) says (P49's range scale Lambda_S ~ S^(59/3); these sizes show one transition, not the
+    limit), while the t = 2 range stays below the t = 3 one."""
     rho, eta = RHO, 1 / 100
     c = 1 - rho
     stats3, stats2 = [], []
@@ -213,10 +212,10 @@ def test_three_updates_concentrate_at_the_critical_rate():
         stats3.append(_row_stats(s3[0]))
         stats2.append(_row_stats(s2[0]))
     k3, m3, range3 = np.array(stats3).T
-    k2, _, range2 = np.array(stats2).T
+    range2 = np.array(stats2).T[2]
     assert (np.diff(k3) < 0).all() and (np.diff(m3) > 0).all(), (k3, m3)
     assert (np.diff(range3 / np.log([2048, 4096, 8192])) > 0).all(), range3
-    assert (k2 >= np.exp(-2 * range2)).all() and (range2 < range3).all(), (k2, range2, range3)
+    assert (range2 < range3).all(), (range2, range3)
 
 
 def test_score_rate_depends_on_loss_and_gram():

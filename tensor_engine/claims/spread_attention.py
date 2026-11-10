@@ -139,7 +139,7 @@ SOFTMAX_CONCENTRATION = Claim(
                "(3) For any unmasked key top, the mass of the unmasked keys outside A is at most sum over them of "
                "e^{s_j - s_top}; (4) the unmasked keys with s_j <= s_top - h carry mass at most (their number) "
                "e^{-h}. Witness: K = 2m keys in two types of m, scores t and 0, A the first type, top key 0: "
-               "m_A = e^t / (e^t + 1), K_eff = m (e^t + 1)^2 / (e^t^2 + 1) < |A| / m_A^2, A is a strict subset, "
+               "m_A = e^t / (e^t + 1), K_eff = m (e^t + 1)^2 / (e^(2t) + 1) < |A| / m_A^2, A is a strict subset, "
                "and the outside mass 1 / (e^t + 1) is below its bound m e^{-t}."),
     terms=(),
     lean_identity=f"""

@@ -873,14 +873,13 @@ SPREAD_ATTENTION = Stated(
     "losses with bounded initial loss derivatives |l'(0)| <= 1 and a common Lipschitz constant L on l' iff "
     "gamma < 1 / (2 beta), the boundary excluded (antipodal tokens fail there). A threshold for that class, not for "
     "each model (sharpness is not shown per Gram family; without a common L the class fails below it); beta <= 0 is "
-    "not covered. For every fixed T >= 2 (P49 (58), a bound in theta = eta keys^beta) the same class converges "
-    "if gamma < 1 / (2 beta zeta_T), zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15, zeta_3 = 103), "
-    "with no log factor when the distinct tokens are bounded in number; sufficient only (antipodal tokens fail from "
-    "gamma >= 1 / (2 beta T)). Converged scores need not spread: at beta = 2/3, equicorrelated tokens and constant "
-    "squared targets, rows p + 1 >= delta keys spread through t = 2 but concentrate at t = 3, the last row included "
-    "(rho = 1/2, eta = 1/100: K_eff / keys -> 0), at every T >= 3 even where the scores converge. Spread at every "
-    "fixed T is proved for beta <= 0 with a common L (a bounded score range) and for prefixes k >= k_0 in which every token recurs "
-    ">= delta_0 k times (P_max <= 1 / (delta_0 k), exact): facts of the rate, data and loss",
+    "not covered. For every fixed T >= 2 at beta = 2/3 (P49 (58)-(61), theta = eta keys^(2/3)) the same class "
+    "converges if gamma < 3 / (4 zeta_T), zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15, "
+    "zeta_3 = 103), with no log factor when the distinct tokens are bounded in number; sufficient only (antipodal "
+    "tokens fail from gamma >= 3 / (4 T)). Converged scores need not spread: at beta = 2/3, equicorrelated tokens and "
+    "constant squared targets, rows p + 1 >= delta keys spread through t = 2 but concentrate at t = 3, the last row "
+    "included (rho = 1/2, eta = 1/100: K_eff / keys -> 0), at every T >= 3, also along keys = n^(3 / (8 zeta_T)) "
+    "where the scores converge",
     special_cases=("softmax_uniform_init", "softmax_repeated_key_spread", "softmax_derivative_noncancellation"))
 
 KEY_COUNT_SCORE_RATE = Stated(

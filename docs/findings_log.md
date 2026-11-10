@@ -10,15 +10,15 @@ folded into `SPREAD_ATTENTION`.
 - **Refuted: spread at the critical rate for all T.** beta = 2/3 (keys^-1/3 at the sum loss, which normalises the
   two-step scores), equicorrelated tokens (rho = 1/2), constant squared targets, eta = 1/100: the third update's
   simultaneous query/key cross term gives the last row a nonconstant score profile of scale keys^(59/3), so
-  K_eff / keys -> 0 and keys P_max -> infinity on every macroscopic row, at every T >= 3, even at widths where the
-  scores converge. Through t = 2 those rows spread. The engine stated no such discharge; the
+  K_eff / keys -> 0 and keys P_max -> infinity on every macroscopic row, at every T >= 3, also along keys = n^(3 / (8 zeta_T)),
+  where the scores converge. Through t = 2 those rows spread. The engine stated no such discharge; the
   keys^-1/3 normalisation (P42) holds for two steps only. Test: the executed SGD steps on the attention graph match
   the three-step limit, which concentrates as keys grow.
-- **Comparison theorem for every fixed T.** Over realizable Grams and losses with a common L, the scores' error
-  after T steps is O((1 + theta)^zeta_T sqrt(log(S + 1) / n)), theta = eta keys^beta,
-  zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15, was e_2 = 146), without the log for boundedly many
-  distinct tokens. Sufficient
-  only: antipodal tokens fail from gamma >= 1 / (2 beta T); the sharp thresholds stay open.
+- **Comparison theorem for every fixed T.** At beta = 2/3, over realizable Grams and losses with a common L, the
+  scores' error after T steps is O_P((1 + theta)^zeta_T sqrt(log(S + 1) / n)) under P49's (57),
+  theta = eta keys^(2/3), zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15, was e_2 = 146): gamma <
+  3 / (4 zeta_T), without the log for boundedly many distinct tokens. Sufficient only: antipodal tokens fail from
+  gamma >= 3 / (4 T); the sharp thresholds stay open.
 - **Not discharged:** repeated-key spread and the one-token case need token facts the graph does not decide.
 Tests: tests/test_spread_attention.py. Lean: `softmax_score_comparison`, `softmax_concentration`.
 

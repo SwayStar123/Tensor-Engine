@@ -166,7 +166,7 @@ SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normal
                           "a common Lipschitz constant L on l'", "the boundary excluded", "not for each model",
                           "beta <= 0 is not covered")
 # P49 (pro_answers/p49.txt (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
-SPREAD_ALL_T_SCOPE = ("theta = eta keys^beta", "zeta_2 = 15", "common L", "gamma >= 1 / (2 beta T)", "beta = 2/3",
+SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamma >= 3 / (4 T)", "beta = 2/3",
                       "equicorrelated tokens", "constant squared targets", "rho = 1/2", "eta = 1/100",
                       "K_eff / keys -> 0")
 # P43 (pro_answers_compare/P43.md 4, 8; pro_answers_open/P43.md 1, 4): the smallest weight's regimes and scope
