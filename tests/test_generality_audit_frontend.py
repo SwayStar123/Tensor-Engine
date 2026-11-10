@@ -14,6 +14,8 @@ from tensor_engine.frontend import _symbolic_trace, stack_stream
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.validate import _ModuleRecorder, _node_positions
 
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)
+
 TOKENS = lambda m: (torch.randn(3, 8, m.a.in_features),)  # noqa: E731
 
 
@@ -306,7 +308,7 @@ def test_a_stack_beside_other_children_of_its_container(build, stack, siblings, 
         return next((new + name[len(old):] for old, new in rename.items() if name == old or name.startswith(old + ".")),
                     name)
 
-    derived = [parameterize(derive(t.graph), ADAM) for t in (traced, reference)]
+    derived = [parameterize(derive(t.graph), ADAM_EPS) for t in (traced, reference)]
     assert {renamed(name) for name in derived[0]} == set(derived[1])
     for name, rule in derived[0].items():      # assumption statements name the tensors they concern
         listed = derived[1][renamed(name)]
@@ -361,7 +363,7 @@ def test_parameters_and_buffers_on_a_stack_container_are_outside_its_blocks(buil
     assert traced.stack_members == {stack: ("layer0", "layer1")}
     assert all(traced.engine_name(name) == name for name in outside)
     model = build(32, 4)
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive(traced.graph), ADAM_EPS)
     groups = traced.param_groups(model, rules, {"width": 32, "depth": 4}, base_lr=1e-2)
     assert {id(p) for group in groups for p in group["params"]} == {id(p) for p in model.parameters()}
 

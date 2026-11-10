@@ -21,6 +21,8 @@ from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 from tensor_engine.norm_ball import NormBall, ball_effects
 
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)
+
 TOKENS = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 2]])      # rows 4..6 are never looked up
 
 
@@ -115,7 +117,7 @@ def test_a_gauge_multiplier_on_a_balled_table_rejects_on_the_users_module(genera
     torch.manual_seed(0)
     traced, _ = _trace(max_norm=0.5)
     derivation = derive(traced.graph, init={"embed.weight": Mono.of(width=Fraction(-1, 2))})
-    rules = parameterize(derivation, ADAM, gauge=UnitInit())
+    rules = parameterize(derivation, ADAM_EPS, gauge=UnitInit())
     model = Table(64, max_norm=0.5)
     with pytest.raises(ValueError, match="embed.weight: a parameter with a norm ball .* requires a unit multiplier"):
         if generated:

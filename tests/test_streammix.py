@@ -35,6 +35,8 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
 from tests.patching import patch_claim, without_facts
 
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)
+
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 L = Mono.of(depth=1)
@@ -812,7 +814,7 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     traced = traced_mhc()
     derivation = mhc_derivation(ADAM)
     model = MHC(64, depth=4)
-    generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3,
+    generated = generate(traced, model, parameterize(derivation, ADAM_EPS), {"width": 64, "depth": 4}, 1e-3,
                          numeric_scales=derivation.numeric_scales).load()
     constants = generated["NUMERIC_CONSTANTS"]
     assert constants
@@ -826,7 +828,7 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
     traced = traced_mhc()
     derivation = mhc_derivation(ADAM)
     with pytest.raises(ValueError, match="complete derived numeric constants"):
-        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3,
+        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM_EPS), {"width": 64, "depth": 4}, 1e-3,
                  numeric_scales={})
 
 

@@ -490,9 +490,10 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
 
     graph = _gain_before_norm(GAIN_PLACEMENTS[placement])(lambda d: () if scalar else (d,))
     assert ("s" in nd.onset(graph).unused) is invariant
-    d = derive_for(graph, ADAM)
+    adam = ADAM.with_base((0.9, 0.99), 1e-8)
+    d = derive_for(graph, adam)
     assert (d.params["s"].mu is None and set(d.unstepped) == {"s"}) is invariant
-    rules = parameterize(d, ADAM)
+    rules = parameterize(d, adam)
     s = rules["s"]
     coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
     assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER,)) is invariant

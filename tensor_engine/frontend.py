@@ -1428,15 +1428,16 @@ def _load_check_buffers(traced: Traced, model: nn.Module, engine,
 
 
 def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, float] | None = None,
-                       gm: fx.GraphModule | None = None):
+                       gm: fx.GraphModule | None = None, step_base: BaseHyperparameters = BaseHyperparameters()):
     from .torch_model import GraphModel, Shape
     from . import roles
 
-    # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
+    # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles. ``step_base``:
+    # the betas and eps its unit rules record.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
                         ONE if param.trainable else None, role=None, plain_step=True,
                         status=Status.STEPPED if param.trainable else Status.FROZEN,
-                        base=BaseHyperparameters() if param.trainable else None)
+                        base=step_base if param.trainable else None)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}

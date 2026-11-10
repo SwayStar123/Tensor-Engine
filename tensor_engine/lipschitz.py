@@ -39,6 +39,7 @@ from fractions import Fraction
 from typing import Mapping
 
 from .activations import ACTIVATIONS
+from .calculus import BaseHyperparameters
 from .claims import LIPSCHITZ_COMPOSITION
 from .norm_ball import applies_ball
 from .exponents import Mono
@@ -664,16 +665,18 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
 
 
 def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
-                   inputs: Mapping[str, float] | None = None, dtype=None) -> tuple[Certificate, object]:
+                   inputs: Mapping[str, float] | None = None, dtype=None,
+                   step_base: BaseHyperparameters = BaseHyperparameters()) -> tuple[Certificate, object]:
     """`certify` for a traced torch module (`frontend.trace`) at ``scale``: on the graph model the trace's graph check
     builds from the module's current parameters (float64), which executes the module; overflow is read at ``dtype``,
     the dtype the module executes in (default: its first floating parameter's, else torch's default; pass it for
     autocast or half execution of float32 parameters). Returns it with the certificate, for `weight_norms`; weight
-    symbols are named by the module's parameter names."""
+    symbols are named by the module's parameter names. ``step_base``: the betas and eps the model's unit rules record
+    (what an optimizer over it must declare)."""
     import torch
 
     from .frontend import _build_check_graph
-    engine, _ = _build_check_graph(traced, model, traced.ratios(scale))
+    engine, _ = _build_check_graph(traced, model, traced.ratios(scale), step_base=step_base)
     if dtype is None:
         dtype = next((p.dtype for p in model.parameters() if p.is_floating_point()), torch.get_default_dtype())
     return certify(engine, seq_len, inputs, dtype), engine

@@ -13,6 +13,8 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.init_law import ZERO_MEAN_ALPHA, base_law, rms
 
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)
+
 KEPT = ("log_bias", "slopes", "shift")
 
 
@@ -35,7 +37,7 @@ def example(model):
 @pytest.fixture(scope="module")
 def setup():
     traced = trace(Tables, example, (16, 32), {"x": "BF"})
-    return traced, parameterize(derive(traced.graph), ADAM)
+    return traced, parameterize(derive(traced.graph), ADAM_EPS)
 
 
 def base_model():
@@ -123,7 +125,7 @@ class Shifted(nn.Module):
 
 def test_kept_init_of_a_growing_fan_in_is_refused():
     traced = trace(Shifted, example, (16, 32), {"x": "BF"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive(traced.graph), ADAM_EPS)
     assert traced.base_init["lin.weight"][0] == "rescaled"
     with pytest.raises(ValueError, match="lin.weight: a use sums over a growing fan-in"):
         traced.init_(Shifted(32), rules, {"width": 32})

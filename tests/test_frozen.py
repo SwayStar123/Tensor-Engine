@@ -14,6 +14,7 @@ from tensor_engine.tp.compare import compare
 from tensor_engine.model_zoo.models import mlp
 
 n = Mono.of
+ADAM_EPS = ADAM.with_base((0.9, 0.99), 1e-8)
 
 
 def two_layer(frozen=()) -> Graph:
@@ -89,8 +90,8 @@ def test_parameterize_gives_frozen_parameters_no_optimizer_hyperparameters():
 
 def _model() -> GraphModel:
     g = lora()
-    d = derive_for(g, ADAM)
-    return GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 4, "hidden": 8, "rank": 2, "out": 3}, {"width": 1.0}, {}))
+    d = derive_for(g, ADAM_EPS)
+    return GraphModel(g, d, parameterize(d, ADAM_EPS), Shape({"in": 4, "hidden": 8, "rank": 2, "out": 3}, {"width": 1.0}, {}))
 
 
 def test_graph_model_freezes_and_param_groups_skip_frozen():
@@ -121,7 +122,7 @@ def test_frontend_reads_requires_grad():
     t = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     trainable = {name: p.trainable for name, p in t.graph.params.items()}
     assert trainable == {"fc1.weight": False, "fc1.bias": False, "fc2.weight": True}
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM_EPS), ADAM_EPS)
     model = Frozen(32)
     t.init_(model, rules, {"width": 32})                                       # the dropped zero bias stays zero
     assert torch.all(model.fc2.bias == 0)
@@ -253,7 +254,7 @@ def test_frontend_declares_pretrained_frozen_parameters():
 
 def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_parameters():
     pretrained = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
-    rules = parameterize(derive_for(pretrained.graph, ADAM), ADAM)
+    rules = parameterize(derive_for(pretrained.graph, ADAM_EPS), ADAM_EPS)
     model = Frozen(32)
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
     generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3,
