@@ -154,3 +154,53 @@ def test_no_loss_seed_cancels_the_certified_innovation():
     certified = [worst_seed_ratio(False, w) for w in (4, 16)]
     assert 0.5 < certified[0] < certified[1]
     assert worst_seed_ratio(True, 16) < 1e-9
+
+
+def centred_mean_readers() -> Graph:
+    """h = W x read by W_a and by W_b twice (one weight, so not qualifying), each output normalised over ``mid`` and
+    averaged over it into the loss; W_a's norm is a LayerNorm, W_b's RMS. mean(LayerNorm(y)) is 0 identically, so W_a
+    sends h exactly 0 while the engine reads its contribution co-leading."""
+    g = Graph()
+    k, mid = g.dim("k", base_size=2), g.dim("mid", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "h")
+    for side, kind in (("a", "layer"), ("b", "rms"), ("c", "rms")):
+        y = g.linear(h, (k, mid), f"W_{side}", shared="W_b" if side == "c" else None)
+        z = g.norm(y, f"z_{side}", gain=False, kind=kind, over=(mid,))
+        g.loss(g.feature_reduce(z, (mid,), (k,), f"m_{side}", "mean", (-1,), False))
+    return g
+
+
+def centred_mean_parts(width: int, optimizer) -> tuple[torch.Tensor, list[torch.Tensor]]:
+    """h's gradient and its contributions (W_a, W_b, W_c) at init, the loss seeding m_c with m_b's seed negated."""
+    g = centred_mean_readers()
+    d = derive_for(g, optimizer, INIT)
+    torch.manual_seed(width)
+    model = GraphModel(g, d, parameterize(d, optimizer), Shape({"in": 6, "hidden": 8, "mid": 8, "k": 2},
+                                                               {"width": width}, {}))
+    (m_a, m_b, m_c), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(2, 4, 6)})
+    s = torch.randn_like(m_b)
+    loss = (m_a * torch.randn_like(m_a)).sum() + (m_b * s).sum() - (m_c * s).sum()
+    h = recorded["h"][0]
+    parts = [torch.autograd.grad(recorded[n][0], h, torch.autograd.grad(loss, recorded[n][0], retain_graph=True)[0],
+                                 retain_graph=True)[0] for n in ("W_a", "W_b", "W_c")]
+    return torch.autograd.grad(loss, h)[0], parts
+
+
+@pytest.mark.parametrize("width", [1, 4])
+def test_the_centred_mean_readers_cancel_executed(width):
+    """The counterexample's measurement alone: W_a's contribution is exactly 0, W_b's and W_c's cancel, so h's
+    gradient vanishes while the largest contribution does not."""
+    total, (a, b, c) = centred_mean_parts(width, ADAM)
+    assert float(a.abs().max()) < 1e-6 * float(b.abs().max()) and float(b.abs().max()) > 0
+    assert float(total.norm()) < 1e-6 * float(b.norm())
+
+
+@pytest.mark.xfail(strict=True, reason="`_innovation` floors the sum at the qualifying read's derived attained size; "
+                   "here W_a's output gradient lies in LayerNorm's centring null space (mean(LN(y)) is 0 identically, "
+                   "derived Theta(1) by `FeatureReduce.init_parity`), so its executed contribution is 0 while the "
+                   "siblings W_b, W_c (one tied weight) cancel: the certificate drops h's only warning")
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_an_innovation_whose_output_gradient_is_annihilated_does_not_floor_the_sum(optimizer):
+    d = derive_for(centred_mean_readers(), optimizer, INIT)
+    assert ("grad", "h") not in d.noncancelled
+    assert h_statement(d)
