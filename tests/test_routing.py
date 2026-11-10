@@ -617,6 +617,27 @@ def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():
     parameterize(d, ADAM, training=TrainingScale())
 
 
+def test_a_use_trained_only_with_the_copies_broken_has_its_exposure_checked():
+    """W_pre's read-gate use gets a gradient only with the copies broken (identical at the block's start, the norm
+    ignores the read's scalar); its routed use is reached at the symmetric point. The gate use is trained all the same
+    (`solve._resolved`), so its dense exposure conflicts with the routed use's k / N."""
+    g = Graph()
+    d, n, vocab = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1), g.dim("vocab")
+    X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
+    xh = g.norm(X, "xh", gain=False)
+    h = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), X, n, "read"), "ln")
+    scores = g.act(g.linear(xh, n, "router", shared="W_pre"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(h, n, d, "expert"), n, g.dim("top", base_size=2), "routed")
+    g.loss(g.linear(g.add(routed, h, "out"), vocab, "head"))
+    d = derive_for(g, ADAM)
+    assert d.grad["W_pre"] is None and d.grad["router"] is not None
+    assert {"W_pre", "router"} <= d.trained_uses
+    with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
+        parameterize(d, ADAM, training=TrainingScale())
+    with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
+        parameter_schedules(d, ADAM, TrainingScale())
+
+
 @pytest.mark.parametrize("uses", ["router", ("not_a_use",)], ids=["bare str", "unknown name"])
 def test_exposures_of_names_that_are_not_parameter_uses_are_refused(uses):
     with pytest.raises(ValueError, match="not parameter uses of the graph"):
