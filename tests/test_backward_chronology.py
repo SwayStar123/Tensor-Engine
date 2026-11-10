@@ -70,9 +70,9 @@ def _ordered_graph(act: str, rho: int) -> Graph:
 
 @pytest.mark.parametrize("act, rho", [("identity", 2), ("tanh", 2), ("tanh", 1)])
 def test_an_ordered_program_lies_in_the_sandwich(act, rho):
-    """The ratio of seed means is in [1, 1 + rho + 1/n] of the CLT size at every width; the quadratic loss (g = W x)
-    attains the upper end as a ratio of expectations, E ms(W^T W x) = (1 + rho + 1/n) s^2 fan_out E ms(W x) (Wishart:
-    E (G^T G)^2 = m (m + n + 1) I, G m x n), so the band can fire. The graph's loss gradient is not given, so the engine
+    """The ratio of seed means is in [1, 1 + rho + 1/n] of the CLT size at every width (1/n: the identity case's exact
+    excess, slack for tanh); the quadratic loss (g = W x) attains the upper end as a ratio of expectations,
+    E ms(W^T W x) = (1 + rho + 1/n) s^2 fan_out E ms(W x) (Wishart: E (G^T G)^2 = m (m + n + 1) I, G m x n), so the band can fire. The graph's loss gradient is not given, so the engine
     states the reading."""
     for n in WIDTHS:
         ratio, se = _ratio_of_means([_backward_terms(n, rho, act, seed) for seed in range(SEEDS)])

@@ -1,4 +1,4 @@
-/- The deterministic core of P51 Theorem 1A (gpt-6-pro P51 (origin/pro-answers) §2.3, prompt
+/- The deterministic core of P51 Theorem 1A (gpt-6-pro P51 §2.3, prompt
    results/pro_prompts/P51_depth_uniform_sandwich.md; constants as refereed): on the event of
    Lemma 3 for the forward table (‖T s‖ ≤ (√ρ + 2√x) ‖s‖ on the forward span S) and for the fresh transpose table Ξ
    (its complement part ‖P_S^⊥ Ξ c‖² within (4√x + 4x) ‖c‖² of (1 - q) ‖c‖², q = dim S / d ≤ x), a transposed output
@@ -79,9 +79,10 @@ theorem event_errors_le (ρ x ε : ℝ) (hρ : 0 ≤ ρ) (hx : 0 ≤ x) (hε : 0
   have hx2 : 32 * √x ≤ 3 / 2 * ε := by nlinarith
   constructor <;> nlinarith [sq_nonneg ε]
 
-/-- `transpose_event_bound` is not vacuous: in F = ℝ², S = span e₀, ρ = 1, x = q = 1/2500 (condition (1.3) at
-ε = 1), T = ⟪e₀, ·⟫, Pc the projection on e₁ and Ξ c = √(1 - x) c e₁, the hypotheses hold at δ = c = 1 with
-y = e₀ + √(1 - x) e₁: both the forward part p = e₀ and the fresh part Pc (Ξ c) are nonzero. -/
+/-- `transpose_event_bound`'s hypotheses are jointly satisfiable (q a free real, not dim S / d = 1/2): in F = ℝ²,
+S = span e₀, ρ = 1, x = q = 1/2500 (condition (1.3) at ε = 1), T = ⟪e₀, ·⟫, Pc the projection on e₁ and
+Ξ c = √(1 - x) c e₁, the hypotheses hold at δ = c = 1 with y = e₀ + √(1 - x) e₁: both the forward part p = e₀ and the fresh part Pc (Ξ c)
+are nonzero. -/
 theorem event_witness :
     let e : Fin 2 → EuclideanSpace ℝ (Fin 2) := fun i => EuclideanSpace.single i 1
     let x : ℝ := 1 / 2500

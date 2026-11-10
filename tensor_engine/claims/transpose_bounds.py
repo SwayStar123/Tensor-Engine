@@ -133,8 +133,9 @@ TRANSPOSE_EVENT_CORE = Claim(
                "(adaptive Gaussian conditioning: the representation and the fresh table's law), Lemma 3 (the "
                "chi-square Gram tail with its 1/4-net, probability 2·9^r e^-u) and the union bound over sources and "
                "sites, so the event's probability 1 - δ is P51's, unformalised. Witness "
-               "(TransposeBounds.event_witness): ℝ², S = span e₀, ρ = 1, x = q = 1/2500 (condition (1.3) at "
-               "ε = 1), δ = c = 1, both p and P_S^⊥ Ξ c nonzero."),
+               "(TransposeBounds.event_witness): the hypotheses are jointly satisfiable with both p and P_S^⊥ Ξ c nonzero "
+               "(ℝ², S = span e₀, ρ = 1, δ = c = 1, x = q = 1/2500 at condition (1.3), ε = 1; q is a free real here, "
+               "not dim S / d = 1/2)."),
     terms=(),
     lean_identity="""
 (∀ {F G K : Type} [NormedAddCommGroup F] [InnerProductSpace ℝ F] [NormedAddCommGroup G] [InnerProductSpace ℝ G]
