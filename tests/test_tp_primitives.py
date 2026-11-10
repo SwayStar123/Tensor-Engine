@@ -2160,6 +2160,7 @@ def _fixed_map_model(graph, base):
     model.layout = Layout(graph, base, 1)
     model.tape = Tape(model.layout, torch.float64)
     model.ctx = None
+    model.issues = []
     return model
 
 
@@ -2526,6 +2527,7 @@ def test_spatial_max_pool_tp_tied_leading_winner_matches_torch(kind):
     tape = model.tape
 
     actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
+    assert not model.issues      # the lower order separates the tie
     torch.testing.assert_close(actual.value.coef(0), torch.ones(1, 1, 1, 1, dtype=torch.float64))
     torch.testing.assert_close(actual.value.coef(-1), torch.full((1, 1, 1, 1), 4., dtype=torch.float64))
     tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
@@ -2561,9 +2563,10 @@ def test_vectorized_max_pool_winners_match_torch(kind, config, tied):
 
     fn = torch.nn.functional.adaptive_max_pool2d if kind == "adaptive_max" else torch.nn.functional.max_pool2d
     output, expected = fn(value, return_indices=True, **config)
-    actual, shape, _ = _max_pool_winners(Series.of(value), lambda a: a, value.shape, config, kind == "adaptive_max")
+    actual, shape, _, ties = _max_pool_winners(Series.of(value), lambda a: a, value.shape, config, kind == "adaptive_max")
     assert shape == output.shape
     torch.testing.assert_close(actual.reshape_as(expected), expected)
+    assert (ties > 0) == tied      # the zeroed channel ties in every window the padding does not empty
 
 
 
@@ -3006,3 +3009,26 @@ def test_pairwise_reshape_refuses_a_physical_index():
     op.attrs["physical_index"] = (2, 1)
     with pytest.raises(NotImplementedError, match="physical index requires a physical layout"):
         of(op).limit(op, model, [node], 0, "mapped")
+
+
+def test_spatial_max_pool_tie_through_every_kept_order_takes_the_first_index_and_is_reported():
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", feature, 2, 2)
+    pooled = graph.spatial_pool(x, "pool", {"kind": "max", "kernel_size": 2}, input_shape=("batch", feature, 2, 2),
+                                input_sizes=(1, 1, 2, 2))
+    value = torch.ones(1, 1, 2, 2, dtype=torch.float64)
+    model = _fixed_map_model(graph, {"feature": 1})
+    node = Node(Series.of(value), model.act_axes(x), tuple(value.shape), "x")
+    actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
+    model.tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
+    leaf = value.clone().requires_grad_()
+    torch.nn.functional.max_pool2d(leaf, 2).backward()
+    torch.testing.assert_close(node.grad.coef(0), leaf.grad)
+    assert len(model.issues) == 1 and "tie in every kept order" in model.issues[0]

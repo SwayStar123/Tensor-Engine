@@ -78,10 +78,10 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
         flat = physical(term.coef.expand(shape)).flatten(2)
         candidates = flat.unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
         keys.append(candidates)
-    chosen, used = lexicographic_max(keys, valid)
+    chosen, used, ties = lexicographic_max(keys, valid)
     winners = indices.gather(-1, chosen).squeeze(-1)
     selection = Series({e: term for (e, term), needed in zip(value.items(), used) if needed})
-    return winners, out_shape, selection
+    return winners, out_shape, selection, ties
 
 
 def _pool(kind, value, config):
@@ -211,8 +211,11 @@ class SpatialPool(Reshape):
         config = dict(op.attrs["spatial_pool"])
         kind = config.pop("kind")
         if "max" in kind:
-            winners, out_shape, selection = _max_pool_winners(xs[0].value, source.physical, xs[0].shape, config,
-                                                             kind == "adaptive_max")
+            winners, out_shape, selection, ties = _max_pool_winners(xs[0].value, source.physical, xs[0].shape,
+                                                                    config, kind == "adaptive_max")
+            if ties:
+                model.issue(f"{name}: {ties} pooling windows tie in every kept order (broken by first index, as torch "
+                            "does; exact only if no lower order was dropped)")
 
             def pool(value):
                 physical = source.physical(value)

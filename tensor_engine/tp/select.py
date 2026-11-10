@@ -31,14 +31,16 @@ def lexicographic_order(keys: list[torch.Tensor], allowed: torch.Tensor):
 
 def lexicographic_max(keys: list[torch.Tensor], allowed: torch.Tensor):
     """First maximal coordinate under exact equality of the retained coefficients (a tie through every retained
-    order takes the first index, as torch does), and whether each key separated still-tied candidates."""
+    order takes the first index, as torch does), whether each key separated still-tied candidates, and the number of
+    rows still tied after every key. Such a tie is exact only if the series dropped no order (`Series.prune` keeps no
+    record): else a dropped order decides it and the forward value is right to the retained order, not the routing."""
     remaining, used = allowed, []
     for key in keys:
         maximum = key.masked_fill(~remaining, -torch.inf).max(-1, keepdim=True).values
         keep = remaining & (key == maximum)
         used.append(bool((remaining & ~keep).any()))
         remaining = keep
-    return remaining.to(torch.int64).argmax(-1, keepdim=True), used
+    return remaining.to(torch.int64).argmax(-1, keepdim=True), used, int((remaining.sum(-1) > 1).sum())
 
 
 def topk_mask(value: Series, k: int, dim: int, shape: tuple, allowed: torch.Tensor | None = None):

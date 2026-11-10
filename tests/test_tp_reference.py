@@ -986,3 +986,30 @@ def test_spatial_pool_inside_a_depth_stack_reference_runs_through_training(kind,
     result = run(d, base, base_depth={"stream": 2}, **CHEAP)
     assert_rows_are_compares(result, reference_rows(d, base, {"stream": 2}, **CHEAP))
     assert any(row.name == "pool" and row.quantity == "forward" for row in result.rows)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_spatial_unfold_inside_a_depth_stack_reference_runs_through_training(optimizer):
+    from tensor_engine.exponents import ONE
+
+    graph = Graph()
+    d, d_ff, taps = graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("taps")
+    embedded = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), d, "W_e")
+    stream = graph.stream(embedded, "stream", depth=Mono.of(depth=1))
+    hidden = graph.linear(graph.norm(stream, "ln"), d_ff, "W_a")
+    spatial = graph.reshape(hidden, hidden.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", d_ff, 2, 2), source_batch_axis=0)
+    windows = graph.unfold(spatial, (d_ff, taps), "unfold", {
+        "kind": "spatial", "kernel_size": (2, 2), "dilation": (1, 1), "padding": (0, 0), "stride": (1, 1),
+        "split_taps": True})
+    tokens = graph.reshape(windows, windows.dims, "tokens", order=(0, 3, 1, 2))
+    tokens.layout = ("batch", ONE, d_ff, taps)
+    averaged = graph.position_reduce(tokens, "mean", keepdim=True)
+    branch = graph.linear(graph.act(averaged, "relu", name="act"), d, "W_b")
+    out = graph.residual(stream, branch, "res")
+    graph.loss(graph.linear(graph.norm(out, "ln_f"), graph.dim("out"), "W_out"))
+    base = {"in": 16, "d_model": 16, "d_ff": 16, "taps": 4, "out": 8}
+    d = derive_in_limit_regime(graph, optimizer, base, base_depth={"stream": 2})
+    result = run(d, base, base_depth={"stream": 2}, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, {"stream": 2}, **CHEAP))
+    assert any(row.name == "unfold" and row.quantity == "forward" for row in result.rows)
