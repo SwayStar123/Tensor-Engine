@@ -102,9 +102,16 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     under muP attained and upper-only terms tie, so a non-cancellation result is the next lever. The solve and
     the desiderata witnesses still read the structural `unattained_gradients`; Muon / HyperP residual stacks
     derive no safe rule without backward alignment (unsettled: flat parts lack an operator-norm upper bound).
-  - P48 (task 114e): disjoint-support and init innovation certificates (`noncancellation.py`) cut 11 of 1549 uses;
-    the rest are residual skip + branch and fan-out ties at training scale, not graph-decidable (P48 6.4, 6.11).
-    Open: `tools/lean_imports.py` needs Batteries' oleans the module cache does not unpack.
+  - P48 (task 114e): disjoint-support and init-innovation certificates (`noncancellation.py`) cut 11 of 1549
+    `attained part not cancelled` uses. The rest are ties at training scale, which structure cannot decide (P48 6.4,
+    6.11); each needs a graph-plus-law fact, by tie site:
+    - residual skip + branch (stream -> [norm, residual], the commonest site): the branch's backward correlates with
+      the skip cotangent at >= -rho, rho < 1, per layer (P48 4.5's forcing-cone membership, a transport bound);
+    - fan-out of one tensor to several trained linears (q/k/v, gate/up, router + experts): pairwise cross moments of
+      the trained W_i^T g_i at >= -rho (`noncancel_correlated`'s premise); P39's ordered bound does not carry (6.4);
+    - gated / product sites (mul -> linears, MoE gates): P48 4.1's product moments with nonnegative thresholds and a
+      small-ball bound on the gate (6.10 refutes it without one).
+    Each is a data statistic: a check on the user's module, not a proof.
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
