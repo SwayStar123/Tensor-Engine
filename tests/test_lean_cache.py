@@ -1301,6 +1301,33 @@ def test_a_second_checkout_fetches_every_module_and_rebuilds_nothing(toy, store,
 
 
 @requires_lean
+def test_a_dependency_module_reused_from_the_cache_is_restored_where_lake_env_lean_imports_it(toy, store, tmp_path):
+    """A dependency package's module that Lake reuses from its artifact cache (its build directory lost, as for
+    Mathlib's packages on a fresh VM) gets its .olean written back, so `lake env lean` (tools/lean_imports.py,
+    tools/formalization_map.py) imports it; `-o` restores the root package's outputs only."""
+    toy("A")
+    dep = lean_cache.FORMAL / "dep"
+    (dep / "Dep").mkdir(parents=True)
+    (dep / "lakefile.toml").write_text('name = "Dep"\nenableArtifactCache = true\n\n[[lean_lib]]\nname = "Dep"\n')
+    (dep / "lean-toolchain").write_text(TOY["lean-toolchain"])
+    (dep / "Dep.lean").write_text("import Dep.X\n")
+    (dep / "Dep" / "X.lean").write_text("def x : Nat := 2\n")
+    (lean_cache.FORMAL / "lakefile.toml").write_text(TOY["lakefile.toml"] + '\n[[require]]\nname = "Dep"\npath = "dep"\n')
+    (lean_cache.FORMAL / "Toy" / "B.lean").write_text("import Toy.A\nimport Dep.X\ndef b : Nat := a + x\n")
+    assert lean_cache.lake("update", capture_output=True).returncode == 0    # the manifest gains the path package
+    assert lean_cache.build([], False) == 0
+    olean = dep / ".lake" / "build" / "lib" / "lean" / "Dep" / "X.olean"
+    assert olean.is_file()
+    shutil.rmtree(dep / ".lake" / "build")
+    assert lean_cache.build([], False) == 0
+    assert olean.is_file()
+    probe = tmp_path / "probe.lean"
+    probe.write_text("import Toy.B\n#eval b\n")
+    done = lean_cache.lake("env", "lean", str(probe), capture_output=True, text=True)
+    assert done.returncode == 0 and "3" in done.stdout, done.stdout + done.stderr
+
+
+@requires_lean
 def test_a_build_without_the_cache_leaves_a_working_build_of_real_files(toy, store):
     toy("A")
     assert lean_cache.build([], True) == 0
