@@ -1441,6 +1441,47 @@ def test_a_diluted_part_under_an_undeclared_head_keeps_the_statement():
     assert measured < float(d.delta["W_c"].get("width")) - 0.3, measured
 
 
+def _row_weighted_reader() -> Graph:
+    """y = cat(x, W_c t) along rows (cat, out), read by W over its other axis (out), then summed over the rows with
+    detached weights cat(n^-1/2 u, v): the c rows' output gradients sit n^1/2 above the h rows', and W, contracting
+    out, carries that to y's slices (W^T delta_r per row) instead of making them alike."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    n, k, cat = g.dim("h", width=1), g.dim("c"), g.dim("cat", width=1)
+    c = g.linear(g.input("t", (k, d_in), encoding="dense"), d_out, "W_c", over=(d_in,))
+    y = g.concat([g.input("x", (n, d_out), encoding="dense"), c], (cat, d_out), "y")
+    weights = g.concat([g.scale(g.input("u", n, encoding="dense"), Mono.of(width=Fraction(-1, 2)), name="uu"),
+                        g.input("v", k, encoding="dense")], (cat,), "s")
+    g.loss(g.mix(g.stop_gradient(weights, name="sd"), g.linear(y, d_in, "W", over=(d_out,)), cat, "red"))
+    return g
+
+
+@pytest.mark.xfail(strict=True, reason="solve._concat_built decides on a matrix reader that does not contract the "
+                   "concat's joined axis: its init part W^T delta_r follows the rows' output gradients, not alike")
+def test_a_reader_contracting_another_axis_keeps_the_statement():
+    """W reads y over out, not over the joined rows, so its init part is not alike over the parts: the rows'
+    downstream weights put c's slice n^1/2 above the reading. Nothing is stated, and it really fails: measured, W_c's
+    change per step grows with width above the engine's delta (its SGD lr sized by the under-read gradient)."""
+    graph = _row_weighted_reader()
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
+    (measured,) = _step_change_slopes(graph, SGD, d, ("W_c",))
+    assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+
+
+MUON_W = calculus.Assignment([(lambda p, _: p.name == "W", MUON, None), (lambda p, _: True, SGD, None)], "Muon W")
+
+
+def test_a_row_weighted_reader_without_a_declared_response_keeps_the_statement():
+    """Negative control: W on Muon (no declared column response) leaves the reading stated, and it really fails:
+    measured, W_c's change per step grows with width above the engine's delta."""
+    graph = _row_weighted_reader()
+    d = derive_for(graph, MUON_W, init_independent_of=("depth",))
+    assert INPUT_PROPORTIONAL_UPDATE in d.stated
+    (measured,) = _step_change_slopes(graph, MUON_W, d, ("W_c",))
+    assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
+
+
 def test_concat_dim_must_carry_the_parts_leading_order():
     """The joined dim's size must be the leading order of the parts' sum: a mismatch (the downstream fan-in would
     read another size than the rule's total) and parts on incomparable axes (no single power law) are refused."""
