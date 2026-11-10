@@ -264,6 +264,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
     = N ^ ({c0_grown} * (υ + γ) + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)
 """,
     regime=BACKWARD_ALIGNMENT,
+    upper_terms=(0,),       # rms(W^T g) <= fan_out rms(W) rms(g) for any W (Frobenius): alignment only attains it
     over="fan_out",
 )
 

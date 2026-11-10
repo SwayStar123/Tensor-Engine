@@ -229,22 +229,23 @@ def stream_depth_tied(op, assumptions) -> bool:
     return assumptions.depth_tied is not None and op.output.name in assumptions.depth_tied
 
 
+def below_by_constant(a, b) -> bool:
+    """Whether ``a`` is at most ``b`` on every ray, shown through their difference: also for `Affine` terms that differ
+    by a constant (the same unknowns in each); other `Affine` pairs are not shown (False)."""
+    diff = b - a
+    if isinstance(diff, Affine):
+        if diff.coeffs:
+            return False
+        diff = diff.const
+    return ONE.le(diff)
+
+
 def _prune(terms: list) -> list:
-    """Drop terms another term dominates on every ray (of two equal ones, the first is kept).
-
-    Terms are compared through their difference, so this also works on `Affine` terms that differ by a
-    constant (the same unknowns in each)."""
-    def le(a, b) -> bool:
-        diff = b - a
-        if isinstance(diff, Affine):
-            if diff.coeffs:
-                return False
-            diff = diff.const
-        return ONE.le(diff)
-
+    """Drop terms another term dominates on every ray (`below_by_constant`; of two equal ones, the first is kept)."""
     kept = []
     for i, t in enumerate(terms):
-        if any(le(t, u) and (j < i or not le(u, t)) for j, u in enumerate(terms) if j != i):
+        if any(below_by_constant(t, u) and (j < i or not below_by_constant(u, t))
+               for j, u in enumerate(terms) if j != i):
             continue
         kept.append(t)
     return kept

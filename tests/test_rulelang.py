@@ -93,6 +93,7 @@ class _Op:
 class _Ctx:
     def __init__(self, channel=rules.Channel.SHARED):
         self.channel, self.calls = channel, []
+        self.assumptions = Assumptions()        # a rule reads which regimes it is read without (`Assumptions.without`)
 
     def require_le(self, expr, bound, why):
         self.calls.append(("require", expr, why))

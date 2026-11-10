@@ -1162,6 +1162,9 @@ class Assumptions:
     route_margin_exponent: beta > 0 of the routes' margin law (`ROUTE_MARGIN`): a step r at the ranking tensor
         re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
         modelling choice, not derived.
+    without: names of `Stated` assumptions the rules read without: a reading resting on one reads its upper bound
+        free of it (`rulelang.Under.upper`, `Claim.upper_terms`), or raises `errors.NoUpperReading`; a derivation
+        still stating one raises too (`solve.derive_for`). Default (): every assumption is read.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
@@ -1186,6 +1189,7 @@ class Assumptions:
     desiderata: tuple[str, ...] = field(default=DESIDERATA, metadata=UNNAMED)
     held_selection: bool = field(default=False, metadata=UNNAMED)
     route_margin_exponent: Fraction = field(default=Fraction(1), metadata=UNNAMED)
+    without: tuple[str, ...] = field(default=(), metadata=UNNAMED)
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -1228,6 +1232,9 @@ class Assumptions:
         if beta <= 0:
             raise ValueError(f"route_margin_exponent = {beta} must be positive")
         put("route_margin_exponent", beta)
+        if isinstance(self.without, str) or not all(isinstance(name, str) for name in self.without):
+            raise ValueError(f"without must name assumptions, not {self.without!r}")
+        put("without", tuple(sorted(set(self.without))))
 
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated

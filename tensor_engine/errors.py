@@ -13,6 +13,10 @@ class CaseSplitLimitError(DerivationError):
     """The explicitly bounded desiderata search exhausted its case budget."""
 
 
+class NoUpperReading(DerivationError):
+    """A reading asked for without an assumption (`Assumptions.without`) that has no upper bound free of it."""
+
+
 class ScaleTooComplex(DerivationError):
     """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no piecewise power law of tractable size."""
 

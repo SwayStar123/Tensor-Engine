@@ -81,7 +81,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
                           Stated, Structure, attained_change_uncancelled, attained_divisors, entry_name, held,
                           name_fields, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
-from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
+from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, NoUpperReading, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, message, mono_max, mono_min, ray_label, same_on_axes, swept, sweeping,
                         vanishes_where_grows, without_axes)
@@ -2474,7 +2474,14 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     """
     from .provenance import memoized     # cycle: provenance imports solve
     with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
-        return _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+        return _read_without(_derive_for(graph, optimizer, assumptions, init_independent_of, init), assumptions)
+
+
+def _read_without(d: Derivation, assumptions: Assumptions) -> Derivation:
+    """``d``, which must state none of the assumptions it was derived without (`Assumptions.without`)."""
+    if kept := sorted({s.name for s in d.stated} & set(assumptions.without)):
+        raise NoUpperReading(f"derived without {', '.join(kept)}, the derivation still rests on it")
+    return d
 
 
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
@@ -2763,7 +2770,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
     diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    return _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+    return _read_without(_derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init,
+                                         optimizer), assumptions)
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],

@@ -28,6 +28,13 @@ from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 
 
+def probs_gradient(how):
+    """The weights' gradient dp = sum g v over the value dims with the values' common part read ``how``
+    (claims.ATTEND_BACKWARD_PROBS); aligned, Cauchy-Schwarz's bound for any g."""
+    return claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                 mean=Sum(Input(1), common_part(SUMMED, how)))
+
+
 class Attend(Primitive):
     kind = "attend"
     carries_copies = True                   # the key weights are shared by every slice of the value axes
@@ -124,9 +131,8 @@ class Attend(Primitive):
         backward=(
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
             # independent terms
-            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
-                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), probs_gradient(Str("gradient_coherence")), SUMMED,
+                  upper=probs_gradient("aligned")),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
             # training, else a common part of relative size T^-beta/2 (value_independence)
             Under((VALUES_GRADIENT_INDEPENDENCE,),
