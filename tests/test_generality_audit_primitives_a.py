@@ -2,9 +2,11 @@
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.exponents import ONE
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import SCALE
+from tensor_engine.primitives.base import SCALE, weight_gradient
+from tensor_engine.primitives.route import support_stated
 
 
 def _homogeneous_ops() -> dict:
@@ -174,16 +176,20 @@ def test_gram_roundtrip_on_a_trained_input_keeps_ws_rule():
     assert (trained.lr, trained.weight_decay) == (control.lr, control.weight_decay)
 
 
-def _routed_lookup(top) -> Graph:
+def _routed_lookup(top: str, normalize: bool) -> Graph:
+    """A lookup E_routed (vocab -> experts x d) whose rows a route selects: k / N shrinking ("top-k"), a constant
+    fraction 2 / 4 ("half"), or every member ("every")."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts, topk = g.dim("experts", base_size=1, experts=1), g.dim("topk", base_size=1)
+    experts = g.dim("experts", base_size=4, experts=1)
+    sizes = {"top-k": dict(base_size=1), "half": dict(base_size=2, experts=1)}
+    k = experts if top == "every" else g.dim("topk", **sizes[top])
     tok = g.input("tok", vocab, encoding="one_hot")
     h = g.linear(tok, d, "embed")
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
     values = g.add(g.linear(tok, (experts, d), "E_routed"), g.grouped(x, experts, d, "W_down"), "vals")
-    routed = g.route(scores, values, experts, {"top-k": topk, "every": experts}[top], "routed", normalize=top == "top-k")
+    routed = g.route(scores, values, experts, k, "routed", normalize=normalize)
     g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
     return g
 
@@ -193,22 +199,45 @@ def _row_gradient(g, d):
     return of(op).accumulations(op, d)
 
 
-def test_routed_lookup_refuses_its_row_gradient():
-    """A routed lookup's id share times k / N needs the routing's dependence on the id, which structure does not give."""
-    g = _routed_lookup("top-k")
+@pytest.mark.parametrize("normalize", [True, False])
+@pytest.mark.parametrize("top", ["top-k", "half"])
+def test_routed_lookup_refuses_its_row_gradient(top, normalize):
+    """A routed lookup's id share times k / N needs the routing's dependence on the id, which structure does not give,
+    whether k / N shrinks or is a constant fraction below one."""
+    g = _routed_lookup(top, normalize)
     with pytest.raises(NotImplementedError, match="routing's dependence on the looked-up id"):
         _row_gradient(g, derive_for(g, ADAM))
 
 
-def test_a_lookup_routed_to_every_member_keeps_the_lookup_law():
+@pytest.mark.parametrize("normalize", [True, False])
+def test_a_lookup_routed_to_every_member_keeps_the_lookup_law(normalize):
     """Exposure exactly one (k = N at every size) selects every member at every position: the routing carries no
-    dependence on the id, so the row gradient is the unrouted lookup's."""
-    g = _routed_lookup("every")
+    dependence on the id, so the row gradient is the unrouted lookup's (count, gain and lookup premises), resting
+    besides only on the route's own support statements."""
+    g = _routed_lookup("every", normalize)
+    op = next(o for o in g.ops if o.output.name == "E_routed")
     (row,) = _row_gradient(g, derive_for(g, ADAM))
     control = Graph()
     vocab, d = control.dim("vocab"), control.dim("d_model", width=1)
     h = control.linear(control.input("tok", vocab, encoding="one_hot"), d, "embed")
     control.loss(control.linear(control.norm(h, "ln_f"), vocab, "unembed"))
-    op = next(o for o in control.ops if o.output.name == "embed")
-    (expected,) = of(op).accumulations(op, derive_for(control, ADAM))
-    assert (row.what, row.length) == (expected.what, expected.length)
+    embed = next(o for o in control.ops if o.output.name == "embed")
+    (expected,) = of(embed).accumulations(embed, derive_for(control, ADAM))
+    assert (row.what, row.length, row.gain) == (expected.what, expected.length, expected.gain)
+    assert set(row.assumes) == set(expected.assumes) | set(support_stated(op))
+
+
+def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
+    """Only a primitive whose rule gives the slots a parameter multiplies at once (a norm gain's statistic) has its
+    hard count checked against them: a linear map over shrinking broadcast copies (copies ~ compression^-1, as
+    `weight_gradient` receives it) keeps its count, batch x copies."""
+    g = Graph()
+    copies, d = g.dim("copies"), g.dim("d", width=1)
+    g.loss(g.linear(g.input("x", (copies, d), encoding="dense"), g.dim("out", width=1), "W", over=(d,)))
+    derivation = derive_for(g, SGD)
+    op = next(o for o in g.ops if o.output.name == "W")
+    shrinking = Mono.of(compression=-1)
+    op.attrs["uses"] = shrinking
+    assert weight_gradient(op, derivation, shrinking).length == Mono.of(batch=1, compression=-1)
+    with pytest.raises(ValueError, match="statistic spans"):
+        weight_gradient(op, derivation, shrinking, spans=ONE)
