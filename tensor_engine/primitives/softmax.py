@@ -129,6 +129,9 @@ class Softmax(Primitive):
     def dependence(self, op):
         return Dependence()     # scores' rows read as independent: covered by its stated assumption
 
+    def logits(self, op):
+        return op.inputs[0]
+
     def invariance(self, op, out, copies):
         # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
         # without a proved fact gets none)

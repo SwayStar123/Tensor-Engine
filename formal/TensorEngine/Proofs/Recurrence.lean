@@ -11,12 +11,12 @@ import Mathlib.Algebra.Field.GeomSum
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Recurrence
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.WriteErasure
+import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
 
 open MeasureTheory ProbabilityTheory
 
@@ -73,28 +73,6 @@ theorem delta_rule_unroll_scaling_holds : delta_rule_unroll_scaling := by
   simp only [← Real.rpow_add hN]
   congr 1
   ring
-
-/-! ### delta_rule_contraction -/
-
-theorem delta_rule_contraction_identity_holds : delta_rule_contraction_identity := by
-  intro n e β amax α k x
-  have hid := erase_sq_sum (e * β) α k x
-  refine ⟨hid, decay_sq_sum_le amax α x, fun ha hc hc2 => ?_, fun ha hc hc2 => ?_⟩
-  · have hnn : 0 ≤ e * β * (2 - e * β * ∑ i, k i ^ 2) * (∑ l, k l * (α l * x l)) ^ 2 :=
-      mul_nonneg (mul_nonneg hc (by linarith)) (sq_nonneg _)
-    rw [hid]
-    linarith [decay_sq_sum_le amax α x ha]
-  · -- the transpose: decay after the erasure; the erasure alone (α = 1) does not increase the norm
-    have h1 := erase_sq_sum (e * β) (fun _ => (1 : ℝ)) k x
-    simp only [one_mul] at h1
-    have hnn : 0 ≤ e * β * (2 - e * β * ∑ i, k i ^ 2) * (∑ l, k l * x l) ^ 2 :=
-      mul_nonneg (mul_nonneg hc (by linarith)) (sq_nonneg _)
-    have hle : ∑ i, (x i - e * β * k i * ∑ l, k l * x l) ^ 2 ≤ ∑ i, x i ^ 2 := by
-      rw [h1]; linarith
-    have ham : 0 ≤ amax ^ 2 := sq_nonneg _
-    calc ∑ i, (α i * (x i - e * β * k i * ∑ l, k l * x l)) ^ 2
-        ≤ amax ^ 2 * ∑ i, (x i - e * β * k i * ∑ l, k l * x l) ^ 2 := decay_sq_sum_le amax α _ ha
-      _ ≤ amax ^ 2 * ∑ i, x i ^ 2 := mul_le_mul_of_nonneg_left hle ham
 
 theorem delta_rule_contraction_scaling_holds : delta_rule_contraction_scaling := by
   intro N b ξ s hN
