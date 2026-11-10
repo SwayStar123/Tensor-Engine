@@ -57,7 +57,7 @@ def import_commands(source: str) -> tuple[LeanImport, ...]:
     found: list[LeanImport] = []
     importing = public = False
     for token in strip_comments(source).split():
-        if token in ("meta", "all", "module"):
+        if token in ("meta", "all", "module", "prelude"):
             continue
         if token == "public":
             public = True

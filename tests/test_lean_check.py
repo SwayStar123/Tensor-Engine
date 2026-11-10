@@ -1,6 +1,8 @@
 """`tools/lean_check.py` on a tiny throwaway Lake project (two modules, no Mathlib), run with the real Lean."""
 import json
 import os
+import re
+import threading
 import shutil
 import subprocess
 import time
@@ -327,7 +329,7 @@ def test_compiler_content_is_part_of_the_identity(project, capsys, monkeypatch):
 
 def test_lean_does_not_see_the_store_credentials(project, capfd, monkeypatch):
     monkeypatch.setenv("R2_PROBE_SECRET", "hunter2-probe")
-    monkeypatch.setattr(lean_check, "READERS", ())      # the refusal would stop this probe: test the environment itself
+    monkeypatch.setattr(lean_check, "READERS", re.compile("(?!)"))      # the refusal would stop this probe: test the environment itself
     (project / "B.lean").write_text('#eval IO.getEnv "R2_PROBE_SECRET"\n')
     code = lean_check.main([str(project / "B.lean")])
     out = capfd.readouterr().out
@@ -759,19 +761,33 @@ def test_import_source_edited_between_checks_is_not_loaded(project, capsys):
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
 
 
-@pytest.mark.parametrize("token", ["include_str", "include_bytes", "IO.FS", "IO.Process", "readFile", "IO.getEnv"])
+@pytest.mark.parametrize("text", [
+    "#eval IO.FS.readFile \"x\"", "def s := \"/-\"\n#eval IO.FS.readFile \"x\"",
+    "#eval (do let t := \"--\"; IO.FS.readFile \"x\" : IO String)", "open IO in\n#eval FS.readBinFile \"x\"",
+    "open System in\n#eval FilePath.readDir \"x\"", "#eval «IO».«FS».readFile \"x\"", "def s := include_str \"x\"",
+    "run_cmd pure ()", "initialize r : Nat ← pure 0", "elab \"t\" : term => pure default",
+    "@[implemented_by f] opaque g : Nat", "-- IO.FS.readFile in a comment is refused too",
+])
 @pytest.mark.parametrize("where", ["B.lean", "A.lean"])
-def test_files_that_can_read_files_or_processes_are_refused(project, monkeypatch, capsys, token, where):
-    (project / where).write_text((project / where).read_text() + f"\n#eval {token} \"x\"\n")
+def test_files_that_can_run_code_or_read_inputs_are_refused(project, monkeypatch, capsys, text, where):
+    (project / where).write_text((project / where).read_text() + f"\n{text}\n")
     seen = fail_on_setup_file(monkeypatch)
-    with pytest.raises(SystemExit, match=f"{where}.*{token}"):
+    with pytest.raises(SystemExit, match=f"{where} names"):
         check(project, capsys)
     assert (seen, incr_state(project)) == ([], {})
 
 
-def test_a_comment_naming_a_reading_primitive_is_not_refused(project, capsys):
-    (project / "B.lean").write_text(GOOD_B + "-- include_str\n/- IO.FS -/\n")
-    assert check(project, capsys) == (0, "lean_check: saved\n")
+def test_two_checks_of_one_file_run_one_at_a_time(project, capsys):
+    check(project, capsys)
+    snap = incr_file(project)
+    done = []
+    with lean_check.filelock.FileLock(snap.with_name(snap.name + ".lock")):
+        waiting = threading.Thread(target=lambda: done.append(lean_check.main([str(project / "B.lean")])))
+        waiting.start()
+        waiting.join(3)
+        assert done == []
+    waiting.join()
+    assert done == [0]
 
 
 def test_leftovers_of_a_crashed_save_are_never_published(project, monkeypatch, capsys):
@@ -780,9 +796,8 @@ def test_leftovers_of_a_crashed_save_are_never_published(project, monkeypatch, c
     snap = incr_file(project)
     stale_dir = snap.with_name(f"{snap.name}.tmpold")
     stale_dir.mkdir()
-    leftovers = [snap.with_name(f"{snap.name}.{os.getpid()}.new"), snap.with_name(f"{snap.name}.{os.getpid()}.new.deps"),
-                 stale_dir / "snap", stale_dir / "snap.deps"]
-    for path, text in zip(leftovers, ("new", "[]", "new", "[]")):
+    leftovers = [stale_dir / "snap", stale_dir / "snap.deps"]
+    for path, text in zip(leftovers, ("new", "[]")):
         path.write_text(text)
     fake_lean(monkeypatch, 0, ())
     assert check(project, capsys, "--save") == (1, "lean_check: saved (rolled forward)\nlean_check: lean left no snapshot, old one kept\n")

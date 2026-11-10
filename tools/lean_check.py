@@ -14,8 +14,8 @@ published); after a save, a new dependency must be a pre-run import artifact or 
 
 Refused before Lean runs, whatever cannot be reproduced exactly: `moreLeanArgs`/`weakLeanArgs`, `srcDir`,
 lakefile.lean, a target behind a symlink, a `setup-file` module name or package other than the path's and the root
-package's, and any file in the target's project import closure naming `include_str`, `IO.FS`, `IO.Process`, `readFile`,
-`IO.getEnv` (elaboration could read untracked inputs). Not covered: environment outside LEAN_/LAKE_/ELAN_ and a
+package's, and any file in the target's project import closure whose raw text (comments and strings included, so
+nothing hides a use) names a way to run code or read inputs while elaborating (`READERS`). Not covered: environment outside LEAN_/LAKE_/ELAN_ and a
 file changed and restored within one run. One check per file at a time (lock file), without the R2_* credentials.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,13 +38,15 @@ import filelock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
 from tools import lean_cache, lean_identity  # noqa: E402
-from tools.lean_import_closure import imports, strip_comments  # noqa: E402
+from tools.lean_import_closure import imports  # noqa: E402
 
 FORMAL = ROOT / "formal"
 INCR = FORMAL / ".lake" / "incr"
 DISCARDED = "lean_check: inputs changed during the check; result discarded"
 UNREPRODUCIBLE = ("moreLeanArgs", "weakLeanArgs")
-READERS = ("include_str", "include_bytes", "IO.FS", "IO.Process", "readFile", "IO.getEnv")      # untracked inputs
+# evaluation, elaborators, initialisers, file inclusion and the IO / System namespaces: untracked inputs
+READERS = re.compile(r"#eval|@\[\s*init|\b(?:run_cmd|run_elab|run_meta|initialize|builtin_\w+|include_str|include_bytes|elab"
+                     r"|elab_rules|\w*Elab\w*|IO|System|unsafe\w*|implemented_by|extern)\b")
 
 
 def read_json(path: Path):
@@ -62,6 +65,8 @@ def refuse_unreproducible() -> str:
         lakefile = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as error:
         raise SystemExit(f"lean_check: lakefile.toml is invalid: {error}") from error
+    if "name" not in lakefile:
+        raise SystemExit("lean_check: lakefile.toml names no package")
     tables = [lakefile, *(t for v in lakefile.values() if isinstance(v, list) for t in v if isinstance(t, dict))]
     for table in tables:
         if (bad := [key for key in UNREPRODUCIBLE if key in table]):
@@ -82,10 +87,13 @@ def source_digests(source: Path) -> dict[str, str]:
         path = todo.pop()
         if path.as_posix() in found:
             continue
-        data = (FORMAL / path).read_bytes()
+        try:
+            data = (FORMAL / path).read_bytes()
+        except FileNotFoundError:
+            raise SystemExit(f"lean_check: {path} is missing") from None
         text = data.decode(errors="replace")
-        if (bad := [token for token in READERS if token in strip_comments(text)]):
-            raise SystemExit(f"lean_check: {path} uses {bad[0]}, which reads inputs lean_check cannot track; use `lake build`")
+        if (bad := READERS.search(text)):
+            raise SystemExit(f"lean_check: {path} names {bad[0]}, which can read inputs lean_check cannot track; use `lake build`")
         found[path.as_posix()] = hashlib.sha256(data).hexdigest()
         todo += [rel for module in imports(text) if (FORMAL / (rel := Path(*module.split(".")).with_suffix(".lean"))).is_file()]
     return found
@@ -161,6 +169,7 @@ def setup_identity(info: dict, memo: dict) -> tuple[dict, dict]:
 
 
 def lean(source: Path, *flags: str) -> int:
+    """Lean names the module from ``source``'s path relative to its working directory, as `run` checks Lake does."""
     return subprocess.run([lean_identity.lake_path(), "env", "lean", *flags, str(source)], cwd=FORMAL,
                           env=lean_identity.tool_env()).returncode
 
@@ -255,7 +264,7 @@ def main(argv: list[str]) -> int:
     name = glob.escape(snap.name)
     # concurrent checks of other files may overwrite each other's memo entries: it is only a cache
     with filelock.FileLock(snap.with_name(snap.name + ".lock")), lean_identity.memoised(FORMAL) as memo:
-        for stale in (*snap.parent.glob(f"{name}.tmp*"), *snap.parent.glob(f"{name}.*.new*")):      # of crashed saves
+        for stale in snap.parent.glob(f"{name}.tmp*"):      # of crashed saves
             (shutil.rmtree if stale.is_dir() else os.unlink)(stale)
         return run(source, snap, args.save, memo, Path(os.path.normcase(os.path.realpath(sysroot))), compiler, package)
 

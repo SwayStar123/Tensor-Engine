@@ -87,3 +87,7 @@ def test_import_commands_report_public_flag_and_skip_modifiers():
     source = "module\npublic import A -- c\nmeta import B\nimport all C D\n/- import E -/\ndef x := 1\nimport F\n"
     assert import_commands(source) == (LeanImport("A", True), LeanImport("B", False), LeanImport("C", False),
                                        LeanImport("D", False))
+
+
+def test_imports_after_prelude_are_found():
+    assert imports("prelude\nimport A\nimport B\n") == ("A", "B")
