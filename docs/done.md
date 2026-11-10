@@ -19,11 +19,11 @@
 - **Lean build cache on R2 (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
   artifact cache module by module through a private bucket (signing proxy for `lake cache get`, SigV4 uploads, 30-day
   gc); the git-branch store is gone. Fresh VM to full build 4181 s -> 248-333 s, to a one-leaf check 689 s -> 79 s.
-- **Moonshots 4 (task 106, 2026-11-09).** p29–p35 triaged on the shipped code (A/B/C with repros). tp: the loss seed
-  carries the logits' series, per-row parity sources, a shared-matrix pair and noise-decided selections reported.
-  Stated: use-sum noncancellation, two-scale selection, corrected delta-rule / exposure / transport texts. Lean: decay
-  weights (read by `effective_memory`), the write-erasure state cap (read by the erasure horizon), ordered-scales
-  top-k, the shared-matrix moment.
+- **Moonshots 4 (task 106, 2026-11-09).** p29–p35 triaged on the shipped code (A/B/C with repros), reviews addressed.
+  tp: the loss seed carries the logits' series, per-row parity sources, a shared-matrix pair refused, noise-decided
+  selections reported, smooth-map noise as a Lipschitz bound. Use-sum noncancellation stated per use (unknown counts
+  conservative), the p29 gate generalised; the state cap read by the erasure horizon; two-scale selection triggered
+  from the graph. Lean: decay weights (read by `effective_memory`), ordered-scales top-k, the shared-matrix moment.
 - **Fast tier −28 to −37 % (task 103, 2026-11-10: 39:05 -> 24:44, 51:58 -> 36:48 on a slower host).** Two process-wide
   leaks: fx's autowrap marks made every recompile register its globals in fx's patch table, so each later trace
   patched them all (a trace after `test_routing` cost 4x; `frontend._unregistered`), and experiments' `main` left

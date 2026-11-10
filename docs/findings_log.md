@@ -119,10 +119,10 @@ r^-1/2 Gaussian where execution is r^0 (p33 Thm 5.2); parity sources were per ma
 (variance 2 + 1/d, p33 Thm 3), unseen one-hot rows and never-selected router rows (p34) carried an r^0 Monte-Carlo
 mean, and the limit's top-k ordered ties by it. Master's delta rule reads a fixed-rank input's init read as a CLT
 sum (p29; fixed by #147's `Dependence.across`). C (stated wrongly or missing): `COHERENT_AVERAGE`'s mechanism
-(E[(q·k_s)v_s] is 0; coherence is the across-position fourth moment), `UNCORRELATED_SCORES` (false, not approximate,
+(E[(q·k_s)v_s] is 0; coherence is the across-position fourth moment, for independent random maps only), `UNCORRELATED_SCORES` (false, not approximate,
 where the position Gram is Θ(1)), position sums can cancel under every optimizer (p29 11A), trained keys can
 lengthen memory (p30 Thm 10), transport is along executed streams, not the sphere (p32 Thm 4.1), the default router's
-coarse margin is surely 0 (two-scale selection, p34 Thm 8), no balancer establishes balanced exposure (p35 Thm 1–2).
+coarse margin is surely 0 (two-scale selection, p34 Thm 8, only where the graph keeps unselected rows at init), no balancer establishes balanced exposure (p35 Thm 1–2).
 A: p31 (init transport tight at fixed n), the delta-rule state cap for any keys (p30 Thm 8), γ = Θ(1) bias steps (p35).
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
