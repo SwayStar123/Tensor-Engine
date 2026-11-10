@@ -758,30 +758,22 @@ BOUNDARY_AVOIDANCE = Stated(
     "evidence: where the init margin vanishes with N - k >= 2, under p25's model the k-th slot is contested by two "
     "vanishing-score members, measured with gap slopes -0.46 SGD / -0.50 Adam against -1/2 (task 95); fixed member "
     "values, a shared softmax denominator or a loss before a ranking transform keep an uncontested cutoff there "
-    "(`test_routing`'s counterexamples). On a ray where the init margin vanishes against its trained scale (the "
-    "`selection margin` diagnostic) on a fresh readout, `two-scale selection` orders that tie and is stated beside "
-    "this, in its place where it vanishes on every ray and no selection bias is unequal. Checked at init: a ranking "
+    "(`test_routing`'s counterexamples). Where `two-scale selection` holds it orders that tie: beside this, in its "
+    "place where the margin vanishes on every ray at a fixed lr along batch and duration. Checked at init: a ranking "
     "zero or identical across the members at any query (the first block's included) is refused (`DegenerateInit`; "
     "with a selection bias, while the bias is equal across members). Of p25's certificates, the Gaussian contrast is "
     "checkable only at init, the analytic score difference only partly from structure, the margin exponent not at all")
 
 TWO_SCALE_SELECTION = Stated(
     "two-scale selection",
-    "on a ray where the ranking's init vanishes against its trained scale and the ranking reads each member's own "
-    "parameter row against a shared input (checked from the graph), a never-selected member keeps its init row and a "
-    "coarse score surely 0 (the tie task 95 measured): the selection is the lexicographic top-k (bottom-k through a "
-    "decreasing map) of (coarse score, the fresh readout (U_e - U_f).h / sqrt(fan_in)), p34 Theorem 8 at fixed lr. "
-    "With a selection bias only while the bias is equal across the members (unequal, it decides coarse ties: "
-    "`boundary avoidance`). Assumed, not checked: "
-    "frozen-program convergence (p34 works it out for router SGD; Adam's requirements differ, section 7 and "
-    "Counterexample 4, so other optimizers rest on it by assumption) and the fresh fields' joint convergence with it; "
-    "the router input's trained RMS positive a.s. (eq. 44; Counterexample 7 collapses it), which gives the nonzero "
-    "limiting contrast (Lemmas 6, 9); a strict coarse cutoff wherever its tie class holds a trained row, as boundary "
-    "avoidance assumes; Lemma 5's row exclusion (a zero gradient gives a zero step; no parameter sharing, cross-row "
-    "update, score regulariser or other reader of the scores), taken to extend to a rescaling common to the "
-    "never-selected rows (a sphere retraction's, decoupled weight decay's), which scales their fresh field by one "
-    "positive factor (0 at lr * lambda = 1: `resonant base constants`) and keeps its order: not proved. Its lr -> 0 "
-    "limit differs (Propositions 17-18)",
+    "where the ranking's init vanishes against its trained scale, a member never selected keeps its init row (checked "
+    "from the graph: its own row read against a shared input, entrywise maps to the route, no other reader or use) "
+    "and coarse score 0, so the selection is the lexicographic top-k of (coarse score, fresh readout), p34 Theorem 8 "
+    "at fixed lr. With a selection bias only while it is equal across the members. Assumed: frozen-program "
+    "convergence (worked out for router SGD only), the router input's trained RMS positive, a strict coarse cutoff "
+    "where a trained row ties, and no optimizer-level cross-row operation beyond a rescaling common to the unselected "
+    "rows (a sphere retraction's, decoupled weight decay's; 0 at lr * lambda = 1: `resonant base constants`). Its "
+    "lr -> 0 limit differs (Propositions 17-18)",
     consequence=("route_two_scale",))
 
 RESONANT_BASE_CONSTANTS = Stated(

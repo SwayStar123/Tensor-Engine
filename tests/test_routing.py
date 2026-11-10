@@ -32,12 +32,13 @@ from scipy.stats import binom, poisson
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
-                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       UNSPLIT_ROUTER_UPDATE, ExactRank)
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
+                                       LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION, ROUTED_SIGN_COHERENCE,
+                                       SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTER_UPDATE, ExactRank)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Orthogonal, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
+from tensor_engine.sde import Undetermined
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import UnitInit, parameterize
 from tensor_engine.assumptions import attained_change_uncancelled
@@ -1231,7 +1232,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     (read, ray), = _margin_reads(d).items()
     vanishing = not d.delta[read.tensor].le(d.forward[read.tensor])
     assert vanishing == (ray is not None)
-    assert vanishing != pinned
+    assert (d.forward[read.tensor] == Mono()) == pinned != vanishing     # pinning holds the logits Theta(1)
     names = {s.name for s in d.stated}
     assert ("two-scale selection" in names) == vanishing
     assert ("boundary avoidance" in names) != vanishing
@@ -1287,17 +1288,40 @@ def test_a_zero_selection_bias_reads_the_scores_contrast():
     assert {"two-scale selection", "boundary avoidance"} <= names
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)
-def test_never_selected_router_rows_keep_their_init_up_to_a_common_factor(opt):
-    """`TWO_SCALE_SELECTION`'s row exclusion on the shipped optimizer (float64, one position, k = 2 of 8): over five
-    steps the rows of members never selected stay their init rows up to one factor common to them, exactly 1 for Adam
-    and Muon (a zero gradient gives a zero step) and a sphere retraction's for HyperP."""
-    traced, d = _traced_derivation(route_flips.MoE, opt)
+class _SoftmaxRouterMoE(route_flips.MoE):
+    """`route_flips.MoE` ranking a softmax of its logits, gated unnormalised: the shared denominator moves every row."""
+
+    def forward(self, x):
+        h = self.embed(x)
+        a = self.norm(h)
+        values = grouped_linear(F.gelu(grouped_linear(a, self.w_up)), self.w_down, batched=True)
+        return self.head(self.norm_f(h + route(torch.softmax(self.router(a), -1), values, self.top, normalize=False)))
+
+
+class _AuxReadMoE(route_flips.MoE):
+    """`route_flips.MoE` whose output also reads tanh of the logits through a head of its own."""
+
+    def __init__(self, width: int):
+        super().__init__(width)
+        self.aux = torch.nn.Linear(route_flips.EXPERTS, route_flips.CLASSES, bias=False)
+
+    def forward(self, x):
+        h = self.embed(x)
+        a = self.norm(h)
+        values = grouped_linear(F.gelu(grouped_linear(a, self.w_up)), self.w_down, batched=True)
+        z = self.router(a)
+        return self.head(self.norm_f(h + route(torch.sigmoid(z), values, self.top))) + self.aux(torch.tanh(z))
+
+
+def _never_selected_rows(model_class, opt):
+    """Over five steps of ``opt``'s engine rules (float64, one position, k = 2 of 8): the router rows of the members
+    never selected divided entrywise by their init rows, and the router's rule."""
+    traced, d = _traced_derivation(model_class, opt)
     rules = parameterize(d, opt)
     scale = {"width": 64}
     with route_flips.default_dtype(torch.float64):
         torch.manual_seed(0)
-        model = route_flips.MoE(64)
+        model = model_class(64)
         traced.init_(model, rules, scale)
         groups = traced.param_groups(model, rules, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
                                      optimizer=opt)
@@ -1313,9 +1337,43 @@ def test_never_selected_router_rows_keep_their_init_up_to_a_common_factor(opt):
         w = route_flips.router_weight(model).detach()
     never = [e for e in range(route_flips.EXPERTS) if e not in selected]
     assert never
-    factors = torch.stack([w[e] / w0[e] for e in never])
+    return d, torch.stack([w[e] / w0[e] for e in never]), next(r for n, r in rules.items() if n.startswith("router."))
+
+
+@pytest.mark.parametrize("model_class", [_SoftmaxRouterMoE, _AuxReadMoE], ids=["softmax", "aux reader"])
+def test_a_ranking_moving_unselected_rows_states_boundary_avoidance_alone(model_class):
+    """A softmax's shared denominator under an unnormalised gate, or another reader of the logits, gives a never-selected
+    member's row a gradient (p34 Lemma 5 fails): its margin vanishes as for `route_flips.MoE`, yet two-scale selection
+    is not stated and boundary avoidance stays; Adam moves those rows off any common factor of their init."""
+    d, factors, _ = _never_selected_rows(model_class, ADAM)
+    (_, ray), = _margin_reads(d).items()
+    names = {s.name for s in d.stated}
+    assert ray is not None and "two-scale selection" not in names and "boundary avoidance" in names
+    assert not torch.allclose(factors, factors[0, 0].expand_as(factors), rtol=1e-3, atol=0)
+
+
+def test_a_moving_lr_along_duration_states_boundary_avoidance_again():
+    """`route_flips.MoE` drops boundary avoidance for two-scale selection at a fixed lr; scheduled along duration (the
+    router's lr then moves with D, so its trained scale shrinks and the lr -> 0) the router's rule states it again."""
+    traced, d, _ = route_flips.traced_rules()
+    assert "boundary avoidance" not in {s.name for s in d.stated}
+    held, scheduled = parameterize(d, ADAM), parameterize(d, ADAM, training=route_flips.WEAK)
+    lr = scheduled[route_flips.ROUTER].lr
+    assert isinstance(lr, Undetermined) or lr.axes & {"batch", "tokens"}
+    assert BOUNDARY_AVOIDANCE in scheduled[route_flips.ROUTER].assumes
+    assert BOUNDARY_AVOIDANCE not in held[route_flips.ROUTER].assumes
+
+
+@pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)
+def test_never_selected_router_rows_keep_their_init_up_to_a_common_factor(opt):
+    """`TWO_SCALE_SELECTION`'s row exclusion on the shipped optimizer: the rows of members never selected stay their
+    init rows up to one factor common to them, exactly 1 where the router has no manifold (a zero gradient row gives a
+    zero step row: elementwise or orthogonalised) and a retraction's otherwise."""
+    d, factors, rule = _never_selected_rows(route_flips.MoE, opt)
+    router = d.params[rule.param]
+    assert "two-scale selection" in {s.name for s in d.stated}
     assert torch.allclose(factors, factors[0, 0].expand_as(factors), rtol=1e-12, atol=0)
-    assert (factors[0, 0] == 1) == (opt is not HYPERP) and 0 < factors[0, 0] <= 1
+    assert (factors[0, 0] == 1) == (opt.manifold_for(router.param, router.geometry) is None) and 0 < factors[0, 0] <= 1
 
 
 def _route_case_derivation(optimizer):

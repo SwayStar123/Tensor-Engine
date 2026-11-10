@@ -92,14 +92,30 @@ def _trained_router(op: Op) -> bool:
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[0]]))
 
 
-def _fresh_readout(t: Tensor) -> bool:
-    """Whether ranking tensor ``t`` reads each member's own parameter row against a shared input (p34 Lemma 1): a use
-    linear in its input and its parameter whose input lacks the member axis (the last), so that axis is the
-    parameter's fan-out side and a never-selected member's init row gives a fresh Gaussian readout."""
+def rows_excluded(op: Op, graph: Graph) -> bool:
+    """Whether the graph keeps a never-selected member's ranking row at its init (p34 Lemmas 1 and 5): the ranking
+    tensor (`rules.ranking_tensor`) reads each member's own parameter row against a shared input (a use linear in both
+    whose input lacks the member axis), only entrywise maps (`Primitive.scalar_function`) lead from it to the route, no
+    other op or output reads a tensor on that chain, and no other op uses the parameter. A coupling map (a softmax's
+    shared denominator) or another reader gives the unselected rows a gradient."""
     from . import of                    # cycle: the registry imports this module
-    p = t.producer
+    readers: dict[int, list[Op]] = {}
+    for o in graph.ops:
+        for t in o.inputs:
+            readers.setdefault(id(t), []).append(o)
+    ends = {id(t) for t in (*graph.loss_inputs, *graph.return_inputs)}
+    t, reader = rules.ranked(op), op
+    while True:
+        if readers.get(id(t)) != [reader] or id(t) in ends:
+            return False
+        p = t.producer
+        if p is None or p.param is not None or not of(p).order_preserving(p, t.dims[-1]):
+            break
+        if of(p).scalar_function(p) is None or len(p.inputs) != 1:
+            return False
+        t, reader = p.inputs[0], p
     return (p is not None and p.param is not None and {0, PARAM} <= set(of(p).linear_inputs(p))
-            and t.dims[-1] not in p.inputs[0].dims)
+            and t.dims[-1] not in p.inputs[0].dims and sum(o.param is p.param for o in graph.ops) == 1)
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
@@ -250,15 +266,15 @@ class Route(Primitive):
 
     def declared_regime_reads(self, op):
         """The selection margin at the ranking tensor (where a selection bias is equal across the members, as at init,
-        the order is formed there too), init against trained scale. Where it vanishes on a ray on a fresh readout
-        (`_fresh_readout`) a never-selected member's coarse score is surely 0 and the selection is two-scale (p34
-        Theorem 8), its width limit discontinuous at lr -> 0 (Propositions 17-18); a selection bias decides coarse ties
-        once unequal, so there boundary avoidance stays beside it."""
+        the order is formed there too), init against trained scale. Where it vanishes on a ray and the graph keeps the
+        unselected rows at their init (``rows_excluded``) a never-selected member's coarse score is surely 0 and the
+        selection is two-scale (p34 Theorem 8), its width limit discontinuous at lr -> 0 (Propositions 17-18); a
+        selection bias decides coarse ties once unequal, so there boundary avoidance stays beside it."""
         if not rules.reselects(op):
             return ()
         t = rules.ranking_tensor(rules.ranked(op))
         return (RegimeRead(None, "selection margin", False, ratio_of=t, diagnostic=True,
-                           vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION if _fresh_readout(t) else None),
+                           vanishing=(BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION if op.attrs["rows_excluded"] else None),
                            replaces=not op.attrs["selection_bias"]),)
 
     def stated(self, op, assumptions=None):
@@ -542,7 +558,7 @@ DENSE = "dense"
 def refresh_routed_support(graph: Graph) -> None:
     """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
     (`carried_selections`) with ``support_over`` = the group, ``support`` = k, the route's exposure and ``private_input``
-    (`member_private`), and each route with ``member_values`` (`member_values`), from the whole graph (`solve.derive`
+    (`member_private`), and each route with ``member_values`` (`member_values`) and ``rows_excluded``, from the whole graph (`solve.derive`
     re-runs it, so a consumer added after the route counts)."""
     groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
@@ -564,6 +580,7 @@ def refresh_routed_support(graph: Graph) -> None:
     for op in graph.ops:
         if op.kind == Route.kind:
             op.attrs["member_values"] = member_values(op)
+            op.attrs["rows_excluded"] = rows_excluded(op, graph)
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:

@@ -1,6 +1,7 @@
 import TensorEngine.OpsReal.Route
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import TensorEngine.Proofs.RouteFlips.FlipMoments
+import TensorEngine.Proofs.RouteFlips.TwoScale
 
 /-!
 # The executed route is the restricted softmax gate (ties `Gate.lean` to `Ops.route`)
@@ -134,17 +135,8 @@ theorem route_exp_flip_sq_moment_bounds {Ω : Type*} [MeasurableSpace Ω] {μ : 
 
 /-- Without a cutoff tie the executed selection on `exp s` is the strict top-`k` set of `s`. -/
 theorem routeSel_exp_eq_of_strictTopK {N : ℕ} (k : ℕ) (A : Finset (Fin N)) (s : Fin N → ℝ)
-    (hA : StrictTopK k A s) : Ops.routeSel (fun e => Real.exp (s e)) k none = A := by
-  have hkN : k ≤ N := hA.1 ▸ (card_le_univ A).trans_eq (Fintype.card_fin N)
-  have hsel := routeSel_exp_topK s k hkN
-  apply eq_of_subset_of_card_le _ (by rw [hsel.1, hA.1])
-  intro i hi
-  by_contra hiA
-  obtain ⟨j, hjA, hjsel⟩ : ∃ j ∈ A, j ∉ Ops.routeSel (fun e => Real.exp (s e)) k none := by
-    by_contra hn
-    push Not at hn
-    exact hiA (eq_of_subset_of_card_le hn (by rw [hsel.1, hA.1]) ▸ hi)
-  exact absurd (hsel.2 i hi j hjsel) (not_le.2 (hA.2 j hjA i hiA))
+    (hA : StrictTopK k A s) : Ops.routeSel (fun e => Real.exp (s e)) k none = A :=
+  routeSel_comp_eq_of_strictTopK k A s Real.exp Real.exp_strictMono hA
 
 /-- The flip-probability bracket for the executed selection (`Ops.routeSel` on `exp s`) when cutoff ties before or
 after the step are null (e.g. `s` and `s + u` with densities); the upper bound adds the step's tail

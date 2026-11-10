@@ -140,7 +140,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     `bounds._unattained`'s two-sided prediction where the attained part equals the change also reads it uncancelled,
     ungated by `solve.unattained_below`.
   - route flips (task 86): boundary avoidance and two-scale selection after training (stated; two-scale's row exclusion
-    is not checked from the graph: another reader of the scores or a shared router row); deviation flows
+    is checked from the graph, not an optimizer-level cross-row operation; p34 Lemma 5, eq. 44, Counterexamples 4 and
+    7; a softmax ranking renormalised over the selection, whose denominator cancels, and a per-expert trained bias are
+    under-claimed: boundary avoidance alone); deviation flows
     (`copies.flows`) are still keyed by dim name: index spaces cannot key them, as a mix with targets maps block l's
     stream space to block l+1's (multi_stream), so one stream's deviation would split per block; it needs a
     per-primitive "same copy axis" declaration (task 99), and until then a tensor with a dim named like a copy axis
