@@ -677,7 +677,7 @@ DECAY_EQUILIBRIUM = Stated(
     "c_eff = E<W,u> / (R U) = -sqrt(1 - a^2) (K_a - 1) / (2 a sqrt(K_a)) is O(sqrt(1 - a)) (`decay_coherence_certificate`). "
     "Proved for a one-pole linear step at fixed beta on an exactly scale-invariant weight (`decay_tangent_momentum`). "
     "Not implied by unbiased or independent gradient noise, low update rank, Gaussian init, or scale invariance under "
-    "sign or Adam updates: each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at a = 1 - Theta(1/N)) "
+    "sign or Adam updates (fixed eps > 0 included, `decay_adam_tangent_orbit`): each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at a = 1 - Theta(1/N)) "
     "or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous |<W_t,u_t>| / (|W_t| |u_t|) is not "
     "the criterion; c_eff (expectations) or the signed radius-weighted time average is.",
     special_cases=("decay_tangent_momentum",),

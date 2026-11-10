@@ -103,7 +103,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   - Decay equilibrium after P46: proved only for one-pole linear steps on exactly scale-invariant weights (eps-free
     norms, rare); K_a = Theta(1) for Adam / sign / Muon and eps-floored norms has no theorem (counterexamples give
     Theta(N)), and `decay step stationarity` is unproved. The uniform-noise teacher theorem (P46 item 3) and A's
-    variable-step pathwise bound are not formalised.
+    variable-step pathwise bound are not formalised, nor the open answer's Gaussian-noise teacher, burn-in, sign
+    four-cycle and invariant-sigma-field accumulation (probabilistic).
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
   - Gemma3's sandwich norms refute norm eps dominance at init (#168): the norm rule's reading fails there.

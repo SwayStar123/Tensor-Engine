@@ -364,7 +364,8 @@ Statement review (what each says; what it does not):
 - [x] decay coherence (P46, 2026-11-10; `Proofs/Decay.lean`): `decay_tangent_momentum` (scale invariance gives tangent
   gradients; one-pole linear momentum at fixed beta has K = (1+a beta)/(1-a beta), proved per use as
   `DECAY_EQUILIBRIUM_TANGENT`; exact witness in ℂ), `decay_coherence_certificate` (energy balance, c_eff from K, K's
-  attained bounds, the biased-sign witness), `decay_radius_branches` (radius with a radial share, target-decay roots)
+  attained bounds, the biased-sign witness), `decay_radius_branches` (radius with a radial share, target-decay roots), `decay_adam_tangent_orbit` (exact positive-eps Adam
+  orbit on a scale-invariant loss: tangency does not protect Adam)
 - Round 6 candidates (T7; none done in Lean; `Rotated(decay=...)` computes its spread from `gradient_spectrum.spread_exponent`, which is not a
   claim, so `tests/test_claims*.py` are unaffected):
   - [ ] majorisation of the overlaps (exact, finite size; easy): for an orthogonal O and any λ, Σ_i (Σ_j O_ij² λ_j)² ≤ Σ_j λ_j² (Jensen per row

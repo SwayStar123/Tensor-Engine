@@ -12,7 +12,8 @@ alternating updates attain both ends, so at a = 1 - d/N K_a can be Theta(N) or T
 `decay_coherence_certificate`). Unbiased noise is no protection: xi = -3 (3/4), 9 (1/4) on a sign step's gradient
 gives sign mean -1/2 and radius N/2, K_a = (N+1)/2; through the shipped Lion step at N = 16, 64 the measured K_a /
 ((N+1)/2) is 1.001 / 1.0000, against the engine's i.i.d.-gradient K_a = 1. Sign / Adam steps on scale-invariant weights
-admit K_a = Theta(N) too (not formalised here). Proved: a one-pole linear step (heavy ball, EMA) at fixed beta on
+admit K_a = Theta(N) too, fixed eps > 0 included (exact Adam orbit on log(Q_A/Q_C), `decay_adam_tangent_orbit`;
+the open answer's finite-width concentration bound (22) is wrong for a < 0 and is not used). Proved: a one-pole linear step (heavy ball, EMA) at fixed beta on
 tangent raw gradients has K = (1 + a beta)/(1 - a beta) <= (1 + beta)/(1 - beta) and c = -beta sqrt((1-a^2)/(1-a^2
 beta^2)) (`decay_tangent_momentum`); the executed heavy ball matches both to 1e-4, and K equals
 `decay_correlation_factor`'s: the induced radial share and the temporal coherence are one correction, counted once.

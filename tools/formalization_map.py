@@ -241,10 +241,11 @@ ASSUMPTION_DISPOSITIONS = {
     "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
     "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
     "decay equilibrium": "conditional modelling assumption — the update's decay-weighted coherence K_a = Theta(1); "
-    "proved for a one-pole linear step on an exactly scale-invariant weight (`decay_tangent_momentum`, the linked "
-    "special case), refuted for unbiased noise, sign and Adam updates (`decay_coherence_certificate`)",
+    "proved for a one-pole linear step on an exactly scale-invariant weight (`claims.DECAY_TANGENT_MOMENTUM`, the "
+    "linked special case), refuted for unbiased noise, sign and Adam updates (`claims.DECAY_COHERENCE_CERTIFICATE`, "
+    "`claims.DECAY_ADAM_TANGENT_ORBIT`)",
     "decay equilibrium on a scale-invariant weight": "proved where the graph decides it — an exact one-parameter gauge "
-    "and a one-pole linear step at fixed beta (`decay_tangent_momentum`)",
+    "and a one-pole linear step at fixed beta (`claims.DECAY_TANGENT_MOMENTUM`)",
     "decay step stationarity": "conditional modelling assumption, not proved — a decayed weight's update size stays at "
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "

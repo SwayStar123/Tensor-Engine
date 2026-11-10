@@ -269,6 +269,29 @@ theorem branches (q c a : ℝ) (hq0 : 0 < q) (hq1 : q < 1) (hc : |c| ≤ 1) :
     have : S ≤ 1 - q * c := (Real.sqrt_le_left h1).mpr (by nlinarith)
     linarith
 
+
+theorem adam_orbit : decay_adam_tangent_orbit_identity := by
+  intro a η ε β₁ β₂ H b ha0 ha1 hε hb10 hb11 hb20 hb21 hH hb hHeq hbeq x y gx gy mx my ux uy
+  have hsH : Real.sqrt (1 / H ^ 2) = 1 / H := by rw [← one_div_pow]; exact Real.sqrt_sq (by positivity)
+  have hsb : Real.sqrt (1 / b ^ 2) = 1 / b := by rw [← one_div_pow]; exact Real.sqrt_sq (by positivity)
+  have hβ : (1 + β₁) ≠ 0 := by linarith
+  have hεH : (1 + ε * H) ≠ 0 := by positivity
+  have hεb : (1 + ε * b) ≠ 0 := by positivity
+  have hσ : ∀ t : ℕ, ((-1 : ℝ) ^ t) ^ 2 = 1 := fun t => by rw [← pow_mul, mul_comm, pow_mul]; norm_num
+  have hσ0 : ∀ t : ℕ, (-1 : ℝ) ^ t ≠ 0 := fun t => pow_ne_zero _ (by norm_num)
+  have hH0 : H ≠ 0 := hH.ne'
+  have hb0 : b ≠ 0 := hb.ne'
+  refine ⟨fun t => ?_, fun t => ⟨?_, ?_⟩, fun t => ⟨?_, ?_⟩, fun t => ⟨?_, ?_⟩, fun t => ⟨?_, ?_⟩⟩ <;>
+    simp only [x, y, gx, gy, mx, my, ux, uy, hsH, hsb, pow_succ] <;>
+    have h := hσ t <;> have h0 := hσ0 t <;> field_simp
+  all_goals first
+    | ring_nf
+    | skip
+  all_goals first
+    | done
+    | (nlinarith [h])
+    | (linear_combination (exp := 1) h)
+
 theorem radius_identity : decay_radius_branches_identity :=
   ⟨radius, branches⟩
 
@@ -278,6 +301,7 @@ theorem decay_tangent_momentum_identity_holds : decay_tangent_momentum_identity 
 theorem decay_coherence_certificate_identity_holds : decay_coherence_certificate_identity :=
   Decay.certificate_identity
 theorem decay_radius_branches_identity_holds : decay_radius_branches_identity := Decay.radius_identity
+theorem decay_adam_tangent_orbit_identity_holds : decay_adam_tangent_orbit_identity := Decay.adam_orbit
 
 namespace Decay
 
