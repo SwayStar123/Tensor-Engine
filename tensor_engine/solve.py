@@ -60,7 +60,7 @@ import copy
 import itertools
 import math
 import re
-from functools import cached_property, reduce
+from functools import cached_property, partial, reduce
 from math import gcd
 from typing import NamedTuple
 
@@ -73,8 +73,8 @@ from .primitives.base import unknown_value
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import (LOWER_MARK, bound_sides, claim_reads, claims_used, lower_only, open_sides, regimes_read,
-                          shifted, unmarked)
+from .claims.core import (LOWER_MARK, Use, bound_sides, claim_reads, claims_used, lower_only, open_sides,
+                          regimes_read, shifted, unmarked)
 from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, input_names, sym
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_NEAR_IDENTITY,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
@@ -397,6 +397,12 @@ class Derivation(DesiderataReport):
     # case split each) where a longer search might have proved them non-binding
     proof_forms_capped: tuple[str, ...] = ()
     reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
+    # re-runs the call that derived it without the named assumptions (`safe_rule`); None: not a `derive(_for)` result
+    rederive: Callable[[tuple[str, ...]], Derivation] | None = field(default=None, init=False, repr=False,
+                                                                       compare=False)
+    upper_memo: dict | None = field(default=None, init=False, repr=False, compare=False)     # `upper_uses`
+    # `safe_rule` by assumption: the derivation, or its error's (rebuild, args)
+    safe_memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
     def settled(self) -> bool:
@@ -433,6 +439,39 @@ class Derivation(DesiderataReport):
         if axis not in self.reach:
             self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
+
+    def upper_uses(self) -> dict[str, tuple[Use, ...]]:
+        """By assumption, the logged readings of this derivation's own call (`rederive`, re-run once inside
+        `bound_sides`) whose upper side rests on it: the only ones reading without it changes."""
+        if self.upper_memo is None:
+            if self.rederive is None:
+                raise DerivationError(_NOT_DERIVED)
+            with bound_sides() as (sides, _):
+                self.rederive(())
+            self.upper_memo = {}
+            for use, upper_free in sides:
+                for stated in () if upper_free else use.stated:
+                    self.upper_memo.setdefault(stated.name, {})[use] = None
+            self.upper_memo = {name: tuple(uses) for name, uses in self.upper_memo.items()}
+        return self.upper_memo
+
+    def safe_rule(self, name: str) -> Derivation:
+        """The derivation without assumption ``name`` (`Assumptions.without`; `_read_without` checks it does not state
+        it), memoised; raises `NoUpperReading` or the re-derivation's error where none is derived."""
+        if self.rederive is None:
+            raise DerivationError(_NOT_DERIVED)
+        if name not in self.safe_memo:
+            try:
+                self.safe_memo[name] = self.rederive((name,))
+            except CertificateValidationError:
+                raise
+            except DerivationError as error:
+                self.safe_memo[name] = error.__reduce__()[:2]
+        found = self.safe_memo[name]
+        if isinstance(found, tuple):
+            rebuild, args = found
+            raise rebuild(*args) from None
+        return found
 
     @property
     def unresolved(self) -> list[str]:
@@ -976,9 +1015,8 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 
 
 class AttainedPaths(NamedTuple):
-    """`unattained_gradients`' structure: an edge (consumer, input) is attained when the consumer's output is and its
-    backward call (read at O(1)) gives that input a gradient without an unattained claim failing there
-    (`Primitive.unattained_inputs`); a use when its output is and `param_activation` reads no such claim."""
+    """`unattained_gradients`' structure: edges and uses from an attained output whose O(1) call reads no unattained
+    claim failing there (`Primitive.unattained_inputs`)."""
     weak: frozenset[str]                  # parameters with no attained use
     unattained: frozenset[Tensor]         # tensors with no attained edge in
     edges: frozenset[tuple[str, int]]     # attained edges, (output name, input index)
@@ -1233,7 +1271,8 @@ def dominance(attained, rest) -> int:
 
 
 def gradient_attainment(d: Derivation) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
-    """(weak, tied) keys of `gradient_parts` (`dominance` 2 and 1); every other gradient is attained."""
+    """(weak, tied) keys of `gradient_parts` (`dominance` 2 and 1); every other gradient is attained. Tensor-gradient
+    verdicts reach the statements only through parameters'."""
     found = {key: dominance(*lanes) for key, lanes in gradient_parts(d).items()}
     return {k for k, v in found.items() if v == 2}, {k for k, v in found.items() if v == 1}
 
@@ -2653,14 +2692,27 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     """
     from .provenance import memoized     # cycle: provenance imports solve
     with memoized(dict(init or {})):     # the parameters' stated conditions read the derivation's zero set
-        return _read_without(_derive_for(graph, optimizer, assumptions, init_independent_of, init), assumptions)
+        d = _derive_for(graph, optimizer, assumptions, init_independent_of, init)
+    rederive = partial(_called_without, derive_for, assumptions, graph=graph, optimizer=optimizer,
+                       init_independent_of=init_independent_of, init=init)
+    return _read_without(d, assumptions, rederive)
 
 
-def _read_without(d: Derivation, assumptions: Assumptions) -> Derivation:
-    """``d``, which must state none of the assumptions it was derived without (`Assumptions.without`)."""
+_NOT_DERIVED = "an evaluation of given scales (`evaluate`), not a derivation: none is re-derived"
+
+
+def _read_without(d: Derivation, assumptions: Assumptions, rederive: Callable) -> Derivation:
+    """``d``, which must state none of the assumptions it was derived without (`Assumptions.without`), given the call
+    re-deriving it (`Derivation.rederive`)."""
     if kept := sorted({s.name for s in d.stated} & set(assumptions.without)):
         raise NoUpperReading(f"derived without {', '.join(kept)}, the derivation still rests on it")
+    d.rederive = rederive
     return d
+
+
+def _called_without(call: Callable, assumptions: Assumptions, without: tuple[str, ...], **arguments) -> Derivation:
+    """``call`` at ``assumptions`` read without the assumptions ``without`` too."""
+    return call(assumptions=replace(assumptions, without=assumptions.without + without), **arguments)
 
 
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
@@ -2827,7 +2879,7 @@ def _concat_consumers(d: Derivation, optimizer, geometry) -> None:
 
 def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> None:
     """State what is read from each trained parameter's gradient that `gradient_attainment` does not certify: a weak
-    one's coefficients (with an ``optimizer``) one-sided; a tied one's, and its update, as not cancelled."""
+    one's coefficients (with an ``optimizer``) and its update one-sided; a tied one's as not cancelled."""
     if not d.settled:
         d.issues.append("gradient attainment not certified: the derivation did not settle (`gradient_parts`)")
         return
@@ -2835,7 +2887,7 @@ def _state_gradient_attainment(d: Derivation, optimizer=None, geometry=None) -> 
 
     def readers(keys) -> dict[str, tuple[str, ...]]:
         return gradient_readers(d, {name for kind, name in keys if kind == "param"}, optimizer, geometry)
-    if optimizer is not None and (one_sided := readers(weak)):
+    if one_sided := readers(weak):
         stated = one_sided_gradient_coefficients(one_sided)
         d.stated += (stated,)
         for name in one_sided:
@@ -2876,10 +2928,10 @@ def _state_uncancelled(d: Derivation, tied: dict[str, tuple[str, ...]]) -> None:
     new = attained_part_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
                                     + [f"{name}'s gradient (read by {', '.join(by)})" for name, by in tied.items()])
     old = next((s for s in d.stated if s.name == new.name), None)
-    d.stated = tuple(new if s is old else s for s in d.stated) + (() if old is not None else (new,))
+    d.stated = tuple(new if s == old else s for s in d.stated) + (() if old is not None else (new,))
     for name in sorted({p for read in reads for p in nearest_params(d.graph, read.tensor)} | set(tied)):
         held = d.param_stated.get(name, ())
-        d.param_stated[name] = tuple(new if s is old else s for s in held) + (() if old in held else (new,))
+        d.param_stated[name] = tuple(new if s == old else s for s in held) + (() if old in held else (new,))
 
 
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
@@ -2989,7 +3041,9 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     _state_gradient_attainment(d)
     from .lower_sides import state_lower_sides     # cycle: lower_sides imports solve
     state_lower_sides(d)
-    return _read_without(d, assumptions)
+    return _read_without(d, assumptions, partial(_called_without, derive, assumptions, graph=graph,
+                                                 init_independent_of=init_independent_of, init=init,
+                                                 optimizer=optimizer))
 
 
 def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -6396,10 +6450,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
 
 def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: AttainedPaths) -> list:
-    """``op``'s backward results (gradients, centered parts) on each of g's (attained part, rest). An input's whole
-    result is rest where its edge is not attained (``split``), its call reads an unattained claim for it, or the two do
-    not make up the call on the whole (a rule not additive in the gradient); in a counterfactual (`Rested`), the
-    attained part's part resting on a rested reading is rest too."""
+    """``op``'s backward results (gradients, centered parts) on each of g's (attained, rest); an input's whole result is
+    rest where its edge is cut (``split``, an unattained claim) or the lanes do not make up the whole call, and in a
+    counterfactual (`Rested`) the attained part's part resting on a rested reading is rest."""
     with claims_used() as used, _marking() as marks:
         attained = call(op, g[0], out[0]) if g[0] is not None else None
     with _marking() as rest_marks:

@@ -6,13 +6,15 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, claims, derive_for, rules
-from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION, Assumptions,
-                                       Stated)
+from tensor_engine import ADAM, MUON, SGD, claims, derive_for, parameterize, rules
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                                       TESTED_USE_NONCANCELLATION, Assumptions, Stated)
 from tensor_engine.claims.core import LOWER_MARK, bound_sides, reading_at, reading_without, regimes_read, unmarked
 from tensor_engine.errors import NoUpperReading
 from tensor_engine.exponents import ONE, Mono, axes_carried, mono_max, swept
 from tensor_engine.rulelang import DX, G, X, RuleSet, Sum, Under, semantics
+from tensor_engine.rules_data import COEFFICIENTS
+from tensor_engine.solve import evaluate_resolved
 from tests.derivation_grid import ASSUMPTIONS, GRAPHS
 
 N = Mono.of(width=1)
@@ -226,3 +228,72 @@ def test_the_aligned_gain_bounds_any_sum(size):
     for x in (rng.standard_normal(size), np.abs(rng.standard_normal(size)), np.ones(size)):
         assert abs(x.sum()) <= bound * _rms(x) * (1 + 1e-9)
     assert np.ones(size).sum() == pytest.approx(bound, rel=1e-9)
+
+
+
+def _coefficients(d, optimizer) -> dict:
+    return {(name, c): getattr(rule, c) for name, rule in parameterize(d, optimizer).items() for c in COEFFICIENTS}
+
+
+# moves: a regression pin of which assumptions move a coefficient here (the invariants hold whatever it is)
+@pytest.mark.parametrize("model, optimizer, assumptions, moves", [
+    ("attn_plain", ADAM, "indep_act_beta_half", {ACTIVATION_ALIGNMENT.name}),
+    ("mlp2_relu", MUON, "default", {BACKWARD_ALIGNMENT.name}), ("transformer", ADAM, "default", set()),
+    ("transformer", SGD, "init_grads", {COEFFICIENT_GRADIENT_INDEPENDENCE.name})])
+def test_the_safe_rule_differs_only_where_an_upper_side_is_used_and_the_maximal_rule_fails_without_it(
+        model, optimizer, assumptions, moves):
+    """Of every assumption a reading of the derivation rests on, the rule without it (`Derivation.safe_rule`) moves a
+    coefficient only if `upper_uses` names it. The maximal scales evaluated without it violate a row (or do not settle)
+    exactly where the safe scales differ; where they agree, that evaluation's gradients are the safe rule's, which
+    the coefficients moved (eps, a gradient-linear lr) are read off."""
+    with bound_sides() as (sides, _):
+        d = derive_for(GRAPHS[model](), optimizer, ASSUMPTIONS[assumptions])
+    maximal, uses = _coefficients(d, optimizer), d.upper_uses()
+
+    def evaluated(a):
+        return evaluate_resolved(d.graph, d.scales, a, d.evaluated_factors, unsettled=True)
+
+    base = evaluated(d.assumptions)
+    moved = set()
+    for name in sorted({s.name for use, _ in sides for s in use.stated}):
+        try:
+            safe = d.safe_rule(name)
+        except NoUpperReading:
+            continue
+        assert name not in {s.name for s in safe.stated}
+        if _coefficients(safe, optimizer) == maximal:
+            continue
+        moved.add(name)
+        without = evaluated(replace(d.assumptions, without=(name,)))
+        violated = not without.settled or bool(set(without.issues) - set(base.issues))
+        assert violated == (_rules(safe) != _rules(d))
+        if not violated:
+            assert {p: r.grad for p, r in safe.params.items()} == {p: r.grad for p, r in without.params.items()}
+    assert moved <= set(uses)
+    assert moved == moves
+
+
+def test_upper_uses_are_the_derivations_own_two_sided_readings():
+    """`upper_uses` re-runs the derivation's call inside `bound_sides`: exactly the readings a derive logs two-sided
+    (none replayed from a memo), by assumption."""
+    with bound_sides() as (sides, _):
+        d = derive_for(GRAPHS["attn_plain"](), ADAM, ASSUMPTIONS["indep_act_beta_half"])
+    logged = {}
+    for use, upper_free in sides:
+        for stated in () if upper_free else use.stated:
+            logged.setdefault(stated.name, set()).add(use)
+    assert logged and {name: set(uses) for name, uses in d.upper_uses().items()} == logged
+
+
+def test_an_upper_use_without_an_assumption_free_reading_derives_no_safe_rule():
+    """Of transformer/adam's two-sided readings, random backward independence has no upper bound free of it:
+    `safe_rule` raises, each time afresh from its memo."""
+    d = derive_for(GRAPHS["transformer"](), ADAM, ASSUMPTIONS["default"])
+    name = "random backward independence"
+    assert name in d.upper_uses()
+    errors = []
+    for _ in range(2):
+        with pytest.raises(NoUpperReading) as error:
+            d.safe_rule(name)
+        errors.append(error.value)
+    assert errors[0] is not errors[1] and str(errors[0]) == str(errors[1])

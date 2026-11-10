@@ -267,13 +267,16 @@ class Use(NamedTuple):
 def bound_sides(marked: bool = False):
     """(sides, marks): (`Use`, upper-free) of each reading inside resting on a regime; ``marked``: each upper-free
     reading's terms tagged with the axis ``LOWER_MARK<k>``, ``marks[k]`` its `Use` (else marks is None). Recorded rule
-    calls are not replayed inside (`rule_memo`)."""
+    calls are not replayed inside (`rule_memo`). The sides join an enclosing block's on exit."""
     found: tuple[list, list | None] = ([], [] if marked else None)
+    outer = _SIDES.get()
     token = _SIDES.set(found)
     try:
         yield found
     finally:
         _SIDES.reset(token)
+        if outer is not None:
+            outer[0].extend(found[0])
 
 
 def open_sides() -> list | None:
