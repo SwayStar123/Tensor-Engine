@@ -10,7 +10,7 @@ from torch import nn
 from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer
@@ -498,3 +498,126 @@ def test_negative_control_the_module_check_refutes_a_default_eps_the_module_atte
     assert _module_attenuation(traced, d, example) < 0.5
     found = norm_eps_dominance(UserModule(_ScaledDefaultEps, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS)
     assert found.refuted and not found.confirmed
+
+
+# ----- break-it pass #168, round 2: `validate.law_free` and `UserModule.inputs_are_data` -----
+
+ID_BASE = {"vocab": 64, "d": 32}
+
+
+def _centring_stream(eps: float, upstream: bool) -> Graph:
+    """ids -> E -> a residual stream whose block reads ``norm(s)`` and also writes ``-mean over positions(s)`` (the
+    stream re-centred per sequence); ``upstream``: the centring is done once before the stream instead, so the norm's
+    representative upstream holds the mix."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("d", width=1)
+    e = g.linear(g.input("tokens", vocab), n, "E")
+    if upstream:
+        e = g.add(e, g.scale(g.position_reduce(e, "mean", keepdim=True), ONE, "neg", base_factor=-1.0), "centred")
+    s = g.stream(e, "s", depth=Mono.of(depth=1))
+    s = g.residual(s, g.linear(g.norm(s, "ln", eps=eps), n, "W"), "res")
+    if not upstream:
+        s = g.residual(s, g.scale(g.position_reduce(s, "mean", keepdim=True), ONE, "neg", base_factor=-1.0), "centre")
+    g.loss(g.linear(s, vocab, "U"))
+    return g
+
+
+def _tied_difference(eps: float, vocab: int, mixed: bool) -> Graph:
+    """``E[a] - E[b] + 0.1`` (one tied table) -> RMSNorm: rows of ~0.01 wherever b selects a's row; ``mixed``: b is
+    not a second input but ``a``'s mean row over positions (a position mix of the ids)."""
+    g = Graph()
+    v, n = g.dim("vocab"), g.dim("d", width=1)
+    ea = g.linear(g.input("a", v), n, "E")
+    eb = (g.position_reduce(ea, "mean", keepdim=True) if mixed else
+          g.linear(g.input("b", v), n, "E_b", shared="E"))
+    x = g.offset(g.add(ea, g.scale(eb, ONE, "neg", base_factor=-1.0), "diff"), "c", value=0.1)
+    g.loss(g.linear(g.norm(x, "ln", eps=eps), v, "U"))
+    return g
+
+
+def _ids_attenuation(shipped: ShippedModel, ids: dict, seed: int = 0) -> float:
+    """The shipped model run on the given ids (one-hot, per input): over every execution of op ``ln``, the smallest
+    row ratio of its output's mean square to the same op's at eps = 0 (below 1/2: eps dominates)."""
+    from tensor_engine.primitives.norm import _normalise
+    from tensor_engine.validate import _model_and_inputs
+    d = shipped.derivation
+    (batch, seq), = {tuple(t.shape) for t in ids.values()}
+    model, inputs = _model_and_inputs(d.graph, ADAM, dict(shipped.base), {}, batch=batch, seq=seq, seed=seed,
+                                      base_depth=dict(shipped.base_depth or {}), data=None, derivation=d,
+                                      init_independent_of=())
+    model.tape = []
+    with torch.no_grad():
+        model(None, inputs={name: torch.nn.functional.one_hot(t, inputs[name].shape[-1]).to(inputs[name].dtype)
+                            for name, t in ids.items()})
+    ratios = [(_normalise(op, xs[0], None, model.ctx).pow(2).mean(-1)
+               / _normalise(op, xs[0], None, model.ctx, eps=0.0).pow(2).mean(-1)).min().item()
+              for op, _, xs, _ in model.tape if op.output.name == "ln"]
+    assert ratios
+    return min(ratios)
+
+
+def _near_constant(batch: int, seq: int, vocab: int) -> torch.Tensor:
+    """Each sequence one token repeated, its first position another token."""
+    ids = torch.randint(0, vocab, (batch, 1), generator=torch.Generator().manual_seed(0)).expand(batch, seq).clone()
+    ids[:, 0] = (ids[:, 0] + 1) % vocab
+    return ids
+
+
+@pytest.mark.xfail(strict=True, reason="validate.law_free reads the norm's upstream in the representative block "
+                                       "only: at a later executed block the stream holds earlier blocks' position "
+                                       "mixes of the ids, whose joint law decides the norm's rows")
+def test_law_free_does_not_confirm_a_norm_reading_a_stream_an_earlier_block_mixed():
+    shipped = ShippedModel(derive_for(_centring_stream(0.2, upstream=False), ADAM, init_independent_of=("depth",)),
+                           ADAM, ID_BASE, {"s": 3}, batch=4, seq=8)
+    iid = torch.randint(0, 64, (4, 8), generator=torch.Generator().manual_seed(1))
+    assert _ids_attenuation(shipped, {"tokens": iid}) > 0.5
+    assert _ids_attenuation(shipped, {"tokens": _near_constant(4, 8, 64)}) < 0.5
+    assert not norm_eps_dominance(shipped, seeds=SEEDS).confirmed
+
+
+def test_negative_control_a_position_mix_upstream_of_the_norm_leaves_it_unmeasured():
+    shipped = ShippedModel(derive_for(_centring_stream(0.2, upstream=True), ADAM, init_independent_of=("depth",)),
+                           ADAM, ID_BASE, {"s": 3}, batch=4, seq=8)
+    assert _ids_attenuation(shipped, {"tokens": _near_constant(4, 8, 64)}) < 0.5
+    found = norm_eps_dominance(shipped, seeds=SEEDS)
+    assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
+
+
+@pytest.mark.xfail(strict=True, reason="validate.law_free reads each id input's law alone: two id inputs at one "
+                                       "position are drawn independent, but their joint law (b repeating a) decides "
+                                       "a row reading both through one tied table")
+def test_law_free_does_not_confirm_a_norm_reading_two_id_inputs_jointly():
+    vocab = 4096                # the independent draws (3 seeds, 32 positions) never put b on a's row
+    shipped = ShippedModel(derive_for(_tied_difference(0.1, vocab, mixed=False), ADAM), ADAM,
+                           {"vocab": vocab, "d": 32}, batch=4, seq=8)
+    a, b = (torch.randint(0, vocab, (4, 8), generator=torch.Generator().manual_seed(k)) for k in (1, 2))
+    assert _ids_attenuation(shipped, {"a": a, "b": b}) > 0.5
+    assert _ids_attenuation(shipped, {"a": a, "b": a}) < 0.5
+    assert not norm_eps_dominance(shipped, seeds=SEEDS).confirmed
+
+
+def test_negative_control_a_tied_difference_through_a_position_mix_is_unmeasured():
+    shipped = ShippedModel(derive_for(_tied_difference(0.1, 64, mixed=True), ADAM), ADAM, ID_BASE, batch=4, seq=8)
+    assert _ids_attenuation(shipped, {"a": _near_constant(4, 8, 64)}) < 0.5
+    found = norm_eps_dominance(shipped, seeds=SEEDS)
+    assert "ln" in found.unmeasured and "joint law is not declared" in found.unmeasured["ln"] and not found.confirmed
+
+
+@pytest.mark.xfail(strict=True, reason="UserModule defaults inputs_are_data=True: the example a module is traced "
+                                       "with (shapes only) is taken as the user's declared data law, undeclared")
+def test_a_module_traced_on_a_synthetic_example_is_not_confirmed_by_default():
+    def build(width):
+        return NormMLP(width, lambda n: nn.RMSNorm(n, eps=1e-5))
+
+    def example(model):
+        return (torch.randn(8, 16),)            # a tracing example, not the user's data
+    traced = trace(build, example, (16, 32), {"x": "BF"})
+    d = derive(traced.graph)
+    model = build(traced.bases["width"])
+    traced.init_(model, parameterize(d, ADAM), dict(traced.bases))
+    with torch.no_grad():
+        x = model.up(torch.randn(8, 16) * 1e-3)             # the user's data, RMS 1e-3
+        ratio = model.norm(x).pow(2).mean(-1) / torch.nn.functional.rms_norm(x, (x.shape[-1],), model.norm.weight,
+                                                                              0.0).pow(2).mean(-1)
+    assert ratio.min().item() < 0.5
+    assert not norm_eps_dominance(UserModule(build, example, traced, d, parameterize(d, ADAM)), seeds=SEEDS).confirmed
