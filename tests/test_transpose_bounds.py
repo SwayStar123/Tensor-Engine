@@ -1,7 +1,9 @@
 """P39 (`claims.transpose_bounds`) on the executed ops at init (`torch_ops.linear`, `torch_ops.norm`, autograd): the
 ordered sandwich's upper end, a transposed use cancelled below its CLT size once its matrix's uses are out of order,
-and the radial share of a norm's output gradient at the product bound. Each limit is checked within five standard
-errors over independent draws and, where a replaced statement predicted otherwise, that prediction outside them."""
+and the radial share of a norm's output gradient at the product bound or, for a backward not built from the output,
+vanishing. The ordered sandwich and the vanishing share use their exact finite-width laws (chi-square, a bounded share);
+the other limits are checked within five standard errors over independent draws. Where a replaced statement predicted
+otherwise, that prediction lies outside the band."""
 import math
 
 import pytest
@@ -12,6 +14,12 @@ from tensor_engine.claims import (RADIAL_SHARE_BOUND, RMS_NORM_BACKWARD_LOWER_IN
                                   TRANSPOSE_UNORDERED)
 
 TRIALS, WIDTH, EPS = 32, 512, 1e-12
+TAIL = 20.0         # each exact band below fails with probability at most 2 e^-TAIL ~ 4e-9 on a correct op
+
+
+def _chi2_band(dof: int) -> tuple[float, float]:
+    """Laurent-Massart: chi2_k lies in [k - 2 sqrt(k t), k + 2 sqrt(k t) + 2 t] but with probability 2 e^-t."""
+    return dof - 2 * math.sqrt(dof * TAIL), dof + 2 * math.sqrt(dof * TAIL) + 2 * TAIL
 
 
 def _within(samples: list[float], limit: float, refuted: float | None = None) -> None:
@@ -41,7 +49,11 @@ def test_an_ordered_transposed_use_lies_in_the_sandwich_and_its_z_dot_term_can_e
     """x -> W x (fan_out = 2 fan_in) -> loss: the input gradient W^T g over its CLT size (`linear_backward_random`:
     rho ms(g)) tends to 1 + rho for g = W x (loss |W x|^2 / 2, X in the forward Gaussians' span: the sandwich's upper
     end, `transpose_sandwich`) and to 1 for a fresh readout. At rho = 2 the Z-dot term's mean square is twice the CLT
-    term's, against the replaced statement that it never exceeds it (ratio at most 2)."""
+    term's, against the replaced statement that it never exceeds it (ratio at most 2).
+
+    Exact law (rotation invariance, x independent of W; w = W x / |x|): own output, ratio = (|w|^2 + chi2_(n-1)) / n,
+    chi2_(m+n-1) / n with |w|^2 ~ chi2_m (m = rho n), mean 1 + rho - 1/n; fresh, chi2_n / n. The mean over the draws is
+    chi2_(TRIALS dof) / (TRIALS n), so it lies in `_chi2_band`."""
     rho, generator, ratios = 2.0, torch.Generator().manual_seed(0), []
     for _ in range(TRIALS):
         w = _weight(generator, int(rho * WIDTH), WIDTH)
@@ -51,9 +63,13 @@ def test_an_ordered_transposed_use_lies_in_the_sandwich_and_its_z_dot_term_can_e
         loss = (g.pow(2) / 2).sum() if readout == "own output" else (seed * g).sum()
         (grad,) = torch.autograd.grad(loss, x)
         ratios.append(_ms(grad) / (rho * _ms(seed)))
-    projected = 1.0 if readout == "own output" else 0.0
-    limit = TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=projected) / rho
-    _within(ratios, limit, refuted=2.0 if readout == "own output" else None)       # replaced: Z-dot <= CLT
+    own = readout == "own output"
+    limit = TRANSPOSE_SANDWICH.evaluate(rho=rho, projected=1.0 if own else 0.0) / rho
+    dof = int(rho * WIDTH) + WIDTH - 1 if own else WIDTH
+    assert dof / WIDTH == limit - own / WIDTH       # the finite-width mean: the limit less 1/n where X = g
+    lo, hi = (bound / (TRIALS * WIDTH) for bound in _chi2_band(TRIALS * dof))
+    assert lo <= sum(ratios) / TRIALS <= hi, (sum(ratios) / TRIALS, lo, hi)
+    assert not own or 2.0 < lo                       # replaced: Z-dot <= CLT, ratio at most 2
 
 
 @pytest.mark.parametrize("target", [2.0, 0.0])
@@ -103,3 +119,24 @@ def test_a_norm_output_gradient_at_init_reaches_the_radial_product_bound(consume
     summed = RADIAL_SHARE_BOUND.evaluate(R=float(consumers))
     _within(shares, bound, refuted=summed if consumers == 2 else 1 - uncorrelated)
     _within(kept, 1 - bound, refuted=uncorrelated)
+
+
+def test_a_backward_not_built_from_the_norm_output_has_a_vanishing_radial_share():
+    """y = RMSNorm(x) -> h = A y, loss sum h^3 / 3: the backward input h^2 depends on A's forward output, yet every
+    covariance E[xi X] = E[xi^3] = 0, so the Z-dot term and the radial share vanish (`radial_share_bound` is an upper
+    bound, not attained: a backward built from the output can, not must, make the share Theta(1)). Exact bound (e = y /
+    |y|, h = A e, C = |P_e^perp A^T h^2|^2 / |h^2|^2 ~ chi2_(n-1) independent of h): share = S^2 / (S^2 + Q C) with
+    S = sum h^3, Q = sum h^4 >= |h|^4 / n, so E share <= n E[S^2 / |h|^4] / (n - 3) = 15 n^2 / ((n + 2)(n + 4)(n - 3)).
+    The share is in [0, 1], so its variance is at most its mean: Bernstein bounds the mean over the draws."""
+    trials, n, generator, shares = 4 * TRIALS, WIDTH, torch.Generator().manual_seed(3), []
+    for _ in range(trials):
+        a = _weight(generator, n, n)
+        x = torch.randn(n, generator=generator, dtype=torch.float64, requires_grad=True)
+        y = torch_ops.norm(x, (-1,), eps=EPS)
+        (u,) = torch.autograd.grad((_linear(y, a).pow(3) / 3).sum(), y)
+        shares.append(torch.dot(u, y).item() ** 2 / (u.pow(2).sum().item() * y.pow(2).sum().item()))
+    mean = 15 * n ** 2 / ((n + 2) * (n + 4) * (n - 3))
+    # P(average - mean >= t) <= exp(-trials t^2 / (2 mean + 2 t / 3)) = e^-TAIL
+    linear = 2 * TAIL / 3
+    t = (linear + math.sqrt(linear ** 2 + 8 * trials * TAIL * mean)) / (2 * trials)
+    assert sum(shares) / trials <= mean + t < RADIAL_SHARE_BOUND.evaluate(ratios=(1.0,)), (sum(shares) / trials, t)
