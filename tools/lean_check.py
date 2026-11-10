@@ -13,10 +13,11 @@ rechecked after a load). Anything else (or a missing or malformed fingerprint) i
 time (lock file). If the compiler, an import or (after a load) the snapshot changed while Lean ran, the result is
 discarded (exit 3, nothing published): after a load by dependency content; after a save, a dependency the old snapshot
 also named must have kept its content, and a new one must be an import artifact named before the run or lie in the
-toolchain. The toolchain must be elan's (`ToolchainError`: refused, exit 2): immutable, so new files in it are not
-hashed, only the compiler is, before and after the run. Not covered: environment outside LEAN_/LAKE_/ELAN_ (PATH,
-LD_LIBRARY_PATH, ...), files read while elaborating (`include_str`, `#eval` with IO), and a file changed and restored
-within one run.
+toolchain. Before Lake runs, `lean_cache.guard_toolchain(clear=False)` refuses a toolchain elan did not install
+(immutable, so new files in it are not hashed, only the compiler is, before and after the run), one changed in place,
+and a build that `lean_cache.py build` would clear (a toolchain switch, no compiler record); it deletes nothing. Not
+covered: environment outside LEAN_/LAKE_/ELAN_ (PATH, LD_LIBRARY_PATH, ...), files read while elaborating
+(`include_str`, `#eval` with IO), and a file changed and restored within one run.
 """
 from __future__ import annotations
 
@@ -40,7 +41,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))  # this checkout, not the editable install
-from tools import lean_identity  # noqa: E402
+from tools import lean_cache, lean_identity  # noqa: E402
 
 FORMAL = ROOT / "formal"
 INCR = FORMAL / ".lake" / "incr"
@@ -245,10 +246,8 @@ def main(argv: list[str]) -> int:
     if not args.file.resolve().is_relative_to(FORMAL):
         parser.error(f"{args.file} is not under {FORMAL}")
     refuse_unreproducible()
-    try:
-        sysroot = lean_identity.elan_sysroot(lean_identity.compiler_files(FORMAL))
-    except lean_identity.ToolchainError as error:
-        parser.error(str(error))
+    lean_cache.guard_toolchain(clear=False)        # before any import is built or reused
+    sysroot = lean_identity.compiler_files(FORMAL)[0].parent.parent
     source = args.file.resolve().relative_to(FORMAL)
     snap = snapshot_path(source)
     snap.parent.mkdir(parents=True, exist_ok=True)

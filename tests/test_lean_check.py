@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.lean_runner import FORMAL, requires_lean
-from tools import lean_check, lean_identity
+from tools import lean_cache, lean_check, lean_identity
 
 pytestmark = requires_lean
 MANIFEST = {"version": "1.1.0", "packagesDir": ".lake/packages", "packages": [], "name": "Toy", "lakeDir": ".lake"}
@@ -53,10 +53,19 @@ def project(tmp_path, monkeypatch, toolchain_digests):
     (tmp_path / "A.lean").write_text("def a : Nat := 1\n")
     (tmp_path / "B.lean").write_text(GOOD_B)
     (tmp_path / "C.lean").write_text("def c : Nat := 5\n")
-    subprocess.run([lean_identity.lake_path(), "build", "A"], cwd=tmp_path, check=True)
-    monkeypatch.setattr(lean_check, "FORMAL", tmp_path)
+    for module in (lean_check, lean_cache):
+        monkeypatch.setattr(module, "FORMAL", tmp_path)
     monkeypatch.setattr(lean_check, "INCR", tmp_path / ".lake" / "incr")
+    monkeypatch.setattr(lean_cache, "BUILD", tmp_path / ".lake" / "build")
+    lean_cache.guard_toolchain()        # records the compiler before the first build, as `lean_cache.py build` does
+    subprocess.run([lean_identity.lake_path(), "build", "A"], cwd=tmp_path, check=True)
     return tmp_path
+
+
+def record_compiler(project):
+    """Record the compiler as the patched `compiler_files` now names it, as a `lean_cache.py build` with it would."""
+    _, name, digest = lean_cache.identity()
+    (project / ".lake" / "compiler.json").write_text(json.dumps({"toolchain": name, "compiler": digest}))
 
 
 def check(project, capsys, *flags):
@@ -308,9 +317,11 @@ def test_compiler_content_is_part_of_the_identity(project, capsys, monkeypatch):
     compiler.write_text("one")
     real = lean_identity.compiler_files
     monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [*real(formal), compiler])
+    record_compiler(project)
     check(project, capsys)
     assert check(project, capsys) == (0, "lean_check: loaded\n")
     compiler.write_text("two")
+    monkeypatch.setattr(lean_cache, "guard_toolchain", lambda clear: None)      # its in-place refusal has its own test
     assert check(project, capsys) == (0, "lean_check: stale-resaved\n")
     assert check(project, capsys) == (0, "lean_check: loaded\n")
 
@@ -378,6 +389,7 @@ def cached(project):
     (project / "lakefile.toml").write_text('name = "Toy"\nenableArtifactCache = true\n[[lean_lib]]\nname = "A"\n'
                                            '[[lean_lib]]\nname = "B"\n[[lean_lib]]\nname = "C"\n')
     shutil.rmtree(project / ".lake")
+    lean_cache.guard_toolchain()
     (project / "B.lean").write_text(GOOD_B.replace("a = 1", "a = a").replace("a + 1 = 2", "a = a"))
     rebuild_a(project, f"def a : Nat := {time.time_ns()}\n")       # new content: A is built here (cache hit: its own test)
     return project
@@ -503,6 +515,7 @@ def test_compiler_changed_during_a_run_discards_the_result(project, monkeypatch,
     compiler.write_text("one")
     real = lean_identity.compiler_files
     monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [*real(formal), compiler])
+    record_compiler(project)
     check(project, capsys)
     monkeypatch.setattr(lean_check, "lean", changing_lean(lambda: compiler.write_text("two")))
     assert check(project, capsys, "--save") == (3, "lean_check: saved (rolled forward)\n" + RACE_MESSAGE)
@@ -631,9 +644,11 @@ def test_a_non_elan_toolchain_is_refused_before_lean_runs(project, monkeypatch, 
 
     monkeypatch.setattr(lean_identity, "elan_sysroot", refuse)
     seen = fake_lean(monkeypatch, 0, ("", ".deps"))
+    setups = fail_on_setup_file(monkeypatch)
     with pytest.raises(SystemExit) as refused:
         check(project, capsys)
-    assert (refused.value.code, seen, incr_state(project)) == (2, [], {})
+    assert "not elan's" in str(refused.value)
+    assert (seen, setups, incr_state(project)) == ([], [], {})
 
 
 def test_a_toolchain_file_rewritten_during_a_rolled_save_publishes_nothing(project, monkeypatch, capsys, tmp_path):
@@ -647,6 +662,7 @@ def test_a_toolchain_file_rewritten_during_a_rolled_save_publishes_nothing(proje
     real = lean_identity.compiler_files
     monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [stub, *real(formal)[1:]])
     monkeypatch.setattr(lean_identity, "elan_sysroot", lambda files: files[0].parent.parent)
+    record_compiler(project)
     deps = Path(f"{incr_file(project)}.deps")
     deps.write_text(json.dumps([{"olean": str(library)}]))      # the old snapshot named it, so it must not change
     before = incr_state(project)
@@ -674,3 +690,48 @@ def test_an_unchanged_dependency_that_is_no_import_artifact_nor_in_the_toolchain
     fake_lean(monkeypatch, 0, ("", ".deps"), deps.read_text())
     assert check(project, capsys) == (3, "lean_check: stale-resaved\n" + RACE_MESSAGE)
     assert incr_state(project) == before
+
+
+def fail_on_setup_file(monkeypatch):
+    seen = []
+    monkeypatch.setattr(lean_check, "lake_setup", lambda source: seen.append(source))
+    return seen
+
+
+def test_a_compiler_changed_in_place_is_refused_before_lake_setup_file(project, monkeypatch, capsys):
+    record = project / ".lake" / "compiler.json"
+    recorded = json.loads(record.read_text())
+    record.write_text(json.dumps({**recorded, "compiler": "0" * 64}))      # same toolchain directory, other compiler
+    seen = fail_on_setup_file(monkeypatch)
+    with pytest.raises(SystemExit) as refused:
+        check(project, capsys)
+    assert "changed since the last build" in str(refused.value)
+    assert (seen, incr_state(project)) == ([], {})
+
+
+def test_a_build_without_a_compiler_record_is_refused_and_kept(project, monkeypatch, capsys):
+    (project / ".lake" / "compiler.json").unlink()
+    seen = fail_on_setup_file(monkeypatch)
+    before = sorted(p for p in (project / ".lake" / "build").rglob("*"))
+    with pytest.raises(SystemExit) as refused:
+        check(project, capsys)
+    assert "no compiler record" in str(refused.value)
+    assert (seen, sorted((project / ".lake" / "build").rglob("*"))) == ([], before)
+    assert before
+
+
+def test_a_switched_toolchain_is_refused_and_kept(project, monkeypatch, capsys):
+    record = project / ".lake" / "compiler.json"
+    record.write_text(json.dumps({**json.loads(record.read_text()), "toolchain": "other"}))
+    with pytest.raises(SystemExit) as refused:
+        check(project, capsys)
+    assert "toolchain changed" in str(refused.value)
+    assert (project / ".lake" / "build").exists()
+
+
+def test_the_normal_path_keeps_the_compiler_record(project, capsys):
+    record = project / ".lake" / "compiler.json"
+    before = record.read_text()
+    assert check(project, capsys) == (0, "lean_check: saved\n")
+    assert check(project, capsys) == (0, "lean_check: loaded\n")
+    assert record.read_text() == before
