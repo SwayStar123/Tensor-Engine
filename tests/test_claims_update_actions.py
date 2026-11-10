@@ -1,7 +1,8 @@
 """Area UpdateActions (tensor_engine/claims/update_actions.py): the update structures' actions on a layer's input and
 changes, from the executed optimizers, without independence.
 
-No engine rule computes from these claims (no exponent reading). The tests check, float64 on CPU:
+No engine rule computes a number from these claims (no exponent reading); `Orthogonal.capture_entailed` cites
+`muon_frobenius_bound` (a) to drop two statements. The tests check, float64 on CPU:
   * the Lean objects transcribe the executed code: `mom1` / `mom2` / `adamDir` / `lionDir` / `sgdBuf` are
     `calculus.Elementwise.execute` / `_lion` / `_sgd` step by step, and `Ops.orthogonalise` is `newton_schulz.orthogonalise`
     (the Lean op itself is differential-tested in tests/test_lean_differential_updates.py);
@@ -31,7 +32,7 @@ from tensor_engine.claims import (ADAM_ACTIONS, ADAM_DIRECTION_BOUND, BOUNDED_MA
                                   UPDATE_GAINS_COVER)
 from tensor_engine.claims.updates import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
-from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
+from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.calculus import Elementwise, Identity
 
@@ -281,6 +282,10 @@ def _frobenius_constants():
     return int(num) / int(den), float(base)
 
 
+def test_frobenius_claim_constant_is_the_executed_leading_coefficient():
+    assert _frobenius_constants()[1] == NEWTON_SCHULZ[0]
+
+
 def _frobenius_cases(rng, m, n):
     r = min(m, n)
     U, _ = np.linalg.qr(rng.standard_normal((m, r)))
@@ -308,7 +313,10 @@ def test_muon_frobenius_bound_every_input():
                     assert f2 <= base ** (2 * steps)
                     worst_a = max(worst_a, f2 / (op ** 2 * min(m, n)))
                     worst_b = max(worst_b, f2 / base ** (2 * steps))
-    assert worst_a > 0.3 and worst_b > 0.5 * base ** -2         # (a) is nearly attained by flat spectra; (b) at one step
+    lo, hi = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("lo", "hi"))
+    # a (1, 1) input after 5 steps has its one singular value in [lo, hi]: (a) is reached to (lo/hi)^2 (hi = op); at
+    # one step it is poly(s) > poly(1) for the normalised s < 1: (b) is reached to (poly(1) / base)^2
+    assert worst_a > (lo / op) ** 2 and worst_b > (float(newton_schulz_polynomial(1.0)) / base) ** 2
 
 
 @pytest.mark.parametrize("size", [512, 2000])
@@ -325,14 +333,14 @@ def test_muon_frobenius_bound_flat_spectrum_large(size):
 
 def test_muon_frobenius_bound_band_count():
     """(b)'s reading: a flat normalised spectrum of rank r has all r directions in the band [lo, hi] only up to
-    r <= a^(2K) / lo^2, and the bound is the right order (the last in-band rank is within 100x of it)."""
+    r <= a^(2K) / lo^2, and the bound is the right order (the last in-band rank is within 2x of it)."""
     _, base = _frobenius_constants()
     lo = float(NEWTON_SCHULZ_BAND.value("lo"))
     cap = base ** (2 * NEWTON_SCHULZ_STEPS) / lo ** 2
     ranks = np.unique(np.logspace(0, 7, 400).astype(np.int64))
     in_band = np.array([bool(newton_schulz_polynomial(1.0 / math.sqrt(r)) >= lo) for r in ranks])
     assert not in_band[ranks > cap].any()
-    assert in_band[0] and ranks[in_band].max() >= cap / 100
+    assert in_band[0] and ranks[in_band].max() >= cap / 2
 
 
 # ----- the shipped optimizer's steps satisfy the proved bounds -----------------------------------------------------

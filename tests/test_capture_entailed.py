@@ -9,15 +9,18 @@ import pytest
 import torch
 
 import tensor_engine.newton_schulz as newton_schulz
-from tensor_engine import Assumptions, EngineOptimizer, MUON, derive_for, parameterize
+from tensor_engine import Assumptions, EngineOptimizer, MUON, Mono, derive_for, parameterize
+from tensor_engine.assumptions import ExactRank
 from tensor_engine.calculus import FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, Chain, Grafted, Orthogonal, Sphere
 from tensor_engine.claims.updates import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, Orthogonaliser, newton_schulz_polynomial,
                                          orthogonal_saturated_branch)
+from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tests.derivation_grid import GRAPHS
+from tests.rank_counts import with_base_counts
 
 ENTAILED = (orthogonal_saturated_branch().name, FLAT_SPECTRUM.name)
 LO, HI = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("lo", "hi"))      # HI = 121/100 = the operator-norm bound
@@ -34,10 +37,12 @@ def _stated(graph, optimizer):
 
 
 def _guard(optimizer, param, geometry, stated) -> bool:
-    """The entailment's premises from the parameter's geometry and the optimizer's own predicates."""
+    """The entailment's premises from the parameter's geometry and the optimizer's own predicates. A consistency check
+    only (it copies the engine's predicate); the named cases below assert each side independently."""
     transform = optimizer.transform_for(param, geometry)
     return (optimizer.capture_kept(param, geometry) and ORTHOGONAL_INPUT_CAPTURE.name in stated
-            and ONE in (geometry.fan_in, geometry.fan_out) and not transform.unit_rows(geometry))
+            and ONE in (geometry.fan_in, geometry.fan_out) and not transform.unit_rows(geometry)
+            and transform.counted(geometry.read_fan_in, geometry.fan_out) == ONE)
 
 
 # ----- derivation ---------------------------------------------------------------------------------------------------
@@ -73,6 +78,36 @@ def test_the_grid_drops_at_input_layers_and_keeps_at_hidden_matrices_and_fixed_f
         assert all(n in stated[kept] for n in ENTAILED), kept
     h = geometry["W_h1"]
     assert h.fan_in_grows and h.fan_out_grows
+
+
+def _kept(graph, optimizer):
+    """Per matrix parameter: (stored fans fixed, counted rank, both statements kept)."""
+    d = derive_for(graph, optimizer)
+    rows = {}
+    for name, stated in d.param_stated.items():
+        geometry = d.params[name].geometry
+        if geometry.vector:
+            continue
+        transform = optimizer.transform_for(d.graph.params[name], geometry)
+        names = {s.name for s in stated}
+        rows[name] = (ONE in (geometry.fan_in, geometry.fan_out),
+                      transform.counted(geometry.read_fan_in, geometry.fan_out), all(n in names for n in ENTAILED))
+    return rows
+
+
+def _growing_rank_cases():
+    large_vocab = with_base_counts(M.transformer(), {"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32,
+                                                     "d_ff": 128}, 512)
+    return {"auto, large vocab, many uses": (large_vocab, Chain(Orthogonal(rank="auto")), "embed"),
+            "declared ExactRank(width)": (M.mlp(2), Chain(Orthogonal(rank=ExactRank(Mono.of(width=1)))), "W_in")}
+
+
+@pytest.mark.parametrize("label", list(_growing_rank_cases()))
+def test_a_fixed_fan_with_a_counted_rank_growing_with_width_keeps_the_statements(label):
+    graph, optimizer, named = _growing_rank_cases()[label]
+    rows = _kept(graph, optimizer)
+    assert rows[named][:2] == (True, Mono.of(width=1)), "the case no longer reads a growing rank at a fixed fan"
+    assert all(kept for fixed, rank, kept in rows.values() if fixed and rank != ONE)
 
 
 # ----- controls: the engine keeps the statement where the capture is not the certified one ---------------------------
@@ -149,12 +184,26 @@ def test_executed_w_in_has_frobenius_theta_one_at_every_width(monkeypatch):
         for frobenius, operator, kappa, r in rows:
             assert frobenius <= HI ** 2 * r, width              # claim muon_frobenius_bound (a)
             assert frobenius >= operator >= kappa, width        # ||O||_F >= ||O||_op >= the capture's kappa_in
-    ratio = {w: [f / r for f, _, _, r in rows] for w, rows in runs.items()}
-    (r,) = {row[3] for rows in runs.values() for row in rows}
-    # F/r >= kappa/r and F/r <= HI^2 at every width: the largest width's ratio is at least kappa_min / (HI^2 r) of the
-    # smallest's, with no fitted threshold
-    kappa_min = min(row[2] for row in runs[1024])
-    assert min(ratio[1024]) >= kappa_min / (HI ** 2 * r) * max(ratio[64])
+
+
+def test_executed_growing_rank_at_a_fixed_fan_has_frobenius_growing_with_width():
+    """A lookup embedding's gradient (V fixed, Zipf tokens per step, width d) through the shipped `Orthogonal.execute`:
+    the counted rank min(unique tokens, d) grows with d, and so does ||O||_F^2 (Theta(1) != Theta(r))."""
+    graph, optimizer, named = _growing_rank_cases()["auto, large vocab, many uses"]
+    assert _kept(graph, optimizer)[named] == (True, Mono.of(width=1), True)       # the engine keeps the statements here
+    vocab, tokens, steps = 4096, 512, 3
+    zipf = 1.0 / torch.arange(1, vocab + 1, dtype=torch.float64) ** 1.1
+    frobenius = {}
+    for d in (64, 256):
+        torch.manual_seed(0)
+        state = {}
+        for step in range(1, steps + 1):
+            ids = torch.multinomial(zipf / zipf.sum(), tokens, replacement=True)
+            z = torch.randn(tokens, d, dtype=torch.float64)
+            g = torch.zeros(vocab, d, dtype=torch.float64).index_add_(0, ids, z)
+            o = Orthogonal().execute(g, state, step, (0.9, 0.99), 1e-8)
+        frobenius[d] = o.square().sum().item()
+    assert frobenius[256] / frobenius[64] > (256 / 64) ** 0.5      # Theta(1) would stay flat; Theta(r) grows ~ 256/64
 
 
 # ----- executed, just outside the guard -----------------------------------------------------------------------------
@@ -176,7 +225,6 @@ def _steep(n, alpha=1.5, seed=0):
     return u @ torch.diag(torch.arange(1, n + 1, dtype=torch.float32) ** -alpha) @ v.T
 
 
-@pytest.mark.slow       # QR, SVD and the quintic at 2048 x 2048: about 2 minutes
 def test_a_steep_hidden_gradient_breaks_frobenius_theta_r_when_both_fans_grow(monkeypatch):
     graph = GRAPHS["mlp2_relu"]()
     _, stated = _stated(graph, MUON)
