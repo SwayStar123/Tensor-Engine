@@ -846,7 +846,7 @@ def certificate_modules() -> set[str]:
 
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
-    readers = claim_readers.readers()
+    readers = claim_reads()
     out = []
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
@@ -1051,7 +1051,7 @@ def report(deps_file: Path | None = None) -> str:
     model_roots = read_model_roots(deps_file)
     lines = line_categories(deps)
     areas = file_areas()
-    readers = claim_readers.readers()
+    readers = claim_reads()
 
     table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     generated: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -1220,13 +1220,13 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
 
 
 class _StatedCalls(ast.NodeVisitor):
-    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases), and the labels of the
-    calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or class constant
-    it is assigned to."""
+    """Every ``Stated(...)`` call of a module: (names, site label, consequence, special cases, entailment claims), and
+    the labels of the calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or
+    class constant it is assigned to."""
 
     def __init__(self, label: str, constants: dict[str, str]):
         self.scope, self.constants, self.in_function = [label], constants, False
-        self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...]]] = []
+        self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = []
         self.computed: list[str] = []
 
     def _enter(self, node, name: str, function: bool) -> None:
@@ -1269,20 +1269,22 @@ class _StatedCalls(ast.NodeVisitor):
             keywords = {k.arg: k.value for k in node.keywords}
             name = node.args[0] if node.args else keywords["name"]
             links = [self._links(keywords[k]) if k in keywords else () for k in ("consequence", "special_cases")]
+            # ``entails``: (child, claim) pairs, the claim a literal
+            entails = tuple(pair.elts[1].value for pair in getattr(keywords.get("entails"), "elts", ()))
             names = _literal_names(name, self.constants)
             if names:
-                self.calls.append((names, ".".join(self.scope), *links))
+                self.calls.append((names, ".".join(self.scope), *links, entails))
             else:
                 self.computed.append(".".join(self.scope))
         self.generic_visit(node)
 
 
 def stated_sites() -> tuple[dict[str, dict], list[str]]:
-    """Every stated assumption of the engine -> {"sites", "consequence", "special_cases"}: the static scan of every
-    ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants and class
-    ``assumes`` holding one (`held_stateds`). And the sites of the calls whose name is computed."""
+    """Every stated assumption of the engine -> {"sites", "consequence", "special_cases", "entails"}: the static scan
+    of every ``Stated(...)`` call in tensor_engine whose name is literal (`_literal_names`), joined with the constants
+    and class ``assumes`` holding one (`held_stateds`). And the sites of the calls whose name is computed."""
     package = ROOT / "tensor_engine"
-    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": []})
+    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "consequence": [], "special_cases": [], "entails": []})
     computed = []
     for path in sorted(package.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -1292,17 +1294,28 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
         visitor = _StatedCalls(".".join(path.relative_to(package).with_suffix("").parts), constants)
         visitor.visit(tree)
         computed += visitor.computed
-        for names, site, consequence, special in visitor.calls:
+        for names, site, consequence, special, entails in visitor.calls:
             for name in names:
                 sites[name]["sites"].append(site)
                 sites[name]["consequence"] += consequence
                 sites[name]["special_cases"] += special
+                sites[name]["entails"] += entails
     for name, holders in held_stateds().items():
         sites[name]["sites"] += holders
     for info in sites.values():
         for key in info:
             info[key] = list(dict.fromkeys(info[key]))
     return dict(sites), computed
+
+
+def claim_reads() -> dict[str, tuple[str, ...]]:
+    """`claim_readers.readers`, plus `Stated.deduplicates` for each claim a ``Stated(entails=...)`` names
+    (`stated_sites`): its proof decides which stated assumptions a derivation drops."""
+    found = dict(claim_readers.readers())
+    sites, _ = stated_sites()
+    for claim in {claim for info in sites.values() for claim in info["entails"]}:
+        found[claim] = (*found.get(claim, ()), "assumptions.Stated.deduplicates")
+    return found
 
 
 def rule_gaps() -> dict[str, str]:
@@ -1346,7 +1359,8 @@ def flags(bridge) -> list[str]:
     for name in sorted(sites):
         info = sites[name]
         links = "".join(f"; {label}: {linked(info[key])}" for key, label in
-                        (("consequence", "consequence proved"), ("special_cases", "special case proved"))
+                        (("consequence", "consequence proved"), ("special_cases", "special case proved"),
+                         ("entails", "entailment proved"))
                         if info[key])
         line = (f"- {name} — {ASSUMPTION_DISPOSITIONS[name]}{links}. At "
                 + ", ".join(f"`{s}`" for s in info["sites"]))

@@ -88,8 +88,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
 def deduplicated(derivation) -> dict[str, dict]:
     """Child name -> its family, the sorted parameters it was dropped at and the parents that implied it there."""
     found: dict[str, dict] = {}
-    for param, pairs in derivation.deduplicated.items():
-        for child, parent in pairs:
+    for param, records in derivation.deduplicated.items():
+        for child, parent, _ in records:
             entry = found.setdefault(child.name, {"family": family(child.name), "params": set(), "parents": set()})
             entry["params"].add(param)
             entry["parents"].add(parent.name)
@@ -188,17 +188,19 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     out = ["# Assumption reach", "",
            "corpus: skipped (--golden-only)" if golden_only else "corpus: included", ""]
     out += [f"- {k}: {v:.2f}" if isinstance(v, float) else f"- {k}: {v}" for k, v in headline(dump).items()]
-    reach = family_reach(dump)
+    reach, dropped = family_reach(dump), deduplicated_reach(dump)
     rows = sorted(reach.items(), key=lambda kv: (-len(kv[1]["models"]), -kv[1]["params"], kv[0]))
     out += ["", "## Families", "", "params: distinct (model, parameter) pairs resting on it "
-            "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
+            "(derivation-level statements count 0); every inventory family is listed, unexercised ones included; "
+            "deduplicated: dropped at some use (below).", ""]
+    seen = {f: [*(r for r in RUNGS if r in e["rungs"]), *(["deduplicated"] if f in dropped else [])] for f, e in rows}
     out += _table(["family", "rung(s) seen", "models", "params"],
-                  [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
-    out += ["", "## Deduplicated", "", "dropped beside a parent that provably implies it at the same use and phase "
+                  [[label(f), ", ".join(seen[f]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+    out += ["", "## Deduplicated", "", "dropped beside a parent that provably implies it at the same use "
             "(`Stated.deduplicates`); not a discharge.", ""]
     out += _table(["family", "models", "params", "parents"],
                   [[f, len(e["models"]), len(e["pairs"]), ", ".join(sorted(e["parents"]))]
-                   for f, e in sorted(deduplicated_reach(dump).items())])
+                   for f, e in sorted(dropped.items())])
     out += ["", "## Models", ""]
     out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:]), "deduplicated"],
                   [[m, len(d["stated"]), unchecked(d["stated"]),

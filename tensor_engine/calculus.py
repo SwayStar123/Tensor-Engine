@@ -35,8 +35,8 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, ExactRank, Monotonicity,
-                          Stated, Structure)
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
+                          Monotonicity, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -649,19 +649,25 @@ class Transform:
             raise NotImplementedError(f"no torch execution for transform {self}")
 
 
-def deduplicated(assumptions) -> tuple:
-    """(child, parent): each of ``assumptions`` (one use) another of them implies by a proved entailment at its phases
-    (`Stated.deduplicates`); of two that imply each other neither is dropped."""
+def deduplicated(assumptions) -> tuple[Deduplicated, ...]:
+    """Each of ``assumptions`` (one use) another of them implies (`Stated.deduplicates`), with that parent and its
+    claim; the members of an entailment cycle (of any length) are all kept."""
     unique = tuple(dict.fromkeys(assumptions))
-    return tuple((child, parent) for child in unique for parent in unique
-                 if parent is not child and parent.deduplicates(child) and not child.deduplicates(parent))
+    implied = {s: [c for c in unique if c is not s and s.deduplicates(c)] for s in unique}
 
+    def reaches(start, goal) -> bool:
+        seen, todo = {start}, [start]
+        while todo:
+            for c in implied[todo.pop()]:
+                if c is goal:
+                    return True
+                if c not in seen:
+                    seen.add(c)
+                    todo.append(c)
+        return False
 
-def reduced(assumptions) -> tuple:
-    """The assumptions one use rests on: without repeats, and without those `deduplicated` drops."""
-    unique = tuple(dict.fromkeys(assumptions))
-    dropped = {child for child, _ in deduplicated(unique)}
-    return tuple(s for s in unique if s not in dropped)
+    return tuple(Deduplicated(child, parent, parent.entailment(child)) for child in unique for parent in unique
+                 if child in implied[parent] and not reaches(child, parent))
 
 
 def uncertified_capture(assumptions) -> tuple:

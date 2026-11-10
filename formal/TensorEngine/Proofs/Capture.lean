@@ -285,9 +285,13 @@ theorem capture_frame_identity_holds : capture_frame_identity := by
       _ ≤ _ := Finset.sum_le_sum fun j _ => hj j
 
 /-- `attained step magnitude`'s damping clause at the executed Muon normalisation is the damped normalisation floor
-    v0 = c / (1 + c); with it `orthogonalise_quad_ge` keeps (17/25)² v0² of the normalised action. -/
+    v0 = c / (1 + c) once ‖g‖_F > 0; with it `orthogonalise_quad_ge` keeps (17/25)² v0² of the normalised action.
+    At g = 0, eps = 0 the clause holds and the floor fails. -/
 theorem attained_damping_floor_identity_holds : attained_damping_floor_identity := by
-  refine ⟨fun m n k eps c g heps hc hF => ?_, by norm_num⟩
+  refine ⟨fun m n k eps c g heps hc hF => ?_, fun h => ?_⟩
+  swap
+  · have := h 1 1 0 1 (fun _ _ => 0) le_rfl one_pos (by simp)
+    norm_num at this
   set F : ℝ := Real.sqrt (∑ i, ∑ l, g i l ^ 2) with hFdef
   have hFeps : 0 < F + eps := by linarith
   have hc1 : 0 < 1 + c := by linarith
