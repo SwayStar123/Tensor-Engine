@@ -125,23 +125,29 @@ def test_regions_are_the_executed_index_maps():
     assert noncancellation.certificate([(first, 0), None], {}, Assumptions()) is None
 
 
-def executed_parts(split: str, width: int) -> tuple[list, torch.Tensor]:
-    """Each slice's executed backward contribution to h's gradient (`GraphModel`), and h's gradient."""
+def executed_parts(g: Graph, sizes: dict, width: int) -> tuple[list, torch.Tensor]:
+    """Each readout's executed backward contribution to h's gradient (`GraphModel`, h read by part_a and part_b), and
+    h's gradient."""
     torch.manual_seed(width)
-    (first, second), (fused, a, b) = SPLITS[split]
-    g = two_slices(first, second)
     d = derive_for(g, ADAM)
-    sizes = {"in": 6, "fused": fused, "half_a": a, "half_b": b, "out_a": 3, "out_b": 3}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": width}, {}))
     (y_a, y_b), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(2, 5, 6)})
     ((y_a * torch.randn_like(y_a)).sum() + (y_b * torch.randn_like(y_b)).sum()).backward()
     h = recorded["h"][0]
-    assert h.shape[-1] == fused * width
     whole = h.grad.clone()          # before the per-slice backward passes, whose retained gradient adds to it
     parts = [torch.autograd.grad(recorded[f"part_{side}"][0], h, recorded[f"part_{side}"][0].grad,
                                  retain_graph=True)[0] for side in "ab"]
     assert torch.equal(parts[0] + parts[1], whole)
     assert all(bool(p.ne(0).any()) for p in parts)
+    return parts, whole
+
+
+def split_parts(split: str, width: int) -> tuple[list, torch.Tensor]:
+    """`executed_parts` of a `SPLITS` case."""
+    (first, second), (fused, a, b) = SPLITS[split]
+    parts, whole = executed_parts(two_slices(first, second), {"in": 6, "fused": fused, "half_a": a, "half_b": b,
+                                                              "out_a": 3, "out_b": 3}, width)
+    assert whole.shape[-1] == fused * width
     return parts, whole
 
 
@@ -151,7 +157,7 @@ def test_the_executed_contributions_have_disjoint_support(split, width):
     """On the executed graph, each certified slice's contribution to h's gradient is supported on its own fraction
     (non-dyadic too): ||sum||^2 = sum of ||each||^2."""
     assert derive_for(two_slices(*SPLITS[split][0]), ADAM).noncancelled == {("grad", "h"): SUPPORT}
-    parts, whole = executed_parts(split, width)
+    parts, whole = split_parts(split, width)
     assert not bool((parts[0].ne(0) & parts[1].ne(0)).any())
     assert torch.equal(whole.square(), parts[0].square() + parts[1].square())
 
@@ -159,10 +165,57 @@ def test_the_executed_contributions_have_disjoint_support(split, width):
 @pytest.mark.parametrize("width", [1, 2, 3])
 def test_the_executed_overlapping_contributions_share_coordinates(width):
     """The control, executed: [0, 1/2) and [1/4, 3/4) both write h's coordinates in [1/4, 1/2)."""
-    parts, _ = executed_parts("overlapping", width)
+    parts, _ = split_parts("overlapping", width)
     shared = parts[0].ne(0) & parts[1].ne(0)
     n = 8 * width
     assert bool(shared[..., n // 4:n // 2].all()) and not bool(shared[..., n // 2:].any())
+
+
+def two_entries(first: int, second: int) -> Graph:
+    """h = W x of dims (k, f), k of exact extent 2, read by two unbinds of k (`physical_index` (-2, i), as the
+    frontend records ``h.unbind(-2)[i]``), each through its own trained readout."""
+    g = Graph()
+    k, f = g.dim("k", base_size=2), g.dim("f", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, f), "h")
+    for side, index in (("a", first), ("b", second)):
+        part = g.slice(h, (f,), f"part_{side}")
+        part.producer.attrs["physical_index"] = (-2, index)
+        g.loss(g.linear(part, g.dim(f"out_{side}"), f"y_{side}"))
+    return g
+
+
+def test_an_unbound_entry_reads_its_fraction_of_the_executed_axis():
+    """`Reshape.read_region` of a `physical_index`: entry i of an axis of exact extent n is [i/n, (i+1)/n), keyed from
+    the end. A recorded layout counts positive positions over its executed axes (negative ones too); an unrecorded one
+    is known at its trailing features only; an axis growing with width, a position axis or one out of range: unknown."""
+    g = two_entries(0, 1)
+    op, h = g.tensors["part_a"].producer, g.tensors["h"]
+    assert h.physical_layout[0] == "batch" and h.physical_layout[2:] == h.dims      # a linear map's: recorded
+
+    def region(position, index):
+        op.attrs["physical_index"] = (position, index)
+        return of(op).read_region(op, 0)
+    first, second = {-2: (F(0), F(1, 2))}, {-2: (F(1, 2), F(1))}
+    assert region(2, 0) == region(-2, 0) == first
+    assert region(2, 1) == region(-2, 1) == region(2, -1) == region(-2, -1) == second
+    assert region(3, 0) is None and region(-1, 0) is None        # f grows with width: no exact extent
+    assert region(1, 0) is None and region(4, 0) is None and region(-5, 0) is None
+    h.layout = None
+    assert region(-2, 1) == second and region(2, 1) is None     # unrecorded: a positive position names no known axis
+
+
+def test_unbound_entries_certify_when_distinct_and_their_executed_contributions_are_disjoint():
+    """Entries 0 and 1 of k: disjoint, certified; executed, each readout's contribution lives on its own entry. Entries 1
+    and -1 (the same one): not certified; executed, both write it."""
+    assert derive_for(two_entries(0, 1), ADAM).noncancelled == {("grad", "h"): SUPPORT}
+    assert derive_for(two_entries(1, -1), ADAM).noncancelled == {}
+    sizes = {"in": 6, "k": 2, "f": 4, "out_a": 3, "out_b": 3}
+    (a, b), whole = executed_parts(two_entries(0, 1), sizes, 2)
+    assert bool(a[..., 0, :].ne(0).all()) and bool(b[..., 1, :].ne(0).all())
+    assert not bool(a[..., 1, :].any()) and not bool(b[..., 0, :].any())
+    assert torch.equal(whole.square(), a.square() + b.square())
+    (a, b), _ = executed_parts(two_entries(1, -1), sizes, 2)
+    assert bool((a.ne(0) & b.ne(0))[..., 1, :].all())
 
 
 @pytest.mark.corpus
@@ -261,41 +314,120 @@ def test_a_zero_init_reader_is_not_an_innovation():
     assert noncancellation.certificate(reads_at(random.graph, "h"), random.scales, INIT) == INNOVATION
 
 
-def contributions(shared: bool, width: int, seed: int) -> list:
-    """Each reader's executed backward contribution to h's gradient at init (`GraphModel`), the readouts' gradients
-    random (``shared``: the second readout's is the first's negated)."""
-    torch.manual_seed(seed)
-    g = two_readers(shared=shared)
+def two_users(use: str) -> Graph:
+    """h = W x read by two uses: "readout", trained readouts of fixed fan-out (out x hidden); "conv", convolutions."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "h")
+    out, mid, kernel = g.dim("out"), g.dim("mid", width=1), g.dim("kernel", base_size=3)
+    for side in "ab":
+        if use == "readout":
+            g.loss(g.linear(h, out, f"W_{side}"))
+        else:
+            g.loss(g.linear(g.conv(h, mid, kernel, f"W_{side}"), out, f"y_{side}"))
+    return g
+
+
+@pytest.mark.parametrize("use", ["readout", "conv"])
+def test_a_fixed_fan_out_or_a_convolution_is_no_innovation(use):
+    """A fixed fan-out W^T g is a finite sum of W's columns weighted by g, which depends on W: no NETSOR⊤ matrix; a
+    convolution repeats its kernel over positions. Neither certifies, at init either (two_readers' hidden maps do)."""
+    d = derive_for(two_users(use), ADAM, INIT)
+    reads = reads_at(d.graph, "h")
+    assert [of(op).transposed_input(op, i) for op, i in reads] == [False, False]
+    assert noncancellation.certificate(reads, d.scales, INIT) is None
+    assert d.noncancelled == {} and ("grad", "h") in gradient_attainment(d)[1]
+
+
+def test_a_lookup_is_no_innovation():
+    """A use marked a lookup (``embedding``, as the frontend records it) reads a table row: not a transposed use, the
+    same map unmarked is."""
+    d = derive_for(two_readers(), ADAM, INIT)
+    reads = reads_at(d.graph, "h")
+    assert [of(op).transposed_input(op, i) for op, i in reads] == [True, True]
+    for op, _ in reads:
+        op.attrs["embedding"] = {}
+    assert [of(op).transposed_input(op, i) for op, i in reads] == [False, False]
+    assert noncancellation.certificate(reads, d.scales, INIT) is None
+
+
+@pytest.mark.parametrize("init", ["rescaled", "pretrained"])
+def test_a_kept_or_pretrained_weight_is_no_innovation(init):
+    """Hidden maps whose traced init is kept as is ("rescaled": not an i.i.d. zero-mean draw) or pretrained: no fresh
+    Gaussian draw, not certified."""
+    g = two_readers()
+    if init == "pretrained":
+        g.freeze("W_a", "W_b", pretrained=True)
+    else:
+        for side in "ab":
+            g.params[f"W_{side}"].init_law = init
     d = derive_for(g, ADAM, INIT)
-    sizes = {"in": 6, "hidden": 8, "mid": 8, "out": 3}
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": width}, {}))
-    (y_a, y_b), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(4, 8, 6)})
-    seed_a = torch.randn_like(y_a)
-    seed_b = -seed_a if shared else torch.randn_like(y_b)
-    ((y_a * seed_a).sum() + (y_b * seed_b).sum()).backward(retain_graph=True)
-    h = recorded["h"][0]
-    return [torch.autograd.grad(recorded[f"W_{side}"][0], h, recorded[f"W_{side}"][0].grad, retain_graph=True)[0]
-            for side in "ab"]
+    assert noncancellation.certificate(reads_at(d.graph, "h"), d.scales, INIT) is None
+    assert d.noncancelled == {}
 
 
-# |a + b|^2 / max(|a|^2, |b|^2) >= 1 + 2 <a, b> / max(|a|^2, |b|^2): over n >= 4 x 8 x 8 coordinates the cross term of
-# two independent innovations has mean 0 and standard deviation ~ 2 / sqrt(n) per seed (0.13 measured at width 1 over
-# 120 seeds), ~ 0.05 pooled over 6: the tolerance is 3 of them
-SEEDS, TOLERANCE = range(6), 0.15
+def test_a_grouped_use_is_an_innovation_a_fixed_fan_out_router_is_not():
+    """moe_block's ln: the experts' grouped up / gate maps (members growing on both sides) are transposed uses and
+    certify alone; the router (experts x d_model, its fan-out fixed in width) is not."""
+    d = derive_for(moe_block(), ADAM, INIT)
+    reads = {op.output.name: (op, i) for op, i in reads_at(d.graph, "ln")}
+    gate, router = reads["W_gate"], reads["W_router"]
+    assert gate[0].param.group_dims and of(gate[0]).transposed_input(*gate)
+    assert not of(router[0]).transposed_input(*router)
+    assert noncancellation.certificate([gate, router], d.scales, INIT) == INNOVATION
+
+
+def contributions(width: int, seeds, opposite: float | None = None) -> list:
+    """Per seed, each reader's executed backward contribution to h's gradient at init (`GraphModel`, drawn from that
+    seed), the readouts' gradients random (``opposite`` c: two_readers(shared), the second readout's gradient -c times
+    the first's)."""
+    g = two_readers(shared=opposite is not None)
+    d = derive_for(g, ADAM, INIT)
+    rules, sizes = parameterize(d, ADAM), {"in": 6, "hidden": 8, "mid": 8, "out": 3}
+    out = []
+    for seed in seeds:
+        torch.manual_seed(seed)
+        model = GraphModel(g, d, rules, Shape(sizes, {"width": width}, {}))
+        (y_a, y_b), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(4, 8, 6)})
+        seed_a = torch.randn_like(y_a)
+        seed_b = torch.randn_like(y_b) if opposite is None else -opposite * seed_a
+        ((y_a * seed_a).sum() + (y_b * seed_b).sum()).backward(retain_graph=True)
+        h = recorded["h"][0]
+        out.append([torch.autograd.grad(recorded[f"W_{side}"][0], h, recorded[f"W_{side}"][0].grad,
+                                        retain_graph=True)[0] for side in "ab"])
+    return out
+
+
+def energies(parts: list) -> tuple[float, float, float]:
+    """Summed over seeds: |a + b|^2, |a|^2 + |b|^2 and max(|a|^2, |b|^2)."""
+    norms = [(float((a + b).square().sum()), float(a.square().sum()), float(b.square().sum())) for a, b in parts]
+    return sum(w for w, _, _ in norms), sum(x + y for _, x, y in norms), sum(max(x, y) for _, x, y in norms)
+
+
+# Siblings orthogonal in the limit: |a + b|^2 = (|a|^2 + |b|^2)(1 + c), c = 2 <a, b> / (|a|^2 + |b|^2) of mean 0.
+# Calibration (`contributions` on held-out seeds 1000-1191, per width): c's std per seed is 0.056 at width 1, 0.030 at
+# 4, 0.015 at 16 (~ 1 / sqrt(n), n = 4 x 8 x 8 x width coordinates); pooled over 6 seeds 0.056 / sqrt(6) = 0.023 at
+# width 1 (0.021 measured): the margin is 3 sigma of the narrowest
+SEEDS, MARGIN = range(6), 0.07
+
+
+def uncancelled(parts: list) -> bool:
+    """The sum's energy is its contributions' within `MARGIN`, and at least the largest one's (the innovation lemma's
+    floor: the certified contribution's)."""
+    whole, total, largest = energies(parts)
+    return abs(whole / total - 1) <= MARGIN and whole >= largest
 
 
 @pytest.mark.parametrize("width", [1, 4, 16])
 def test_the_executed_innovation_does_not_cancel(width):
-    """Certified site, executed at init: summed over seeds, the sum's square norm is at least the largest
-    contribution's (the innovation lemma), within a finite-width tolerance (`TOLERANCE`)."""
-    parts = [contributions(False, width, seed) for seed in SEEDS]
-    whole = sum(float((a + b).square().sum()) for a, b in parts)
-    largest = sum(max(float(a.square().sum()), float(b.square().sum())) for a, b in parts)
-    assert whole / largest >= 1 - TOLERANCE
+    """Certified site, executed at init: summed over seeds the siblings are orthogonal (`uncancelled`)."""
+    assert uncancelled(contributions(width, SEEDS))
 
 
 def test_a_shared_weight_can_cancel():
-    """The contrast: one W (and readout) read twice, opposite backward signals: W^T g - W^T g cancels exactly."""
-    a, b = contributions(True, 4, 0)
-    assert float(a.square().sum()) > 0
-    assert torch.equal(a + b, torch.zeros_like(a))
+    """The construction can cancel, so `uncancelled` can fail: one W (and readout) read twice, the second readout's
+    gradient the first's negated (W^T g - W^T g = 0) or halved and negated (half of it cancelled). The engine side:
+    `test_a_shared_weight_stays_tied`."""
+    exact, half = (contributions(4, SEEDS, opposite) for opposite in (1.0, 0.5))
+    assert all(float(a.square().sum()) > 0 and torch.equal(a + b, torch.zeros_like(a)) for a, b in exact)
+    assert all(torch.equal(2 * b, -a) for a, b in half)
+    assert not uncancelled(exact) and not uncancelled(half)

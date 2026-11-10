@@ -91,15 +91,12 @@ NONCANCEL_SUM = Claim(
 
 NONCANCEL_DISJOINT_SUPPORT = Claim(
     name="noncancel_disjoint_support",
-    used_by=("noncancellation._disjoint_support (co-leading contributions to one tensor, each exactly zero outside "
-             "its consumer's `Primitive.read_region`, the regions pairwise disjoint, do not cancel: the sum's energy is "
-             "the sum of theirs). The engine's obligation is that zero: a consumer's backward writes only where its "
-             "output depends on the input (`Reshape.read_region`: a select's backward scatters into the selected "
-             "range, zero elsewhere)"),
-    statement=("K vectors a_j on a finite index set with pairwise disjoint supports (for i != j, every coordinate e "
-               "has a_i e = 0 or a_j e = 0) have sum_e (sum_j a_j e)^2 = sum_j sum_e (a_j e)^2 (the sum as executed: "
-               "`Ops.sumFin`, coordinatewise), hence >= sum_e (a_i e)^2 for every i. Deterministic, exact, at every "
-               "size. `noncancel_disjoint_support_witness`: the disjointness hypothesis is needed."),
+    used_by=("noncancellation._disjoint_support: co-leading gradient contributions, each zero outside its consumer's "
+             "`Primitive.read_region`, the regions pairwise disjoint"),
+    statement=("K vectors a_j on a finite index set with pairwise disjoint supports (for i != j, a_i e = 0 or a_j e = 0 "
+               "at every coordinate e) have sum_e (sum_j a_j e)^2 = sum_j sum_e (a_j e)^2 (the sum as executed: "
+               "`Ops.sumFin`), hence >= sum_e (a_i e)^2 for every i. Exact, at every size. "
+               "`noncancel_disjoint_support_witness`: disjointness is needed."),
     terms=(),
     lean_identity="""∀ (K n : ℕ) (a : Fin K → Fin n → ℝ),
   (∀ i j, i ≠ j → ∀ e, a i e = 0 ∨ a j e = 0) →
@@ -110,21 +107,15 @@ NONCANCEL_DISJOINT_SUPPORT = Claim(
 
 NONCANCEL_INNOVATION = Claim(
     name="noncancel_innovation",
-    used_by=("noncancellation._innovation (at an init-gradient reading, a co-leading contribution that is the single "
-             "transposed use of an untied Gaussian draw keeps its innovation a*_t xi_t, read by no sibling contribution: "
-             "in the limit the sum is at least that contribution's CLT size, with `netsor_transpose_master_theorem`)"),
+    used_by=("noncancellation._innovation: an init-gradient co-leading contribution that is a transposed use of a "
+             "random matrix used once, read with `netsor_transpose_master_theorem`"),
     statement=("Innovation lemma. Let xi ~ N(0, I_k) (`Programs.stdPi k`, the law of `Programs.phiT`'s xi), t a "
                "coordinate, a real, and F square-integrable with F(x) = F(y) whenever x and y agree off coordinate "
-               "t. Then E[(a xi_t + F(xi))^2] = a^2 + E[F(xi)^2] >= a^2, the certified term added to the pre-summed "
-               "rest F as executed (`Ops.biasAdd`). Reading, about the limit law: in the NETSOR-transpose limit the "
-               "transposed use's output is Z_t = b* x~^s(Z) + a*_t xi_t (`netsor_transpose_master_theorem`); F holds "
-               "its b* x~^s term and the sibling contributions, summed with fixed O(1) coefficients, and must be "
-               "pseudo-Lipschitz in the program coordinates. The use condition: no sibling contribution, nor any "
-               "coordinate it is computed from, has a program-dependency path from Z_t (true for siblings summed at "
-               "the same tensor, whose backward cones end there). The master theorem then gives the sum's empirical "
-               "second moment >= a*_t^2 - eps in probability, for every eps > 0. a*_t > 0 is the engine's reading "
-               "that the contribution is attained at its CLT size (co-leading attained), not provided by this lemma. "
-               "`noncancel_innovation_witness`: an F reading xi_t can cancel it."),
+               "t. Then E[(a xi_t + F(xi))^2] = a^2 + E[F(xi)^2] >= a^2 (the sum as executed: `Ops.biasAdd`). In the "
+               "NETSOR-transpose limit a transposed use's output is Z_t = b* x~^s(Z) + a*_t xi_t; with F its b* term "
+               "plus the siblings (pseudo-Lipschitz, none depending on xi_t), the sum's empirical second moment is "
+               ">= a*_t^2 - eps in probability for every eps > 0. a*_t > 0 is the engine's attained reading, not this "
+               "lemma's. `noncancel_innovation_witness`: an F reading xi_t can cancel it."),
     terms=(),
     lean_identity="""∀ (k : ℕ) (t : Fin k) (a : ℝ) (F : (Fin k → ℝ) → ℝ),
   MemLp F 2 (Programs.stdPi k) →

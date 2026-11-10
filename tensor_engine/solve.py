@@ -6241,14 +6241,16 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     def shown(values: dict) -> dict:          # one lane: its values
         return values if split is not None else {k: v[0] for k, v in values.items()}
 
+    certificates: dict = {}           # the last sweep's (`_backward_sweep`'s ``certified``)
+
     def result(grad: dict, centered: dict) -> tuple[dict, dict]:
         if certified is not None:
-            certified.update(found)
+            certified.update(certificates)
         return shown(grad), shown(centered)
     for _ in range(MAX_STREAM_ITERATIONS):
-        found: dict = {}
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, found, seeds,
-                                         symmetry, split)
+        certificates = {}
+        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, certificates,
+                                         seeds, symmetry, split)
         updated: dict = {}
         for op, stream in stream_of.items():
             values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
