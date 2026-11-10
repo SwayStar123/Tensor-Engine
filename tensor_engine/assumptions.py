@@ -266,29 +266,23 @@ def attained_divisors(names) -> Stated:
 
 
 def attained_part_uncancelled(uses) -> Stated:
-    """Readings of an attained change or gradient whose rest is not shown smaller (`solve.unattained_below`,
-    `solve.gradient_attainment`); ``uses``: a description of each read."""
+    """Reads of an attained change or gradient part whose rest is not shown strictly smaller; ``uses``: each read."""
     return Stated("attained part not cancelled",
                   f"{'; '.join(sorted(uses))}: each reads the attained part of a change or gradient as a lower bound "
-                  "of the whole, whose other part (resting on an unattained claim, update, input part or gradient) is "
-                  "not shown strictly below it on every axis (`Derivation.unattained_delta`, "
-                  "`Derivation.grad_parts`), assuming that part does not cancel it; where it does, the whole can fall "
-                  "below its attained part.")
+                  "of the whole, its rest not shown strictly below it on every axis; where the rest cancels it, the "
+                  "whole falls below it.")
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`solve.gradient_attainment`); ``readers`` maps a
-    parameter to those coefficients, and to "update" where the solve read its update as attained
-    (`solve.unattained_gradients`)."""
+    """What is read from gradients whose attained part does not dominate (`solve.gradient_attainment`); ``readers``:
+    parameter -> those reads."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated("one-sided gradient coefficients",
-                  "These parameters' gradients have no attained part shown at least the rest on every ray (no attained "
-                  "backward path reaches them: each path rests on an unattained claim, `Claim.unattained`, or passes a "
-                  "weight that is exactly zero at init; or the part reached only through those is not at most the "
-                  "attained part, `Derivation.grad_parts`), so their gradients are upper bounds and what is read from "
-                  f"them is one-sided ({listed}): where the gradient is below its bound, a gradient-scaled step and the "
-                  "decay derived from its lr are off by the shortfall, epsilon is larger than the gradient it tracks, "
-                  "and an update the solve read as attained (its structural pre-pass) may not be.")
+                  "These parameters' gradients have no attained part dominating the rest (each path rests on an "
+                  "unattained claim or passes a weight exactly zero at init, or the paths that do outgrow the others), "
+                  f"so they are upper bounds and what is read from them is one-sided ({listed}): where a gradient is "
+                  "below its bound, a gradient-scaled step and its decay are off by the shortfall, epsilon exceeds the "
+                  "gradient it tracks, and an update the solve read as attained may not be.")
 
 
 def previous_solve_fixed_point(saturations, trained) -> Stated:

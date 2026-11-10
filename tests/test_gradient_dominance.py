@@ -1,48 +1,54 @@
-"""Dominance-aware gradient attainment (`solve.gradient_attainment`): a gradient counts as attained only where its
-attained part (`Derivation.grad_parts`) dominates the rest on the whole cone, not wherever some attained path reaches
-it (`solve.unattained_gradients`, the solve's structural pre-pass)."""
+"""Dominance-aware gradient attainment (`solve.gradient_attainment`): a gradient is attained only where its attained
+part (`solve.gradient_parts`) dominates the rest on the whole cone, not wherever an attained path reaches it."""
 from __future__ import annotations
+
+from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, rules
 from tensor_engine.assumptions import (Assumptions, GradientScale, attained_part_uncancelled,
                                        one_sided_gradient_coefficients)
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.exponents import ONE
-from tensor_engine.solve import gradient_attainment, unattained_gradients
+from tensor_engine.model_zoo import models
+from tensor_engine.solve import gradient_attainment, gradient_parts, unattained_gradients
 from tests.test_regimes import _cut_input_1_of_mul
 
 
-def _gated() -> Graph:
-    """b = W_b x reaches the loss through prod = a * b, the mul's input 1 (cut: an unattained edge), and through
-    gated = b * s, input 0 (attained); W_s's own gradient passes the cut input 1 of gated."""
+def _gated(deep: bool = False) -> Graph:
+    """b = W_b x reaches the loss through prod = a * b, the mul's cut input 1, and gated = b * s, its attained input 0;
+    ``deep``: b reads h = W_h x, whose gradient comes through W_b alone."""
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     x = g.input("x", fixed)
-    a, b, s = g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), g.linear(x, width, "W_s")
+    a, s = g.linear(x, width, "W_a"), g.linear(x, width, "W_s")
+    b = g.linear(g.linear(x, width, "W_h"), width, "W_b") if deep else g.linear(x, width, "W_b")
     g.loss(g.linear(g.add(g.mul(a, b, "prod"), g.mul(b, s, "gated"), "sum"), fixed, "W_out"))
     return g
 
 
+def _structural(d):
+    return unattained_gradients(d.graph, d.assumptions, {n for n, p in d.graph.params.items() if p.zero_init})
+
+
+def _at_init(small: str | None, deep: bool = False):
+    return derive_for(_gated(deep), ADAM, Assumptions(gradient_scale=GradientScale.INIT),
+                      init={} if small is None else {small: Mono.of(width=-1)})
+
+
 @pytest.mark.parametrize("small", ["W_s", None, "W_a"])
 def test_a_gradient_is_attained_only_where_its_attained_part_dominates(monkeypatch, small):
-    """W_b's gradient is the attained path's g * s and the cut path's g * a: its attained part exceeds its rest by the
-    gates' forward ratio s / a, read at init (`GradientScale.INIT`, so the gates do not grow). The structural pre-pass
-    reads W_b attained in every case (one attained path suffices). With W_s initialised a width below W_a the cut path
-    strictly dominates: W_b's gradient is weak (before, it was read attained), so its eps and the update the solve read
-    as attained are stated one-sided and nothing rests on non-cancellation. With equal gates the parts tie: the attained
-    part is a lower bound if the rest does not cancel it, stated on W_b. With W_a small the rest is strictly below:
-    attained, stated nowhere. W_s (behind gated's cut input) is weak throughout, with no attained part."""
+    """W_b's attained part exceeds its rest by the gates' forward ratio s / a (read at init). The structural pre-pass
+    reads W_b attained throughout. W_s small: the cut path dominates, so W_b is weak (before: attained) and its eps and
+    update are stated one-sided; equal gates: a tie, stated not cancelled; W_a small: attained, stated nowhere."""
     _cut_input_1_of_mul(monkeypatch)
-    init = {} if small is None else {small: Mono.of(width=-1)}
-    d = derive_for(_gated(), ADAM, Assumptions(gradient_scale=GradientScale.INIT), init=init)
-    zero = {name for name, p in d.graph.params.items() if p.zero_init}
-    assert unattained_gradients(d.graph, d.assumptions, zero)[0] == {"W_s"}
+    d = _at_init(small)
+    assert _structural(d)[0] == {"W_s"}
     gate = d.forward["W_s"] - d.forward["W_a"]     # the gates s and a are the linears' outputs
-    attained, rest = d.grad_parts["param", "W_b"]
+    attained, rest = gradient_parts(d)["param", "W_b"]
     assert attained - rest == gate and d.params["W_b"].grad == attained.max(rest)
-    assert d.grad_parts["param", "W_s"] == (None, d.params["W_s"].grad)
+    assert gradient_parts(d)["param", "W_s"] == (None, d.params["W_s"].grad)
     weak, tied = gradient_attainment(d)
     kind = "weak" if not ONE.le(gate) else "tied" if gate == ONE else "attained"
     assert kind == {"W_s": "weak", None: "tied", "W_a": "attained"}[small]
@@ -53,12 +59,64 @@ def test_a_gradient_is_attained_only_where_its_attained_part_dominates(monkeypat
     assert one_sided == one_sided_gradient_coefficients(readers)
     assert (one_sided in d.param_stated["W_b"]) == (kind == "weak")
     uncancelled = [s for s in d.stated if s.name == "attained part not cancelled"]
-    if kind == "tied":
-        assert uncancelled == [attained_part_uncancelled(
-            ["W_b's gradient (its update and the coefficients read from it)"])]
-        assert uncancelled[0] in d.param_stated["W_b"]
-    else:
-        assert uncancelled == []
+    assert uncancelled == ([attained_part_uncancelled(["W_b's gradient (read by eps, update)"])]
+                           if kind == "tied" else [])
+    assert kind != "tied" or uncancelled[0] in d.param_stated["W_b"]
     found = bounds(d, d, "width", False)
     assert (found[("param", "W_b")].side == UPPER) if kind == "weak" else ("param", "W_b") not in found
     assert found[("param", "W_s")].side == UPPER
+
+
+def test_a_rule_not_additive_in_the_gradient_puts_its_whole_result_in_the_rest(monkeypatch):
+    """W_h's gradient comes through W_b alone. A W_b backward bent on gradients below b's whole (so its parts' results
+    no longer make up its result on the whole) leaves W_h no attained part; unbent, W_h has one."""
+    _cut_input_1_of_mul(monkeypatch)
+    d = _at_init("W_s", deep=True)
+    assert gradient_parts(d)["grad", "W_h"][0] is not None
+    real, whole = rules.backward, d.grad["W_b"]
+
+    def bent(op, xs, g, *rest):
+        out = real(op, xs, g, *rest)
+        if op.output.name == "W_b" and g.le(whole) and g != whole:
+            return [None if v is None else v + Mono.of(width=2) for v in out]
+        return out
+    monkeypatch.setattr(rules, "backward", bent)
+    assert gradient_parts(replace(d, grad_parts=None))["grad", "W_h"] == (None, d.grad["W_h"])
+
+
+def test_copies_split_their_centered_parts_and_only_the_structural_cut_has_no_attained_part():
+    """mHC's streams start as copies (centered parts along the copy axis): the parts make up every gradient
+    (`gradient_parts` checks), the gradients with no attained part are exactly the structural pre-pass's, and the
+    stream's parameters below the cut mixing tie at fixed depth."""
+    from tensor_engine import copies
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    g = conformance_graph()
+    assert copies.flows(g)
+    d = derive_for(g, ADAM)
+    weak_params, weak_tensors = _structural(d)
+    parts = gradient_parts(d)
+    assert {name for (q, name), (a, _) in parts.items() if q == "grad" and a is None} == {t.name for t in weak_tensors}
+    weak, tied = gradient_attainment(d)
+    assert {name for q, name in weak if q == "param"} == weak_params
+    assert {name for q, name in tied if q == "param"} == {"embed", "ln", "W_up", "W_down"}
+    for key in (k for k in tied if k[0] == "param"):       # the cut rest: a depth factor below
+        attained, rest = parts[key]
+        assert rest.le(attained) and rest.get("depth") < attained.get("depth")
+
+
+def test_a_residual_stream_s_zero_init_branch_ties_the_gradients_it_shares_at_fixed_depth():
+    """readout_into_stack: mid.down is zero-init, so the mid.up branch has no attained gradient (weak) and its rest
+    reaches the stream's other parameters a depth factor below their attained part, equal at fixed depth: a tie for
+    merge and mid.down, stated not cancelled on each, mid.up's coefficients one-sided."""
+    d = derive_for(models.readout_into_stack(), SGD)
+    weak, tied = gradient_attainment(d)
+    assert {name for q, name in weak if q == "param"} == {"mid.up"} == _structural(d)[0]
+    assert {name for q, name in tied if q == "param"} == {"merge", "mid.down"}
+    for name in ("merge", "mid.down"):
+        attained, rest = gradient_parts(d)["param", name]
+        assert rest.le(attained) and rest.get("depth") < attained.get("depth")
+        assert all(rest.get(axis) == attained.get(axis) for axis in attained.axes - {"depth"})
+    (uncancelled,) = [s for s in d.stated if s.name == "attained part not cancelled"]
+    (one_sided,) = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
+    assert all(uncancelled in d.param_stated[name] for name in ("merge", "mid.down"))
+    assert one_sided in d.param_stated["mid.up"] and uncancelled not in d.param_stated["mid.up"]
