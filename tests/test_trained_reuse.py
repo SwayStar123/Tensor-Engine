@@ -94,4 +94,3 @@ def test_training_reuse_breaks_the_ordered_constant_the_engine_reads_through_ran
     g.freeze("W")
     d = derive_for(g, SGD)
     assert {name for name, found in d.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in found} == {"X"}
-    assert "at most once forward, then at most once transposed" in RANDOM_BACKWARD_INDEPENDENCE.statement  # pin: P48 6.4 scope

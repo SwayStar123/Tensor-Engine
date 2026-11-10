@@ -5,20 +5,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-10 — Structure certifies co-leading gradients only at disjoint reads and fresh init transposed uses; the residual skip + branch tie is not graph-decidable
 
-P48 (task 114e). Two certificates now discharge `attained part not cancelled` at a sum of co-leading attained gradient
-contributions (`noncancellation.py`): disjoint support (every consumer reads a pairwise disjoint fixed-fraction region:
-exact, any scale; Lean `noncancel_disjoint_support`) and, at init-gradient readings only, a transposed use of an untied
-Gaussian nn matrix whose contribution is a top on every ray (its NETSOR⊤ innovation floors the sum; Lean
-`noncancel_innovation` with `netsor_transpose_master_theorem`; `random backward independence` stays stated). A break-it
-pass refuted the first innovation guard: a read co-leading but below the peak on the depth ray floors nothing there
-(executed ratio 0.73 -> 0.05 over L = 1..64). Reach: 1549 -> 1538 parameter uses, 155 models unchanged: every model
-keeps a residual skip + branch or fan-out tie at training scale, which P48 (6.4, 6.11; referee table) shows structure
-cannot decide. The tie's remaining reach needs data or law facts, not a graph certificate. The forward analogue
-(`correlated operands do not cancel` at a plain sum of a fresh W z and a sibling independent of W) is sound without a
-small-ball step only where W z's rows grow on every axis (Chebyshev on every ray); no grid, zoo or corpus sum meets that
-(hourglass's skip, tied_roundtrip's and upstream_tails' sums have fixed rows on some axis), so it was deleted. The
-innovation floor generalises to the top of all fresh innovations (lemma once per read); reach unchanged (1538).
-`init stream/branch orthogonality` stays: an innovation proves its width limit, not the fixed-width deep-stack risk.
+P48 (task 114e). `noncancellation.py` discharges `attained part not cancelled` at gradient sums where co-leading
+contributions read pairwise disjoint regions (exact) or, at init only, where the top of the fresh transposed uses
+(untied Gaussian nn matrices) is at least every co-leading size on every ray (NETSOR⊤ innovation). Break-it refuted a
+first guard: a fresh read below the peak on one ray let the peak's readers cancel (0.73 -> 0.05 over L = 1..64).
+Reach 1549 -> 1538 uses; every model keeps a training-scale tie, which structure cannot decide (P48 6.4, 6.11). A
+forward kind for `correlated operands do not cancel` fired nowhere without an unproved small-ball step and was deleted;
+`init stream/branch orthogonality` stays (an innovation proves only its width limit).
 
 ## 2026-11-10 — Random backward independence was proved for one pass at init only; training reuse breaks its ordered constant
 
@@ -55,6 +48,7 @@ behind a trained bias. So boundary avoidance stays stated on every route, with t
 -1/2) as evidence on p25's model only; `tests/test_routing.py` executes each counterexample. Also p25's items:
 ROUTE_MARGIN's beta = 1 is an init reading; RESONANT_BASE_CONSTANTS states lr lambda = 1, G4A's resonant contrast and
 the stream collapse (not refused). The exact-copy ranking refusal is `Onset.copied` (#150).
+
 ## 2026-11-10 — Co-leading attained gradient contributions can cancel: 143 more models state non-cancellation
 
 Two attained backward contributions of the same exponent can cancel exactly (h = Wx read as h + (u − h): torch's

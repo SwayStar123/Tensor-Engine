@@ -212,8 +212,8 @@ class Linear(Primitive):
         return {VANISHING_Z_DOT: measurable.independent_of_weight}
 
     def matrix_input(self, op, index):
-        # y = factor W x (or W^T x) from x, the one input W multiplies (a grouped use: each member's own); a
-        # convolution's matrix repeats its kernel over positions, a lookup reads a table row: neither is one iid matrix
+        # y = factor W x (or W^T x: an iid matrix's transpose is one) from x, the input W multiplies (grouped:
+        # per member); a convolution repeats its kernel over positions, a lookup reads a table row: no iid matrix
         return index == 0 and "kernel" not in op.attrs and "embedding" not in op.attrs
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------

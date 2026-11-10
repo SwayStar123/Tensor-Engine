@@ -541,12 +541,12 @@ before they are relied on.
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
-- [Structure certifies co-leading gradients only at disjoint reads and fresh init transposed uses; the residual skip + branch tie is not graph-decidable](findings_log.md#2026-11-10--structure-certifies-co-leading-gradients-only-at-disjoint-reads-and-fresh-init-transposed-uses-the-residual-skip--branch-tie-is-not-graph-decidable)
 **Adding a finding:**
 1. Put the dated entry at the top of `findings_log.md`.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Structure certifies co-leading gradients only at disjoint reads and fresh init transposed uses; the residual skip + branch tie is not graph-decidable](findings_log.md#2026-11-10--structure-certifies-co-leading-gradients-only-at-disjoint-reads-and-fresh-init-transposed-uses-the-residual-skip--branch-tie-is-not-graph-decidable)
 - [Random backward independence was proved for one pass at init only; training reuse breaks its ordered constant](findings_log.md#2026-11-10--random-backward-independence-was-proved-for-one-pass-at-init-only-training-reuse-breaks-its-ordered-constant)
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)

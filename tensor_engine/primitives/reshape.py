@@ -256,6 +256,7 @@ class Reshape(Gather, Primitive):
             return _index_region(x, *attrs["physical_index"])
         if not attrs.get("select"):
             return None
+        # keyed from the end: `run` selects on the trailing len(dims) axes (`axis_links` refuses another layout)
         return {k - len(x.dims): (Fraction(lo), Fraction(hi)) for k, (lo, hi) in attrs["select"].items()}
 
     def entry_tail(self, op, tails):

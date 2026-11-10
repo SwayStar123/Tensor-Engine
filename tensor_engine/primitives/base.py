@@ -707,8 +707,8 @@ class Primitive:
         return None
 
     def matrix_input(self, op: Op, index: int) -> bool:
-        """Whether the op is exactly a fixed scalar times W applied to input ``index`` (forward W x, its gradient W^T g),
-        W its own parameter as one iid matrix: a NETSOR (⊤) use of W (`noncancellation`). Default: no."""
+        """Whether the op is exactly a fixed scalar times W applied to input ``index`` (forward W x, gradient W^T g), W
+        its own parameter as one iid matrix: a NETSOR (⊤) use of W (`noncancellation`). Default: no."""
         return False
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
