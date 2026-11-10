@@ -212,25 +212,38 @@ def spline_optimum(grid, curve):
     return float(min(minima, key=spline))
 
 
+def _gamma(n, points):
+    """Higham's γ covering every rounded sum and product of the reach tests on n seeds and ``points`` grid points."""
+    return (2 * n + points + 32) * np.finfo(float).eps
+
+
+def _piece_tests(grid, table, sign, j):
+    """Piece j's tests toward ``sign`` (±1) on ``table`` (seeds × ``grid``): (the piece's width in t, rounded up so it
+    covers the exact piece; the per-seed cubics' terms, tests × 4 × points: the slope sign·S'(m), then per grid point x
+    the gap S(m) − S(x); the data differenced to each test's grid point and scaled by 2^−e, tests × seeds × points, so
+    the largest is in [½, 1); e per test; the underflow floor)."""
+    n, points = table.shape
+    k = _pieces(tuple(grid))[j]
+    width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))
+    coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
+    delta = np.stack([table - table[:, [g]] for g in (j, *range(points))])
+    exponents = np.frexp(np.abs(delta).max(axis=(1, 2)))[1]
+    delta = np.ldexp(delta, -exponents[:, None, None])    # exact
+    amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3    # an absolute error's growth downstream
+    floor = 2 * (2 * n + points + 32) * 2.0**-1074 * amplified    # every rounded operation's underflow, ≤ 2⁻¹⁰⁷⁵
+    return width, coefficients, delta, exponents, floor
+
+
 def _reach(grid, table, sign, tests):
     """The far end in direction ``sign`` (±1) of the kept set of m in [grid ends] (the opposite end always kept), shared
     by `argmin_reach` and `sign_reach`; it errs only outward (PROTOCOL "Gate 2.1, size and power", computation).
-    ``tests(coefficients, delta, floor, gamma)`` gets per piece the per-seed cubics' terms (tests × 4 × points: the
-    slope sign·S'(m), then per grid point x the gap S(m) − S(x)), the data differenced to each test's grid point and
-    scaled by a power of two (tests × seeds × points), the underflow floor and Higham's γ; it returns cut(a, b): per
-    interval [a_i, b_i] (0 ≤ a_i ≤ b_i) whether some test certifies a cut on all of it."""
+    ``tests(coefficients, delta, floor, gamma)`` gets `_piece_tests`' per piece, and Higham's γ; it returns cut(a, b):
+    per interval [a_i, b_i] (0 ≤ a_i ≤ b_i) whether some test certifies a cut on all of it."""
     n, points = table.shape
-    gamma = (2 * n + points + 32) * np.finfo(float).eps
-    pieces = _pieces(tuple(grid))
+    gamma = _gamma(n, points)
 
     def far_end(j):    # the far end of piece j's kept set in t, or None where every part is cut
-        k = pieces[j]
-        width = float(np.nextafter(grid[j + 1] - grid[j], math.inf))    # covers the exact piece
-        coefficients = np.stack([sign * np.array([k[1], 2 * k[2], 3 * k[3], np.zeros(points)]), *[k] * points])
-        delta = np.stack([table - table[:, [g]] for g in (j, *range(points))])    # tests × seeds × points
-        delta = np.ldexp(delta, -np.frexp(np.abs(delta).max(axis=(1, 2)))[1][:, None, None])    # exact: max in [½, 1)
-        amplified = 1 + np.abs(coefficients).sum() * max(1.0, width) ** 3    # an absolute error's growth downstream
-        floor = 2 * (2 * n + points + 32) * 2.0**-1074 * amplified    # every rounded operation's underflow, ≤ 2⁻¹⁰⁷⁵
+        width, coefficients, delta, _, floor = _piece_tests(grid, table, sign, j)
         cut = tests(coefficients, delta, floor, gamma)
         resolution = width * 2.0**-40
 
@@ -255,51 +268,79 @@ def _reach(grid, table, sign, tests):
 
 
 def _powers(a, b):
-    """t^k (k = 0..3) at the interval ends ``a`` and ``b`` (t ≥ 0, so t^k is increasing): (4 × intervals) twice."""
+    """t^k (k = 0..3) at the interval ends ``a`` and ``b`` (t ≥ 0, so t^k is increasing): (... × 4) twice."""
     powers = np.arange(4)
-    return (a[:, None] ** powers).T, (b[:, None] ** powers).T
+    return a[..., None] ** powers, b[..., None] ** powers
+
+
+def _dot(terms, powers):
+    """Σ_k terms[..., k] powers[..., k], broadcast."""
+    return np.einsum("...k,...k->...", terms, powers)
 
 
 def _lower(terms, size, at_a, at_b, floor, gamma):
-    """A lower bound on Σ_k terms[..., k] t^k over each interval (`_powers`' ends), every rounding covered by γ times
-    the bound ``size`` on the terms' absolute values, every underflow by ``floor``."""
-    return np.maximum(terms, 0) @ at_a + np.minimum(terms, 0) @ at_b - gamma * size @ at_b - floor
+    """A lower bound on Σ_k terms[..., k] t^k over each interval (`_powers`' ends, broadcast against ``terms``), every
+    rounding covered by γ times the bound ``size`` on the terms' absolute values, every underflow by ``floor``."""
+    return _dot(np.maximum(terms, 0), at_a) + _dot(np.minimum(terms, 0), at_b) - gamma * _dot(size, at_b) - floor
 
 
-def argmin_reach(grid, table, sign, level):
+def _t_terms(coefficients, delta):
+    """Per test (``coefficients``: tests × 4 × points; ``delta``: tests × seeds × points) the seed mean's cubic terms
+    and a bound on their summands' absolute values (tests × 4), the per-seed deviations' terms and bound (tests × seeds
+    × 4)."""
+    mean = delta.mean(axis=1)
+    size = np.abs(delta).mean(axis=1)
+    return (np.einsum("akg,ag->ak", coefficients, mean), np.einsum("akg,ag->ak", np.abs(coefficients), size),
+            np.einsum("akg,aig->aik", coefficients, delta - mean[:, None]),
+            np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]))
+
+
+def _deviation_range(dev, dev_size, at_a, at_b, floor, gamma):
+    """(below, above): bounds on each deviation cubic (`_t_terms`' last two, ... × 4) over each interval (`_powers`'
+    ends, broadcast against ``dev``), every rounding and underflow covered."""
+    error = gamma * _dot(dev_size, at_b) + floor
+    up, down = np.maximum(dev, 0), np.minimum(dev, 0)
+    return _dot(up, at_a) + _dot(down, at_b) - error, _dot(up, at_b) + _dot(down, at_a) + error
+
+
+def _t_cut(kappa, low, spread, gamma):
+    """Whether κ·mean > ‖deviations‖ is certified, from ``low``, a lower bound on the mean, and ``spread``, upper bounds
+    on the deviations' absolute values (seeds on axis −2)."""
+    top = np.frexp(spread.max(axis=-2))[1]    # each comparison scaled by a power of two: max in [½, 1)
+    norm = np.sqrt((np.ldexp(spread, -top[..., None, :]) ** 2).sum(axis=-2))    # an underflowed square is < 2⁻¹⁰⁰⁰ of it
+    certain = np.isfinite(low) & np.isfinite(spread).all(axis=-2)
+    return certain & (kappa * np.ldexp(low, -top) * (1 - gamma) > norm * (1 + gamma))
+
+
+def _kappa(n, levels):
+    """κ = √(n(n − 1)) / t_{n−1}(level) per level: a one-sided t at that level cuts iff κ·mean > ‖deviations‖."""
+    critical = stats.t.isf(np.asarray(levels, dtype=float), n - 1)
+    return math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
+
+
+def argmin_reach(grid, table, sign, slope_level, gap_level):
     """How far in direction ``sign`` (±1) the argmin m* of the spline S through the expected losses on ``grid`` can lie
     (``table``: seeds × grid losses, finite): the extreme m in [grid ends] that survives one-sided t's on per-seed
-    splines (n − 1 df), slope sign·S'(m) > 0 at ``level`` / 2 and, per grid point x, gap S(m) − S(x) > 0 at ``level`` /
-    (2 · points); the end opposite ``sign`` is always kept. m is cut iff some test has κ·mean(y) > ‖y − mean(y)‖
-    (κ = √(n(n − 1)) / critical: the t above its critical value), certified per interval by `_lower` and power-of-two
-    scaled deviations. Level: PROTOCOL "Gate 2.1, size and power"."""
+    splines (n − 1 df), slope sign·S'(m) > 0 at ``slope_level`` and, per grid point x, gap S(m) − S(x) > 0 at
+    ``gap_level`` / points; the end opposite ``sign`` is always kept. m is cut iff some test has κ·mean(y) > ‖y −
+    mean(y)‖ (`_kappa`), certified per interval by `_lower` and power-of-two scaled deviations. Level: PROTOCOL "Gate
+    2.1, size and power"."""
     table = np.asarray(table, dtype=float)
     n, points = table.shape
     if n < 2:
         raise ValueError(f"an argmin bound needs at least 2 seeds, got {n}")
     if not np.isfinite(table).all():
         raise ValueError("an argmin bound needs finite losses")
-    critical = np.array([stats.t.isf(level / 2, n - 1)] + [stats.t.isf(level / (2 * points), n - 1)] * points)
-    kappa = math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
+    kappa = _kappa(n, [slope_level] + [gap_level / points] * points)
 
     def tests(coefficients, delta, floor, gamma):
-        mean = delta.mean(axis=1)
-        size = np.abs(delta).mean(axis=1)
-        mu = np.einsum("akg,ag->ak", coefficients, mean)
-        mu_size = np.einsum("akg,ag->ak", np.abs(coefficients), size)
-        dev = np.einsum("akg,aig->aik", coefficients, delta - mean[:, None]).reshape(-1, 4)    # (tests · seeds) × 4
-        dev_size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta) + size[:, None]).reshape(-1, 4)
+        mu, mu_size, dev, dev_size = (terms[..., None, :] for terms in _t_terms(coefficients, delta))
 
         def cut(a, b):
             at_a, at_b = _powers(a, b)
-            low = _lower(mu, mu_size, at_a, at_b, floor, gamma)
-            above = np.maximum(dev, 0) @ at_b + np.minimum(dev, 0) @ at_a
-            below = np.maximum(dev, 0) @ at_a + np.minimum(dev, 0) @ at_b
-            spread = (np.maximum(above, -below) + gamma * dev_size @ at_b + floor).reshape(len(mu), n, -1)
-            top = np.frexp(spread.max(axis=1))[1]    # each comparison scaled by a power of two: max in [½, 1)
-            norm = np.sqrt((np.ldexp(spread, -top[:, None]) ** 2).sum(axis=1))    # an underflowed square is < 2⁻¹⁰⁰⁰ of it
-            certain = np.isfinite(low) & np.isfinite(spread).all(axis=1)
-            return np.any(certain & (kappa[:, None] * np.ldexp(low, -top) * (1 - gamma) > norm * (1 + gamma)), axis=0)
+            low = _lower(mu, mu_size, at_a, at_b, floor, gamma)    # tests × intervals
+            below, above = _deviation_range(dev, dev_size, at_a, at_b, floor, gamma)    # tests × seeds × intervals
+            return np.any(_t_cut(kappa[:, None], low, np.maximum(above, -below), gamma), axis=0)
 
         return cut
 
@@ -335,7 +376,7 @@ def sign_reach(grid, table, sign, level):
         size = np.einsum("akg,aig->aik", np.abs(coefficients), np.abs(delta))
 
         def cut(a, b):
-            low = _lower(y, size, *_powers(a, b), floor, gamma)    # tests × seeds × intervals
+            low = _lower(y[..., None, :], size[..., None, :], *_powers(a, b), floor, gamma)    # tests × seeds × intervals
             return np.any((np.isfinite(low) & (low > 0)).sum(axis=1) >= counts[:, None], axis=0)
 
         return cut
@@ -372,39 +413,149 @@ def drift_verdicts(bounds, tolerance):
     return {"fixed": -tolerance < low and high < tolerance, "falls": high < 0}
 
 
-DRIFT_LEVELS = (Fraction(9, 200), Fraction(1, 200))    # gate 2.1's (α_t, α_s): the t and sign reaches' shares of LEVEL
+JOINT_RESOLUTION = 2.0**-15    # `joint_reach`'s bound errs outward by at most this, in θ's units (octave per doubling)
+JOINT_BOXES = 2**16    # `joint_reach`'s evaluation budget: past it, the largest bound of a box not yet cut
+JOINT_BATCH = 1024    # boxes `joint_reach` evaluates at once, the largest bounds first
+
+
+def _joint_parts(grid, table, weight, low, high):
+    """Width k's share of `joint_reach` on [``low``, ``high``], per piece j meeting it (arrays over those pieces):
+    grid[j]; its t range there, rounded outward; the t range, rounded outward, of the grid end opposite sign(``weight``)
+    (+inf where the piece lacks it); |w_k|·2^e; and the slope test's `_t_terms` and floor from `_piece_tests`, the data
+    scaled by 2^−e."""
+    direction = 1 if weight > 0 else -1
+    found = []
+    for j in range(len(grid) - 1):
+        width, coefficients, delta, exponents, floor = _piece_tests(grid, table, direction, j)
+        a = max(float(np.nextafter(low - grid[j], -math.inf)), 0.0)
+        b = min(float(np.nextafter(high - grid[j], math.inf)), width)
+        end = (grid[0] if direction > 0 else grid[-1]) - grid[j]    # in this piece only at j = 0 or the last
+        ends = np.nextafter(end, [-math.inf, math.inf]) if 0 <= end <= width else [math.inf, math.inf]
+        if a <= b:
+            found.append((grid[j], a, b, *ends, np.ldexp(abs(weight), exponents[0]),
+                          *(terms[0] for terms in _t_terms(coefficients[:1], delta[:1])), floor))
+    return [np.array(column) for column in zip(*found)]
+
+
+def joint_reach(curves, weights, regions, level, thresholds):
+    """An upper bound on Σ w_k m_k over the m in Π_k ``regions``[k] (an interval of width k's grid span) that survive
+    the joint one-sided t (n − 1 df) at ``level`` of T_s(m) = Σ_k w_k S'_{s,k}(m_k) > 0, S_{s,k} seed s's spline at
+    width k, the term dropped where m_k is its grid end opposite sign(w_k); −inf where every m is cut. ``curves``: per
+    width (grid, seeds × grid losses, finite), the same seeds, every w_k ≠ 0. Best-first branch and bound over boxes
+    (one piece per width), a box discarded only where `_t_cut` certifies the joint t on all of it (per-width interval
+    bounds as `argmin_reach`'s, combined with w_k·2^e and Higham's γ). It stops once the bound is on a known side of
+    each of ``thresholds`` (below it, or a box of size ≤ JOINT_RESOLUTION, an alive box's centre among them, not cut
+    above it), so it errs only outward: by ≤ JOINT_RESOLUTION where a threshold is within it, and past JOINT_BOXES
+    evaluations. Level: PROTOCOL "Gate 2.1, size and power"."""
+    tables = [np.asarray(table, dtype=float) for _, table in curves]
+    n = len(tables[0])
+    if not all(np.isfinite(table).all() for table in tables):
+        raise ValueError("a joint argmin bound needs finite losses")
+    gamma = _gamma(n, max(len(grid) for grid, _ in curves) + len(curves))
+    kappa = _kappa(n, level)
+    parts = [_joint_parts(grid, table, w, *region) for (grid, _), table, w, region in zip(curves, tables, weights, regions)]
+    w = np.asarray(weights, dtype=float)
+    widths = range(len(parts))
+    piece = np.array(np.meshgrid(*[range(len(part[0])) for part in parts], indexing="ij")).reshape(len(parts), -1).T
+    lo, hi = (np.stack([parts[k][column][piece[:, k]] for k in widths], axis=1) for column in (1, 2))
+
+    def bound(piece, lo, hi):    # Σ w_k m_k at each box's far corner, rounded up
+        far = w * (np.stack([parts[k][0][piece[:, k]] for k in widths], axis=1) + np.where(w > 0, hi, lo))
+        return far.sum(axis=1) + gamma * np.abs(far).sum(axis=1)
+
+    def cut(piece, lo, hi):    # per box: the joint t certified on all of it
+        low, below, above = [], [], []
+        for k, (_, _, _, end_lo, end_hi, omega, mu, mu_size, dev, dev_size, floor) in enumerate(parts):
+            at, a, b = piece[:, k], lo[:, k], hi[:, k]
+            at_a, at_b = _powers(a, b)
+            ends = (a <= end_hi[at]) & (b >= end_lo[at])    # the box holds the dropped end: its term may be 0
+            low_k = _lower(mu[at], mu_size[at], at_a, at_b, floor[at], gamma)
+            below_k, above_k = _deviation_range(dev[at], dev_size[at], at_a[:, None], at_b[:, None], floor[at, None],
+                                                gamma)
+            low.append(omega[at] * np.where(ends, np.minimum(low_k, 0), low_k))
+            below.append(omega[at, None] * np.where(ends[:, None], np.minimum(below_k, 0), below_k))
+            above.append(omega[at, None] * np.where(ends[:, None], np.maximum(above_k, 0), above_k))
+        low, below, above = np.array(low), np.array(below), np.array(above)
+        total = low.sum(axis=0) - gamma * np.abs(low).sum(axis=0)
+        spread = np.maximum(above.sum(axis=0) + gamma * np.abs(above).sum(axis=0),
+                            gamma * np.abs(below).sum(axis=0) - below.sum(axis=0))    # boxes × seeds
+        return _t_cut(kappa, total, spread.T, gamma)
+
+    best, evaluated, value = -math.inf, 0, bound(piece, lo, hi)
+    while len(value) and any(best < c <= value.max() for c in thresholds) and evaluated < JOINT_BOXES:
+        top = np.argpartition(-value, min(JOINT_BATCH, len(value)) - 1)[:JOINT_BATCH]
+        take = top[value[top] > best]
+        rest = value > best    # the boxes left pending: a box bounded by the best kept one cannot raise it
+        rest[take] = False
+        alive = take[~cut(piece[take], lo[take], hi[take])]
+        centre = (lo[alive] + hi[alive]) / 2    # each alive box's centre: a box of size 0
+        kept = ~cut(piece[alive], centre, centre)
+        evaluated += len(take) + len(alive)
+        done = (np.abs(w) * (hi[alive] - lo[alive])).sum(axis=1) <= JOINT_RESOLUTION
+        best = max(best, value[alive[done]].max(initial=-math.inf),
+                   bound(piece[alive[kept]], centre[kept], centre[kept]).max(initial=-math.inf))
+        split = alive[~done]
+        axis = np.argmax(np.abs(w) * (hi[split] - lo[split]), axis=1)
+        middle = (lo[split, axis] + hi[split, axis]) / 2
+        left_hi, right_lo = hi[split].copy(), lo[split].copy()
+        left_hi[np.arange(len(split)), axis] = middle
+        right_lo[np.arange(len(split)), axis] = middle
+        children = (np.concatenate([piece[split]] * 2), np.concatenate([lo[split], right_lo]),
+                    np.concatenate([left_hi, hi[split]]))
+        piece, lo, hi = (np.concatenate([old[rest], new]) for old, new in zip((piece, lo, hi), children))
+        value = np.concatenate([value[rest], bound(*children)])
+    return max(best, value.max(initial=-math.inf))
+
+
+DRIFT_LEVELS = {"slope": Fraction(3, 500), "gap": Fraction(3, 125), "joint": Fraction(3, 200), "sign": Fraction(1, 200)}
+"""Gate 2.1's shares of LEVEL: the per-width t's slope and gap tests (each over the W widths, the gaps over the points
+too), the joint t over widths, the per-width sign tests (over the W widths)."""
 
 
 def optimum_drift(curves, axis, tolerance):
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
-    slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds Σ a_k·reach_k on
-    θ = Σ a_k m*_k (the expected-loss splines' argmins' OLS slope), reach_k toward sign(±a_k) the tighter of
-    `argmin_reach` at α_t / W (only where every loss of the width is finite) and `sign_reach` at α_s / W ((α_t, α_s) =
-    DRIFT_LEVELS, W the widths with a_k ≠ 0), "t_bounds" / "sign_bounds": the same from either reach alone (t: None
-    where a loss is missing), "fixed" / "falls": `drift_verdicts` of the bounds, "t_alone": of the t bounds}. Level
-    ≤ α_t + α_s under any divergence: PROTOCOL "Gate 2.1, size and power"."""
+    slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds on θ = Σ a_k m*_k (the
+    expected-loss splines' argmins' OLS slope), "t_bounds" / "sign_bounds": the same from the t's or the sign tests alone
+    (t: None where a loss is missing), "fixed" / "falls": `drift_verdicts` of the bounds, "t_alone": of the t bounds}.
+    Per width and side, reach_k toward sign(±a_k) is the tighter of `argmin_reach` (slope and gaps at DRIFT_LEVELS /
+    W, W the widths with a_k ≠ 0; only where every loss of the width is finite) and `sign_reach` (at the sign share /
+    W); the bound is Σ a_k reach_k, or where every loss is finite `joint_reach` (at the joint share) over the box from
+    each width's opposite grid end to its reach, resolved only as far as the verdicts' thresholds (±tolerance, 0)
+    need. Level ≤ LEVEL under any divergence: PROTOCOL "Gate 2.1, size and power"."""
     z = np.asarray(axis, dtype=float) - np.mean(axis)
     a = z / (z @ z)
-    widths = np.count_nonzero(a)
-    t_level, s_level = float(DRIFT_LEVELS[0] / widths), DRIFT_LEVELS[1] / widths
+    used = np.flatnonzero(a)
+    slope_level, gap_level = (float(DRIFT_LEVELS[key] / len(used)) for key in ("slope", "gap"))
+    s_level = DRIFT_LEVELS["sign"] / len(used)
     optima = [point_optimum(grid, table) for grid, table in curves]
     reaches = {}    # (width, side): (the t reach or None, the sign reach, their direction side · sign(a_k))
-    for k, (a_k, (grid, table)) in enumerate(zip(a, curves)):
-        for side in (-1, 1) if a_k else ():
-            direction = side * np.sign(a_k)
-            t = argmin_reach(grid, table, direction, t_level) if np.isfinite(table).all() else None
+    for k in used:
+        grid, table = curves[k]
+        for side in (-1, 1):
+            direction = side * np.sign(a[k])
+            t = argmin_reach(grid, table, direction, slope_level, gap_level) if np.isfinite(table).all() else None
             reaches[k, side] = t, sign_reach(grid, table, direction, s_level), direction
+    complete = all(np.isfinite(curves[k][1]).all() for k in used)
+    thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
 
-    def bounds(pick):    # pick(t, s, direction): a width's reach, or None
+    @cache
+    def joint(side, reach):    # `joint_reach` toward side (θ's sign) from the box to these per-width reaches
+        regions = [(curves[k][0][0], r) if side * a[k] > 0 else (r, curves[k][0][-1]) for k, r in zip(used, reach)]
+        return side * joint_reach([curves[k] for k in used], side * a[used], regions, float(DRIFT_LEVELS["joint"]),
+                                  thresholds[side])
+
+    def bounds(pick, joined):    # pick(t, s, direction): a width's reach, or None; joined: the joint t may apply
         picked = {key: pick(*found) for key, found in reaches.items()}
         if None in picked.values():
             return None
-        return [float(sum(a[k] * reach for (k, at), reach in picked.items() if at == side)) for side in (-1, 1)]
+        if joined and complete:
+            return [joint(side, tuple(picked[k, side] for k in used)) for side in (-1, 1)]
+        return [float(sum(a[k] * picked[k, side] for k in used)) for side in (-1, 1)]
 
-    low, high = bounds(lambda t, s, d: s if t is None else d * min(d * t, d * s))
-    t_bounds = bounds(lambda t, s, d: t)
+    low, high = bounds(lambda t, s, d: s if t is None else d * min(d * t, d * s), True)
+    t_bounds = bounds(lambda t, s, d: t, True)
     return {"slope": None if None in optima else float(a @ optima), "bounds": [low, high], "t_bounds": t_bounds,
-            "sign_bounds": bounds(lambda t, s, d: s), **drift_verdicts([low, high], tolerance),
+            "sign_bounds": bounds(lambda t, s, d: s, False), **drift_verdicts([low, high], tolerance),
             "t_alone": drift_verdicts(t_bounds, tolerance)}
 
 
