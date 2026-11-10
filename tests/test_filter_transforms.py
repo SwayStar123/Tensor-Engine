@@ -260,7 +260,7 @@ def test_ademamix_without_alpha_keeps_adams_bound_at_the_papers_betas():
     """alpha = 0 at the paper's b3 = 0.9999, b2 = 0.999 (b3^2 > b2): the multiplied slow term is identically 0, so on
     the spike history that grows the alpha = 5 step the executed step is Adam's, below its uniform bound; the
     slow-moment bound (a criterion on the unmultiplied term, for alpha > 0) is not carried there."""
-    from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
+    from tensor_engine.filter_transforms import ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND
     b1, b2 = 0.9, 0.999
     transform = AdEMAMix(alpha=0.0)
     assert (1 - (1 - b1) / transform.memory) ** 2 > b2
@@ -271,7 +271,7 @@ def test_ademamix_without_alpha_keeps_adams_bound_at_the_papers_betas():
         u = transform.execute(g, state, t, (b1, b2), 0.0)
         assert torch.equal(u, Elementwise().execute(g, adam, t, (b1, b2), 0.0))
         assert abs(u.item()) <= uniform
-    assert ADEMAMIX_SLOW_BOUND not in transform.assumes
+    assert ADEMAMIX_SLOW_BOUND not in transform.assumes and ADEMAMIX_CLOCK not in transform.assumes  # no slow term
     assert ADEMAMIX_SLOW_BOUND in AdEMAMix().assumes
 
 

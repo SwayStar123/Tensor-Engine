@@ -57,7 +57,7 @@ class AdEMAMix(Wrapper):
 
     @property
     def own_assumptions(self):
-        return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else (ADEMAMIX_CLOCK,)   # alpha = 0: no slow term
+        return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
