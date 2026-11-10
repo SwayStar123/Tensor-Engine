@@ -19,13 +19,13 @@ from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
-from .linear_filter import Filter
+from .linear_filter import one_pole
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .solve import Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
-from .symbolic_betas import Gaps, as_gaps
+from .symbolic_betas import Gaps
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -229,13 +229,6 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
     return {name: rules[name] for name in d.source.params if name in rules}
-
-
-def one_pole(filt: Filter, betas) -> bool:
-    """Whether the filter is m_t = beta m_{t-1} + c g_t (heavy ball, an EMA, or no memory): h_k = h_0 beta^k, with
-    the pole beta one of ``betas`` (declared in [0, 1))."""
-    return len(filt.taps) == 1 and all(len(filt.tails) == 1 and as_gaps(c) == as_gaps(filt.taps[0])
-                                       and any(as_gaps(r) == b for b in betas) for c, r in filt.tails)
 
 
 def _shape(param) -> str:

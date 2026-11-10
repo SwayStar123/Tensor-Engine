@@ -95,6 +95,7 @@ import TensorEngine.Axioms.Readouts
 import TensorEngine.Axioms.Decay
 import TensorEngine.Axioms.RouteFlips
 import TensorEngine.Axioms.FilterKernels
+import TensorEngine.Axioms.FrozenFilterRms
 import TensorEngine.Axioms.FilterWitnesses
 import TensorEngine.Axioms.FilterStates
 import TensorEngine.Axioms.StepShare

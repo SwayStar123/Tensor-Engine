@@ -19,7 +19,7 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms, horizon_power,
                                     transform_rule_data)
-from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
+from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_FROZEN_FILTER_RMS, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
@@ -28,7 +28,8 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
-                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
+                               DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, INNOVATION_MODEL,
+                               ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain,
                                _memory_error, _squared_weight_ratio, _trained_scale, momentum_filter_tau,
@@ -784,8 +785,14 @@ def test_the_innovation_claims_are_transform_data_of_per_entry_adam_only():
 def test_innovations_leave_transforms_without_claims_unchanged_and_unstated(transform, innovations):
     scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
     before = schedule(transform, with_innovations(scale, None), betas=(0.9, 0.99))
-    assert schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)) == before
-    assert schedule(transform, scale, betas=(0.9, 0.99)) == before
+    discharged = replace(FILTERED_RMS, proved=(SDE_FROZEN_FILTER_RMS.name,))
+    for after in (schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)),
+                  schedule(transform, scale, betas=(0.9, 0.99))):
+        if discharged in after.assumes:     # the one change: a linear readout's frozen filter, which states the law
+            assert transform.linear and sum(item.name == INNOVATION_MODEL for item in after.assumes) == 1
+            after = replace(after, assumes=tuple(FILTERED_RMS if item == discharged else item
+                                                 for item in after.assumes if item.name != INNOVATION_MODEL))
+        assert after == before
     assert before.offset_certificate_status.value != "passed"
 
 
