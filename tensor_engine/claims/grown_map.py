@@ -10,7 +10,8 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "GrownMap"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.GrownMap.Core",)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv",
+                                 "TensorEngine.Proofs.HDepth.ForcedResponse")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NORMALIZED_UPDATE_OPERATOR = Claim(

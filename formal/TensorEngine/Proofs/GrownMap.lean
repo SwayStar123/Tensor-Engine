@@ -1,6 +1,7 @@
 /- Proofs of the generated claim statements of area GrownMap (`TensorEngine/Generated/GrownMap.lean`, generated from
    `tensor_engine/claims/grown_map.py`). Lemmas in `Proofs/GrownMap/Core.lean`. -/
 import TensorEngine.Generated.GrownMap
+import TensorEngine.Proofs.GrownMap.Core
 
 open Finset
 

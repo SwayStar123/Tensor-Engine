@@ -55,23 +55,23 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 332036 lines); **claim-count share: 21%** (213 of 1037 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332036 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37572 lines, of which 20021 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 9%** (29642 of 332285 lines); **claim-count share: 21%** (214 of 1041 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332285 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37629 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 29536 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 29637 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 46353 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 46353 | 13.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 45981 | 13.8% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100112 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 106691 | 32.1% | none (research) |
+| extra | 100112 | 30.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 106839 | 32.2% | none (research) |
 | unreached | 3036 | 0.9% | none (no root uses it) |
 
 ### Per area
@@ -167,8 +167,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | PositionPairing | 280 | 0% | research | 0 / 8 | - | 71 (0) |
 | shared: AdamPositions, AdamSde, AdamSdeLimit, AdamSdeVariants, AttentionLimit, AttnBall, Calculus, Capture, DepthRay, MuonBatch, MuonLimit, NetLaw, Pairing, PositionPairing, PostFilter, RuleCheck, ShiftExp, StepConstants, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, UpdateActions, Updates | 279 | 100% | rule | - | - | 0 (0) |
 | Steps | 265 | 0% | research | 0 / 7 | - | 128 (0) |
-| shared: BlockDepthTwo, DepthRay, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
+| shared: BlockDepthTwo, DepthRay, GrownMap, RuleBundles | 262 | 53% | rule | - | - | 0 (0) |
 | shared: Calculus, TrainedRules, UpdateActions | 259 | 100% | rule | - | - | 0 (0) |
+| GrownMap | 249 | 41% | research | 1 / 4 | rules | 57 (0) |
 | Updates | 243 | 100% | rule | 5 / 6 | newton_schulz, rules | 104 (0) |
 | Attention | 234 | 78% | rule | 10 / 10 | primitives | 244 (0) |
 | shared: Blocks, Steps, TrainedRules, Vardim | 229 | 0% | extra | - | - | 0 (0) |
@@ -227,7 +228,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedStack | 10 / 26 | 0 / 158 |
 | AbsInt | 64 / 64 | 50 / 50 |
 
-474 of 3233 theorem roots.
+474 of 3238 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -250,10 +251,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - flat_gradient_spectrum — conditional modelling assumption — gradient singular values depend on data and training state; consequence proved: `Calculus.flat_singular_value` (rule). At `calculus.FLAT_GRADIENT_SPECTRUM`
 - fresh masks — conditional modelling assumption — mask resampling is an executor/data-stream choice; consequence proved: `Dropout.dropout_forward` (rule), `Dropout.dropout_noise` (rule), `Dropout.dropout_fresh_pair` (research). At `primitives.dropout.MASK_INDEPENDENCE`, `primitives.dropout.Dropout.assumes`
 - gradient independence — conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses; consequence proved: `Attention.contract_backward_keys` (rule), `Attention.contract_backward_queries` (rule). At `assumptions.CONTRACT_GRADIENT_INDEPENDENCE`
-- grown-map near identity — conditional modelling assumption — the block's full Jacobian change (init factors, update operators, sandwiched gate term) within K / L at every depth on one event; a 1/L update-gain budget does not give it (counterexample tested); the certificates are proved (claims.GROWN_DEPTH_CERTIFICATE, claims.GROWN_STEP_CERTIFICATE), their hypotheses are not derived; consequence proved: `RuleBundles.forced_response_near_identity` (rule); special cases proved: `GrownMap.grown_depth_certificate`, `GrownMap.grown_step_certificate`, `GrownMap.grown_block_jacobian` (research). At `assumptions.GROWN_MAP_NEAR_IDENTITY`, `solve.GROWN_MAP_NEAR_IDENTITY`
-- grown update operator: fractional coherence — conditional modelling assumption — only the deterministic bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved; special cases proved: `GrownMap.normalized_update_operator` (rule). At `assumptions.FRACTIONAL_UPDATE_OPERATOR`, `rules.FRACTIONAL_UPDATE_OPERATOR`
-- grown update operator: independent — conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails; special cases proved: `GrownMap.normalized_update_operator` (rule). At `assumptions.INDEPENDENT_UPDATE_OPERATOR`, `rules.INDEPENDENT_UPDATE_OPERATOR`
-- grown update operator: sign — conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested); special cases proved: `GrownMap.normalized_update_operator` (rule). At `assumptions.SIGN_UPDATE_OPERATOR`, `rules.SIGN_UPDATE_OPERATOR`
+- grown-map near identity — conditional modelling assumption — the block's full Jacobian change (init factors, update operators, sandwiched gate term) within K / L at every depth on one event; a 1/L update-gain budget does not give it (counterexample tested); the certificates are proved (claims.GROWN_DEPTH_CERTIFICATE, claims.GROWN_STEP_CERTIFICATE), their hypotheses are not derived; consequence proved: `RuleBundles.forced_response_near_identity` (rule); special case proved: `GrownMap.grown_depth_certificate` (research), `GrownMap.grown_step_certificate` (research), `GrownMap.grown_block_jacobian` (research). At `assumptions.GROWN_MAP_NEAR_IDENTITY`, `solve.GROWN_MAP_NEAR_IDENTITY`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation; consequence proved: `Dropout.dropout_forward` (rule). At `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
 - orthogonal saturated Newton-Schulz branch — conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover; consequence proved: `Updates.newton_schulz_spectral` (rule), `Updates.newton_schulz_band` (executor), `MuonBatch.muon_rank_cap` (rule). At `newton_schulz.orthogonal_saturated_branch`
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum; consequence proved: `UpdateActions.muon_operator_norm` (rule), `MuonBatch.muon_rank_cap` (rule), `Updates.newton_schulz_spectral` (rule), `Updates.newton_schulz_band` (executor). At `calculus.FLAT_SPECTRUM`
@@ -272,11 +270,14 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - uncorrelated selected members — conditional modelling assumption — router selection can choose correlated experts; consequence proved: `Routing.route_forward` (rule), `RouteFlips.route_flip` (rule). At `primitives.route.UNCORRELATED_MEMBERS`, `primitives.route.Route.assumes`
 - update-input alignment — conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned update acts on its tested input with gain fan_in; Lean proves the exact rank-one action and, under a tight nonzero alignment law, the readout exponent 1/2; consequence proved: `Updates.aligned_update_action` (rule), `Readouts.aligned_readout_exponent` (cited). At `assumptions.UPDATE_INPUT_ALIGNMENT`, `rules.UPDATE_INPUT_ALIGNMENT`
 
-*(b) Explicit assumption, only a special case proved* (8):
+*(b) Explicit assumption, only a special case proved* (11):
 
 - Sinkhorn leakage over depth — conditional transfer regime — per-block consensus retention; the K >= 2 cap n/(n+eps) is `claims.SINKHORN_LEAKAGE` and the write-free collapse (the only-if) is `claims.SINKHORN_STACK_SUP`, both on the executed op; exact for a copy-constant stream, leading order with disagreement; special case proved: `HyperDepth.sinkhorn_leakage` (research), `HyperDepth.sinkhorn_stack_sup` (research). At `primitives.sinkhorn.Sinkhorn._leakage`
 - balanced_flat_spectrum — conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient; special case proved: `UpdateNorms.balanced_rank_one_sign` (rule). At `update_norms.BALANCED_FLAT_SPECTRUM`
 - depth coherence policy — conditional modelling assumption — the init-map prefix bound is proved only in expectation under a last-matrix sign symmetry that gradient histories break; `claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with bounded own-channel sums and an O(1/L) remainder, which fails under the engine's alpha = 1/2 weight decay; special case proved: `TrainedDeep.prenorm_hdepth_from_symmetry` (rule model), `TrainedStack.prenorm_transformer_alpha_half_sym_prefix` (research). At `assumptions.DEPTH_COHERENCE`, `solve.DEPTH_COHERENCE`
+- grown update operator: fractional coherence — conditional modelling assumption — only the deterministic bounds max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved; special case proved: `GrownMap.normalized_update_operator` (rule). At `assumptions.FRACTIONAL_UPDATE_OPERATOR`, `rules.FRACTIONAL_UPDATE_OPERATOR`
+- grown update operator: independent — conditional modelling assumption — random-matrix asymptotics (Bai-Yin) for iid Rademacher / normalised Gaussian updates, not formalised; refuted for draw-then-normalise heavy tails; special case proved: `GrownMap.normalized_update_operator` (rule). At `assumptions.INDEPENDENT_UPDATE_OPERATOR`, `rules.INDEPENDENT_UPDATE_OPERATOR`
+- grown update operator: sign — conditional modelling assumption — a sign update's operator needs best-direction coherence P_* and t = O(fan_out); tested positions do not certify it (rank-one counterexample tested); special case proved: `GrownMap.normalized_update_operator` (rule). At `assumptions.SIGN_UPDATE_OPERATOR`, `rules.SIGN_UPDATE_OPERATOR`
 - normalised-stream transport — conditional pathwise hypothesis — the engine's clause is stated, not proved. For the additive pre-norm stream the MLP and attention sublayer bounds and the stream recursion are proved (`claims.MLP_SUBLAYER_BOUNDS`, `claims.ATTENTION_SUBLAYER_BOUNDS`, `claims.SUBSTACK_STREAM_BOUND`). For the normalised stream the init ReLU MLP bound is proved on paper at fixed width (stream eps 0; small eps > 0 with high probability) and is width-uniform up to n^o(1) for n >= n_0(eps_b), at stream eps 0 and, in the same small-eps range (eps <= eps_0, conditional on r_0 >= 1 - sqrt(eps)), at eps > 0; numerically useless (w = n - 1 at every width evaluated); order-one eps is open; the Lean StreamTransport theorems are research steps (Doob over intervals, moving frame on an abstract equivariant block model, a nontrivial Householder instance), not tied to the shipped block; at alpha = 1 the trained transport bound on the executed block is proved given the K_l Lambda_l average clause (the linked special case), which is open; its retraction, attention bounds, the branch-RMS lower bound and depth-uniform envelopes are open; special case proved: `DepthRay.ngpt_transport_local` (research). At `assumptions.NORMALIZED_STREAM_TRANSPORT`, `primitives.residual.NORMALIZED_STREAM_TRANSPORT`
 - random backward independence — conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init; special case proved: `Programs.netsor_transpose_master_theorem` (research), `Programs.netsor_transpose_zdot` (research), `TrainedRules.propagation_zdot` (research). At `assumptions.RANDOM_BACKWARD_INDEPENDENCE`
 - readout coherence — conditional modelling assumption — a readout's coherent init gain is attained only while its coherence coefficient stays away from zero; for one sample, one use per matrix and sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, `calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; batches, reused matrices and later steps are not covered; special case proved: `Soundness.soundness_stage1` (research). At `assumptions.readout_coherence`
