@@ -10,6 +10,7 @@ from torch import nn
 from tensor_engine import ADAM, derive, derive_for, parameterize, torch_ops
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Rung
 from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.exponents import ONE
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import deep_transformer
@@ -84,6 +85,31 @@ def test_the_graph_check_fires_where_an_epsilon_passes_the_moment(kind, clamp):
     def read(eps):
         return norm_eps_dominance(_shipped(_norm_mlp(kind, eps, clamp), NORM_MLP, batch=4, seq=4), seeds=SEEDS)
     _assert_fires(*_bracket(read, 1e-12 if not clamp else 1e-6, ["norm"], 2 if clamp else 1), ["norm"])
+
+
+def _scaled_norm(base_factor: float) -> Graph:
+    """The norm reads its input through a fixed multiplier of exponent 0 executed at ``base_factor``."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.scale(g.linear(g.input("x", d_in), n, "W_in"), ONE, "scaled", base_factor=base_factor)
+    g.loss(g.linear(g.norm(h, "norm", eps=1e-6), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("base_factor", [1.0, 1e-4], ids=["unit", "small"])
+def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor):
+    """A moment of exponent 0 on every axis has no eps crossover: the regime its base constant sets (the engine's
+    predicted moment against eps) is the check's verdict at the base build and at 4x its width alike."""
+    d = derive_for(_scaled_norm(base_factor), ADAM)
+    op = next(op for op in d.graph.ops if op.output.name == "norm")
+    moment, eps = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs])
+    assert not moment.axes and not {name for name, _ in d.eps_crossovers()} & {"norm"}
+    for k in (1, 4):
+        base = {**NORM_MLP, "hidden": NORM_MLP["hidden"] * k}
+        model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+        dominated = model.predicted_rms(1)["scaled"][0] ** 2 < eps
+        found = norm_eps_dominance(_shipped(d.graph, base, batch=4, seq=4), seeds=SEEDS)
+        assert set(found.refuted) == ({"norm"} if dominated else set()) and found.confirmed is not dominated
 
 
 @pytest.mark.parametrize("graph, base, depth, kind, module, constant", [

@@ -888,7 +888,10 @@ LOADED_TABLE_ENTRIES = Stated(
 
 # Stated by every op that divides by sqrt(moment + eps) (norms, the normalised residual, a depth read's keys), on every
 # read of claims.RMS_NORM_OUTPUT_LOWER (eps <= ms; no `Claim.over`: it weighs epsilon against the moment, not the terms
-# of a growing sum). Along an axis the eps crossovers (`solve._eps_crossovers`) place where it stops.
+# of a growing sum). Along an axis the eps crossovers (`solve._eps_crossovers`) place where it stops. Eps only shrinks
+# the output and gradient, so the upper readings hold without it; at a moment of exponent 0 on every axis both branches
+# share every exponent and only the forward's attained constant (eps <= ms) rests on it, the backward's not (Jensen,
+# claims.RMS_NORM_BACKWARD_LOWER_INIT; findings 2026-11-09).
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
     "at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its "

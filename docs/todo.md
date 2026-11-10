@@ -102,7 +102,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
     a data statement or a check.
-  - Gemma3's sandwich norms refute norm eps dominance at init (#168): the norm rule's reading fails there.
+  - Norm eps (Gemma3's sandwich norms refute it at init, #168): the forward attained reading without `norm eps
+    dominance` at a moment of exponent 0 needs a width-uniform E ms² / (E ms)² of the input's rows (a statement or
+    derivation) and the input's attainment read through the norm; the moment form and the backward's Jensen step are
+    proved (findings 2026-11-09). Then the rule model's `NormLower`.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
