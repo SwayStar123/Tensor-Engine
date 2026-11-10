@@ -15,6 +15,10 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
   cl-audit-specs, never merge): moved to cloud Claude leads after the PC froze from RAM at ~19:45 on 2026-11-09.
   Local agents now write code only; tests and builds run in the cloud, under a shared 24 GB cap (CLAUDE.md "Agents").
 - Task 109 (Lean cache on R2, incremental checks, lean-beam trial): cloud, running in the `tensor-engine` environment.
+- Fable 5.2 analysis done (cl-assume-ideas ideas/fable_analysis.md): honest drop ~3-5 per model. Tasks 117 (solver
+  certificates) and 118 (entailment, descriptor betas) running; P39 chronology after #179 / #189 merge (P51 depth theorem).
+- #184 (incremental checker) closed by owner decision after seven review rounds; task 116 splits the largest Lean files
+  instead. #159 (cache) merged.
 - After #174 merges: task 115, exact limits of geometrically converging stream sweeps (fixpoint.py), so
   test_damping_regime's DeepSeek case (9279 s since #174 removed an unsound early stop) settles instead of running 200 sweeps.
 - Task 114e (P48 certificates, c0d8f7ce) and 114f (P49, 47dbe8f1): cloud, running. When 114e reports, dispatch a Fable
