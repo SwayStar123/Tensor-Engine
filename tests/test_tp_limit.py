@@ -1194,8 +1194,13 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, names, floor=0)
         checked = {(step, key[0]) for (step, key), *_ in errors}
-        # Adam and Muon steps leave the clamped readout below its leading order within the window: step 1 is W_in's
-        assert {(0, "norm"), (1, "norm" if opt is SGD or variant != "binding" else "W_in"), (0, "grad W_in")} <= checked
+        assert {(0, "norm"), (0, "grad W_in"), (1, "W_in")} <= checked
+        # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
+        # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its leading
+        # order within the window), not a row missing or exactly zero
+        for (step, key), row in cmp.rows.items():
+            if key[0] in names and (step, key[0]) not in checked:
+                assert row["lim"][ratio] > 0 and row["fin"][ratio] is not None and not row["ok"][ratio], (step, key)
         assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
 
 
@@ -1213,6 +1218,7 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     graph.tie_depth("ln")
     gen = torch.Generator().manual_seed(8)
     targets = torch.randint(0, 3, (2, 4), generator=gen)
+    # ratios (128, 256): the finite-width bias of the tied gain falls with width (measured 0.088 -> 0.031)
     cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
                           targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
                           ratios=(128, 256), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,

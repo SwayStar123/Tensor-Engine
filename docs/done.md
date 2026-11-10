@@ -693,11 +693,10 @@
   `F.normalize(eps)` clamps at eps; its TP limit drops the clamp where the norm's dominant term grows past eps (a row
   whose leading coefficient vanishes could still clamp) and rejects otherwise.
 
-- **TP limit: executed-axis and grouped norms, binding L2 clamps (2026-11-10).** The norm limit reduces over executed
-  axes and channel groups (radial moments per group); a clamped L2 selects its branch per slice from the full
-  squared-norm polynomial (ties clamp, as `F.normalize` executes). Refuses zero divisors, negative eps, groups not
-  dividing the particle width. Checked against finite width under SGD, Adam and Muon, with zero slices and a gain tied
-  across depth blocks.
+- **TP limit: executed-axis and grouped norms, binding L2 clamps (2026-11-10).** The norm limit reduces over executed axes
+  and channel groups (radial moments per group); a clamped L2 selects its branch per slice from the full squared-norm
+  polynomial (ties clamp, as `F.normalize` executes). Refuses zero divisors, negative eps, groups not dividing the particle width.
+  Checked against finite width under SGD, Adam and Muon, with zero slices and a gain tied across depth blocks.
 
 - **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
   sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention
