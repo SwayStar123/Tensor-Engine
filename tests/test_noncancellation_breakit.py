@@ -123,3 +123,34 @@ def test_support_control_one_region_read_twice_stays_stated(width):
     a, b = (torch.autograd.grad(recorded[n][0], h, recorded[n][0].grad, retain_graph=True)[0]
             for n in ("part_a", "part_b"))
     assert bool(a.ne(0).any()) and torch.equal(a + b, total) and not bool(total.any())
+
+
+def worst_seed_ratio(shared: bool, width: int) -> float:
+    """Over every loss seed at once (h's gradient is linear in the readouts' seeds): the least
+    ||sum||^2 / sum_i ||contribution_i||^2, a generalized eigenvalue, executed on `two_readers` at init."""
+    from tests.test_noncancellation import two_readers
+    g = two_readers(shared=shared)
+    d = derive_for(g, ADAM, INIT)
+    torch.manual_seed(0)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 6, "hidden": 8, "mid": 8, "out": 3},
+                                                          {"width": width}, {})).double()
+    outs, recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(1, 2, 6, dtype=torch.double)})
+    flat, h = torch.cat([o.reshape(-1) for o in outs]), recorded["h"][0]
+    columns = {side: [] for side in "ab"}
+    for j in range(flat.numel()):
+        ys = [recorded[f"W_{side}"][0] for side in "ab"]
+        grads = torch.autograd.grad(flat[j], ys, retain_graph=True)
+        for side, y, gy in zip("ab", ys, grads):
+            columns[side].append(torch.autograd.grad(y, h, gy, retain_graph=True)[0].reshape(-1))
+    a, b = (torch.stack(columns[side]).T for side in "ab")
+    whole, parts = (a + b).T @ (a + b), a.T @ a + b.T @ b
+    inverse = torch.linalg.inv(torch.linalg.cholesky(parts))
+    return float(torch.linalg.eigvalsh(inverse @ whole @ inverse.T)[0])
+
+
+def test_no_loss_seed_cancels_the_certified_innovation():
+    """Adversarial seeds (any loss, e.g. one reusing the forward outputs): at the certified site the worst seed's
+    energy ratio stays bounded away from 0 and rises with width; one shared W (the control, uncertified) reaches 0."""
+    certified = [worst_seed_ratio(False, w) for w in (4, 16)]
+    assert 0.5 < certified[0] < certified[1]
+    assert worst_seed_ratio(True, 16) < 1e-9
