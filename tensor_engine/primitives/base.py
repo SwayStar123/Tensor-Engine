@@ -956,8 +956,8 @@ class Primitive:
 
     def backward_parity(self, op: Op, g: Parity, xs: list[Parity], p: Parity) -> list[Parity]:
         """Each input's gradient J_i^T g's parity under the exact flips from the output gradient's
-        (`attainment.InitStructure.gradient`; ``xs``, ``p``: the inputs' and parameter's). Default: J_i is a generic
-        function of the inputs and parameter, so g's parity survives only the flips leaving all of them even."""
+        (`attainment.InitStructure._gradient_sweep`; ``xs``, ``p``: the inputs' and parameter's). Default: J_i is a
+        generic function of the inputs and parameter, so g's parity survives only the flips leaving all of them even."""
         jacobian = provenance.par_generic(*xs, p)
         return [provenance.par_mul(g, jacobian) for _ in op.inputs]
 
