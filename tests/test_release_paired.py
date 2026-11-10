@@ -779,3 +779,37 @@ def test_an_inaccurate_power_integral_raises_instead_of_steering_the_seed_count(
     monkeypatch.setattr(verdicts.integrate, "quad", warns)
     with pytest.raises(integrate.IntegrationWarning):
         verdicts.equivalence_power(0.1, 1.0, 100)
+
+
+def _exact_t_quantile(level, df):
+    """Student t(df)'s upper ``level`` quantile at 60 digits (P(T > t) = I_{df/(df + t²)}(df/2, ½) / 2)."""
+    from mpmath import mp
+
+    with mp.workdps(60):
+        d = mp.mpf(df)
+        guess = mp.mpf(float(stats.t.isf(level, df)))
+        return mp.findroot(lambda t: mp.betainc(d / 2, mp.mpf(1) / 2, 0, d / (d + t * t), regularized=True) / 2
+                           - mp.mpf(level), (guess * (1 - mp.mpf(10) ** -6), guess * (1 + mp.mpf(10) ** -6)),
+                           solver="anderson")
+
+
+@pytest.mark.parametrize("level", [1e-7, 1e-6, 1e-4, 0.025, 0.05])
+@pytest.mark.parametrize("df", [1, 2, 3, 7, 30, 1000, 20000])
+def test_the_t_cuts_use_an_outward_certified_quantile(level, df):
+    """`experiments.quantiles.t_isf` is at least the exact quantile and within 10⁻⁹ of it; `verdicts._kappa` is
+    √(n(n − 1)) over it rounded down to a float, so at most the exact κ and within 10⁻⁹ of it."""
+    from mpmath import mp
+
+    from experiments.quantiles import t_isf
+
+    found = t_isf(level, df)
+    exact = _exact_t_quantile(level, df)
+    with mp.workdps(60):
+        assert exact <= mp.mpf(found.numerator) / found.denominator <= exact * (1 + mp.mpf(10) ** -9)
+        n = df + 1
+        (kappa,) = verdicts._kappa(n, [level])
+        bound = mp.sqrt(n * (n - 1)) / exact
+        assert mp.mpf(float(kappa)) <= mp.sqrt(n * (n - 1)) / (mp.mpf(found.numerator) / found.denominator)
+        assert mp.mpf(math.nextafter(float(kappa), math.inf)) > mp.sqrt(n * (n - 1)) / (mp.mpf(found.numerator)
+                                                                                           / found.denominator)
+        assert bound * (1 - mp.mpf(10) ** -9) <= mp.mpf(float(kappa)) <= bound

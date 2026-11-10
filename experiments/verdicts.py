@@ -14,6 +14,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy import integrate, special, stats
 
+from experiments import quantiles
 from tensor_engine.validate import t_isf
 
 LEVEL = 0.05    # each one-sided test's rate under its null
@@ -303,9 +304,24 @@ def _t_cut(kappa, low, spread, gamma):
 
 
 def _kappa(n, levels):
-    """κ = √(n(n − 1)) / t_{n−1}(level) per level: a one-sided t at that level cuts iff κ·mean > ‖deviations‖."""
-    critical = stats.t.isf(np.asarray(levels, dtype=float), n - 1)
-    return math.sqrt(n * (n - 1)) / critical * (1 - 1e-12)    # lowered past the quantile's error
+    """κ = √(n(n − 1)) / t_{n−1}(level) per level (shaped as ``levels``): a one-sided t at that level cuts iff
+    κ·mean > ‖deviations‖ (`_kappa_at`)."""
+    return np.vectorize(lambda level: _kappa_at(n, float(level)), otypes=[float])(np.asarray(levels, dtype=float))
+
+
+@cache
+def _kappa_at(n, level):
+    """The largest float at most √(n(n − 1)) / t, t `quantiles.t_isf`'s certified upper bound on the quantile: the
+    float quotient stepped by exact rational checks of κ² t² ≤ n(n − 1); 0 at level 0 (t = ∞: never cuts)."""
+    if level == 0:
+        return 0.0
+    t = quantiles.t_isf(level, n - 1)
+    kappa = math.sqrt(n * (n - 1)) / float(t)
+    while Fraction(kappa) ** 2 * t ** 2 > n * (n - 1):
+        kappa = math.nextafter(kappa, 0)
+    while Fraction(up := math.nextafter(kappa, math.inf)) ** 2 * t ** 2 <= n * (n - 1):
+        kappa = up
+    return kappa
 
 
 def sign_tail(n, k):
