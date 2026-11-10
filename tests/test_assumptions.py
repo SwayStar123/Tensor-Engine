@@ -164,7 +164,7 @@ FINDINGS_LOG = Path(__file__).resolve().parents[1] / "docs" / "findings_log.md"
 # P42 open §1 (pro_answers_open/P42.md): the hypotheses and quantifiers of the sharp first-step threshold
 SPREAD_THRESHOLD_SCOPE = ("beta > 0", "T = 1", "uniformly over realizable normalised Grams", "|l'(0)| <= 1",
                           "a common Lipschitz constant L on l'", "the boundary excluded", "not for each model",
-                          "beta <= 0 is not covered")
+                          "beta <= 0 is not covered", "e_2 = 146")
 # P49 (pro_answers/p49.txt (30), (58), (76)): the comparison theorem's bound and scope, the counterexample's family
 SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamma >= 3 / (4 T)", "beta = 2/3",
                       "equicorrelated tokens", "constant squared targets", "rho = 1/2", "eta = 1/100",

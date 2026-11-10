@@ -16,7 +16,7 @@ folded into `SPREAD_ATTENTION`.
   the three-step limit, which concentrates as keys grow.
 - **Comparison theorem for every fixed T.** At beta = 2/3, over realizable Grams and losses with a common L, the
   scores' error after T steps is O_P((1 + theta)^zeta_T sqrt(log(S + 1) / n)) under P49's (57),
-  theta = eta keys^(2/3), zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15, was e_2 = 146): gamma <
+  theta = eta keys^(2/3), zeta_T = (15 (5^T - 1) - 8 T^2 - 52 T + 16) / 16 (zeta_2 = 15; P42's e_2 = 146 stays for other beta): gamma <
   3 / (4 zeta_T), without the log for boundedly many distinct tokens. Sufficient only: antipodal tokens fail from
   gamma >= 3 / (4 T); the sharp thresholds stay open.
 - **Not discharged:** repeated-key spread and the one-token case need token facts the graph does not decide.

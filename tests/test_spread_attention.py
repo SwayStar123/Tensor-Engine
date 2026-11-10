@@ -193,6 +193,7 @@ def test_step3_formula_is_the_shipped_training():
     slopes = ((measured - s2) * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
     error = slopes.std(ddof=1) / math.sqrt(seeds)
     assert abs(slopes.mean() - 1) < se * error and slopes.mean() > 8 * error, (slopes.mean(), error)
+    assert SPREAD_ATTENTION in derive_for(_engine_graph(), SGD).stated     # the graph whose training concentrates
 
 
 def _row_stats(row: np.ndarray) -> tuple[float, float, float]:
