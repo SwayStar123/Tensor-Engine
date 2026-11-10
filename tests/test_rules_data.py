@@ -11,7 +11,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
-                                       Decided, Decision, GradientScale, Irreducible, NORM_EPS_DOMINANCE)
+                                       Decided, Decision, GradientScale, InputField, NORM_EPS_DOMINANCE)
 from tensor_engine.calculus import Chain, Elementwise, MemoryClass
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
@@ -392,18 +392,18 @@ def test_statuses_required_sizes_and_version():
 
 
 def test_stated_evidence_and_decided_obligations_round_trip():
-    declared = Irreducible.of(Elementwise(memory_class=MemoryClass.FIXED), "memory_class")
-    item = replace(DECAY_EQUILIBRIUM, irreducible=declared)
+    about = InputField(Elementwise, "memory_class")
+    item = replace(DECAY_EQUILIBRIUM, about=about).supplied(Elementwise(memory_class=MemoryClass.FIXED))
     assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
                              "special_cases": list(item.special_cases), "references": [], "check": "",
-                             "irreducible": {"declaration": "Elementwise.memory_class", "kind": "descriptor"}}
+                             "about": "Elementwise.memory_class", "irreducible": True}
     for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
-                 item, DECAY_EQUILIBRIUM):
+                 item, replace(DECAY_EQUILIBRIUM, about=about), DECAY_EQUILIBRIUM):
         assert _load_stated(json.loads(json.dumps(_stated(item))), "test") == item
-    for wrong in ("a fact about the data", {"declaration": "Elementwise.memory_class", "kind": "data"},
-                  {"declaration": "Elementwise.no_such_field", "kind": "descriptor"}):
+    for wrong in ({"irreducible": "a fact about the data"}, {"irreducible": True},
+                  {"about": "Elementwise.no_such_field"}):
         with pytest.raises(ValueError, match="irreducible|user-input"):
-            _load_stated({**_stated(DECAY_EQUILIBRIUM), "irreducible": wrong}, "test")
+            _load_stated({**_stated(DECAY_EQUILIBRIUM), **wrong}, "test")
     derivation = derive(_hand_graph())
     decided = (Decided("o", Decision.BOUNDED, "a sound bound"), Decided("p", Decision.FAILED, "no bound"))
     derivation = replace(derivation, decided=decided)

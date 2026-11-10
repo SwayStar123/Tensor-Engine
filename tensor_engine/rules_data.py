@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, Assumptions, Beta, Decided, Irreducible, Propagation, Stated
+from .assumptions import DESIDERATA, Assumptions, Beta, Decided, InputField, Irreducible, Propagation, Stated
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
@@ -60,11 +60,9 @@ def _expression(value: Mono | Envelope) -> dict:
 
 
 def _stated(item: Stated) -> dict:
-    irreducible = item.irreducible and {"declaration": item.irreducible.declaration,
-                                        "kind": item.irreducible.kind.value}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
             "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
-            "irreducible": irreducible}
+            "about": None if item.about is None else str(item.about), "irreducible": item.irreducible is not None}
 
 
 def _load_stated(item, where: str) -> Stated:
@@ -73,20 +71,18 @@ def _load_stated(item, where: str) -> Stated:
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
                    for key in ("consequence", "special_cases", "references"))
-            or "irreducible" not in item):
+            or not (item.get("about") is None or isinstance(item["about"], str))
+            or not isinstance(item.get("irreducible"), bool)):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
-                         "lists consequence, special_cases and references, and irreducible")
-    irreducible = item["irreducible"]
-    if irreducible is not None:
-        if not isinstance(irreducible, Mapping) or set(irreducible) != {"declaration", "kind"}:
-            raise ValueError(f"{where}.irreducible: expected null or {{declaration, kind}}")
-        mark = Irreducible.named(irreducible["declaration"])
-        if mark.kind != irreducible["kind"]:
-            raise ValueError(f"{where}.irreducible: {mark.declaration} declares {mark.kind}, "
-                             f"not {irreducible['kind']!r}")
-        irreducible = mark
+                         "lists consequence, special_cases and references, about (a field or null) and a boolean "
+                         "irreducible")
+    about = None if item["about"] is None else InputField.named(item["about"])
+    if item["irreducible"] and about is None:
+        raise ValueError(f"{where}: irreducible, but about no user input")
+    # the export records a derivation whose input supplied ``about`` (`Stated.supplied`)
+    irreducible = Irreducible._recorded(about) if item["irreducible"] else None
     return Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
-                  references=tuple(item["references"]), check=item["check"], irreducible=irreducible)
+                  references=tuple(item["references"]), check=item["check"], about=about, irreducible=irreducible)
 
 
 def _decided(item: Decided) -> dict:

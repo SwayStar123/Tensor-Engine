@@ -1,7 +1,7 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
 on it, its ladder rung and its status, and the obligations the engine decided itself (`Derivation.decided`). The
-headline is the count still unchecked: every status but irreducible, plus each failed decision; computed, never
-hand-kept. No check runs at this head, so a declared check is unmeasured. A coefficient
+headline is the count still unchecked: every status but checked or irreducible, plus each failed decision; computed,
+never hand-kept. A check counts only where it ran on the model and confirmed; none runs at this head. A coefficient
 whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as
 `derivation_rests_on` exports); it is reported undetermined instead.
 
@@ -27,8 +27,8 @@ from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  #
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
-STATUSES = ("stated", "referenced", "unmeasured", "irreducible")     # `describe`: no check runs, so none confirms
-DISCHARGED = ("irreducible",)       # the statuses not counted unchecked
+STATUSES = ("stated", "referenced", "unmeasured", "refuted", "checked", "irreducible")     # `describe`
+DISCHARGED = ("checked", "irreducible")     # the statuses not counted unchecked
 COLUMNS = ("assumptions", *STATUSES, *(d.value for d in Decision), "unchecked")     # `counts`, per model and in total
 
 
@@ -84,15 +84,23 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
     return {name: (item, sorted(params)) for name, (item, params) in found.items()}
 
 
-def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
-    """Per assumption: its rung, status (a declared check is unmeasured: no check runs here), family and parameters."""
-    return {name: {"rung": item.rung.value, "status": "unmeasured" if item.rung is Rung.CHECKED else item.rung.value,
-                   "family": family(name), "params": params} for name, (item, params) in found.items()}
+def describe(found: dict[str, tuple[Stated, list[str]]], verdicts: dict[str, bool]) -> dict[str, dict]:
+    """Per assumption: its rung, status, family and parameters. ``verdicts``: name -> whether its check, run on this
+    model, confirmed it; a checkable one with no verdict is unmeasured, one with a False verdict refuted."""
+    if stray := sorted(set(verdicts) - {name for name, (item, _) in found.items() if item.rung is Rung.CHECKABLE}):
+        raise ValueError(f"verdicts for assumptions without a check here: {stray}")
+
+    def status(name: str, item: Stated) -> str:
+        if item.rung is not Rung.CHECKABLE:
+            return item.rung.value
+        return "unmeasured" if name not in verdicts else "checked" if verdicts[name] else "refuted"
+    return {name: {"rung": item.rung.value, "status": status(name, item), "family": family(name), "params": params}
+            for name, (item, params) in found.items()}
 
 
-def assess(derivation, rules_list) -> dict:
-    """What ``derivation`` and its rules rest on (`describe`), and the obligations it decided."""
-    return {"stated": describe(rests_on(derivation, rules_list)),
+def assess(derivation, rules_list, verdicts: dict[str, bool]) -> dict:
+    """What ``derivation`` and its rules rest on (`describe`, under ``verdicts``), and the obligations it decided."""
+    return {"stated": describe(rests_on(derivation, rules_list), verdicts),
             "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in derivation.decided]}
 
 
@@ -122,7 +130,8 @@ def _derive(model: str):
 def analyse(model: str) -> tuple[str, dict]:
     """(model, what it rests on); any failure raises."""
     derivation, optimizer, settings = _derive(model)
-    return model, assess(derivation, [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings])
+    rules_list = [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings]
+    return model, assess(derivation, rules_list, {})     # no check runs at this head (#168 supplies verdicts)
 
 
 def models(golden_only: bool) -> list[str]:
