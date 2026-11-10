@@ -14,7 +14,8 @@ on a one-hot position input is one draw, and hardswish of it is all zero with pr
 symmetry certificate now needs entries alike in law along the sliced axis (a linear map's rows). Re-review: a
 nonnegative floor does not give S > 0 (relu scores of two members, both selected, are both 0 with probability 1/4,
 measured 0.248; the executed route returns NaN), so the bracket needs a floor at a positive constant; and a shared
-parameter's value is read where it is drawn (its first use), not per use. Count 6696 → 6698: Mixtral and Qwen3-MoE's
+parameter's value is read where each storage copy is drawn (copy 0 at its first use, the other layers' at its first
+use in the block), not per use: copies of differing laws are an atom but no flip. Count 6696 → 6698: Mixtral and Qwen3-MoE's
 softmax routers have no constant floor.
 
 ## 2026-11-09 — A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25
