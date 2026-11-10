@@ -98,11 +98,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     task 112 goal 2); the solve and the desiderata witnesses (`weak_params`, `Read.change_attained`) still read the
     structural `unattained_gradients` (task 112 goal 3).
   - Lower-side attribution (`lower_sides`, task 112): an assumption read only upper-free is stated where a consumer
-    needs its lower side, else reported maximal under it. Measured: 7119 -> 7099 stated, 19 of them reclassified
-    (maximal under grown-map attainment 9, activation alignment 5, readout coherence 5); backward alignment params
-    1672 -> 1649. The rest is genuinely needed: co-leading (tied) terms everywhere in muP, so a lower bound without
-    the assumption would rest on non-cancellation. Open: stream ops' attained parts are all-or-nothing (grown-map
-    attainment downstream of every stream), evaluations with noise or copies state every such assumption.
+    needs its lower side (gradients, witnesses, trained scales, requirement bounds), else reported maximal under it.
+    Measured: 7119 -> 7113 stated (activation alignment 5 models maximal under, grown-map attainment 1 unneeded);
+    backward alignment params 1672 -> 1649; product change moments params 87 -> 477 (Cauchy-Schwarz uppers). Ties
+    under muP keep the rest. Open: stream ops' attained parts are all-or-nothing; noise or copies state every such
+    assumption; a tied ("not cancelled") row, trained scale or requirement states nothing yet.
   - Proofs behind P39–P46 (#166): random backward independence, radial share, step-one attainment, sign coherence,
     spread attention, head scores, grown-map norm, EMA step bound, decay equilibrium.
   - `declared P_eff` (119): not derivable at fixed P (P_eff unbounded when the tested coefficient is small); needs
