@@ -12,8 +12,8 @@ from tensor_engine import EngineOptimizer, Mono, TrainingScale
 from tensor_engine.calculus import Elementwise, Identity
 from tensor_engine.claims import SDE_FROZEN_LIFETIME
 from tensor_engine.filter_transforms import Corrected
-from tests.frozen_filter_guard import outside_the_guard
 from tensor_engine.sde import INNOVATION_MODEL, STEP_DIFFUSION_RESPONSE, Innovations, StationaryResponse, schedule
+from tests.frozen_filter_guard import outside_the_guard
 
 WEAK = TrainingScale.weak_force()
 LR = 0.05
@@ -27,6 +27,15 @@ def terminal(transform, grads, beta, *, curvature=0.0, lr=LR, eps=None):
     opt = EngineOptimizer([group])
     for g in grads:
         p.grad = g + curvature * p.detach()
+        opt.step()
+    return p.detach()
+
+
+def terminal_decayed(grads, beta, decay):
+    p = torch.zeros(grads[0].shape, dtype=torch.float64, requires_grad=True)
+    opt = EngineOptimizer([dict(params=[p], lr=LR, betas=(beta, 0.99), transform=Identity(), weight_decay=decay)])
+    for g in grads:
+        p.grad = g
         opt.step()
     return p.detach()
 
@@ -54,6 +63,24 @@ def test_one_steps_gradient_moves_the_run_by_exactly_lr_times_its_lifetime(beta,
     assert (1 - math.exp(-1)) * cap <= weight * (1 + 1e-12) and weight <= cap * (1 + 1e-12)
 
 
+@pytest.mark.parametrize("steps", [100, 400, 1600])
+@pytest.mark.parametrize("j", [0, 30])
+def test_decoupled_decay_multiplies_the_lifetime_by_a_factor_bounded_below(steps, j):
+    """EngineOptimizer decays theta by (1 - lr wd) before each step: one gradient's displacement is exactly
+    lr Sum_i b^i (1 - lr wd)^(K - 1 - j - i), between (1 - lr wd)^K and 1 times lr L_j; at lr wd K = 2 the factor
+    stays within [e^-2.1, 1] along the scaling."""
+    beta, decay, delta = 0.9, 2.0 / (LR * steps), 0.37
+    grads = noisy_run(steps, n=4, seed=4)
+    bumped = list(grads)
+    bumped[j] = grads[j] + delta
+    keep = 1 - LR * decay
+    runs = [terminal_decayed(batch, beta, decay) for batch in (bumped, grads)]
+    weight = sum(beta ** i * keep ** (steps - 1 - j - i) for i in range(steps - j))
+    assert torch.allclose(runs[0] - runs[1], torch.full_like(runs[0], -LR * weight * delta), rtol=1e-10, atol=1e-13)
+    assert keep ** steps * lifetime(beta, steps, j) * (1 - 1e-12) <= weight <= lifetime(beta, steps, j) * (1 + 1e-12)
+    assert weight / lifetime(beta, steps, j) > math.exp(-2.1)
+
+
 def test_the_rms_displacement_of_one_steps_batch_noise_is_lr_sigma_lifetime():
     beta, steps, j, sigma = 0.9, 40, 5, 0.8
     gen = torch.Generator().manual_seed(1)
@@ -71,7 +98,7 @@ def test_the_engine_proves_the_family_for_sgd_and_states_the_innovation_model():
         used = schedule(Identity(), WEAK, betas=betas)
         family = [a for a in used.assumes if a.name == STEP_DIFFUSION_RESPONSE.name]
         assert [a.proved for a in family] == [(SDE_FROZEN_LIFETIME.name,)]
-        assert INNOVATION_MODEL in [a.name for a in used.assumes]
+        assert INNOVATION_MODEL.name in [a.name for a in used.assumes]
 
 
 def stays_stated(used):
@@ -91,7 +118,8 @@ def test_a_gradient_that_depends_on_the_parameter_damps_the_lifetime_and_the_eng
         ratios.append(lr * lifetime(beta, steps, 0) * delta / abs(float(change)))
     assert ratios[0] > 1 and ratios[0] < ratios[1] < ratios[2]
     used = schedule(Identity(), WEAK)
-    assert INNOVATION_MODEL in [a.name for a in used.assumes] and not stays_stated(used)
+    stated = {a.name: a for a in used.assumes}
+    assert "frozen over the filter's memory" in stated[INNOVATION_MODEL.name].statement and not stays_stated(used)
 
 
 def test_a_ratio_readout_is_not_affine_in_a_gradient_and_the_engine_still_states_the_family():

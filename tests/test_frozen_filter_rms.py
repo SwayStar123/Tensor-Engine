@@ -7,6 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
+import pytest
 import torch
 
 from tensor_engine import Assumptions, Mono, MultiplierFree, TrainingScale, derive_for, parameterize
@@ -63,15 +64,15 @@ def test_heavy_ball_second_moment_is_the_identity():
     assert abs(measured - sigma ** 2 * squared) > 20 * error
 
 
-def test_the_engine_discharges_on_a_grid_model_with_sgd():
+@pytest.mark.parametrize("gaussian", [True, False])
+def test_the_engine_discharges_on_a_grid_model_with_sgd(gaussian):
     d = derive_for(M.mlp(2), SGD, Assumptions())
-    for gaussian in (True, False):
-        training = replace(WEAK, innovations=Innovations.GAUSSIAN if gaussian else None)
-        rules = parameterize(d, SGD, MultiplierFree(), training)
-        for name, rule in rules.items():
-            stated = {item.name: item for item in rule.assumes}
-            assert (stated[FILTERED_RMS.name].proved == (SDE_FROZEN_FILTER_RMS.name,)) == gaussian, name
-            assert (INNOVATION_MODEL in stated) == gaussian, name
+    training = replace(WEAK, innovations=Innovations.GAUSSIAN if gaussian else None)
+    rules = parameterize(d, SGD, MultiplierFree(), training)
+    for name, rule in rules.items():
+        stated = {item.name: item for item in rule.assumes}
+        assert (stated[FILTERED_RMS.name].proved == (SDE_FROZEN_FILTER_RMS.name,)) == gaussian, name
+        assert (INNOVATION_MODEL.name in stated) == gaussian, name
 
 
 def test_the_engines_exponents_are_the_theorems_orders():
@@ -122,7 +123,7 @@ def test_correlated_noise_breaks_the_identity_by_a_factor_that_grows_with_the_cl
     data = transform_rule_data(Identity())
     for innovations in (None, Innovations.SIGN_SYMMETRIC):
         stated = schedule(data, replace(WEAK, innovations=innovations)).assumes
-        assert FILTERED_RMS in stated and not any(item.name == INNOVATION_MODEL for item in stated)
+        assert FILTERED_RMS in stated and not any(item.name == INNOVATION_MODEL.name for item in stated)
 
 
 def test_another_executed_filter_stays_stated():

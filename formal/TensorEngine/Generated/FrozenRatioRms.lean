@@ -8,7 +8,7 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- Lean: sandwich bounds for u = m / (sqrt v + e), EMA weight algebra (M0 = 2 (1 - b1^2)/(b2 - b1^2)) and the executed Ops.adamUpdate under gradients r + sigma xi_k, xi_k iid N(0, 1), eps > 0, 2 max(1/n, 1 - b2) <= 3/128: A/(8 (s + e)^2) <= E step^2 <= (4 + 15 M0) A/(s + e)^2, A the first moment's E m^2. Frozen parameter only.
-    Used by: sde.schedule, `sde._ratio_rms_proved`: discharges `filtered step RMS` for Adam's executed step m / (sqrt v + eps) (both moments bias-corrected EMAs, base eps > 0, base betas 0 <= b1, b1^2 < b2 < 1 with b2's clock moving) under iid Gaussian innovations at a frozen parameter.
+    Used by: sde.schedule, `sde._ratio_rms_proved`: discharges `filtered step RMS` for Adam's executed step m / (sqrt v + eps) (both moments bias-corrected EMAs, base eps > 0, base betas 0 <= b1, b1^2 < b2 < 1 with b2's clock moving; b1 < b2 implies b1^2 < b2 for b1 >= 0) under iid Gaussian innovations at a frozen parameter.
     Read by (generated): sde.schedule. -/
 def frozen_ratio_rms_identity : Prop :=
   (∀ {n : ℕ} {b1 b2 : ℝ}, 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 →
