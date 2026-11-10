@@ -11,7 +11,8 @@ saturated branch's Theta(1) fraction of r is false past r of order a^(2K) (a fla
 r = 4.4e5). A plain Muon matrix's lr reads only the operator norm (r cancels between entry and flat gain); its entry
 scale still feeds trained scales and crossovers, where nothing records the bound side, so the lower half stays stated
 except at a fixed stored fan and counted rank, where kappa_in <= ||O||_F^2 makes the stated capture entail it
-(a read `ExactRank` below a fixed vocab is not fixed: ||O||_F^2 grows with width there, measured).
+(a read `ExactRank` below a fixed vocab is not fixed: ||O||_F^2 grows with width there, measured; a fused step held
+slice by slice needs every slice in the band, which fails under a dominant slice, measured on mHC's projection).
 
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
