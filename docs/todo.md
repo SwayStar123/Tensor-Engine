@@ -198,7 +198,9 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
 gate term on one event over depths, and an L⁻¹ check for hyper_residual / depth_push. Two stated flat readings measured
 off at the grown-map operator (executed ||ΔW||_R over μ N^gain): AdaMuon at one use per step, step 2 (two terms in M),
-1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N; `sign_full_rank` says two terms are flat; 0.35–0.39 by step 5);
+1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N; `sign_full_rank` says two terms are flat; 0.35–0.39 by step 5;
+step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift). Declared counts cannot check it: momentum supplies
+the terms the premise names, so it needs a lag-count threshold for Sign(M)'s spread, a design decision;
 SOAP at a full-rank batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 under `flat_gradient_spectrum` /
 `degenerate eigenbasis` (cause open; a Marchenko–Pastur gradient spectrum is not flat).
 

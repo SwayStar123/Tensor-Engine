@@ -42,27 +42,35 @@ EXECUTED_PINNED = {
     "adam#muon[cap]": (Chain(Grafted(Elementwise(), CAPPED_POLAR), "adam#muon[cap]"), CAPPED_RANK_GRADIENT),
     "adam#muon[exact]": (Chain(Grafted(Elementwise(), Orthogonal(orthogonaliser="exact_polar", rank=ExactRank(CAP))),
                                "adam#muon[exact]"), CAPPED_RANK_GRADIENT),
-    "unit_rms(muon[cap])": (Chain(UnitRMS(CAPPED_POLAR, 0.2, by="actual"), "unit_rms(muon[cap])"), CAPPED_RANK_GRADIENT),
+    "unit_rms(muon[cap])": (Chain(UnitRMS(CAPPED_POLAR, 0.2, by="actual"), "unit_rms(muon[cap])"),
+                            CAPPED_RANK_GRADIENT),
     "relative(muon[cap])": (Chain(Relative(CAPPED_POLAR), "relative(muon[cap])"), CAPPED_RANK_GRADIENT)}
 # a sphere's retraction adds a multiple of W to its step: executed on declared counts, stated on undeclared ones
 PINNED = {**EXECUTED_PINNED, "sphere(adam#muon, raw)": (Sphere(EXACT_GRAFT, step="raw"), FULL_RANK_GRADIENT)}
 
 
-def _op(u: torch.Tensor) -> float:
-    return torch.linalg.matrix_norm(u, 2).item()
+# ||U||_R = sqrt(fan_in / fan_out) ||U||_op for U of shape (fan_out, fan_in), certified without an SVD: above by the
+# Frobenius norm, below by a witness vector; each with its rounding (a length-k sum: within k eps of its |terms|)
+def _fro(u: torch.Tensor) -> float:
+    return torch.linalg.matrix_norm(u).item()
 
 
-def _rms_operator(u: torch.Tensor) -> float:
-    """||U||_R = sqrt(fan_in / fan_out) ||U||_op for U of shape (fan_out, fan_in)."""
+def _rms_above(u: torch.Tensor) -> float:
+    """>= ||U||_R: sqrt(n/m) ||U||_F, its sum of m n squares rounded up."""
     m, n = u.shape
-    return math.sqrt(n / m) * _op(u)
+    return math.sqrt(n / m) * _fro(u) * (1 + m * n * EPS)
 
 
-def _svd_slack(u: torch.Tensor) -> float:
-    """The rounding of `_rms_operator`: LAPACK's SVD is backward stable, its singular values within p(m, n) eps
-    ||U||_2 for a modest p; p = max(m, n) is a heuristic choice of it, not a derived constant."""
+def _rms_below(u: torch.Tensor, v: torch.Tensor) -> float:
+    """<= ||U||_R: sqrt(n/m) ||U v|| / ||v||, less the product's rounding n eps ||U||_F ||v||."""
     m, n = u.shape
-    return math.sqrt(n / m) * max(m, n) * EPS * _op(u)
+    norm = torch.linalg.vector_norm(v).item()
+    return math.sqrt(n / m) * (torch.linalg.vector_norm(u @ v).item() - (n + m) * EPS * _fro(u) * norm) / norm
+
+
+def _row_witness(u: torch.Tensor) -> torch.Tensor:
+    """U's largest row: for a rank-one U, its top right singular direction."""
+    return u[int(torch.linalg.vector_norm(u, dim=1).argmax())]
 
 
 def _branch(act: str = "tanh", wide: str = "1") -> Graph:
@@ -99,7 +107,7 @@ def test_the_engines_step_budget_leaves_the_full_jacobian_change_above_inverse_d
     """P44 open answer (3) at the engine's coefficients (kappa = L^-1/2, N = L): SGD's grown maps are certified and the
     tested change is <= 3 / L, yet one engine-sized step on a row with pre-activation in [0, 1/4] moves its tanh gate by
     >= c0, so ||Delta A|| >= kappa c0 / 4, above every K / L: `grown-map near identity` stays stated. With unchanged
-    gates (identity) the same step gives <= ||W2|| / L."""
+    gates (identity) the step changes nothing: its row is the direction rms(x) removes."""
     d = derive_for(_branch(), SGD)
     assert d.grown_operators == {"W_a": (), "W_b": ()} and not d.issues
     assert GROWN_MAP_NEAR_IDENTITY in d.stated
@@ -114,30 +122,29 @@ def test_the_engines_step_budget_leaves_the_full_jacobian_change_above_inverse_d
     step = _executed_step(SGD, d, "W_a", w1, s * x, -torch.eye(n, **DOUBLE)[i], lr=1 / (n * s * s))  # (dW rms(x))_i = 1
     entry = s * torch.linalg.matrix_norm(step).item() / n     # the RMS entry, s = 1 - O(1e-12) aside
     assert math.isclose(entry, d.params["W_a"].mu.value({"width": n, "depth": depth}), rel_tol=8 * EPS)
-    g1, g2 = _op(w1), _op(w2)
-    assert max(g1, g2) <= 3
     w_i, z_i = w1[i] - (w1[i] @ v) * v, w2[:, i]          # row i off v (the update's input), column i
     c0 = math.cosh(0.25) ** -2 - math.cosh(1.0) ** -2
-    assert torch.linalg.vector_norm(w_i) >= 0.5 and torch.linalg.vector_norm(z_i) >= 0.5
+    assert torch.linalg.vector_norm(w_i) >= 0.5 and 0.5 <= torch.linalg.vector_norm(z_i) <= 3
     # |fl(J) - J| <= gamma kappa |W2| |W1| |N| entrywise (three products of length-n sums and the norm's few ops,
     # gamma = (3n + 8) eps; |D| <= 1, N = s (I - v v^T), ||N||_F <= sqrt(n) + 1); Frobenius bounds the operator norm
     # and is submultiplicative over |.|; two Jacobians, then the subtraction's eps (||J0||_F + ||J1||_F)
-    fro = lambda t: torch.linalg.matrix_norm(t).item()      # noqa: E731
-    products = 2 * (3 * n + 8) * EPS * kappa * fro(w2) * (fro(w1) + fro(step)) * (math.sqrt(n) + 1)
+    products = 2 * (3 * n + 8) * EPS * kappa * _fro(w2) * (_fro(w1) + _fro(step)) * (math.sqrt(n) + 1)
     for act in ("tanh", "identity"):
         jacobian = [torch.autograd.functional.jacobian(lambda y, w=w: _block(y, w, w2, act, kappa), x)
                     for w in (w1, w1 + step)]
         change = jacobian[1] - jacobian[0]
-        rounding = products + EPS * (fro(jacobian[0]) + fro(jacobian[1]))
+        rounding = products + EPS * (_fro(jacobian[0]) + _fro(jacobian[1]))
         tested = kappa * torch.linalg.vector_norm(_block(x, w1 + step, w2, act, 1) - _block(x, w1, w2, act, 1))
-        assert tested / math.sqrt(n) <= kappa * g2 / math.sqrt(n) <= 3 / depth     # the engine's tested L^-1 check
+        # the branch change is z_i (act(pre_i + 1) - act(pre_i)), |.| < 1 for tanh, = 1 for the identity
+        assert tested <= kappa * torch.linalg.vector_norm(z_i) * (1 + 4 * n * EPS)   # RMS <= 3 kappa / sqrt(n) = 3/L
         if act == "tanh":
             gate = abs(math.cosh(pre[i] + 1) ** -2 - math.cosh(pre[i]) ** -2)
             floor = kappa * s * gate * torch.linalg.vector_norm(z_i) * torch.linalg.vector_norm(w_i)  # on u ∝ w_i
-            assert gate >= c0 and _op(change) >= floor - rounding - _svd_slack(change)
+            witness = torch.linalg.vector_norm(change @ (w_i / torch.linalg.vector_norm(w_i))).item()
+            assert gate >= c0 and witness >= floor - rounding - n * EPS * _fro(change)    # <= ||Delta A||
             assert depth * floor >= math.sqrt(depth) * s * c0 / 4
         else:
-            assert _op(change) <= g2 / depth + rounding + _svd_slack(change)
+            assert _fro(change) <= rounding                           # >= ||Delta A||
 
 
 def test_rank_one_sign_update_exceeds_its_tested_gain_and_stays_stated():
@@ -160,9 +167,9 @@ def test_rank_one_sign_update_exceeds_its_tested_gain_and_stays_stated():
     assert math.isclose(1 / torch.linalg.eigvalsh(q).max().item(), 1.0, rel_tol=n * EPS)
     update = _executed_step(ADAM, d, "W_a", torch.zeros(n, n, **DOUBLE), h.T, (g @ root).T, lr=1.0)
     sign = torch.sign(update)
-    assert torch.linalg.matrix_rank(sign) == 1
-    # ||U||_R moves by at most ||U - sign(U)||_F from ||sign(U)||_R = n (m = n)
-    assert abs(_rms_operator(update) - n) <= torch.linalg.matrix_norm(update - sign).item() + _svd_slack(update)
+    assert torch.equal(sign, sign[0, 0] * torch.outer(sign[:, 0], sign[0]))       # exactly rank one: ||S||_R = n
+    off = _fro(update - sign)                                  # ||U||_R is within ||U - S||_F of ||S||_R (m = n)
+    assert n - off <= _rms_below(update, sign[0]) and _rms_above(update) <= (n + off) * (1 + n * n * EPS)
     gain = mono_max(rules.update_gains(N, N, Structure.SIGN, positions=N))
     assert math.isclose(gain.value({"width": n}), math.sqrt(n))
 
@@ -173,15 +180,19 @@ def test_aligned_and_flat_updates_are_their_operator_scale():
     flat gain at rank cap r. SGD's and Muon's grown maps state no operator reading."""
     gen = torch.Generator().manual_seed(1)
     m, n = 24, 96
+    tol = (m * n + 2 * n + 8) * EPS          # the normalisation's sum of squares and a witness's sum, relative
     for u in (torch.randn(m, n, generator=gen, **DOUBLE), torch.randint(0, 2, (m, n), generator=gen).double() * 2 - 1):
         u = u * math.sqrt(m * n) / torch.linalg.matrix_norm(u)
-        assert max(math.sqrt(n), n / math.sqrt(m)) - _svd_slack(u) <= _rms_operator(u) <= n + _svd_slack(u)
+        column = torch.eye(n, **DOUBLE)[int(torch.linalg.vector_norm(u, dim=0).argmax())]
+        assert _rms_below(u, column) >= math.sqrt(n) * (1 - tol)            # a column carries the average
+        assert _rms_below(u, _row_witness(u)) >= n / math.sqrt(m) * (1 - tol)     # a row carries the average
+        assert _rms_above(u) <= n * (1 + tol)
     sgd = derive_for(_branch(wide="1/2"), SGD)
     assert sgd.grown_operators == {"W_a": (), "W_b": ()}
     x, delta = torch.randn(1, n, generator=gen, **DOUBLE), torch.randn(1, m, generator=gen, **DOUBLE)
     step = _executed_step(SGD, sgd, "W_a", torch.zeros(m, n, **DOUBLE), x, delta, lr=1.0)
     step = step * math.sqrt(m * n) / torch.linalg.matrix_norm(step)
-    assert abs(_rms_operator(step) - n) <= _svd_slack(step)
+    assert n * (1 - tol) <= _rms_below(step, x[0]) and _rms_above(step) <= n * (1 + tol)
     r = 6
     capped = EXACT_MUON.with_settings(rank=CAP)
     muon = derive_for(_branch(wide="1/2"), capped)
@@ -192,7 +203,15 @@ def test_aligned_and_flat_updates_are_their_operator_scale():
     flat = _executed_step(capped, muon, "W_a", torch.zeros(width, width, **DOUBLE), x, delta, lr=1.0)
     flat = flat * width / torch.linalg.matrix_norm(flat)
     gain = mono_max(rules.update_gains(N, N, Structure.FLAT, rank=CAP)).value({"width": width})
-    assert abs(_rms_operator(flat) - gain) <= _svd_slack(flat) + width * EPS * gain     # gain: a float power
+    # rank <= r: the r eigenvalues of G = U^T U have mean t1 / r and spread s = t2 - t1^2 / r (t1 = tr G, t2 = tr G^2),
+    # so t1 / r <= ||U||_op^2 <= t1 / r + sqrt(s (r - 1) / r); flat iff s = 0, here within t's rounding delta t2
+    gram = flat.T @ flat
+    t1, t2 = torch.trace(gram).item(), gram.pow(2).sum().item()
+    delta = (2 * width + width * width + 4) * EPS
+    spread = t2 - t1 * t1 / r
+    assert spread <= delta * (t2 + t1 * t1 / r)
+    above = math.sqrt(t1 / r + math.sqrt((spread + delta * (t2 + t1 * t1 / r)) * (r - 1) / r))
+    assert math.sqrt(t1 / r) * (1 - delta) <= gain * (1 + 8 * EPS) and gain <= above * (1 + 8 * EPS)  # gain: a power
 
 
 def _contraction_branch(tied: bool = False) -> Graph:
@@ -216,7 +235,8 @@ def test_independent_update_on_a_contraction_is_refuted_as_its_operator_scale():
     gen = torch.Generator().manual_seed(2)
     m, n = 8, 512
     u = torch.randint(0, 2, (m, n), generator=gen).double() * 2 - 1
-    assert _rms_operator(u) >= n / math.sqrt(m) - _svd_slack(u) and n / math.sqrt(m) > 4 * math.sqrt(n)
+    assert _rms_below(u, _row_witness(u)) >= n / math.sqrt(m) * (1 - 2 * n * EPS)
+    assert n / math.sqrt(m) > 4 * math.sqrt(n)
     d = derive(_contraction_branch(), Assumptions(update_alignment=Structure.INDEPENDENT))
     assert d.grown_operators == {"W_a": (INDEPENDENT_UPDATE_OPERATOR,), "W_b": None}
     refuted = [i for i in d.issues if "outgrows its tested gain" in i]
@@ -297,14 +317,15 @@ def _batch_one_step(optimizer, d, n: int, seed: int, lr: float = 1.0) -> torch.T
 @pytest.mark.parametrize("name", PINNED)
 def test_a_pinned_flat_step_reads_the_declared_rank(name):
     """A flat step whose entries its own norm fixes (with or without a rank cap): on a graph declaring one use per step
-    the rank is read (one), and the executed rank-one step's normalised RMS operator is within its tested gain."""
+    the rank is read (one): its tested gain is the ceiling n, which the executed step's normalised RMS operator is
+    within (its Frobenius norm is n)."""
     optimizer, _ = PINNED[name]
     d = derive_for(_declared_branch(), optimizer)
     assert d.grown_operators["W_a"] == ()
     for n in (64, 256):
         step = _batch_one_step(optimizer, d, n, seed=n)
         unit = step / step.pow(2).mean().sqrt()
-        assert _rms_operator(unit) <= _tested_gain(d, "W_a", n) + _svd_slack(unit)
+        assert _rms_above(unit) <= _tested_gain(d, "W_a", n) * (1 + 3 * n * n * EPS)
 
 
 @pytest.mark.parametrize("name", PINNED)
@@ -318,14 +339,14 @@ def test_a_pinned_flat_step_on_undeclared_counts_states_its_rank(name):
 
 @pytest.mark.parametrize("name", EXECUTED_PINNED)
 def test_a_rank_one_pinned_step_breaks_its_stated_premise(name):
-    """What that premise excludes, executed: a rank-one step's normalised RMS operator is n, above its tested gain."""
+    """What that premise excludes, executed: a rank-one step's normalised RMS operator is n (its largest row a
+    witness), at least twice its tested gain."""
     optimizer, _ = EXECUTED_PINNED[name]
     d = derive_for(_branch(), optimizer)
     n = 64
     step = _batch_one_step(optimizer, d, n, seed=n)
     unit = step / step.pow(2).mean().sqrt()
-    assert _tested_gain(d, "W_a", n) <= n / 2
-    assert abs(_rms_operator(unit) - n) <= _svd_slack(unit) + n * math.sqrt(n) * EPS * 8     # 8 roundings an entry
+    assert _rms_below(unit, _row_witness(unit)) >= 2 * _tested_gain(d, "W_a", n)
 
 
 @pytest.mark.parametrize("transform", (EXACT_POLAR, UnitRMS(EXACT_POLAR, 0.2, by="shape")))
@@ -340,7 +361,8 @@ def test_a_flat_step_whose_entries_carry_the_rank_needs_no_rank_premise(transfor
     at = {"width": n, "depth": 1}
     step = _batch_one_step(optimizer, d, n, seed=n, lr=parameterize(d, optimizer)["W_a"].lr.value(at))
     certified = d.params["W_a"].mu.value(at) * _tested_gain(d, "W_a", n)
-    assert _rms_operator(step) <= certified + _svd_slack(step) + n * EPS * certified
+    # a rank-one step: its Frobenius norm is its operator; equality up to the two sides' rounding
+    assert _rms_above(step) <= certified * (1 + 8 * EPS) * (1 + 2 * n * n * EPS)
 
 
 def test_a_bare_flat_declaration_states_its_rank():

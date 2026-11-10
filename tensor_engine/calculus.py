@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .errors import DerivationError
+from .errors import DerivationError, RankCapRefused
 from .exponents import ONE, Mono, mono_min
 from .grades import Expression, Grade, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -483,7 +483,7 @@ class Transform:
         probe = (Mono.of(gradient=1), Mono.of(fan_in=1), Mono.of(fan_out=1))
         try:
             other = self.ranked(RANK_PROBE)
-        except ValueError:          # it refuses a growing cap (Sign(M), an entrywise post-moment): probe rank one
+        except RankCapRefused:      # it keeps no growing cap (Sign(M), an entrywise post-moment): probe rank one
             other = self.ranked("one")
         a, b = self.ranked("full").entry(*probe), other.entry(*probe)
         return a.le(b) and b.le(a)
@@ -782,7 +782,7 @@ class Wrapper(Transform):
     def full_rank(self):
         return dataclasses.replace(self, inner=self.inner.full_rank())
 
-    def ranked(self, cap):
+    def ranked(self, cap):      # not `with_settings`: it would reach a nested graft's norm part too
         return dataclasses.replace(self, inner=self.inner.ranked(cap))
 
     def _inner_step(self, g, state, t, betas, eps, weight):
@@ -1381,10 +1381,8 @@ FULL_RANK_GRADIENT = Stated(
     "set the rank instead (`declared_rank`, `full_rank_reading`); with neither it is stated.")
 CAPPED_RANK_GRADIENT = Stated(
     "capped_rank_gradient",
-    "Each step's gradient reaches its counted rank r = min(R, b_in, b_out) for a declared cap R (r itself for a declared "
-    "`ExactRank`): a cap bounds the rank above only, and a flat step whose entries do not read r "
-    "(`Transform.pins_flat_rank`) has an RMS operator ~ entry n / sqrt(actual rank). Declared counts below the cap set "
-    "the rank instead (`declared_rank`); otherwise it is stated.")
+    "Each step's gradient reaches its counted rank min(R, b_in, b_out) (a declared `ExactRank`: r): a cap bounds it "
+    "above only. Declared counts below the cap set the rank instead (`declared_rank`); otherwise it is stated.")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
@@ -1422,10 +1420,9 @@ RANK_READING = Stated(
     "rank reading",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
     "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
-    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. These counts bound the rank above; "
-    "reading r as the rank assumes the terms' inputs and backward signals span r independent directions (repeated or "
-    "low-span inputs lower it). r is the term smallest there, with "
-    "its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
+    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. These counts bound the rank above, "
+    "read as the rank only if the terms' inputs and backward signals span r directions. r is the term smallest there, "
+    "with its exponents (`ExactRank`: not re-minned with the fans by exponents); a shrinking R (a routed share) holds until "
     "it falls below one term per step (`ROUTED_SELECTION`). Past a crossover (`Derivation.crossovers`) "
     "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
     "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).")
@@ -2651,7 +2648,7 @@ class Grafted(Transform):
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
 
-    def ranked(self, cap):
+    def ranked(self, cap):      # the direction's rank only: the norm part's is not the step's
         return Grafted(self.norm, self.direction.ranked(cap))
 
     def resolved(self, geometry):
