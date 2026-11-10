@@ -10,9 +10,10 @@ the Lean flags from the lakefile's `leanOptions`, the compiler, lean-toolchain, 
 LEAN_/LAKE_/ELAN_ environment and the snapshot file. Anything else (or a missing or malformed fingerprint) is a fresh
 save. `moreLeanArgs` / `weakLeanArgs` cannot be reproduced and are refused. Lean runs without the R2_* credentials, one
 check per file at a time (lock file). If the compiler or an import changed while Lean ran, the result is discarded
-(exit 3, nothing published): after a load by dependency content, after a save also by checking that every dependency is
-content-identical to an import artifact named before the run or lies in the toolchain (Init, Std and Lean files are not
-hashed; they move only with the compiler). Not covered: environment outside LEAN_/LAKE_/ELAN_ (PATH,
+(exit 3, nothing published): after a load by dependency content; after a save, a dependency the old snapshot also
+named must have kept its content, and a new one must be an import artifact named before the run or lie in the
+toolchain. The toolchain must be elan's (`ToolchainError`: refused, exit 2): immutable, so new files in it are not
+hashed, only the compiler is, before and after the run. Not covered: environment outside LEAN_/LAKE_/ELAN_ (PATH,
 LD_LIBRARY_PATH, ...), files read while elaborating (`include_str`, `#eval` with IO), and a file changed and restored
 within one run.
 """
@@ -165,7 +166,8 @@ def snapshot_path(source: Path) -> Path:
     return INCR / f"{'.'.join(source.with_suffix('').parts)}.{tag}.snap"
 
 
-def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: dict, named: dict, sysroot: Path) -> int:
+def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: dict, named: dict, sysroot: Path,
+         before: dict) -> int:
     new = snap.with_name(f"{snap.name}.{os.getpid()}.new")
     new_deps, fp, deps = Path(f"{new}.deps"), Path(f"{snap}.fingerprint"), Path(f"{snap}.deps")
     try:
@@ -176,6 +178,7 @@ def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: 
         arts = set(setup["arts"])
         # checked before the exit code: a stale load can crash
         if config_identity(memo) != config or digests(named, memo) != named or after is None or any(
+                d != before[p] if p in before else
                 d not in arts and not Path(os.path.normcase(os.path.realpath(p))).is_relative_to(sysroot)
                 for p, d in after.items()):
             print(DISCARDED, flush=True)
@@ -198,12 +201,11 @@ def save(source: Path, snap: Path, load: bool, config: list, memo: dict, setup: 
     return code
 
 
-def run(source: Path, snap: Path, roll: bool, memo: dict) -> int:
+def run(source: Path, snap: Path, roll: bool, memo: dict, sysroot: Path) -> int:
     config, info = config_identity(memo), lake_setup(source)
     if info is None:
         return 1        # Lake has printed why the imports do not build, as `lake build` would
     setup, named = setup_identity(info, memo)
-    sysroot = Path(os.path.normcase(os.path.realpath(lean_identity.compiler_files(FORMAL)[0].parent.parent)))
     deps = Path(f"{snap}.deps")
     paths = deps_paths(deps) if snap.exists() else None
     now = None if paths is None else digests(paths, memo)
@@ -220,7 +222,7 @@ def run(source: Path, snap: Path, roll: bool, memo: dict) -> int:
         return code
     print("lean_check: saved (rolled forward)" if fresh else "lean_check: stale-resaved" if present else "lean_check: saved",
           flush=True)
-    return save(source, snap, fresh, config, memo, setup, named, sysroot)
+    return save(source, snap, fresh, config, memo, setup, named, sysroot, now or {})
 
 
 def main(argv: list[str]) -> int:
@@ -231,12 +233,16 @@ def main(argv: list[str]) -> int:
     if not args.file.resolve().is_relative_to(FORMAL):
         parser.error(f"{args.file} is not under {FORMAL}")
     refuse_unreproducible()
+    try:
+        sysroot = lean_identity.elan_sysroot(lean_identity.compiler_files(FORMAL))
+    except lean_identity.ToolchainError as error:
+        parser.error(str(error))
     source = args.file.resolve().relative_to(FORMAL)
     snap = snapshot_path(source)
     snap.parent.mkdir(parents=True, exist_ok=True)
     # concurrent checks of other files may overwrite each other's memo entries: it is only a cache
     with locked(snap.with_name(snap.name + ".lock")), lean_identity.memoised(FORMAL) as memo:
-        return run(source, snap, args.save, memo)
+        return run(source, snap, args.save, memo, Path(os.path.normcase(os.path.realpath(sysroot))))
 
 
 if __name__ == "__main__":

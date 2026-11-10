@@ -581,3 +581,41 @@ def test_a_dynlib_replaced_during_a_load_discards_the_result(project, monkeypatc
     check(project, capsys)
     lean_without_libraries(monkeypatch, lambda: library.write_text("two"))
     assert check(project, capsys) == (3, "lean_check: loaded\n" + RACE_MESSAGE)
+
+
+def test_a_non_elan_toolchain_is_refused_before_lean_runs(project, monkeypatch, capsys):
+    def refuse(files):
+        raise lean_identity.ToolchainError("not elan's")
+
+    monkeypatch.setattr(lean_identity, "elan_sysroot", refuse)
+    seen = fake_lean(monkeypatch, 0, ("", ".deps"))
+    with pytest.raises(SystemExit) as refused:
+        check(project, capsys)
+    assert (refused.value.code, seen, incr_state(project)) == (2, [], {})
+
+
+def test_a_toolchain_file_rewritten_during_a_rolled_save_publishes_nothing(project, monkeypatch, capsys, tmp_path):
+    check(project, capsys)
+    stub = tmp_path / "toolchain" / "bin" / "lean"
+    library = stub.parent.parent / "lib" / "Init.olean"
+    library.parent.mkdir(parents=True)
+    stub.parent.mkdir()
+    stub.write_text("lean")
+    library.write_text("one")
+    real = lean_identity.compiler_files
+    monkeypatch.setattr(lean_identity, "compiler_files", lambda formal: [stub, *real(formal)[1:]])
+    monkeypatch.setattr(lean_identity, "elan_sysroot", lambda files: files[0].parent.parent)
+    deps = Path(f"{incr_file(project)}.deps")
+    deps.write_text(json.dumps([{"olean": str(library)}]))      # the old snapshot named it, so it must not change
+    before = incr_state(project)
+
+    def rewriting(source, *flags):
+        library.write_text("two")
+        target = next(flag.split("=")[1] for flag in flags if flag.startswith("--incr-save"))
+        Path(target).write_text("new")
+        Path(target + ".deps").write_text(deps.read_text())
+        return 0
+
+    monkeypatch.setattr(lean_check, "lean", rewriting)
+    assert check(project, capsys) == (3, "lean_check: stale-resaved\n" + RACE_MESSAGE)
+    assert incr_state(project) == before
