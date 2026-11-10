@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
 
 from .. import provenance, rulelang
+from ..buffers import BufferFamily
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -13,8 +13,6 @@ from .base import (KEPT, MASKED, POSITIVE, RELEASED, Dependence, PositionMap, Pr
                    loaded_table_stated, loaded_table_tail, own_first, same_axes)
 from .dependence import pointwise
 
-if TYPE_CHECKING:       # buffers imports torch, which the derivation does not need
-    from ..buffers import BufferFamily
 
 
 class Offset(Primitive):
