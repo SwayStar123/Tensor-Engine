@@ -2913,8 +2913,10 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
     diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
-    _state_gradient_attainment(d)
+    from .provenance import memoized     # cycle: provenance imports solve
+    with memoized(dict(init or {})):     # the gradient parts re-read the derivation's sweeps
+        d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+        _state_gradient_attainment(d)
     return _read_without(d, assumptions, partial(_called_without, derive, assumptions, graph=graph,
                                                  init_independent_of=init_independent_of, init=init,
                                                  optimizer=optimizer))
