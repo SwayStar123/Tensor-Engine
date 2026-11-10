@@ -169,8 +169,11 @@ def test_live_unstepped_parameter_needs_no_transform_limit():
         node.value = Series.of(finite["params"][0][key].double() * finite["mult"][key])
         model.param_init[key] = node.value
     trace = model.train(tokens, targets, 2, inputs)
+    sources = {t.name for t in d.graph.tensors.values() if t.producer is None}
     for step, recorded in enumerate(trace.values):
-        for key, value in recorded.items():
+        computed = {key: value for key, value in recorded.items() if key[0] not in sources}
+        assert set(computed) == set(expected["values"][step])
+        for key, value in computed.items():
             for ratio in (4, 16):
                 torch.testing.assert_close(series_at(value, ratio), expected["values"][step][key].double(),
                                            rtol=1e-5, atol=1e-6)
