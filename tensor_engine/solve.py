@@ -4032,7 +4032,9 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
 
 
 RULE_KINDS = ("sigma", "mu", "alpha")
-HELD_KINDS = ("crossed-fan inits held", "inits held on joint rays", "per-axis product kept")   # `_held_stated`
+# `_held_stated`'s kinds from `Derivation.joint_optimality_unchecked`: a coefficient resting on one is qualified
+PRODUCT_KEPT_KINDS = ("crossed-fan inits held", "per-axis product kept")
+HELD_KINDS = ("inits held on joint rays", *PRODUCT_KEPT_KINDS)   # `_held_stated`
 ATLAS = "certified fixed-support atlas"     # a component's provenance (`_couplings`)
 
 

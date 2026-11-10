@@ -1,11 +1,13 @@
 """Every derivation checks the exact certificate of the LP result it returns."""
+import json
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Mono, derive, derive_for
+from tensor_engine import ADAM, Mono, derive, derive_for, format_table, parameterize
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
+from tensor_engine.rules_data import export_rules, load_rules
 import tensor_engine.solve as solver
 
 from tensor_engine.model_zoo.models import mlp, mlp_with_positions
@@ -123,6 +125,22 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
     assert not d.coupled
     assert [note.split(";")[0] for note in d.joint_optimality_unchecked] == [
         f"mu[{name}]: coupled-rule evaluation failed (outgrew the scale cap (probe limit))" for name in ("W_h", "W_out")]
+    # the qualification reaches every rendering of the kept coefficients (codegen: tests/test_codegen.py)
+    rules = parameterize(d, ADAM)
+    assert {name: [s.name for s in r.product_kept] for name, r in rules.items() if r.product_kept} == {
+        "W_h": ["per-axis product kept"], "W_out": ["per-axis product kept"]}
+    assert all("outgrew the scale cap" in r.product_kept[0].statement for r in rules.values() if r.product_kept)
+    assert [line.split()[0] for line in format_table(rules).splitlines()[2:]] == ["W_in", "W_h*", "W_out*", "*"]
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "positions": 16})))
+    statuses = {name: {entry["status"] for entry in p["entries"].values() if entry["status"] != "not_applicable"}
+                for name, p in data["parameters"].items()}
+    assert statuses == {"W_in": {"exponent"}, "W_h": {"per_axis_product"}, "W_out": {"per_axis_product"}}
+    assert all(entry["premises"] == ["per-axis product kept"] for name in ("W_h", "W_out")
+               for entry in data["parameters"][name]["entries"].values() if entry["status"] == "per_axis_product")
+    assert load_rules(data).rules == rules
+    data["parameters"]["W_h"]["entries"]["lr"]["status"] = "exponent"      # the qualification cannot be dropped
+    with pytest.raises(ValueError, match=r"W_h\.lr: invalid status 'exponent'"):
+        load_rules(data)
 
 
 def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):

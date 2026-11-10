@@ -88,7 +88,29 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
 def test_readme_mlp():
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8)
+    code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8)
+    assert code.load()["PRODUCT_KEPT"] == {}       # jointly checked: no premise
+
+
+def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeypatch):
+    """Any `Derivation.joint_optimality_unchecked` note's parameters keep their premises in the generated file, next
+    to the coefficients they qualify."""
+    import tensor_engine.solve as solver
+    original = solver._held_stated
+
+    def noted(graph, d):
+        d.joint_optimality_unchecked.append(f"every sigma / mu / alpha over (width): injected; {solver.PRODUCT_KEPT}")
+        return original(graph, d)
+
+    monkeypatch.setattr(solver, "_held_stated", noted)
+    traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8)
+    kept = code.load()["PRODUCT_KEPT"]
+    assert sorted(kept) == sorted(name for name, _ in MLP(1024).named_parameters())
+    assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
+               for premises in kept.values())
+    assert f"premises qualifying its coefficients above ({solver.PRODUCT_KEPT})" in code.source()
 
 
 @pytest.mark.parametrize("init_law", ["gaussian", "uniform", "orthogonal"])

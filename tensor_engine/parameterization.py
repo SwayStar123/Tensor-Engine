@@ -21,7 +21,7 @@ from .exponents import ONE, Envelope, Mono
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .solve import Derivation, ParamResult, steps_grow_with_gradient
+from .solve import PRODUCT_KEPT, PRODUCT_KEPT_KINDS, Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
 
 
@@ -97,6 +97,12 @@ class Rule:
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
+
+    @property
+    def product_kept(self) -> tuple[Stated, ...]:
+        """The premises (of ``assumes``) under which its coefficients are a per-axis product whose joint optimality is
+        not checked (`solve.PRODUCT_KEPT_KINDS`): every coefficient is qualified by them. Empty: none."""
+        return tuple(s for s in self.assumes if s.name in PRODUCT_KEPT_KINDS)
 
 
 def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
@@ -221,15 +227,19 @@ def _shape(param) -> str:
 
 
 def format_table(rules: dict[str, Rule]) -> str:
-    """Display symbolic coefficients from :func:`parameterize` as a plain-text table."""
+    """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
+    coefficients are qualified (`Rule.product_kept`)."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
-    rows = [header] + [(r.param, r.shape, str(r.multiplier), "0" if r.init_std is None else str(r.init_std), cell(r.lr),
-                        cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
+    rows = [header] + [(r.param + "*" * bool(r.product_kept), r.shape, str(r.multiplier),
+                        "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
+                        cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
+    if any(r.product_kept for r in rules.values()):
+        lines.append(f"* {PRODUCT_KEPT} (Rule.product_kept)")
     return "\n".join(lines)
