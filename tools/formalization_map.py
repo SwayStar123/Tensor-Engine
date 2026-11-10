@@ -239,7 +239,8 @@ ASSUMPTION_DISPOSITIONS = {
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
-    "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow polylogarithmically",
+    "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
+    "polylogarithmically",
     "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
     "orthogonal to the weight; training gradients depend on W",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "

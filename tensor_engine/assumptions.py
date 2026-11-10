@@ -833,14 +833,15 @@ HEAD_AVERAGED_SCORES = Stated(
     "head-averaged scores",
     "with a growing retained score axis (heads, positions) at a fixed contracted size d, the exponents read scores, "
     "score changes and head shares as averages along it (mean squares), which converge at a fixed step count (heads, "
-    "canonical-rate SGD: shown in P43 via the Tensor Programs master theorem, not formalised). No bound uniform "
-    "along it holds: over H heads the max of the score d^-1/2 q.k is ~ ln(H) / sqrt(d) at Gaussian init; the max "
-    "score and score change after t SGD steps (fixed S, d, T) is O_P(ln^k_t H), k = 3, 5 at t = 1, 2 (attained), "
-    "k_t = 3 (5^(t-1) + 1) / 2 for t >= 3 (39, 189: not known sharp; 2t + 1 given stable raw-query Grams, which "
-    "need not hold, or frozen output layers), and power 5 persists as a lower bound; with a positive mean change "
-    "the max / mean share is O_P(ln^(2 k_t) H) (6, 10 attained), changes alone included. Log factors exponents do "
-    "not resolve; but the smallest weight over heads is H^-beta (beta = max_qr sqrt(2 (1 - C_qr) / d) > 0 for "
-    "distinct tokens), so no per-head softmax constant is uniform")
+    "canonical-rate SGD: shown in P43 via the Tensor Programs master theorem, not formalised; for other optimizers "
+    "stated, not shown). No bound uniform along it holds (canonical-rate SGD, fixed S, d, T): over H heads the max "
+    "of the score d^-1/2 q.k is ~ ln(H) / sqrt(d) at Gaussian init; the max score and score change after t steps is "
+    "O_P(ln^k_t H), k = 3, 5 at t = 1, 2 (attained by examples, t = 1 at a bounded initial readout norm; S = 2 "
+    "gives 2 at t = 1), k_t = 3 (5^(t-1) + 1) / 2 for t >= 3 (39, 189: not known sharp; 2t + 1 given stable "
+    "raw-query Grams, which need not hold, or frozen output layers), and power 5 persists as a lower bound; with a "
+    "positive mean change the max / mean share is O_P(ln^(2 k_t) H) (6, 10 attained by examples), changes alone "
+    "included. Exponents do not resolve log factors, but the smallest weight over heads is H^-beta (beta = max_qr "
+    "sqrt(2 (1 - C_qr) / d) > 0 for distinct tokens), so no per-head softmax constant is uniform")
 
 FIRST_STEP_COHERENCE_RATIOS = Stated(
     "first-step coherence ratios",

@@ -1,8 +1,9 @@
-"""`assumptions.HEAD_AVERAGED_SCORES` against P43 (pro_answers_compare/P43.md): over H heads of a fixed head dimension d
-the engine's exponents read scores and shares as head averages, which converge, while no bound uniform over heads holds.
-Executed through the shipped ops (`torch_ops.contract` at the factor d^-1/2, `causal_softmax`, `attend`) on the exact
-init law of the projected queries / keys / values given the tokens (iid N(0, 1) per head and coordinate, independent
-across positions for orthogonal tokens, equal for identical ones)."""
+"""`assumptions.HEAD_AVERAGED_SCORES` against P43 (pro_answers_compare/P43.md, pro_answers_open/P43.md): over H heads of a
+fixed head dimension d the engine's exponents read scores and shares as head averages, which converge, while no bound
+uniform over heads holds. Executed through the shipped ops (`torch_ops.contract` at the factor d^-1/2, `causal_softmax`,
+`attend`) on the exact init law of the projected queries / keys / values given the tokens (iid N(0, 1) per head and
+coordinate, independent across positions for orthogonal tokens, equal for identical ones). A maximum over H iid heads
+is checked against its exact law: its CDF value (1 - p(max))^H, p the exact one-head tail, lies in [ALPHA, 1 - ALPHA]."""
 from __future__ import annotations
 
 import math
@@ -18,6 +19,8 @@ from tensor_engine.primitives.softmax import causal_softmax
 
 D64 = torch.float64
 SEEDS = range(3)
+ALPHA = 1e-3            # two-sided level per check
+SE = 4                  # band of an average, in standard errors
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
@@ -35,73 +38,110 @@ def _scores(q, k):
     return torch_ops.contract(q, k, 1, q.shape[-1] ** -0.5)
 
 
+def _tail(t, d, spread=1.0):
+    """P(|c q.k| > t) for q, k iid N(0, I_d) and c = sqrt(spread / d): given |q| = u the product is N(0, spread u^2 / d);
+    quadrature over the chi law of u."""
+    u = torch.linspace(1e-9, 40.0, 400001, dtype=D64)
+    chi = u ** (d - 1) * torch.exp(-u ** 2 / 2) / (2 ** (d / 2 - 1) * math.gamma(d / 2))
+    return torch.trapezoid(torch.erfc(t * math.sqrt(d / spread) / (u * math.sqrt(2))) * chi, u).item()
+
+
+def _max_cdf(top, H, d, spread=1.0):
+    return (1 - _tail(top, d, spread)) ** H
+
+
+def _max_median(H, d, spread=1.0):
+    lo, hi = 0.0, 100.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _max_cdf(mid, H, d, spread) < 0.5 else (lo, mid)
+    return lo
+
+
 def test_growing_heads_state_the_head_average_reading():
-    """The heads-growing block states the assumption and reads its scores at exponent 0: their head mean square."""
+    """The heads-growing block states the assumption; its scores' forward scale is the Mono "1" (width^0), the RMS
+    over every head the attend rule reads."""
     d = derive_for(attention_block(grow="heads"), ADAM)
     assert HEAD_AVERAGED_SCORES in d.stated
     assert str(d.forward["scores"]) == "1"
 
 
 @pytest.mark.parametrize("d", [1, 4])
-def test_init_max_score_is_log_heads_over_root_d(d):
-    """max |s| over 10^6 heads ~ ln(H) / sqrt(d) (a product of Gaussians), far above the sqrt(2 ln N) of a Gaussian of
-    the scores' head mean square 1; at d = 1 within the -ln ln N / 2 finite-H correction of the limit."""
-    for seed in SEEDS:
-        s = _scores(*_heads(10 ** 6, d, 2, seed)[:2])
-        top, ms = s.abs().max().item(), s.pow(2).mean().item()
-        assert ms == pytest.approx(1.0, abs=0.01)
-        assert top > 1.3 * math.sqrt(2 * ms * math.log(s.numel())), top
-        if d == 1:
-            assert 0.85 <= top / math.log(10 ** 6) <= 1.15, top
+def test_head_mean_square_converges_while_the_max_follows_the_product_law(d):
+    """The quantity the rules read, the head mean square of s_10 = d^-1/2 q_1.k_0, is within SE standard errors of
+    E s^2 = 1; its max over heads follows the exact product law (median diverging like ln H / sqrt(d)) and is rejected
+    by a Gaussian of the same mean square (sqrt(2 ln H)) at 10^6 heads."""
+    var = 3 * (1 + 2 / d) - 1                              # Var s^2: E s^4 = 3 E|q|^4 / d^2
+    assert _max_median(10 ** 3, d) < _max_median(10 ** 6, d) < _max_median(10 ** 9, d)
+    for H in (10 ** 3, 10 ** 6):
+        for seed in SEEDS:
+            s = _scores(*_heads(H, d, 2, seed)[:2])[0, 1, 0]
+            assert abs(s.pow(2).mean().item() - 1) <= SE * math.sqrt(var / H)
+            top = s.abs().max().item()
+            assert ALPHA <= _max_cdf(top, H, d) <= 1 - ALPHA, (H, seed, top)
+            assert H < 10 ** 6 or (1 - math.erfc(top / math.sqrt(2))) ** H > 1 - ALPHA, (seed, top)
 
 
 @pytest.mark.parametrize("d", [1, 4])
 def test_smallest_weight_over_heads_is_a_power_of_heads(d):
-    """-ln min_h P_1q / ln H -> beta = sqrt(2 / d) for two distinct tokens, so no (p + 1)^-1 H^-o(1) lower bound (two-sided
-    at d = 1; d = 4 approaches beta from above); two identical tokens give every head exactly uniform weights."""
+    """min_{h, q} P_1q = sigmoid(-max_h |z|), z = s_11 - s_10 = d^-1/2 q_1.(k_1 - k_0): its max follows the exact law, whose
+    median exponent -ln min P / ln H moves towards beta = sqrt(2 / d), not 0 (no (p + 1)^-1 H^-o(1) bound); two identical
+    tokens give every head exactly uniform weights."""
     beta, H = math.sqrt(2 / d), 10 ** 6
+
+    def exponent(h):
+        return math.log1p(math.exp(_max_median(h, d, 2.0))) / math.log(h)
+    assert abs(exponent(10 ** 9) - beta) < abs(exponent(10 ** 3) - beta)
     for seed in SEEDS:
         q, k, _, _ = _heads(H, d, 2, seed)
-        floor = -math.log(causal_softmax(_scores(q, k))[0, 1].min().item()) / math.log(H)
-        assert floor >= 0.8 * beta and (d > 1 or floor <= 1.1 * beta), (floor, beta)
+        top = math.log(1 / causal_softmax(_scores(q, k))[0, 1, :2].min().item() - 1)
+        assert ALPHA <= _max_cdf(top, H, d, 2.0) <= 1 - ALPHA, (seed, top)
         q, k, _, _ = _heads(H, d, 2, seed, identical=True)
         assert torch.equal(causal_softmax(_scores(q, k))[0, 1], torch.full((2, H), 0.5, dtype=D64))
 
 
-def _change_shares(H, seed):
+def _changes(H, seed):
     """One SGD step on the queries only (keys and values frozen: the change is linear in the readout gradient b) of
-    f = sum_h b_h . A^h_1 (S = 2, d = 1, canonical rate): (max / mean of the head score changes D^h, their mean)."""
+    f = sum_h b_h . A^h_1 (S = 2, d = 1, canonical rate): the head score changes D^h."""
     q, k, v, b = _heads(H, 1, 2, seed)
     q.requires_grad_(True)
     (attend(causal_softmax(_scores(q, k)), v)[0, 1] * b).sum().backward()
     causal = torch.ones(2, 2, 1, dtype=D64).tril()
-    change = ((_scores(q.detach() - q.grad, k) - _scores(q.detach(), k))[0] * causal).pow(2).sum((0, 1))
-    return (change.max() / change.mean()).item(), change.mean().item()
+    return ((_scores(q.detach() - q.grad, k) - _scores(q.detach(), k))[0] * causal).pow(2).sum((0, 1))
 
 
 def test_changes_only_head_shares_grow_with_heads():
     """Removing the init part and keeping the change linear in the backward signal does not bound the max / mean share
-    (Theta_P(ln^4 H) at S = 2), while the mean change converges to its positive limit."""
+    (Theta_P(ln^4 H) at S = 2: it grows with H), while the mean change converges to its positive limit mu_1 (a 10^6-head
+    reference within SE standard errors, itself SE above 0)."""
+    reference = _changes(10 ** 6, 100)
+    mu, se = reference.mean().item(), reference.std().item() / 10 ** 3
+    assert mu > SE * se
     for seed in SEEDS:
-        (share_s, _), (_, mean_m), (share_l, mean_l) = (_change_shares(H, seed) for H in (10 ** 3, 10 ** 5, 10 ** 6))
-        assert share_l > 4 * share_s, (share_s, share_l)                # (ln 10^6 / ln 10^3)^4 = 16; bounded: 1
-        assert mean_l == pytest.approx(mean_m, rel=0.1) and mean_l > 0.1
+        small, large = _changes(10 ** 3, seed), _changes(10 ** 5, seed)
+        assert (large.max() / large.mean()).item() > (small.max() / small.mean()).item()
+        assert abs(large.mean().item() - mu) <= SE * math.hypot(se, large.std().item() / math.sqrt(10 ** 5))
 
 
-def _raw_query_gram_floor(n, seed):
-    """Smallest eigenvalue of the readout's raw history Gram (1/n)[v0, v1]^T [v0, v1] after one SGD step on
-    l(f) = f^2 / 2, f = <v, Y> / n, Y = n^-1/2 M0 a (P43's S = 2, d = 1 example, canonical rate n)."""
+def _raw_query_gram(n, seed):
+    """(smallest eigenvalue, Rayleigh bound f^2 |y|^2 / (2 n)) of the readout's raw history Gram (1/n)[v0, v1]^T [v0, v1]
+    after one SGD step on l(f) = f^2 / 2, f = <v, y> / n, y = n^-1/2 M0 a (P43's S = 2, d = 1 example, rate n)."""
     gen = torch.Generator().manual_seed(seed)
     v0, a = (torch.randn(n, generator=gen, dtype=D64) for _ in range(2))
     y = torch_ops.linear(a, torch.randn(n, n, generator=gen, dtype=D64), 1, 1, n ** -0.5)
     v = v0.clone().requires_grad_(True)
-    (torch.dot(v, y) / n).pow(2).div(2).backward()
+    f = torch.dot(v, y) / n
+    (f.pow(2) / 2).backward()
     history = torch.stack((v0, v0 - n * v.grad), 1)
-    return torch.linalg.eigvalsh(history.T @ history / n)[0].item()
+    return torch.linalg.eigvalsh(history.T @ history / n)[0].item(), (f.item() * y.norm().item()) ** 2 / (2 * n)
 
 
 def test_stable_query_hypothesis_is_not_automatic():
-    """SG (raw query Grams' nonzero eigenvalues bounded below) fails: the eigenvalue is positive but O_P(1 / n)."""
-    floors = {n: sorted(_raw_query_gram_floor(n, seed) for seed in range(9)) for n in (256, 4096)}
-    assert all(f > 0 for fs in floors.values() for f in fs)
-    assert floors[4096][4] < floors[256][4] / 4                      # 1 / n: 16x; a lower bound: 1x
+    """SG (raw query Grams' nonzero eigenvalues bounded below) fails: the eigenvalue is positive, below the Rayleigh bound
+    f^2 |y|^2 / (2 n) = O_P(1 / n), and falls with n."""
+    medians = {}
+    for n in (256, 4096):
+        floors = [_raw_query_gram(n, seed) for seed in range(9)]
+        assert all(0 < low <= bound * (1 + 1e-9) for low, bound in floors)
+        medians[n] = sorted(low for low, _ in floors)[4]
+    assert medians[4096] < medians[256]

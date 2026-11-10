@@ -5,28 +5,20 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-10 — Fully trained head-score maxima are polylogarithmic at every fixed step; stable queries are not automatic
 
-P43's open-question answer (pro_answers_open/P43.md, refereed CORRECT) closes the fully trained case: with no SG or
-frozen-layer hypothesis the max head score and change after t canonical-rate SGD steps is O_P(ln^k_t H), k_t =
-3(5^(t-1) + 1)/2 for t ≥ 3 (39, 189; 2t + 1 only under SG), shares O_P(ln^(2k_t) H) given μ_t > 0, and the step-2
-example keeps powers 5 / 10 as lower bounds at every later t, so 5 ≤ k_t* ≤ 39 at t = 3 (optimum open).
-`HEAD_AVERAGED_SCORES` now states these in place of "H^o(1) otherwise". SG itself is not automatic: after one SGD step
-on f²/2 the readout's raw history Gram has a positive eigenvalue O_P(1/n) (n·λ_min 0.06–1.3 at n = 256 and 4096,
-`test_stable_query_hypothesis_is_not_automatic`).
+pro_answers_open/P43.md (refereed CORRECT, verify/P43.md) replaces `HEAD_AVERAGED_SCORES`' "H^o(1) otherwise" for
+fully trained SGD at t ≥ 3 by the unconditional power k_t = 3(5^(t-1)+1)/2 (2t+1 under SG or frozen output layers).
+Its new counterexample: SG is not automatic, a raw query-history Gram eigenvalue is positive but O_P(1/n)
+(`test_stable_query_hypothesis_is_not_automatic`). Open: the optimal powers (5 ≤ k_t* ≤ k_t) and tail orders.
 
 ## 2026-11-10 — Uniform head scores are refuted as stated: head averages converge, maxima over heads grow polylogarithmically
 
-P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` literally (now `HEAD_AVERAGED_SCORES`,
-"head-averaged scores"): over H heads of fixed d the max score is ~ ln(H)/√d at init (a product of Gaussians:
-`trained_attention_heads_finding` said √(2 ln HT)), the max score change O_P(ln³ H), O_P(ln⁵ H) after SGD steps 1, 2
-(attained; ln^(2t+1) under stable queries or frozen output layers, H^o(1) otherwise), and max/mean shares reach ln⁶,
-ln¹⁰ H given a positive mean change, also from changes alone with a linear backward signal. The smallest weight over
-heads is H^-β, β = max √(2(1 - C_qr)/d): a power, not H^-o(1). Head averages converge (canonical-rate SGD, Tensor
-Programs master theorem), which is what the exponents read; the assumption now states that and the true maxima.
-Shipped ops at 10⁶ heads (`tests/test_head_score_tails.py`): max/ln H 0.91–1.06 at d = 1; −ln min P / ln H at
-0.85–1.01 β; changes-only share ×9–50 from 10³ to 10⁶ heads, mean change 0.38 ± 0.01. Not stated by the engine (no
-change): exact conditional independence of head blocks, one-hot equivalence including P_00; maximality of a_X = 1
-rests on the stated `unit loss gradient per coordinate`, the nonvanishing limiting gradient P43's a_X = 5/4
-quadratic-loss example (ℓ'(f_0) → 0) lacks.
+P43 (pro_answers_compare/P43.md, task 114c) refutes `UNIFORM_HEAD_SCORES` (now `HEAD_AVERAGED_SCORES`) literally:
+maxima over heads of scores, score changes and shares grow polylogarithmically, also from changes alone with a linear
+backward signal, and the smallest weight over heads is a power H^-β, not H^-o(1). `trained_attention_heads_finding`'s
+√(2 ln HT) init maximum was wrong (a product of Gaussians). Head averages, what the exponents read, converge; the
+assumption now states that and the maxima (`tests/test_head_score_tails.py`). Not stated by the engine: exact
+conditional independence of head blocks, one-hot equivalence including P_00; maximality of a_X = 1 rests on the stated
+`unit loss gradient per coordinate`, which P43's a_X = 5/4 example (ℓ'(f_0) → 0) violates. Open: the positions axis.
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
