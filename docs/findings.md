@@ -546,6 +546,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Random backward independence was proved for one pass at init only; training reuse breaks its ordered constant](findings_log.md#2026-11-10--random-backward-independence-was-proved-for-one-pass-at-init-only-training-reuse-breaks-its-ordered-constant)
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
 - [Co-leading attained gradient contributions can cancel: 143 more models state non-cancellation](findings_log.md#2026-11-10--co-leading-attained-gradient-contributions-can-cancel-143-more-models-state-non-cancellation)

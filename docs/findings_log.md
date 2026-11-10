@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Random backward independence was proved for one pass at init only; training reuse breaks its ordered constant
+
+P48 (task 114e). `random backward independence` said it was proved for a matrix used at most once forward and once
+transposed, which every unshared weight is per graph. The proof (`netsor_transpose_master_theorem`) counts uses in the
+unrolled program: one forward and backward pass at init. After one SGD step (lr 1/3) on |W x|^2 / 2 from x = 1,
+E ms(W x_1) / E ms(x_1) -> 2/5 against a fresh input's 1 (exact quadrature through `torch_ops.linear`,
+`tests/test_trained_reuse.py`); the engine reads that graph's W^T g through this assumption. Statement corrected; rules
+unchanged. P48's other refutations (6.1-6.12) find no other engine text claiming what they refute.
+
 ## 2026-11-10 — Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict
 
 P40 (task 114b). Step-one entry attainment is tr(A B_x) > 0, strictly between spectral (m^T A m > 0) and Frobenius
