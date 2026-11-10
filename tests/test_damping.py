@@ -281,8 +281,9 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     d = derive_for(graph, ADAM, init=init)
     calls, real = [], provenance._init_provenance
     monkeypatch.setattr(provenance, "_init_provenance", lambda g, zero: calls.append(zero) or real(g, zero))
+    assert provenance.zero_params(graph, init) != provenance.zero_params(graph, {})
     orders(d, ADAM, reading=d.assumptions)
-    assert calls == [provenance.zero_params(graph, init)] != [provenance.zero_params(graph, {})]
+    assert calls == [provenance.zero_params(graph, init)]
 
 
 def test_undamped_steps_reproduce_the_derivation():
