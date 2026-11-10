@@ -2263,7 +2263,7 @@ def test_aux_free_sign_step_two_cycles_at_a_balanced_router():
     """E = 2, k = 1, centred Gaussian tokens: a balanced router has load 1/2, but the constant sign step then moves the
     bias difference to +-2 gamma, whose population load is Phi(+-2 gamma / sqrt(v_d)), v_d = ||W0 - W1||^2 / d (the
     score difference is N(0, v_d)), and the next step undoes it: the load alternates, it does not settle at 1/2."""
-    d, gamma, tokens, population = 64, 0.25, 1000, 100000
+    d, gamma, tokens, population = 64, 0.25, 1001, 100000     # odd: the count never ties the target
     gen = torch.Generator().manual_seed(0)
     weights = torch.randn(2, d, generator=gen)
     v_d = ((weights[0] - weights[1]) ** 2).sum().item() / d
@@ -2275,19 +2275,18 @@ def test_aux_free_sign_step_two_cycles_at_a_balanced_router():
         loads.append(_population_loads(config, probe, 1, 2)[0].item())
         x = torch.randn(tokens, d, generator=gen) @ weights.T / math.sqrt(d)
         route(x, torch.ones(tokens, 2, 1), 1, normalize=False, configuration=config, update_state=True)
-        if step == 0:
-            assert config.bias.abs().tolist() == [gamma, gamma]      # no exact count tie: the sign is not 0
-    band = 0.01       # 6 binomial standard deviations of the population estimate
+    band = 6 * math.sqrt(0.25 / population)       # 6 binomial standard deviations of the population estimate
     assert loads[0::2] == pytest.approx([0.5] * 3, abs=band)
     for odd in loads[1::2]:
         assert min(abs(odd - off), abs(odd - (1 - off))) < band
-        assert abs(odd - 0.5) > 0.1
+        assert abs(odd - 0.5) > abs(off - 0.5) - band
 
 
 def test_one_quantile_sweep_does_not_balance_top_k():
     """Counterexample 23's law (three score clusters with a shared Gaussian shift): one frozen-cutoff sweep leaves the
-    top-1 loads (3/8, 1/2, 1/8), not 1/3 each. The 0.01 band is 6 standard deviations of the evaluation sample's load
-    (sqrt(1/4 / 1e5) = 0.0016); the gap to balance, 3/8 - 1/3 = 0.042, is 4 bands."""
+    top-1 loads (3/8, 1/2, 1/8), not 1/3 each. The band is 6 standard deviations of the evaluation sample's load
+    (0.0016 each), which also covers the sweep's own quantile error (it moves the loads by about 0.0025 at most); the
+    gap to balance, 3/8 - 1/3 = 0.042, is 4 bands."""
     gen = torch.Generator().manual_seed(0)
 
     def tokens(n):
@@ -2303,7 +2302,7 @@ def test_one_quantile_sweep_does_not_balance_top_k():
     sweep = tokens(100000)
     route(sweep, torch.ones(len(sweep), 3, 1), 1, normalize=False, configuration=config, update_state=True)
     loads = _population_loads(config, tokens(100000), 1, 3)
-    assert loads.tolist() == pytest.approx([3 / 8, 1 / 2, 1 / 8], abs=0.01)
+    assert loads.tolist() == pytest.approx([3 / 8, 1 / 2, 1 / 8], abs=6 * math.sqrt(0.25 / 100000))
 
 
 # Counterexamples of the #177 reviews to a "boundary avoidance refuted" statement: each router sits on a vanishing
