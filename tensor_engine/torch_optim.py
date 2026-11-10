@@ -114,10 +114,20 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
+        self._validate_clocks(group)
         self._validate_decay(group)
         self._validate_tangent(group)
         if group["constraint"] == "stiefel":
             self._project_stiefel(group)
+
+    @staticmethod
+    def _validate_clocks(group):
+        """Betas in [0, 1) and eps >= 0 (the domain of every step's bounds; 1 or more is nan or a growing state)."""
+        name = group.get("name", "")
+        if len(group["betas"]) != 2 or not all(0 <= beta < 1 for beta in group["betas"]):
+            raise ValueError(f"param group {name!r}: betas {group['betas']} must be two values in [0, 1)")
+        if group.get("eps") is not None and not group["eps"] >= 0:
+            raise ValueError(f"param group {name!r}: eps {group['eps']} must be >= 0")
 
     @staticmethod
     def _validate_tangent(group):
@@ -200,6 +210,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     @torch.no_grad()
     def step(self):
         for group in self.param_groups:
+            self._validate_clocks(group)     # groups are plain dicts, editable between steps
             for p in group["params"]:
                 if p.grad is not None and p.grad.layout != torch.strided:
                     name = group.get("name", "<unnamed>")

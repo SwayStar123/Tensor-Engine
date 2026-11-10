@@ -67,15 +67,15 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class BaseHyperparameters:
-    """The base betas and eps every param group scales (`torch_bridge.param_groups` reads them from here); eps None:
-    the optimizer's steps are undamped."""
+    """The base betas and eps every param group scales: a derivation records them on its rules and
+    `torch_bridge.param_groups` renders only from there (an undamped step does not read eps)."""
     betas: tuple[float, float]
-    eps: float | None = None
+    eps: float
 
     def __post_init__(self):
         if len(self.betas) != 2 or not all(0 <= beta < 1 for beta in self.betas):
             raise ValueError(f"base betas must be two values in [0, 1), got {self.betas}")
-        if self.eps is not None and self.eps < 0:
+        if not self.eps >= 0:
             raise ValueError(f"base eps must be >= 0, got {self.eps}")
 
 
@@ -91,7 +91,7 @@ class Optimizer:
     name = "optimizer"
     base: BaseHyperparameters | None = None    # None: not declared, so no claim rests on the betas or eps
 
-    def with_base(self, betas: tuple[float, float], eps: float | None = None) -> Optimizer:
+    def with_base(self, betas: tuple[float, float], eps: float) -> Optimizer:
         """This optimizer with its base betas and eps declared: the values its executed param groups scale."""
         out = copy.copy(self)
         out.base = BaseHyperparameters(tuple(betas), eps)

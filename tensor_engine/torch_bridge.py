@@ -38,21 +38,13 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
     ``base_betas`` (every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule. The ``optimizer`` descriptor's declared base (`calculus.Optimizer.with_base`, which the
-    derivation's claims read) is the only source then: ``base_betas`` and ``base_eps`` must be omitted; without one,
-    ``base_betas`` is required.
+    ``1 - beta``, by its rule. A rule derived at a declared base (`Rule.base`, from `calculus.Optimizer.with_base`) is
+    rendered from it alone: ``base_betas`` and ``base_eps`` must be omitted, and a given ``optimizer`` must declare the
+    same base. A rule without one needs ``base_betas`` (and no ``optimizer`` base).
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
-    declared = getattr(optimizer, "base", None)
-    if declared is not None:
-        if base_betas is not None or base_eps is not None:
-            raise ValueError("the optimizer descriptor declares its base betas and eps: omit base_betas and base_eps")
-        base_betas, base_eps = declared.betas, declared.eps
-    elif base_betas is None:
-        raise ValueError("base_betas is required (or declare them on the optimizer: `with_base`)")
-    if len(base_betas) != 2:
-        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
+    given_betas, given_eps = base_betas, base_eps
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
@@ -68,6 +60,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise ValueError(f"{name}: {coefficient} is undetermined: {value.reason}")
+        base_betas, base_eps = _base_values(name, rule, optimizer, given_betas, given_eps)
         if base_eps is None and rule.eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
@@ -99,6 +92,24 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                 group["member_shape"] = member_shapes[name]
         groups.append(group)
     return groups
+
+
+def _base_values(name: str, rule: Rule, optimizer, betas, eps) -> tuple[tuple[float, float], float | None]:
+    """The base betas and eps ``rule``'s group renders from: its recorded base, else the caller's."""
+    declared = getattr(optimizer, "base", None)
+    if rule.base is not None:
+        if betas is not None or eps is not None:
+            raise ValueError(f"{name}: its rule was derived at a declared base: omit base_betas and base_eps")
+        if declared is not None and declared != rule.base:
+            raise ValueError(f"{name}: the optimizer declares base {declared}, but the rule was derived at {rule.base}")
+        return rule.base.betas, rule.base.eps
+    if declared is not None:
+        raise ValueError(f"{name}: the optimizer declares a base the rule was not derived at (derive with it)")
+    if betas is None:
+        raise ValueError("base_betas is required (or derive at a declared base: `Optimizer.with_base`)")
+    if len(betas) != 2:
+        raise ValueError(f"base_betas must contain beta1 and beta2, got {betas}")
+    return betas, eps
 
 
 def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side: str, transposed: bool) -> dict:

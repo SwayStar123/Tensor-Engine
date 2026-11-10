@@ -273,13 +273,13 @@ def _ratios(tokens):
     return {"width": 2.0, "depth": 1.0, "batch": 1.0, "tokens": tokens}
 
 
-def _shipped(optimizer, tokens=4.0):
+def _shipped(optimizer, tokens=4.0, dtype=torch.float64):
     """(rules, engine groups) for ``optimizer`` on the small mlp, the groups read from the descriptor's base."""
     graph = mlp(depth=1)
     d = derive_for(graph, optimizer)
     rules = parameterize(d, optimizer, training=TRAINING)
     torch.manual_seed(0)
-    model = GraphModel(graph, d, rules, Shape(BASE, _ratios(tokens), {})).double()
+    model = GraphModel(graph, d, rules, Shape(BASE, _ratios(tokens), {})).to(dtype)
     return rules, model, param_groups(model, 1e-3, optimizer=optimizer)
 
 
@@ -386,17 +386,64 @@ def test_ademamix_slow_bound_stays_stated_and_is_executed_unbounded_only_past_mu
         assert c * c < b and got <= math.sqrt(_K(a, b)) + 5.0 * math.sqrt(_K(c, b))
 
 
-def test_the_descriptors_base_is_the_only_source_of_the_executed_betas():
-    """A declared base renders into the groups; passing base betas or eps beside it is refused, as is omitting both
-    where none is declared."""
+def test_the_rules_recorded_base_is_the_only_source_of_the_executed_betas():
+    """The groups render from the base the derivation's claims were made at (`Rule.base`): another descriptor's base (eps
+    0, b2 <= b1^2), a base mutated after `parameterize`, and base_betas / base_eps beside it are all refused (each would
+    run the proved bound at a step that is NaN or grows without bound), and a rule without a recorded base needs base_betas."""
     graph = mlp(depth=1)
     declared = ADAM.with_base((0.9, 0.999), 1e-8)
     d = derive_for(graph, declared)
-    model = GraphModel(graph, d, parameterize(d, declared, training=TRAINING), Shape(BASE, _ratios(4.0), {}))
-    with pytest.raises(ValueError, match="declares its base"):
-        param_groups(model, 1e-3, optimizer=declared, base_betas=(0.9, 0.999))
-    with pytest.raises(ValueError, match="declares its base"):
-        param_groups(model, 1e-3, 1e-8, optimizer=declared)
+    rules = parameterize(d, declared, training=TRAINING)
+    model = GraphModel(graph, d, rules, Shape(BASE, _ratios(0.5), {})).double()
+    for other in (ADAM.with_base((0.9, 0.999), 0.0), ADAM.with_base((0.9, 0.81), 1e-8)):
+        with pytest.raises(ValueError, match="rule was derived at"):
+            param_groups(model, 1e-3, optimizer=other)
+    mutated = ADAM.with_base((0.9, 0.999), 1e-8)
+    mutated.base = ADAM.with_base((0.9, 0.81), 0.0).base
+    with pytest.raises(ValueError, match="rule was derived at"):
+        param_groups(model, 1e-3, optimizer=mutated)
+    with pytest.raises(ValueError, match="omit base_betas"):
+        param_groups(model, 1e-3, optimizer=declared, base_betas=(0.9, 0.81))
+    with pytest.raises(ValueError, match="omit base_betas"):
+        param_groups(model, 1e-3, 0.0, optimizer=declared)
+    groups = param_groups(model, 1e-3, optimizer=declared)
+    assert all(group["eps"] > 0 and _clock_hypotheses(group) for group in groups)
+    plain = parameterize(derive_for(graph, ADAM), ADAM, training=TRAINING)
+    unrecorded = GraphModel(graph, d, plain, Shape(BASE, _ratios(0.5), {}))
     with pytest.raises(ValueError, match="base_betas is required"):
-        param_groups(model, 1e-3, 1e-8, optimizer=ADAM)
-    assert all(group["eps"] > 0 for group in param_groups(model, 1e-3, optimizer=declared))
+        param_groups(unrecorded, 1e-3, 1e-8, optimizer=ADAM)
+    with pytest.raises(ValueError, match="declares a base the rule was not derived at"):
+        param_groups(unrecorded, 1e-3, optimizer=declared)
+    assert set(_bound_rungs(plain).values()) == {Rung.STATED}
+
+
+def test_a_base_without_eps_is_refused():
+    with pytest.raises(TypeError):
+        ADAM.with_base((0.9, 0.999))
+    with pytest.raises(ValueError, match="eps"):
+        ADAM.with_base((0.9, 0.999), -1e-8)
+
+
+@pytest.mark.parametrize("betas, eps", [((1.0, 1.0), 1e-8), ((-0.1, 0.5), 1e-8), ((0.9, 1.5), 1e-8), ((0.9, 0.99), -1.0)])
+def test_the_engine_optimizer_refuses_groups_outside_the_clock_domain(betas, eps):
+    """Hand-edited groups run NaN (betas 1) or a growing state: refused at construction and, if edited, at the step."""
+    _, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-8))
+    bad = [{**group, "betas": betas, "eps": eps} for group in groups]
+    with pytest.raises(ValueError, match="betas|eps"):
+        EngineOptimizer(bad)
+    optimizer = EngineOptimizer(groups)
+    for p in model.params.values():
+        p.grad = torch.ones_like(p)
+    optimizer.param_groups[0].update(betas=betas, eps=eps)
+    with pytest.raises(ValueError, match="betas|eps"):
+        optimizer.step()
+
+
+def test_the_proof_is_in_real_arithmetic_an_underflowing_eps_executes_past_the_bound():
+    """Pinned gap (`MOVING_BETA_STEP_BOUND`'s statement): in fp32 at eps 1e-30, g = 1e-25 has g^2 = 1e-50 below the smallest
+    subnormal, so V = 0 and the step is m_hat / eps, far past kappa^-1/2, while the rule's bound is PROVED."""
+    rules, model, groups = _shipped(ADAM.with_base((0.9, 0.999), 1e-30), dtype=torch.float32)
+    assert set(_bound_rungs(rules).values()) == {Rung.PROVED}
+    a, b = groups[0]["betas"]
+    got = _run(model, groups, [1e-25] * 3)
+    assert got > 1e3 * ((1 - b) / (1 - a)) ** -0.5

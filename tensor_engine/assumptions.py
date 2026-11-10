@@ -675,8 +675,10 @@ MOVING_BETA_STEP_BOUND = Stated(
     "differs from it (as a clock or a base value; equal betas drop it only at base eps > 0), for the gradients "
     "training produces. Proved over every gradient "
     "history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and base eps > 0 "
-    "(at eps = 0 a zero state and gradient step by 0/0), declared on the optimizer (`Optimizer.with_base`, which `param_groups` executes) and read by `sde.schedule`; elsewhere the worst "
-    "case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
+    "(at eps = 0 a zero state and gradient step by 0/0), declared on the optimizer (`Optimizer.with_base`, recorded on "
+    "the rules, which `param_groups` renders from) and read by `sde.schedule`. The proof is in real arithmetic: an eps "
+    "below the square root of the state dtype's smallest normal number (g^2 underflows in the second moment) is outside "
+    "it. Elsewhere the worst case can be unbounded (b1^2 >= b2, different clocks, b1 fixed, a warmup moving b2 alone).",
     special_cases=("adam_clock_bound",),
 )
 

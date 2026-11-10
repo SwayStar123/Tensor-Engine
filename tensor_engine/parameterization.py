@@ -17,7 +17,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           UNREACHED_PARAMETER, Stated)
 from .capture import Capture
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer
+from .calculus import BaseHyperparameters, DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
@@ -100,6 +100,8 @@ class Rule:
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
+    # the base betas and eps its schedule's claims were derived at (`Optimizer.with_base`); `param_groups` renders only these
+    base: BaseHyperparameters | None = field(default=None, kw_only=True)
 
 
 def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
@@ -227,7 +229,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
-                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
+                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
+                           base=None if extra is None else optimizer.base)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
