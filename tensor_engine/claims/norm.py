@@ -96,7 +96,7 @@ RMS_NORM_BACKWARD = Claim(
                "assumes the radial share stays below a constant c < 1; then it is exact in exponent, "
                "two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u "
                "need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the "
-               "share is Theta(1) (`radial_share_bound`). A consumer "
+               "share can be Theta(1) (`radial_share_bound`). A consumer "
                "reading the output's magnitude at a higher order than its direction (a loss on the norm output) "
                "gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). "
                "In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 "

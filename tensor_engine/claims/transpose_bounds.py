@@ -83,8 +83,12 @@ RADIAL_SHARE_BOUND = Claim(
                "independent of every consumer's transpose Gaussians. Witnesses: `TransposeBounds.radial_witness`, the "
                "limit of P39's two square consumers, attains 3/4 = 1 - 1/4 > 2/3 = R / (1 + R) (under ordering alone "
                "the sum bound fails); `TransposeBounds.separated_witness` attains R / (1 + R) at R = 1. "
-               "Not formalised: that the limit row map supplies these orthogonalities; fixed consumer set, fixed "
-               "aspect ratios, width limit."),
+               "Not formalised: that the limit row map supplies these orthogonalities. Hypotheses of the limit "
+               "reading (P39): a finite Gaussian-init Tensor Program of fixed length, a fixed consumer set at fixed "
+               "aspect ratios, width limit; the executed cos^2(g, y) converges to the limit share only for positive "
+               "limit energies E G^2 E Y^2 > 0 (the cosine's quotient). A consumer's backward built from its own "
+               "output can make the share Theta(1); one that does not depend on it (a cubic loss on W y: every "
+               "covariance E[xi X] is E[xi^3] = 0) leaves it ~1/n."),
     terms=(),
     # the product bound over the consumers' ratios, or the separated bound R / (1 + R)
     evaluator=lambda _, ratios=None, R=None: R / (1 + R) if R is not None else 1 - math.prod(1 / (1 + r) for r in ratios),
