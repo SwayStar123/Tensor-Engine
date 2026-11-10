@@ -484,7 +484,7 @@ def test_stream_noise_nonconvergence_is_reported(monkeypatch):
     fwd = {tensor: ONE for tensor in graph.tensors.values()}
     change = {tensor: {} for tensor in graph.tensors.values()}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_noise_channels", lambda graph: ("test-noise",))
+    monkeypatch.setattr(solve, "noise_channels", lambda graph: ("test-noise",))
     monkeypatch.setattr(solve, "_noise_terms", lambda *args: [ONE])
     ctx = solve._EvalContext(graph, solve.Assumptions(), {})
     solve._propagate_noise(graph, {}, ctx, fwd, change)

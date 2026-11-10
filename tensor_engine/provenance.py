@@ -925,7 +925,7 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
 
 # ----- the regimes backward readings rest on, given to the parameters whose gradients pass them --------------------
 
-def backward_regimes(graph: Graph, assumptions, scales: dict, upper_free: bool = False) -> dict[str, tuple[Stated, ...]]:
+def backward_regimes(graph: Graph, assumptions, scales: dict, upper_free: bool = True) -> dict[str, tuple[Stated, ...]]:
     """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
     gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream). Unless

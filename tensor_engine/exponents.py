@@ -547,6 +547,13 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
+def strictly_below(low: Scale, high: Scale) -> bool:
+    """Whether ``low`` grows strictly slower than ``high`` on every axis either grows on: each of ``low``'s groups has a
+    member strictly below every member of one of ``high``'s groups (a lower bound of it)."""
+    lows, highs = (_groups(x) for x in (low, high))
+    return any(all(any(all(m.strictly_below(h) for h in floor) for m in group) for group in lows) for floor in highs)
+
+
 def split_carrying(x: Scale, prefix: str, chosen) -> tuple[Scale | None, Scale | None]:
     """(``x``'s groups carrying no axis ``chosen(axis)`` picks among those named with ``prefix``, the others), each
     without those axes (None: no group)."""

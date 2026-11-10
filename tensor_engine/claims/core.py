@@ -11,7 +11,8 @@ from typing import Any, Callable, Mapping, NamedTuple
 
 from ..assumptions import Stated
 from ..errors import NoUpperReading
-from ..exponents import ONE, ZERO, Affine, Envelope, Mono, exact_key, mono_max, sweeping, unswept, without_axes
+from ..exponents import (ONE, ZERO, Affine, Envelope, Mono, exact_key, mono_max, strictly_below, sweeping, unswept,
+                         without_axes)
 
 F = Fraction
 
@@ -349,13 +350,14 @@ def read_side(stated: tuple[Stated, ...], terms: list, over: Mono | None, upper_
     return out
 
 
-def _at_most_others(out: list, resting: list[int]) -> bool:
-    """Whether the terms of ``out`` at ``resting`` are at most its others on every ray (exactly; not shown for others)."""
+def _below_others(out: list, resting: list[int]) -> bool:
+    """Whether the terms of ``out`` at ``resting`` are strictly below its others on every ray: its max (the whole read)
+    rests on none of them (exactly; not shown for other terms)."""
     if not all(isinstance(t, (Mono, Envelope)) for t in out):
         return False
     with unswept():
-        return mono_max([t for k, t in enumerate(out) if k in resting]).le(
-            mono_max([t for k, t in enumerate(out) if k not in resting]))
+        return strictly_below(mono_max([t for k, t in enumerate(out) if k in resting]),
+                              mono_max([t for k, t in enumerate(out) if k not in resting]))
 
 
 def unmarked(term):
@@ -390,7 +392,8 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``regime_terms``: the terms resting on it (None: every term); a read whose terms resting on it
-    are at most its other terms on every ray rests on nothing. ``upper_terms``: terms that are upper bounds without
+    are strictly below its other terms on every ray rests on nothing (its max is read whole: a part read alone reads the
+    claim `restricted` to it). ``upper_terms``: terms that are upper bounds without
     ``regime`` (by convention proved as an unconditional conjunct of ``lean_identity``; not checked mechanically), which
     only attains them (`read_side`, `Assumptions.without`). ``over``: the exponent argument counting the terms of the
     sum the regime's premise is about; a read at a count that does not grow logs nothing (`read_under`). None: the
@@ -498,7 +501,7 @@ class Claim:
         if self.regime is None:
             return out
         resting = [k for k, i in enumerate(read) if self.regime_terms is None or i in self.regime_terms]
-        if not resting or (out is not None and len(resting) < len(read) and _at_most_others(out, resting)):
+        if not resting or (out is not None and len(resting) < len(read) and _below_others(out, resting)):
             return out
         if self.over is not None and inputs is None and _REGIMES.get() is not None:
             raise ValueError(f"claim {self.name}: a coefficient read gives no {self.over!r} to gate its regime on; "
@@ -509,7 +512,11 @@ class Claim:
                 raise NoUpperReading(f"claim {self.name}: no reading without {self.regime.name!r}")
             return out
         read_under(self.regime, over=over)
-        if out is None or not direction_active():
+        if out is None:                 # a coefficient read: its use unknown, both sides (outside a rule too)
+            if (found := _SIDES.get()) is not None and growing(over):
+                found[0].append((Use((self.regime,), *(_SITE.get() or ("", "coefficient")), None), False))
+            return out
+        if not direction_active():
             return out
         out = list(out)
         for k, term in zip(resting, read_side((self.regime,), [out[k] for k in resting], over, upper_free)):

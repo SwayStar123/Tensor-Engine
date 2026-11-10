@@ -1180,7 +1180,7 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     assert first[0].change_attained and not Mono().le(d.forward["routed0"] + first[0].gain)
     assert d.attained_delta["routed0"] == Mono() and d.unattained_delta["routed0"] == Mono.of(width=Fraction(-1, 2))
     assert not second[0].change_attained and d.regimes()[second[0]] == "unknown"
-    uncancelled = solve._uncancelled_reads(d)
+    uncancelled = solve.uncancelled_reads(d)
     assert {(r.op, r.tensor) for r in uncancelled} == {("scores1", "router1"), ("hidden1", "view1")}
     (stated,) = [s for s in d.stated if s.name == "attained part not cancelled"]
     assert stated == attained_part_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled])

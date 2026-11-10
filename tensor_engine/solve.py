@@ -86,7 +86,7 @@ from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARA
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, NoUpperReading, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
                         free, freed, message, mono_max, mono_min, negative_axes, ray_label, same_on_axes,
-                        split_carrying, swept, sweeping, vanishes_where_grows, without_axes)
+                        split_carrying, strictly_below, swept, sweeping, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .exponents import normal as normal_scale
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -348,6 +348,9 @@ class Derivation(DesiderataReport):
     # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # the change regimes its evaluation read only upper-free (`claims.core.lower_only`) and nothing else states: stated
+    # until `lower_sides` finds no consumer needs them
+    lower_read: tuple[Stated, ...] = ()
     # an assumption read only upper-free -> the consumers that need its lower side (`lower_sides`)
     lower_uses: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
@@ -521,6 +524,12 @@ class Derivation(DesiderataReport):
                 result[t.name] = own
         return result
 
+    def at_parts(self, parts: LowerParts) -> Derivation:
+        """This derivation with its change and gradient parts read off ``parts`` (`lower_parts`)."""
+        self._structure()
+        return replace(self, attained_delta=parts.attained, unattained_delta=parts.unattained, own_parts=parts.own,
+                       grad_parts=parts.grad)
+
     def non_lazy_witnesses(self) -> dict[str, bool]:
         """Whether each tensor the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy has an attained
         witness: an attained part of its own change (`own_parts`; with none, of its change: `attained_delta`) at least
@@ -534,7 +543,7 @@ class Derivation(DesiderataReport):
             attained, rest = (self.own_parts[name] if self.own[name] is not None
                               else (self.attained_delta.get(name), self.unattained_delta[name]))
             return (attained is not None and self.forward[name].min(ONE).le(attained)
-                    and (rest is None or _strictly_below(rest, attained)))
+                    and (rest is None or strictly_below(rest, attained)))
         return {t.name: witnessed(t.name) for t in self.graph.tensors.values()
                 if t.producer is not None and not _in_stream(t.producer) and self.delta[t.name] is not None
                 and t.name not in lazy and t.name not in self.exempt}
@@ -1062,12 +1071,15 @@ UNATTAINED_MARK = "?unattained"    # the axis prefix `_split_terms` tags an unat
 @dataclass
 class Rested:
     """A counterfactual evaluation's state (`lower_parts`): the upper-free readings (`claims.core.bound_sides`) of the
-    assumptions ``names`` are read as rest, not attained; the readings' sides, the ops whose change rule reads one so,
-    and the assumptions an upper-free reading of which a rule reads negatively (its lower side bounding from above)."""
+    assumptions ``names`` are read as rest, not attained. Kept: the readings' sides, the ops whose change rule reads one
+    so, the assumptions an upper-free reading of which a rule reads negatively (its lower side bounding from above), and
+    the ops whose rule reads a rest part negatively or as a requirement's bound, or whose split the marks broke
+    (`flagged`: their parts are not shown to rest only on attained readings' lower sides)."""
     names: frozenset[str]
     sides: list = field(default_factory=list)
     ops: set[str] = field(default_factory=set)
     negative: set[str] = field(default_factory=set)
+    flagged: set[str] = field(default_factory=set)
 
     def split(self, value, marks: list):
         """(``value``'s part resting on no such reading, the rest), lower marks dropped (None: no part)."""
@@ -1077,32 +1089,35 @@ class Rested:
         return split_carrying(value, LOWER_MARK, lambda axis: bool(names(axis) & self.names))
 
     def reads(self, sides) -> bool:
-        """Whether ``sides`` hold an upper-free reading of one of `names`; they join `sides`."""
-        self.sides.extend(sides)
+        """Whether ``sides`` hold an upper-free reading of one of `names`."""
         return any(free and {r.name for r in use.stated} & self.names for use, free in sides)
 
 
 _RESTED: ContextVar[Rested | None] = ContextVar("rested", default=None)
+REST_MARK = "?rest"     # the axis prefix `_probe_rests` tags an input change's rest part with
 
 
-class _Reads:
-    """`_sided`'s answer: whether the readings inside read a rested one (`Rested.reads`)."""
-    found = False
-
-    def __bool__(self) -> bool:
-        return self.found
-
-
-@contextmanager
-def _sided():
-    """In a counterfactual (`Rested`), whether the readings inside read a rested one upper-free (falsy outside one)."""
-    answer, rested = _Reads(), _RESTED.get()
-    if rested is None:
-        yield answer
-        return
-    with bound_sides() as (sides, _):
-        yield answer
-    answer.found = rested.reads(sides)
+def _probe_rests(graph: Graph, op: Op, xs: list, change: dict, partial: dict, rests: dict, p, frozen, ctx,
+                 rested: Rested) -> None:
+    """In a counterfactual, ``op``'s change rule re-run with each partial input's rest part and its own upper-free
+    readings marked: a rule reading a rest part negatively or in a requirement's bound flags ``op``, its own readings so
+    their assumptions (`Rested`)."""
+    inputs = dict(change)
+    for k, t in enumerate(t for t in rules.operands(op) if t in partial):
+        mark = Mono.of(**{f"{REST_MARK}{k}": 1})
+        inputs[t] = {c: _top([partial[t].get(c), None if rests[t].get(c) is None else rests[t][c] + mark])
+                     for c in CHANNELS}
+    scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
+    scratch.deviations = ctx.deviations
+    with _marking() as marks:
+        terms = _delta_terms(op, xs, inputs, p, frozen, scratch)
+    for value in [t for c in CHANNELS for t in terms[c]] + [expr for _, expr, _ in scratch.required]:
+        rested.split(value, marks)
+        if negative_axes(value, REST_MARK):
+            rested.flagged.add(op.output.name)
+    for _, _, bound in scratch.required:
+        if axes_carried(bound, REST_MARK) or axes_carried(bound, LOWER_MARK):
+            rested.flagged.add(op.output.name)
 
 
 @contextmanager
@@ -1150,11 +1165,12 @@ def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, d
         return [t + Mono.of(**{axis: 1}) for t, axis in zip(out, axes)]
     with shifted(tag), _marking() as marks:
         tagged = run()
-    if {c: [unmarked(_unmarked(t)) for t in tagged[c]] for c in CHANNELS} != plain:
-        return None
-    if issued and set(issued) - {axis for c in CHANNELS for t in tagged[c] for axis in _tags(t)}:
-        return None
     rested = _RESTED.get()
+    if ({c: [unmarked(_unmarked(t)) for t in tagged[c]] for c in CHANNELS} != plain
+            or issued and set(issued) - {axis for c in CHANNELS for t in tagged[c] for axis in _tags(t)}):
+        if marks is not None:                   # the marks may have moved it: not shown free of a rested reading
+            rested.flagged.add(op.output.name)
+        return None
     if not issued and (rested is None or op.output.name not in rested.ops):
         return None
     split = ({c: [t for t in tagged[c] if not _marked(t)] for c in CHANNELS},
@@ -1164,7 +1180,8 @@ def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, d
     for c in CHANNELS:              # a term's part resting on a rested reading joins the rest (`Rested`)
         parts = [rested.split(t, marks) for t in split[0][c]]
         split[0][c] = [a for a, _ in parts if a is not None]
-        split[1][c] = [unmarked(t) for t in split[1][c]] + [r for _, r in parts if r is not None]
+        split[1][c] = [x for t in split[1][c] for x in rested.split(t, marks) if x is not None] + [
+            r for _, r in parts if r is not None]
     return split
 
 
@@ -1182,7 +1199,7 @@ def _carries_attained(op: Op, unattained: set[Tensor]) -> bool:
     return op.output not in unattained
 
 
-def _uncancelled_reads(d: Derivation) -> list[Read]:
+def uncancelled_reads(d: Derivation) -> list[Read]:
     """The reads met through an attained change whose unattained part is not `unattained_below` it."""
     return [read for read in d.reads
             if not read.parameter and not read.ratio and read.change_attained and read.tensor in d.unattained_delta
@@ -1193,14 +1210,14 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
 
 def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
     """Whether the unattained part of ``name``'s change (`Derivation.unattained_delta`) is shown strictly below its
-    attained part, on every axis either grows on (`_strictly_below`) or along ``axis``: a sufficient condition for it
+    attained part, on every axis either grows on (`strictly_below`) or along ``axis``: a sufficient condition for it
     not to cancel the leading attained term (`attained_part_uncancelled` otherwise)."""
     attained, rest = d.attained_delta.get(name), d.unattained_delta.get(name)
     if rest is None:
         return True
     if attained is None:
         return False
-    return rest.get(axis) < attained.get(axis) if axis is not None else _strictly_below(rest, attained)
+    return rest.get(axis) < attained.get(axis) if axis is not None else strictly_below(rest, attained)
 
 
 def gradient_parts(d: Derivation) -> dict[tuple[str, str], tuple[Scale | None, Scale | None]]:
@@ -1267,7 +1284,7 @@ def dominance(attained, rest) -> int:
         return 0
     if attained is None or not rest.le(attained):
         return 2
-    return 1 if not _strictly_below(rest, attained) else 0
+    return 1 if not strictly_below(rest, attained) else 0
 
 
 def gradient_attainment(d: Derivation) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
@@ -1275,13 +1292,6 @@ def gradient_attainment(d: Derivation) -> tuple[set[tuple[str, str]], set[tuple[
     verdicts reach the statements only through parameters'."""
     found = {key: dominance(*lanes) for key, lanes in gradient_parts(d).items()}
     return {k for k, v in found.items() if v == 2}, {k for k, v in found.items() if v == 1}
-
-
-def _strictly_below(low, high) -> bool:
-    """Whether ``low`` (a scale or envelope) grows strictly slower than ``high`` on every axis either grows on: each of
-    ``low``'s groups has a member strictly below every member of one of ``high``'s groups (a lower bound of it)."""
-    lows, highs = (x.groups if isinstance(x, Envelope) else ((x,),) for x in (low, high))
-    return any(all(any(all(m.strictly_below(h) for h in floor) for m in group) for group in lows) for floor in highs)
 
 
 def _attained_change(graph, op, xs, change, live, frozen, partial, carried, update_ok, claims_ok, a, known, ctx,
@@ -1361,7 +1371,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     fwd: dict[Tensor, object] = {}
     exact: dict[Tensor, object] = {}   # exact affine forward scale where every rule on the path is single-term
     change: dict[Tensor, dict] = {}
-    noisy = _noise_channels(graph)
+    noisy = noise_channels(graph)
     noise: dict[Tensor, dict] = {}     # per noise channel
     flows = copies.flows(graph)
     trained: dict[Tensor, object] = {}  # upper bound on the trained scale (forward or change): noise and deviation rules
@@ -1741,7 +1751,7 @@ def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow
         ctx.frozen = False
 
 
-def _noise_channels(graph: Graph) -> tuple:
+def noise_channels(graph: Graph) -> tuple:
     """The noise channels some op of the graph injects into (`Primitive.noise_channel`), in `rules.NOISE_CHANNELS`
     order; empty for most graphs, which then never meet a noise rule."""
     sources = {primitives.of(op).noise_channel(op) for op in graph.ops}
@@ -2763,7 +2773,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             d.unsettled += (why,)
             d.issues.append(why)
         # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
-        init_regimes = backward_regimes(graph, init_scale, d.scales, upper_free=True)    # the peak reads both sides
+        init_regimes = backward_regimes(graph, init_scale, d.scales)        # the peak reads both sides
         for name, r in d.params.items():
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
@@ -2920,11 +2930,11 @@ def _gradient_coefficients(r: ParamResult, optimizer, geometry) -> tuple[str, ..
 
 def _state_uncancelled(d: Derivation, tied: dict[str, tuple[str, ...]]) -> None:
     """Add ``tied`` (parameter -> what reads its gradient) to the change reads' non-cancellation statement
-    (`_uncancelled_reads`), replacing the one `_solve` made."""
+    (`uncancelled_reads`), replacing the one `_solve` made."""
     if not tied:
         return
     from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
-    reads = _uncancelled_reads(d)
+    reads = uncancelled_reads(d)
     new = attained_part_uncancelled([f"{read.tensor} (read by {read.op})" for read in reads]
                                     + [f"{name}'s gradient (read by {', '.join(by)})" for name, by in tied.items()])
     old = next((s for s in d.stated if s.name == new.name), None)
@@ -3067,7 +3077,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             for name, gradient in steps.eps_gradients.items():
                 derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
-        for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
+        # beside `_solve`'s; those read only upper-free are stated where a consumer needs them (`lower_sides`)
+        for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales, upper_free=False).items():
             derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
@@ -3984,7 +3995,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
-    uncancelled = _uncancelled_reads(derivation)
+    uncancelled = uncancelled_reads(derivation)
     if uncancelled:
         from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
         statement = attained_part_uncancelled(f"{read.tensor} (read by {read.op})" for read in uncancelled)
@@ -4565,6 +4576,8 @@ class _EvalContext(_Channels):
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
         self.certified_map = False      # a pass on `exponents.free` axes through the rule language only (`_pass`)
         self.required: list = []        # (reading, expr, bound) of each checked requirement (`lower_sides`)
+        self.regimes: tuple = ()
+        self.lower_only: frozenset[str] = frozenset()     # `_pass`
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if self.checking:
@@ -5088,7 +5101,7 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     """One sweep of `_sweep_changes`: (its context, forward scales, changes, the updated streams). ``weak``:
     `unattained_gradients`' parameters and tensors. ``checking``: whether
     the rules' requirements are imposed (`_Channels.checking`). The context keeps the regimes its forward and change
-    readings rest on (`claims.core.regimes_read`), each once, but those it reads only the lower side of
+    readings rest on (`claims.core.regimes_read`), each once, and those it reads only the lower side of
     (`claims.core.lower_only`): the returned pass's are the evaluation's."""
     ctx = _EvalContext(graph, assumptions, factors, like)
     ctx.deviations = deviations
@@ -5096,8 +5109,8 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     ctx.checking = checking
     with regimes_read(None) as log, bound_sides() as (sides, _):
         out = _propagate(graph, scales, ctx, streams, injected, forward)
-    lower = lower_only(sides)          # stated where a consumer reads their lower side (`lower_sides`)
-    ctx.regimes = tuple(dict.fromkeys(regime for _, regime in log if regime.name not in lower))
+    ctx.regimes = tuple(dict.fromkeys(regime for _, regime in log))
+    ctx.lower_only = lower_only(sides)
     ctx.certified_map = bool(freed())     # the engine's propagation ran on free axes, every rule a rule set's
     return (ctx, *out)
 
@@ -5158,7 +5171,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
         for channel, value in change[t].items():
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
-    noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
+    noise = _propagate_noise(graph, scales, ctx, fwd, change) if noise_channels(graph) else {}
     for name, by_channel in streams.items():
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
@@ -5191,6 +5204,9 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure))
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
+    head = _stated(graph, assumptions, change)
+    tail = (_tied_stated(graph, assumptions) + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
+            + crossover.stated(c for cs in crossovers.values() for c in cs))
 
     d = Derivation(graph, assumptions, params, source=graph,
                    forward={t.name: v for t, v in fwd.items()},
@@ -5204,9 +5220,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                    own_fractions=own_fractions, write_means=write_means,
                    factors=factors,
                    numeric_scales=ctx.numeric_records,
-                   stated=_stated(graph, assumptions, change) + ctx.regimes + _tied_stated(graph, assumptions)
-                   + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
-                   + crossover.stated(c for cs in crossovers.values() for c in cs),
+                   stated=head + ctx.regimes + tail,
+                   lower_read=tuple(r for r in ctx.regimes if r.name in ctx.lower_only and r not in head + tail),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
                    deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
@@ -5270,9 +5285,13 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         g = grad[op.output]
         if g is None or g == (None, None):
             continue
-        with claims_used() if split is not None else nullcontext() as used, _sided() as rested:
+        with claims_used() if split is not None else nullcontext() as used, _marking() as marks:
             gain = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                           ctx.factor(op) if op.has_factor else ONE) + tied.get(op.param.name, ONE)
+        rested = False
+        if marks is not None:
+            kept, moved = _RESTED.get().split(gain, marks)
+            gain, rested = _top([kept, moved]), moved is not None
         if split is None:
             uses.setdefault(op.param.name, []).append(g + gain)
             continue
@@ -6142,13 +6161,13 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
         zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
-        read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
+        read_stream = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
         if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
-        elif read:
+        elif read_stream:
             with ctx.rule(op, "forward"):
-                fwd[out] = mono_max(_forward_with_trained_stream(op, xs, mono_max([xs[0], *read]), scales.get(name),
-                                                                 ctx))
+                fwd[out] = mono_max(_forward_with_trained_stream(op, xs, mono_max([xs[0], *read_stream]),
+                                                                 scales.get(name), ctx))
         else:
             with ctx.rule(op, "forward"):
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
@@ -6162,9 +6181,16 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),
                                           ctx)
         claims_ok = not _unattained_inputs(graph, op, used)
-        if (rested := _RESTED.get()) is not None and rested.reads(sides[read:]):
-            rested.ops.add(out.name)
-            claims_ok = False
+        if (rested := _RESTED.get()) is not None:
+            rested.sides.extend(sides[read:])
+            if rested.reads(sides[read:]):
+                rested.ops.add(out.name)
+                claims_ok = False
+            if read_stream and Graph.stream_of(out).producer.inputs[0] in partial:
+                rested.flagged.add(out.name)        # a requirement bounds the writes by the start's change: not split
+            if out.name in rested.ops or any(t in partial for t in rules.operands(op)):
+                _probe_rests(graph, op, operand_xs, change, partial, rests, scales.get(name), frozen.get(name), ctx,
+                             rested)
         update_ok = name not in ctx.weak_params
         whole = claims_ok and update_ok and not any(t in partial for t in rules.operands(op))
         if injected and out in injected:
@@ -6286,7 +6312,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     trained = {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) for t in fwd}
     result = {}
-    for c in _noise_channels(graph):
+    for c in noise_channels(graph):
         streams: dict[str, Mono | None] = {}
         for _ in range(MAX_STREAM_ITERATIONS):
             noise = {t: None for t in graph.tensors.values() if t.producer is None}
@@ -6473,8 +6499,11 @@ def _split_call(graph: Graph, op: Op, g: tuple, out: list, call, split: Attained
     for i, (gx, cx) in enumerate(zip(*whole)):
         a = (attained[0][i], attained[1][i]) if attained is not None else (None, {})
         r = (rest[0][i], rest[1][i]) if rest is not None else (None, {})
-        kept = (a[0] is not None and i not in cut and (op.output.name, i) in split.edges and _top([a[0], r[0]]) == gx
-                and all(_top([a[1].get(axis), r[1].get(axis)]) == c for axis, c in cx.items()))
+        whole_made = (_top([a[0], r[0]]) == gx and all(_top([a[1].get(axis), r[1].get(axis)]) == c
+                                                        for axis, c in cx.items()))
+        if marks is not None and a[0] is not None and not whole_made:      # the marks may have moved it
+            _RESTED.get().flagged.add(op.output.name)
+        kept = a[0] is not None and i not in cut and (op.output.name, i) in split.edges and whole_made
         a, r = (a, r) if kept else ((None, {}), (gx, cx))
         for lane, value in zip(lanes, (*a, *r)):
             lane.append(value)
