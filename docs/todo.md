@@ -85,7 +85,8 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   position lineage, each input its own declaration (today one declaration, refused over ambiguous input counts);
   whether added positions are copies or independent (a growing declaration read there refuses); the init forward
   averages positions as independent whatever P_eff is declared (a mean-pooled readout's backward assumes P_eff); a use
-  reaching losses of different position counts refuses (needs per-loss gradients, each with its own P_use / P_loss).
+  reaching losses of different position counts refuses. Fix: seed each loss's backward at its own 1 / P_loss
+  (`solve._backward_sweep` seeds) with per-use factor P_use, so such uses take the max (unblocks BERT MLM + pooled NSP).
 - **Batch / duration critical path.** The axis with the weakest evidence.
   - γ ≈ 0.33 vs the weak-force ½ (task 93): neither p23 explanation excluded; needs noise-free q and ~40 seeds: P1.7;
   - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects): P0.11;

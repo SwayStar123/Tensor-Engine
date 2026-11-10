@@ -22,7 +22,8 @@ values' gradient is the weight times g (g - size, exact per entry: every value e
 weights' change acts on the values coherently over the block in training (activation alignment, as attention's). The
 bias B is a vector parameter (no fan-in): a logit, O(1) at init and O(1) per step at most; its gradient per position
 is the logits'; slot j's entry reads 1 / r of the logits' uses, one per output block, at the T / r pooled positions
-(`positions.bind`).
+(`positions.bind`). The 1 / r is a share across uses (each logit position is one use of one slot), not a span summed
+within one use as sink_softmax's keys are.
 """
 from __future__ import annotations
 

@@ -529,10 +529,11 @@ CONFIGURATIONS = (
     | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}": partial(_delta_rule, beta, decay, shared, erase)
        for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
        for shared in (False, True) for erase in (True, False)})
-# configurations refused for a reason their builder or the derivation gives (not an attainment-table gap)
+# configurations refused for a reason their builder, the derivation or this harness gives (not an attainment-table gap)
 REFUSED = {
     "zero.zero[as built]": (DegenerateInit, "identically zero at every step"),  # a norm of an exact zero: a saddle
-    # the unread logits' own loss has T positions, the pooled readouts T / r: W_in's gradient reads both means
+    # `_with_divisor` gives the unread logits a loss of their own at T positions beside the T / r pooled readouts, and
+    # W_in reaches both: losses of different counts at one use refuse (docs/todo.md "Per-position lineage")
     "pool.pool[logits is values]": (ValueError, "W_in: its gradient reads several losses' means"),
 }
 

@@ -548,11 +548,11 @@ class Graph:
         ``base``: the external part's traced value at the base build, recorded with the broadcast axes' as use
         ``name``'s (`base_uses`)."""
         from .positions import hard_uses
-        count = uses
-        if count is None:
-            count = self.uses
-            if count != ONE:
-                count = hard_uses(self, x, count, span)
+        count = self.uses if uses is None else uses
+        if not ONE.le(count):
+            raise ValueError(f"{name or x.name}: hard use count {count} must not shrink along any axis")
+        if uses is None and count != ONE:
+            count = hard_uses(self, x, count, span)
         indexed = set(parameter_axes(x.dims, dims, name or x.name))
         broadcast = [dim for axis, dim in enumerate(x.dims) if axis not in indexed]
         for dim in broadcast:

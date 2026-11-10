@@ -30,8 +30,8 @@ def extent_scale(graph, extent) -> Mono:
         return scales[0] - scales[1]
     if kind == "add" and (top := leading(scales)) is not None:
         return top
-    if kind == "mod" and scales[1] == ONE:
-        return ONE          # a remainder is below its fixed divisor
+    if kind == "mod" and (isinstance(args[1], int) or isinstance(args[1], Dim) and args[1].size == ONE):
+        return ONE          # at most its fixed divisor
     if kind in ("conv", "pool") and all(s == ONE for s in scales[1:]):
         return scales[0]
     if kind == "slice":
@@ -147,10 +147,7 @@ def transported(declared: Mono, use: Mono, data) -> Mono:
 def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
     """Declared hard uses at ``x``'s upstream input count moved to ``x``'s over the ``span`` one use reads, uncapped:
     every position, copy or not, is one more term of the sum; at least one. Hard uses count external axes (batch,
-    steps) too, so they may exceed the positions: of several upstream counts the one that holds them, else refused.
-    A shrinking declaration stays as declared, for `param_geometry` to refuse with its use."""
-    if not ONE.le(declared):
-        return declared
+    steps) too, so they may exceed the positions: of several upstream counts the one that holds them, else refused."""
     counts = upstream_counts(graph, (x,), known)
     if len(counts) > 1:
         counts = {c for c in counts if declared.le(c)}
@@ -162,8 +159,8 @@ def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
 
 def bind(graph) -> None:
     """Record each parameter use's count relative to its loss's (``loss_ratio``, `loss_count`: the executed mean loss's
-    per-use factor) and its transported P_eff relative to its declared one (``position_ratio``); declarations stay
-    intact."""
+    per-use factor; none for a use passing no loss gradient, detached or reaching no loss) and its transported P_eff
+    relative to its declared one (``position_ratio``); declarations stay intact."""
     known = {}
     reaching = [(count(graph, tensor, known), {id(op) for op in graph.upstream_ops((tensor,))})
                 for tensor in graph.loss_inputs]
@@ -172,20 +169,24 @@ def bind(graph) -> None:
             continue
         use = parameter_count(graph, op, known)
         declared = declared_positions(op, graph.positions)
-        op.attrs["loss_ratio"] = use - loss_count(graph, op, reaching)
+        loss = None if op.attrs.get("parameter_detached") else loss_count(op, reaching)
+        if loss is None:
+            op.attrs.pop("loss_ratio", None)
+        else:
+            op.attrs["loss_ratio"] = use - loss
         op.attrs["position_ratio"] = transported(declared, use,
                                                  lambda: anchor(graph, op.inputs, declared, known)) - declared
 
 
-def loss_count(graph, op, reaching) -> Mono:
-    """The position count of the losses the use reaches (of every loss when it reaches none, e.g. a seeded sweep; the
-    sequence with no loss). Each loss is the mean over its own positions, so its part of the gradient carries
-    P_use / P_loss; the per-use gradient is the max over the losses, which cannot carry several such ratios: refused."""
-    counts = {loss for loss, upstream in reaching if id(op) in upstream} or {loss for loss, _ in reaching}
+def loss_count(op, reaching) -> Mono | None:
+    """The position count of the losses the use reaches (None: none). Each loss is the mean over its own positions, so
+    its part of the gradient carries P_use / P_loss; the per-use gradient is the max over the losses, which cannot carry
+    several such ratios: refused."""
+    counts = {loss for loss, upstream in reaching if id(op) in upstream}
     if len(counts) > 1:
         raise ValueError(f"{op.output.name}: its gradient reads several losses' means and its loss inputs have counts "
                          f"{sorted(map(str, counts))}; one per-use gradient cannot carry each one's P_use / P_loss")
-    return next(iter(counts), graph.seq)
+    return next(iter(counts), None)
 
 
 def declared_positions(op, default: Mono) -> Mono:

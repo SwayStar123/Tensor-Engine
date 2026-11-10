@@ -5,6 +5,8 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize
+from tensor_engine.exponents import ONE
+from tensor_engine.positions import bind
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
@@ -36,6 +38,44 @@ def test_losses_with_different_position_counts_refuse_the_ambiguous_average():
     graph.loss(graph.position_reduce(h, "pooled", keepdim=True))
     with pytest.raises(ValueError, match="loss inputs have counts"):
         derive_for(graph, ADAM)
+
+
+def test_a_dead_parameter_beside_losses_of_different_counts_binds():
+    """A use reaching no loss has no gradient, so no loss count to read: the two trunks bind with or without it."""
+    def two_trunks(dead):
+        graph = Graph(seq=Mono.of(length=1))
+        x = graph.input("x", graph.dim("features"), encoding="dense")
+        graph.loss(graph.linear(x, graph.dim("tokens"), "per_token"))
+        pooled = graph.position_reduce(graph.linear(x, graph.dim("hidden", width=1), "W_pool"), "pooled", keepdim=True)
+        graph.loss(graph.linear(pooled, graph.dim("classes"), "readout"))
+        if dead:
+            graph.linear(x, graph.dim("unused"), "W_dead")
+        return graph
+
+    live, dead = two_trunks(False), two_trunks(True)
+    for graph in (live, dead):
+        bind(graph)
+    ratios = {op.output.name: op.attrs.get("loss_ratio") for op in live.ops if op.param is not None}
+    assert {op.output.name: op.attrs.get("loss_ratio") for op in dead.ops if op.param is not None} == \
+        {**ratios, "W_dead": None}
+    assert ratios == {"per_token": ONE, "W_pool": Mono.of(length=1), "readout": ONE}
+
+
+def test_a_pool_of_values_and_logits_at_different_counts_refuses():
+    graph = Graph(seq=Mono.of(length=1))
+    values = graph.input("values", graph.dim("features"), encoding="dense")
+    values.layout = None
+    logits = graph.pool(values, graph.zero(values), graph.dim("inner", compression=1), "inner", bias=False)
+    pooled = graph.pool(values, logits, graph.dim("block", compression=1), "pooled", bias=False)
+    with pytest.raises(ValueError, match="pooled: values and logits have different position counts"):
+        graph.position_count(pooled)
+
+
+def test_a_shrinking_use_count_cancelled_by_a_broadcast_dim_refuses_at_its_declaration():
+    graph = Graph(uses=Mono.of(width=-1))
+    x = graph.input("x", (graph.dim("heads", width=1), graph.dim("head_dim")), encoding="dense")
+    with pytest.raises(ValueError, match=r"temperature: hard use count n\^-1 must not shrink"):
+        graph.gain(x, "temperature", ())
 
 
 def test_nested_pool_counts_compose_like_one_pool_over_both_blocks():

@@ -91,9 +91,8 @@ def test_uses_is_the_largest_hard_count_not_effective_positions():
 def test_shrinking_hard_use_count_is_rejected_with_its_operation():
     graph = Graph(uses=Mono.of(batch=-1))
     inp, out = graph.dim("in"), graph.dim("out")
-    graph.linear(graph.input("x", inp), out, "weight")
-    with pytest.raises(ValueError, match=r"parameter 'weight'.*linear .*hard use count B\^-1 must not shrink"):
-        param_geometry(graph)
+    with pytest.raises(ValueError, match=r"weight: hard use count B\^-1 must not shrink"):
+        graph.linear(graph.input("x", inp), out, "weight")
 
 
 def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
