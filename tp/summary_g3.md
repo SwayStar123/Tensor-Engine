@@ -1,0 +1,3 @@
+Implemented G3 and G9: physical-layout adapters, unfold gathers and exact VJPs, affine spatial maps, and lexicographic max pooling. Added value, covariance, gradient, and reference-plumbing tests. `TP_SCOPE.md` remains untouched.
+
+Syntax and whitespace checks passed; independent static review found no remaining blockers. Tests remain unrun: local execution is forbidden by `CLAUDE.md`, and cloud CLI authentication is unavailable. Changes are uncommitted because the sandbox blocks worktree Git metadata writes.
