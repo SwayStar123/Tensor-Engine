@@ -4798,6 +4798,8 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
         params[name] = (ParamResult(param, s.sigma, None, None, ONE, geometry[name], structure) if name in free
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure))
+    ctx.issues.extend(_grown_operator_issues(graph, assumptions, change))
+
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
@@ -5052,6 +5054,39 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
                   "bound: not derived, non-maximal after the first step")
 
 
+def _growing_updates(graph: Graph) -> list[Op]:
+    """The stream updates whose stream's depth sum grows."""
+    return [op for op in graph.ops if primitives.of(op).stream_role == "update"
+            and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
+
+
+def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, bool]]:
+    """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
+    maps `GROWN_MAP_NEAR_IDENTITY` is about), each with whether its largest tested gain (`rules.update_gains` at
+    P_eff = 1) is below the operator floor every normalised update has (`rules.operator_floor`): there the gain is
+    refuted as its operator scale."""
+    from .primitives.linear import read_fans
+    branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
+                for t in op.inputs[1:]]
+    out = []
+    for op in Graph.upstream_ops(tuple(branches)):
+        x = op.inputs[0] if op.inputs else None
+        if (op.param is None or not op.param.trainable or not op.param.is_matrix or not primitives.of(op).applies_matrix
+                or x not in change or change[x][Channel.PROP] is None and change[x][Channel.PROP_GROWN] is None):
+            continue
+        fan_in, fan_out = read_fans(op)
+        gain = mono_max(rules.update_gains(fan_in, fan_out, rules.param_structure(op, a)))
+        out.append((op, not rules.operator_floor(fan_in, fan_out).le(gain)))
+    return out
+
+
+def _grown_operator_issues(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[str]:
+    """`_grown_maps` whose tested gain is refuted as their operator scale: the forced response is not certified."""
+    return [f"{op.output.name}: its {rules.param_structure(op, a)} update's RMS operator norm outgrows its tested gain "
+            "(claims.NORMALIZED_UPDATE_OPERATOR's floor), so `grown-map near identity` at that gain is false and the "
+            "stream's grown-map response is not certified" for op, refuted in _grown_maps(graph, a, change) if refuted]
+
+
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`)."""
@@ -5060,12 +5095,13 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
               *correlated_operands(graph)[1],
               *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
-    growing = [change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"
-               and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
+    growing = [change[op.output] for op in _growing_updates(graph)]
     if any(channels[Channel.PROP] is not None for channels in growing):
         stated.append(DEPTH_COHERENCE)
     if any(channels[Channel.PROP_GROWN] is not None for channels in growing):
         stated.append(GROWN_MAP_NEAR_IDENTITY)
+        stated += [s for op, refuted in _grown_maps(graph, assumptions, change) if not refuted
+                   for s in rules.grown_operator_stated(rules.param_structure(op, assumptions))]
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
     if "nondegenerate" in assumptions.desiderata and any(channels[Channel.PROP_GROWN] is not None for channels in growing):
         stated.append(GROWN_MAP_ATTAINMENT)

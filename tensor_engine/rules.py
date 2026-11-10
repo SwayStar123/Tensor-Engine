@@ -30,12 +30,13 @@ import functools
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
+from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
+                          SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
                           VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
-                     LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
+                     LINEAR_INIT_FORWARD, NORMALIZED_UPDATE_OPERATOR, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, NotUniform, Scale, frac, freed, mono_max
 from .errors import DerivationError
@@ -337,6 +338,23 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
         return ()
     coherent = routed and claims.core.growing(positions)
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
+
+
+def grown_operator_stated(how: Structure | str) -> tuple[Stated, ...]:
+    """What reading a grown map's update operator at its tested gain (`update_gains`) rests on, the per-matrix part of
+    `GROWN_MAP_NEAR_IDENTITY`: nothing for an aligned update (its gain fan_in bounds every normalised update's RMS
+    operator norm, claims.NORMALIZED_UPDATE_OPERATOR) or a flat one (its gain is its RMS operator norm,
+    claims.FLAT_UPDATE_ACTION); otherwise the structure's operator reading."""
+    if how in (Structure.ALIGNED, Structure.FLAT):
+        return ()
+    return ({Structure.SIGN: SIGN_UPDATE_OPERATOR, Structure.INDEPENDENT: INDEPENDENT_UPDATE_OPERATOR}
+            .get(how, FRACTIONAL_UPDATE_OPERATOR),)
+
+
+def operator_floor(fi: Mono, fo: Mono) -> Scale:
+    """The exponent every normalised fi x fo update's RMS operator norm is at least, whatever its law
+    (claims.NORMALIZED_UPDATE_OPERATOR)."""
+    return mono_max(NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
 
 
 @gain_helper

@@ -425,11 +425,42 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
-    "For every depth L and block l, assume the grown map's full operator norm ||A_l^(L) - I|| is at most its "
-    "engine-computed aligned action scale (not implied by one propagated direction or by low rank). A residual "
-    "requires that scale at most L^-1 (claims.FORCED_RESPONSE_NEAR_IDENTITY); hyper_residual and depth_push sum their "
-    "grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
+    "For one K fixed over every depth L and block l, the block's grown map has ||A_l^(L) - I|| <= K / L, the "
+    "hypothesis of claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1. claims.GROWN_DEPTH_CERTIFICATE gives it from |kappa| "
+    "times the full Jacobian change's bound (claims.GROWN_BLOCK_JACOBIAN) at most K / L for all L and l at once; that "
+    "bound reads each update's operator q_i (the engine's tested gain only within `grown update operator`), the init "
+    "factors g_i = ||W_i^0||_R and the gate change ||D - D0||, which is first order, not negligible. The engine "
+    "computes none of g_i, ||D - D0|| or the simultaneous event, and even with q_i at its gain the bound exceeds the "
+    "gain by a constant. A residual checks the L^-1 budget at its tested change; hyper_residual and depth_push sum "
+    "their grown-map changes coherently without that check, so there the compounded response is assumed, not bounded.",
     consequence=("forced_response_near_identity",),
+    special_cases=("grown_depth_certificate", "grown_block_jacobian"),
+)
+
+# The update-operator part of `GROWN_MAP_NEAR_IDENTITY`, per update structure (`rules.grown_operator_stated`)
+SIGN_UPDATE_OPERATOR = Stated(
+    "grown update operator: sign",
+    "A sign-like update's RMS operator norm is read at its tested gain n / sqrt(t), t = min(P_eff, n). For a "
+    "Gaussian sign model it is n / sqrt(min(P_*, m, n)) up to constants, P_* <= P_eff the best-direction coherence; "
+    "the two agree within a constant iff t = O(P_*) and t = O(fan_out). Tested positions do not certify the operator: "
+    "a rank-one sign update has P_* = 1 and P_eff(e_p) = P at every position p.",
+    special_cases=("normalized_update_operator",),
+)
+
+INDEPENDENT_UPDATE_OPERATOR = Stated(
+    "grown update operator: independent",
+    "An independent update's RMS operator norm is read at its tested gain sqrt(n). For iid Rademacher or normalised "
+    "Gaussian entries it is sqrt(n) (1 + sqrt(n / m)) (Bai-Yin, not formalised): within a constant of the gain iff "
+    "fan_in = O(fan_out). Entries drawn iid with finite variance and then normalised are not covered (heavy tails make "
+    "the operator outgrow sqrt(n)).",
+    special_cases=("normalized_update_operator",),
+)
+
+FRACTIONAL_UPDATE_OPERATOR = Stated(
+    "grown update operator: fractional coherence",
+    "An update read with a fractional coherence has its RMS operator norm read at its tested gain; only the bounds "
+    "max(sqrt(n), n / sqrt(m)) <= ||U||_R <= n are proved.",
+    special_cases=("normalized_update_operator",),
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
