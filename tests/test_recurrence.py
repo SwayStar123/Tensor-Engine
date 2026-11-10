@@ -868,6 +868,14 @@ def _use_pairs(keys):
     return g
 
 
+def _use_declared():
+    g, x = _use_graph((("d", {"width": 1}),), seq=ONE)
+    h = g.linear(x, g.dim("h"), "W_in", uses=Mono.of(seq=1))
+    a = g.act(g.slice(h, h.dims, "strided", position_index=slice(None, None, 2)), "relu", "a")
+    g.loss(g.linear(a, g.dim("out"), "W_out"))
+    return g
+
+
 class _ConvRead(nn.Module):
     def __init__(self, width, batch, length=16):
         super().__init__()
@@ -907,12 +915,28 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "fixed lead under a growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))), set()),
     "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))), MLP_PARAMS),
     "fixed mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))), set()),
-    "quotient below one times a growing count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))), MLP_PARAMS),
+    "a quotient below one times its inverse": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))), set()),
+    "T // (T / width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, Mono.of(seq=1, width=-1)),))), MLP_PARAMS),
+    "T // (T // width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, ("floordiv", g.seq, Mono.of(width=1))),))), MLP_PARAMS),
+    "T // T[::width]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
     "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
                         set()),
     "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
                            MLP_PARAMS),
+    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -3, None, None),))), set()),
+    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, -3, None),))),
+                           MLP_PARAMS),
+    "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
+                      MLP_PARAMS),
+    "inferred batch axis, fixed counts": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
+                                                                       seq=ONE)), set()),
+    "inferred batch axis, growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
+                                         MLP_PARAMS),
+    "per-op uses, then an unrecorded slice": (_use_declared, MLP_PARAMS),
     "strided slice, no layout": (lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
         g.tensors["x"], g.tensors["x"].dims, "strided", position_index=slice(None, None, 2))), MLP_PARAMS),
     "growing heads": (lambda: _use_heads({"width": 1}), {"W_in"}),
