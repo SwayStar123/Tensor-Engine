@@ -194,8 +194,9 @@ def copy_tree(destination: Path) -> Path:
 
 def mutate(args, pytest_args) -> int:
     mutants = generate(args.count, args.seed)
-    total_hidden = 0
-    for number, batch in enumerate(batches(mutants, args.batch)):
+    total_hidden = checking = 0
+    batch_list = list(batches(mutants, args.batch))
+    for number, batch in enumerate(batch_list):
         work = Path(args.work)
         tree = copy_tree(work / "tree")
         apply(tree, batch)
@@ -218,12 +219,15 @@ def mutate(args, pytest_args) -> int:
         would_be = int(hit[1]) if (hit := WOULD_BE.search(done.stdout)) else 0
         print(json.dumps({"batch": number, "mutants": batch, "hidden": hidden, "failed": len(failed),
                           "would-be hits": would_be, "summary": summary, "verified": found is not None}), flush=True)
-        if found is None or not would_be:      # no would-be hit: the batch checked nothing
+        if found is None:
             print(done.stdout[-3000:], done.stderr[-3000:], file=sys.stderr)
             return 2
         total_hidden += int(found.group(1))
-    print(json.dumps({"mutants": len(mutants), "hidden failures": total_hidden}))
-    return 1 if total_hidden else 0
+        checking += would_be > 0
+    # a batch without a would-be hit checks nothing (a mutant every reusable test depends on): all such fails
+    print(json.dumps({"mutants": len(mutants), "batches": len(batch_list), "batches checking": checking,
+                      "hidden failures": total_hidden}))
+    return 1 if total_hidden else 2 if not checking else 0
 
 
 def break_records(store: Path, files: set[str]) -> None:
