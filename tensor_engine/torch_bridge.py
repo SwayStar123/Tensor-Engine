@@ -18,7 +18,7 @@ from .roles import stream_sides
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
+                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float] | None = None, optimizer=None,
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
@@ -37,11 +37,20 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
-    ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule.
+    ``base_betas`` (every trainable group has beta clock rules) are rendered by scaling each complement,
+    ``1 - beta``, by its rule. The ``optimizer`` descriptor's declared base (`calculus.Optimizer.with_base`, which the
+    derivation's claims read) is the only source then: ``base_betas`` and ``base_eps`` must be omitted; without one,
+    ``base_betas`` is required.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
+    declared = getattr(optimizer, "base", None)
+    if declared is not None:
+        if base_betas is not None or base_eps is not None:
+            raise ValueError("the optimizer descriptor declares its base betas and eps: omit base_betas and base_eps")
+        base_betas, base_eps = declared.betas, declared.eps
+    elif base_betas is None:
+        raise ValueError("base_betas is required (or declare them on the optimizer: `with_base`)")
     if len(base_betas) != 2:
         raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
