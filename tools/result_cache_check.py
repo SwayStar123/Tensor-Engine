@@ -7,9 +7,8 @@
 
 ``mutate`` applies batches of generated mutants (one per file; an area, an operator kind and a site drawn uniformly:
 the engine with its rules and tables, experiments, test helpers, test modules and conftest, data files) to a copy of
-the working tree,
-runs every test for real in the normal order (``--result-cache-verify all``) against a copy of the records in
-``--store``, and reports every hidden failure: a test the cache would have reused that fails. One is a bug in the
+the working tree, runs every test for real in the normal order (``--verify all``; ``hits``: only the would-be hits'
+files) against a copy of the records in ``--store``, and reports every hidden failure: a test the cache would have reused that fails. One is a bug in the
 record; ``--break-records`` first clears the mutated files from the records, so the check must fire. The records must
 come from a full run of the same tree with the same pytest arguments.
 
@@ -208,8 +207,8 @@ def mutate(args, pytest_args) -> int:
             break_records(store, {mutant["file"] for mutant in batch})
         env = {k: v for k, v in os.environ.items() if not k.startswith(OWN_VARIABLES)}
         env["RESULT_CACHE_STORE"] = str(store)
-        done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", "all", "-p", "no:cacheprovider",
-                               "--basetemp", str(work / "basetemp"), *pytest_args], cwd=tree, env=env,
+        done = subprocess.run([sys.executable, "-m", "pytest", "--result-cache-verify", args.verify,
+                               "-p", "no:cacheprovider", "--basetemp", str(work / "basetemp"), *pytest_args], cwd=tree, env=env,
                               capture_output=True, text=True)
         found = VERIFY.search(done.stdout)
         hidden = [line.strip() for line in done.stdout.splitlines() if line.strip().startswith("HIDDEN ")]
@@ -405,6 +404,8 @@ def main() -> int:
         command.add_argument("--seed", type=int, default=0)
     run.add_argument("--store", required=True)
     run.add_argument("--batch", type=int, default=10)
+    run.add_argument("--verify", choices=("all", "hits"), default="all",
+                     help="run every test, or only the would-be hits' files (cheaper; a hidden failure is the same)")
     run.add_argument("--work", required=True, help="a scratch directory for the mutated copy")
     run.add_argument("--break-records", action="store_true", help="clear the mutated files from the records first")
     estimated = sub.add_parser("estimate")
