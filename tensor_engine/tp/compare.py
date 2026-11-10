@@ -200,7 +200,7 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                       _transient(ahead) if dependencies else "",     # reads the engine's transient orders
                       kind="agree" if verdict == "agree" else "real")
             if row.kind == "real" and aligned:
-                _add_note(row, ALIGNMENT_NOTE)
+                _add_note(row, _alignment_note(ahead))
             rows.append(row)
     return rows
 
@@ -381,6 +381,13 @@ ALIGNMENT_NOTE = (f"{TRAINED_ALIGNMENT.name}: the fixed point's order rests on t
                   "by a step not derived")
 
 
+def _alignment_note(ahead) -> str:
+    """`ALIGNMENT_NOTE`, with the refusal's reason where the orders read the alignment as refused (`Stated.refused_by`)."""
+    stated = next((s for s in ahead.stated if s.name == TRAINED_ALIGNMENT.name), TRAINED_ALIGNMENT)
+    reason = stated.statement.removeprefix(TRAINED_ALIGNMENT.statement).strip()
+    return f"{ALIGNMENT_NOTE} ({reason})" if reason else ALIGNMENT_NOTE
+
+
 def _add_note(row: Row, note: str) -> None:
     row.note = f"{row.note}; {note}" if row.note else note
 
@@ -461,7 +468,7 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             r.kind = "onset"
         _add_note(r, _transient(ahead))
         if k >= fixed and ahead.rests_on_alignment(quantity, r.name):
-            _add_note(r, ALIGNMENT_NOTE)
+            _add_note(r, _alignment_note(ahead))
     return rows
 
 

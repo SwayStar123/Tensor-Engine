@@ -1765,9 +1765,26 @@ def _differences(base_d, d) -> list[tuple[str, object]]:
             continue
         if isinstance(after, dict) and isinstance(before, dict):
             out += [(f.name, k) for k in before.keys() | after.keys() if repr(before.get(k)) != repr(after.get(k))]
-        elif before != after if isinstance(after, frozenset) else repr(before) != repr(after):     # sets: unordered
+        elif isinstance(after, frozenset):
+            if before != after:             # a set's repr carries its iteration order, not its contents
+                out.append((f.name, None))
+        elif repr(before) != repr(after):
             out.append((f.name, None))
     return out
+
+
+def test_derivation_differences_read_a_set_by_its_members():
+    """Equal `gradient_uses` built in different orders are no difference; a member more is one."""
+    class Reordered(frozenset):
+        """The same members, printed in another order (as a set built another way can be)."""
+        def __repr__(self):
+            return f"frozenset({sorted(self, reverse=True)})"
+
+    base = derive_for(mlp(2), ADAM)
+    same = dataclasses.replace(base, gradient_uses=Reordered(base.gradient_uses))
+    assert repr(same.gradient_uses) != repr(base.gradient_uses) and _differences(base, same) == []
+    assert _differences(base, dataclasses.replace(base, gradient_uses=base.gradient_uses | {"x"})) == [
+        ("gradient_uses", None)]
 
 
 def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:

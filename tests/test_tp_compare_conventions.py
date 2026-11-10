@@ -205,3 +205,15 @@ def test_a_stack_read_through_a_final_norm_is_compared_under_normalised_steps(op
     rows = kinds(reference(d, {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}, base_depth={"mid": 2}))
     assert {step for _, _, step in rows} == {0, 1, 2}
     assert set(rows.values()) == {"agree", "onset", "convention"}
+
+
+def test_a_refused_alignment_keeps_its_reason_in_the_rows_note():
+    """`tp.compare` notes a row resting on the trained alignment with the orders' own statement: a refused one's
+    message (`Stated.refused_by`) stays in the note."""
+    from types import SimpleNamespace
+    from tensor_engine.onset import TRAINED_ALIGNMENT
+    from tensor_engine.tp.compare import ALIGNMENT_NOTE, _alignment_note
+    refused = TRAINED_ALIGNMENT.refused_by(ValueError("the scale cap"))
+    assert _alignment_note(SimpleNamespace(stated=(refused,))) == (
+        f"{ALIGNMENT_NOTE} (Read so because an evaluation was refused: ValueError: the scale cap)")
+    assert _alignment_note(SimpleNamespace(stated=(TRAINED_ALIGNMENT,))) == ALIGNMENT_NOTE

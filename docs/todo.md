@@ -83,9 +83,6 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   DeepSeek case takes over an hour (step 1's built sweeps). An observed geometric phase can still meet a hidden piece
   (`_creeping`; halving into a capping piece), so only a proof may stop it: `swept` must accept the envelope whose one
   piece moves (mixed signs), or the solve must fit the cap.
-- **coord: SP's refused rows in gate 1a.1 (user decision).** DeepSeek's SP evaluation diverges (each sweep multiplies
-  the stream changes by n, proved); coord reads every row undetermined, so the arm fails 1a.1. Reporting refused SP
-  rows like those resting on violated requirements needs a PROTOCOL entry.
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;

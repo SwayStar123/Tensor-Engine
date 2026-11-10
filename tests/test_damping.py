@@ -15,7 +15,7 @@ from tensor_engine.model_zoo.models import deep_transformer, gpt, readout_into_s
 from tensor_engine.onset import orders, untrained
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
-from tensor_engine.step_damping import Estimate, _built_deficit, _peak, damping
+from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
@@ -287,6 +287,18 @@ def test_a_reader_of_a_derivation_evaluates_at_its_zero_set(monkeypatch):
     assert calls == [provenance.zero_params(graph, init)]
 
 
+def test_a_built_term_leading_on_some_ray_carries_its_bound():
+    """Retained n^-1 exact, built bounded above by L^-1: their max is neither (the built term sets it where n > L), so
+    the gradient is a bound; a built bound below or equal to the retained term leaves it exact."""
+    retained, bounded = Mono.of(width=-1), Estimate(Mono.of(depth=-1), "upper_bound")
+    g, leads = _gradient(retained, bounded)
+    assert g == Estimate(retained.max(bounded.value), "upper_bound") and leads
+    assert g.value not in (retained, bounded.value)
+    assert _gradient(retained, Estimate(Mono.of(width=-2), "upper_bound")) == (Estimate(retained, "exact"), False)
+    assert _gradient(retained, Estimate(retained, "upper_bound")) == (Estimate(retained, "exact"), False)
+    assert _gradient(None, bounded) == (bounded, True)
+
+
 def test_a_deficit_off_an_earlier_bounded_peak_is_a_bound():
     """A later exact gradient below a peak an upper-bound step set takes the peak's status; one above it, its own."""
     bounded = Estimate(Mono.of(width=Fraction(1, 2)), "upper_bound")
@@ -316,7 +328,8 @@ def test_a_reading_at_no_one_time_that_does_not_settle_is_refused_with_its_reaso
 
 def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds(monkeypatch):
     """Step 2's damped evaluation succeeds only through a capped share: its reason is an issue of the report and every
-    change read off it (and every update built from those) is an upper bound, never exact."""
+    change read off it is an upper bound, never exact. Step 3's built gradient, bounded by those, does not lead W_q's
+    retained one (it is at most that), so its update stays exact."""
     real, calls = step_damping.evaluate_with_shares, []
 
     def capped(*args):
@@ -339,4 +352,5 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
         "than 32)): read as the whole change built (the operator-norm bound)"]
     assert {c.status for c in r.change[0].values() if c is not None} == {"exact"}
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
-    assert r.update("W_q", 3).status == "upper_bound"
+    step = r.steps["W_q"][2]
+    assert not step.built and step.grad == r.retained["W_q"] and r.update("W_q", 3).status == "exact"

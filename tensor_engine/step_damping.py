@@ -16,6 +16,14 @@ from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_wit
 _BOUND = ("exact", "upper_bound")         # the less exact of two statuses is the later
 
 
+def _gradient(retained: Mono | None, built: Estimate | None) -> tuple[Estimate, bool]:
+    """A step's gradient, the larger of its retained and built terms, and whether the built term leads on some ray (the
+    larger is not the retained term alone, e.g. an envelope of the two): then it carries the built term's status."""
+    g = mono_max([t for t in (retained, None if built is None else built.value) if t is not None])
+    leads = built is not None and (retained is None or g != retained)
+    return Estimate(g, built.status if leads else "exact"), leads
+
+
 def _peak(before: Estimate | None, g: Estimate) -> Estimate:
     """The running peak gradient after ``g``, with the status of what sets it (the worse of both where both do)."""
     if before is None:
@@ -199,23 +207,20 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             if start is None or k < start:
                 history[p].append(Step(None, False, None, "structural_zero"))
                 continue
-            terms = [(G0[p], False)] if start == 1 else []
             built = [Estimate(accumulated[t].value * order, accumulated[t].status)
                      for t, order in reads[p].items() if t in accumulated]
             if built and unsupported[p] is not None:
                 history[p].append(Step(None, False, None, f"undetermined: {unsupported[p]} derivative order"))
                 continue
-            if built:
-                built_deficit = _built_deficit(built)
-                terms.append((E[p] - built_deficit.value, True))
-            if not terms:
+            if start != 1 and not built:
                 raise RuntimeError(f"damping: {p} updates from step {start} but nothing it reads has changed")
-            g = mono_max(m for m, _ in terms)
-            uses_built = terms[-1][1] and g == terms[-1][0]
-            status = "upper_bound" if uses_built and built_deficit.status == "upper_bound" else "exact"
-            peak[p] = _peak(peak.get(p), Estimate(g, status))
+            deficit_built = _built_deficit(built) if built else None
+            g, leads = _gradient(G0[p] if start == 1 else None,
+                                 None if deficit_built is None else Estimate(E[p] - deficit_built.value,
+                                                                             deficit_built.status))
+            peak[p] = _peak(peak.get(p), g)
             deficit = (ref[p] - peak[p].value).max(ONE) * degree[p]
-            history[p].append(Step(g, uses_built, deficit, peak[p].status))
+            history[p].append(Step(g.value, leads, deficit, peak[p].status))
             least[p] = least[p].min(deficit) if p in least else deficit
         scales = dict(d.scales)
         for p in trained:
