@@ -9,12 +9,14 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Propagation, derive_for, noncancellation
+from tensor_engine.claims import NONCANCEL_DISJOINT_SUPPORT, NONCANCEL_INNOVATION
+from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo import models as M
-from tensor_engine.noncancellation import NONCANCEL_DISJOINT_SUPPORT, NONCANCEL_INNOVATION, Certificate
+from tensor_engine.noncancellation import Certificate
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.solve import gradient_attainment
+from tensor_engine.solve import gradient_attainment, gradient_parts
 from tensor_engine.torch_model import GraphModel, Shape
 
 SUPPORT = Certificate("disjoint support", NONCANCEL_DISJOINT_SUPPORT)
@@ -24,16 +26,27 @@ RANDOM_BACKWARD = "random backward independence"
 UNCANCELLED = "attained part not cancelled"
 FIRST = (F(0), F(1, 2))
 SECOND, OVERLAPPING = (F(1, 2), F(1)), (F(1, 4), F(3, 4))
-BASE = {"in": 6, "fused": 8, "half_a": 4, "half_b": 4, "out_a": 3, "out_b": 3}
+THIRDS = (F(0), F(1, 3)), (F(1, 3), F(1))
+# the splits' base sizes: fused, then the two parts
+SPLITS = {"halves": ((FIRST, SECOND), (8, 4, 4)), "thirds": (THIRDS, (9, 3, 6)),
+          "overlapping": ((FIRST, OVERLAPPING), (8, 4, 4))}
 
 
-def two_slices(second) -> Graph:
-    """h = W x read by two slices (the first half, and ``second``), each through its own trained readout."""
+def two_slices(first, second, third: str | None = None) -> Graph:
+    """h = W x read by two slices (``first``, ``second``), each through its own trained readout; ``third``: "low", a
+    third read of h scaled by 1/width into another readout's input (its contribution strictly below theirs), or
+    "whole", h read whole by a third readout (co-leading, no known region)."""
     g = Graph()
-    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("fused", width=1), "h")
-    for side, kept in (("a", FIRST), ("b", second)):
+    x, fused = g.input("x", g.dim("in"), encoding="dense"), g.dim("fused", width=1)
+    h = g.linear(x, fused, "h")
+    for side, kept in (("a", first), ("b", second)):
         part = g.slice(h, (g.dim(f"half_{side}", width=1),), f"part_{side}", select={0: kept})
         g.loss(g.linear(part, g.dim(f"out_{side}"), f"y_{side}"))
+    if third == "low":
+        g.loss(g.linear(g.add(g.linear(x, fused, "z"), g.scale(h, Mono.of(width=-1), "low"), "sum"),
+                        g.dim("out_c"), "y_c"))
+    elif third == "whole":
+        g.loss(g.linear(h, g.dim("out_c"), "y_c"))
     return g
 
 
@@ -51,7 +64,7 @@ def stated(d, name: str):
 def test_disjoint_slices_certify_the_sum_and_drop_its_statement(monkeypatch):
     """Two consumers reading disjoint halves of h: tied without the certificate, attained with it; only that
     statement moves."""
-    graph = two_slices(SECOND)
+    graph = two_slices(FIRST, SECOND)
     certified, plain = derive_for(graph, ADAM), uncertified(graph, monkeypatch)
     assert certified.noncancelled == {("grad", "h"): SUPPORT}
     assert plain.noncancelled == {}
@@ -70,15 +83,37 @@ def test_disjoint_slices_certify_the_sum_and_drop_its_statement(monkeypatch):
 
 def test_overlapping_slices_stay_stated():
     """The negative control: [0, 1/2) and [1/4, 3/4) share coordinates, so the tie and its statement stay."""
-    d = derive_for(two_slices(OVERLAPPING), ADAM)
+    d = derive_for(two_slices(FIRST, OVERLAPPING), ADAM)
     assert d.noncancelled == {}
     assert {("grad", "h"), ("param", "h")} <= gradient_attainment(d)[1]
     assert "h's gradient" in stated(d, UNCANCELLED).statement
 
 
+def test_a_strictly_lower_third_keeps_the_certificate_a_coleading_unknown_one_blocks_it():
+    """A third contribution strictly below the pair cannot cancel it: still certified. A co-leading third read whole
+    (no region known) may: tied."""
+    low, whole = (derive_for(two_slices(FIRST, SECOND, third), ADAM) for third in ("low", "whole"))
+    # the third adds low's gradient times 1/width: strictly below h's
+    assert gradient_parts(low)["grad", "low"][0] == gradient_parts(low)["grad", "h"][0]
+    assert low.noncancelled == {("grad", "h"): SUPPORT}
+    assert not gradient_attainment(low)[1] & {("grad", "h"), ("param", "h")}
+    assert whole.noncancelled == {}
+    assert {("grad", "h"), ("param", "h")} <= gradient_attainment(whole)[1]
+
+
+def test_a_zero_width_region_is_refused():
+    """A select [1/2, 1/2) is no fraction of h: refused even though it overlaps nothing."""
+    g = Graph()
+    h = g.input("x", g.dim("fused", width=1), encoding="dense")
+    reads = [(g.slice(h, (g.dim(name, width=1),), name, select={0: kept}).producer, 0)
+             for name, kept in (("empty", (F(1, 2), F(1, 2))), ("first", FIRST), ("second", SECOND))]
+    assert noncancellation.certificate(reads[:2], {}, Assumptions()) is None
+    assert noncancellation.certificate(reads[1:], {}, Assumptions()) == SUPPORT
+
+
 def test_regions_are_the_executed_index_maps():
     """`Reshape.read_region` from its attrs: a select keeps its fraction, a slice recording no selection is unknown."""
-    g = two_slices(SECOND)
+    g = two_slices(FIRST, SECOND)
     first, second = (g.tensors[f"part_{side}"].producer for side in "ab")
     assert first.kind == "reshape" and first.inputs[0] is g.tensors["h"]
     regions = [of(op).read_region(op, 0) for op in (first, second)]
@@ -90,25 +125,44 @@ def test_regions_are_the_executed_index_maps():
     assert noncancellation.certificate([(first, 0), None], {}, Assumptions()) is None
 
 
-@pytest.mark.parametrize("width", [1, 2, 3])
-def test_the_executed_contributions_have_disjoint_support(width):
-    """On the executed graph (`GraphModel`), each slice's backward contribution to h's gradient is supported on its
-    own half, and the two add up to h's gradient: ||sum||^2 = sum of ||each||^2."""
+def executed_parts(split: str, width: int) -> tuple[list, torch.Tensor]:
+    """Each slice's executed backward contribution to h's gradient (`GraphModel`), and h's gradient."""
     torch.manual_seed(width)
-    g = two_slices(SECOND)
+    (first, second), (fused, a, b) = SPLITS[split]
+    g = two_slices(first, second)
     d = derive_for(g, ADAM)
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": width}, {}))
+    sizes = {"in": 6, "fused": fused, "half_a": a, "half_b": b, "out_a": 3, "out_b": 3}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": width}, {}))
     (y_a, y_b), recorded = model(None, record=True, retain_grad=True, inputs={"x": torch.randn(2, 5, 6)})
     ((y_a * torch.randn_like(y_a)).sum() + (y_b * torch.randn_like(y_b)).sum()).backward()
     h = recorded["h"][0]
+    assert h.shape[-1] == fused * width
     whole = h.grad.clone()          # before the per-slice backward passes, whose retained gradient adds to it
     parts = [torch.autograd.grad(recorded[f"part_{side}"][0], h, recorded[f"part_{side}"][0].grad,
                                  retain_graph=True)[0] for side in "ab"]
-    assert h.shape[-1] == 8 * width
-    assert all(bool(p.ne(0).any()) for p in parts)
-    assert not bool((parts[0].ne(0) & parts[1].ne(0)).any())
     assert torch.equal(parts[0] + parts[1], whole)
+    assert all(bool(p.ne(0).any()) for p in parts)
+    return parts, whole
+
+
+@pytest.mark.parametrize("split", ["halves", "thirds"])
+@pytest.mark.parametrize("width", [1, 2, 3])
+def test_the_executed_contributions_have_disjoint_support(split, width):
+    """On the executed graph, each certified slice's contribution to h's gradient is supported on its own fraction
+    (non-dyadic too): ||sum||^2 = sum of ||each||^2."""
+    assert derive_for(two_slices(*SPLITS[split][0]), ADAM).noncancelled == {("grad", "h"): SUPPORT}
+    parts, whole = executed_parts(split, width)
+    assert not bool((parts[0].ne(0) & parts[1].ne(0)).any())
     assert torch.equal(whole.square(), parts[0].square() + parts[1].square())
+
+
+@pytest.mark.parametrize("width", [1, 2, 3])
+def test_the_executed_overlapping_contributions_share_coordinates(width):
+    """The control, executed: [0, 1/2) and [1/4, 3/4) both write h's coordinates in [1/4, 1/2)."""
+    parts, _ = executed_parts("overlapping", width)
+    shared = parts[0].ne(0) & parts[1].ne(0)
+    n = 8 * width
+    assert bool(shared[..., n // 4:n // 2].all()) and not bool(shared[..., n // 2:].any())
 
 
 @pytest.mark.corpus
