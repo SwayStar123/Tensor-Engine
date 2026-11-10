@@ -68,7 +68,9 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
+from .param_geometry import is_lookup_input
 from .primitives.base import unknown_value
+from .primitives.linear import read_fans
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -5517,8 +5519,9 @@ def _own_walk(target: Op, carriers: list[Op], fwd: dict, algebra: OwnExponents, 
     own: dict[Tensor, dict] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
-        if op.param is target.param:      # one entry of the weight times one input entry
-            own[op.output] = {algebra.param(op) + algebra.factor(op) + fwd[op.inputs[0]]: frozenset()}
+        if op.param is target.param:      # one entry of the weight times one input entry: its CLT sum without fan_in
+            selects = is_lookup_input(op.inputs[0])
+            own[op.output] = {fwd[op.output] + (ONE if selects else read_fans(op)[0] * Fraction(-1, 2)): frozenset()}
             continue
         if (rule := primitives.of(op).own_gains(op)) is None:
             return f"{op.kind} {op.output.name} carries it with no own rule"

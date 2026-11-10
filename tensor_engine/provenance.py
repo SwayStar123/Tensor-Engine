@@ -248,6 +248,7 @@ class InitProvenance:
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     param_axes: dict[str, frozenset] = field(default_factory=dict)   # parameter -> the axes its size grows along
+    copies: dict[str, frozenset] = field(default_factory=dict)       # tensor -> its exact copy axes (`exact_axes`)
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
                                             # adding none (random biases and dropout masks are no lineage source)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
@@ -411,11 +412,13 @@ def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict]:
 
 def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset, zeros: frozenset) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
+    from .copies import exact_axes          # cycle: copies reads the primitives, which import this module
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
-                         param_axes={name: frozenset(growing_axes(p.shape)) for name, p in graph.params.items()})
+                         param_axes={name: frozenset(growing_axes(p.shape)) for name, p in graph.params.items()},
+                         copies=exact_axes(graph))
     deterministic = set(zeros)
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
@@ -495,6 +498,20 @@ def repeated_along(t: Tensor, over, out: InitProvenance) -> list[str]:
     holds twice is read at its first axis."""
     return sorted({k for dim in over if grows((dim,))
                    for k in lineage.repeated_along(out.lineage[t.name], t.dims.index(dim), dim.base_size)})
+
+
+def copied_terms(operands, axes, out: InitProvenance) -> bool | None:
+    """For a sum over each operand's ``axes`` (positions; only growing dims read): None where no operand is an exact
+    copy along them (`copies.exact_axes`), else whether every term has a common part: each operand a copy along them
+    or of a possibly nonzero mean (copies of one draw add up whatever the parities say; one copy times a mean-zero
+    operand is that operand's own sum)."""
+    def copy(t, positions):
+        growing = [a for a in positions if grows((t.dims[a],))]
+        return bool(growing) and set(growing) <= out.copies.get(t.name, frozenset())
+    copied = [copy(t, positions) for t, positions in zip(operands, axes)]
+    if not any(copied):
+        return None
+    return all(c or not zero_mean(t.name, out) for c, t in zip(copied, operands))
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:

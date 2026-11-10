@@ -170,14 +170,13 @@ class Contract(Primitive):
         # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
         apart = provenance.apart(a, b, xs[1], sweep.out)
         pa, pb = (provenance.summed_parity(p, sweep.out, op.attrs["over"]) for p in (xs[0], apart))
-        # terms k != l: E[a_k a_l] E[b_k b_l], nonzero where each operand reads one entry at both or may have a mean
-        repeated = [provenance.repeated_along(t, op.attrs["over"], sweep.out) for t in (a, b)]
-        correlated = all(r or not provenance.zero_mean(t.name, sweep.out) for r, t in zip(repeated, (a, b)))
-        coherent = not provenance.odd_product(pa, pb) or correlated
+        summed = tuple(range(len(op.output.dims), len(a.dims)))
+        copied = provenance.copied_terms((a, b), (summed, summed), sweep.out)
+        coherent = not provenance.odd_product(pa, pb) or bool(copied)
         if a is b:
             reason = "an operand with itself"
-        elif correlated and any(repeated):
-            reason = f"terms read {', '.join(sorted(set().union(*repeated)))} at several coordinates"
+        elif copied:
+            reason = "terms of copies along the summed dims"
         elif coherent:
             reason = provenance.coherent_reason("operands", xs[0], apart, sweep.out.pretrained)
         else:
