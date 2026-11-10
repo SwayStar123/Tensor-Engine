@@ -174,8 +174,11 @@ class Stated:
     ``consequence``: claims (`Claim.name`) from which the rule's reading follows given this assumption (as a
     hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
-    `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
-    says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
+    `tools/formalization_map.py` reports both with the flag. ``entails``: (child, claim) pairs, each claim proving
+    that this assumption implies the child (`Claim.entails` declares the pair); `calculus.reduced` drops a child
+    stated beside it at the same use (`deduplicates`); not part of its identity. ``phases``: the readings (init,
+    trained) its statement covers, and its proof where it is proved; not part of its identity (its statement names
+    them). ``rise``: for a finite-size factor the
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
@@ -189,12 +192,13 @@ class Stated:
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
-    entails: tuple = field(default=(), compare=False, repr=False)
+    entails: tuple[tuple[Stated, str], ...] = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
     proved: tuple[str, ...] = ()
     check: str = ""
     irreducible: str = ""
+    phases: frozenset[GradientScale] = field(default=frozenset(GradientScale), compare=False, repr=False)
 
     def __post_init__(self):
         if self.irreducible and (self.proved or self.check):
@@ -211,6 +215,19 @@ class Stated:
         if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
+        for child, name in self.entails:
+            if name not in CLAIMS or (self.name, child.name) not in CLAIMS[name].entails:
+                raise ValueError(f"{self.name}: entailment of {child.name!r} names {name!r}, not a registered claim "
+                                 "declaring that it proves the pair")
+
+    def deduplicates(self, child: Stated) -> bool:
+        """Whether ``child``, stated beside this at the same use, is implied: a proved entailment, at every phase the
+        child covers (a parent proved or stated at init only leaves a trained child stated) unless this one's proof
+        also proves the child."""
+        from .claims import CLAIMS
+        self._validate_evidence()
+        return any(entailed == child for entailed, _ in self.entails) and (
+            child.phases <= self.phases or any(child.name in CLAIMS[name].discharges for name in self.proved))
 
     @property
     def rung(self) -> Rung:
@@ -680,6 +697,16 @@ MOVING_BETA_STEP_BOUND = Stated(
     special_cases=("adam_clock_bound",),
 )
 
+NORMALISATION_FLOOR = Stated(
+    "damped normalisation floor",
+    "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
+    "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
+    "magnitude`, which every capture bound carries (claim `capture_frame`). With eps = e c_n, e > 0, on the scale "
+    "c_n of Y's relative Frobenius scale s = lim ||Y||_F / c_n (if that limit exists), it holds exactly when s > 0 "
+    "(eventually v0 = s / (s + 2 e); at s = 0 the ratio tends to 0; claim `damping_floor_limit`; zero damping has no "
+    "such converse); it says nothing of the frame, filter or overlap premises.",
+    consequence=("capture_frame",), special_cases=("damping_floor_limit",))
+
 ATTAINED_STEP_MAGNITUDE = Stated(
     "attained step magnitude",
     "A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing "
@@ -697,7 +724,8 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "(m^T A m <= M tr(A B_x), formalised); the m^T A m > 0 band criterion is not formalised (the reconciliation "
     "proves it). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
     "eta (c / (c + d))^2 (`damped_entry_share`).",
-    special_cases=("entry_attainment_criterion", "damped_entry_share"))
+    special_cases=("entry_attainment_criterion", "damped_entry_share"),
+    entails=((NORMALISATION_FLOOR, "attained_damping_floor"),))
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
@@ -826,7 +854,7 @@ ROUTER_OWN_DESCENT = Stated(
     "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
     "router updates read the same exponents as a bound (`summed router update`) or not at all (`unsplit router "
     "update`)",
-    consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
+    consequence=("route_weights_split",))
 
 ROUTE_MARGIN = Stated(
     "route margin",
