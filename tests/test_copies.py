@@ -470,8 +470,8 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
 def test_centered_backward_nonconvergence_is_reported(monkeypatch):
     graph = conformance_graph()
     stream_output = next(op.output for op in graph.ops if solve._in_stream(op))
-    grad = {op.output: None for op in graph.ops}
-    centered = {(stream_output, "copies"): ONE}
+    grad = {op.output: (None,) for op in graph.ops}           # one lane (`_backward_sweep` without a split)
+    centered = {(stream_output, "copies"): (ONE,)}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_backward_sweep", lambda *args: (grad, centered))
     ctx = solve._EvalContext(graph, solve.Assumptions(), {})
