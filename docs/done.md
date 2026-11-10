@@ -1,8 +1,7 @@
 # Done
-- **Lean build cache on R2 and incremental checks (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
+- **Lean build cache on R2 (task 109, 2026-11-09).** `tools/lean_cache.py build` shares Lake's
   artifact cache module by module through a private bucket (signing proxy for `lake cache get`, SigV4 uploads, 30-day
   gc); the git-branch store is gone. Fresh VM to full build 4181 s -> 248-333 s, to a one-leaf check 689 s -> 79 s.
-  `tools/lean_check.py`: a proof edit at the end of a 4241-line file re-checks in ~4 s instead of 45 s.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins
