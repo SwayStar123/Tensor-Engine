@@ -16,7 +16,7 @@ from .parameterization import Gauge, MultiplierFree, Rule, Status, parameterize
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
-from .provenance import averages, memoized
+from .provenance import across_overlaps, averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import Derivation, Violation, derive, resolve_assumptions
 
@@ -161,6 +161,7 @@ def _ablations(derivation: Derivation):
     structural_items = {
         "init_coherent": tuple(graph.tensors.values()),
         "coherent_averages": averages(graph),
+        "across_overlaps": across_overlaps(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
@@ -219,7 +220,7 @@ def _ablations(derivation: Derivation):
             for member in members:
                 alternative = (tuple(item for item in selected if item != member)
                                if member in selected else selected + (member,))
-                key = getattr(member, "name", member)
+                key = member[0] if isinstance(member, tuple) else getattr(member, "name", member)    # (op, value)
                 yield f"assumption:{name}:{key}", replace(assumptions, **{name: alternative})
             continue
         for alternative, ablated in _alternatives(assumptions, name):
