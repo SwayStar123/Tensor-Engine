@@ -9,9 +9,9 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, released_zeros_stated, rescaled,
-                   param_along, scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes,
-                   suffix_axes)
+                   Primitive, Sums, Tail, equal, heavier, mix, own_first, param_along, param_axes, passes,
+                   released_zeros_stated, rescaled, same_axes, scaled_tail, sign_symmetric_draw, stored_std,
+                   suffix_axes, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -259,7 +259,7 @@ def _shifts(op, sweep) -> bool:
     """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
     pretrained value)."""
     p = op.param
-    return p.name not in sweep.out.zero and (p.pretrained is not None or p.init_law not in (None, "normal"))
+    return p.name not in sweep.out.zero and not sign_symmetric_draw(op)
 
 
 def _reread_draw(op, sweep) -> bool:

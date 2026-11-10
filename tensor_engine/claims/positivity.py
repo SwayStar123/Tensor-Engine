@@ -20,7 +20,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import DETERMINISTIC_LOSS_GRADIENT, INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
+from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT, ZERO_MEAN_INIT_DRAWS
+from ..graph import Dim
 from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
 from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
@@ -250,10 +251,11 @@ RMS_NORM_BACKWARD_LOWER_INIT = Claim(
                "hypotheses, the rule's reading mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
                "(n >= 2). At init u need not be uncorrelated (delta built from W applied to the normalised output, "
                "e.g. a loss on it): the share can be Theta(1), the constant then `radial_share_bound`'s. The engine "
-               "reads this claim for a norm only where the graph shows the width-limit counterpart: u flips under a "
-               "random source's sign that leaves x even (a fresh readout's), so E[U X] = 0 and cos^2(u, x) -> 0 "
-               "(P39's executed radial share; a loss input of no growing dim read as deterministic moments, the "
-               "stated `deterministic loss gradient at init`); "
+               "reads this claim for a norm only where the graph shows the width-limit counterpart: u x is odd under "
+               "a zero-mean draw's sign flip (u odd and x even, as under a fresh readout, or u even and x odd), so "
+               "E[U X] = 0 and cos^2(u, x) -> 0 (P39's executed radial share), over a growing statistic; a loss "
+               "input of no growing dim counts as deterministic only where its derived init scale vanishes, and the "
+               "draws are the engine's (stated `zero-mean init draws`); "
                "elsewhere the term is upper_only. "
                "In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
                "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
@@ -587,18 +589,14 @@ def _renormalised_inputs(op, init) -> bool:
     return all(init.renormalised(t) for t in op.inputs[:2])
 
 
-def _gradient_odd_against_input(op, init) -> bool:
-    """The output gradient u flips under a random source that leaves the input x even: E[U X] = 0 in the width limit,
-    so cos^2(u, x) -> 0 (P39's executed radial share). A consumer's backward built from its own output (a loss on
-    W y) fails it, and its share can be Theta(1) (`radial_share_bound`)."""
-    return init.gradient_odd_against_input(op)
+def _gradient_times_input_odd(op, init) -> bool:
+    """u x odd under a zero-mean draw's flip, so cos^2(u, x) -> 0 (`InitStructure.gradient_times_input_odd`)."""
+    return init.gradient_times_input_odd(op)
 
 
 def _growing_statistic(op, init) -> bool:
-    """The statistic sums over feature dims only (no batch or position count) and they grow: the radial moment is a
-    width-limit average (a norm over a fixed head dim keeps a Theta(1) share whatever the gradient's parity)."""
-    from ..graph import Dim
-    from ..provenance import grows
+    """The statistic sums over growing feature dims only, so the radial moment is a width-limit average."""
+    from ..provenance import grows          # cycle: provenance imports the claims
     extents = op.attrs["over"].extents
     return all(isinstance(e, Dim) for e in extents) and grows(extents)
 
@@ -610,7 +608,7 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
-    **{('norm', 'backward', source, 0, role): {"gradient odd against the input": _gradient_odd_against_input,
+    **{('norm', 'backward', source, 0, role): {"gradient times input odd": _gradient_times_input_odd,
                                                 "growing statistic": _growing_statistic}
        for source in ('rms_norm_backward', 'l2_norm_backward') for role in ('in0: g-x0', 'in0: g+sigma-x0')},
 }
@@ -1292,7 +1290,7 @@ _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SIL
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED},
-            **{key: DETERMINISTIC_LOSS_GRADIENT for key in STRUCTURAL if key[:2] == ('norm', 'backward')}}
+            **{key: ZERO_MEAN_INIT_DRAWS for key in STRUCTURAL if key[:2] == ('norm', 'backward')}}
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")
 

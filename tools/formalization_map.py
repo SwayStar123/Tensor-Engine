@@ -422,7 +422,7 @@ ASSUMPTION_DISPOSITIONS = {
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
-    "deterministic loss gradient at init": "width-limit reading — a fixed-size loss input's gradient is read as deterministic moments (the Tensor Programs readout); a Theta(1)-fluctuating output is outside it; stated where a norm backward's lower bound rests on it",
+    "zero-mean init draws": "conditional modelling assumption — the engine's init is applied (`Traced.init_` redraws a zero-mean base); a module's own init with an undetected mean is outside it; stated where a norm backward's lower bound rests on it",
     "init stream/branch orthogonality": "width-limit reading, not proved at finite width — the stream/branch cross moment of a normalised residual is O(n^-1/2) per layer; width is taken before depth",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",

@@ -25,7 +25,8 @@ from unittest import mock
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules, torch_ops
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, primitives, roles, rules,
+                           torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
@@ -49,6 +50,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
+from tests.test_transpose_bounds import CHEBYSHEV, TAIL
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -1014,58 +1016,82 @@ def test_structural_lower_entry_needs_every_condition():
 NORM_BACKWARD_KEYS = [key for key in ATTAINS if key[:2] == ("norm", "backward")]
 
 
-def _norm_feeding(readout: str) -> Graph:
-    """y = RMSNorm(W_in x) read by square matrices: "own output" (P39's two-consumer witness, a loss on A y and on B y)
-    or "fresh" (W y -> tanh -> a fixed-size readout V, the Tensor Programs readout)."""
-    g = Graph()
-    d_in, n, classes = g.dim("in"), g.dim("hidden", width=1), g.dim("classes")
-    y = g.norm(g.linear(g.input("x", d_in), n, "W_in"), "n", gain=False)
-    if readout == "own output":
-        g.loss(g.linear(y, n, "A"))
-        g.loss(g.linear(y, n, "B"))
-    else:
-        g.loss(g.linear(g.act(g.linear(y, n, "W"), "tanh", name="t"), classes, "V"))
-    return g
-
-
-@pytest.mark.parametrize("readout", ["own output", "fresh"])
-def test_the_norm_backward_lower_bound_is_read_only_where_the_gradient_is_odd_against_the_output(readout):
-    """`rms_norm_backward_lower_init` is read where the gradient at the norm's output is odd under a random flip that
-    leaves the output even (a fresh readout V: the radial share vanishes in the width limit); a loss on the consumers'
-    own outputs (P39's witness, share 3/4 in `test_transpose_bounds`) gets no lower bound."""
-    g = _norm_feeding(readout)
-    init = attainment.InitStructure(g, *zero_at_init(g))
-    norm = next(op for op in g.ops if op.kind == "norm")
-    for key in NORM_BACKWARD_KEYS:
-        how, reason = attainment.gated(key, attains(*key), lambda: init.met(norm))
-        assert how == ("lower" if readout == "fresh" else "upper_only"), (key, reason)
-
-
-def _guarded(g: Graph) -> set[str]:
-    init = attainment.InitStructure(g, *zero_at_init(g))
+def _guarded(g: Graph, forward: dict | None = None) -> set[str]:
+    """The reader's verdicts on the graph's (first) norm backward at the derivation's init scales."""
+    init = attainment.InitStructure(g, *zero_at_init(g), forward=forward or derive_for(g, SGD).forward)
     norm = next(op for op in g.ops if op.kind == "norm")
     return {attainment.gated(key, attains(*key), lambda: init.met(norm))[0] for key in NORM_BACKWARD_KEYS}
 
 
-BAND_TAIL = 20.0       # Bernstein bands fail with probability 2 e^-20 on a correct op
-CHEBYSHEV = 1e-3       # a Chebyshev band's false-failure probability
-
-
-@pytest.mark.parametrize("law", ["const", "rescaled"])
-def test_a_readout_whose_init_is_not_sign_symmetric_is_no_flip_source(law):
-    """relu(W_in x) -> RMSNorm -> readout V traced with a kept base init ("const" 1/n, "rescaled" U(0, 2/n)): V's sign
-    flip is no symmetry of its law, so the gradient's oddness under it certifies nothing. Executed (const): u = V^T r is
-    parallel to 1, so share = mean(y)^2 / ms(y) = A^2 / B, A, B the mean and mean square of relu(g), g ~ N(0, I_n):
-    Theta(1) (limit 1/pi). The contrast Z = A^2 - B / 4 has exact mean and variance from relu's moments
-    (mu_k = E relu(g)^k: 1/sqrt(2 pi), 1/2, 2/sqrt(2 pi), 3/2) and a Chebyshev band; its mean is positive beyond it."""
+def _norm_feeding(readout: str, law: str | None = None) -> Graph:
+    """y = RMSNorm(W_in x) (relu before the norm unless ``law``) read by square matrices: "own output" (P39's
+    two-consumer witness, a loss on A y and on B y), "fresh" (W y -> tanh -> a fixed-size readout V), "zero-init" (the
+    same with V zero), "residual" (y the pre-norm of a residual block, read by V through the stream) or "direct" (V
+    reads y, traced with base law ``law``)."""
     g = Graph()
     d_in, n, classes = g.dim("in"), g.dim("hidden", width=1), g.dim("classes")
-    g.init_laws["V"] = law
-    y = g.norm(g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="r"), "n", gain=False)
-    g.loss(g.linear(y, classes, "V"))
+    if law is not None:
+        g.init_laws["V"] = law
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    if readout == "residual":
+        s = g.stream(h, "s", depth=Mono.of(depth=1))
+        y = g.norm(s, "n", gain=False)
+        out = g.residual(s, g.linear(g.act(g.linear(y, n, "W1"), "relu", name="a"), n, "W2"), "r",
+                         scale=Mono.of(depth=Fraction(-1, 2)))
+        g.loss(g.linear(out, classes, "V"))
+        return g
+    y = g.norm(h if law == "const" else g.act(h, "relu", name="r"), "n", gain=False)
+    if readout == "own output":
+        g.loss(g.linear(y, n, "A"))
+        g.loss(g.linear(y, n, "B"))
+    elif readout == "direct":
+        g.loss(g.linear(y, classes, "V"))
+    else:
+        g.loss(g.linear(g.act(g.linear(y, n, "W"), "tanh", name="t"), classes, "V", zero_init=readout == "zero-init"))
+    return g
+
+
+@pytest.mark.parametrize("readout, how", [("own output", "upper_only"), ("fresh", "lower"), ("zero-init", "upper_only"),
+                                          ("residual", "lower")])
+def test_the_norm_backward_lower_bound_is_read_only_where_gradient_times_input_is_odd(readout, how):
+    """`rms_norm_backward_lower_init` is read where u x is odd under a zero-mean draw's flip. Route "u odd, x even":
+    a fresh readout V (also through a residual stream). A loss on the consumers' own outputs (P39's witness, share 3/4
+    in `test_transpose_bounds`) has no such flip; a zero-init readout leaves u identically zero at init."""
+    assert _guarded(_norm_feeding(readout)) == {how}
+
+
+def test_an_even_gradient_against_an_odd_input_is_certified():
+    """Route "u even, x odd": y = RMSNorm(W_in x) read by a const readout (no flip source): u is even, x odd in W_in.
+    (This route was certified before; the test guards it.)"""
+    assert _guarded(_norm_feeding("direct", law="const")) == {"lower"}
+
+
+def test_a_readout_whose_output_does_not_vanish_at_init_gives_no_certificate():
+    """A loss input whose init scale does not vanish in width (an SP readout, Theta(1) logits) has a loss derivative
+    that is a random function of it, so its gradient is generic: no route, upper_only."""
+    g = _norm_feeding("fresh")
+    forward = dict(derive_for(g, SGD).forward)
+    assert forward["V"].get("width") < 0 and _guarded(g, forward) == {"lower"}
+    forward["V"] = Mono()
+    assert _guarded(g, forward) == {"upper_only"}
+
+
+def test_a_rescaled_readout_is_no_flip_source():
+    """relu(W_in x) -> RMSNorm -> V traced with a kept "rescaled" base (U(0, 2/n)): no zero-mean draw flips u x."""
+    assert _guarded(_norm_feeding("direct", law="rescaled")) == {"upper_only"}
+
+
+def test_a_const_readout_on_a_relu_input_keeps_a_theta1_share():
+    """relu(W_in x) -> RMSNorm -> V traced "const" (1/n): no flip source (x is mixed in W_in, V does not flip), so
+    upper_only. Executed: u = V^T r is parallel to 1, so share = mean(y)^2 / ms(y) = A^2 / B, A, B the mean and mean
+    square of relu(g), g ~ N(0, I_n), Theta(1) (limit 1/pi). The contrast Z = A^2 - B / 4 has exact mean and variance
+    from relu's moments (mu_k = E relu(g)^k: 1/sqrt(2 pi), 1/2, 2/sqrt(2 pi), 3/2): Chebyshev band, mean beyond it."""
+    g = Graph()
+    d_in, n, classes = g.dim("in"), g.dim("hidden", width=1), g.dim("classes")
+    g.init_laws["V"] = "const"
+    g.loss(g.linear(g.norm(g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="r"), "n", gain=False),
+                    classes, "V"))
     assert _guarded(g) == {"upper_only"}
-    if law != "const":
-        return
     width, inputs, outputs, draws = 512, 8, 4, 128
     generator, contrasts = torch.Generator().manual_seed(4), []
     for _ in range(draws):
@@ -1096,18 +1122,64 @@ def test_a_readout_whose_init_is_not_sign_symmetric_is_no_flip_source(law):
     assert abs(sum(contrasts) / draws - mean) <= half and mean > half, (sum(contrasts) / draws, mean, half)
 
 
+class _MeanReadout(torch.nn.Module):
+    """relu(W_in x) -> RMSNorm -> a readout of the module's own init N(k sigma, sigma^2), a mean the two-seed test
+    misses (P39 break-it survivor)."""
+
+    def __init__(self, width: int, k: float = 0.8):
+        super().__init__()
+        self.inp, self.out = torch.nn.Linear(8, width, bias=False), torch.nn.Linear(width, 4, bias=False)
+        with torch.no_grad():
+            torch.nn.init.normal_(self.inp.weight, std=8 ** -0.5)
+            self.out.weight.normal_(k * width ** -0.5, width ** -0.5)
+
+    def forward(self, x):
+        return self.out(torch.nn.functional.rms_norm(torch.relu(self.inp(x)), (self.inp.out_features,), eps=1e-12))
+
+
+@pytest.mark.parametrize("k", [1.0, 0.0])
+def test_a_readout_init_with_an_undetected_mean_rests_on_the_stated_zero_mean_draws(k):
+    """The traced survivor reads "normal" and is certified: the derivation states `zero-mean init draws` (the engine's
+    redraw, `Traced.init_`). Executed (one output, loss = out, so u = v = sigma (k 1 + z), e = y / |y|, a = k <1, e>):
+    W = <k 1 + z, e>^2 / n - s |k 1 + z|^2 / n has, given y, mean (a^2 + 1) / n - s (k^2 + 1) and variance
+    2 tr(M^2) + |l|^2 = 2 (1 - 2s + s^2 n) / n^2 + 4 (a^2 - 2 s a^2 + s^2 k^2 n) / n^2 (Gaussian z): a Chebyshev band
+    over the draws. k = 1 (the module's own mean) keeps share above s = 1/20; k = 0 (the engine's zero-mean draw) not."""
+    from tensor_engine.frontend import trace
+    graph = trace(_MeanReadout, lambda m: (torch.randn(2, 3, 8),), (32, 64), {"x": "BTF"}).graph
+    assert graph.params["out.weight"].init_law == "normal"
+    assert "zero-mean init draws" in {s.name for s in derive_for(graph, SGD).stated}
+    width, inputs, draws, s = 512, 8, 256, 0.05
+    generator, contrasts, means, variances = torch.Generator().manual_seed(6), [], [], []
+    for _ in range(draws):
+        x = torch.randn(inputs, generator=generator, dtype=torch.float64)
+        h = torch_ops.linear(x, torch.randn(width, inputs, generator=generator, dtype=torch.float64), 1, 1,
+                             inputs ** -0.5)
+        y = torch_ops.norm(torch.relu(h), (-1,), eps=1e-12).requires_grad_()
+        v = (k + torch.randn(width, generator=generator, dtype=torch.float64)) * width ** -0.5
+        (u,) = torch.autograd.grad(torch_ops.linear(y, v[None], 1, 1).sum(), y)
+        e = y.detach() / y.detach().norm()
+        a = k * e.sum().item()
+        contrasts.append(torch.dot(u, e).item() ** 2 - s * u.pow(2).sum().item())     # u = (k 1 + z) / sqrt(n)
+        means.append((a * a + 1) / width - s * (k * k + 1))
+        variances.append(2 * (1 - 2 * s + s * s * width) / width ** 2
+                         + 4 * (a * a - 2 * s * a * a + s * s * k * k * width) / width ** 2)
+    mean, half = sum(means) / draws, math.sqrt(sum(variances) / draws ** 2 / CHEBYSHEV)
+    assert abs(sum(contrasts) / draws - mean) <= half, (sum(contrasts) / draws, mean, half)
+    assert (mean > half) if k else (mean < -half), (mean, half)
+
+
 def test_a_norm_over_a_fixed_head_dim_keeps_a_theta1_share_and_states_the_radial_assumption():
-    """y = RMSNorm over a fixed hd = 2 per growing head, read by a fresh readout: the gradient is odd against y, yet
-    per head the share is cos^2 of two independent isotropic 2-vectors, Beta(1/2, 1/2) (mean 1/2): no width-limit
-    average. The reader needs a growing statistic, and the derivation keeps the norm's `bounded radial share` stated
-    (not the certified reading's `deterministic loss gradient at init`). Executed: Bernstein band over heads x draws."""
+    """y = RMSNorm over a fixed hd = 2 per growing head, read by a fresh readout: u x is odd under V, yet per head the
+    share is cos^2 of two independent isotropic 2-vectors, Beta(1/2, 1/2) (mean 1/2): no width-limit average. The
+    reader needs a growing statistic, and the derivation keeps the norm's `bounded radial share` stated (not the
+    certified reading's `zero-mean init draws`). Executed: Bernstein band over heads x draws."""
     g = Graph()
     d_in, heads, hd, classes = g.dim("in"), g.dim("heads", width=1), g.dim("hd"), g.dim("classes")
     y = g.norm(g.linear(g.input("x", d_in), (heads, hd), "W_in"), "n", gain=False, over=(hd,))
     g.loss(g.linear(y, classes, "V"))
     assert _guarded(g) == {"upper_only"}
     stated = {s.name for s in derive_for(g, ADAM).stated}
-    assert "bounded radial share" in stated and "deterministic loss gradient at init" not in stated
+    assert "bounded radial share" in stated and "zero-mean init draws" not in stated
     count, inputs, outputs, draws = 256, 8, 4, 32
     generator, shares = torch.Generator().manual_seed(5), []
     for _ in range(draws):
@@ -1119,8 +1191,8 @@ def test_a_norm_over_a_fixed_head_dim_keeps_a_theta1_share_and_states_the_radial
         out = torch_ops.linear(y.reshape(-1), v, 1, 1, (2 * count) ** -0.5)
         (u,) = torch.autograd.grad((out * torch.randn(outputs, generator=generator, dtype=torch.float64)).sum(), y)
         shares += ((u * y).sum(-1) ** 2 / (u.pow(2).sum(-1) * y.pow(2).sum(-1))).tolist()
-    linear = 2 * BAND_TAIL / 3
-    half = (linear + math.sqrt(linear ** 2 + 8 * len(shares) * BAND_TAIL / 8)) / (2 * len(shares))
+    linear = 2 * TAIL / 3
+    half = (linear + math.sqrt(linear ** 2 + 8 * len(shares) * TAIL / 8)) / (2 * len(shares))
     assert abs(sum(shares) / len(shares) - 0.5) <= half < 0.25, (sum(shares) / len(shares), half)
 
 

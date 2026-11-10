@@ -7,10 +7,10 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import primitives, provenance, roles, rules
-from ..init_law import SIGN_SYMMETRIC_BASE
 from ..exponents import Affine, Envelope, Mono, Var, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
+from ..primitives.base import sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import attributing, unlogged
 from .positivity import READINGS, STRUCTURAL
@@ -162,11 +162,12 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
 
 class InitStructure:
     """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
-    init and each tensor's exact-zero flag there (`onset.zero_at_init`)."""
+    init and each tensor's exact-zero flag there (`onset.zero_at_init`); ``forward``: the derivation's init scales
+    (`Derivation.forward`), None before one exists."""
 
-    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool]):
+    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool], forward: dict | None = None):
         self.graph = graph
-        self.zero, self.zeros = zero, zeros
+        self.zero, self.zeros, self.forward = zero, zeros, forward
         self.provenance = provenance.init_provenance(graph)
         self.parity = self.provenance.parity
         self._gradients: dict[str, provenance.Parity] | None = None
@@ -174,13 +175,17 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
+        # the parameters whose sign flip is a symmetry of the init law: every use a fresh sign-symmetric draw
+        self._symmetric = frozenset(name for name, uses in users.items()
+                                    if self.fresh(uses[0].param) and all(map(sign_symmetric_draw, uses)))
+        self._asymmetric = provenance.source_mask(key for name in set(users) - self._symmetric
+                                                  for key in (name, name + provenance.OWN))
         self._sources: dict[Op, frozenset[str]] = {}
         for block in roles.blocks(graph).values():
             inside = set(block.ops)
             sources = frozenset(name for name, uses in users.items()
                                 if all(o in inside for o in uses) and name not in graph.depth_tied
-                                and self.fresh(uses[0].param)
-                                and not any(primitives.of(o).constant_param for o in uses))
+                                and name in self._symmetric)
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`) and meet their
@@ -222,36 +227,34 @@ class InitStructure:
             return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
         return op in self._renormalising
 
-    def gradient_odd_against_input(self, op: Op) -> bool:
-        """Whether the loss gradient at op's output is odd under a random source's flip that leaves op's (nonzero)
-        input even: their moment over a growing dim is zero in the width limit (`provenance.odd_product`)."""
+    def gradient_times_input_odd(self, op: Op) -> bool:
+        """Whether the loss gradient at op's output times op's (nonzero) input is odd under a sign-symmetric draw's
+        flip (`provenance.odd_product`: g odd and x even, or g even and x odd): their moment over a growing dim is zero
+        in the width limit."""
         g = self._gradient_sweep().get(op.output.name)
         x = op.inputs[0]
         return (g is not None and self.nonzero(x) and provenance.odd_product(
-            provenance.summed_parity(g, self.provenance),
-            provenance.summed_parity(provenance.without_own(self.parity[x.name]), self.provenance)))
+            *(provenance.summed_parity(parity.without(self._asymmetric), self.provenance)
+              for parity in (g, provenance.without_own(self.parity[x.name])))))
 
     def _gradient_sweep(self) -> dict[str, provenance.Parity]:
         """Each tensor's loss gradient at init: its parity under the exact flips (absent: identically zero), swept
-        back from the loss (`Primitive.backward_parity`). A loss input of no growing dim is finitely many moments,
-        deterministic in the width limit (stated: `DETERMINISTIC_LOSS_GRADIENT`): an even gradient; one that grows has a
-        gradient generic in it. A stream's other layers apply Jacobians generic in it. A parameter is a flip source only
-        where its init law is sign symmetric (a traced base: `SIGN_SYMMETRIC_BASE`); otherwise its Jacobian is even."""
+        back from the loss (`Primitive.backward_parity`). A loss input's gradient is even where the input has no
+        growing dim and vanishes in width (its derived init scale: a deterministic limit of the loss's derivative),
+        else generic in every draw upstream. A stream's other layers enter through its update ops' generic Jacobians
+        (the stream's parity holds their writes). Only a sign-symmetric draw (`sign_symmetric_draw`) flips."""
         if self._gradients is not None:
             return self._gradients
         exact = {name: provenance.without_own(p) for name, p in self.parity.items()}
-        grads = {t.name: provenance.par_generic(exact[t.name]) if provenance.grows(t.dims) else provenance.Parity()
+        grads = {t.name: provenance.Parity() if self._vanishing(t) else self._upstream(t)
                  for t in self.graph.loss_inputs}
         for op in reversed(self.graph.ops):
             g, primitive, p = grads.get(op.output.name), primitives.of(op), op.param
             if g is None:
                 continue
-            if primitive.stream_role is not None:
-                g = provenance.par_mul(g, provenance.par_generic(exact[op.output.name]))
             cut, _ = primitive.backward_zero(op, [self.zeros[t.name] for t in op.inputs],
                                              None if p is None else p.name in self.zero)
-            flips = p is not None and self.fresh(p) and (p.init_law in SIGN_SYMMETRIC_BASE if p.init_law is not None
-                                                          else not primitive.constant_param)
+            flips = p is not None and p.name in self._symmetric
             param = provenance.without_own(provenance.source(p.name)) if flips else provenance.Parity()
             parts = primitive.backward_parity(op, g, [exact[t.name] for t in op.inputs], param)
             for t, zero, part in zip(op.inputs, cut, parts):
@@ -259,6 +262,29 @@ class InitStructure:
                     grads[t.name] = provenance.par_merge(grads[t.name], part) if t.name in grads else part
         self._gradients = grads
         return grads
+
+    def at_scales(self, forward: dict) -> "InitStructure":
+        """This structure read at a derivation's init scales (the conditions met are re-read)."""
+        self.forward, self._gradients, self._met = forward, None, {}
+        return self
+
+    def _upstream(self, t) -> provenance.Parity:
+        """Mixed in every draw ``t`` is computed from: a generic function of them (a fixed-size tensor's parity is its
+        deterministic limit's, so it would miss them)."""
+        names, todo, seen = set(), [t], set()
+        while todo:
+            op = todo.pop().producer
+            if op is None or id(op) in seen:
+                continue
+            seen.add(id(op))
+            names |= {op.param.name} if op.param is not None else set()
+            todo.extend(op.inputs)
+        return provenance.par_generic(provenance.Parity(), *map(provenance.source, names))
+
+    def _vanishing(self, t) -> bool:
+        """A loss input of no growing dim whose derived init scale vanishes in width (none known: not)."""
+        return (not provenance.grows(t.dims) and self.forward is not None and t.name in self.forward
+                and self.forward[t.name].get("width") < 0)
 
     def _conditions(self, op: Op, direction: str | None = None) -> dict:
         return {name: holds for key, conditions in STRUCTURAL.items()

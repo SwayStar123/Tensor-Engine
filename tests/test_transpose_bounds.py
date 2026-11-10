@@ -23,7 +23,7 @@ CHEBYSHEV = 1e-3    # each Chebyshev band's false-failure probability (no higher
 
 
 def _chi2_band(dof: int) -> tuple[float, float]:
-    """Laurent-Massart: chi2_k lies in [k - 2 sqrt(k t), k + 2 sqrt(k t) + 2 t] but with probability 2 e^-t."""
+    """Laurent-Massart: chi2_k lies in [k - 2 sqrt(k t), k + 2 sqrt(k t) + 2 t] except with probability 2 e^-t."""
     return dof - 2 * math.sqrt(dof * TAIL), dof + 2 * math.sqrt(dof * TAIL) + 2 * TAIL
 
 

@@ -19,9 +19,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, rescaled, stored_std, weight_gradient, weight_std)
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
+                   Tail, bounded, derived_factor, gradient_formed, param_along, passes, rescaled, sign_symmetric_draw,
+                   stored_std, weight_gradient, weight_std)
 from .route import support_stated
 
 
@@ -277,8 +277,7 @@ class Linear(Primitive):
         # at every size for a product of three or more Gaussians (W3 W2 W1 x). Bounded
         # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
         # is read Gaussian. A pretrained, constant or kept W is not that law
-        if (op.param.pretrained is not None or op.param.tied
-                or op.param.init_law not in (None, "normal") and not op.param.zero_init):
+        if op.param.pretrained is not None or op.param.tied or not (op.param.zero_init or sign_symmetric_draw(op)):
             return None
         p = op.param          # untied, so used as declared: a transposed use is a shared one
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if bounded(tails[0]) else None

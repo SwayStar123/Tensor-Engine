@@ -1277,6 +1277,17 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
+def sign_symmetric_draw(op: Op) -> bool:
+    """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
+    zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
+    `Traced.init_`) or, with no traced law, the primitive's own `draw` (every engine law is sign symmetric) rather than
+    its `constant_start` (``constant_param``)."""
+    from . import of
+    p = op.param
+    return (p.pretrained is None and not p.zero_init
+            and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
+
+
 def unknown_value(op: Op) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
     law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
@@ -1286,7 +1297,7 @@ def unknown_value(op: Op) -> str | None:
         return "pretrained value"
     if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
         return None
-    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
+    return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
 
 
 def refuse_unknown_gain(op: Op) -> None:

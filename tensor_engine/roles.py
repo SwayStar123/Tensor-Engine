@@ -13,7 +13,7 @@ from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE
 from .primitives import differs_at_init, of
-from .primitives.base import MOVES_COORDINATES, Passes
+from .primitives.base import MOVES_COORDINATES, Passes, sign_symmetric_draw
 from .rulelang import Flag, walk
 
 
@@ -145,14 +145,6 @@ MEAN_ZERO = "mean zero"
 WHOLE, ZERO_MEAN = _Mean(True, None), _Mean(False, MEAN_ZERO)
 
 
-def _symmetric_draw(op: Op) -> bool:
-    """Whether the op's parameter is drawn from a sign-symmetric law at init (a primitive's Gaussian init, or a traced
-    "normal" law: zero mean, redrawn Gaussian), not zero, constant or pretrained."""
-    p = op.param
-    return (p.pretrained is None and not p.zero_init
-            and (p.init_law == "normal" or (p.init_law is None and not of(op).constant_param)))
-
-
 def _worst(rests) -> str | None:
     """The rest of a sum: unproved if any part is, else mean zero if any part is."""
     rests = [r for r in rests if r is not None]
@@ -205,7 +197,7 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
     from .provenance import init_provenance, local_sources      # cycle: provenance reads the roles
     found = init_provenance(graph)
     reads = Counter(op.param.name for op in graph.ops if op.param is not None)
-    local = {op.param.name for op in block.ops if op.param is not None and _symmetric_draw(op)} & local_sources(
+    local = {op.param.name for op in block.ops if op.param is not None and sign_symmetric_draw(op)} & local_sources(
         graph, block)
     draws = {name for name in local if reads[name] == 1}
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}

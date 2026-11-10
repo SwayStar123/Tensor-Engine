@@ -101,9 +101,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
   P39 open: the sandwich and radial hypotheses on the limit row map (`GenX.zG`, rectangular) and a graph decision
   of per-matrix use order; with both, their init readings discharge per use (fixed consumers and aspect ratios).
-  The norm backward's attainment is gated by gradient parity (sign-symmetric flip sources, a growing statistic, the
-  stated `deterministic loss gradient at init`); the coefficient certificate and first-step constant still read an
-  uncorrelated gradient.
+  The norm backward's attainment is gated by gradient parity (u x odd under a zero-mean draw, a growing statistic, a
+  vanishing fixed-size loss input; stated `zero-mean init draws`); the coefficient certificate and first-step
+  constant still read an uncorrelated gradient. Conservative: multi-head / multi-loss readouts with no flip making
+  u x odd read upper_only though their share is ~1/n.
 - **P0.1 Normalised-stream leftovers.** Init / trained / attention transport bounds and the α = ½ drift.
   → `research/normalized_stream.md` "Open (todo P0.1)"
 - **P0.5 TP limit calculator.** Rank regime past crossovers, r^-1/2 corrections, damped first steps, wave-2 leftovers.
