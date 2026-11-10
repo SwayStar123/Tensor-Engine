@@ -810,11 +810,13 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     engine's own executor (and in `tp.finite`, the finite side of the limit checks)."""
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.frontend import trace
+    from tensor_engine.tp import BASE_EPS
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.model_zoo.torch_models import GPT
+    adam = ADAM.with_base((0.9, 0.99), BASE_EPS)
     t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    d = derive_for(t.graph, ADAM)
-    rules = parameterize(d, ADAM)
+    d = derive_for(t.graph, adam)
+    rules = parameterize(d, adam)
     base = {name: size for name, size in t.base_sizes.items() if name in t.graph.dims}
     blocks = {s: 1 for s in roles.blocks(t.graph)}
     model = GraphModel(t.graph, d, rules, Shape(base, {"width": 1.0}, blocks))
@@ -822,7 +824,7 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     (logits,), _ = model(torch.randint(0, 64, (2, 6)), record=True)
     assert logits.shape[:2] == (2, 6)
     tokens = torch.randint(0, 64, (2, 6))
-    trace_ = finite_trace(t.graph, d, rules, ADAM, base, {"width": 1.0}, tokens, tokens, 1, base_depth=blocks, seed=0)
+    trace_ = finite_trace(t.graph, d, rules, adam, base, {"width": 1.0}, tokens, tokens, 1, base_depth=blocks, seed=0)
     assert trace_["grads"][0] and all(torch.isfinite(g).all() for g in trace_["grads"][0].values())
 
 

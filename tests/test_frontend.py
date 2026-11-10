@@ -1359,8 +1359,8 @@ class ParameterMath(nn.Module):
 
 def rules_for(build, example, layouts, free=None, check=True):
     t = trace(build, example, (32, 64), layouts, free, check=check)
-    d = derive(t.graph, optimizer=ADAM)
-    return t, d, parameterize(d, ADAM)
+    d = derive(t.graph, optimizer=ADAM_EPS)
+    return t, d, parameterize(d, ADAM_EPS)
 
 
 def test_graph_check_detects_a_wrong_executor_output(monkeypatch):
@@ -1685,7 +1685,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
         assert actual_gradient.shape == expected_gradient.shape
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive(traced.graph), ADAM_EPS)
     runtime = generate(traced, model, rules, {"width": 4}, 1e-3, numeric_scales={}).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
@@ -3217,7 +3217,7 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     assert tuple(dim.size for dim in param.group_dims) == (group_scale,)
     assert tuple(traced.base_sizes[dim.name] for dim in param.shape) == dimensions
     assert (rules["conv.weight"].init_std, rules["conv.weight"].lr) == exponents
-    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, optimizer=ADAM)[0]
+    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, optimizer=ADAM_EPS)[0]
     assert group["member_shape"] == member_shape
 
 
@@ -3574,7 +3574,7 @@ def test_init_is_reproducible_across_independent_traces():
         t = trace(MLP, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
         rng_kept.append(torch.equal(torch.rand(8), torch.rand(8, generator=torch.Generator().manual_seed(state))))
         d = derive(t.graph)
-        r = parameterize(d, ADAM)
+        r = parameterize(d, ADAM_EPS)
         model = MLP(256)
         torch.manual_seed(0)
         t.init_(model, r, {"width": 256})
@@ -3731,7 +3731,7 @@ def gpt_stacks():
     """The traced GPT with its stacks declared, its derivation and rules, built once."""
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     d = derive(t.graph)
-    return t, d, parameterize(d, ADAM)
+    return t, d, parameterize(d, ADAM_EPS)
 
 
 def test_gpt_depth_from_plain_residual_code():
@@ -3755,7 +3755,7 @@ def test_depth_stacks_found_by_building_two_depths():
                   axes={"width": (32, 64), "depth": (1, 2)})
     assert found.stacks == {"h": "depth"} and found.bases == {"width": 32, "depth": 1}
     assert found.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
-    rules = [declared_rules, parameterize(derive(found.graph), ADAM)]
+    rules = [declared_rules, parameterize(derive(found.graph), ADAM_EPS)]
     assert rules[0].keys() == rules[1].keys()
     same_rules(rules[1], rules[0])
     with pytest.raises(FrontendError, match="one block per stack"):
@@ -3836,7 +3836,7 @@ SCENARIOS = {
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
     t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     build, message = SCENARIOS[scenario]
     with pytest.raises(ValueError, match=message):
         SETUPS[setup](t, build(), rules, {"width": 128})
@@ -3846,7 +3846,7 @@ def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
 def test_setup_checks_a_mapped_parameter_at_its_stored_shape(setup):
     traced = trace(lambda width: ParameterOperation(width, "neg"), lambda m: (torch.randn(2, m.weight.shape[1]),),
                    (16, 32), {"x": "BF"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive(traced.graph), ADAM_EPS)
     assert len(traced.graph.params["weight"].shape) == 1        # the graph reads one row of the (n, n) storage
     SETUPS[setup](traced, ParameterOperation(64, "neg"), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("weight: (32, 32) is not its shape at scale {'width': 64}")):
@@ -3868,7 +3868,7 @@ class FrozenZeroBias(nn.Module):
 def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
     t = trace(FrozenZeroBias, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
     assert "fc.bias" not in t.graph.params
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     SETUPS[setup](t, FrozenZeroBias(128), rules, {"width": 128})
 
 
@@ -3876,7 +3876,7 @@ def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
 def test_setup_compares_each_dim_not_the_entries(setup):
     """Linear(64, 64) holds as many entries as the traced (128, 32) weight needs at width 128, in other dims."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     SETUPS[setup](t, TwoDims(128), rules, {"width": 128})
     with pytest.raises(ValueError, match=re.escape("fc.weight: (64, 64) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, TwoDims(64, fan=64), rules, {"width": 128})
@@ -3887,7 +3887,7 @@ def test_setup_refuses_a_weight_stored_the_other_way_round(setup):
     """Orientation drives the optimizer's side and rows and the init's matrix view: the same dims swapped are another
     model."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     with pytest.raises(ValueError, match=re.escape("fc.weight: (32, 128) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, SwappedLinear(128), rules, {"width": 128})
 
@@ -3897,7 +3897,7 @@ def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
     """int(8 * width / 3) is 266 at width 100 where round(800 / 3) is 267: either rounding of the exact size is the
     model, a size further away is not."""
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     for width in (64, 100, 130):
         SETUPS[setup](t, FloorHidden(width), rules, {"width": width})
     with pytest.raises(ValueError, match="is not its shape at scale"):
@@ -3918,7 +3918,7 @@ class ConvHidden(nn.Module):
 
 def _conv_trace():
     t = trace(ConvHidden, lambda m: (torch.randn(2, 3, 6, 6),), (48, 96), {"x": "BCHW"})
-    return t, parameterize(derive(t.graph), ADAM, UnitInit())
+    return t, parameterize(derive(t.graph), ADAM_EPS, UnitInit())
 
 
 @pytest.mark.parametrize("setup", SETUPS)
@@ -3961,7 +3961,7 @@ def test_setup_checks_grouped_convolution_channels_through_the_merged_storage(se
     that splits it is the scaling one. Storage of the right entry count split differently across the dims, (64, 2)
     where (128, 1) is built, is refused (a total-entry comparison accepted it)."""
     t = trace(GroupedConv, lambda m: (torch.randn(2, m.conv.in_channels, 6, 6),), (16, 32), {"x": "BCHW"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     SETUPS[setup](t, GroupedConv(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("conv.weight: (128, 2, 3, 3) is not its shape at scale")):
         SETUPS[setup](t, GroupedConv(64, groups=32), rules, {"width": 64})
@@ -3988,7 +3988,7 @@ def test_setup_checks_a_scaling_dim_whose_base_size_is_one(setup):
     """The readout's stored (4, 1) at base: the 1 is the scaling block count, so (4, 4) at width 64 is its shape and
     (4, 8) is not."""
     t = trace(PerBlockReadout, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     SETUPS[setup](t, PerBlockReadout(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("out.weight: (4, 8) is not its shape at scale")):
         SETUPS[setup](t, PerBlockReadout(64, blocks=8), rules, {"width": 64})
@@ -3999,7 +3999,7 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
 
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
-    rules = parameterize(d, ADAM, UnitInit())
+    rules = parameterize(d, ADAM_EPS, UnitInit())
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, numeric_scales=d.numeric_scales).groups
     with pytest.raises(ValueError, match="is not its shape at scale"):
         generate(t, FloorHidden(104), rules, {"width": 100}, 1e-3, numeric_scales=d.numeric_scales)
@@ -4013,7 +4013,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
 
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
-    rules = parameterize(d, ADAM)
+    rules = parameterize(d, ADAM_EPS)
     generated = generate(t, FloorHidden(width), rules, {"width": width}, 1e-3, numeric_scales=d.numeric_scales,
                          init_law="orthogonal").load()
     for init in (lambda m: t.init_(m, rules, {"width": width}, init_law="orthogonal"), generated["init_"]):
@@ -4027,7 +4027,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM_EPS, UnitInit())
     with pytest.raises(ValueError, match="stack 'h' has 4 blocks, not depth = 2"):
         SETUPS[setup](t, GPT(32, n_layer=4), rules, {"width": 32, "depth": 2})
 
