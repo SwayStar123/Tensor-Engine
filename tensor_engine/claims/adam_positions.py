@@ -61,10 +61,9 @@ POSITIONS_STEIN = Claim(
                "sqrt(2/π) <a, b> / |a|. Proof: X = c G + W with c = <a, b>/|a|²; W = <b − c a, Z> is jointly Gaussian "
                "with G and uncorrelated with it, hence independent, with mean zero (Mathlib's `HasGaussianLaw` "
                "independence criterion). No condition on how G and X are related beyond joint Gaussianity (a "
-               "degenerate G ≡ c X is allowed). Approximation: Gaussian inputs. For non-Gaussian features (a ReLU's "
-               "output has a nonzero mean) the identity is replaced by the coherence of the feature mean: the positions' "
-               "covariance S carries it (a shared mean component is a common noise term in A, giving P_eff = 1 for "
-               "fully shared positions)."),
+               "degenerate G ≡ c X is allowed). Approximation: Gaussian inputs. Activated features (tanh, ReLU, exact "
+               "GELU) have no covariance comparison in either direction, centred or not (`sign_response_sum`: the "
+               "actual response governs; tests/test_sign_response.py)."),
     terms=(),
     lean_identity=PROBABILITY + _l("""
   {R : ℕ} (Z : Fin R → Ω → ℝ), §StdNoise Z → ∀ (a b : Fin R → ℝ), ∑ l, a l * a l ≠ 0 →
@@ -181,7 +180,8 @@ POSITIONS_EFFECTIVE = Claim(
     statement=("For fixed backward signals, P_eff = S_qq w/γ² (`positions_sign_action`) as a functional of the positions' covariance S and the "
                "backward signals g, for the model's `gram`, `posGamma`, `posVar`. (a) Cauchy-Schwarz: γ² ≤ S_qq w for "
                "every A, g, q: 1/P_eff = γ²/(S_qq w) ≤ 1, so P_eff ≥ 1 (equality iff the summed gradient is "
-               "perfectly correlated with x_q) and the coherent fraction is at most 2/π. There is no upper bound "
+               "perfectly correlated with x_q) and the coherent fraction is at most 2/π (Gaussian positions; for activated "
+               "ones the sign response is not covariance's: `sign_response_sum`). There is no upper bound "
                "by the number K of positions: a test position whose own backward signal is small against the others' "
                "has P_eff >> K (its update is incoherent), so P_eff is the energy share of x_q's own gradient, "
                "not a count. (b) Independent positions (S = I, `idMat`): γ = g_q, w = Sum_k g_k², S_qq = 1; with "

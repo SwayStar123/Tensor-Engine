@@ -346,9 +346,9 @@ def test_tested_use_probe_rejects_nonfinite_reductions():
         )
 
 
-@pytest.mark.parametrize("effective_positions", [0.5, torch.inf, torch.nan])
+@pytest.mark.parametrize("effective_positions", [0.5, -torch.inf, torch.nan])
 def test_tested_use_probe_rejects_invalid_effective_positions(effective_positions):
-    with pytest.raises(ValueError, match="effective positions must be finite and at least one"):
+    with pytest.raises(ValueError, match="effective positions must be at least one"):
         action_noncancellation(torch.ones(1, 2), torch.ones(2), effective_positions)
 
 
