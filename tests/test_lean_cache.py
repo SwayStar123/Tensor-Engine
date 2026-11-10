@@ -176,9 +176,9 @@ A1, A2, B1, E1 = (TARGETS[m][i][1] for m, i in (("Fake.A", 0), ("Fake.A", 1), ("
 ORPHAN = json.dumps([h("9"), h("f") + ".ltar"])
 
 
-def compiler(tmp_path: Path, monkeypatch, content: bytes) -> Path:
-    """Make the compiler's files a single binary with ``content``, in a toolchain directory elan installed."""
-    binary = tmp_path / "elan" / "toolchains" / "fake" / "bin" / "lean-binary"
+def compiler(tmp_path: Path, monkeypatch, content: bytes, name: str = "fake") -> Path:
+    """Make the compiler's files a single binary with ``content``, in the toolchain directory ``name`` elan installed."""
+    binary = tmp_path / "elan" / "toolchains" / name / "bin" / "lean-binary"
     binary.parent.mkdir(parents=True, exist_ok=True)
     binary.write_bytes(content)
     monkeypatch.setenv("ELAN_HOME", str(tmp_path / "elan"))
@@ -1422,7 +1422,7 @@ def rewrite_in_place(store, key, data):
     os.utime(store.path(key), ns=(stamp, stamp))
 
 
-def test_gc_notices_a_module_object_rewritten_with_the_same_time_and_size_by_its_etag(store):
+def test_gc_notices_a_module_object_rewritten_with_the_same_time_and_size_by_its_etag(store, capsys):
     scope, x, y = "lake/t/p/c", h("aa"), h("bb")
     key = put_module(store, scope, "1" * 16, [y], 20)
     store.put(f"{scope}/{x}.art", b"artifact")
@@ -1436,6 +1436,8 @@ def test_gc_notices_a_module_object_rewritten_with_the_same_time_and_size_by_its
     store.on = uploader
     lean_cache.gc(store)
     assert lean_cache.read_object(store.read(key))[1] == {}
+    kept = sum(size for _, _, size, _ in store.list(""))
+    assert f"({kept} bytes)" in capsys.readouterr().out.split("deleted")[0]
 
 
 def lose_module_a(project, store, tmp_path):
@@ -1568,7 +1570,7 @@ def record(project) -> dict:
 
 def test_a_successful_build_records_the_toolchain_and_compiler_it_ran_with(project, store):
     assert lean_cache.build([], False) == 0
-    assert record(project)["toolchain"] == "leanprover/lean4:v4.34.1"
+    assert record(project)["toolchain"] == "fake"
     assert lean_cache.scope().split("/")[3] == record(project)["compiler"][:16]
 
 
@@ -1582,29 +1584,74 @@ def test_a_toolchain_changed_in_place_is_refused_before_building(project, store,
     assert project.calls == [] and store.calls == []
 
 
-def test_a_toolchain_switch_clears_the_build_and_the_lake_caches_outputs_and_artifacts_only(project, store, tmp_path,
-                                                                                            capsys):
+def test_a_toolchain_switch_clears_the_new_toolchains_lake_caches_outputs_and_artifacts_and_the_build(
+        project, store, tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("LAKE_CACHE_DIR", raising=False)
     assert lean_cache.build([], False) == 0
-    (project.cache / "outputs").mkdir()
-    (project.cache / "outputs" / "o").write_text("x")
-    (project.cache / "other").mkdir()
-    (lean_cache.FORMAL / "lean-toolchain").write_text("leanprover/lean4:v4.99.0\n")
+    old, new = project.cache, tmp_path / "new-cache"
+    for cache in (old, new):
+        for name in ("artifacts", "outputs", "other"):
+            (cache / name).mkdir(parents=True, exist_ok=True)
+    project.cache = new                                         # `lake env` now resolves the new toolchain's cache
+    compiler(tmp_path, monkeypatch, b"lean", "nightly")         # same bytes: the directory name decides
     seen = []
-    project.on_build = lambda: seen.append([(project.cache / name).exists() for name in ("artifacts", "outputs", "other")]
+    project.on_build = lambda: seen.append([(new / name).exists() for name in ("artifacts", "outputs", "other")]
                                            + [lean_cache.BUILD.exists()])
     capsys.readouterr()
     assert lean_cache.build([], False) == 0
     assert seen == [[False, False, True, False]]
+    assert all((old / name).exists() for name in ("artifacts", "outputs", "other"))
     assert "toolchain changed" in capsys.readouterr().out
-    assert record(project)["toolchain"] == "leanprover/lean4:v4.99.0"
+    assert record(project)["toolchain"] == "nightly"
 
 
-def test_a_compiler_changed_during_the_build_is_not_uploaded_and_not_recorded(project, store, tmp_path, monkeypatch,
-                                                                              capsys):
+def test_a_switch_with_lake_cache_dir_set_is_refused_without_deleting_anything(project, store, tmp_path, monkeypatch):
+    assert lean_cache.build([], False) == 0
+    monkeypatch.setenv("LAKE_CACHE_DIR", str(project.cache))
+    compiler(tmp_path, monkeypatch, b"lean", "nightly")
+    project.calls.clear()
+    with pytest.raises(SystemExit, match="LAKE_CACHE_DIR"):
+        lean_cache.build([], False)
+    assert project.calls == [] and lean_cache.BUILD.exists() and (project.cache / "artifacts").exists()
+
+
+def test_the_record_exists_before_the_build_so_a_failed_build_keeps_it(project, store):
+    project.status["build"] = 1
+    seen = []
+    project.on_build = lambda: seen.append((lean_cache.BUILD.parent / "compiler.json").exists())
+    assert lean_cache.build([], False) == 1
+    assert seen == [True] and record(project)["toolchain"] == "fake"
+
+
+@pytest.mark.parametrize("text", ["{", "[]", '{"toolchain": 1, "compiler": "x"}', '{"toolchain": "fake"}'])
+def test_an_unreadable_or_malformed_record_is_refused_and_names_the_file(project, store, text):
+    path = lean_cache.FORMAL / ".lake" / "compiler.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    with pytest.raises(SystemExit, match="compiler.json is unreadable or malformed"):
+        lean_cache.build([], False)
+    assert project.calls == [] and path.read_text() == text
+
+
+def test_a_compiler_changed_during_the_build_is_not_uploaded_and_the_next_build_refuses(project, store, tmp_path,
+                                                                                         monkeypatch, capsys):
     project.on_build = lambda: compiler(tmp_path, monkeypatch, b"replaced mid-build")
     assert lean_cache.build([], False) == 0
-    assert store.puts == [] and not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
+    assert store.puts == []
     assert "changed during the build" in capsys.readouterr().err
+    project.on_build = None
+    with pytest.raises(SystemExit, match="immutable"):
+        lean_cache.build([], False)
+
+
+def test_builds_that_bypass_the_record_delete_it(project, store, tmp_path, monkeypatch):
+    assert lean_cache.build([], False) == 0
+    assert lean_cache.build([], True) == 0
+    assert not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
+    assert lean_cache.build([], False) == 0
+    monkeypatch.setenv("ELAN_HOME", str(tmp_path / "elsewhere"))
+    assert lean_cache.build([], False) == 0
+    assert not (lean_cache.FORMAL / ".lake" / "compiler.json").exists()
 
 
 def test_a_toolchain_elan_did_not_install_refuses_the_cache_and_still_builds(project, store, tmp_path, monkeypatch,
