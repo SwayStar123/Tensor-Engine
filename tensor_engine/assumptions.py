@@ -861,11 +861,8 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(
     "input-proportional consumer update",
-    "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it "
-    "(columns proportional to the input's, `Optimizer.column_response` 1, or alike, 0; init parts alike), the gaps "
-    "below the reading reported `NotMaximal`; stated unless every reader is a trainable matrix use of declared "
-    "response, a response-1 one used once, with no parameter after them and contributions reaching the gradient "
-    "(`solve._concat_built`): slices the reading is not shown to bound")
+    "a feature concatenation's training backward reads each part's gradient slice as its readers' updates build it; "
+    "stated where `solve._concat_built` does not decide those slices")
 
 
 # stated by `solve._state_uncontracted_concats` (the concat's backward at any gradient scale)

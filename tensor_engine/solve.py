@@ -2630,15 +2630,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 
 
 def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
-    """The training gradient slice of each part of ``op`` (a feature concat) as its readers build it, against which its
-    reading (`concat.SLICE`) is attained or an upper bound; None where undecided. Decided only where every reader of
-    cat(xs) is a trainable matrix use contracting the joined axis (`_contract_joined_axis`; any other op reshapes the
-    slices: a nonlinearity's, a gain's; a frozen matrix's
-    init part carries what deeper updates build, `A^T A y`), each with a declared column response
-    (`Optimizer.column_response`), a response-1 one used once (another use's inputs drive its columns too), and no
-    parameter is applied after them (its update would reach cat(xs) through their init parts). Each reader's grown part
-    then builds slices alike (response 0) or proportional to the parts' (1, at G_r + x_i - x_cat for its contribution
-    G_r), its init part alike: slice i is the largest of these, decided where the contributions reach G."""
+    """Each part's training gradient slice as ``op``'s readers build it: the largest of their grown parts, alike
+    (column response 0) or at G_r + x_i - x_cat (1), and their init parts, alike. None (undecided) unless every reader
+    is a trainable matrix use contracting the joined axis, of declared response (a response-1 one used once), with no
+    parameter after them and contributions reaching G: else other ops, uses or deeper updates shape the slices."""
     graph = d.graph
     readers = [r for r in graph.ops if op.output in r.inputs]
     if (op.output in graph.loss_inputs or not _contract_joined_axis(op, readers)
