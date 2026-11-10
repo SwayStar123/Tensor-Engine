@@ -1,6 +1,11 @@
 /- Proofs of the SignStein claims (`tensor_engine/claims/sign_stein.py`): each claim's identity is the tuple of the
    theorems in `Proofs/SignStein/` it states. -/
 import TensorEngine.Generated.SignStein
+import TensorEngine.Proofs.SignStein.Coherent
+import TensorEngine.Proofs.SignStein.Counterexamples
+import TensorEngine.Proofs.SignStein.GaussianPositions
+import TensorEngine.Proofs.SignStein.SmallBall
+import TensorEngine.Proofs.SignStein.Witness
 
 namespace TensorEngine
 

@@ -1,7 +1,6 @@
 /- Non-vacuity of the SignStein claims (claim `sign_stein_witness`): two independent Gaussian positions on the
    AdamPositions noise space. -/
 import TensorEngine.Proofs.AdamPositions.Witness
-import TensorEngine.Proofs.Programs.Rate.Fourth
 
 open MeasureTheory ProbabilityTheory
 

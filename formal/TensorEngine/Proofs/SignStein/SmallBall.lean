@@ -2,9 +2,8 @@
    from a central fourth-moment certificate, Paley–Zygmund, and the certificate for independent terms. -/
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Variance
-import TensorEngine.Proofs.AttnBall.SmallBall
-import TensorEngine.Proofs.Programs.Rate.Fourth
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.AttnBall.SmallBall
 
 open MeasureTheory ProbabilityTheory
 

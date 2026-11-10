@@ -14,11 +14,7 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "SignStein"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.SignStein.SumMoment", "TensorEngine.Proofs.SignStein.SmallBall",
-                                 "TensorEngine.Proofs.SignStein.Coherent",
-                                 "TensorEngine.Proofs.SignStein.Counterexamples",
-                                 "TensorEngine.Proofs.SignStein.GaussianPositions",
-                                 "TensorEngine.Proofs.SignStein.Witness")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamPositions.Witness",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
