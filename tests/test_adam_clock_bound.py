@@ -128,6 +128,21 @@ def test_the_clock_discharge_needs_a_positive_eps():
     assert proved(eps=1e-8) == (ADAM_CLOCK_BOUND.name,)
 
 
+def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
+    """Equal betas give S_t = 1 (`adam_direction_bound` (c)) only where the step is defined: at eps = 0 a zero state
+    and g = 0 are 0/0 = nan on the executed step, so the bound stays stated without a positive eps."""
+    assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.9))[0])
+    scale = TrainingScale(Mono.of(tokens=-1))
+
+    def stated(**kwargs):
+        return [s.proved for s in schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs).assumes
+                if s.name == MOVING_BETA_STEP_BOUND.name]
+
+    assert stated() == [()]
+    assert stated(eps=0.0) == [()]
+    assert stated(eps=1e-8) == []
+
+
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
 def test_one_clock_with_beta2_slower_keeps_the_step_below_kappa_to_minus_half(kappa):
     """(e), (a): any schedule moving h over (0, 1] along 1 - b2 = kappa (1 - b1) (here h jumps every step) keeps the
