@@ -58,6 +58,18 @@ def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
     assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_fixed_scan_rows_are_compares(optimizer):
+    from tensor_engine.primitives.scan import conformance_graph
+
+    base = {"in": 4, "width": 4, "state": 3, "out": 3}
+    d = derive_in_limit_regime(conformance_graph(), optimizer, base)
+    result = run(d, base, **CHEAP)
+    assert_rows_are_compares(result, reference_rows(d, base, **CHEAP))
+    for name in ("cumsum_positions", "cumprod_positions", "cumsum_state"):
+        assert {r.quantity for r in result.rows if r.name == name} >= {"forward", "grad", "delta"}
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_mlp_rows_are_compares(optimizer):
