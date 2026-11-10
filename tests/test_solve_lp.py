@@ -15,15 +15,15 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
-from tensor_engine.assumptions import previous_solve_fixed_point
+from tensor_engine.assumptions import Assumptions, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
 from tensor_engine import lp as lp_module
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
-from tensor_engine.model_zoo.models import (deep_transformer, hdit_graph, hourglass, mlp, mlp_with_positions,
-                                           readout_into_stack, transformer)
+from tensor_engine.model_zoo.models import (attention_block, deep_transformer, hdit_graph, hourglass, mlp,
+                                           mlp_with_positions, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
 
@@ -1228,10 +1228,11 @@ def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch
 
 
 def test_previous_solve_reads_are_stated():
-    """A derivation whose final solve's rows read the previous solve's scales (`solve.Frozen`) states that fixed point,
-    naming each read, on itself and on the parameters those rows bound; one without such a row states nothing."""
-    graph = transformer()
-    d = derive_for(graph, ADAM)
+    """A derivation whose final solve's rows read the previous solve's scales (`solve.Frozen`) states that fixed point
+    where `frozen_reads.greatest` does not certify it (here the desiderata are enforced), naming each read, on itself
+    and on the parameters those rows bound; one without such a row states nothing."""
+    graph = attention_block()
+    d = derive_for(graph, ADAM, Assumptions(activation_alignment="independent", value_independence="1/2"))
     zero = {name for name, p in graph.params.items() if p.zero_init}
     built = solve._built(graph, d.assumptions, solve._known(graph, d), zero, {})     # the final solve's build
     assert any(isinstance(why, solve.Frozen) for _, why in built.rows) and built.frozen_reads

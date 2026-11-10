@@ -59,9 +59,9 @@ Moment propagation (means / covariances) through primitives is open; see `docs/r
 Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and
 sampled components. Certificate dimensions and split-tree values are validated before solving. Open: support-stratified
 pinning, DeepSeek-scale exploration, and Lean regional coverage (design source: `docs/research/pl_scales_parametric_lp.md`, unverified).
-(b) the frozen-row fixed point is not
-shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
-exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
+(b) the frozen-row fixed point is
+certified the greatest fixed point where its reads are 1 and its rows monotone in them (`frozen_reads`), else stated
+(narrowed: a negative read of a forward scale with an exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
 with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) closed by generated
 pruning replays checked against separately supplied base rows; accepted indexed rewrites Lean proves preserve the feasible union; (e) the router's joint-ray degeneracy under scale-invariant updates is
 derived (findings 2026-10-14); the shipped-path finite-width score-gradient sum is consistent with its
@@ -174,8 +174,10 @@ T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position ta
   - Placements leave returned extra outputs unconstrained (named only); lint re-derives once per held tied use.
   - Conflicts are computed per infeasible ray (stacked fused qkv without o: 25 filters, ~33 s, 2 distinct).
   - `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
-  - The previous-solve fixed point is stated per result (`previous solve fixed point`); show it maximal and
-    start-independent to drop the statement.
+  - The previous-solve fixed point is stated where `frozen_reads.greatest` does not certify it the greatest fixed
+    point (reads at 1, rows monotone in them); open: enforced desiderata (a non-lazy lower bound reads the held
+    divisor), solved rows a reads-on-axes build lacks (MoE: attained-change rows), reads below 1, an inexact fixed
+    point off the axes (`readout_into_stack(final_norm=True)`: coupled rules re-read no forward scale, an issue).
   - Exchange ties are split at their midpoint by probing every depth level (derive_for on hdit 3.0 → 6.5 s):
     detect them from the main solve's duals instead. Exchanges are checked only at the final coupled solves,
     resting on an exchange moving no stream (asserted). Automorphic ties take the

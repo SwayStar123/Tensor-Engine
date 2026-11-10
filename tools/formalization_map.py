@@ -545,7 +545,8 @@ ASSUMPTION_DISPOSITIONS = {
                                         "weight, `solve.unattained_gradients`) are one-sided"),
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
-                                   "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
+                                   "point is self-consistent, not shown maximal; dropped where `frozen_reads.greatest` "
+                                   "certifies the returned point the greatest fixed point (todo P0.10 (b))"),
     "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
                           "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
                           "solutions "

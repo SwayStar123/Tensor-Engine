@@ -3031,6 +3031,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.stated += exact_copies(graph)
+            _check_previous_solve(graph, assumptions, known, zero, grown, derivation)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation
         known = _known(graph, derivation)
@@ -3039,6 +3040,28 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
+
+
+def _check_previous_solve(graph: Graph, assumptions: Assumptions, known: dict[str, Mono], zero: set[str],
+                          grown: dict[str, Mono], d: Derivation) -> None:
+    """The reads the final solve took from the previous one (`Frozen` rows), re-read at the returned point: an issue
+    where they differ (no exact fixed point), and stated unless `frozen_reads.greatest` certifies the hold."""
+    from . import frozen_reads           # (it imports solve)
+    built = _built(graph, assumptions, known, zero, grown)
+    if not built.frozen_reads:
+        return
+    off = frozen_reads.mismatched(built.known_read, known, _known(graph, d))
+    if off:
+        reads = "; ".join(f"{name} at {read}, its scale at the returned point is {returned}"
+                          for name, (read, returned) in off.items())
+        d.issues.append(f"previous-solve fixed point not exact: the final solve read {reads}")
+    elif not d.enforced and frozen_reads.greatest(graph, assumptions, known, zero, grown, built):
+        return
+    fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
+                                               for kind in ("F", "T")))
+    d.stated += (fixed_point,)
+    for name in sorted(built.frozen_params):
+        d.param_stated[name] = d.param_stated.get(name, ()) + (fixed_point,)
 
 
 def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Derivation:
@@ -3601,12 +3624,6 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         for name in sorted({p for read in uncancelled for p in nearest_params(graph, read.tensor)}):
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
-    if built.frozen_reads:
-        fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
-                                                   for kind in ("F", "T")))
-        derivation.stated += (fixed_point,)
-        for name in sorted(built.frozen_params):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (fixed_point,)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})

@@ -322,7 +322,9 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     has no outer factor (against the init scale: L^1/2 outer^-1/2 times the inner rule); the stream's init scale, and
     so every gradient through it, stay at init."""
     d = derive_for(readout_into_stack(final_norm), optimizer)
-    assert d.issues == [] and d.assumptions.grown_starts == ("mid",)
+    inexact = [issue for issue in d.issues if issue.startswith("previous-solve fixed point not exact")]
+    assert bool(inexact) == final_norm and len(inexact) == len(d.issues)     # (tests/test_frozen_reads.py)
+    assert d.assumptions.grown_starts == ("mid",)
     assert d.forward["mid"] == d.forward["merge"] and d.forward["merge"].get("outer") == Fraction(-1, 2)
     assert d.params["mid.down"].mu.get("outer") == 0
     assert d.params["mid.down"].mu.get("inner") == (-1 if optimizer is ADAM else Fraction(-1, 2))

@@ -1,4 +1,8 @@
 # Done
+- **Previous-solve fixed point re-read and certified (task 117, 2026-11-10).** The final solve's held reads are
+  re-read at the returned point (an issue where they differ; `readout_into_stack(final_norm=True)` is exact only on the
+  axes), and `frozen_reads.greatest` proves the returned point the greatest fixed point where every read is 1 and the
+  rows, built with each read on a formal axis, are monotone in them. Derivation grid: 93 -> 29 models, 190 -> 25 uses.
 - **P40 / P41 acted on (task 114b, 2026-11-10).** `tested-use noncancellation`'s universal reading was false
   (Pr(y=0)=1/2): restated as the root second moment and a fixed probability under named hypotheses. Covariance P_eff
   is a sign update's only for Gaussian coordinates (tanh, ReLU, GELU err both ways and in sign). Attainment,
