@@ -209,15 +209,15 @@ def test_derivative_needs_noncancellation():
 
 
 def _keys_softmax(logits: str):
-    """A growing-key softmax pooling trained values; its logits trained, data, a frozen map of data, or trained behind
-    a stop_gradient."""
+    """A growing-key softmax pooling trained values; its logits trained, data, a frozen map of data, a stop_gradient of
+    the trained embedding (stepped through the values), or a stop_gradient of a map of data stepped nowhere else."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     h = g.linear(g.input("tokens", vocab), d, "embed")
-    source = g.input("raw", vocab) if logits == "frozen" else h
+    source = g.input("raw", vocab) if logits in ("frozen", "never") else h
     scores = g.input("scores", heads, encoding="dense") if logits == "data" else g.linear(source, heads, "W_score")
-    if logits == "cut":
+    if logits in ("cut", "never"):
         scores = g.stop_gradient(scores, "detached")
     pooled = g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "pool")
     g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"))
@@ -226,7 +226,8 @@ def _keys_softmax(logits: str):
     return g
 
 
-@pytest.mark.parametrize("logits, stated", [("trained", True), ("data", False), ("frozen", False), ("cut", False)])
+@pytest.mark.parametrize("logits, stated", [("trained", True), ("data", False), ("frozen", False), ("cut", True),
+                                            ("never", False)])
 def test_rate_needs_trained_logits(logits, stated):
     assert (KEY_COUNT_SCORE_RATE in derive_for(_keys_softmax(logits), SGD).stated) is stated
 
