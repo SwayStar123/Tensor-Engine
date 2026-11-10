@@ -97,21 +97,28 @@ def leading(counts) -> Mono | None:
     return next((c for c in counts if all(other.le(c) for other in counts)), None)
 
 
-def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
-    """The graph-input count a growing declaration about ``tensors``' data is stated at. With one input count in the
-    graph, that count (no other count to relate it to: a fixed-count graph may declare a longer one's P_eff); else the
-    one upstream input count that can hold ``declared`` (P_eff <= count), refusing when none or several can."""
+def upstream_counts(graph, tensors, known=None) -> set[Mono]:
+    """The position counts of the graph inputs ``tensors`` are computed from."""
     from .graph import Graph
+    sources = [x for x in tensors if x.producer is None]
+    sources += [x for op in Graph.upstream_ops(tuple(tensors)) for x in op.inputs if x.producer is None]
+    return {count(graph, x, known) for x in sources}
+
+
+def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
+    """The graph-input count a growing P_eff declaration about ``tensors``' data is stated at. With one input count in
+    the whole graph (growing, fixed or incomparable to ``declared``), that count: no other count to relate it to, so a
+    fixed-count graph may declare a longer one's P_eff and P_eff(use) may exceed P_use; keyed on the whole graph, so an
+    unrelated input at another count can turn this into a refusal. Else the one upstream count that can hold
+    ``declared`` (P_eff <= count), refusing when none or several can."""
     every = {count(graph, x, known) for x in graph.tensors.values() if x.producer is None}
     if len(every) == 1:
         return next(iter(every))
-    sources = [x for x in tensors if x.producer is None]
-    sources += [x for op in Graph.upstream_ops(tuple(tensors)) for x in op.inputs if x.producer is None]
-    counts = {count(graph, x, known) for x in sources}
+    counts = upstream_counts(graph, tensors, known)
     holding = {c for c in counts if declared.le(c)}
     names = sorted(x.name for x in tensors)
     if not holding:
-        raise ValueError(f"the declared {declared} exceeds every graph-input position count upstream of {names} "
+        raise ValueError(f"the declared {declared} is not <= any graph-input position count upstream of {names} "
                          f"({sorted(map(str, counts))}); declare this use's own count")
     if len(holding) > 1:
         raise ValueError(f"transporting the declared {declared} needs one graph-input position count to state it at; "
@@ -122,7 +129,8 @@ def anchor(graph, tensors, declared: Mono, known=None) -> Mono:
 def transported(declared: Mono, use: Mono, data) -> Mono:
     """A declared P_eff at the inputs' ``data()`` positions read at a use's: equicorrelated positions
     (claims.EQUICORRELATED_SUM, K_eff = min(K, 1 / rho)) merged ``data / use`` at a time keep declared x use / data
-    independent ones, at least min(1, use), and at most ``use`` (``declared <= data``, `anchor`). Added positions may be
+    independent ones, at least min(1, use), and in a graph of several input counts at most ``use`` (there
+    ``declared <= data``, `anchor`). Added positions may be
     copies (no new independent ones) or independent coordinates (proportionally more): no primitive records which, so
     growth refuses; a fixed declaration needs no anchor."""
     floor = mono_min([ONE, use])
@@ -136,9 +144,16 @@ def transported(declared: Mono, use: Mono, data) -> Mono:
 
 
 def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
-    """Declared hard uses at the inputs' positions moved to ``x``'s over the ``span`` one use reads, uncapped: every
-    position, copy or not, is one more term of the sum; at least one."""
-    return mono_max([ONE, declared + count(graph, x, known) - span - anchor(graph, (x,), declared, known)])
+    """Declared hard uses at ``x``'s upstream input count moved to ``x``'s over the ``span`` one use reads, uncapped:
+    every position, copy or not, is one more term of the sum; at least one. Hard uses count external axes (batch,
+    steps) too, so they may exceed the positions: of several upstream counts the one that holds them, else refused."""
+    counts = upstream_counts(graph, (x,), known)
+    if len(counts) > 1:
+        counts = {c for c in counts if declared.le(c)}
+    if len(counts) != 1:
+        raise ValueError(f"moving the declared hard uses {declared} to {x.name}'s positions needs one upstream "
+                         f"graph-input count to state them at; it has {sorted(map(str, upstream_counts(graph, (x,))))}")
+    return mono_max([ONE, declared + count(graph, x, known) - span - next(iter(counts))])
 
 
 def bind(graph) -> None:

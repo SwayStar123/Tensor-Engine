@@ -279,7 +279,9 @@ def test_cross_attention_over_an_independent_memory_axis_matches_its_substitutio
     assumptions = Assumptions(gradient_scale=gradient_scale)
     actual = derive_for(_cross_attention(Mono.of(keys=1)), ADAM, assumptions)
     expected = derive_for(_cross_attention(Mono.of(queries=2)), ADAM, assumptions)
-    assert actual.issues == expected.issues     # attend's data-law Gram upper bound (master), the same on both
+    assert actual.issues == expected.issues     # attend's data-law Gram upper bound, the same on both
+    gram, = actual.issues
+    assert gram.startswith("attended: attend reads") and "whose features grow: their Gram across positions" in gram
 
     def on_ray(m):
         return Mono.of(width=m.at({"width": 1}), queries=m.at({"queries": 1, "keys": 2}))
@@ -293,6 +295,31 @@ def test_a_growing_declaration_over_inputs_of_several_counts_refuses():
     graph = _cross_attention(Mono.of(queries=2), positions=Mono.of(queries=1))
     with pytest.raises(ValueError, match="needs one graph-input position count"):
         derive_for(graph, ADAM)
+
+
+@pytest.mark.parametrize("uses", [Mono.of(batch=1), Mono.of(batch=1, queries=1), Mono.of(queries=2)])
+def test_hard_uses_move_with_their_upstream_count_whatever_the_build_order(uses):
+    """Hard uses count external axes too, so they may exceed the positions; each use reads its own upstream count, so
+    a use directly on an input keeps the declaration and the build order changes nothing."""
+    queries, keys = Mono.of(queries=1), Mono.of(keys=1)
+
+    def build(memory_first):
+        graph = Graph(seq=queries, uses=uses)
+        width = graph.dim("w", width=1)
+
+        def memory():
+            source = graph.input("memory", width, encoding="dense")
+            source.layout = ("batch", keys, width)
+            graph.linear(source, width, "W_m")
+
+        if memory_first:
+            memory()
+        graph.linear(graph.input("x", width, encoding="dense"), width, "W_x")
+        if not memory_first:
+            memory()
+        return {op.output.name: op.attrs["uses"] for op in graph.ops if op.param is not None}
+
+    assert build(True) == build(False) == {"W_m": uses, "W_x": uses}
 
 
 def test_a_declaration_no_upstream_input_count_can_hold_refuses():
