@@ -28,8 +28,8 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
-                   same_axes, visible_counts, weight_gradient)
+from .base import (NONNEGATIVE, MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
+                   gradient_formed, same_axes, visible_counts, weight_gradient)
 from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
@@ -139,6 +139,9 @@ class SinkSoftmax(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return d[0] or dp
+
+    def entry_floor(self, op, floors):
+        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
