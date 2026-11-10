@@ -49,7 +49,7 @@ refuted. #148's widened box was valid, only loose. Gate 1a.1, same CPU pilots, #
 (plug-in 28 → 24); DeepSeek's expected count 17419 → 8599 at an 1800-seed pilot (plug-in 9304 → 4596). The
 two-cone statistic does not depend on the normaliser, so the pilot serves a's t-test and the count only. At Llama's
 7-seed pilot the 95 % bound is ~10× the plug-in: χ² and delta-method bounds on the pilot's covariance and curve set the
-count (14 / 28 / 56-seed pilots: 84 / 52 / 40), so each registered pilot now minimises pilot + count (Llama 27 + 56 = 83, DeepSeek 2373 + 7995). Gate 2.1: P38's own Bonferroni contrast-box gate passes 0 / 500
+count (14 / 28 / 56-seed pilots: 84 / 52 / 40), so each registered pilot now minimises pilot + count (Llama 40 + 68 = 108, DeepSeek 22364 + 8415 = 30 779 under the exact count bound of 2026-11-10). Gate 2.1: P38's own Bonferroni contrast-box gate passes 0 / 500
 drift-0 draws at 16 seeds where the t reach passes 0.12–0.33, and its joint sign-flip refinement's critical count at
 the true means equals Bonferroni's 15 / 16 in every draw (no gain). Shipped instead: P38's certified signs on #148's
 reach tests, OR-ed per width with the t reach at (0.045, 0.005); level ≤ 0.05 under any divergence (measured 0.000 at

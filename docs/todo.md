@@ -8,11 +8,12 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Now: the library path and the release
 
 - **27 Release gate 1a.1.** Both release models must pass on their merits before JUPITER. → `research/release_gate.md`
-  - Llama: registered 27-seed pilot minimising pilot + count (expected count 56, total 83). → PROTOCOL change log
+  - Llama: registered 40-seed pilot (planned count 68, total 108). → PROTOCOL change log
     2026-11-10 (pilot size)
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
     (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its straddling decay rows
-    get a registered 2373-seed pilot (expected count 7995, ≈ 0.36 GPU-h with the gate; PROTOCOL change log 2026-11-10,
+    get a registered 22364-seed pilot (expected count 8415, ≈ 1.1 GPU-h with the gate; set by Engine keymask_1's decayed
+    mean ≈ 0.02 per seed inside K: resolving it is the registered rule, the user's to revisit; PROTOCOL change log 2026-11-10,
     pilot size); its conformance count needs a pilot in more than 15 GB. P37's Gram restriction (Lemma 13,
     implied by PATH_MIX) would shrink K further (an SDP per β), not implemented.
   - Gate 2.1 (PROTOCOL "Gate 2.1, size and power"): 16 compared seeds registered (user, 2026-11-09); local C⁰

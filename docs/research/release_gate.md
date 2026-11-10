@@ -20,7 +20,7 @@ The rule (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction 
 derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
 2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
 (`slurm/coord_chain.sh`); the current counts from CPU pilots are PROTOCOL change log 2026-11-09, exact gate null
-and 2026-11-10, pilot size (registered pilots minimise pilot + count: Llama 27 + 56, DeepSeek 2373 + 7995).
+and 2026-11-10, pilot size (registered pilots minimise pilot + count: Llama 40 + 68, DeepSeek 22364 + 8415).
 - Open (user, 2026-11-04: recorded, nothing changed): (i) the count is an upper 95 % confidence bound over the
   pilot's sampling error (PROTOCOL change log 2026-11-07, count bound; the plug-in undercounts in about half of
   pilots); measured on #148's gate, it was undetermined in 93 % of simulated 6-seed Llama pilots, finite in 94 % at
