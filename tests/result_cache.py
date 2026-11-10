@@ -52,10 +52,8 @@ UNKEYED = {     # options that select, schedule or report; every other option is
 RECORDER: result_record.Recorder | None = None
 OWNER = None        # the config of the run that installed the recorder (not a run inside one of its tests)
 CACHE = pytest.StashKey["Cache"]()
-FRESH_SEED: list = []     # torch's global seed before the first test
 REASON = pytest.StashKey[str]()
-EARLIER = pytest.StashKey[str]()     # digest of the node ids before the test in its file, in this run
-FIRST = result_record.source_index.digest("")     # that digest for a file's first test
+START = pytest.StashKey[str]()     # `start_digest` of the test in this run
 
 
 def environment(config) -> dict:
@@ -145,13 +143,14 @@ class Cache:
         self.worker = getattr(config, "workerinput", None)
         self.verify = config.getoption("result_cache_verify")
         self.decisions: dict[str, str] = {}
-        self.starts: dict[str, str] = {}        # node id of a hit -> its record's `start_digest`
+        self.starts: dict[str, str] = {}        # node id of a hit -> its record's "settings|start" (settings: at a file's first)
         self.reasons: Counter = Counter()
         self.details: dict[str, Counter] = {}
         self.entries = []           # (node id, outcome, flags, start, bits) of the tests this process ran
         self.phases: dict[str, dict] = {}
         self.collected: dict[str, result_record.Record] = {}
-        self.ran_files: set[str] = set()       # the test files of which a test ran (their later tests run too)
+        self.whole: dict[str, bool] = {}        # test file -> whether all of it is reused (else all of it runs)
+        self.reusable: set[str] = set()         # the tests reused (in a verify run: that would have been)
         self.hidden = []
         self.store = None
         self.segments: list[Segment] = []
@@ -268,9 +267,7 @@ def pytest_runtest_setup(item):
     """In every run, plain or not: torch's global generator starts each test in its state in a fresh process (it is
     deterministic per process, so otherwise set by the tests of other files the worker ran before)."""
     if (torch := sys.modules.get("torch")) is not None:
-        if not FRESH_SEED:
-            FRESH_SEED.append(torch.initial_seed())
-        torch.default_generator.manual_seed(FRESH_SEED[0])
+        torch.default_generator.manual_seed(torch.Generator().initial_seed())    # torch's default seed, a constant
 
 
 class FileSettings:
@@ -330,21 +327,24 @@ def pytest_report_header(config):
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
-    """Note each test's earlier tests of its file (in this run's final order); a verify-hits run keeps only hits."""
+    """Note each test's start (its markers, the earlier tests of its file in this run's final order), and which files
+    are reusable whole: every test a hit from the same start (a verify-hits run keeps only those files)."""
     if CACHE not in config.stash:
         return
-    earlier: dict[str, list] = {}
+    cache, earlier = config.stash[CACHE], {}
     for item in items:
         before = earlier.setdefault(str(item.path), [])
-        item.stash[EARLIER] = result_record.source_index.digest("\n".join(before))
+        item.stash[START] = start_digest(item, before)
         before.append(item.nodeid)
-    if config.stash[CACHE].verify != "hits":
+        recorded = cache.starts.get(item.nodeid, "|").split("|")[1]
+        whole = cache.decisions.get(item.nodeid) == HIT and recorded == item.stash[START]
+        cache.whole[str(item.path)] = cache.whole.get(str(item.path), True) and whole
+    if cache.verify != "hits":
         return
-    decisions = config.stash[CACHE].decisions
-    dropped = [item for item in items if decisions.get(item.nodeid) != HIT]
+    dropped = [item for item in items if not cache.whole[str(item.path)]]
     if dropped:
         config.hook.pytest_deselected(items=dropped)
-    items[:] = [item for item in items if decisions.get(item.nodeid) == HIT]
+    items[:] = [item for item in items if cache.whole[str(item.path)]]
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -436,13 +436,6 @@ class Recording:
             self.cache.collected[str(collector.path)] = record
             self.leaked(before, f"collecting {collector.nodeid}")
 
-    def pytest_collectreport(self, report):
-        """In a verify run, a module that fails to collect while it holds would-be hits hides their failure."""
-        cache = self.cache
-        if cache.verify and report.failed and any(nodeid.startswith(report.nodeid + "::")
-                                                  for nodeid, verdict in cache.decisions.items() if verdict == HIT):
-            cache.hidden.append(f"collection of {report.nodeid}")
-
     def leaked(self, before, what):
         """Report a frame that left process-wide settings or the environment changed. A later test reads such state
         safely: its reuse needs its recorded starting settings, and a variable a frame wrote links the writer."""
@@ -453,20 +446,25 @@ class Recording:
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_protocol(self, item, nextitem):
-        cache = self.cache
+        cache, path = self.cache, str(item.path)
         reason = cache.decisions.get(item.nodeid, "no record")
         before = result_record.State()
-        start = start_digest(item, before)
-        if reason == HIT and not cache.verify and str(item.path) in cache.ran_files:
-            reason = "an earlier test of its file ran"
-        elif reason == HIT and cache.starts[item.nodeid] != start:
-            reason = "start differs: the settings, markers or earlier tests of its file"
+        result_record.START.update(before.random)
+        first = item.stash[START] == start_digest(item, [])
+        settings = before.settings_digest() if first else "-"
+        if first and cache.whole.get(path) and cache.starts[item.nodeid].split("|")[0] != settings:
+            cache.whole[path] = False       # decided at its first test, before any of the file is reused
+            reason = "start differs: the settings at its file's start"
+        if reason == HIT and not cache.whole.get(path):
+            reason = "start differs: its markers or the tests before it" if cache.starts[item.nodeid].split("|")[1] \
+                != item.stash[START] else "another test of its file runs"
+        if reason == HIT:
+            cache.reusable.add(item.nodeid)
         reused = reason == HIT and not cache.verify
         cache.count(reason)
         item.stash[REASON] = HIT if reused else "runs"     # a verify run runs its would-be hits
         if reused:
             return (yield)
-        cache.ran_files.add(str(item.path))
         record = RECORDER.push(result_record.Record())
         try:
             return (yield)
@@ -485,13 +483,13 @@ class Recording:
             if flags:
                 cache.entries.append((item.nodeid, "untrackable", "; ".join(sorted(flags)), "", 0))
             elif outcome is not None:
-                cache.entries.append((item.nodeid, outcome, "", start, bits))
+                cache.entries.append((item.nodeid, outcome, "", f"{settings}|{item.stash[START]}", bits))
 
     def pytest_runtest_logreport(self, report):
         cache = self.cache
         cache.phases.setdefault(report.nodeid, {})[report.when] = (
             "xfail" if hasattr(report, "wasxfail") else report.outcome)
-        if report.failed and cache.decisions.get(report.nodeid) == HIT:
+        if report.failed and report.nodeid in cache.reusable:
             cache.hidden.append(report.nodeid)
 
     @pytest.hookimpl(wrapper=True)
@@ -508,16 +506,19 @@ class Recording:
                 RECORDER.watch(f"fixture {fixturedef.argname} {id(fixturedef)}", fixturedef.cached_result[0])
 
 
-def start_digest(item, state) -> str:
-    """What a test starts from besides its recorded pieces: its markers (hooks may add them), the earlier tests of its
-    file in this run, and, for a file's first test, the process-wide settings. A later test is reused only after every
-    earlier one of its file was (the same ones as recorded), so it starts from the state those leave from that start;
-    its own settings then differ only by what the file's fixtures, set up in the recorded run, still hold."""
-    marks = [(mark.name, [a if isinstance(a, (str, int, float, bool, type(None))) else type(a).__name__
-                          for a in (*mark.args, *sorted(mark.kwargs.items()))]) for mark in item.iter_markers()]
-    first = item.stash[EARLIER] == FIRST
-    return result_record.source_index.digest(repr((state.settings_digest() if first else None, marks,
-                                                   item.stash[EARLIER])))
+def start_digest(item, before) -> str:
+    """What a test starts from besides its recorded pieces and its file's starting settings: its markers (hooks may
+    add them; arguments and keywords with their values) and the node ids before it in its file (``before``)."""
+    marks = [(mark.name, _marker_value(mark.args), _marker_value(sorted(mark.kwargs.items())))
+             for mark in item.iter_markers()]
+    return result_record.source_index.digest(repr((marks, before)))
+
+
+def _marker_value(value):
+    """``value`` with every part that is not a plain constant replaced by its type's name (no object addresses)."""
+    if isinstance(value, (list, tuple)):
+        return [_marker_value(part) for part in value]
+    return value if isinstance(value, (str, int, float, bool, type(None))) else type(value).__name__
 
 
 def outcome_of(phases: dict) -> str | None:

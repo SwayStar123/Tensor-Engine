@@ -12,8 +12,8 @@ A record is a set of pieces (`tests.source_index`), each with its content hash:
     changed in an earlier frame, a file an earlier frame wrote.
 What cannot be recorded makes the test untrackable (a flag): a subprocess (unless declared, `declared`), the network,
 the clock read by repository code, an unseeded random source, a file another process wrote under the run's temporary
-directory. A frame's flags reach the frames that link it (fixtures, imports, collections) and the readers of a cache
-entry computed while the flag was raised; state another frame left brings that frame's pieces, not its flags.
+directory. A frame's flags reach every frame that reads what it left (state, files, variables, fixtures, imports); a
+cache entry brings the flags raised while it was computed.
 """
 import atexit
 import collections
@@ -30,6 +30,7 @@ import threading
 import time
 import weakref
 from pathlib import Path
+import types
 from types import ModuleType
 
 from tests import source_index
@@ -45,7 +46,9 @@ EARLY = frozenset({"tests/__init__.py"})    # imported before recording can begi
 TOOL = 3
 EVENTS = sys.monitoring.events
 DISABLE = sys.monitoring.DISABLE
-SIZED = 100
+SIZED = 256
+DEPTH = 3
+ARRAY_BYTES = 1 << 20
 CONTAINERS = (dict, list, set, collections.deque, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 SPAWNS = {"subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
           "pty.spawn"}
@@ -53,7 +56,7 @@ NETWORK = {"socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.send
 WATCHED = {"os.listdir", "os.scandir", "os.rename", *SPAWNS, *NETWORK}
 UNTRACKED_ENVIRONMENT = ("PYTEST_", "PY_COLORS", "RESULT_CACHE_")    # set per worker and test by pytest, xdist, this
 SHELL_VARIABLES = {"_", "OLDPWD", "PWD", "SHLVL"}         # the shell's bookkeeping (the working directory is a setting)
-SECRET = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL", re.IGNORECASE)   # recorded by presence, never value
+SECRET = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL", re.IGNORECASE)   # never hashed: reading one is a flag
 CLOCKS = ("time", "time_ns", "perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns")
 LOCAL_CLOCKS = {"localtime": 0, "gmtime": 0, "ctime": 0, "asctime": 0, "strftime": 1}   # read the clock without a time
 WRITE = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
@@ -569,6 +572,9 @@ class Recorder:
                     top.environment[key] = None
                     if writer is not top:
                         top.fills.add(_handed_by(writer))
+                elif SECRET.search(key):        # its value is not hashed, so a change of it would not be seen
+                    top.environment[key] = None
+                    recorder.flag("reads a secret-named variable")
                 else:
                     with recorder.quiet():
                         top.environment[key] = environment_digest(key)
@@ -606,11 +612,13 @@ class Recorder:
     def _statting(self, stat):
         @functools.wraps(stat)
         def recorded(path, *args, **kwargs):
+            result = stat(path, *args, **kwargs)
             if (self.stack and not self.busy and isinstance(path, (str, bytes, os.PathLike))
-                    and (rel := relative(path)) is not None and ("s", rel) not in self.stack[-1].reads
-                    and _caused_by_repo()):
-                self.read_input("s", rel)
-            return stat(path, *args, **kwargs)
+                    and (rel := relative(path)) is not None and _caused_by_repo()):
+                if ("s", rel) not in self.stack[-1].reads:
+                    self.read_input("s", rel)
+                return _Timed(result, self)
+            return result
         return recorded
 
     def _clock(self, clock, position=None):
@@ -698,15 +706,16 @@ class Recorder:
                 else:
                     roots |= {("b", rel, name) for name in at[1]} or {("e", rel)}
         bits, flags = self.pieces.closure(roots), set(record.flags)
-        # (record, whether its flags count): links bring flags, what other frames left (fills, module state) does not
+        # (record, whether its flags count): a cache entry brings the flags raised computing it (added on read), every
+        # other link and hand-off (module state, fixture values, files, environment variables) its frame's flags
         pending = [(other, True) for other in record.links]
-        pending += [(filler, False) for fills in list(record.fills) for filler in list(fills.records)]
-        pending += [(filler, False) for owner in record.watching for filler in self.module_fills.get(owner, {}).values()]
-        merged, touched = {id(record)}, 0
+        pending += [(filler, fills.handed) for fills in list(record.fills) for filler in list(fills.records)]
+        pending += [(filler, True) for owner in record.watching for filler in self.module_fills.get(owner, {}).values()]
+        merged, touched = {(id(record), True), (id(record), False)}, 0
         while pending:
             for other, flagged in pending:
-                if id(other) not in merged or flagged:
-                    merged.add(id(other))
+                if (id(other), flagged) not in merged:
+                    merged.add((id(other), flagged))
                     other_bits, other_flags = self._close(other)
                     bits |= other_bits
                     flags |= other_flags if flagged else set()
@@ -721,8 +730,8 @@ class Recorder:
                     bits |= 1 << self.pieces.bit(("f", rel, file_digest(rel)))
                 if rel in self.imports:
                     pending.append((self.imports[rel], True))
-                pending += [(filler, False) for filler in self.module_fills.get(rel, {}).values()
-                            if id(filler) not in merged]
+                pending += [(filler, True) for filler in self.module_fills.get(rel, {}).values()
+                            if (id(filler), True) not in merged]
         if running:
             record.closure = None
             return bits, frozenset(flags)
@@ -740,16 +749,52 @@ def declared(sources):
 
 
 class Fills:
-    """The frames that computed a cache's entries, and the flags raised while computing them."""
-    __slots__ = ("records", "flags")
+    """The frames that computed a cache's entries and the flags raised while computing them, or (``handed``) the frame
+    that handed a file or an environment variable on, all of whose flags travel with it."""
+    __slots__ = ("records", "flags", "handed")
 
-    def __init__(self):
+    def __init__(self, handed=False):
         self.records: list[Record] = []
         self.flags: set[str] = set()
+        self.handed = handed
+
+
+class _Timed:
+    """A repository file's stat result: its times, read by repository code, are not a recorded input (they differ per
+    checkout), so reading one is a flag."""
+    __slots__ = ("result", "recorder")
+    TIMES = (7, 8, 9)
+
+    def __init__(self, result, recorder):
+        self.result, self.recorder = result, recorder
+
+    def __getattr__(self, name):
+        if name.startswith(("st_atime", "st_mtime", "st_ctime", "st_birthtime")):
+            self._read_time()
+        return getattr(self.result, name)
+
+    def __getitem__(self, index):
+        if index in self.TIMES or isinstance(index, slice):
+            self._read_time()
+        return self.result[index]
+
+    def __iter__(self):
+        self._read_time()
+        return iter(self.result)
+
+    def __len__(self):
+        return len(self.result)
+
+    def __repr__(self):
+        return repr(self.result)
+
+    def _read_time(self):
+        if self.recorder.stack and not self.recorder.busy and _called_from_repo(sys._getframe(2)):
+            self.recorder.flag("reads a file time")
 
 
 def _handed_by(writer: Record) -> Fills:
-    handed = Fills()
+    handed = Fills(handed=True)
     handed.records.append(writer)
     return handed
 
@@ -791,32 +836,50 @@ def _initializing(namespace) -> bool:
     return bool(getattr(namespace.get("__spec__"), "_initializing", False))
 
 
-def _fingerprint(value, namespace) -> tuple:
-    """What a change of a module global (or a fixture's value) changes, besides its identity: a container's length, its
-    items' lengths and the identities of its first ``SIZED`` items; a class's attributes (in its own module); a
-    repository object's attributes."""
+def _fingerprint(value, namespace, depth=DEPTH):
+    """What a change of a module global (or a fixture's value) changes, besides its identity, ``DEPTH`` levels deep:
+    a container's items (keys too), a tuple's, an object's attributes (a class's: in its own module), a tensor's
+    in-place version, an array's bytes (a larger array: a fresh token, so every frame that may have changed it is
+    charged). Past the depth, or in a container of more than ``SIZED`` items, an item is its identity."""
     kind = _kind(type(value))
     if kind == "container":
-        items = list(itertools.islice(value.values() if isinstance(value, (dict, weakref.WeakValueDictionary))
-                                      else value, SIZED))
-        return len(value), tuple(len(item) if _kind(type(item)) == "container" else id(item) for item in items)
-    if kind == "class" and value.__module__ == namespace.get("__name__"):
-        return tuple(map(id, vars(value).values()))
-    if kind == "instance" and hasattr(value, "__dict__"):
-        return tuple(map(id, itertools.islice(vars(value).values(), SIZED)))
-    return ()
+        pairs = value.items() if isinstance(value, (dict, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)) \
+            else enumerate(value) if not isinstance(value, set) else ((0, item) for item in value)
+        inner = depth > 1 and len(value) <= SIZED
+        return len(value), tuple((id(key), _fingerprint(item, namespace, depth - 1) if inner else id(item))
+                                 for key, item in pairs)
+    if kind == "tuple":
+        return tuple(_fingerprint(item, namespace, depth - 1) if depth > 1 else id(item) for item in value)
+    if kind == "class":
+        own = value.__module__ == namespace.get("__name__")
+        return tuple(map(id, vars(value).values())) if own else id(value)
+    if kind == "tensor":
+        return id(value), value._version
+    if kind == "array":
+        return (value.shape, str(value.dtype), hashlib.sha256(value.tobytes()).hexdigest()[:20]) \
+            if value.nbytes <= ARRAY_BYTES else object()     # a new token each look: every frame may have changed it
+    if kind == "object" and depth > 1:
+        return tuple((name, _fingerprint(item, namespace, depth - 1))
+                     for name, item in itertools.islice(vars(value).items(), SIZED))
+    return id(value)
 
 
 @functools.cache
-def _kind(kind: type) -> str | None:
-    """How a global of type ``kind`` is tracked: a container, a class, an instance of a repository class, or not."""
+def _kind(kind: type) -> str:
+    """How a value of type ``kind`` is fingerprinted (`_fingerprint`)."""
     if issubclass(kind, CONTAINERS):
         return "container"
+    if issubclass(kind, (tuple, frozenset)):
+        return "tuple"
     if issubclass(kind, type):
         return "class"
-    defined = getattr(sys.modules.get(getattr(kind, "__module__", "")), "__file__", None) or ""
-    repository = not issubclass(kind, (ModuleType, functools.partial)) and relative(defined) is not None
-    return "instance" if repository else None
+    if kind.__module__.split(".")[0] == "torch" and kind.__name__ in ("Tensor", "Parameter"):
+        return "tensor"
+    if kind.__module__ == "numpy" and kind.__name__ == "ndarray":
+        return "array"
+    plain = not issubclass(kind, (ModuleType, functools.partial, types.FunctionType, types.BuiltinFunctionType,
+                                  types.MethodType)) and hasattr(kind, "__dict__") and "__dict__" in dir(kind)
+    return "object" if plain else "opaque"
 
 
 _MISSING = object()
@@ -899,11 +962,10 @@ class State:
             self._read()
 
     def _read(self):
-        import numpy
         self.settings = Settings().portable()
         self.environment = environment_digest("*")
-        self.random = (random.getstate(), numpy.random.get_state(legacy=False))
-        self.seeds = SEEDS[0]
+        self.random = {name: state() for name, state in GENERATORS.items()}
+        self.seeds = dict(SEEDS)
 
     def settings_digest(self) -> str:
         return source_index.digest(repr(sorted(self.settings.items())))
@@ -923,12 +985,26 @@ def _portable(path: str) -> str:
 
 def random_flags(before: State, after: State) -> set[str]:
     """``{"draws from an unseeded global generator"}`` when the test advanced python's or numpy's global generator
-    without seeding it."""
-    drew = before.random[0] != after.random[0] or not _same(before.random[1], after.random[1])
-    return {"draws from an unseeded global generator"} if drew and SEEDS[0] == before.seeds else set()
+    without having seeded that generator before its first draw."""
+    drew = [name for name in GENERATORS if not _same(before.random[name], after.random[name])
+            and after.seeds[name] == before.seeds[name]]
+    return {"draws from an unseeded global generator"} if drew else set()
 
 
-SEEDS = [0]     # calls of a global generator's seed function so far
+def _python_state():
+    return random.getstate()
+
+
+def _numpy_state():
+    import numpy
+    return numpy.random.get_state(legacy=False)
+
+
+GENERATORS = {"random": _python_state, "numpy": _numpy_state}
+SEEDS = dict.fromkeys(GENERATORS, 0)    # seedings of each global generator done before it was drawn from in a test
+START: dict = {}        # each global generator's state when the running test started
+
+
 def _same(a, b) -> bool:
     import numpy
     if isinstance(a, dict):
@@ -936,12 +1012,13 @@ def _same(a, b) -> bool:
     return bool(numpy.array_equal(a, b)) if isinstance(a, numpy.ndarray) else a == b
 
 
-def _seeding(seed, depth=1, counted=False):
-    """``seed`` (``counted``: of a global generator); with no seed (fresh randomness) flagged when repository code asked
-    for it."""
+def _seeding(seed, depth=1, generator=None):
+    """``seed`` (of the global ``generator``: counted when nothing was drawn from it in the test before); with no seed
+    (fresh randomness) flagged when repository code asked for it."""
     @functools.wraps(seed)
     def seeding(*args, **kwargs):
-        SEEDS[0] += counted
+        if generator is not None and generator in START and _same(GENERATORS[generator](), START[generator]):
+            SEEDS[generator] += 1
         fresh = (args[depth - 1] if len(args) >= depth else kwargs.get("a", kwargs.get("seed"))) is None
         caller = sys._getframe(1)
         if caller.f_code.co_name == "__init__" and caller.f_code.co_filename == random.__file__:
@@ -953,14 +1030,14 @@ def _seeding(seed, depth=1, counted=False):
 
 
 def patch_seeds():
-    """Count every seeding of python's and numpy's global generators and flag fresh (unseeded) randomness. Called once
+    """Count the seedings of python's and numpy's global generators and flag fresh (unseeded) randomness. Called once
     torch is imported with its thread count (importing it here first would give every xdist worker all the cores'
     threads)."""
     import numpy
     import torch
     import uuid
-    random.seed = _seeding(random.seed, counted=True)
-    numpy.random.seed = _seeding(numpy.random.seed, counted=True)
+    random.seed = _seeding(random.seed, generator="random")
+    numpy.random.seed = _seeding(numpy.random.seed, generator="numpy")
     random.Random.seed = _seeding(random.Random.seed, depth=2)
     numpy.random.default_rng = _seeding(numpy.random.default_rng)
     uuid.uuid4 = RECORDER._unseeded(uuid.uuid4)

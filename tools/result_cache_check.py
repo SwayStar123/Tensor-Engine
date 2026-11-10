@@ -15,7 +15,8 @@ come from a full run of the same tree with the same pytest arguments.
 
 ``isolate`` records every test file again alone in a fresh process (and ``--tests`` sampled tests each alone): what a
 test depends on when nothing ran before it must be within what the full run recorded for it, else state another test
-left hid a dependency.
+left hid a dependency; and a test that passed in the full run must pass alone, else it needs state another test
+leaves (order-dependent: a cached run that skips that test changes its outcome).
 """
 import argparse
 import ast
@@ -258,24 +259,50 @@ def isolate(args, pytest_args) -> int:
 
     def alone(number_target):
         number, target = number_target
-        store = work / "stores" / str(number)
-        if not any(store.rglob("*.npz")):       # a rerun resumes: a target recorded before is not run again
+        store, report = work / "stores" / str(number), work / "reports" / f"{number}.xml"
+        if not report.is_file():        # a rerun resumes: a target run before is not run again
             subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",  # an empty store: all record
-                            "--basetemp", str(work / "bt" / str(number)), *pytest_args, target], cwd=ROOT,
-                           env={**env, "RESULT_CACHE_STORE": str(store)}, capture_output=True)
-        return target, pieces_by_test(store)
+                            "--basetemp", str(work / "bt" / str(number)), f"--junitxml={report}", *pytest_args,
+                            target], cwd=ROOT, env={**env, "RESULT_CACHE_STORE": str(store)}, capture_output=True)
+        return target, pieces_by_test(store), outcomes(report)
 
-    missing = {}
+    missing, unlike = {}, {}
     with ThreadPoolExecutor(args.jobs) as pool:
-        for target, recorded in pool.map(alone, enumerate([*files, *sampled])):
+        for target, recorded, alone_outcomes in pool.map(alone, enumerate([*files, *sampled])):
             for nodeid, pieces in recorded.items():
                 if nodeid in full and (extra := pieces - full[nodeid]):
                     missing[f"{nodeid} (alone: {target})"] = sorted(str(key) for key, _ in extra)[:5]
+            expected = [n for n in full if n == target or n.split("::")[0] == target]
+            for nodeid in expected:     # it passed in the full run: alone it passes too, or it needs another's state
+                if alone_outcomes.get(nodeid) != "passed":
+                    unlike[f"{nodeid} (alone: {target})"] = alone_outcomes.get(nodeid, "missing")
             print(json.dumps({"target": target, "tests": len(recorded)}), flush=True)
     for nodeid, extra in missing.items():
         print(json.dumps({"incomplete": nodeid, "missing": extra}))
-    print(json.dumps({"files": len(files), "tests alone": len(sampled), "incomplete records": len(missing)}))
-    return 1 if missing else 0
+    for nodeid, outcome in unlike.items():
+        print(json.dumps({"passes only after other tests": nodeid, "alone": outcome}))
+    print(json.dumps({"files": len(files), "tests alone": len(sampled), "incomplete records": len(missing),
+                      "passing only after other tests": len(unlike)}))
+    return 1 if missing or unlike else 0
+
+
+def outcomes(report: Path) -> dict[str, str]:
+    """Node id -> passed / failed / skipped, from a junit XML (none when the run made no report)."""
+    import xml.etree.ElementTree as ET
+    if not report.is_file():
+        return {}
+    found = {}
+    for case in ET.parse(report).iter("testcase"):
+        nodeid = nodeid_of(case)
+        found[nodeid] = ("failed" if case.find("failure") is not None or case.find("error") is not None
+                         else "skipped" if case.find("skipped") is not None else "passed")
+    return found
+
+
+def nodeid_of(case) -> str:
+    parts = case.get("classname", "").split(".")
+    module = next(i for i in range(len(parts), 0, -1) if (ROOT / Path(*parts[:i])).with_suffix(".py").is_file())
+    return "/".join(parts[:module]) + ".py::" + "::".join([*parts[module:], case.get("name")])
 
 
 SYNTHETIC = {      # edit class -> (file, function) whose body gets one more statement; docs: a line appended
@@ -313,9 +340,7 @@ def durations(xml: str) -> dict[str, float]:
     import xml.etree.ElementTree as ET
     found = {}
     for case in ET.parse(xml).iter("testcase"):
-        parts = case.get("classname", "").split(".")
-        module = next(i for i in range(len(parts), 0, -1) if (ROOT / Path(*parts[:i])).with_suffix(".py").is_file())
-        nodeid = "/".join(parts[:module]) + ".py::" + "::".join([*parts[module:], case.get("name")])
+        nodeid = nodeid_of(case)
         found[nodeid] = found.get(nodeid, 0.0) + float(case.get("time", 0))
     return found
 

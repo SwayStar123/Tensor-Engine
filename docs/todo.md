@@ -75,6 +75,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast 20:06 on a 4-core cloud VM, no margin);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
   `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
+  Result cache (task 111): recording costs a cold run ~40 %; an untrackable test or a rerun reruns the rest of its file;
+  state a test of another file leaves outside the tracked channels (module globals and fixture values two levels deep,
+  cache entries, files under the run's temp root, the listed settings) is out of reach, as in the plain suite.
   → `research/engine_speed.md`
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)

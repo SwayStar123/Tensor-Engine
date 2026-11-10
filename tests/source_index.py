@@ -1,6 +1,7 @@
 """A Python source file as the pieces a test's record is made of: its units (top-level functions and methods, whole, by
-content), per module-level name the statements binding it (unit bodies blanked), and its statements that bind no name.
-Contents are hashed position-free (`ast.dump`), so moving code or editing a comment changes nothing."""
+content), per module-level name the statements binding it (unit bodies blanked), and its skeleton (every statement in
+order, unit bodies blanked: what importing it does). Contents are hashed position-free (`ast.dump`), so moving a
+function body or editing a comment changes no unit; reordering statements changes the skeleton."""
 import ast
 import bisect
 import hashlib
@@ -167,7 +168,7 @@ def index(path: Path, root: Path) -> Index:
     package = path.name == "__init__.py"
     statements: dict[str, list[str]] = {}
     statement_names: dict[str, set[str]] = {}
-    effects, effect_names = [], set()
+    effect_names, ordered = set(), []
     seen: dict[str, int] = {}
     for at, stmt in enumerate(tree.body):
         bound = bound_names(stmt)
@@ -175,8 +176,8 @@ def index(path: Path, root: Path) -> Index:
             bound = {"__doc__"}
         with blanked(stmt):
             text, names = ast.dump(stmt), names_in(stmt)
+        ordered.append(text)
         if not bound:
-            effects.append(text)
             effect_names |= names
         for name in bound:
             statements.setdefault(name, []).append(text)
@@ -198,8 +199,8 @@ def index(path: Path, root: Path) -> Index:
                 found.imports.setdefault(name, []).append(target)
     found.bindings = {name: Piece(digest("\0".join(texts)), frozenset(statement_names[name]))
                       for name, texts in statements.items()}
-    # the unbound statements and every bound name: a name added or removed changes what the module provides
-    found.effects = Piece(digest("\0".join([*effects, *sorted(statements), *found.star])), frozenset(effect_names))
+    # the whole skeleton in order: a statement added, removed or moved changes what the module's import leaves
+    found.effects = Piece(digest("\0".join([*ordered, *found.star])), frozenset(effect_names))
     found.unit_spans.sort()
     found.statement_spans.sort(key=lambda span: span[:2])
     return found

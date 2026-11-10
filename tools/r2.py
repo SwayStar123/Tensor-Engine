@@ -58,7 +58,8 @@ class Store:
         host, port = self.endpoint.hostname, self.endpoint.port
         if self.endpoint.scheme != "https":
             conn = http.client.HTTPConnection(host, port, timeout=60)
-        elif proxy := urlparse(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""):
+        elif address := os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"):
+            proxy = urlparse(address)
             conn = http.client.HTTPSConnection(proxy.hostname, proxy.port, timeout=60,
                                                context=ssl.create_default_context())
             login = f"{unquote(proxy.username)}:{unquote(proxy.password or '')}".encode() if proxy.username else b""
