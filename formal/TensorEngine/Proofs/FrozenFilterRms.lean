@@ -4,6 +4,7 @@
    `frozen_filter_second_moment` (Proofs/FilterKernels) and the two-sided weight sums. -/
 import TensorEngine.Generated.FrozenFilterRms
 import TensorEngine.Proofs.FilterKernels
+import TensorEngine.Proofs.GaussIid
 
 open MeasureTheory ProbabilityTheory
 
@@ -89,35 +90,48 @@ lemma heavy_moment (hL2 : ∀ k < n, MemLp (ξ k) 2) (hm : ∀ k < n, ∫ ω, ξ
   rw [hrefl (fun j => b ^ j), hrefl (fun j => (b ^ j) ^ 2)]
   ring
 
+/-- The bias-corrected EMA readout's second moment: r^2 + s^2 W. -/
+lemma ema_moment (hn : 1 ≤ n) (hL2 : ∀ k < n, MemLp (ξ k) 2) (hm : ∀ k < n, ∫ ω, ξ k ω = 0)
+    (hv : ∀ k < n, ∫ ω, ξ k ω ^ 2 = 1) (hind : ∀ i < n, ∀ j < n, i ≠ j → IndepFun (ξ i) (ξ j))
+    {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b < 1) (r s : ℝ) :
+    ∫ ω, (∑ k : Fin n, Ops.emaWeights b n k * (r + s * ξ k ω)) ^ 2 =
+      r ^ 2 + s ^ 2 * ∑ k : Fin n, Ops.emaWeights b n k ^ 2 := by
+  obtain ⟨h1, h2, h3, h4⟩ := fin_family hL2 hm hv hind
+  rw [frozen_filter_second_moment (fun k : Fin n => ξ k) h1 h2 h3 h4, Ops.sum_emaWeights hb0 hb1 hn]
+  ring
+
 end Moments
 
 theorem sde_frozen_filter_rms_identity_holds : sde_frozen_filter_rms_identity := by
   refine ⟨?_, ?_⟩
   · intro Ω _ _ ξ n hn hL2 hm hv hind b r s hb0 hb1
-    obtain ⟨h1, h2, h3, h4⟩ := fin_family hL2 hm hv hind
     have hsum := Ops.sum_emaWeights hb0 hb1 hn
     have hW := (sde_filtered_noise_identity_holds b n hb0 hb1 hn).2
     rw [← emaWeights_sq_sum] at hW
     refine ⟨⟨hsum, ?_, ?_, hW.1, hW.2⟩, heavy_moment hL2 hm hv hind b r s,
       (geom_partial_bounds hb0 hb1 hn).1, (geom_partial_bounds hb0 hb1 hn).2,
       (sq_partial_bounds hb0 hb1 hn).1, (sq_partial_bounds hb0 hb1 hn).2⟩
-    · rw [frozen_filter_second_moment (fun k : Fin n => ξ k) h1 h2 h3 h4, hsum]
-      ring
+    · exact ema_moment hn hL2 hm hv hind hb0 hb1 r s
     · rw [← ema_sq_sum_closed hb0 hb1 hn, emaWeights_sq_sum]
-  · obtain ⟨Ω, _, _, ξ, hL2, hm, hv, hind, -, -⟩ := rademacher_witness
-    let ξ' : ℕ → Ω → ℝ := fun k => if h : k < 2 then ξ ⟨k, h⟩ else fun _ => 0
-    have e : ∀ k (h : k < 2), ξ' k = ξ ⟨k, h⟩ := fun k h => by simp only [ξ', h, dite_true]
-    have hL2' : ∀ k < 2, MemLp (ξ' k) 2 := fun k h => by rw [e k h]; exact hL2 _
-    have hm' : ∀ k < 2, ∫ ω, ξ' k ω = 0 := fun k h => by simp only [e k h]; exact hm _
-    have hv' : ∀ k < 2, ∫ ω, ξ' k ω ^ 2 = 1 := fun k h => by simp only [e k h]; exact hv _
-    have hind' : ∀ i < 2, ∀ j < 2, i ≠ j → IndepFun (ξ' i) (ξ' j) := fun i hi j hj hij => by
-      rw [e i hi, e j hj]
-      exact hind (fun h => hij (congrArg Fin.val h))
-    refine ⟨Ω, inferInstance, inferInstance, ξ', hL2', hm', hv', hind', 1, one_ne_zero, ?_⟩
-    have hmom := heavy_moment hL2' hm' hv' hind' (1 / 2) 0 1
-    have hV := (sq_partial_bounds (b := 1 / 2) (n := 2) (by norm_num) (by norm_num) (by norm_num)).1
-    simp only [zero_add] at hmom
-    rw [hmom]
-    norm_num at hV ⊢
+  · intro n hn
+    refine ⟨GOm n, inferInstance, inferInstance, gxi n, fun k hk => gxi_memLp hk, fun k hk => gxi_mean hk,
+      fun k hk => gxi_sq hk, fun i hi j hj hij => gxi_indep hi hj hij, gxi_iIndep n, gxi_law n, ?_, 0, 1,
+      one_ne_zero, ?_, ?_⟩
+    · have hW := (sde_filtered_noise_identity_holds (1 / 2) n (by norm_num) (by norm_num) hn).2
+      rw [← emaWeights_sq_sum] at hW
+      exact lt_of_lt_of_le (lt_max_of_lt_left (by positivity)) hW.1
+    · rw [ema_moment hn (fun k hk => gxi_memLp hk) (fun k hk => gxi_mean hk) (fun k hk => gxi_sq hk)
+        (fun i hi j hj hij => gxi_indep hi hj hij) (by norm_num) (by norm_num)]
+      have hW := (sde_filtered_noise_identity_holds (1 / 2) n (by norm_num) (by norm_num) hn).2
+      rw [← emaWeights_sq_sum] at hW
+      have := lt_of_lt_of_le (lt_max_of_lt_left (by positivity)) hW.1
+      simpa using this
+    · rw [heavy_moment (fun k hk => gxi_memLp hk) (fun k hk => gxi_mean hk) (fun k hk => gxi_sq hk)
+        (fun i hi j hj hij => gxi_indep hi hj hij)]
+      have hV := (sq_partial_bounds (b := 1 / 2) (n := n) (by norm_num) (by norm_num) hn).1
+      have hm0 : 0 < min (n : ℝ) (1 / (1 - 1 / 2)) :=
+        lt_min (by exact_mod_cast hn) (by norm_num)
+      simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, one_pow, one_mul]
+      linarith
 
 end TensorEngine
