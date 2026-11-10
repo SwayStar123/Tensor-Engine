@@ -21,7 +21,8 @@ the weights' change are the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE)
 values' gradient is the weight times g (g - size, exact per entry: every value entry feeds one output entry); the
 weights' change acts on the values coherently over the block in training (activation alignment, as attention's). The
 bias B is a vector parameter (no fan-in): a logit, O(1) at init and O(1) per step at most; its gradient per position
-is the logits'; each slot's bias is used once per output block, at the T / r pooled positions (`positions.bind`).
+is the logits'; slot j's entry reads 1 / r of the logits' uses, one per output block, at the T / r pooled positions
+(`positions.bind`).
 """
 from __future__ import annotations
 
@@ -85,6 +86,13 @@ class Pool(Primitive):
     def position_map(self, op):
         return PositionMap(changes=True)
 
+    def position_count(self, op, inputs, parameter=None):
+        if parameter is not None:
+            return parameter
+        if inputs[0] != inputs[1]:
+            raise ValueError(f"{op.output.name}: values and logits have different position counts {inputs}")
+        return inputs[0] - op.attrs["block"].size       # T // r blocks, as `output_layout`
+
     def output_layout(self, op):
         # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
         x = op.inputs[0]
@@ -117,8 +125,7 @@ class Pool(Primitive):
         if bias:
             param = graph._param(bias if isinstance(bias, str) else f"{name}_bias", (block,) + values.dims,
                                  zero_init=zero_init)
-        uses = graph._parameter_uses(logits, logits.dims, name=param.name,
-                                     span=block.size) if param is not None else None
+        uses = graph._parameter_uses(logits, logits.dims, name=param.name) if param is not None else None
         return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
 
     def capture_law(self, op, laws, scales):
@@ -148,8 +155,8 @@ class Pool(Primitive):
             how, stated = backward_coherence(d)
             sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
         if op.param is not None and op.param.trainable:
-            # overlap or not, slot j's entry reads slot j of each block once: one use per output block (`pool`)
-            sums += (weight_gradient(op, d),)
+            # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
+            sums += (weight_gradient(op, d, share=-size),)
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
@@ -313,10 +320,9 @@ class Pool(Primitive):
             builder.record_param(name, weight)
         out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
-        if name:     # one use of each slot's bias per output block
+        if name:     # the logits' count, as the builder's: the bias's gradient reads 1 / r of it (`sum_rule`)
             feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
-            uses = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
-            out.producer.attrs["uses"] = uses - block.size
+            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
 
 

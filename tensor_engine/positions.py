@@ -30,6 +30,8 @@ def extent_scale(graph, extent) -> Mono:
         return scales[0] - scales[1]
     if kind == "add" and (top := leading(scales)) is not None:
         return top
+    if kind == "mod" and scales[1] == ONE:
+        return ONE          # a remainder is below its fixed divisor
     if kind in ("conv", "pool") and all(s == ONE for s in scales[1:]):
         return scales[0]
     if kind == "slice":
@@ -145,7 +147,10 @@ def transported(declared: Mono, use: Mono, data) -> Mono:
 def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
     """Declared hard uses at ``x``'s upstream input count moved to ``x``'s over the ``span`` one use reads, uncapped:
     every position, copy or not, is one more term of the sum; at least one. Hard uses count external axes (batch,
-    steps) too, so they may exceed the positions: of several upstream counts the one that holds them, else refused."""
+    steps) too, so they may exceed the positions: of several upstream counts the one that holds them, else refused.
+    A shrinking declaration stays as declared, for `param_geometry` to refuse with its use."""
+    if not ONE.le(declared):
+        return declared
     counts = upstream_counts(graph, (x,), known)
     if len(counts) > 1:
         counts = {c for c in counts if declared.le(c)}
@@ -156,21 +161,32 @@ def hard_uses(graph, x, declared: Mono, span: Mono = ONE, known=None) -> Mono:
 
 
 def bind(graph) -> None:
-    """Record each parameter use's count relative to the loss's (``loss_ratio``: the executed mean loss's per-use
-    factor) and its transported P_eff relative to its declared one (``position_ratio``); declarations stay intact."""
+    """Record each parameter use's count relative to its loss's (``loss_ratio``, `loss_count`: the executed mean loss's
+    per-use factor) and its transported P_eff relative to its declared one (``position_ratio``); declarations stay
+    intact."""
     known = {}
-    losses = {count(graph, tensor, known) for tensor in graph.loss_inputs}
-    if len(losses) > 1:
-        raise ValueError(f"parameter gradients need one loss position count; loss inputs have counts {losses}")
-    loss = next(iter(losses), graph.seq)
+    reaching = [(count(graph, tensor, known), {id(op) for op in graph.upstream_ops((tensor,))})
+                for tensor in graph.loss_inputs]
     for op in graph.ops:
         if op.param is None:
             continue
         use = parameter_count(graph, op, known)
         declared = declared_positions(op, graph.positions)
-        op.attrs["loss_ratio"] = use - loss
+        op.attrs["loss_ratio"] = use - loss_count(graph, op, reaching)
         op.attrs["position_ratio"] = transported(declared, use,
                                                  lambda: anchor(graph, op.inputs, declared, known)) - declared
+
+
+def loss_count(graph, op, reaching) -> Mono:
+    """The fewest positions of a loss the use reaches (of every loss when it reaches none, e.g. a seeded sweep; the
+    sequence with no loss): each loss is the mean over its own positions, so its gradient carries P_use / P_loss,
+    largest at the fewest. Refused when those counts are incomparable."""
+    counts = {loss for loss, upstream in reaching if id(op) in upstream} or {loss for loss, _ in reaching}
+    fewest = next((c for c in counts if all(c.le(other) for other in counts)), None if counts else graph.seq)
+    if fewest is None:
+        raise ValueError(f"{op.output.name}: parameter gradient reaches losses with incomparable position counts "
+                         f"{sorted(map(str, counts))}")
+    return fewest
 
 
 def declared_positions(op, default: Mono) -> Mono:
