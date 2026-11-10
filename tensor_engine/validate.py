@@ -738,7 +738,7 @@ def held_reading(d: Derivation) -> Derivation:
         return {k: v for k, v in mine.items() if k[0] != "delta"} | {k: v for k, v in delta.items() if v}
 
     return replace(d, assumptions=assumptions, delta=held.delta, attained_delta=held.attained_delta,
-                   unattained_delta=held.unattained_delta, own=held.own,
+                   unattained_delta=held.unattained_delta, own_parts=held.own_parts, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
                    + tuple(s for s in held.stated if s not in d.stated), reach={})

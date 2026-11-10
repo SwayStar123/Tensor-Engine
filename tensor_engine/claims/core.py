@@ -276,6 +276,19 @@ def bound_sides(marked: bool = False):
         _SIDES.reset(token)
 
 
+def open_sides() -> list | None:
+    """The sides log of the open `bound_sides` block (None: none is open)."""
+    found = _SIDES.get()
+    return None if found is None else found[0]
+
+
+def lower_only(sides) -> frozenset[str]:
+    """The assumptions every reading in ``sides`` (a `bound_sides` log) rests on upper-free outside a forward rule: only
+    their lower side is read there, stated where a consumer needs it (`lower_sides`)."""
+    names = {s.name for use, _ in sides for s in use.stated}
+    return frozenset(names - {s.name for use, free in sides if not free or use.phase == "forward" for s in use.stated})
+
+
 def direction_active() -> bool:
     """Whether a `bound_sides` block is open."""
     return _SIDES.get() is not None

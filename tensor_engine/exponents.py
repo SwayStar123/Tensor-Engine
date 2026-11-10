@@ -547,6 +547,21 @@ def without_axes(x: Scale, prefix: str) -> Scale:
                         for g in _groups(x)))
 
 
+def split_carrying(x: Scale, prefix: str, chosen) -> tuple[Scale | None, Scale | None]:
+    """(``x``'s groups carrying no axis ``chosen(axis)`` picks among those named with ``prefix``, the others), each
+    without those axes (None: no group)."""
+    parts: tuple[list, list] = ([], [])
+    for g in _groups(x):
+        picked = any(chosen(a) for m in g for a, _ in m._powers if a.startswith(prefix))
+        parts[picked].append(tuple(Mono(tuple((a, p) for a, p in m._powers if not a.startswith(prefix))) for m in g))
+    return tuple(normal(groups) if groups else None for groups in parts)
+
+
+def negative_axes(x: Scale, prefix: str) -> frozenset[str]:
+    """The axes named with ``prefix`` that a monomial of ``x`` carries with a negative power."""
+    return frozenset(a for g in _groups(x) for m in g for a, p in m._powers if a.startswith(prefix) and p < 0)
+
+
 def axes_carried(x: Scale, prefix: str) -> frozenset[str]:
     """The axes named with ``prefix`` that a monomial of ``x`` carries: while axes are swept, refused (`NotUniform`)
     where its monomials carry different such axes (a slice can drop some)."""

@@ -925,21 +925,26 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
 
 # ----- the regimes backward readings rest on, given to the parameters whose gradients pass them --------------------
 
-def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
+def backward_regimes(graph: Graph, assumptions, scales: dict, upper_free: bool = False) -> dict[str, tuple[Stated, ...]]:
     """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
-    gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream). A
-    parameter's own gradient reading (`rules.param_activation`) must read only regimes its op's `Primitive.stated`
-    gives the parameter (raises otherwise)."""
+    gradient's flow (stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream). Unless
+    ``upper_free``, not a regime every reading of which for that input is upper-free (`claims.core.bound_sides`): its
+    lower side is stated where a consumer reads it (`lower_sides`). A parameter's own gradient reading
+    (`rules.param_activation`) must read only regimes its op's `Primitive.stated` gives the parameter (raises
+    otherwise)."""
     from . import primitives, rules
-    from .claims.core import claims_used, regimes_read
+    from .claims.core import bound_sides, claims_used, regimes_read
     from .roles import blocks
     flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
-        with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
+        with claims_used(), regimes_read(len(op.inputs)) as regimes, bound_sides() as (sides, _):   # out of any log
             grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index == i)))
+        lower = {(use.input, r) for use, free in sides for r in use.stated} - {
+            (use.input, r) for use, free in sides if not free for r in use.stated}
+        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes
+                                                  if index == i and (upper_free or (i, r) not in lower))))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         if op.param is not None and op.param.trainable:
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's

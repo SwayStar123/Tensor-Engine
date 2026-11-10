@@ -236,15 +236,17 @@ class NotDerived(ParamIssue):
 
 class NotMaximal(ParamIssue):
     """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule);
-    ``fix``: the design change that attains them."""
+    ``fix``: the design change that attains them. ``stated``: the assumption they are maximal under, where stability
+    does not rest on it (`lower_sides`)."""
 
-    def __new__(cls, text: str, params: tuple[str, ...], fix: str):
+    def __new__(cls, text: str, params: tuple[str, ...], fix: str, stated: Stated | None = None):
         self = super().__new__(cls, text, params)
         self.fix = fix
+        self.stated = stated
         return self
 
     def __getnewargs__(self):
-        return str(self), self.params, self.fix
+        return str(self), self.params, self.fix, self.stated
 
 
 @dataclass(frozen=True)
@@ -1086,13 +1088,13 @@ def nondegenerate_reads(reads) -> Stated:
 
 
 def non_lazy_tensors(names) -> Stated:
-    """The tensors `Derivation.lazy` finds non-lazy only through a change with an unattained part
-    (`Derivation.unattained_non_lazy`)."""
+    """The tensors `Derivation.lazy` finds non-lazy without an attained witness (`Derivation.unwitnessed_non_lazy`)."""
     return Stated(
         "non-lazy tensors",
         f"{', '.join(sorted(names))}: each changes under its own parameters' updates at least as much as its init "
-        "scale, so the layer is not asymptotically linear in its parameters. On the derived point only a change with "
-        "an unattained part (`Derivation.unattained_delta`) reaches that scale, so it is stated, not derived.")
+        "scale, so the layer is not asymptotically linear in its parameters. On the derived point no attained part of "
+        "its change (`Derivation.attained_delta`) reaches that scale with the rest strictly below it, so it is stated, "
+        "not derived.")
 
 
 @dataclass(frozen=True)
