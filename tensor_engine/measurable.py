@@ -70,23 +70,21 @@ def analyse(graph: Graph, init: dict | None = None) -> Facts:
     return provenance.cached("measurable", graph, init, lambda given: _analyse(graph, given))
 
 
-def _param_atom(op: Op, zero: frozenset) -> str | None:
-    """The atom of ``op``'s parameter: its name, or None where its value is known (zero, constant)."""
+def _values(graph: Graph, zero: frozenset) -> dict[str, str | None]:
+    """Each parameter's value at init, read once where its storage is drawn, its first use (`GraphModel.first_use`):
+    `unknown_value`'s kind, None where known (zero, or a constant)."""
     from .primitives.base import unknown_value
-    p = op.param
-    return None if p is None or p.name in zero or unknown_value(op) is None else p.name
-
-
-def _random_draws(graph: Graph, zero: frozenset) -> frozenset[str]:
-    """The parameters every use of which reads a random sign-symmetric draw (`unknown_value`: Gaussian, uniform or
-    orthogonal, each invariant under negation and under negating any slice)."""
-    from .primitives.base import unknown_value
-    uses: dict[str, list[Op]] = {}
+    first: dict[str, Op] = {}
     for op in graph.ops:
         if op.param is not None:
-            uses.setdefault(op.param.name, []).append(op)
-    return frozenset(name for name, ops in uses.items()
-                     if name not in zero and all(unknown_value(o) == "random draw" for o in ops))
+            first.setdefault(op.param.name, op)
+    return {name: None if name in zero else unknown_value(op) for name, op in first.items()}
+
+
+def _random_draws(values: dict[str, str | None]) -> frozenset[str]:
+    """The parameters drawn from a sign-symmetric law (`unknown_value`'s "random draw": Gaussian, uniform or
+    orthogonal, each invariant under negation and under negating any slice)."""
+    return frozenset(name for name, value in values.items() if value == "random draw")
 
 
 def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
@@ -99,13 +97,14 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     from .roles import blocks
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
-    draws = _random_draws(graph, zero)
+    values = _values(graph, zero)
+    draws = _random_draws(values)
     flips = _certified_flips(graph, draws)
     streams = blocks(graph)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple] = {}
     for sweeps in range(SWEEP_BUDGET + 1):
-        facts = _sweep(graph, written, zero, zeros, draws, flips)
+        facts = _sweep(graph, written, zero, zeros, values, flips)
         settled = {name: _layers(facts, block, local[name]) for name, block in streams.items()}
         if settled == written:
             return facts
@@ -140,9 +139,9 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
     return atoms, Parity.of(facts.parity[name]).without(provenance.source_mask(local))
 
 
-def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: frozenset, flips: frozenset) -> Facts:
+def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset) -> Facts:
     from .primitives import of
-    facts = Facts(draws=draws, flips=flips)
+    facts = Facts(draws=_random_draws(values), flips=flips)
     atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
     for t in graph.tensors.values():
         if t.producer is None:
@@ -150,7 +149,7 @@ def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, draws: fro
     for op in graph.ops:
         name = op.output.name
         prim = of(op)
-        own = _param_atom(op, zero)
+        own = None if op.param is None or values[op.param.name] is None else op.param.name   # its atom, if not known
         ins = [atoms[t.name] for t in op.inputs]
         if zeros.get(name):                             # exactly zero: a function of nothing
             atoms[name], parity[name], sliced[name] = frozenset(), Parity(), {}

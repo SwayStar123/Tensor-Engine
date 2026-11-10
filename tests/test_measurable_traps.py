@@ -313,3 +313,23 @@ def test_slices_on_a_few_energetic_entries_keep_symmetric_input_stated():
     f = measurable.analyse(g)
     assert f.sliced_along(z, 0, spread=True) == {"W"} and f.symmetric(z)
     assert SYMMETRIC_ACT_INPUT not in derive_for(g, ADAM).stated
+
+
+def test_a_shared_random_parameter_is_an_atom_at_every_use():
+    """Shared storage is drawn where it is first used (`GraphModel.first_use`): a randomly initialised bias b read
+    again as a gain (whose own primitive starts at ones) is still the draw b there, so y = x * b depends on it and is
+    odd under it; contrast the gain alone, its ones a known value."""
+    def build(shared: bool):
+        g = Graph()
+        d = g.dim("d", width=1)
+        x = g.input("x", d, encoding="dense")
+        h = g.bias(x, "b", zero_init=False) if shared else x
+        y = g.gain(x, "y", (d,), param_name="b") if shared else g.gain(x, "y", (d,))
+        _finish(g, g.add(h, y, "s"), g.dim("vocab"))
+        return g, y
+    g, y = build(shared=True)
+    f = measurable.analyse(g)
+    assert "b" in f.atoms[y.name] and not f.independent(y, "b") and "b" in f.draws and f.parity[y.name]["b"] == -1
+    g, y = build(shared=False)
+    f = measurable.analyse(g)
+    assert f.atoms[y.name] == {measurable.DATA} and not f.draws & {"y", "b"}
