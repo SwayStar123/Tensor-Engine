@@ -393,7 +393,7 @@ class Derivation(DesiderataReport):
 
     @property
     def dropped(self) -> frozenset[str]:
-        """The unstepped parameters `unstepped_graph` drops: zero at init with an identically zero gradient."""
+        """The unstepped parameters `unstepped_graph` drops: zero at init, a zero gradient (a cut one stays, frozen)."""
         return frozenset(name for name in self.unstepped if name not in self.params and name not in self.unreached)
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:

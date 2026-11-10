@@ -1298,7 +1298,8 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
         m = made(name)
         d = derive(m.model.graph)
         zero = {p for p, r in m.model.rules.items() if r.status is Status.UNSTEPPED and p not in d.params}
-        assert d.dropped == zero and all(m.model.rules[p].init_std is None for p in zero), name
+        assert d.dropped == zero == d.source.params.keys() - d.graph.params.keys() - d.unreached, name
+        assert all(m.model.rules[p].init_std is None for p in zero), name
         scales, norms = G.weight_scales(m.certificate, d), L.weight_norms(m.certificate, m.model)
         for symbol, (_, op, _) in m.certificate.weights.items():
             if op.param.name not in d.params:

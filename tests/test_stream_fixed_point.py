@@ -304,15 +304,12 @@ def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch)
     assert streams["s"]["prop"].le(n(width=2))
 
 
-def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry():
-    """A route whose delta is a Python method (wrapping the rule set's, which no guard can tell from one reading a
+@pytest.mark.parametrize("direction", ["forward", "delta"])
+def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry(direction):
+    """A route whose rule is a Python method (wrapping the rule set's, which no guard can tell from one reading a
     scale's form) is refused as the registry is built, so the free pass runs only rule sets; the shipped one passes."""
     route = primitives.PRIMITIVES["route"]
-
-    class OwnDelta(type(route)):
-        def delta(self, *args):
-            return route.delta(*args)
-
+    own = type("OwnRule", (type(route),), {direction: lambda self, *args: getattr(route, direction)(*args)})
     primitives.check_rule_sets(primitives.PRIMITIVES)
     with pytest.raises(TypeError, match="^route: forward and delta must run the kind's rule set"):
-        primitives.check_rule_sets(primitives.PRIMITIVES | {"route": OwnDelta()})
+        primitives.check_rule_sets(primitives.PRIMITIVES | {"route": own()})
