@@ -73,7 +73,8 @@ from .primitives.route import refresh_routed_support, selection_crossovers, supp
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
-from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names, sym
+from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
+                                sym)
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE, STATED_DESIDERATA,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
@@ -1207,8 +1208,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     own = None if own_of.get(out) is None else _own_scales(graph, op, at_known,
                                                                             OwnExponents(live, ctx))
                     # (the inputs at the previous solve's scales, as a single-term rule reads them; exact forms above)
-                    fallback = _forward(op, [known.get(t.name, x) for t, x in zip(rules.operands(op), xs)], live.get(name), ctx,
-                                        own, means_of.get(out))
+                    fallback = _forward(op, [known.get(t.name, x) for t, x in zip(rules.operands(op), xs)],
+                                        live.get(name), ctx, own, means_of.get(out))
                     why = f"{out.name} is exactly unit scale at init"
                     if len(fallback) == 1:
                         ctx.frozen = True               # built from the previous solve's scales
@@ -3295,9 +3296,11 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
+    _check_assumed_names(graph, assumptions)
     if assumptions.across_overlaps is None:
         assumptions = replace(assumptions, across_overlaps=across_overlaps(graph))
-    _check_assumed_names(graph, assumptions)
+    elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - set(assumptions.coherent_averages)):
+        raise DerivationError(f"across_overlaps names averages not read coherent (`coherent_averages`): {ignored}")
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():

@@ -515,14 +515,17 @@ def ranked(op: Op) -> Tensor | None:
     return None if rs is None or rs.ranks is None else op.inputs[rs.ranks]
 
 
+@functools.lru_cache(maxsize=4096)
+def _weights_logits(op: Op) -> Tensor:
+    return primitives.of(op).dependence(op).logits
+
+
 def operands(op: Op) -> tuple:
-    """The tensors op's forward and change rules read (their ``xs``, and `delta`'s ``dxs``): its inputs, then for a rule
-    set that ranks an input (`ranked`) that input's `ranking_tensor`, or the input itself where a selection bias offsets
-    the ranking (``selection_bias``), then for one that reads its weights' logits (`rulelang.RuleSet.reads_logits`)
-    those (`Dependence.logits`)."""
+    """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (the input
+    itself under ``selection_bias``), then the weights' logits of a `RuleSet.reads_logits` rule."""
     x, rs = ranked(op), primitives.of(op).rule_set
     ranking = () if x is None else (x if op.attrs.get("selection_bias") else ranking_tensor(x),)
-    logits = (primitives.of(op).dependence(op).logits,) if rs is not None and rs.reads_logits else ()
+    logits = (_weights_logits(op),) if rs is not None and rs.reads_logits else ()
     return (*op.inputs, *ranking, *logits)
 
 

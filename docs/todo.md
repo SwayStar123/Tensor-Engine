@@ -74,11 +74,11 @@ never add them. Item numbers are stable because code and docs cite them: cite as
   → `research/tp_calculator.md` "The limit as the reference"
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 89 on this box: fast 27 min); `_couplings` (54 % of
   derive), then the fuzzer calibrations and torch statistics. → `research/engine_speed.md`
-- **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) over one normed shared input
-  of fresh Gaussian maps (task 105); left as issues: P not derived (growing features, ids through more than their
-  lookup, dense mixed with ids, unnormed input), and below the crossover along seq at a fixed width (preasymptotic,
-  strict xfail; measured -0.19 / -0.22 against a flat read; the crossover's location is an undetermined constant). β stays a data assumption; no constant from m + λP (ζ = 0 needs P36's integral (6)). position_reduce a
-  nonnegative op's mean. → findings 2026-11-10, P36 (#143)
+- **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) over one normed shared input of
+  fresh Gaussian maps (task 105). Open: P not derived (growing features, ids through more than their lookup, dense
+  mixed with ids, unnormed input) stays an issue; below the crossover along seq the flat read over-estimates (strict
+  xfail; -0.19 / -0.22; the crossover is an undetermined constant). β stays a data assumption; no constant from
+  m + λP. Also position_reduce a nonnegative op's mean. → findings 2026-11-10, P36 (#143)
 - **Per-position lineage.** Positions are implicit in the IR, so position independence can't be stated; ≈ 40 lineage
   rules. → `formalization.md` "Open work by todo item" P0.2 (composition theorem)
 - **Batch / duration critical path.** The axis with the weakest evidence.

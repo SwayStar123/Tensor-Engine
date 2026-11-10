@@ -78,7 +78,7 @@ is aligned in the backward too ([findings_log](findings_log.md#2026-11-07--a-del
 Softmax pooling's values and Θ(1) logits of one input are read coherent. Attention over one normed input of fresh
 Gaussian q, k, v maps reads its score-value covariance (P36, verified): E o²/E v² ≍ m + λP, m = wᵀCw, P = wᵀ(C∘C)w, λ the
 scores' variance (bounded), so o ~ max(T^-β/2, sd(z)·P^½) v, exponents only. Over ids m ≍ π (same-id mass; β is a stated
-data law) and P ≍ max(π, 1/d); over a fixed-size dense input P = Θ(1). Decided: the issues of 2026-11-08 vanish there;
+data law) and P ≍ max(π, 1/d); over a fixed-size dense input P = Θ(1). Decided at the exponent level (lower bound verified on paper, p36 E1; not certified): the issues of 2026-11-08 vanish there;
 still issues where P is not derived (growing features, unnormed input); the read is asymptotic along a ray, so below the
 crossover along seq (location undetermined) measurement falls under the flat read, unreported
 ([findings_log](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only)).

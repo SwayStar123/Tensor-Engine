@@ -6,8 +6,10 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
+from tensor_engine.provenance import score_input
 
 from tensor_engine.model_zoo.models import attention_block
 
@@ -30,7 +32,8 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
 def test_attention_over_maps_of_one_token_input_reads_its_score_value_covariance(beta, common):
     """q, k and v of one normed token lookup meet across the keys (`Dependence.across`): the read is the values' common
     part (seq^-beta/2) or the score-value covariance sd(scores) P^1/2, P^1/2 = d_model^-1/2 over the lookup's rows
-    (P36, `provenance.gram_overlap`), Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided (no issue)."""
+    (P36, `provenance.gram_overlap`), Theta(1) scores here: max(seq^-beta/2, width^-1/2), decided at the exponent
+    level (no issue)."""
     d = derive(attention_block(), Assumptions(value_independence=beta))
     assert d.forward["scores"] == Mono()
     assert d.forward["attn"] - d.forward["W_v"] == mono_max([T(common), d.forward["scores"] + N("-1/2")])
@@ -134,16 +137,18 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
     assert fits["rms attn"] == pytest.approx(float(d.forward["attn"].get("seq")), abs=0.1)
 
 
-def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0) -> Graph:
-    """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``own_values``: v of an
-    input of their own), scores contracted over a growing head dim at a derived multiplier, softmax over ``seq``
-    positions."""
+def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0,
+                      coupled: bool = False) -> Graph:
+    """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``coupled``: its statistic
+    summed over positions too; ``own_values``: v of an input of their own), scores contracted over a growing head dim at
+    a derived multiplier, softmax over ``seq`` positions."""
     g = Graph(seq=seq)
     feats, d, heads, hd = g.dim("feats", width=features), g.dim("d", width=1), g.dim("heads"), g.dim("hd", width=1)
 
     def stream(name):
         h = g.linear(g.input(name, feats, encoding="dense"), d, f"W_{name}")
-        return g.norm(h, f"h_{name}") if normed else h
+        over = Reduction.of(g, (Count(Mono.of(seq=1)), d), "h", ((1, 2), 3)) if coupled else None
+        return g.norm(h, f"h_{name}", over=over) if normed else h
     h = stream("x")
     q, k = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k")
     v = g.linear(stream("y") if own_values else h, (heads, hd), "W_v")
@@ -214,8 +219,8 @@ def test_attention_over_maps_of_one_input_meeting_at_the_same_positions_reports_
 @pytest.mark.parametrize("beta, read", [("0", "0"), ("1/2", "-1/4"), ("1", "-1/2")])
 def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
     """One fixed-size normed input, seq ~ width, derived scores width^-1/2: the read is max(seq^-beta/2, sd(scores)
-    P^1/2) of the values', P Theta(1) over a fixed-size input (P36), decided (no issue); values of their own, the
-    control, read their common part alone."""
+    P^1/2) of the values', P Theta(1) over a fixed-size input (P36), decided at the exponent level (no issue); values
+    of their own, the control, read their common part alone."""
     for own in (False, True):
         d = derive_for(_normed_attention(own, N(1)), ADAM, Assumptions(value_independence=beta))
         scores = d.forward["scores"]
@@ -233,6 +238,17 @@ def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():
         "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
 
 
+def test_attention_over_slot_coupled_norm_keeps_its_coherent_upper_bound():
+    """A norm whose statistic sums over positions leaves each position's |h|^2 free (not P36's |h|^2 = n): the read
+    stays coherent and the shrinking scores are reported."""
+    g = _normed_attention(False, N(1), coupled=True)
+    assert score_input(g, g.tensors["scores"], g.tensors["o"].producer.inputs[1]) is None
+    d = derive_for(g, ADAM)
+    assert d.forward["o"] == d.forward["W_v"]
+    assert [i.split(";")[0] for i in d.issues] == [
+        "o: attend reads its operands coherent across its growing count, attained at Theta(1) logits"]
+
+
 def test_an_overlap_assumption_replaces_the_derived_one():
     """`Assumptions.across_overlaps` overrides the structure's P^1/2 exponent in the rule's max, and names only an
     average that reads its score-value covariance."""
@@ -241,6 +257,8 @@ def test_an_overlap_assumption_replaces_the_derived_one():
     assert d.forward["attn"] - d.forward["W_v"] == mono_max([T("-1/2"), d.forward["scores"] + override])
     with pytest.raises(DerivationError, match="across_overlaps names no average"):
         derive(attention_block(), Assumptions(across_overlaps=(("scores", Mono()),)))
+    with pytest.raises(DerivationError, match="across_overlaps names averages not read coherent"):
+        derive(attention_block(own_values=True), Assumptions(across_overlaps=(("attn", Mono()),)))
 
 
 def test_attention_over_growing_features_keeps_its_coherent_upper_bound():
@@ -264,8 +282,8 @@ def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
 
 
 def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
-    """Norm on the output of attention over ids, seq ~ width: the read is decided (width^-1/2), so the norm's eps
-    crossover is derived and no issue is reported."""
+    """Norm on the output of attention over ids, seq ~ width: the read is decided (width^-1/2; exponent level), so the
+    norm's eps crossover is derived and no issue is reported."""
     d = derive(attention_block("norm", True, seq=N(1)))
     assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "width")}
 
@@ -306,9 +324,13 @@ def test_attention_over_maps_of_one_token_input_keeps_its_values_scale_along_seq
 def test_attention_over_maps_of_one_token_input_follows_the_derived_read_where_seq_grows_with_width(output):
     """On the joint ray (seq ~ d_model) the engine reads the lookup's overlap, max(T^-1/2, sd(scores) d_model^-1/2)
     = d_model^-1/2 (P36), the same as for values of tokens of their own (plain: measured -0.39 +- 0.02 and
-    -0.36 +- 0.01, T^-1/2 up to causal rows' log T)."""
-    assert validate.off([_token_attention_read(output, False, True), _token_attention_read(output, True, True)],
-                        NORMED_ATTENTION_SIZES) == []
+    -0.36 +- 0.01, T^-1/2 up to causal rows' log T); the coherent read it replaces is detected on this ray."""
+    shared = _token_attention_read(output, False, True)
+    assert validate.off([shared, _token_attention_read(output, True, True)], NORMED_ATTENTION_SIZES) == []
+    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1))
+    coherent = derive_for(graph, ADAM, Assumptions(across_overlaps=()))
+    assert validate.fired([replace(shared, engine=float((coherent.forward["attn"] - coherent.forward["W_v"]).get(
+        "width")))], NORMED_ATTENTION_SIZES)
 
 
 @lru_cache(maxsize=None)
@@ -328,5 +350,6 @@ def _repeating_token_attention_read(joint: bool):
 @pytest.mark.parametrize("joint", [False, True])
 def test_attention_over_maps_of_repeating_token_input_reads_the_values_scale(joint):
     """Few ids repeat across the keys, so the values' common part is Theta(1) (value_independence 0) and the read is
-    flat on both rays (measured -0.064 +- 0.009 along seq, -0.075 +- 0.013 on the joint ray; held-out seeds 100..105)."""
+    flat on both rays (measured -0.064 +- 0.009 along seq, -0.075 +- 0.013 on the joint ray; held-out seeds
+    100..105)."""
     assert validate.off([_repeating_token_attention_read(joint)], NORMED_ATTENTION_SIZES) == []

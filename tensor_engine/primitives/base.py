@@ -1528,6 +1528,17 @@ def _scoped(name: str, *kept) -> dict:
     return rule_memo.once((name, *map(id, kept)), kept, dict)
 
 
+def value_path(t) -> tuple:
+    """(root, path): ``t`` followed back through the ops returning an input's values unchanged
+    (`Primitive.value_preserving_inputs`) to ``root``, ``path`` the (op, input index) pairs taken, outermost first."""
+    from . import of
+    path = []
+    while t.producer is not None and (kept := of(t.producer).value_preserving_inputs(t.producer)):
+        path.append((t.producer, kept[0]))
+        t = t.producer.inputs[kept[0]]
+    return t, path
+
+
 def _upstream(t, known=()) -> list:
     """The ops ``t`` depends on, each once, inputs first, short of those in ``known`` (ops) and their inputs."""
     order, seen, stack = [], set(), [] if t.producer is None or t.producer in known else [(t.producer, False)]

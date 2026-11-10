@@ -6,22 +6,17 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-10 — Attention reads its score-value covariance, m + lambda P, exponents only
 
 Task 105 (gpt-6-pro p36, checked independently: `results/pro_checks/p36_check.md`). Over one exactly normed input of
-fresh Gaussian q, k, v maps and bounded scores (ζ ≤ 0), E o²/E v² ≍ m + λP, m = wᵀCw, P = wᵀ(C∘C)w, λ the score variance,
-relative error ≤ 256λ for λ ≤ 1/128; Lean covers the linearised output only (`attention_score_scale_moment`), the exact
-bound is cited. Corrections to the first reading: through a normed d-wide lookup m ≍ π (same-id mass, not 1/T) and
-P ≍ max(π, 1/d), so β (value_independence) is a stated data assumption, not derived; ρ is the exponent of 1/P
-(effective rank), never algebraic rank (a rank-r input can have P → ¼). Its constants are too loose to give a
-coefficient (at ζ = 0 the output is not a function of (m, P)): `attend` reads exponents only, o ~ max(T^-β/2, sd(z)·P^½) v.
-`gram_overlap` derives P^½ over a fixed-size dense input (Θ(1)) and a fresh normed lookup (d^-½); elsewhere the old
-coherent read and its issue stay. Head dim must exceed 32λ for the upper comparison at ζ = 0 (stated).
+fresh Gaussian q, k, v maps and bounded scores, E o²/E v² ≍ m + λP, m = wᵀCw, P = wᵀ(C∘C)w, λ the score variance. Lean
+covers the linearised output only (`attention_score_scale_moment`); the exact bound is verified on paper. Through a
+normed d-wide lookup m ≍ π (same-id mass) and P ≍ max(π, 1/d), so β is a stated data assumption. Constants are too loose
+for a coefficient (at ζ = 0 the output is not a function of (m, P)): `attend` reads exponents only, o ~ max(T^-β/2,
+sd(z)·P^½) v, with P^½ derived over a fixed-size dense input (Θ(1)) and a fresh normed lookup (d^-½); elsewhere the old
+coherent read and its issue stay.
 
-Open: the read is asymptotic along the ray; where the data sits below the crossover T^-β ≍ var(scores)/d the engine
-reads the flat envelope (decided, no issue) while measurement falls, and the crossover's location is a constant the
-theory leaves undetermined (exponents only); pre-crossover finite ranges are not reported. Measured (6 seeds, user
-path): 4096 ids, d = 32, seq 64..1024: derived 0, measured -0.219 ± 0.010; β = ½ data, d = 64, seq 16..1024: derived flat,
-measured -0.193 ± 0.006 (the strict xfail stays, reason accurate). Other rays agree: joint ray seq ~ d over 4096 ids
--0.370 vs -½ (gate passes), dense seq 0 vs -0.029, width ray T = 256 0 vs -0.092, unnormed dense keeps its issue (-0.384).
-The TP calculator does not reach seq growth (`attend.limit` at fixed count).
+Open: the read is asymptotic along a ray; below the crossover T^-β ≍ var(scores)·P (a constant the theory leaves
+undetermined) measurement falls under the flat read, unreported. Measured (6 seeds): 4096 ids, d = 32, seq 64..1024:
+derived 0, -0.219 ± 0.010; β = ½ data, d = 64: derived flat, -0.193 ± 0.006 (strict xfail stays). Joint ray seq ~ d over
+4096 ids -0.370 vs -½; dense seq 0 vs -0.029; unnormed dense keeps its issue (-0.384).
 
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 

@@ -1116,10 +1116,9 @@ class Assumptions:
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
         (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
-    across_overlaps: per coherent average that reads its score-value covariance (`rulelang.RuleSet.reads_logits`) over
-        one input its operands meet through only across positions, the exponent of P^1/2, P = w^T (C o C) w over that
-        input's Gram C (P36, `provenance.GRAM_ACROSS_POSITIONS`): the read is max(the values' common part, sd(logits)
-        P^1/2). None (default): derived from structure (`provenance.across_overlaps`); a tuple overrides it.
+    across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
+        P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
+        (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
