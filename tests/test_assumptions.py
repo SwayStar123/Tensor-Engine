@@ -170,6 +170,10 @@ SPREAD_ALL_T_SCOPE = ("theta = eta keys^(2/3)", "zeta_2 = 15", "common L", "gamm
                       "equicorrelated tokens", "rho = 1/2", "eta = 1/100",
                       "K_eff / keys -> 0", "rank <= width", "|l'(0)| <= 1 and a common Lipschitz constant L on l'",
                       "squared targets equal to 1", "0 < delta <= 1", "deterministic limit", "in probability")
+# the hypotheses SPREAD_ATTENTION's readings and its trained persistence rest on (P42 open, P49)
+SPREAD_HYPOTHESES = ("every weight in [a/keys, b/keys]", "a score range bounded independently of the scaling axes",
+                     "noncancelling", "realizable normalised Grams (PSD, unit diagonal, rank <= width)",
+                     "|l'(0)| <= 1 and a common Lipschitz constant L on l'", "converged scores need not spread")
 # P42 open §3: the per-entry derivative reading's premise, and the aggregate one K_eff gives (test_spread_attention.py
 # executes the counterexample)
 DERIVATIVE_PREMISE = ("K_eff = Theta(keys)", "supports only the aggregate reading", "every weight in [a/keys, b/keys]",
@@ -187,15 +191,24 @@ def _findings_entry(title_start):
 
 
 @pytest.mark.parametrize("stated, entry, scope", [
-    (SPREAD_ATTENTION, "2026-11-10 — Spread attention's derivative", SPREAD_THRESHOLD_SCOPE),
-    (SPREAD_ATTENTION, "2026-11-10 — Trained attention at the critical keys rate", SPREAD_ALL_T_SCOPE),
-    (SPREAD_ATTENTION, "2026-11-10 — Spread attention's derivative", DERIVATIVE_PREMISE),
+    (None, "2026-11-10 — Spread attention's derivative", SPREAD_THRESHOLD_SCOPE),
+    (None, "2026-11-10 — Trained attention at the critical keys rate", SPREAD_ALL_T_SCOPE),
+    (None, "2026-11-10 — Spread attention's derivative", DERIVATIVE_PREMISE),
     (HEAD_AVERAGED_SCORES, "2026-11-10 — Uniform head scores are refuted", SMALLEST_WEIGHT_REGIMES)])
 def test_pro_results_keep_their_source_scope(stated, entry, scope):
-    """The assumption and its findings entry name each hypothesis and regime of the source result they quote.
-
-    It guards against dropped hypotheses, not wrong values, which the source-anchored lists and the review cover."""
-    text = " ".join(stated.statement.split())
+    """The findings entry (and the assumption, where it quotes the result) name each hypothesis and regime of the
+    source result. It guards against dropped hypotheses, not wrong values, which the source-anchored lists and the
+    review cover."""
     found = _findings_entry(entry)
-    assert [s for s in scope if s not in text] == []
     assert [s for s in scope if s not in found] == []
+    if stated is not None:
+        assert [s for s in scope if s not in " ".join(stated.statement.split())] == []
+
+
+def test_spread_attention_states_its_operative_hypotheses():
+    """The premise names the hypotheses a use rests on and cites, by title, the findings that hold the results."""
+    text = " ".join(SPREAD_ATTENTION.statement.split())
+    assert [s for s in SPREAD_HYPOTHESES if s not in text] == []
+    for title in ("Spread attention's derivative", "Trained attention at the critical keys rate"):
+        assert f'"{title}' in text
+        _findings_entry(f"2026-11-10 — {title}")

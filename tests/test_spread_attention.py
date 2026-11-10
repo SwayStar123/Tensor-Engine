@@ -3,12 +3,12 @@
   * `test_step2_formula_is_the_shipped_training`: two executed SGD steps (`GraphModel`, `EngineOptimizer`, the engine's
     lr rules) on the attention graph give the scores of the formula `_step2_scores`, for equicorrelated tokens, linear and
     squared losses.
-  * `test_step3_formula_is_the_shipped_training`: three executed steps give P49's third-update scores (squared targets
-    equal to 1), and the J terms of that update are resolved.
+  * `test_step3_update_is_resolved_in_the_shipped_training`: three executed steps resolve P49's third update (present,
+    its sign), not its coefficient.
   * `test_three_updates_concentrate_at_the_critical_rate`: at beta = 2/3, rho = 1/2, eta = 1/100 the limit's final row
     is certified concentrated after three updates and spread after two.
-  * `test_shipped_sgd_concentrates_after_three_updates`: the executed run at the critical rate concentrates at t = 3,
-    not at t = 2, on every seed.
+  * `test_shipped_sgd_k_eff_drops_at_the_third_update`: at fixed S the executed run's K_eff drops at t = 3, not at
+    t = 2, on every seed (a finite-size drop, not concentration).
   * `test_score_rate_depends_on_loss_and_gram`: at the derived keys rate, linear and squared losses grow differently.
   * `test_non_attention_softmax_states_the_rate`: a growing-count softmax over per-position logits states it too.
   * `test_rate_needs_trained_logits`: it is stated where the logits depend in value on a stepped
@@ -184,22 +184,24 @@ def test_step2_formula_is_the_shipped_training():
         _assert_agrees(measured, predicted, se)
 
 
-def test_step3_formula_is_the_shipped_training():
-    """Three executed steps agree with `_step3_scores` as in the two-step test (`_assert_agrees`, t_15 tail beyond 5
-    about 2e-4 per check), and the third update's J terms are resolved: the per-seed slope of the executed scores minus
-    s2 on s3 - s2 is within SE standard errors of 1 and more than SE standard errors from 0. a = 0.3 (theta = a S = 1.2)
-    is the least rate whose J terms clear the seed spread; their finite-width bias falls with width (slope 2.3 at
-    1024, 1.8 at 4096, 1.1 at 8192), as P49's error scale (1 + theta)^zeta_3 / sqrt(width), zeta_3 = 103, says."""
-    size, width, seeds, se, a = 4, 8192, 16, 5, 0.3
+def test_step3_update_is_resolved_in_the_shipped_training():
+    """What the executed third update shows about P49's formula at a reachable width, and no more. The per-seed slope m
+    of the executed scores minus s2 on s3 - s2 (`_step3_scores`) fits the third update's coefficient. Settings frozen
+    from pilot seeds 0-15 (width 8192, a = 0.3, theta = a S = 1.2: m = 1.10 +- 0.14; at 1024 and 4096 it was
+    2.3 and 1.8); asserted on fresh seeds 16-47 (1.03 +- 0.19). A coefficient kappa is accepted iff
+    |m - kappa| < SE standard errors: the update is present (kappa = 0 rejected) and the controls with its sign flipped
+    or tripled are rejected, while x0.8 and x1.25 (and x0.5) pass: this width does not resolve the coefficient, and the
+    band is a t-band on the seed mean, not calibrated against the finite-width error's law."""
+    size, width, se, a = 4, 8192, 5, 0.3
     gram = (1 - RHO) * np.eye(size) + RHO
     e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
     s2, s3 = (np.tril(x) for x in _step3_scores(lambda x: gram @ x, size, a, np.arange(size)))
     measured = np.stack([np.tril(_executed_scores(gram, SQUARED, width, seed, steps=3, lr=a / size ** e)[-1])
-                         for seed in range(seeds)])
-    _assert_agrees(measured, s3, se)
+                         for seed in range(16, 48)])
     slopes = ((measured - s2) * (s3 - s2)).sum((1, 2)) / ((s3 - s2) ** 2).sum()
-    error = slopes.std(ddof=1) / math.sqrt(seeds)
-    assert abs(slopes.mean() - 1) < se * error and slopes.mean() > se * error, (slopes.mean(), error)
+    error = slopes.std(ddof=1) / math.sqrt(len(slopes))
+    accepted = {kappa: abs(slopes.mean() - kappa) < se * error for kappa in (0, 1, -1, 3)}
+    assert accepted == {0: False, 1: True, -1: False, 3: False}, (slopes.mean(), error)
     assert SPREAD_ATTENTION in derive_for(_engine_graph(), SGD).stated     # the graph whose training concentrates
 
 
@@ -238,14 +240,14 @@ def test_three_updates_concentrate_at_the_critical_rate():
     assert _certified_k_eff(s3[0]) < _range_floor(s2[0]), (_certified_k_eff(s3[0]), _range_floor(s2[0]))
 
 
-def test_shipped_sgd_concentrates_after_three_updates():
+def test_shipped_sgd_k_eff_drops_at_the_third_update():
     """The shipped path (GraphModel, EngineOptimizer, plain SGD) at S = 8, a = eta S^(-1/3) with eta = 0.4
     (theta = eta S^(2/3) = 1.6), where the limit's final row has K_eff / S = 0.14 at t = 3 and 0.998 at t = 2. On each
     of 8 seeds the executed final row's K_eff / S after three updates (0.13-0.51) is below the lower bound that the
     row's score range after two updates gives (`_range_floor`, 0.86-0.88), while after two updates it is not below the
-    bound from one. One jump at fixed S, not K_eff / S -> 0; the score certificate `_certified_k_eff` is too loose at
-    8 keys (0.89 on one seed). Width 8192: at 2048 the seeds' final-row
-    ranges were 34-510 against the limit's 155."""
+    bound from one. A finite-size drop at fixed S, not concentration (a row uniform over half its keys would pass,
+    with K_eff = Theta(S)), so not an executed refutation of asymptotic spread; that is the limit test's. Width 8192:
+    at 2048 the seeds' final-row ranges were 34-510 against the limit's 155."""
     size, width, eta = 8, 8192, 0.4
     gram = (1 - RHO) * np.eye(size) + RHO
     e = _seq_exponent(parameterize(derive_for(_engine_graph(), SGD), SGD), "readout")
