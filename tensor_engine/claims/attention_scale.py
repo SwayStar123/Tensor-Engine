@@ -9,8 +9,7 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "AttentionScale"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionScale.Moment",
-                                 "TensorEngine.Proofs.AttentionScale.Remainder")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionScale.Moment",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 AXIOM_IMPORTS = ("TensorEngine.Proofs.AttentionScale.Witness",)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(f"AttentionScale.{name}" for name in (
