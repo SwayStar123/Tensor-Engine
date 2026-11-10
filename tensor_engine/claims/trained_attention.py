@@ -118,7 +118,9 @@ _NOT_COVERED = (
     "(the model's channel decomposition only); several query rows; weight decay, retraction, per-group rescaling of the "
     "learning rate beyond eta_s; the forward claims at a GROWN base point (the readout's forward is an init value, "
     "round-4 finding 7); the value-independence claim with a repeated-token vocabulary of size o(T) (then the "
-    "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`).")
+    "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`); the "
+    "engine's attend overlap branch (Assumptions.across_overlaps: max of the values' common part and sd(scores) P^(1/2)), "
+    "which has no soundness theorem (the Lean models read attend through `coherentEnd`).")
 
 TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
     name="trained_attention_adam_entries",

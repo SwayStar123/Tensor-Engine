@@ -197,7 +197,7 @@ ATTEND_CLAIMS_REAL = Claim(
     name="attend_claims_real",
     used_by=("`attn_plain_adam_bounds` / `deep_adam_bounds`: the per-op bundle `AttendClaims` "
              "(Proofs/RuleCheck/ConcreteAttn.lean), the only rule-level bundle of the attention block that was not "
-             "derived (round 3)"),
+             "derived (round 3); the overlap branch of attend has no soundness theorem (`coherentEnd`)"),
     statement=(_SEMANTICS + " For one REPRESENTATIVE query row of a real attention (the causal mask makes the number of "
                "attended keys vary by row; the row's key count is the full T and the bundle is for a typical row, "
                "a row average is not covered) (`Rules.Bundles.AttendData`: the weights P over T keys, a count of "
@@ -242,7 +242,7 @@ ATTEND_CLAIMS_SPREAD = Claim(
     used_by=("`attn_plain_adam_bounds` / `deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
              "every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, "
              "assumptions.SPREAD_ATTENTION in pointwise form discharging p2; not `attn_plain`'s Gaussian W_q, W_k "
-             "without qk-norm over a random embedding"),
+             "without qk-norm over a random embedding; the overlap branch of attend has no soundness theorem (`coherentEnd`)"),
     statement=(_SEMANTICS + " As `attend_claims_real` (one query row, `Rules.Bundles.AttendData`, T keys of order "
                "N^keys, d >= 1), with primitive hypotheses in place of fields of `AttendReal` (built by "
                "`Rules.Bundles.AttendReal.ofSpreadLinear`): P the executed causal softmax row at a query q of "

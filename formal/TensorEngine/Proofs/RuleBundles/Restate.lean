@@ -32,7 +32,8 @@ open Exp Claims
 variable {A : Finset String} {r : String → ℝ}
 
 /-- **`attn_plain_adam_bounds` with the attention bundle derived** (new hypotheses: the real attention row `R` whose
-    quantities are tensors 7 (weights), 5 (values) and 8 (output)). -/
+    quantities are tensors 7 (weights), 5 (values) and 8 (output)). Gap: attend's overlap branch
+    (`Assumptions.across_overlaps`) has no soundness theorem; the model reads it through `coherentEnd`. -/
 theorem attn_plain_adam_bounds_derived (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     (hx : ChangeR A r (q 0) (one, none, none, none, none)) (hxl : Lower A r (q 0).1 one)
     (hembed : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
