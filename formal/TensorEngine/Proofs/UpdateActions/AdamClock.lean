@@ -230,7 +230,7 @@ theorem adamCS_sq {b1 b2 : ℝ} (hb2 : 0 < b2) (hb2' : b2 < 1) {t : ℕ} (ht : 1
 
 /-- **The extremal history** g_k = λ w_k/u_k: the step is λ S_t² / (λ S_t + ε). At ε = 0, λ = 1 it is S_t, so
     `adamCS` is the exact supremum; for ε > 0 it tends to S_t as λ → ∞. -/
-theorem adamDir_extremal {a b ε lam : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 : 0 < b) (hb1 : b < 1) (hlam : 0 ≤ lam)
+theorem adamDir_extremal {a b ε lam : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hlam : 0 ≤ lam)
     {t : ℕ} (ht : 1 ≤ t) :
     adamDir a b ε (fun k => lam * (adamW a t k / adamW b t k)) t
       = lam * adamCS a b t ^ 2 / (lam * adamCS a b t + ε) := by
@@ -257,16 +257,17 @@ theorem adamDir_extremal {a b ε lam : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 :
   rw [← hS2]
 
 /-- The supremum over histories at count t is attained at ε = 0 and approached for every ε ≥ 0. -/
-theorem adamCS_exact {a b ε : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 : 0 < b) (hb1 : b < 1) (hε : 0 ≤ ε) {t : ℕ}
+theorem adamCS_exact {a b ε : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hε : 0 ≤ ε) {t : ℕ}
     (ht : 1 ≤ t) {δ : ℝ} (hδ : 0 < δ) : ∃ g : ℕ → ℝ, adamCS a b t - δ < |adamDir a b ε g t| := by
   set S := adamCS a b t
   have hS0 : 0 ≤ S := Real.sqrt_nonneg _
   have hlam : 0 ≤ ε / δ + 1 := by positivity
   refine ⟨fun k => (ε / δ + 1) * (adamW a t k / adamW b t k), ?_⟩
-  rw [adamDir_extremal ha0 ha1 hb0 hb1 hlam ht]
+  rw [adamDir_extremal hb0 hb1 hlam ht]
   rcases hS0.eq_or_lt with h | h
-  · rw [← h]
+  · rw [show adamCS a b t = 0 from h.symm]
     simp [hδ]
+    linarith
   · have hd : 0 < (ε / δ + 1) * S + ε := by positivity
     rw [abs_of_nonneg (by positivity), lt_div_iff₀ hd]
     have : ε < (ε / δ + 1) * δ := by
@@ -284,11 +285,11 @@ theorem adamCS_sq_eq {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 : 0 < b) (hb
   rw [adamCS_sq hb0 hb1 ht, Finset.mul_sum,
     ← Finset.sum_range_reflect (fun j => (1 - a) ^ 2 * (1 - b ^ t) / ((1 - a ^ t) ^ 2 * (1 - b)) * (a ^ 2 / b) ^ j)]
   refine Finset.sum_congr rfl fun k _ => ?_
-  dsimp only
+  unfold adamW
   generalize t - 1 - k = n
   have hbn : b ^ n ≠ 0 := pow_ne_zero _ hb0.ne'
   have hb0' : b ≠ 0 := hb0.ne'
-  unfold adamW
+  rw [div_pow (a ^ 2) b n]
   field_simp
   ring
 
@@ -313,7 +314,6 @@ theorem adamCS_sq_tendsto {a b : ℝ} (ha0 : 0 ≤ a) (hab : a ^ 2 < b) (hb1 : b
     rw [hr]
     unfold adamK
     field_simp
-    ring
   rw [hval] at hlim
   refine hlim.congr' ?_
   filter_upwards [eventually_ge_atTop 1] with t ht
@@ -358,10 +358,11 @@ theorem adamCS_unbounded {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 : 0 < b)
   nlinarith
 
 /-- The extremal history at ε = 0 attains S_t. -/
-theorem adamDir_attains {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 : 0 < b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ t) :
+theorem adamDir_attains {a b : ℝ} (hb0 : 0 < b) (hb1 : b < 1) {t : ℕ} (ht : 1 ≤ t) :
     adamDir a b 0 (fun k => 1 * (adamW a t k / adamW b t k)) t = adamCS a b t := by
-  rw [adamDir_extremal ha0 ha1 hb0 hb1 zero_le_one ht, one_mul, one_mul, add_zero]
-  rcases (Real.sqrt_nonneg _ : (0 : ℝ) ≤ adamCS a b t).eq_or_lt with h | h
+  rw [adamDir_extremal hb0 hb1 zero_le_one ht, one_mul, one_mul, add_zero]
+  have h0 : 0 ≤ adamCS a b t := Real.sqrt_nonneg _
+  rcases h0.eq_or_lt with h | h
   · rw [← h]
     simp
   · rw [pow_two, mul_div_assoc, div_self h.ne', mul_one]
@@ -371,7 +372,7 @@ theorem adamDir_unbounded {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a < 1) (hb0 : 0 < b
     (M : ℝ) : ∃ t g, 1 ≤ t ∧ M < |adamDir a b 0 g t| := by
   obtain ⟨t, ht, hM⟩ := adamCS_unbounded ha0 ha1 hb0 hb1 hba M
   refine ⟨t, fun k => 1 * (adamW a t k / adamW b t k), ht, ?_⟩
-  rw [adamDir_attains ha0 ha1 hb0 hb1 ht]
+  rw [adamDir_attains hb0 hb1 ht]
   exact lt_of_lt_of_le hM (le_abs_self _)
 
 /-! ### Clocks 1 - β₁ = h, 1 - β₂ = κh -/
@@ -385,10 +386,10 @@ theorem adamK_clock (κ h : ℝ) (hh : h ≠ 0) (hκ : κ ≠ 0) : adamK (1 - h)
   rw [show 1 - (1 - h) = h by ring, show 1 - (1 - κ * h) = κ * h by ring, this]
   rcases eq_or_ne (2 - κ - h) 0 with h0 | h0
   · simp [h0]
-  · field_simp <;> ring
+  · field_simp
 
-/-- The criterion on the clock: (1 - a)² ≤ M (1 - b)(1 - a²/b) iff clockK κ h ≤ M (0 < h, 0 < κ, κh < 1, h < 2 - κ). -/
-theorem clock_criterion {κ h M : ℝ} (hκ : 0 < κ) (hh : 0 < h) (hκh : κ * h < 1) (hst : h < 2 - κ)
+/-- The criterion on the clock: (1 - a)² ≤ M (1 - b)(1 - a²/b) iff clockK κ h ≤ M (0 < κ, κh < 1, h < 2 - κ). -/
+theorem clock_criterion {κ h M : ℝ} (hκ : 0 < κ) (hκh : κ * h < 1) (hst : h < 2 - κ)
     (hM : clockK κ h ≤ M) : (1 - (1 - h)) ^ 2 ≤ M * ((1 - (1 - κ * h)) * (1 - (1 - h) ^ 2 / (1 - κ * h))) := by
   have hb : 0 < 1 - κ * h := by linarith
   have hd : 0 < κ * (2 - κ - h) := mul_pos hκ (by linarith)
@@ -416,7 +417,7 @@ theorem abs_adamDirS_clock_le {κ ε : ℝ} (hκ0 : 0 < κ) (hκ1 : κ ≤ 1) (h
       linarith [hκh i hi]
   refine abs_adamDirS_le (inv_nonneg.2 hκ0.le) hε ht (fun i hi => by linarith [hh1 i hi])
     (fun i hi => by linarith [hh0 i hi]) (fun i hi => by linarith [hκh i hi])
-    (fun i hi => by nlinarith [hh0 i hi]) (fun i hi => clock_criterion hκ0 (hh0 i hi) (hκh i hi) (hst i hi) ?_) g
+    (fun i hi => by nlinarith [hh0 i hi]) (fun i hi => clock_criterion hκ0 (hκh i hi) (hst i hi) ?_) g
   have hd : 0 < κ * (2 - κ - h i) := mul_pos hκ0 (by linarith [hst i hi])
   unfold clockK
   rw [div_le_iff₀ hd, ← mul_assoc, inv_mul_cancel₀ hκ0.ne', one_mul]
@@ -429,7 +430,7 @@ theorem clockK_mono_h {κ h h0 : ℝ} (hκ : 0 < κ) (hh : h ≤ h0) (hst : h0 <
   nlinarith [mul_nonneg (mul_nonneg hκ.le (sub_nonneg.2 hh)) (sq_nonneg (1 - κ))]
 
 /-- The clock constant is largest at the ends of a κ-interval (it falls on κ ≤ 1 and rises on κ ≥ 1). -/
-theorem clockK_le_max {κm κp κ h : ℝ} (hm0 : 0 < κm) (hm : κm ≤ κ) (hp : κ ≤ κp) (hh0 : 0 < h) (hh1 : h ≤ 1)
+theorem clockK_le_max {κm κp κ h : ℝ} (hm0 : 0 < κm) (hm : κm ≤ κ) (hp : κ ≤ κp) (hh1 : h ≤ 1)
     (hph : κp * h < 1) (hst : h < 2 - κp) : clockK κ h ≤ max (clockK κm h) (clockK κp h) := by
   have hκ0 : 0 < κ := lt_of_lt_of_le hm0 hm
   have hdκ : 0 < κ * (2 - κ - h) := mul_pos hκ0 (by linarith)
@@ -455,7 +456,7 @@ theorem clockK_le_max {κm κp κ h : ℝ} (hm0 : 0 < κm) (hm : κm ≤ κ) (hp
 /-- **The corrected box (C0 with h₀ ≤ 1 and h₀ < 2 - κ₊)**: any schedule switching freely inside
     κ ∈ [κ₋, κ₊], h ∈ (0, h₀] keeps |step| ≤ √max(clockK κ₋ h₀, clockK κ₊ h₀); each endpoint value is approached
     (`adamCS_sq_tendsto` with `adamK_clock`), so the constant is sharp. -/
-theorem abs_adamDirS_box_le {κm κp h0 ε : ℝ} (hm0 : 0 < κm) (hmp : κm ≤ κp) (hh0 : 0 < h0) (hh1 : h0 ≤ 1)
+theorem abs_adamDirS_box_le {κm κp h0 ε : ℝ} (hm0 : 0 < κm) (hmp : κm ≤ κp) (hh1 : h0 ≤ 1)
     (hph : κp * h0 < 1) (hst : h0 < 2 - κp) (hε : 0 ≤ ε) {h κ : ℕ → ℝ} {t : ℕ} (ht : 1 ≤ t)
     (hhi : ∀ i < t, 0 < h i ∧ h i ≤ h0) (hκi : ∀ i < t, κm ≤ κ i ∧ κ i ≤ κp) (g : ℕ → ℝ) :
     |adamDirS (fun i => 1 - h i) (fun i => 1 - κ i * h i) ε g t|
@@ -468,10 +469,10 @@ theorem abs_adamDirS_box_le {κm κp h0 ε : ℝ} (hm0 : 0 < κm) (hmp : κm ≤
     refine le_max_of_le_right (div_nonneg (by linarith) (mul_nonneg (by linarith) (by linarith)))
   refine abs_adamDirS_le hM0 hε ht (fun i hi => by linarith [(hhi i hi).2]) (fun i hi => by linarith [(hhi i hi).1])
     (fun i hi => by linarith [hkh i hi]) (fun i hi => by nlinarith [(hhi i hi).1, hk0 i hi])
-    (fun i hi => clock_criterion (hk0 i hi) (hhi i hi).1 (hkh i hi) (by linarith [(hhi i hi).2, (hκi i hi).2]) ?_) g
+    (fun i hi => clock_criterion (hk0 i hi) (hkh i hi) (by linarith [(hhi i hi).2, (hκi i hi).2]) ?_) g
   calc clockK (κ i) (h i) ≤ clockK (κ i) h0 :=
         clockK_mono_h (hk0 i hi) (hhi i hi).2 (by linarith [(hκi i hi).2])
-    _ ≤ _ := clockK_le_max hm0 (hκi i hi).1 (hκi i hi).2 hh0 hh1 hph hst
+    _ ≤ _ := clockK_le_max hm0 (hκi i hi).1 (hκi i hi).2 hh1 hph hst
 
 /-! ### Refutation witnesses -/
 
@@ -492,8 +493,9 @@ theorem monotone_warmup_counterexample (M : ℝ) :
       (by norm_num) M
   refine ⟨t, t, g, ht, fun i j hij => ?_, ?_⟩
   · dsimp only
-    split_ifs <;> first | norm_num | omega
-  · rwa [adamDirS_eq_adamDir g (fun _ _ => rfl) (fun i hi => if_pos hi)]
+    split_ifs <;> first | omega | norm_num
+  · rwa [adamDirS_eq_adamDir (a' := 9 / 10) (b' := 1 / 2) g (fun _ _ => rfl)
+      (fun i hi => by simp [hi])]
 
 /-! ### AdEMAMix's slow moment -/
 
@@ -534,7 +536,7 @@ theorem slowDir_exact {c b ε : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hb0 : 0 < b)
     field_simp
   · rw [slowDir_eq hc0 hc1 g ht, abs_mul, abs_of_pos hct]
     exact mul_le_mul_of_nonneg_left (abs_adamDir_le_cs hc0 hc1 hb0 hb1 hε g ht) hct.le
-  · rw [slowDir_eq hc0 hc1 _ ht, adamDir_attains hc0 hc1 hb0 hb1 ht]
+  · rw [slowDir_eq hc0 hc1 _ ht, adamDir_attains hb0 hb1 ht]
 
 /-- **The slow-clock threshold** on 1 - β₃ = h/μ, 1 - β₂ = κh (h ≤ μ, κh < 1): b - c² = (h/μ)(2 - μκ - h/μ). With
     μκ < 2 and h < μ(2 - μκ) the slow term is at most √K(c, b) = √((1 - κh)/(κ(μ(2 - μκ) - h))) at every count; with
@@ -553,7 +555,7 @@ theorem slowDir_clock {μ κ h : ℝ} (hμ : 0 < μ) (hκ : 0 < κ) (hh : 0 < h)
     field_simp
     ring
   constructor
-  · intro hλ hst ε g t hε ht
+  · intro hμκ hst ε g t hε ht
     have hst' : h / μ < 2 - μ * κ := by rw [div_lt_iff₀ hμ]; nlinarith
     have hab : (1 - h / μ) ^ 2 < 1 - κ * h := by nlinarith [mul_pos hq (show 0 < 2 - μ * κ - h / μ by linarith)]
     have hc1 : 1 - h / μ < 1 := by linarith
@@ -566,21 +568,20 @@ theorem slowDir_clock {μ κ h : ℝ} (hμ : 0 < μ) (hκ : 0 < κ) (hh : 0 < h)
       have h5 := hh.ne'
       have h6 := hκ.ne'
       field_simp
-      ring
     rw [slowDir_eq hc0 hc1 g ht, abs_mul, abs_of_nonneg hct, ← hK]
     calc (1 - (1 - h / μ) ^ t) * |adamDir (1 - h / μ) (1 - κ * h) ε g t|
         ≤ 1 * |adamDir (1 - h / μ) (1 - κ * h) ε g t| :=
           mul_le_mul_of_nonneg_right (by linarith [pow_nonneg hc0 t]) (abs_nonneg _)
       _ ≤ _ := by rw [one_mul]; exact abs_adamDir_le_K hc0 hab hb1 hε g ht
-  · intro hλ M
+  · intro hμκ M
     have hc1 : 1 - h / μ < 1 := by linarith
     have hba : 1 - κ * h ≤ (1 - h / μ) ^ 2 := by nlinarith [mul_nonneg hq.le (show 0 ≤ μ * κ - 2 + h / μ by linarith)]
     obtain ⟨t, ht, hM⟩ := adamCS_unbounded hc0 hc1 hb0 hb1 hba (M / (h / μ))
     refine ⟨t, fun k => 1 * (adamW (1 - h / μ) t k / adamW (1 - κ * h) t k), ht, ?_⟩
-    rw [(slowDir_exact hc0 hc1 hb0 hb1 le_rfl ht).2.2, abs_of_nonneg (mul_nonneg (by
-      linarith [pow_le_of_le_one hc0 hc1.le (show t ≠ 0 by omega)]) (Real.sqrt_nonneg _))]
     have hct : h / μ ≤ 1 - (1 - h / μ) ^ t := by
       linarith [pow_le_of_le_one hc0 hc1.le (show t ≠ 0 by omega)]
+    have hS0 : 0 ≤ adamCS (1 - h / μ) (1 - κ * h) t := Real.sqrt_nonneg _
+    rw [(slowDir_exact hc0 hc1 hb0 hb1 le_rfl ht).2.2, abs_of_nonneg (mul_nonneg (by linarith) hS0)]
     rw [div_lt_iff₀ hq] at hM
     nlinarith [mul_le_mul_of_nonneg_right hct (Real.sqrt_nonneg _ : (0 : ℝ) ≤ adamCS (1 - h / μ) (1 - κ * h) t)]
 

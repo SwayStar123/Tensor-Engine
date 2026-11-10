@@ -5,7 +5,6 @@
    step and grown-part entries. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.UpdateActions.AdamClaims
-import TensorEngine.Proofs.UpdateActions.AdamClock
 import TensorEngine.Proofs.UpdateActions.AdamSharp
 import TensorEngine.Proofs.UpdateActions.EntriesRule
 import TensorEngine.Proofs.UpdateActions.Muon
