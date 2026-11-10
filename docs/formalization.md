@@ -360,7 +360,11 @@ Statement review (what each says; what it does not):
   equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
   limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
-  `U sqrt(K)` step size. `Optimizer.weight_decay` and `sde_weight_decay` read it
+  `U sqrt(K)` step size. `Optimizer.weight_decay` reads it
+- [x] decay coherence (P46, 2026-11-10; `Proofs/Decay.lean`): `decay_tangent_momentum` (scale invariance gives tangent
+  gradients; one-pole linear momentum at fixed beta has K = (1+a beta)/(1-a beta), proved per use as
+  `DECAY_EQUILIBRIUM_TANGENT`; exact witness in ℂ), `decay_coherence_certificate` (energy balance, c_eff from K, K's
+  attained bounds, the biased-sign witness), `decay_radius_branches` (radius with a radial share, target-decay roots)
 - Round 6 candidates (T7; none done in Lean; `Rotated(decay=...)` computes its spread from `gradient_spectrum.spread_exponent`, which is not a
   claim, so `tests/test_claims*.py` are unaffected):
   - [ ] majorisation of the overlaps (exact, finite size; easy): for an orthogonal O and any λ, Σ_i (Σ_j O_ij² λ_j)² ≤ Σ_j λ_j² (Jensen per row

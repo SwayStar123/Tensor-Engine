@@ -1,0 +1,113 @@
+"""Weight-decay equilibrium coherence (P46): when the derived decay's K_a = Theta(1) premise
+(`assumptions.DECAY_EQUILIBRIUM`) holds, and witnesses where it fails.
+
+Coupled decay W_{t+1} = a W_t - eta u_t, a = 1 - lr wd. The rule reads the radius R^2 = (eta U)^2 K_a / (1 - a^2) with
+K_a = Theta(1); the energy balance ties K_a to the radial share c_eff = <W,u> / (R U).
+
+Lean: statements generated into `formal/TensorEngine/Generated/Decay.lean`; proofs in
+`formal/TensorEngine/Proofs/Decay.lean`."""
+from __future__ import annotations
+
+from .core import Claim, claim_exports
+
+AREA = "Decay"
+LEAN_IMPORTS = ("Mathlib.Analysis.Calculus.FDeriv.Basic", "Mathlib.Analysis.InnerProductSpace.LinearMap",
+                "Mathlib.Analysis.SpecialFunctions.Sqrt", "Mathlib.Basic.Real.Sign")
+LEAN_OPENS = ("Filter", "Topology")
+EXTRA_THEOREMS = ("decay_tangent_momentum_witness",)
+
+_SPACE = "{E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
+
+DECAY_TANGENT_MOMENTUM = Claim(
+    name="decay_tangent_momentum",
+    used_by=("assumptions.DECAY_EQUILIBRIUM_TANGENT (proved: parameterization.parameterize cites it where "
+             "rescaling.scale_invariant finds an exact one-parameter gauge and the step is a one-pole linear filter "
+             "at fixed beta) and assumptions.DECAY_EQUILIBRIUM (its special case)"),
+    statement=("(a) A loss invariant under W -> s W (s > 0) and differentiable at W with gradient g has <W, g> = 0. "
+               "(b) Coupled decay W_{t+1} = a W_t - eta m_t with linear momentum m_{t+1} = beta m_t + c g_{t+1}, raw "
+               "gradients tangent (<W_t, g_t> = 0), |m_t| = U, 0 < a < 1, 0 <= beta < 1: <W_t, m_t> -> "
+               "-beta eta U^2 / (1 - a beta) and |W_t|^2 -> eta^2 U^2 K / (1 - a^2), K = (1 + a beta) / (1 - a beta). "
+               "(c) Then c = -beta sqrt((1 - a^2) / (1 - a^2 beta^2)) and 1 <= K <= (1 + beta) / (1 - beta) at "
+               "every a: fixed beta keeps K = Theta(1) (beta = 0: the exact orthogonal case, K = 1). "
+               "Witness: an exact rotating orbit in C at a = 3/5, beta = 4/5."),
+    terms=(),
+    lean_identity=f"""
+(∀ {_SPACE} (L : E → ℝ) (W g : E),
+  HasFDerivAt L (innerSL ℝ g) W → (∀ s : ℝ, 0 < s → L (s • W) = L W) → inner ℝ W g = 0) ∧
+(∀ {_SPACE} (a β η c U : ℝ) (W m g : ℕ → E),
+  (∀ t, W (t + 1) = a • W t - η • m t) →
+  (∀ t, m (t + 1) = β • m t + c • g (t + 1)) →
+  (∀ t, inner ℝ (W t) (g t) = 0) →
+  (∀ t, ‖m t‖ = U) →
+  0 < a → a < 1 → 0 ≤ β → β < 1 →
+  Tendsto (fun t => inner ℝ (W t) (m t)) atTop (𝓝 (-(β * η * U ^ 2) / (1 - a * β))) ∧
+  Tendsto (fun t => ‖W t‖ ^ 2) atTop
+    (𝓝 (η ^ 2 * U ^ 2 * ((1 + a * β) / (1 - a * β)) / (1 - a ^ 2)))) ∧
+(∀ (a β η U : ℝ), 0 < a → a < 1 → 0 ≤ β → β < 1 → 0 < η → 0 < U →
+  -(β * η * U ^ 2) / (1 - a * β) /
+      (Real.sqrt (η ^ 2 * U ^ 2 * ((1 + a * β) / (1 - a * β)) / (1 - a ^ 2)) * U)
+    = -β * Real.sqrt ((1 - a ^ 2) / (1 - a ^ 2 * β ^ 2)) ∧
+  1 ≤ (1 + a * β) / (1 - a * β) ∧ (1 + a * β) / (1 - a * β) ≤ (1 + β) / (1 - β))
+""",
+)
+
+DECAY_COHERENCE_CERTIFICATE = Claim(
+    name="decay_coherence_certificate",
+    used_by=("assumptions.DECAY_EQUILIBRIUM (the radial share c_eff its K_a = Theta(1) premise is equivalent to, and "
+             "the attained extremes of K_a refuting it in general)"),
+    statement=("(a) One step: |a W - eta u|^2 = a^2 |W|^2 - 2 a eta <W,u> + eta^2 |u|^2. (b) A stationary balance "
+               "(1 - a^2) R^2 + 2 a eta M = eta^2 U^2 (R, U > 0, 0 < a < 1) with K = (1 - a^2) R^2 / (eta U)^2 gives "
+               "M / (R U) = -sqrt(1 - a^2) (K - 1) / (2 a sqrt K); with |M| <= R U, "
+               "(1 - a) / (1 + a) <= K <= (1 + a) / (1 - a). (c) Both bounds are attained: a frozen update u_t = u "
+               "gives |W_t|^2 -> eta^2 |u|^2 / (1 - a)^2 (K = (1 + a)/(1 - a) = (2N - d)/d at a = 1 - d/N), an "
+               "alternating one u_t = (-1)^t u gives eta^2 |u|^2 / (1 + a)^2 (K = (1 - a)/(1 + a)). (d) Unbiased "
+               "noise xi = -3 w.p. 3/4, 9 w.p. 1/4 makes sign(x + xi) average -1/2 on |x| <= 2, and that persistent "
+               "mean accumulates: mu_{t+1} = a mu_t + eta/2 tends to eta / (2 (1 - a)), each entry 1/2 at "
+               "eta = 1 - a = 1/N (radius N/2 for N^2 entries, not sqrt(N))."),
+    terms=(),
+    lean_identity=f"""
+(∀ {_SPACE} (a η : ℝ) (W u : E),
+  ‖a • W - η • u‖ ^ 2 = a ^ 2 * ‖W‖ ^ 2 - 2 * a * η * inner ℝ W u + η ^ 2 * ‖u‖ ^ 2) ∧
+(∀ (a η U R M K : ℝ), 0 < a → a < 1 → 0 < η → 0 < U → 0 < R →
+  (1 - a ^ 2) * R ^ 2 + 2 * a * η * M = η ^ 2 * U ^ 2 →
+  K = (1 - a ^ 2) * R ^ 2 / (η ^ 2 * U ^ 2) →
+  M / (R * U) = -Real.sqrt (1 - a ^ 2) * (K - 1) / (2 * a * Real.sqrt K) ∧
+  (|M| ≤ R * U → (1 - a) / (1 + a) ≤ K ∧ K ≤ (1 + a) / (1 - a))) ∧
+(∀ {_SPACE} (a η : ℝ) (u : E) (W : ℕ → E), 0 < a → a < 1 →
+  ((∀ t, W (t + 1) = a • W t - η • u) →
+    Tendsto (fun t => ‖W t‖ ^ 2) atTop (𝓝 (η ^ 2 * ‖u‖ ^ 2 / (1 - a) ^ 2))) ∧
+  ((∀ t, W (t + 1) = a • W t - η • ((-1 : ℝ) ^ t • u)) →
+    Tendsto (fun t => ‖W t‖ ^ 2) atTop (𝓝 (η ^ 2 * ‖u‖ ^ 2 / (1 + a) ^ 2)))) ∧
+(∀ (N d : ℝ), 0 < d → d < N → (1 + (1 - d / N)) / (1 - (1 - d / N)) = (2 * N - d) / d) ∧
+((3 / 4 : ℝ) * (-3) + 1 / 4 * 9 = 0 ∧
+  ∀ x : ℝ, |x| ≤ 2 → (3 / 4 : ℝ) * Real.sign (x - 3) + 1 / 4 * Real.sign (x + 9) = -1 / 2) ∧
+(∀ (a η : ℝ) (μ : ℕ → ℝ), 0 < a → a < 1 → (∀ t, μ (t + 1) = a * μ t + η / 2) →
+  Tendsto μ atTop (𝓝 (η / (2 * (1 - a)))))
+""",
+)
+
+DECAY_RADIUS_BRANCHES = Claim(
+    name="decay_radius_branches",
+    used_by=("assumptions.DECAY_EQUILIBRIUM (what a nonzero radial share c does to the radius and to the decay that "
+             "would restore it; calculus.Optimizer.weight_decay reads c = 0)"),
+    statement=("(a) With a constant radial share c, the balance R^2 = a^2 R^2 - 2 a eta c R U + eta^2 U^2 (R >= 0, "
+               "0 < a < 1) has R = r_perp (sqrt(1 + z^2) - z), r_perp = eta U / sqrt(1 - a^2), z = a c / sqrt(1 - a^2). "
+               "(b) At a target radius r0 with q = eta U / r0 in (0, 1) and |c| <= 1, a balances iff "
+               "a = q c +- sqrt(1 - q^2 (1 - c^2)), and the + branch has nonnegative decay (a <= 1) iff c <= q / 2: "
+               "a dominant positive share has no nonnegative-decay repair."),
+    terms=(),
+    lean_identity="""
+(∀ (a η U c R : ℝ), 0 < a → a < 1 → 0 < η → 0 < U → 0 ≤ R →
+  R ^ 2 = a ^ 2 * R ^ 2 - 2 * a * η * c * R * U + η ^ 2 * U ^ 2 →
+  R = η * U / Real.sqrt (1 - a ^ 2) *
+    (Real.sqrt (1 + (a * c / Real.sqrt (1 - a ^ 2)) ^ 2) - a * c / Real.sqrt (1 - a ^ 2))) ∧
+(∀ (q c a : ℝ), 0 < q → q < 1 → |c| ≤ 1 →
+  ((1 = a ^ 2 - 2 * a * c * q + q ^ 2 ↔
+      a = q * c + Real.sqrt (1 - q ^ 2 * (1 - c ^ 2)) ∨ a = q * c - Real.sqrt (1 - q ^ 2 * (1 - c ^ 2))) ∧
+    (q * c + Real.sqrt (1 - q ^ 2 * (1 - c ^ 2)) ≤ 1 ↔ c ≤ q / 2)))
+""",
+)
+
+CLAIMS = (DECAY_TANGENT_MOMENTUM, DECAY_COHERENCE_CERTIFICATE, DECAY_RADIUS_BRANCHES)
+
+__all__ = claim_exports(globals())

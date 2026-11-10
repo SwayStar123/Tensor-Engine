@@ -672,9 +672,31 @@ ATTAINED_STEP_MAGNITUDE = Stated(
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
-    "A derived decay coefficient holds the weight's norm at the equilibrium of updates orthogonal to the weight "
-    "(claim `weight_decay_equilibrium`): <W_t, u_t> = 0 (or <W_0, u_j> = 0 with a stationary update Gram) and a "
-    "stationary step size. Training gradients depend on W, so this is assumed, not derived.",
+    "A derived decay holds the weight at the radius its rule reads (claim `weight_decay_equilibrium`): the update's "
+    "decay-weighted coherence K_a = (1 - a^2) R^2 / (eta U)^2, a = 1 - lr wd, is Theta(1) along every axis, equivalently "
+    "c_eff = E<W,u> / (R U) = -sqrt(1 - a^2) (K_a - 1) / (2 a sqrt(K_a)) is O(sqrt(1 - a)) (`decay_coherence_certificate`). "
+    "Proved for a one-pole linear step at fixed beta on an exactly scale-invariant weight (`decay_tangent_momentum`). "
+    "Not implied by unbiased or independent gradient noise, low update rank, Gaussian init, or scale invariance under "
+    "sign or Adam updates: each admits K_a = Theta(1 / (1 - a)) (radius Theta(N), not sqrt(N), at a = 1 - Theta(1/N)) "
+    "or Theta(1 - a), and K_a depends on the decay itself. A small instantaneous |<W_t,u_t>| / (|W_t| |u_t|) is not "
+    "the criterion; c_eff (expectations) or the signed radius-weighted time average is.",
+    special_cases=("decay_tangent_momentum",),
+)
+
+DECAY_EQUILIBRIUM_TANGENT = Stated(
+    "decay equilibrium on a scale-invariant weight",
+    "`decay equilibrium` where the graph makes the loss exactly invariant under scaling this weight alone (an "
+    "exact single-parameter gauge, `rescaling.gauges`) and the optimizer steps a one-pole linear filter m_t = beta "
+    "m_{t-1} + c g_t at fixed beta: raw gradients are tangent, so <W_t, m_t> -> -beta eta U^2 / (1 - a beta) and "
+    "K_a = (1 + a beta) / (1 - a beta) <= (1 + beta) / (1 - beta).",
+    proved=("decay_tangent_momentum",),
+)
+
+DECAY_STEP_STATIONARITY = Stated(
+    "decay step stationarity",
+    "A derived decay's equilibrium reads a stationary update size: |u_t| (its RMS U) at the step's derived scale "
+    "throughout training, and 0 < lr wd < 1 at the base constants (`weight_decay_equilibrium`, "
+    "`decay_tangent_momentum` take |u_t| = U).",
 )
 
 CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE = Stated(

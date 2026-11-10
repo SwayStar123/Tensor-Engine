@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-10 — Decay equilibrium's K_a = Theta(1) holds for tangent linear momentum, not for unbiased noise or sign steps
+
+P46 (reconciled, `pro_answers_compare/P46.md`). `DECAY_EQUILIBRIUM` claimed <W_t,u_t> = 0 and the claim read
+"fixed beta makes K = Theta(1)". The energy balance (1 - a^2) R^2 + 2 a eta E<W,u> = eta^2 U^2 makes the premise
+K_a = Theta(1), equivalently c_eff = O(sqrt(1 - a)); |c_eff| <= 1 bounds K_a in [(1-a)/(1+a), (1+a)/(1-a)] and frozen /
+alternating updates attain both ends, so at a = 1 - d/N K_a can be Theta(N) or Theta(1/N) (claim
+`decay_coherence_certificate`). Unbiased noise is no protection: xi = -3 (3/4), 9 (1/4) on a sign step's gradient
+gives sign mean -1/2 and radius N/2, K_a = (N+1)/2; through the shipped Lion step at N = 16, 64 the measured K_a /
+((N+1)/2) is 1.001 / 1.0000, against the engine's i.i.d.-gradient K_a = 1. Sign / Adam steps on scale-invariant weights
+admit K_a = Theta(N) too (not formalised here). Proved: a one-pole linear step (heavy ball, EMA) at fixed beta on
+tangent raw gradients has K = (1 + a beta)/(1 - a beta) <= (1 + beta)/(1 - beta) and c = -beta sqrt((1-a^2)/(1-a^2
+beta^2)) (`decay_tangent_momentum`); the executed heavy ball matches both to 1e-4, and K equals
+`decay_correlation_factor`'s: the induced radial share and the temporal coherence are one correction, counted once.
+Positive dominant shares have no nonnegative-decay repair (`decay_radius_branches`). Engine: `DECAY_EQUILIBRIUM`
+narrowed (stated), stationarity split out (`DECAY_STEP_STATIONARITY`), proved per use where an exact one-parameter
+gauge (eps-free norm) meets a one-pole linear step at fixed beta (`DECAY_EQUILIBRIUM_TANGENT`). Tests:
+`tests/test_weight_decay.py` (`..._unbiased_noise_sign_teacher_...`, `..._counts_the_coherence_once`,
+`..._proved_only_where_the_graph_and_step_decide_it`).
+
 ## 2026-11-09 — Attention's across meeting is in its init moment's rho term; refusing it dropped unit-gauge attention
 
 fdfe0a445 recorded attend's (probabilities, values) meeting across positions through one input's Gram as a dependent
