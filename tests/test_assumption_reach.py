@@ -6,8 +6,9 @@ from functools import cache
 import pytest
 
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.assumptions import Rung, Stated
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Decided, Declared, Irreducible, Decision, Rung, Stated
 from tensor_engine.claims import CLAIMS
+from tensor_engine.claims.norm import RMS_NORM_OUTPUT
 from tests.derivation_grid import (ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
 from tools import assumption_reach as reach
@@ -24,13 +25,14 @@ def derived(graph, optimizer):
 
 
 def by_rung(data):
-    return {rung: sum(1 for a in data.values() if a["rung"] == rung) for rung in Rung}
+    return {rung: sum(1 for a in data["stated"].values() if a["rung"] == rung) for rung in Rung}
 
 
 @pytest.mark.parametrize("graph, optimizer", MODELS + CAPTURE_MODELS)
 def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     d, rules_list = derived(graph, optimizer)
-    _, data = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    _, analysed = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    data = analysed["stated"]
     assert {s.name for s in d.stated} <= data.keys()
     for param, items in d.param_stated.items():
         for s in items:
@@ -51,7 +53,9 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
                                   *(s for capture in d.capture.values() for s in capture.stated),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
-    assert reach.unchecked(data) == sum(1 for s in stated.values() if s.rung is Rung.STATED)
+    assert analysed["decided"] == [] and not d.decided
+    # no check runs at this head: every assumption but a declared irreducible fact is unchecked
+    assert reach.unchecked(analysed) == sum(1 for s in stated.values() if s.rung is not Rung.IRREDUCIBLE)
 
 
 def test_models_are_the_grid_and_rank_labels():
@@ -62,7 +66,7 @@ def test_models_are_the_grid_and_rank_labels():
 def test_rests_on_raises_on_a_conflicting_duplicate_name():
     d, rules_list = derived("attn_plain", "adam")
     first = d.stated[0]
-    clash = replace(d, stated=(*d.stated, replace(first, irreducible="a fact about the data", proved=(), check="")))
+    clash = replace(d, stated=(*d.stated, replace(first, check="conformance")))
     with pytest.raises(ValueError, match="named"):
         reach.rests_on(clash, rules_list)
 
@@ -115,8 +119,8 @@ def _first_stated(d):
     return next(s for s in d.stated if s.rung is Rung.STATED)
 
 
-@pytest.mark.parametrize("evidence", [{"proved": ("does_not_exist",)}, {"check": "does_not_exist"},
-                                      {"proved": (next(iter(CLAIMS)),)}, {"check": "conformance"}])
+@pytest.mark.parametrize("evidence", [{"references": ("does_not_exist",)}, {"check": "does_not_exist"},
+                                      {"references": (next(iter(CLAIMS)),)}, {"check": "conformance"}])
 def test_evidence_that_does_not_discharge_the_assumption_raises(evidence):
     d, rules_list = derived("attn_plain", "adam")
     moved, moved_rules = _move(d, rules_list, _first_stated(d), **evidence)
@@ -124,44 +128,55 @@ def test_evidence_that_does_not_discharge_the_assumption_raises(evidence):
         reach.describe(reach.rests_on(moved, moved_rules))
 
 
-def test_a_claim_that_declares_the_discharge_moves_exactly_that_one(monkeypatch):
+def _non_premise_claim(target):
+    """A registered claim whose premises (`Claim.premises`) do not name ``target``."""
+    return next(name for name, c in CLAIMS.items() if target.name not in c.premises)
+
+
+def test_a_claim_cannot_discharge_a_premise_of_its_own_reading():
+    with pytest.raises(ValueError, match="premise"):
+        replace(RMS_NORM_OUTPUT, discharges=(NORM_EPS_DOMINANCE.name,))
+
+
+def test_a_declared_proof_reference_does_not_leave_unchecked(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list))
+    before = reach.assess(d, rules_list)
     target = _first_stated(d)
-    name = next(iter(CLAIMS))
+    name = _non_premise_claim(target)
     monkeypatch.setitem(CLAIMS, name, replace(CLAIMS[name], discharges=(target.name,)))
-    moved, moved_rules = _move(d, rules_list, target, proved=(name,))
-    after = reach.describe(reach.rests_on(moved, moved_rules))
-    assert {n for n in before if before[n] != after[n]} == {target.name}
-    assert after[target.name]["rung"] == Rung.PROVED
-    expected = by_rung(before)
-    expected[Rung.STATED] -= 1
-    expected[Rung.PROVED] += 1
-    assert by_rung(after) == expected
-    assert reach.unchecked(after) == reach.unchecked(before) - 1
+    moved, moved_rules = _move(d, rules_list, target, references=(name,))
+    after = reach.assess(moved, moved_rules)
+    assert {n for n in before["stated"] if before["stated"][n] != after["stated"][n]} == {target.name}
+    assert after["stated"][target.name]["rung"] == after["stated"][target.name]["status"] == Rung.REFERENCED
+    assert reach.unchecked(after) == reach.unchecked(before)
 
 
 def test_a_declared_check_still_counts_unchecked_at_this_head(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list))
+    before = reach.assess(d, rules_list)
     target = _first_stated(d)
     monkeypatch.setattr(validate.conformance, "checks", (target.name,), raising=False)
     moved, moved_rules = _move(d, rules_list, target, check="conformance")
-    after = reach.describe(reach.rests_on(moved, moved_rules))
-    assert after[target.name]["rung"] == Rung.CHECKED
+    after = reach.assess(moved, moved_rules)
+    assert after["stated"][target.name]["rung"] == Rung.CHECKED
+    assert after["stated"][target.name]["status"] == "unmeasured"
     assert reach.unchecked(after) == reach.unchecked(before)
+
+
+def _declared():
+    return Irreducible(Declared.DATA, "Assumptions.broadcast_means")
 
 
 def test_one_irreducible_assumption_moves_exactly_that_one():
     d, rules_list = derived("attn_plain", "adam")
-    before = reach.describe(reach.rests_on(d, rules_list))
-    target = _first_stated(d)
-    moved, moved_rules = _move(d, rules_list, target, irreducible="a fact about the data")
-    after = reach.describe(reach.rests_on(moved, moved_rules))
-    assert after.keys() == before.keys()
-    assert after[target.name]["rung"] == Rung.IRREDUCIBLE
-    changed = {name for name in before if before[name] != after[name]}
-    assert changed == {target.name}
+    before = reach.assess(d, rules_list)
+    target = next(s for s in d.stated
+                  if s.rung is Rung.STATED and all(s.name not in c.premises for c in CLAIMS.values()))
+    moved, moved_rules = _move(d, rules_list, target, irreducible=_declared())
+    after = reach.assess(moved, moved_rules)
+    assert after["stated"].keys() == before["stated"].keys()
+    assert after["stated"][target.name]["rung"] == Rung.IRREDUCIBLE
+    assert {name for name in before["stated"] if before["stated"][name] != after["stated"][name]} == {target.name}
     expected = by_rung(before)
     expected[Rung.STATED] -= 1
     expected[Rung.IRREDUCIBLE] += 1
@@ -169,10 +184,52 @@ def test_one_irreducible_assumption_moves_exactly_that_one():
     assert reach.unchecked(after) == reach.unchecked(before) - 1
 
 
+def test_prose_does_not_make_an_assumption_irreducible():
+    with pytest.raises(TypeError, match="Irreducible"):
+        replace(NORM_EPS_DOMINANCE, irreducible="a fact about the data")
+
+
+def test_a_premise_of_a_claims_reading_is_not_irreducible():
+    marked = replace(NORM_EPS_DOMINANCE, irreducible=_declared())
+    with pytest.raises(ValueError, match="premise"):
+        reach.describe({marked.name: (marked, [])})
+
+
+def test_an_irreducible_mark_needs_a_supplied_declaration():
+    assert Irreducible.of(Declared.DATA, "Assumptions.broadcast_means", None) is None
+    assert Irreducible.of(Declared.DATA, "Assumptions.broadcast_means", {"x": 0}) == _declared()
+    with pytest.raises(ValueError, match="declaration"):
+        Irreducible(Declared.DATA, "")
+    with pytest.raises(ValueError, match="kind"):
+        Irreducible("a fact about the data", "Assumptions.broadcast_means")
+
+
+def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
+    d, rules_list = derived("attn_plain", "adam")
+    found = reach.rests_on(d, rules_list)
+    plain = reach.assess(d, rules_list)
+    decided = (Decided("a", Decision.DERIVED, "from the graph"), Decided("b", Decision.BOUNDED, "a sound bound"),
+               Decided("c", Decision.FAILED, "the desideratum failed"))
+    data = reach.assess(replace(d, decided=decided), rules_list)
+    assert data["stated"] == plain["stated"] == reach.describe(found)
+    assert data["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]
+    counts = reach.counts(data)
+    assert (counts["derived"], counts["bounded"], counts["failed"]) == (1, 1, 1)
+    assert reach.unchecked(data) == reach.unchecked(plain) + 1
+
+
+def test_compare_counts_legacy_evidence_without_confirmation_as_unchecked():
+    legacy = {"m": {f"a {rung}": {"rung": rung, "family": "x", "params": []}
+                    for rung in ("stated", "proved", "checked", "irreducible")}}
+    assert reach.unchecked(reach.normalized(legacy["m"])) == 4
+    out = reach.compare(legacy, {"m": {"stated": {}, "decided": []}})
+    assert "| m | 4 | 0 |" in out
+
+
 def test_every_family_reported_is_in_the_inventory():
     for label in LABELS:
         _, data = reach.analyse(f"grid:{label}")
-        assert {a["family"] for a in data.values()} <= set(reach.inventory())
+        assert {a["family"] for a in data["stated"].values()} <= set(reach.inventory())
 
 
 def test_an_instance_matching_no_family_raises():
@@ -190,7 +247,8 @@ def test_prefix_instances_resolve_to_their_longest_family(monkeypatch):
 def test_compare_reports_the_difference_of_two_dumps():
     dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
     before = {"m": dumps[0], "gone": dumps[1]}
-    after = {"m": {name: dict(a, rung=Rung.PROVED.value) for name, a in dumps[0].items()}, "new": dumps[1]}
+    after = {"m": {"stated": {name: dict(a, status="checked") for name, a in dumps[0]["stated"].items()},
+                   "decided": []}, "new": dumps[1]}
     text = reach.compare(before, after)
     assert f"| m | {reach.unchecked(before['m'])} | {reach.unchecked(after['m'])} |" in text
     assert f"| gone | {reach.unchecked(before['gone'])} | - |" in text
@@ -209,7 +267,7 @@ def test_capture_premises_are_attributed_to_their_parameters():
     for param, capture in d.capture.items():
         assert capture.stated
         for s in capture.stated:
-            assert param in data[s.name]["params"]
+            assert param in data["stated"][s.name]["params"]
 
 
 def dump_of(*entries):
@@ -217,8 +275,9 @@ def dump_of(*entries):
     name = next(n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK))
     dump = {}
     for model, instance, params in entries:
-        dump.setdefault(model, {})[name.removesuffix(reach.PREFIX_MARK) + instance] = {
-            "rung": Rung.STATED.value, "family": name, "params": params}
+        stated = dump.setdefault(model, {"stated": {}, "decided": []})["stated"]
+        stated[name.removesuffix(reach.PREFIX_MARK) + instance] = {
+            "rung": Rung.STATED.value, "status": Rung.STATED.value, "family": name, "params": params}
     return name, dump
 
 

@@ -7,7 +7,7 @@ import pytest
 from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
                            Structure, TrainingScale)
 from tensor_engine import rules
-from tensor_engine.assumptions import Rung, Stated
+from tensor_engine.assumptions import Declared, Irreducible, Rung, Stated
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
@@ -119,18 +119,28 @@ def test_propagation_shares_default_to_the_whole_change_built():
         Assumptions(propagation="independent")
 
 
+def _held(value):
+    """The `Stated`s ``value`` holds: itself, or the members of a tuple of them."""
+    return [value] if isinstance(value, Stated) else \
+        [v for v in value if isinstance(v, Stated)] if isinstance(value, tuple) else []
+
+
 def _inventory_stateds():
-    """Every `Stated` held by a module constant, and those the small grid derivations and their rules state."""
+    """Every `Stated` a module constant or a class attribute holds (alone or in a tuple), and the instances the small
+    grid derivations and their rules state; a dynamic family (built by a function) only where those reach it."""
     import importlib
+    import inspect
     import pkgutil
 
     import tensor_engine
     from tensor_engine import derive_for, parameterize
     from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS
 
-    found = [value for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")
-             if not info.name.startswith("tensor_engine.claims")
-             for value in vars(importlib.import_module(info.name)).values() if isinstance(value, Stated)]
+    modules = [importlib.import_module(info.name) for info in pkgutil.walk_packages(tensor_engine.__path__,
+                                                                                     "tensor_engine.")]
+    found = [s for module in modules for value in vars(module).values() for s in _held(value)]
+    found += [s for module in modules for cls in vars(module).values() if inspect.isclass(cls)
+              for value in vars(cls).values() for s in _held(value)]
     for graph in ("mlp2_relu", "attn_plain"):
         for optimizer in OPTIMIZERS.values():
             d = derive_for(GRAPHS[graph](), optimizer, ASSUMPTIONS["default"])
@@ -139,14 +149,16 @@ def _inventory_stateds():
     return list(dict.fromkeys(found))
 
 
-def test_stated_evidence_of_every_inventory_assumption_validates():
+def test_stated_evidence_of_every_held_and_exercised_assumption_validates():
+    from tensor_engine.primitives.norm import Norm
+
     stateds = _inventory_stateds()
-    assert stateds
+    assert set(Norm.assumes) <= set(stateds)        # held by a class only ("bounded radial share")
     for s in stateds:
         assert s.rung in Rung, s.name
 
 
-@pytest.mark.parametrize("evidence", [{"proved": ("a",)}, {"check": "conformance"}])
-def test_an_irreducible_assumption_is_neither_proved_nor_checked(evidence):
+@pytest.mark.parametrize("evidence", [{"references": ("a",)}, {"check": "conformance"}])
+def test_an_irreducible_assumption_is_neither_referenced_nor_checked(evidence):
     with pytest.raises(ValueError, match="irreducible"):
-        Stated("s", "statement", irreducible="a fact about the data", **evidence)
+        Stated("s", "statement", irreducible=Irreducible(Declared.DATA, "Assumptions.broadcast_means"), **evidence)

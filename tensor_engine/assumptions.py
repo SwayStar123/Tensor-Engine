@@ -158,11 +158,36 @@ def structure(value) -> Structure | Beta:
 
 
 class Rung(Choice):
-    """How far a stated assumption is discharged (`Stated.rung`)."""
+    """How far a stated assumption is discharged (`Stated.rung`). A proof reference does not discharge it: no check
+    decides that a claim's setting covers the use."""
     STATED = "stated"               # taken on trust
-    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
-    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
-    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
+    REFERENCED = "referenced"       # claims prove it in a setting not checked to cover the use (`Stated.references`)
+    CHECKED = "checked"             # a `validate` check reads it per model; only its confirmation discharges it
+    IRREDUCIBLE = "irreducible"     # a declared fact of the user's data or choice (`Irreducible`)
+
+
+class Declared(Choice):
+    """What a declaration an irreducible assumption rests on fixes: a fact no rung can reach from the graph."""
+    DATA = "data"                       # a law, range or statistic of the user's data, declared by the user
+    HYPERPARAMETER = "hyperparameter"   # a training hyperparameter the user chose
+    DESCRIPTOR = "descriptor"           # a field of an optimizer or primitive descriptor the user declared
+
+
+@dataclass(frozen=True)
+class Irreducible:
+    """The supplied declaration an irreducible assumption rests on: its ``kind`` and where it is supplied."""
+    kind: Declared
+    declaration: str
+
+    def __post_init__(self):
+        object.__setattr__(self, "kind", _parse(self.kind, Declared, False, "irreducible kind"))
+        if not self.declaration:
+            raise ValueError("an irreducible assumption names the declaration it rests on")
+
+    @classmethod
+    def of(cls, kind: Declared, declaration: str, value) -> "Irreducible | None":
+        """The mark when ``value`` (the declaration's supplied value) is supplied; None when it is not."""
+        return None if value is None else cls(kind, declaration)
 
 
 @dataclass(frozen=True)
@@ -181,10 +206,10 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    ``proved``: claims proving it from weaker premises in the rule's setting (each lists this name in
-    `Claim.discharges`). ``check``: the `validate` function that confirms or refutes it on the user's module (its
-    ``checks`` attribute lists this name); `rung` raises on a reference that fails either. ``irreducible``: why it is
-    a fact of the user's data or intent."""
+    Evidence (`rung`, which raises on a reference that fails its condition): ``references``: claims declaring that they
+    prove it (it is in their `Claim.discharges`, never among their `Claim.premises`). ``check``: the `validate`
+    function that reads it on the user's module (its ``checks`` attribute lists this name). ``irreducible``: the
+    supplied declaration it rests on; never a premise of a claim's reading, which a check can reach."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -192,31 +217,56 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
-    proved: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
     check: str = ""
-    irreducible: str = ""
+    irreducible: Irreducible | None = None
 
     def __post_init__(self):
-        if self.irreducible and (self.proved or self.check):
-            raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+        if self.irreducible is not None and not isinstance(self.irreducible, Irreducible):
+            raise TypeError(f"{self.name}: irreducible is an `Irreducible` declaration, not {self.irreducible!r}")
+        if self.irreducible and (self.references or self.check):
+            raise ValueError(f"{self.name}: an irreducible assumption is neither referenced nor checked")
 
     def _validate_evidence(self) -> None:
         from . import validate
         from .claims import CLAIMS
-        for name in self.proved:
+        for name in self.references:
             if name not in CLAIMS:
-                raise ValueError(f"{self.name}: proved names {name!r}, not a registered claim")
+                raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
         if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
+        if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
+            raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
 
     @property
     def rung(self) -> Rung:
         self._validate_evidence()
-        return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
+        return (Rung.REFERENCED if self.references else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
+
+
+class Decision(Choice):
+    """How the engine decided an obligation in place of stating it (`Decided`)."""
+    DERIVED = "derived"     # derived from the graph and descriptors
+    BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
+    FAILED = "failed"       # the decision failed: counted unchecked
+
+
+@dataclass(frozen=True)
+class Decided:
+    """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
+    derivation, bound or failure)."""
+    name: str
+    outcome: Decision
+    reason: str
+
+    def __post_init__(self):
+        object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
+        if not self.name or not self.reason:
+            raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
 
 
 @dataclass(frozen=True)

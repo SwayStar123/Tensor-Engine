@@ -11,7 +11,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
-                                       GradientScale, NORM_EPS_DOMINANCE)
+                                       Decided, Decision, Declared, GradientScale, Irreducible, NORM_EPS_DOMINANCE)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
@@ -391,14 +391,22 @@ def test_statuses_required_sizes_and_version():
         load_rules(data)
 
 
-def test_stated_evidence_round_trips():
-    item = replace(DECAY_EQUILIBRIUM, proved=("a",), check="", irreducible="")
+def test_stated_evidence_and_decided_obligations_round_trip():
+    declared = Irreducible(Declared.HYPERPARAMETER, "the optimizer's betas")
+    item = replace(DECAY_EQUILIBRIUM, irreducible=declared)
     assert _stated(item) == {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-                             "special_cases": list(item.special_cases), "proved": ["a"], "check": "",
-                             "irreducible": ""}
-    for item in (replace(DECAY_EQUILIBRIUM, proved=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
-                 replace(DECAY_EQUILIBRIUM, irreducible="a fact about the data")):
-        assert _load_stated(_stated(item), "test") == item
+                             "special_cases": list(item.special_cases), "references": [], "check": "",
+                             "irreducible": {"kind": "hyperparameter", "declaration": "the optimizer's betas"}}
+    for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), replace(DECAY_EQUILIBRIUM, check="conformance"),
+                 item, DECAY_EQUILIBRIUM):
+        assert _load_stated(json.loads(json.dumps(_stated(item))), "test") == item
+    with pytest.raises(ValueError, match="irreducible"):
+        _load_stated({**_stated(DECAY_EQUILIBRIUM), "irreducible": "a fact about the data"}, "test")
+    derivation = derive(_hand_graph())
+    decided = (Decided("o", Decision.BOUNDED, "a sound bound"), Decided("p", Decision.FAILED, "no bound"))
+    derivation = replace(derivation, decided=decided)
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    assert load_rules(json.loads(json.dumps(data))).derivation_decided == decided
 
 
 def test_malformed_rational_names_coefficient():
