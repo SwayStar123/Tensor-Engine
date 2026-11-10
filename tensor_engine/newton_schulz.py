@@ -160,13 +160,17 @@ def orthogonal_saturated_branch() -> Stated:
         f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
         f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
         f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a "
-        "width-independent rank window: a flat rank-r spectrum (t = v0 / sqrt(r), v0: `damped normalisation floor`) "
-        f"is in the branch for r <= v0^2 delta^-2 only (r <= delta^-2 = {math.floor(delta ** -2)} when eps << "
-        "||M||_F), and a square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at "
-        "n = 64). At fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only "
-        "with K >~ log r / (2 log a)); past r ~ a^(2K) the derived rule is `Orthogonal(branch='linear')` "
-        "(`ORTHOGONAL_LINEAR_BRANCH`).",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"))
+        "width-independent rank window: #{t_k >= delta} delta^2 <= sum t_k^2 <= 1, so at most "
+        f"delta^-2 = {math.floor(delta ** -2)} directions are in the branch; with floor v0 (`damped normalisation "
+        "floor`), r <= v0^2 delta^-2 keeps at least one, and all of them for a balanced spectrum (s_max^2 <= "
+        "kappa s_min^2: r <= v0^2 / (kappa delta^2), endpoint included; flat: kappa = 1) (claim `rank_window`). A "
+        "trace-spread bound gives a fraction at delta / sqrt(r), which does not establish a fraction at the fixed "
+        "delta, and conditioning alone can leave a single direction at delta / sqrt(r) (`rank_fraction_spread`). A "
+        "square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At "
+        "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
+        "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
+        "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
+        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",))
 
 
 ORTHOGONAL_LINEAR_BRANCH = Stated(
