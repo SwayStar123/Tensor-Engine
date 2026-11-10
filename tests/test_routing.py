@@ -520,7 +520,9 @@ def test_spread_routing_is_stated_unless_its_brackets_are_decided(case):
     routed = [op for op in graph.ops if "support_over" in op.attrs]
     assert routed and all((SPREAD_ROUTING in support_stated(op)) == stated for op in routed)
     assert (SPREAD_ROUTING in primitives.of(route_op).stated(route_op)) == stated
-    assert (SPREAD_ROUTING in derive_for(graph, ADAM).stated) == stated
+    d = derive_for(graph, ADAM)
+    assert (SPREAD_ROUTING in d.stated) == stated
+    assert [o.outcome for o in d.decided if o.name == SPREAD_ROUTING.name] == ([] if stated else ["derived"])
 
 
 @pytest.mark.parametrize("n", [8, 64, 512])

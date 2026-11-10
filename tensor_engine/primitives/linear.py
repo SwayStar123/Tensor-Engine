@@ -7,7 +7,7 @@ from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
-                           VANISHING_Z_DOT)
+                           VANISHING_Z_DOT, Decided, Decision)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -205,6 +205,12 @@ class Linear(Primitive):
             return self.assumes + update + rows
         forward = (VANISHING_Z_DOT,) if not _selects(op) and input_may_depend_on_weight(op) else ()
         return self.assumes + forward + update + rows
+
+    def decided(self, op):
+        if provenance.zero_at_init(op.param) or _selects(op) or input_may_depend_on_weight(op):
+            return ()
+        return (Decided(VANISHING_Z_DOT.name, Decision.DERIVED,
+                        f"{op.param.name}: independent of its input at init"),)
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

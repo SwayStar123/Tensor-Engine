@@ -9,7 +9,7 @@ selecting another branch.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
 from enum import StrEnum
 from fractions import Fraction
 from statistics import NormalDist
@@ -158,11 +158,68 @@ def structure(value) -> Structure | Beta:
 
 
 class Rung(Choice):
-    """How far a stated assumption is discharged (`Stated.rung`)."""
+    """The evidence a stated assumption carries (`Stated.rung`)."""
     STATED = "stated"               # taken on trust
-    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
-    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
-    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
+    REFERENCED = "referenced"       # claims prove it; their setting is not checked to cover the use: unchecked
+    CHECKED = "checked"             # a `validate` check reads it; only a confirmation discharges it
+    IRREDUCIBLE = "irreducible"     # rests on a supplied user input (`Irreducible`)
+
+
+class Declared(Choice):
+    """What the user-input type an irreducible assumption rests on declares (`declaring_types`)."""
+    DATA = "data"                   # the data's laws (`DataLaw`)
+    MODELLING = "modelling"         # a modelling choice (`Assumptions`)
+    DESCRIPTOR = "descriptor"       # an optimizer transform's field (`calculus.Transform`)
+
+
+def declaring_types() -> dict[type, Declared]:
+    """The closed registry of user-input types an irreducible mark can rest on, with the kind each declares."""
+    from .calculus import Transform
+    return {DataLaw: Declared.DATA, Assumptions: Declared.MODELLING, Transform: Declared.DESCRIPTOR}
+
+
+@dataclass(frozen=True)
+class Irreducible:
+    """The user-input field an irreducible assumption rests on: a field ``attribute`` of ``owner``, a dataclass in
+    `declaring_types`. Built by `of` from the supplied input."""
+    owner: type
+    attribute: str
+
+    def __post_init__(self):
+        if not (isinstance(self.owner, type) and any(issubclass(self.owner, t) for t in declaring_types())
+                and is_dataclass(self.owner) and self.attribute in {f.name for f in fields(self.owner)}):
+            raise ValueError(f"{self.owner!r}.{self.attribute}: not a field of a user-input type (`declaring_types`)")
+
+    @property
+    def kind(self) -> Declared:
+        return next(kind for t, kind in declaring_types().items() if issubclass(self.owner, t))
+
+    @property
+    def declaration(self) -> str:
+        return f"{self.owner.__qualname__}.{self.attribute}"
+
+    @classmethod
+    def of(cls, source, attribute: str) -> "Irreducible | None":
+        """The mark resting on ``source.attribute``; None when it is not supplied (None or its field's default)."""
+        mark = cls(type(source), attribute)
+        spec = next(f for f in fields(source) if f.name == attribute)
+        default = (spec.default if spec.default is not MISSING else
+                   spec.default_factory() if spec.default_factory is not MISSING else MISSING)
+        value = getattr(source, attribute)
+        return None if value is None or (default is not MISSING and value == default) else mark
+
+    @classmethod
+    def named(cls, declaration: str) -> "Irreducible":
+        """The mark `declaration` names ("Owner.attribute", the owner a registered type or a subclass)."""
+        owner, _, attribute = declaration.rpartition(".")
+        types, found = list(declaring_types()), []
+        while types:
+            t = types.pop()
+            found += [t] if t.__qualname__ == owner else []
+            types += t.__subclasses__()
+        if len(set(found)) != 1:
+            raise ValueError(f"{declaration!r}: names no single user-input type (`declaring_types`)")
+        return cls(found[0], attribute)
 
 
 @dataclass(frozen=True)
@@ -181,10 +238,8 @@ class Stated:
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
     derived; not part of its identity.
 
-    ``proved``: claims proving it from weaker premises in the rule's setting (each lists this name in
-    `Claim.discharges`). ``check``: the `validate` function that confirms or refutes it on the user's module (its
-    ``checks`` attribute lists this name); `rung` raises on a reference that fails either. ``irreducible``: why it is
-    a fact of the user's data or intent."""
+    Evidence (`rung` validates it): ``references``: claims listing it in `Claim.discharges`. ``check``: a `validate`
+    function listing it in ``checks``. ``irreducible``: the user input it rests on; never a claim's premise."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -192,31 +247,56 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
-    proved: tuple[str, ...] = ()
+    references: tuple[str, ...] = ()
     check: str = ""
-    irreducible: str = ""
+    irreducible: Irreducible | None = None
 
     def __post_init__(self):
-        if self.irreducible and (self.proved or self.check):
-            raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+        if self.irreducible is not None and not isinstance(self.irreducible, Irreducible):
+            raise TypeError(f"{self.name}: irreducible is an `Irreducible` declaration, not {self.irreducible!r}")
+        if self.irreducible and (self.references or self.check):
+            raise ValueError(f"{self.name}: an irreducible assumption is neither referenced nor checked")
 
     def _validate_evidence(self) -> None:
         from . import validate
         from .claims import CLAIMS
-        for name in self.proved:
+        for name in self.references:
             if name not in CLAIMS:
-                raise ValueError(f"{self.name}: proved names {name!r}, not a registered claim")
+                raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
         if self.check and self.name not in getattr(getattr(validate, self.check, None), "checks", ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
+        if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
+            raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
 
     @property
     def rung(self) -> Rung:
         self._validate_evidence()
-        return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
+        return (Rung.REFERENCED if self.references else Rung.CHECKED if self.check else
                 Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
+
+
+class Decision(Choice):
+    """How the engine decided an obligation in place of stating it (`Decided`)."""
+    DERIVED = "derived"     # derived from the graph and descriptors
+    BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
+    FAILED = "failed"       # the decision failed: counted unchecked
+
+
+@dataclass(frozen=True)
+class Decided:
+    """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
+    derivation, bound or failure)."""
+    name: str
+    outcome: Decision
+    reason: str
+
+    def __post_init__(self):
+        object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
+        if not self.name or not self.reason:
+            raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
 
 
 @dataclass(frozen=True)

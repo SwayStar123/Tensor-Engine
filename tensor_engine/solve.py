@@ -78,8 +78,9 @@ from .claims.attainment import SYM, InitStructure, Symbolic, attains_table, conc
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
                           GROWN_MAP_NEAR_IDENTITY, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
                           TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence,
-                          ExactRank, GradientScale, Propagation, Stated, Structure, attained_change_uncancelled,
-                          attained_divisors, entry_name, held, name_fields, non_lazy_tensors, nondegenerate_reads,
+                          Decided, Decision, ExactRank, GradientScale, Propagation, Stated, Structure,
+                          attained_change_uncancelled, attained_divisors, entry_name, held, name_fields,
+                          non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
@@ -341,6 +342,7 @@ class Derivation(DesiderataReport):
     # What each trained parameter rests on: the regimes of the backward readings its gradient passes (`derive`), and
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
@@ -1084,6 +1086,41 @@ def _state_uncancelled(graph: Graph, d: Derivation, non_lazy: bool) -> None:
     d.stated += (statement,)
     for name in sorted({p for t in [read.tensor for read in reads] + tensors for p in nearest_params(graph, t)}):
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
+
+
+def _decide_desiderata(graph: Graph, d: Derivation) -> None:
+    """Per enabled desideratum that applies: state its open and failed members (`non_lazy_tensors`,
+    `nondegenerate_reads`), record a failure as FAILED and an obligation with neither as DERIVED (`Decided`)."""
+    covered = [t.name for t in graph.tensors.values()
+               if t.producer is not None and not _in_stream(t.producer) and d.delta[t.name] is not None]
+    regimes = d.regimes()
+    read = [r for r in d.reads if r.enforced]
+    cases = {"non_lazy": (non_lazy_tensors, covered, d.unattained_non_lazy() + d.exempt_non_lazy(), list(d.lazy()),
+                          "every covered tensor's attained change reaches its natural scale (given `attained change not "
+                          "cancelled` where it states one)"),
+             "nondegenerate": (nondegenerate_reads, read,
+                               [f"{r.tensor} (read by {r.op})" for r in read if regimes[r] == "unknown"],
+                               [f"{r.tensor} (read by {r.op})" for r in d.degenerate()],
+                               "every enforced read has an attained alternative of scale Theta(1)")}
+    for family in d.assumptions.desiderata:
+        statement, applies, open_members, failed, derived = cases[family]
+        if not applies:
+            continue
+        item = statement(open_members, failed)
+        d.stated += (item,) if open_members or failed else ()
+        if failed:
+            d.decided += (Decided(item.name, Decision.FAILED, "; ".join(sorted(failed))),)
+        elif not open_members:
+            d.decided += (Decided(item.name, Decision.DERIVED, derived),)
+
+
+def _decided_by_ops(graph: Graph) -> tuple[Decided, ...]:
+    """The ops' decided obligations (`Primitive.decided`), one per name and outcome, their reasons joined."""
+    reasons: dict[tuple[str, Decision], set[str]] = {}
+    for op in graph.ops:
+        for item in primitives.of(op).decided(op):
+            reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
+    return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
 
 
 def unattained_below(d: Derivation, name: str, axis: str | None = None) -> bool:
@@ -3082,16 +3119,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
             _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
-            if "non_lazy" in assumptions.desiderata:
-                unattained = derivation.unattained_non_lazy() + derivation.exempt_non_lazy()
-                lazy = list(derivation.lazy())
-                derivation.stated += (non_lazy_tensors(unattained, lazy),) if unattained or lazy else ()
-            if "nondegenerate" in assumptions.desiderata:
-                regimes = derivation.regimes()
-                unknown = [f"{r.tensor} (read by {r.op})" for r in derivation.reads
-                           if r.enforced and regimes[r] == "unknown"]
-                failed = [f"{r.tensor} (read by {r.op})" for r in derivation.degenerate()]
-                derivation.stated += (nondegenerate_reads(unknown, failed),) if unknown or failed else ()
+            _decide_desiderata(graph, derivation)
+            derivation.decided += _decided_by_ops(graph)
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation

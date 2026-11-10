@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine import desiderata as desiderata_module
 from tensor_engine.solve import evaluate
-from tensor_engine.assumptions import DESIDERATA, Coherence
+from tensor_engine.assumptions import DESIDERATA, Coherence, Decision
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
@@ -68,8 +68,10 @@ def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
     assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
                          ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
+    assert {o.name: o.outcome for o in d.decided if o.name in STATED} == dict.fromkeys(STATED, Decision.DERIVED)
     off = derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",))
     assert not {s.name for s in off.stated} & set(STATED)
+    assert not {o.name for o in off.decided} & set(STATED)
 
 
 STATED = ("non-lazy tensors", "nondegenerate reads")
@@ -126,17 +128,25 @@ HALF_DEPTH = [case for case in derivation_cases()
 @pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
 def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, assumptions):
     """A read the derived point makes vanish on a ray (`degenerate`: the half-depth stacks' softmax scores) and a lazy
-    tensor are failures, not discharges: each desideratum's statement names them failed and the reach tool still
-    counts it unchecked."""
+    tensor are failures, not discharges: each desideratum's statement names them failed, the derivation records each
+    as FAILED (never DERIVED), and the reach tool counts both the statement and the failure unchecked."""
     d = derive_for(make(), optimizer, assumptions)
     degenerate = {f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
     lazy = set(d.lazy())
     assert degenerate and len(d.degenerate_issues()) == len(degenerate)
     assert _listed(d, "nondegenerate reads")[1] == degenerate
     assert _listed(d, "non-lazy tensors")[1] == lazy
-    found = reach.describe(reach.rests_on(d, []))
     names = ["nondegenerate reads"] + (["non-lazy tensors"] if lazy else [])
-    assert reach.unchecked({name: found[name] for name in names}) == len(names)
+    failures = {o.name: o.reason for o in d.decided if o.outcome is Decision.FAILED}
+    assert failures == {"nondegenerate reads": "; ".join(sorted(degenerate)),
+                        **({"non-lazy tensors": "; ".join(sorted(lazy))} if lazy else {})}
+    assert not {o.name for o in d.decided if o.outcome is Decision.DERIVED} & set(names)
+    assessed = reach.assess(d, [])
+    counts = reach.counts(assessed)
+    assert counts["failed"] == len(names) and counts["derived"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
+    assert counts["unchecked"] == (sum(a["status"] != "irreducible" for a in assessed["stated"].values())
+                                   + len(names))
+    assert reach.unchecked({"stated": {name: assessed["stated"][name] for name in names}, "decided": []}) == len(names)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])

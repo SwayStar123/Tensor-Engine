@@ -168,7 +168,11 @@ def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case)
     stated = {op.output.name for op in graph.ops
               if op.kind == "linear" and VANISHING_Z_DOT in primitives.of(op).stated(op)}
     assert stated == expected(graph)
-    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(stated)
+    d = derive_for(graph, ADAM)
+    assert (VANISHING_Z_DOT in d.stated) == bool(stated)
+    decided = {op.output.name for op in graph.ops if op.kind == "linear" and primitives.of(op).decided(op)}
+    assert not decided & stated      # a use states it or records it derived, never both
+    assert ({o.outcome for o in d.decided if o.name == VANISHING_Z_DOT.name} == {"derived"}) == bool(decided)
 
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():

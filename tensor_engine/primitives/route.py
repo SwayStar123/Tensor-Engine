@@ -41,7 +41,8 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST,
                            JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, ROUTE_CROSSING, ROUTE_MARGIN,
                            ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
+                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw, Stated,
+                           Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
@@ -69,14 +70,18 @@ SPREAD_ROUTING = Stated(
 
 
 def spreads(op: Op) -> tuple[Stated, ...]:
-    """`SPREAD_ROUTING` unless route ``op``'s members are fixed in number, its scores positive (a positive floor, or
-    nonnegative and noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
+    """`SPREAD_ROUTING` unless `spread_decided`."""
+    return () if spread_decided(op) else (SPREAD_ROUTING,)
+
+
+def spread_decided(op: Op) -> bool:
+    """Whether route ``op``'s members are fixed in number, its scores positive (a positive floor, or nonnegative and
+    noncancelling: `entry_floor`, `Primitive.noncancelling`) and selected without a bias."""
     from . import of
     scores = op.inputs[0]
     floor, producer = entry_floor(scores), scores.producer
     positive = floor == POSITIVE or floor == NONNEGATIVE and of(producer).noncancelling(producer)
-    decided = not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
-    return () if decided else (SPREAD_ROUTING,)
+    return not provenance.count_grows(scores.dims[0].size) and positive and not op.attrs["selection_bias"]
 
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
@@ -251,6 +256,12 @@ class Route(Primitive):
             if op.attrs["normalize"]:
                 sums += (backward_sum("normaliser gradient", top, d),)
         return sums
+
+    def decided(self, op):
+        if not spread_decided(op):
+            return ()
+        return (Decided(SPREAD_ROUTING.name, Decision.DERIVED, f"{op.output.name}: fixed members, positive scores "
+                        "selected without a bias"),)
 
     def stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`WEIGHTS`)

@@ -1,8 +1,9 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
-on it and its ladder rung. The headline is the count still unchecked (rung STATED or CHECKED: no check machinery runs at
-this head, so a declared check confirms nothing until per-model verdicts land, #168); computed, never hand-kept. A coefficient whose capture
-obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as `derivation_rests_on`
-exports); it is reported undetermined instead.
+on it, its ladder rung and its status, and the obligations the engine decided itself (`Derivation.decided`). The
+headline is the count still unchecked: every status but irreducible, plus each failed decision; computed, never
+hand-kept. No check runs at this head, so a declared check is unmeasured. A coefficient
+whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as
+`derivation_rests_on` exports); it is reported undetermined instead.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from functools import cache
@@ -20,11 +22,14 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize  # noqa: E402
-from tensor_engine.assumptions import Rung, Stated  # noqa: E402
+from tensor_engine.assumptions import Decision, Rung, Stated  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
 
 RUNGS = tuple(Rung)
+STATUSES = ("stated", "referenced", "unmeasured", "irreducible")     # `describe`: no check runs, so none confirms
+DISCHARGED = ("irreducible",)       # the statuses not counted unchecked
+COLUMNS = ("assumptions", *STATUSES, *(d.value for d in Decision), "unchecked")     # `counts`, per model and in total
 
 
 @cache
@@ -80,8 +85,15 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
 
 
 def describe(found: dict[str, tuple[Stated, list[str]]]) -> dict[str, dict]:
-    return {name: {"rung": item.rung.value, "family": family(name), "params": params}
-            for name, (item, params) in found.items()}
+    """Per assumption: its rung, status (a declared check is unmeasured: no check runs here), family and parameters."""
+    return {name: {"rung": item.rung.value, "status": "unmeasured" if item.rung is Rung.CHECKED else item.rung.value,
+                   "family": family(name), "params": params} for name, (item, params) in found.items()}
+
+
+def assess(derivation, rules_list) -> dict:
+    """What ``derivation`` and its rules rest on (`describe`), and the obligations it decided."""
+    return {"stated": describe(rests_on(derivation, rules_list)),
+            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in derivation.decided]}
 
 
 @cache
@@ -110,8 +122,7 @@ def _derive(model: str):
 def analyse(model: str) -> tuple[str, dict]:
     """(model, what it rests on); any failure raises."""
     derivation, optimizer, settings = _derive(model)
-    rules_list = [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings]
-    return model, describe(rests_on(derivation, rules_list))
+    return model, assess(derivation, [parameterize(derivation, optimizer, gauge, ts) for gauge, ts in settings])
 
 
 def models(golden_only: bool) -> list[str]:
@@ -128,14 +139,22 @@ def heaviest_first(labels: list[str]) -> list[str]:
     return sorted(labels, key=size, reverse=True)
 
 
+def counts(data: dict) -> dict[str, int]:
+    """A model's assumptions, each status, each decision and the unchecked count."""
+    statuses = [a["status"] for a in data["stated"].values()]
+    outcomes = [o["outcome"] for o in data["decided"]]
+    return {"assumptions": len(statuses), **{s: statuses.count(s) for s in STATUSES},
+            **{d.value: outcomes.count(d.value) for d in Decision},
+            "unchecked": sum(s not in DISCHARGED for s in statuses) + outcomes.count(Decision.FAILED.value)}
+
+
 def unchecked(data: dict) -> int:
-    return sum(1 for a in data.values() if a["rung"] in (Rung.STATED, Rung.CHECKED))
+    return counts(data)["unchecked"]
 
 
 def headline(dump: dict[str, dict]) -> dict[str, float]:
-    total = sum(len(data) for data in dump.values())
-    return {"models": len(dump), "stated": total, "unchecked": sum(unchecked(d) for d in dump.values()),
-            "mean per model": total / len(dump) if dump else 0.0}
+    total = {key: sum(counts(d)[key] for d in dump.values()) for key in COLUMNS}
+    return {"models": len(dump), **total, "mean per model": total["assumptions"] / len(dump) if dump else 0.0}
 
 
 def _table(header: list[str], rows: list[list]) -> list[str]:
@@ -144,10 +163,10 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
-    seen = {a["family"] for data in dump.values() for a in data.values()}
+    seen = {a["family"] for data in dump.values() for a in data["stated"].values()}
     reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in (*inventory(), *sorted(seen - set(inventory())))}
     for model, data in dump.items():
-        for a in data.values():
+        for a in data["stated"].values():
             entry = reach[a["family"]]
             entry["rungs"].add(a["rung"])
             entry["models"].add(model)
@@ -169,10 +188,14 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
             "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
                   [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+    decided: dict[tuple, int] = defaultdict(int)
+    for data in dump.values():
+        for o in data["decided"]:
+            decided[o["name"], o["outcome"], o["reason"]] += 1
+    out += ["", "## Decided obligations", "", "each obligation the engine decided, and the models deciding it so.", ""]
+    out += _table(["obligation", "outcome", "reason", "models"], [[*key, n] for key, n in sorted(decided.items())])
     out += ["", "## Models", ""]
-    out += _table(["model", "stated", "unchecked", *(r.value for r in RUNGS[1:])],
-                  [[m, len(d), unchecked(d), *(sum(1 for a in d.values() if a["rung"] == r) for r in RUNGS[1:])]
-                   for m, d in sorted(dump.items())])
+    out += _table(["model", *COLUMNS], [[m, *(counts(d)[c] for c in COLUMNS)] for m, d in sorted(dump.items())])
     return "\n".join(out) + "\n"
 
 
@@ -200,7 +223,7 @@ def main(argv=None) -> None:
     parser.add_argument("--json", type=Path, help="write the per-model data here")
     parser.add_argument("--compare", type=Path, help="print a before/after table against this earlier --json file")
     args = parser.parse_args(argv)
-    inventory()  # the AST scan runs once here, not once per forked worker
+    inventory()  # forked workers inherit the scan; spawned ones each repeat it once
     labels = models(args.golden_only)
     with ProcessPoolExecutor(args.jobs) as pool:
         dump = dict(pool.map(analyse, heaviest_first(labels)))
