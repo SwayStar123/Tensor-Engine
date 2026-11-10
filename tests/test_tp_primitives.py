@@ -1283,7 +1283,7 @@ def test_spatial_unfold_full_model_keeps_channel_tap_storage(split):
         moved.producer.attrs["physical_identity"] = True
         moved.layout = ("batch", 4, combined)
     graph.loss(graph.linear(moved, graph.dim("out"), "W_out"))
-    base = {"in": 3, "width": 2, "taps": 4, "out": 2}
+    base = {"in": 16, "width": 2, "taps": 4, "out": 2}
     if not split:
         base["combined"] = 8
     derivation = derive_for(graph, SGD)
