@@ -157,7 +157,9 @@ def orthogonal_saturated_branch() -> Stated:
     return Stated(
         "orthogonal saturated Newton-Schulz branch",
         f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
-        f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
+        "singular directions. The upper half holds for every input (||O||_op <= 121/100, `muon_operator_norm`; "
+        "||O||_F^2 <= (121/100)^2 min(m, n), `muon_frobenius_bound` (a)); the lower half is stated: "
+        f"a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
         f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
         f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a "
         "width-independent rank window: #{t_k >= delta} delta^2 <= sum t_k^2 <= 1, so at most "
@@ -167,10 +169,14 @@ def orthogonal_saturated_branch() -> Stated:
         "trace-spread bound gives a fraction at delta / sqrt(r), which does not establish a fraction at the fixed "
         "delta, and conditioning alone can leave a single direction at delta / sqrt(r) (`rank_fraction_spread`). A "
         "square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At "
-        "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
-        "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
-        "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",))
+        "fixed K beside a growing r this is a finite-range premise, false past r of order a^(2K) = "
+        f"{NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g} for every input: ||O||_F^2 <= a^(2K) (`muon_frobenius_bound` (b)) "
+        "holds at most a^(2K) / lo^2 directions in the band (a flat spectrum leaves it near r = 4.4e5); polar is "
+        "asymptotically exact only with K >~ log r / (2 log a). Past it the derived rule is "
+        "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`). At a fixed stored fan the certified capture "
+        "entails it (`Orthogonal.capture_entailed`).",
+        consequence=("muon_operator_norm", "muon_frobenius_bound", "newton_schulz_spectral", "newton_schulz_band",
+                     "muon_rank_cap"), special_cases=("rank_window",))
 
 
 ORTHOGONAL_LINEAR_BRANCH = Stated(
