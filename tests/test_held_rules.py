@@ -96,11 +96,12 @@ def test_a_coupled_init_whose_evaluation_fails_is_held_and_stated(monkeypatch):
 
 
 def test_held_inits_name_only_the_inits_not_solved_jointly():
-    """hourglass's crossed fans are solved on joint rays (coupled); its other inits are held (and proved maximal there:
-    tests/test_held_init_certificates.py)."""
+    """hourglass's crossed fans are solved on joint rays (coupled); its other inits are held, stated by name (its built
+    shares are derived at them: tests/test_held_init_certificates.py)."""
     d = derive_for(hourglass(), ADAM)
     assert not [s for s in d.stated if s.name == "crossed-fan inits held"]
     assert d.held_inits == ("W_a", "W_b", "W_in", "W_out") and d.floated_inits == ("merge", "split")
+    assert stated(d, "inits held on joint rays").statement.startswith("W_a, W_b, W_in, W_out: ")
 
 
 @pytest.mark.slow

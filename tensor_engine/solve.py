@@ -298,11 +298,12 @@ class Violation:
 
 @dataclass(frozen=True)
 class HeldCheck:
-    """The held inits (``inits``, given ones aside) floated over the whole cone of ``axes``, everything else pinned as
-    on a joint ray (given inits, stream changes, restricted and pretrained multipliers): each rule's certified
-    lexicographic maximum there (``floated``, by variable label; ``certificate``: the family and its verified atlas)
-    and, where that differs from the rule returned then, with the inits held (``held``); or why there is none
-    (``unchecked``)."""
+    """The held inits (``inits``, given ones aside) floated over the whole cone of ``axes`` in the engine's joint-ray
+    rows (`_couplings`'), everything else pinned as on a joint ray (given inits, stream changes, restricted and
+    pretrained multipliers): each rule's certified lexicographic maximum there (``floated``, by variable label;
+    ``certificate``: the family and its verified atlas) and, where that differs from the rule returned then, with the
+    inits held (``held``). ``unchecked``: why it proves nothing about the held inits (none computed, or constants of
+    its rows derived at them)."""
     axes: tuple[str, ...]
     inits: tuple[str, ...]
     floated: dict[str, Envelope | Mono] | None = None
@@ -2869,8 +2870,9 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
 
 def _held_outcome(graph: Graph, d: Derivation) -> None:
     """Where the held inits floated over the whole cone (`HeldCheck`) take every rule ``d`` returns, holding them lost
-    nothing on any joint ray: `Derivation.held_maximal` (with the given inits, which every ray pins). Where they take a
-    larger lexicographic maximum than the held one ``d`` returns, a `NotMaximal` gives the exact gap."""
+    nothing on any joint ray: `Derivation.held_maximal` (with the given inits, which every ray pins; not the other
+    pretrained ones, held by their own pretraining derivation, whose statements ``d`` does not carry). Where they take
+    a larger lexicographic maximum than the held one ``d`` returns, a `NotMaximal` gives the certified family's gap."""
     check = d.held_check
     if check is None or check.floated is None:
         return
@@ -2880,15 +2882,17 @@ def _held_outcome(graph: Graph, d: Derivation) -> None:
                 if (returned := _returned(d, label)) is None or not _same(rule, returned)}
 
     gap = moved(check.floated)
-    if not gap:
-        d.held_maximal = d.held_inits
+    if not gap and not check.unchecked:
+        given = d.derived_with[1]
+        d.held_maximal = tuple(name for name in d.held_inits if name not in d.pretraining or name in given)
     elif check.held is not None and not moved(check.held):
         by_output = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
         owners = {by_output.get(name, name) if kind == "alpha" else name
                   for kind, name in (label[:-1].split("[", 1) for label in gap)}
         d.issues.append(NotMaximal(
-            f"the inits {', '.join(check.inits)} held on the joint rays of ({', '.join(check.axes)}): floated, the "
-            "certified lexicographic maximum over the whole cone moves "
+            f"the inits {', '.join(check.inits)} held on the joint rays of ({', '.join(check.axes)}): floated in the "
+            "joint-ray rows (pins and constants as there, no enforced desiderata), their certified lexicographic "
+            "maximum over the whole cone moves "
             + "; ".join(f"{label} to {rule} (returned {_returned(d, label)})" for label, rule in gap.items()),
             tuple(sorted(owners & set(d.params)))))
 
@@ -3017,6 +3021,12 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     derive_starts = assumptions.grown_starts is None
     if derive_starts:
         assumptions = replace(assumptions, grown_starts=())
+    # derived from rules at the held inits, these would move with floated ones (the op order only places the stream
+    # changes, pinned on joint rays; pretrained multipliers are pins, facts of the network as given inits are)
+    unproved = "; ".join(why for why, applies in (
+        ("the built shares are derived at the held inits (`Assumptions.propagation`)", given.propagation is None),
+        ("the streams outgrowing their start's init are derived at the held inits", derive_starts and streams))
+        if applies)
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                             pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
@@ -3034,7 +3044,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 since = _Since()
                 derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                     couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits,
-                                    every_level=couplings)
+                                    every_level=couplings, unproved=unproved)
                 made = ()           # the solves it made (a reused solve's once) and its searches over case splits
                 if couplings and since.lists[0] is not None:
                     certificates, requests = since.made()
@@ -3397,10 +3407,11 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None,
-           hold_inits: bool = False, every_level: bool = True) -> Derivation:
+           hold_inits: bool = False, every_level: bool = True, unproved: str = "") -> Derivation:
     """``every_level`` False: `_order_choices` checks only the depths it fixed an exchange at earlier in this `derive`
     call (`_exchanged_levels`); `_derive_with`'s final coupled solves check every one (an exact exchange moves no
-    stream, so the propagation steps before them need not)."""
+    stream, so the propagation steps before them need not). ``unproved``: why the held inits floated would prove
+    nothing (`HeldCheck.unchecked`)."""
     structure = _init_structure(graph, zero)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
     rows, stability = built.rows, built.stability
@@ -3702,10 +3713,11 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             (f"the rows read the previous solve's scales of {', '.join(sorted(built.known_read))}", built.known_read),
             (f"an exchange fixes {', '.join(sorted(map(str, choices.moved)))} at its midpoint", choices.exchanges))
             if applies)
-        derivation.held_check = _float_held(
+        check = _float_held(
             rows, stability + mandatory(axes), variables, order, axes, lambda w: pins(w, hold_inits),
             [name for name in derivation.held_inits if name not in fixed], set(fixed),
             lambda v: envelopes.get((v.kind, v.owner), Mono.from_dict(values[v])), unpinnable)
+        derivation.held_check = replace(check, unchecked=check.unchecked or unproved)   # a gap stays the family's
     held = sorted(set(axes) & set(init_independent_of))
     unchecked += [f"sigma[{name}]: a crossed fan's init, held on the rays along {', '.join(held)} "
                   f"(init_independent_of); {PRODUCT_KEPT}" for name, gaps in crossed.items()
@@ -4047,7 +4059,8 @@ def _float_held(rows, branches, variables: list[Var], order: list[Var], axes: li
                 given: set[str], returned, unpinnable: str) -> HeldCheck:
     """The held ``inits`` floated over the whole cone of ``axes`` (`HeldCheck`): the family of ``rows`` and the case
     splits ``branches`` with ``pins`` (a joint ray's) but for their sigmas; every other sigma pinned must be ``given``.
-    ``unpinnable``: why the inits cannot float, if they cannot. ``returned``: each rule as `_solve` returns it."""
+    ``unpinnable``: why the inits cannot float, if they cannot. ``returned``: each rule as `_solve` returns it. The
+    enforced desiderata are left out: a relaxation, whose maximum at the returned rules proves them maximal."""
     check = HeldCheck(tuple(axes), tuple(inits))
     floated = {Var("sigma", name) for name in inits}
     held = sorted(v.owner for v in pins(dict.fromkeys(axes, Fraction(1)))
