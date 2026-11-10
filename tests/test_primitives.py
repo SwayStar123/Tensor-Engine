@@ -2,8 +2,8 @@
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, STATED_DESIDERATA,
-                                       TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT, declared_positions)
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
+                                       VANISHING_Z_DOT, declared_positions)
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -99,9 +99,56 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
     linear = derive_for(M.mlp(2), ADAM).stated
-    assert {VANISHING_Z_DOT, TESTED_USE_NONCANCELLATION} <= set(linear)
-    assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
-    assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
+    assert TESTED_USE_NONCANCELLATION in linear
+
+def _parallel_reuse(tied: bool):
+    """A residual block whose branch reads one weight by two uses, neither upstream of the other (``tied``), or two
+    weights."""
+    from tensor_engine import Mono
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("hidden", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    m = g.norm(h, "ln")
+    a = g.linear(m, n, "W")
+    b = g.linear(g.act(m, "tanh", "t"), n, "W2", shared="W" if tied else None)
+    h = g.residual(h, g.linear(g.act(g.add(a, b, "s"), "relu", "r"), d, "W_out"), "res")
+    g.loss(g.linear(h, vocab, "head"))
+    return g
+
+
+def _block_linears(graph):
+    from tensor_engine import roles
+    return {op.output.name for b in roles.blocks(graph).values() for op in b.ops if op.kind == "linear"}
+
+
+# case -> (graph, the uses whose input carries another use of their weight, read off how the graph is built)
+Z_DOT_CASES = {
+    "tied_roundtrip": (lambda: M.tied_roundtrip(True), lambda g: {"Wf"}),      # Wf reads stop_gradient(W^T c)
+    "untied_roundtrip": (lambda: M.tied_roundtrip(False), lambda g: set()),
+    "tied_head": (lambda: M.deep_transformer(tied=True), lambda g: {"unembed"}),   # reads the embedding's stream
+    "tied_depth": (lambda: M.deep_transformer(tied_depth=True), _block_linears),   # every layer reuses the block
+    "untied": (lambda: M.deep_transformer(), lambda g: set()),
+    "parallel_reuse": (lambda: _parallel_reuse(True), lambda g: set()),   # tied, but neither use feeds the other
+    "parallel_untied": (lambda: _parallel_reuse(False), lambda g: set()),
+}
+
+
+@pytest.mark.parametrize("case", Z_DOT_CASES)
+def test_vanishing_z_dot_is_stated_where_an_input_may_depend_on_its_weight(case):
+    """Stated for a random-init use exactly where its input carries another use of its weight (tied, or shared by the
+    layers of its block); elsewhere W is drawn independently of x (`measurable.independent_of_weight`; the CLT
+    reading itself is measured by tests/test_conformance.py
+    `test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot`)."""
+    from tensor_engine import ADAM, derive_for, measurable
+    build, expected = Z_DOT_CASES[case]
+    graph = build()
+    facts = measurable.analyse(graph)
+    stated = {op.output.name for op in graph.ops
+              if op.kind == "linear" and VANISHING_Z_DOT in measurable.stated(op, facts)}
+    assert stated == expected(graph)
+    assert (VANISHING_Z_DOT in derive_for(graph, ADAM).stated) == bool(stated)
+
 
 def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     from tensor_engine import ADAM, Graph, derive_for
@@ -120,10 +167,9 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
         g.loss(y)
         return set(derive_for(g, ADAM).stated)
 
-    assert VANISHING_Z_DOT in stated("dense") and VANISHING_Z_DOT in stated("conv")
-    assert VANISHING_Z_DOT not in stated("lookup") and VANISHING_Z_DOT not in stated("zero")
+    # each layer is its weight's only use, so W is independent of its input
+    assert all(VANISHING_Z_DOT not in stated(kind) for kind in ("dense", "conv", "lookup", "zero", "activation"))
     assert TESTED_USE_NONCANCELLATION in stated("zero")
-    assert VANISHING_Z_DOT not in stated("activation")
     # each layer reads a graph input: no trained parameter's gradient passes through its backward
     assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
 

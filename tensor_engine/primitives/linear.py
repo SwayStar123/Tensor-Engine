@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 from functools import reduce
 
-from .. import lineage, provenance, rulelang, rules
+from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            VANISHING_Z_DOT)
 from ..crossover import BaseCount
@@ -203,8 +203,10 @@ class Linear(Primitive):
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT,)   # a coherent use's remainder is a CLT reading too
-        return self.assumes + forward + update + rows
+        return self.assumes + (() if _selects(op) else (VANISHING_Z_DOT,)) + update + rows
+
+    def certificates(self, op):
+        return {VANISHING_Z_DOT: measurable.independent_of_weight}
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

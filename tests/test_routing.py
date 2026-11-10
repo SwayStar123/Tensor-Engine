@@ -30,7 +30,7 @@ from scipy import stats
 from scipy.stats import binom, poisson
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, copies,
-                           derive_for, export_rules, rules)
+                           derive_for, export_rules, primitives, provenance, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, EXACT_CANCELLATION, LOSS_INVARIANT_PARAMETER,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
@@ -57,7 +57,7 @@ from tensor_engine import onset
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
-                                            rebase_routes, route)
+                                            rebase_routes, route, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
@@ -484,6 +484,19 @@ def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths(
         assert {BALANCED_EXPOSURE, SPREAD_ROUTING} <= set(rules_by_param[name].assumes), name
         assert (ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes) == (positions != Mono()), name
     assert not {ROUTED_SIGN_COHERENCE, BALANCED_EXPOSURE} & set(rules_by_param["W_shared_up"].assumes)
+
+
+@pytest.mark.parametrize("growing", [False, True], ids=["fixed_experts", "growing_experts"])
+def test_spread_routing_is_stated_for_a_sigmoid_router_at_any_member_count(growing):
+    """topk_moe's sigmoid of unbounded logits has no floor at a positive constant, so even over a fixed member count
+    the route and every routed use state spread routing (the discharging contrast, a capped input's sigmoid:
+    `test_spread_routing_stays_stated_unless_the_selection_ranks_scores_floored_above_zero`)."""
+    graph = topk_moe(growing, normalize=True, top=2)
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    routed = [op for op in graph.ops if "support_over" in op.attrs]
+    assert routed and all(SPREAD_ROUTING in support_stated(op) for op in routed)
+    assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
+    assert SPREAD_ROUTING in derive_for(graph, ADAM).stated
 
 
 def _router_with(extra):
@@ -2217,7 +2230,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     g.loss(g.linear(h, width, "V", shared="W"))
     op = g.ops[-2]
     op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
-                    exposure_constant=Fraction(1, 2))
+                    exposure_constant=Fraction(1, 2), support_spread=True)
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
 
@@ -2365,3 +2378,37 @@ def test_held_reading_states_boundary_avoidance_once(case):
     d = derive_for(_counterexample(case), ADAM)
     names = [s.name for s in held_reading(d).stated]
     assert names.count("boundary avoidance") == 1 and not any("refuted" in n for n in names)
+def _fixed_route(router: tuple[str, ...], biased: bool, members: int = 4, top: int = 2) -> Graph:
+    """Top ``top`` of ``members`` fixed members; scores the activations ``router`` of a linear map (none: signed)."""
+    g = Graph()
+    vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
+    experts, topk = g.dim("experts", base_size=members), g.dim("topk", base_size=top)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    scores = g.linear(x, experts, "W_router")
+    for i, fn in enumerate(router):
+        scores = g.act(scores, fn, f"scores{i}")
+    values = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hidden"), experts, d, "W_down")
+    g.loss(g.linear(g.route(scores, values, experts, topk, "routed", selection_bias=biased), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("router, biased, members, top", [
+    (("sigmoid",), True, 4, 2), ((), False, 4, 2), ((), True, 4, 2), (("relu",), False, 2, 2),
+    (("sigmoid",), False, 4, 2)])
+def test_spread_routing_stays_stated_unless_the_selection_ranks_scores_floored_above_zero(router, biased, members, top):
+    """Over fixed members the brackets (S / s_max in [1, k], s_max / RMS(scores) in [1, N^1/2]) need the selected
+    maximum to be the global one and S > 0: a selection bias picks small scores ((1/n, 1/n, 1) under bias (2, 2, 0):
+    S = 2/n, the score gradient grows as n), signed scores rank a small top under large negatives, and relu scores of
+    two members, both selected, are both 0 (S = 0) with probability 1/4 at every width. Only a floor at a positive
+    constant (`base.entry_floor` POSITIVE) certifies S > 0; a sigmoid of unbounded logits has none derived. Contrast:
+    an unbiased sigmoid of a capped input (tanh)."""
+    graph = _fixed_route(router, biased, members, top)
+    route_op = next(op for op in graph.ops if op.kind == "route")
+    routed = [op for op in graph.ops if "support_over" in op.attrs]
+    assert not provenance.count_grows(route_op.inputs[0].dims[0].size)
+    assert SPREAD_ROUTING in primitives.of(route_op).stated(route_op)
+    assert routed and all(SPREAD_ROUTING in support_stated(op) for op in routed)
+    contrast = _fixed_route(("tanh", "sigmoid"), False)
+    route_op = next(op for op in contrast.ops if op.kind == "route")
+    assert SPREAD_ROUTING not in primitives.of(route_op).stated(route_op)
+    assert all(SPREAD_ROUTING not in support_stated(op) for op in contrast.ops if "support_over" in op.attrs)

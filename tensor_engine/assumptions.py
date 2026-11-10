@@ -157,6 +157,14 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
+class Rung(Choice):
+    """How far a stated assumption is discharged (`Stated.rung`)."""
+    STATED = "stated"               # taken on trust
+    PROVED = "proved"               # claims prove it from weaker premises in the setting the rule uses
+    CHECKED = "checked"             # `validate` confirms or refutes it on the user's module
+    IRREDUCIBLE = "irreducible"     # a fact about the user's data or intent
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -171,7 +179,8 @@ class Stated:
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
     step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
-    derived; not part of its identity."""
+    derived; not part of its identity. ``proved``: claims proving it from weaker premises in the rule's setting; ``check``: the `validate` function that
+    confirms or refutes it on the user's module; ``irreducible``: why it is a fact of the user's data or intent."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
@@ -179,6 +188,18 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
+    proved: tuple[str, ...] = ()
+    check: str = ""
+    irreducible: str = ""
+
+    def __post_init__(self):
+        if self.irreducible and (self.proved or self.check):
+            raise ValueError(f"{self.name}: an irreducible assumption is neither proved nor checked")
+
+    @property
+    def rung(self) -> Rung:
+        return (Rung.PROVED if self.proved else Rung.CHECKED if self.check else
+                Rung.IRREDUCIBLE if self.irreducible else Rung.STATED)
 
 
 @dataclass(frozen=True)
@@ -346,8 +367,10 @@ VALUE_CHANGE_COHERENCE = Stated(
 
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
-    "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
-    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+    "The CLT reading of W x at init assumes every Z-dot coefficient vanishes: "
+    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b. Discharged at a use whose W is a random draw x does "
+    "not depend on (`measurable.independent_of_weight`): there the reading is exact. The trained "
+    "W0 dx is read by the propagation split (claims.PROPAGATION_SPLIT), not here.",
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
@@ -952,9 +975,11 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
 
 SYMMETRIC_ACT_INPUT = Stated(
     "symmetric activation input",
-    "an activation's pre-activation is a centred Gaussian at init: the lower bounds of silu, gelu, gelu_tanh, relu6, "
-    "hardswish and hardsigmoid pair phi(z) with phi(-z) (relu6: E relu(z)^2 = v/2), so a skewed or shifted input (a "
-    "bias, a mean) can put the output below the bound")
+    "an activation's pre-activation is symmetric at init (z and -z alike in law): the lower bounds of silu, gelu, "
+    "gelu_tanh, hardswish and hardsigmoid pair phi(z) with phi(-z), so a skewed or shifted input (a bias, a mean) can "
+    "put the output below the bound; relu6's also reads E z^4 = 3 v^2, a centred Gaussian's. Discharged for the "
+    "paired ones where each input entry's sign flips alone under a law-preserving slice flip, the slices growing along "
+    "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
@@ -1071,23 +1096,26 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-NONDEGENERATE = Stated(
-    "nondegenerate reads",
-    "an input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation's knee, a softmax's "
-    "temperature, a norm's eps) has trained scale Theta(1) (its init scale or its change per step, whichever is "
-    "larger), so the op is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
-    "Enforced for saturating reads as a disjunction over the exact init scale (or its terms) and the change terms (a "
-    "relaxation where they read bound variables; the exact status is checked on the derived point, "
-    "`Derivation.regimes`); a scale-free read (a norm's) is reported, not enforced.")
+def nondegenerate_reads(reads) -> Stated:
+    """The enforced reads whose nondegeneracy the derived point leaves "unknown" (`DesiderataReport.regimes`: no
+    attained alternative of scale Theta(1)); ``reads``: a description of each."""
+    return Stated(
+        "nondegenerate reads",
+        f"{'; '.join(sorted(reads))}: each input an op reads against an O(1) scale of its own (`rules._regime`: a "
+        "bounded activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1) (its init scale "
+        "or its change per step, whichever is larger), so the op is not linearised in training. Enforced as a "
+        "disjunction over the exact init scale (or its terms) and the change terms; on the derived point only an "
+        "unattained bound reaches Theta(1) for these, so it is stated, not derived.")
 
-NON_LAZY = Stated(
-    "non-lazy tensors",
-    "every computed tensor outside a residual stream changes under its own parameters' updates at least as much as "
-    "its init scale (`Derivation.lazy` empty): the layer is not asymptotically linear in its parameters. It is a "
-    "disjunction over the terms of the tensor's own change (any mechanism may carry it), enforced on the linear "
-    "program's change bound variables (a relaxation, as for nondegeneracy; the exact status is `Derivation.lazy`).")
 
-STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
+def non_lazy_tensors(names) -> Stated:
+    """The tensors `Derivation.lazy` finds non-lazy only through a change with an unattained part
+    (`Derivation.unattained_non_lazy`)."""
+    return Stated(
+        "non-lazy tensors",
+        f"{', '.join(sorted(names))}: each changes under its own parameters' updates at least as much as its init "
+        "scale, so the layer is not asymptotically linear in its parameters. On the derived point only a change with "
+        "an unattained part (`Derivation.unattained_delta`) reaches that scale, so it is stated, not derived.")
 
 
 @dataclass(frozen=True)

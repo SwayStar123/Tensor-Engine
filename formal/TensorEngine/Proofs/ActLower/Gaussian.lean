@@ -1,13 +1,13 @@
 /- Gaussian (and moment-only) lower and upper bounds for E φ(X)² and E φ'(X)², φ the executed activations: the
    integrated form of `Proofs/ActLower/Pointwise.lean`.
 
-   Tools: the symmetry of N(0, v) (`integral_comp_neg_gauss`), its second and fourth moments v, 3v²
+   Tools: pairing z with −z on any symmetric law (`sym_pair`), the symmetry of N(0, v) (`integral_comp_neg_gauss`), its second and fourth moments v, 3v²
    (`Limits.integral_pow_four_gaussianReal`), the Gaussian integral E exp(−c z²) = 1/√(1 + 2cv)
    (`integral_exp_neg_mul_sq`, from Mathlib's `integral_gaussian`), and z/2 ~ N(0, v/4) (`integral_comp_half`).
 
    Results (z ~ N(0, v), every v ≥ 0 unless stated):
    * tanh:      v/(1 + 3v) ≤ E tanh² z ≤ 1 − 1/√(1 + 2v);   any law: (EX²)² ≤ (EX² + EX⁴) E tanh² X.
-   * silu:      v/4 ≤ E silu² z ≤ v/2;                       any law, R > 0: (EX² − EX⁴/R²)/(1 + e^R)² ≤ E silu² X.
+   * silu:      v/4 ≤ E silu² z ≤ v/2 (E z²/4 ≤ E silu² ≤ E z²/2 on any symmetric law);                       any law, R > 0: (EX² − EX⁴/R²)/(1 + e^R)² ≤ E silu² X.
    * sigmoid:   1/4 + v/(4(4 + 3v)) ≤ E σ² z ≤ 1/2 − 1/(4√(1 + v/2)).
    * relu':     E relu'(z)² = 1/2 (v ≠ 0).
    * tanh':     1/√(1 + 4v) ≤ E tanh'(z)² ≤ (1 + 2v)/(1 + 3v);  any law in L²: exp(−2 EX²) ≤ E tanh'(X)².
@@ -55,6 +55,53 @@ lemma integral_symmetrize (v : NNReal) (f : ℝ → ℝ) (hf : Measurable f) (hi
       measurable_neg.aemeasurable).mp h
   rw [integral_add hi hneg, integral_comp_neg_gauss v f hf]
   ring
+
+/-! ### Symmetric laws (`μ.map (−·) = μ`; N(0, v) is one, `gaussianReal_symm`) -/
+
+lemma gaussianReal_symm (v : NNReal) : (gaussianReal 0 v).map (fun z => -z) = gaussianReal 0 v := by
+  rw [gaussianReal_map_neg, neg_zero]
+
+/-- Pairing z with −z: `a ≤ φ(z)² + φ(−z)² ≤ b` pointwise (`a`, `b` integrable) gives `∫ a / 2 ≤ ∫ φ² ≤ ∫ b / 2`
+    on a symmetric measure. -/
+theorem sym_pair {μ : Measure ℝ} (hμ : μ.map (fun z => -z) = μ) {φ a b : ℝ → ℝ} (hm : Measurable φ)
+    (ha : Integrable a μ) (hb : Integrable b μ) (hlo : ∀ z, a z ≤ φ z ^ 2 + φ (-z) ^ 2)
+    (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ b z) :
+    (∫ z, a z ∂μ) / 2 ≤ ∫ z, φ z ^ 2 ∂μ ∧ ∫ z, φ z ^ 2 ∂μ ≤ (∫ z, b z ∂μ) / 2 := by
+  have hm2 : Measurable fun z => φ z ^ 2 := hm.pow_const 2
+  have hI : Integrable (fun z => φ z ^ 2) μ := hb.mono' hm2.aestronglyMeasurable
+    (Filter.Eventually.of_forall fun z => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+      nlinarith [hhi z, sq_nonneg (φ (-z))])
+  have hneg : Integrable (fun z => φ (-z) ^ 2) μ := hb.mono' (hm2.comp measurable_neg).aestronglyMeasurable
+    (Filter.Eventually.of_forall fun z => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+      nlinarith [hhi z, sq_nonneg (φ z)])
+  have heq : ∫ z, φ (-z) ^ 2 ∂μ = ∫ z, φ z ^ 2 ∂μ := by
+    have h := integral_map (μ := μ) (φ := fun z : ℝ => -z) (f := fun z => φ z ^ 2) measurable_neg.aemeasurable
+      hm2.aestronglyMeasurable
+    rw [hμ] at h
+    exact h.symm
+  have l := integral_mono ha (hI.add hneg) hlo
+  have u := integral_mono (hI.add hneg) hb hhi
+  simp only [Pi.add_apply] at l u
+  rw [integral_add hI hneg, heq] at l u
+  constructor <;> linarith
+
+/-- `E z²/4 ≤ E φ(Z)² ≤ E z²/2` on a symmetric measure with finite `E z²` when `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²`. -/
+theorem sym_pair_sq {φ : ℝ → ℝ} (hm : Measurable φ) (hlo : ∀ z, z ^ 2 / 2 ≤ φ z ^ 2 + φ (-z) ^ 2)
+    (hhi : ∀ z, φ z ^ 2 + φ (-z) ^ 2 ≤ z ^ 2) (μ : Measure ℝ) (hμ : μ.map (fun z => -z) = μ)
+    (hz : Integrable (fun z : ℝ => z ^ 2) μ) :
+    1 / 4 * ∫ z, z ^ 2 ∂μ ≤ ∫ z, φ z ^ 2 ∂μ ∧ ∫ z, φ z ^ 2 ∂μ ≤ 1 / 2 * ∫ z, z ^ 2 ∂μ := by
+  have h := sym_pair hμ hm (hz.div_const 2) hz hlo hhi
+  rw [integral_div] at h
+  constructor <;> linarith [h.1, h.2]
+
+/-- A symmetric-law bound `lo E z² ≤ E φ(Z)² ≤ hi E z²` read on `N(0, v)`. -/
+theorem gauss_of_sym {φ : ℝ → ℝ} {lo hi : ℝ}
+    (h : ∀ μ : Measure ℝ, μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+      lo * ∫ z, z ^ 2 ∂μ ≤ ∫ z, φ z ^ 2 ∂μ ∧ ∫ z, φ z ^ 2 ∂μ ≤ hi * ∫ z, z ^ 2 ∂μ) (v : NNReal) :
+    lo * v ≤ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ∧ ∫ z, φ z ^ 2 ∂gaussianReal 0 v ≤ hi * v := by
+  simpa only [integral_sq_gauss] using h _ (gaussianReal_symm v) (integrable_sq_gauss v)
 
 /-- z/2 ~ N(0, v/4): E f(z/2) = E_{N(0, v/4)} f. -/
 lemma integral_comp_half (v : NNReal) (f : ℝ → ℝ) (hf : Measurable f) :
@@ -264,34 +311,12 @@ theorem gauss_tanhVjp_sq (v : NNReal) :
 
 /-! ### SiLU -/
 
-lemma integrable_silu_sq (v : NNReal) : Integrable (fun z : ℝ => (silu z) ^ 2) (gaussianReal 0 v) := by
-  refine (integrable_sq_gauss v).mono' (by simp only [silu_real]; fun_prop)
-    (Filter.Eventually.of_forall fun z => ?_)
-  rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-  exact silu_sq_le z
-
-/-- v/4 ≤ E silu(z)² ≤ v/2 for z ~ N(0, v) (symmetry: silu(z)² + silu(−z)² = z²(σ² + (1 − σ)²) ∈ [z²/2, z²]). -/
+/-- v/4 ≤ E silu(z)² ≤ v/2 for z ~ N(0, v) (`sym_pair_sq`: silu(z)² + silu(−z)² = z²(σ² + (1 − σ)²) ∈ [z²/2, z²]). -/
 theorem gauss_silu_sq (v : NNReal) :
     (v : ℝ) / 4 ≤ ∫ z, (silu z) ^ 2 ∂(gaussianReal 0 v) ∧ ∫ z, (silu z) ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) / 2 := by
-  have hmeas : Measurable fun z : ℝ => (silu z) ^ 2 := by simp only [silu_real]; fun_prop
-  have hI := integrable_silu_sq v
-  have hneg : Integrable (fun z : ℝ => (silu (-z)) ^ 2) (gaussianReal 0 v) := by
-    refine (integrable_sq_gauss v).mono' (by simp only [silu_real]; fun_prop)
-      (Filter.Eventually.of_forall fun z => ?_)
-    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-    have := silu_sq_le (-z); rwa [neg_sq] at this
-  have hs := integral_symmetrize v (fun z => (silu z) ^ 2) hmeas hI
-  have hsum := hI.add hneg
-  have hv := integral_sq_gauss v
-  constructor
-  · have : ∫ z, z ^ 2 / 2 ∂(gaussianReal 0 v) ≤ ∫ z, ((silu z) ^ 2 + (silu (-z)) ^ 2) ∂(gaussianReal 0 v) :=
-      integral_mono ((integrable_sq_gauss v).div_const 2) hsum fun z => silu_sq_add_ge z
-    rw [integral_div, hv] at this
-    rw [hs]; linarith
-  · have : ∫ z, ((silu z) ^ 2 + (silu (-z)) ^ 2) ∂(gaussianReal 0 v) ≤ ∫ z, z ^ 2 ∂(gaussianReal 0 v) :=
-      integral_mono hsum (integrable_sq_gauss v) fun z => silu_sq_add_le z
-    rw [hv] at this
-    rw [hs]; linarith
+  have h := gauss_of_sym (sym_pair_sq (show Measurable fun z : ℝ => silu z by simp only [silu_real]; fun_prop)
+    silu_sq_add_ge silu_sq_add_le) v
+  constructor <;> linarith [h.1, h.2]
 
 /-- **SiLU lower bound, any law in L⁴**: for R > 0, (E X² − E X⁴/R²)/(1 + e^R)² ≤ E silu(X)²
     (|silu x| ≥ |x|/(1 + e^|x|) on |x| ≤ R; the minorant is negative for |x| > R). -/

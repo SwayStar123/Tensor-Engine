@@ -330,6 +330,10 @@ class Residual(Primitive):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
 
+    def flip_parity(self, op, xs, w):
+        from ..measurable import odd_in, summed
+        return odd_in(xs, w, ()) if _normalized(op) else summed(xs, w)     # stream + factor * branch
+
     def constants(self, op, step):
         x, branch = step.constants
         return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))

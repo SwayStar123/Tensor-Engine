@@ -287,6 +287,9 @@ class Norm(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
+    def odd_slots(self, op):
+        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
+
     def constants(self, op, step):
         import torch
         zero = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
