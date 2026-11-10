@@ -23,7 +23,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, Check, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare, gate, held_reading, n_tests)
+                                    _structural_position, compare, gate, held_reading, n_tests, t_isf)
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
@@ -876,6 +876,7 @@ def n_row_tests(rows):
     return sum((row["slope"] is not None) + len(row["low_side"]) for row in rows)
 
 
+@cache
 def lack_of_fit_threshold(level, p, seeds):
     """The lack-of-fit D²'s rejection threshold at ``level`` (`lack_of_fit`): Hotelling's T²(p, seeds − 1) quantile,
     p (seeds − 1) / (seeds − p) times the F(p, seeds − p) quantile."""
@@ -886,7 +887,7 @@ def fit_passes(fit, level):
     """Whether a low-side fit passes at ``level``: a / se reaches the one-sided Student-t quantile and the lack-of-fit
     test does not reject (`lack_of_fit`; each recorded on ``fit``)."""
     fit["level"] = level
-    fit["threshold"] = float(stats.t.isf(level, fit["df"]))
+    fit["threshold"] = t_isf(level, fit["df"])
     fit.update(lack_of_fit(fit, level))
     fit["t"] = fit["a"] / fit["se"]
     fit["passed"] = fit["t"] >= fit["threshold"] and not fit["D2_rejects"]

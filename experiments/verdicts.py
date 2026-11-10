@@ -12,8 +12,9 @@ from functools import cache
 from typing import NamedTuple
 
 import numpy as np
-from scipy import integrate, stats
+from scipy import integrate, special, stats
 
+from tensor_engine.validate import t_isf
 
 LEVEL = 0.05    # each one-sided test's rate under its null
 POWER = 0.95    # the power rule's target, at a true difference of 0 (as gate 1a.1's)
@@ -40,7 +41,7 @@ def curvature_bound(table, level):
         raise ValueError(f"κ needs at least 2 seeds besides the one that chose the anchor, got {seeds}")
     draws = [(row[0] - 2 * row[1] + row[2]) / STEP**2 for row in table]
     estimate = statistics.fmean(draws)
-    return estimate, estimate - float(stats.t.isf(level, seeds - 1)) * statistics.stdev(draws) / math.sqrt(seeds)
+    return estimate, estimate - t_isf(level, seeds - 1) * statistics.stdev(draws) / math.sqrt(seeds)
 
 
 class Pending(ValueError):
@@ -561,7 +562,7 @@ def interval(d, level=LEVEL):
     """The two one-sided (1 − level) confidence bounds on the mean of the finite differences ``d``."""
     n = len(d)
     mean = sum(d) / n
-    half = float(stats.t.isf(level, n - 1)) * math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1) / n)
+    half = t_isf(level, n - 1) * math.sqrt(sum((x - mean) ** 2 for x in d) / (n - 1) / n)
     return float(mean - half), float(mean + half)
 
 
@@ -621,12 +622,14 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
     """P(`equivalent`) at a true mean difference 0, per-seed differences N(0, spread²): the mean's normal law integrated
     over the sample variance's χ² law. It bounds `non_inferior`'s power at 0 from below."""
     df = seeds - 1
-    quantile = float(stats.t.isf(level, df))
-    top = stats.chi2.cdf(df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2, df)    # past it the interval exceeds ±Δ
+    quantile = t_isf(level, df)
+    # the χ² cdf; past it the interval exceeds ±Δ
+    top = special.gammainc(df / 2, df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2 / 2)
 
     def passing(u):    # u: the χ² law's quantile, so the integrand stays on its bulk at any df
-        margin = (delta - quantile * spread * math.sqrt(stats.chi2.ppf(u, df) / df / seeds)) * math.sqrt(seeds) / spread
-        return 2 * stats.norm.cdf(margin) - 1
+        chi2 = 2 * special.gammaincinv(df / 2, u)    # the χ² quantile, without the frozen-law overhead per call
+        margin = (delta - quantile * spread * math.sqrt(chi2 / df / seeds)) * math.sqrt(seeds) / spread
+        return 2 * special.ndtr(margin) - 1
 
     with warnings.catch_warnings():    # an inaccurate integral must not steer `seed_count`'s bisection
         warnings.simplefilter("error", integrate.IntegrationWarning)

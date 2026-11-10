@@ -10,6 +10,11 @@ import math
 from pathlib import Path
 import numpy as np
 from scipy import stats
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
+
+from tensor_engine.validate import t_isf, t_ppf
 
 from .coord import (DECAY, POWER, SLOPE_TOLERANCE, TOLERANCE, _float_above, certified_threshold, cone_distance,
                     cone_generators, cross_section, lack_of_fit_basis, lack_of_fit_threshold, n_row_tests, on_gpu,
@@ -29,7 +34,7 @@ def power(a, spread, seeds, level):
     """The probability that the low-side t-test passes: the noncentral t's tail, the per-seed a normal (the
     approximation)."""
     df = seeds - 1
-    return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
+    return float(stats.nct.sf(t_isf(level, df), df, math.sqrt(seeds) * a / spread))
 
 
 def decayed(fit, decay=DECAY, relative=1.0):
@@ -170,7 +175,7 @@ def pilot_needed(estimate, spread, gamma, df=None):
     """The fewest pilot seeds n at which these estimates (``estimate``, per-seed standard deviation ``spread``) would
     bound ``estimate`` above 0 at one-sided (1 − ``gamma``): t_df(1 − gamma) spread / √n < estimate, ``df`` the
     spread's degrees of freedom where it comes from another record (None: the pilot's own, n − 1); None past CAP."""
-    return smallest(lambda n: stats.t.isf(gamma, n - 1 if df is None else df) * spread / math.sqrt(n) < estimate, 2,
+    return smallest(lambda n: t_isf(gamma, n - 1 if df is None else df) * spread / math.sqrt(n) < estimate, 2,
                     CAP)
 
 
@@ -194,7 +199,7 @@ def bounded(e, gamma):
     fit = e["fit"]
     name = f"{e['arm']} {e['quantity']} {e['tensor']}"
     n, m = fit["df"] + 1, fit["sigma_df"]
-    quantile = stats.t.isf(gamma / 2, m)
+    quantile = t_isf(gamma / 2, m)
     other = m if fit.get("sigma_external") else None      # Σ and the spreads from another record keep their df
     a = e["a"] - quantile * e["spread"] / math.sqrt(n)
     if a <= 0:
@@ -209,7 +214,7 @@ def bounded(e, gamma):
         estimates[kind] = []
         for c in functionals:
             sd = curve_spread(lambda relative, c=c: gap(c, fit, relative), fit)
-            estimates[kind].append((gap(c, fit), sd, stats.t.isf(gap_gamma, m) * sd / math.sqrt(n)))
+            estimates[kind].append((gap(c, fit), sd, t_isf(gap_gamma, m) * sd / math.sqrt(n)))
     e["decay_unpowered"] = interior and all(g + h <= 0 for g, _, h in estimates["facet"])
     if e["decay_unpowered"]:
         return found, None
@@ -275,7 +280,7 @@ def margin_power(spread, seeds, level, one_sided, tolerance):
     ``tolerance`` at ``seeds`` seeds, when the per-seed slope has standard deviation ``spread``: se^2 = spread^2
     chi^2_{seeds-1} / (seeds - 1) / seeds (the pilot's spread plugged in, normality the approximation)."""
     df = seeds - 1
-    k = stats.t.ppf(1 - level / (1 if one_sided else 2), df)
+    k = t_ppf(1 - level / (1 if one_sided else 2), df)
     return 1.0 if spread == 0 else float(stats.chi2.cdf(df * seeds * (tolerance / (k * spread)) ** 2, df))
 
 
