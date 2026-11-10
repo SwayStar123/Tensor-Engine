@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, Assumptions, Beta, Decided, Propagation, Stated, recorded
+from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
@@ -60,9 +60,15 @@ def _expression(value: Mono | Envelope) -> dict:
 
 
 def _stated(item: Stated) -> dict:
+    irreducible = item.irreducible and {"owner": item.irreducible.owner.__qualname__,
+                                        "values": {name: value for name, value in item.irreducible.values}}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
             "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
-            "irreducible": item.irreducible and item.irreducible.owner.__qualname__}
+            "irreducible": irreducible}
+
+
+def _tuples(value):
+    return tuple(map(_tuples, value)) if isinstance(value, list) else value
 
 
 def _load_stated(item, where: str) -> Stated:
@@ -71,13 +77,24 @@ def _load_stated(item, where: str) -> Stated:
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
                    for key in ("consequence", "special_cases", "references"))
-            or "irreducible" not in item or not (item["irreducible"] is None or isinstance(item["irreducible"], str))):
+            or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
-                         "lists consequence, special_cases and references, and irreducible (an input type or null)")
+                         "lists consequence, special_cases and references, and irreducible")
     stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
                     references=tuple(item["references"]), check=item["check"])
-    # an irreducible record must be its input type's own declaration of this assumption (`assumptions.recorded`)
-    return stated if item["irreducible"] is None else recorded(item["irreducible"], stated)
+    record = item["irreducible"]
+    if record is None:
+        return stated
+    owners = [t for t in INPUT_TYPES if isinstance(record, Mapping) and t.__qualname__ == record.get("owner")]
+    if (not owners or set(record) != {"owner", "values"} or not isinstance(record["values"], Mapping)
+            or set(record["values"]) != set(owners[0].declares.get(stated.name, ()))):
+        raise ValueError(f"{where}.irreducible: expected null or {{owner, values}}: an `INPUT_TYPES` name declaring "
+                         f"{stated.name!r} and the values of the fields deciding it")
+    # re-decided from the recorded input: it must supply every field deciding this assumption (`assumptions.supplied`)
+    decided = supplied(owners[0](**{name: _tuples(v) for name, v in record["values"].items()}), stated)
+    if decided.irreducible is None:
+        raise ValueError(f"{where}.irreducible: the recorded {record['owner']} does not supply {stated.name!r}")
+    return decided
 
 
 def _decided(item: Decided) -> dict:

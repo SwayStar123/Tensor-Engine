@@ -1,7 +1,8 @@
 """Reach of every stated assumption over the derivation grid and the community corpus: the models and rules resting
 on it, its ladder rung and its status, and the obligations the engine decided itself (`Derivation.decided`). The
-headline is the count still unchecked: every status but checked or irreducible, plus each failed decision; computed,
-never hand-kept. A check counts only where it ran on the model and confirmed; none runs at this head. A coefficient
+headline is the count still unchecked: every status but checked or irreducible, plus each failed decision (a derived
+or bounded one is counted beside it and never lowers it); computed, never hand-kept. A check counts only where it ran
+on the model and confirmed; none runs at this head. A coefficient
 whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`, as
 `derivation_rests_on` exports); it is reported undetermined instead.
 
@@ -14,14 +15,14 @@ import json
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize  # noqa: E402
+from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, validate  # noqa: E402
 from tensor_engine.assumptions import Decision, Rung, Stated  # noqa: E402
 from tests.derivation_grid import RULE_SETTINGS, derivation_cases, rank_cases  # noqa: E402
 from tools.formalization_map import PREFIX_MARK, stated_sites  # noqa: E402
@@ -84,14 +85,29 @@ def rests_on(derivation, rules_list) -> dict[str, tuple[Stated, list[str]]]:
     return {name: (item, sorted(params)) for name, (item, params) in found.items()}
 
 
+_RAN = object()     # `CheckRun`'s builder's token (`run_check`)
+
+
 @dataclass(frozen=True)
 class CheckRun:
-    """A check's run on one model: the `validate` function, the model, how many observations it read and whether
-    they confirmed the assumption."""
+    """A check's run on one model (`run_check`): the `validate` function, the model, how many observations it read
+    and whether they confirmed the assumption."""
     check: str
     model: str
     observations: int
     confirmed: bool
+    token: object = field(default=None, init=False, compare=False, repr=False)    # `run_check`'s; `replace` drops it
+
+
+def run_check(check: str, model: str, executed) -> CheckRun:
+    """Run the `validate` function ``check`` on ``executed`` (``model``'s executable form); it returns (observations,
+    confirmed), an int and a bool."""
+    observations, confirmed = getattr(validate, check)(executed)
+    if type(observations) is not int or observations < 0 or type(confirmed) is not bool:
+        raise ValueError(f"{check}: returned ({observations!r}, {confirmed!r}), not (a count, a bool)")
+    run = CheckRun(check, model, observations, confirmed)
+    object.__setattr__(run, "token", _RAN)
+    return run
 
 
 def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
@@ -99,6 +115,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
     checkable assumption is checked only where that run read an observation and confirmed it, refuted where it read
     one and did not, unmeasured otherwise."""
     for name, run in runs.items():
+        if run.token is not _RAN:
+            raise ValueError(f"{name}: {run} was not built by `run_check`")
         if name not in found or run.check != found[name][0].check or not run.check or run.model != model:
             raise ValueError(f"{name}: {run} is not a run of its check on {model}")
 

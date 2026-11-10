@@ -151,25 +151,53 @@ def test_a_declared_proof_reference_does_not_leave_unchecked(monkeypatch):
     assert reach.unchecked(after) == reach.unchecked(before)
 
 
+def _stub_check(monkeypatch, target, result):
+    """A `validate` function checking ``target`` that returns ``result``."""
+    def stub_check(executed):
+        return result
+    stub_check.checks = (target.name,)
+    monkeypatch.setattr(validate, "stub_check", stub_check, raising=False)
+
+
 def test_a_checkable_assumption_counts_checked_only_where_its_check_ran_and_confirmed(monkeypatch):
     d, rules_list = derived("attn_plain", "adam")
     before = reach.assess(d, rules_list, MODEL, {})
     target = _first_stated(d)
-    monkeypatch.setattr(validate.conformance, "checks", (target.name,), raising=False)
-    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="conformance"))
-    run = reach.CheckRun("conformance", MODEL, 3, True)
-    for runs, status, removed in (({}, "unmeasured", 0), ({target.name: replace(run, confirmed=False)}, "refuted", 0),
-                                  ({target.name: replace(run, observations=0)}, "unmeasured", 0),
-                                  ({target.name: run}, "checked", 1)):
-        after = reach.assess(moved, moved_rules, MODEL, runs)
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+    for result, status, removed in (((3, False), "refuted", 0), ((0, True), "unmeasured", 0),
+                                    ((3, True), "checked", 1)):
+        _stub_check(monkeypatch, target, result)
+        after = reach.assess(moved, moved_rules, MODEL, {target.name: reach.run_check("stub_check", MODEL, None)})
         assert after["stated"][target.name]["rung"] == Rung.CHECKABLE
         assert after["stated"][target.name]["status"] == status
         assert reach.unchecked(after) == reach.unchecked(before) - removed
-    for runs in ({target.name: replace(run, model="grid:another model")}, {target.name: replace(run, check="other")}):
-        with pytest.raises(ValueError, match="not a run of its check"):
+    assert reach.assess(moved, moved_rules, MODEL, {})["stated"][target.name]["status"] == "unmeasured"
+    run = reach.run_check("stub_check", MODEL, None)
+    for runs in ({target.name: reach.run_check("stub_check", "grid:another model", None)},
+                 {target.name: replace(run, check="conformance")}):
+        with pytest.raises(ValueError, match="not a run of its check|not built by"):
             reach.assess(moved, moved_rules, MODEL, runs)
     with pytest.raises(ValueError, match="not a run of its check"):
         reach.assess(d, rules_list, MODEL, {target.name: run})       # no check declared there
+
+
+@pytest.mark.parametrize("result", [(True, True), (-1, True), (3, "yes"), (3.0, True)])
+def test_a_check_run_takes_a_count_and_a_bool(monkeypatch, result):
+    d, _ = derived("attn_plain", "adam")
+    _stub_check(monkeypatch, _first_stated(d), result)
+    with pytest.raises(ValueError, match="not \\(a count, a bool\\)"):
+        reach.run_check("stub_check", MODEL, None)
+
+
+def test_a_check_run_is_built_only_by_running_the_check(monkeypatch):
+    d, rules_list = derived("attn_plain", "adam")
+    target = _first_stated(d)
+    _stub_check(monkeypatch, target, (3, True))
+    moved, moved_rules = _move(d, rules_list, target, lambda s: replace(s, check="stub_check"))
+    for forged in (reach.CheckRun("stub_check", MODEL, 3, True),
+                   replace(reach.run_check("stub_check", MODEL, None), observations=5)):
+        with pytest.raises(ValueError, match="not built by"):
+            reach.assess(moved, moved_rules, MODEL, {target.name: forged})
 
 
 def test_one_evidence_kind_per_assumption():
@@ -191,10 +219,32 @@ def test_a_supplied_declared_input_moves_exactly_its_assumption():
     assert reach.unchecked(after) == reach.unchecked(before) - 1
 
 
-@pytest.mark.parametrize("law", [DataLaw(), DataLaw(tokens=(0.5, 0.5)), DataLaw(tokens=(), targets=()),
-                                 DataLaw(tokens=(0.5, 0.5), targets=())])
+@pytest.mark.parametrize("law", [DataLaw(), DataLaw(tokens=(0.5, 0.5)), DataLaw(targets=(0.5, 0.5))])
 def test_an_input_not_wholly_supplied_does_not_decide_its_assumption(law):
     assert law.statements()[0].rung is Rung.STATED
+
+
+@pytest.mark.parametrize("law", [(), (0.0,), (float("nan"), 1.0), (float("inf"),), (-0.5, 1.5), (0.5, 0.4)],
+                         ids=["empty", "zero", "nan", "inf", "negative", "short of one"])
+@pytest.mark.parametrize("name", ["tokens", "targets"])
+def test_a_data_law_is_a_probability_vector(law, name):
+    with pytest.raises(ValueError, match="probability vector"):
+        DataLaw(**{name: law})
+
+
+def test_a_token_law_matches_the_vocabulary():
+    from tensor_engine import ADAM
+    from tests.step_constants_cases import SIGNAL_CASES, _attention_graph, predict
+
+    keywords, base, seq = SIGNAL_CASES["lookup"]
+    with pytest.raises(ValueError, match="token_probs has 2 entries"):
+        predict(_attention_graph(**keywords), ADAM, base, {}, 4, seq, data=DataLaw(tokens=(0.5, 0.5)))
+
+
+def test_an_empty_declaration_decides_nothing(monkeypatch):
+    monkeypatch.setattr(DataLaw, "declares", {"data law": ()})
+    with pytest.raises(ValueError, match="declares it"):
+        DataLaw(tokens=(1.0,), targets=(1.0,)).statements()
 
 
 @pytest.mark.parametrize("assumption", [DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE,
@@ -219,9 +269,11 @@ def test_prose_does_not_make_an_assumption_irreducible():
 
 
 def test_an_irreducible_mark_is_built_only_at_a_use():
-    for token in ((), (object(),)):
+    decided = LAW.statements()[0]
+    for forged in (Irreducible(DataLaw, decided.irreducible.values),
+                   replace(decided.irreducible, values=(("tokens", (1.0,)), ("targets", (1.0,))))):
         with pytest.raises(ValueError, match="at the use"):
-            Irreducible(DataLaw, *token)
+            replace(decided, irreducible=forged)
 
 
 def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():

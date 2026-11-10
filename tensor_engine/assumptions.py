@@ -8,6 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
@@ -165,19 +166,16 @@ class Rung(Choice):
     IRREDUCIBLE = "irreducible"     # decided by a user input supplied at this use (`supplied`)
 
 
-_SUPPLIED = object()    # `Irreducible`'s builders' token (`supplied`, `recorded`): no other code builds one
+_SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one
 
 
 @dataclass(frozen=True)
 class Irreducible:
-    """The record that the user-input type ``owner`` (one of `INPUT_TYPES`) decided the assumption carrying it: its
-    ``declares`` maps that assumption's name to fields all supplied at this use. Built by `supplied` (or `recorded`)."""
+    """The record that the user-input type ``owner`` (one of `INPUT_TYPES`) decided the assumption carrying it from
+    the supplied ``values`` ((field, value) of the fields its ``declares`` names). Built by `supplied` only."""
     owner: type
-    token: object = field(default=None, compare=False, repr=False)
-
-    def __post_init__(self):
-        if self.token is not _SUPPLIED:
-            raise ValueError("an `Irreducible` is built at the use, by `supplied`")
+    values: tuple[tuple[str, object], ...]
+    token: object = field(default=None, init=False, compare=False, repr=False)     # `supplied`'s; `replace` drops it
 
 
 def _supplied(value, default) -> bool:
@@ -188,7 +186,7 @@ def _supplied(value, default) -> bool:
 
 def _declared(owner: type, name: str) -> tuple[str, ...]:
     """The fields of the user-input type ``owner`` that decide the assumption ``name``; ValueError if none."""
-    if owner not in INPUT_TYPES or name not in owner.declares:
+    if owner not in INPUT_TYPES or not owner.declares.get(name):
         raise ValueError(f"{name!r}: no user-input type in `INPUT_TYPES` declares it ({owner.__qualname__})")
     return owner.declares[name]
 
@@ -197,18 +195,12 @@ def supplied(source, stated: "Stated") -> "Stated":
     """``stated`` at a use whose input ``source`` declares it: irreducible where every field deciding it is
     supplied, unchanged otherwise; ValueError if ``source``'s type does not declare it."""
     defaults = {f.name: f.default for f in fields(source)}
-    if all(_supplied(getattr(source, name), defaults[name]) for name in _declared(type(source), stated.name)):
-        return replace(stated, irreducible=Irreducible(type(source), _SUPPLIED))
+    names = _declared(type(source), stated.name)
+    if all(_supplied(getattr(source, name), defaults[name]) for name in names):
+        mark = Irreducible(type(source), tuple((name, getattr(source, name)) for name in names))
+        object.__setattr__(mark, "token", _SUPPLIED)
+        return replace(stated, irreducible=mark)
     return stated
-
-
-def recorded(owner: str, stated: "Stated") -> "Stated":
-    """``stated`` as an exported derivation recorded it, decided by the input type named ``owner`` (`rules_data`)."""
-    found = [t for t in INPUT_TYPES if t.__qualname__ == owner]
-    if not found:
-        raise ValueError(f"{owner!r}: not a user-input type (`INPUT_TYPES`)")
-    _declared(found[0], stated.name)
-    return replace(stated, irreducible=Irreducible(found[0], _SUPPLIED))
 
 
 @dataclass(frozen=True)
@@ -245,7 +237,10 @@ class Stated:
         if self.irreducible is not None:
             if not isinstance(self.irreducible, Irreducible):
                 raise TypeError(f"{self.name}: irreducible is an `Irreducible`, not {self.irreducible!r}")
-            _declared(self.irreducible.owner, self.name)
+            if self.irreducible.token is not _SUPPLIED:
+                raise ValueError(f"{self.name}: an `Irreducible` is built at the use, by `supplied`")
+            if tuple(name for name, _ in self.irreducible.values) != _declared(self.irreducible.owner, self.name):
+                raise ValueError(f"{self.name}: the record's values are not the fields deciding it")
         if sum(map(bool, (self.references, self.check, self.irreducible))) > 1:
             raise ValueError(f"{self.name}: one kind of evidence (references, a check or irreducible), not several")
 
@@ -1095,6 +1090,13 @@ class DataLaw:
     tokens: tuple[float, ...] | None = None
     targets: tuple[float, ...] | None = None
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
+
+    def __post_init__(self):
+        for name in ("tokens", "targets"):
+            law = getattr(self, name)
+            if law is not None and not (law and all(math.isfinite(p) and p >= 0 for p in law)
+                                        and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
+                raise ValueError(f"DataLaw.{name}: not a probability vector (finite, nonnegative, summing to 1)")
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
