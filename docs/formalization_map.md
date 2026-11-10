@@ -55,22 +55,22 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 9%** (29541 of 332165 lines); **claim-count share: 21%** (213 of 1038 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332165 lines).
+- **single-source (claims the engine reads): 9%** (29548 of 332156 lines); **claim-count share: 21%** (213 of 1038 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (46353 of 332156 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 23%; 23% including TP. Generated Lean is not counted in those hand-written shares: 37588 lines, of which 20021 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 29536 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 29543 | 8.9% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 46353 | 14.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 53 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 45981 | 13.8% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 100228 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 100212 | 30.2% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 106704 | 32.1% | none (research) |
 | unreached | 3036 | 0.9% | none (no root uses it) |
 
@@ -128,8 +128,8 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
 | Calculus | 1385 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 491 (0) |
 | Elementwise | 1376 | 77% | rule | 37 / 42 | activations, assumptions, constants, min_width, primitives | 618 (0) |
-| RouteFlips | 1375 | 89% | rule | 1 / 5 | primitives | 220 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
+| RouteFlips | 1366 | 90% | rule | 1 / 5 | primitives | 220 (0) |
 | ActLower | 1345 | 24% | cited | 0 / 13 | - | 173 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
 | StepConstants | 1160 | 100% | rule | 9 / 9 | assumptions, primitives, step_constants | 129 (0) |
