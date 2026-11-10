@@ -64,7 +64,8 @@
   freezes every `onset.untrained` one. Open: `research/theory_fuzzer.md`.
 - **TP limit: RoPE buffers and fixed tables (G5, 2026-11-10).** `LimitModel(buffers=)` takes fixed arrays or declared
   `BufferFamily` laws (`RotaryFrequencies`; the frontend verifies a module's declared family against each buffer);
-  table scale / offset and buffer rope have limits.
+  table scale / offset and buffer rope have limits. `AlibiSlopes` (Press et al. 2108.12409 s3) declares the zoo's ALiBi
+  table (`Graph.offset(buffer=, family=)`; `GraphModel` samples it at finite width), so `completep_transformer` runs.
 - **TP limit gap G2 (2026-11-10).** `Scan.limit`: fixed-axis cumsum (linear map) and cumprod (unrolled bilinear products, zero-safe); `Series.prune` keeps each coordinate's leading window. Tests: values/VJPs vs torch, finite-width training, truncation rate.
 - **The TP limit as the reference (task 81, 2026-11-06).** `tp.reference.limit_reference` checks a derivation's
   exponents per row against the limit and lists what is out of reach; swept over the zoo, the corpus and 40 fuzz graphs

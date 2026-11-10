@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import functools
 import math
+import sys
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
@@ -661,16 +662,20 @@ def members_sum(weights, values):
 
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
-    which must be an integer within 1..members (never rounded)."""
+    which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
     top_dim = op.attrs.get("top_dim")
     if top_dim is not None:
         k = ctx.size(top_dim)
     else:
+        top = op.attrs["top"]
         try:
-            v = reference_top(op) * op.attrs["top"].value(ctx.ratios)
+            v = reference_top(op) * top.value(ctx.ratios)
+            # each factor ratio**p errs by about (2 + |p ln ratio|) eps (pow's ulp, p's rounding, the product's)
+            tolerance = sys.float_info.epsilon * abs(v) * sum(2 + abs(float(p) * math.log(ctx.ratios[a]))
+                                                              for a, p in top.powers)
         except KeyError as e:
             raise ValueError(f"route {op.output.name}: the top count's axis {e} has no ratio at this shape") from e
-        if abs(v - round(v)) > 1e-9 * abs(v):
+        if abs(v - round(v)) > tolerance:
             raise ValueError(f"route {op.output.name}: the top count is {v}, not an integer, at this shape")
         k = round(v)
     members = ctx.size(op.inputs[0].dims[0])
