@@ -186,6 +186,8 @@ class Reshape(Gather, Primitive):
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
               position_index=None) -> Tensor:
         """Select fractional feature ranges or positions, then regroup into the output dimensions."""
+        if bad := [k for k in (select or {}) if not 0 <= k < len(x.dims)]:
+            raise ValueError(f"{name}: select keys {bad} index no feature dim of {x.name} {x.dims}")
         attrs = {} if select is None else {"select": dict(select)}
         if position_index is not None:
             attrs["position_index"] = position_index

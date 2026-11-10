@@ -40,7 +40,7 @@ def read_parts(g: Graph, d, base: dict, readers: tuple[str, str], width: int = 1
 # ----- disjoint support ------------------------------------------------------------------------------------------
 def keyed_selects(key: int) -> Graph:
     """h = W x read by two selects keyed ``key`` (halves [0, 1/2), [1/2, 1)), each output of h's full size, through one
-    shared readout. A key outside 0..len(dims)-1 is accepted by `Graph.slice`; `Reshape.run` selects nothing on it."""
+    shared readout."""
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("fused", width=1), "h")
     out = g.dim("out")
@@ -50,16 +50,12 @@ def keyed_selects(key: int) -> Graph:
     return g
 
 
-@pytest.mark.xfail(strict=True, reason="read_region keys a select's ranges as k - len(dims) without checking "
-                                       "0 <= k < len(dims); Reshape.run ignores such a key and reads h whole, so two "
-                                       "'disjoint halves' are two whole reads that cancel, yet h is certified")
 @pytest.mark.parametrize("key", [-1, 1])
-def test_a_select_keyed_off_the_dims_does_not_certify(key):
-    g = keyed_selects(key)
-    d = derive_for(g, ADAM)
-    total, (a, b) = read_parts(g, d, {"in": 6, "fused": 8, "out": 3}, ("part_a", "part_b"))
-    assert float(a.norm()) > 0 and torch.equal(a, -b) and not bool(total.any())       # executed: they cancel
-    assert ("grad", "h") not in d.noncancelled and h_statement(d)
+def test_a_select_keyed_off_the_dims_is_refused(key):
+    """Break-it regression: `Reshape.run` ignored a key indexing no feature dim, reading h whole, so two 'disjoint
+    halves' were two whole reads that cancel, yet h was certified. The builder refuses such a key."""
+    with pytest.raises(ValueError, match="index no feature dim"):
+        keyed_selects(key)
 
 
 def indexed_reads(index: int, k_size: int) -> Graph:
@@ -144,18 +140,16 @@ def test_a_direct_mean_of_centred_entries_states_its_exact_read():
     assert value > 0.5 and gradient > 1e-3
 
 
-@pytest.mark.xfail(strict=True, reason="the ZeroSum passed through a scalar Scale or a same-dims Add makes W loss-"
-                                       "invariant (unstepped) with no statement: `exact fixed sum` is stated only "
-                                       "where the reduction reads the norm directly (`fixed_values`), yet executed "
-                                       "the residue, renormalised, makes the loss read W at O(1)")
 @pytest.mark.parametrize("path", ["scale", "add"])
 def test_a_mean_of_centred_entries_through_a_scalar_path_states_its_exact_read(path):
+    """Break-it regression: a `ZeroSum` through a scalar Scale or a same-dims Add made W loss-invariant with no
+    statement; executed, the renormalised residue reads W at O(1). The fixed-sum reading is stated on every path."""
     g = renormalised_mean(path)
     d = derive_for(g, ADAM, INIT)
     value, gradient = renormalised_reads(g, d)
     assert value > 0.5 and gradient > 1e-3                      # executed: the loss reads W
     assert "W" in loss_ignored(g) and not d.params["W"].param.trainable
-    assert any(s.name == FIXED_SUM for s in d.stated)
+    assert FIXED_SUM in {s.name for s in d.unstepped["W"]}          # W's rule assumes it (`Derivation.unstepped`)
 
 
 def centred_columns(axes: tuple[int, ...]) -> Graph:

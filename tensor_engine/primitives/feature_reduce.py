@@ -6,7 +6,7 @@ import math
 from typing import Literal, get_args
 
 from .. import lineage, provenance
-from ..assumptions import TRAINED_GAIN_READING, Stated
+from ..assumptions import FIXED_SUM_READ, TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
@@ -25,12 +25,6 @@ ALIGNED_CHANGES = Stated(
     consequence=("equicorrelated_sum",))
 
 
-FIXED_SUM_READ = Stated(
-    "exact fixed sum",
-    "a feature reduction over all the axes of a sum its input's producer fixes at 0 (`Primitive.fixed_sums`: a "
-    "gainless LayerNorm's centred entries) is read as a structural zero (`forward_zero`). It holds in exact "
-    "arithmetic; executed, it is a ~u rounding residue, which a later normaliser whose eps is below its square makes "
-    "full-size.")
 
 
 def reduced(op) -> frozenset[int]:

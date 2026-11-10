@@ -495,6 +495,13 @@ EXACT_CANCELLATION = Stated(
     "(`Optimizer.gradient_linear`); a linear one moves it by ~u lr. One ignored at every step is not stepped "
     "(`LOSS_INVARIANT_PARAMETER`).")
 
+FIXED_SUM_READ = Stated(
+    "exact fixed sum",
+    "a feature reduction over all the axes of a sum fixed at 0 upstream (`Primitive.fixed_sums`: a "
+    "gainless LayerNorm's centred entries) is read as a structural zero (`forward_zero`). It holds in exact "
+    "arithmetic; executed, it is a ~u rounding residue, which a later normaliser whose eps is below its square makes "
+    "full-size.")
+
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "

@@ -23,7 +23,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
-from .assumptions import EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
+from .assumptions import EXACT_COPIES, FIXED_SUM_READ, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation, Stated
 from .exponents import Envelope, Mono, Scale, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
@@ -255,9 +255,12 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
              for o in (out, frozenset())])
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
+        # a fixed sum a reduction reads (through any path passing its `ZeroSum`) holds in exact arithmetic only
+        sums = of(op).fixed_sums(op)
+        fixed = (FIXED_SUM_READ,) if any(axes <= k.axes for k in zero_sums(out) for axes in sums) else ()
         # a slot inherits the output's reliance where the output's invariance changed what the op derived for it
         reads = [{**(relies[op.output.name] if kinds != base else {}),
-                  **dict.fromkeys(stated.get(slot, ()) if kinds - passes(out) else ())}
+                  **dict.fromkeys((*stated.get(slot, ()), *fixed) if kinds - passes(out) else ())}
                  for slot, kinds, base in zip(slots, operands, own)]
         for t, kinds, read in zip(op.inputs, operands, reads):
             uses[t.name].append(kinds)
