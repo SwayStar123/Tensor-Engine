@@ -1,8 +1,8 @@
 """The Tensor Programs limit as the reference (`limit_reference`) over the zoo, the community corpus and the fuzzer's
 random graphs, under SGD and Adam (the default `derive_for` derivation) and Muon (`derive_in_limit_regime`).
 
-One JSON line per (source, graph, optimizer) in ``records.jsonl`` under ``--out`` (graphs already there are skipped):
-what is out of the limit's reach, every row with its kind, the timings, or why the run was skipped or failed.
+One JSON line per attempt in ``records.jsonl`` under ``--out``. Successful runs resume by code, settings and optimizer;
+unsuccessful runs are retried. Summaries use one observation per run identity.
 
     python -m experiments.tp_reference run --out results/tp_reference --workers 2
     python -m experiments.tp_reference summarize --out results/tp_reference
@@ -11,8 +11,8 @@ what is out of the limit's reach, every row with its kind, the timings, or why t
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import math
 import random
 import re
 import sys
@@ -32,13 +32,14 @@ from tensor_engine.tp.compare import OPEN_KINDS
 from tensor_engine.tp.reference import POSITIONS
 
 from .fuzz.graphs import build, measure_kwargs, random_recipe, refusal_family
-from .fuzz.run import _map, _Overtime, _time_cap, failure_record, op_kinds, read_lines
+from .fuzz.run import _map, _Overtime, _timed_call, failure_record, op_kinds, read_lines
+from .regroup_bases import solve_bases
 from .tp_engine_check import GRAPHS, base_lr
 
 OPTIMIZERS = (SGD, ADAM, MUON)
 SOURCES = ("zoo", "corpus", "fuzz")
 SETTINGS = {"steps": 3, "robust": 2, "virtual": 32, "sample": 128}
-SECONDS = 120           # wall-clock cap of one (graph, optimizer) run, derivation included: an overrun is "skipped"
+SECONDS = 120           # parent-enforced deadline of one (graph, optimizer) task, including its build
 FIXED, GROWING = 8, 16  # base size of a dim without one: fixed, or growing along any axis
 STREAM_DEPTH = 2        # base blocks of every residual stream
 FUZZ_SEEDS = range(40)
@@ -52,38 +53,20 @@ EXTRA_ZOO = {"mlp_with_positions": M.mlp_with_positions, "parallel_block": M.par
 
 
 def generic_bases(graph) -> tuple[dict, dict]:
-    """(base sizes, base depths): a dim's own base size, else the indices its input's encoding holds over the limit's
-    POSITIONS (`Encoding.indices`), else `GROWING` for a dim growing along any axis and `FIXED` otherwise; a regroup
-    (`keeps_entries`) keeps its entries, so an undeclared dim alone on its side (the output's first) is the other
-    side's entry count over its own side's remaining dims; `STREAM_DEPTH` blocks per stream."""
+    """Declared extents and encoding counts, else defaults jointly adjusted to keep every regroup's entries."""
     base = {name: d.base_size if d.base_size is not None else GROWING if d.size.powers else FIXED
             for name, d in graph.dims.items()}
+    fixed = {name for name, d in graph.dims.items() if d.base_size is not None}
     for t in graph.tensors.values():
         indices = ENCODINGS[t.encoding].indices(POSITIONS) if t.encoding else None
         if indices is not None and t.dims[0].base_size is None:
-            base[t.dims[0].name] = indices
+            name = t.dims[0].name
+            if name in fixed and base[name] != indices:
+                raise ValueError(f"{name}: conflicting input encoding extents")
+            base[name] = indices
+            fixed.add(name)
     regroups = [op for op in graph.ops if op.inputs and of(op).keeps_entries(op)]
-
-    def entries(op) -> list[int]:
-        return [math.prod(base[d.name] for d in dims) for dims in (op.inputs[0].dims, op.output.dims)]
-    for op in regroups:
-        sides, counts = [op.inputs[0].dims, op.output.dims], entries(op)
-        if counts[0] == counts[1]:
-            continue
-        free = [(i, d) for i, dims in enumerate(sides) for d in dims
-                if d.base_size is None and d.name not in {e.name for e in sides[1 - i]}]
-        lone = [(i, d) for i, d in free if sum(j == i for j, _ in free) == 1]
-        if not lone:
-            raise ValueError(f"{op.output.name}: no undeclared dim alone on its side to hold {counts[0]} entries "
-                             f"as {counts[1]}")
-        side, dim = max(lone, key=lambda sd: sd[0])
-        rest = counts[side] // base[dim.name]
-        base[dim.name], remainder = divmod(counts[1 - side], rest)
-        if remainder:
-            raise ValueError(f"{op.output.name}: {counts[1 - side]} entries do not split over {rest}")
-    for op in regroups:     # a later regroup's dim can change an earlier one's count
-        if len(set(entries(op))) > 1:
-            raise ValueError(f"{op.output.name}: {entries(op)} entries on its two sides")
+    base = solve_bases(base, fixed, regroups)
     streams = {op.output.name: STREAM_DEPTH for op in graph.ops if of(op).stream_role == "start"}
     return base, streams
 
@@ -96,17 +79,15 @@ def fingerprint(graph) -> tuple:
 
 
 def zoo() -> dict:
-    """name -> (build, base, base_depth): `tp_engine_check.GRAPHS` at their bases, then every other zoo graph
-    (`MODEL_ZOO`, `EXTRA_ZOO`) at `generic_bases`."""
+    """Distinct builders from the reference graphs and the zoo's variant registries."""
     from tools.desiderata_scan import MODEL_ZOO
-    out = dict(GRAPHS)
+    out = {name: b for name, (b, _, _) in GRAPHS.items()}
     seen = {fingerprint(b()) for b, _, _ in GRAPHS.values()}
     for name, b in {**MODEL_ZOO, **EXTRA_ZOO}.items():
         graph = b()
         if fingerprint(graph) not in seen:
             seen.add(fingerprint(graph))
-            base, base_depth = generic_bases(graph)
-            out[name] = (b, base, base_depth)
+            out[name] = b
     return out
 
 
@@ -118,8 +99,13 @@ def corpus() -> dict:
 def graph_of(source: str, name: str):
     """(graph, base, base_depth) of a source's graph (a corpus model traced, a fuzz recipe built)."""
     if source == "zoo":
-        b, base, base_depth = zoo()[name]
-        return b(), base, base_depth
+        if name in GRAPHS:
+            b, base, base_depth = GRAPHS[name]
+            return b(), base, base_depth
+        from tools.desiderata_scan import MODEL_ZOO
+        graph = {**MODEL_ZOO, **EXTRA_ZOO}[name]()
+        base, base_depth = generic_bases(graph)
+        return graph, base, base_depth
     if source == "corpus":
         from tensor_engine.frontend import trace
         case = corpus()[name]
@@ -131,26 +117,29 @@ def graph_of(source: str, name: str):
 
 
 def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, seconds: int) -> dict:
-    """One `limit_reference` run: out of reach, its rows, the derivation's own `issues` (an over-claim it flags) and
-    onset's fixed point (`Orders.fixed_point`: rows before it do not read the rules' orders), or why it was skipped
-    (over ``seconds``), refused by the engine or failed."""
+    """One limit run in a disposable worker; a deadline is an execution outcome."""
+    try:
+        return _timed_call(_entry, (graph, base, base_depth, optimizer, settings, optimizer is MUON), seconds)
+    except _Overtime as e:
+        return {"status": "timed_out", "reason": str(e)}
+    except Exception as e:
+        return failure_record(e)
+
+
+def _entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, limit_regime: bool) -> dict:
     times, kinds = {}, op_kinds(graph)
     try:
-        with _time_cap(seconds):
-            start = time.time()
-            if optimizer is MUON:
-                derivation = derive_in_limit_regime(graph, optimizer, base, base_depth)
-            else:
-                derivation = derive_for(graph, optimizer)
-            times["derive"] = round(time.time() - start, 1)
-            start = time.time()
-            result = limit_reference(derivation, base, base_depth=base_depth, lr=base_lr(graph, optimizer),
-                                     **settings)
-            times["limit"] = round(time.time() - start, 1)
-            # damping on, as `compare` reads it at the limit's BASE_EPS
-            fixed = orders(derivation, optimizer).fixed_point() if result.rows else None
-    except _Overtime:
-        return {"status": "skipped", "reason": f"over the {seconds} s cap", "seconds": times}
+        start = time.time()
+        if limit_regime:
+            derivation = derive_in_limit_regime(graph, optimizer, base, base_depth)
+        else:
+            derivation = derive_for(graph, optimizer)
+        times["derive"] = round(time.time() - start, 1)
+        start = time.time()
+        result = limit_reference(derivation, base, base_depth=base_depth, lr=base_lr(graph, optimizer), **settings)
+        times["limit"] = round(time.time() - start, 1)
+        # damping on, as `compare` reads it at the limit's BASE_EPS
+        fixed = orders(derivation, optimizer).fixed_point() if result.rows else None
     except Exception as e:      # an engine refusal before the limit runs, or a crash: recorded with its family
         return {**failure_record(e), "stage": "limit" if "derive" in times else "derive", "seconds": times}
     rows = [{"quantity": r.quantity, "name": r.name, "step": r.step, "op_kind": kinds.get(r.name),
@@ -161,21 +150,24 @@ def entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, second
             "fixed_point": fixed}
 
 
-def run_graph(task) -> list[dict]:
-    """Every optimizer's record of one graph; a graph that does not build or trace is out of reach under each."""
-    source, name, settings, seconds = task
-    head = {"source": source, "graph": name, "settings": settings}
+def _graph_entry(source, name, optimizer, settings, limit_regime):
     try:
-        with _time_cap(seconds):
-            graph, base, base_depth = graph_of(source, name)
-    except _Overtime:
-        return [{**head, "optimizer": o.name, "status": "skipped", "reason": f"build over the {seconds} s cap"}
-                for o in OPTIMIZERS]
+        graph, base, base_depth = graph_of(source, name)
     except Exception as e:      # the frontend's refusal (corpus) or a recipe's: no graph to run
-        return [{**head, "optimizer": o.name, **failure_record(e), "stage": "frontend" if source == "corpus"
-                 else "build"} for o in OPTIMIZERS]
-    return [{**head, "optimizer": o.name, **entry(graph, base, base_depth, o, settings, seconds)}
-            for o in OPTIMIZERS]
+        return {**failure_record(e), "stage": "frontend" if source == "corpus" else "build"}
+    return _entry(graph, base, base_depth, optimizer, settings, limit_regime)
+
+
+def run_task(task) -> dict:
+    source, name, optimizer, settings, seconds, identity, limit_regime = task
+    head = {"source": source, "graph": name, "optimizer": optimizer.name, "settings": settings, "run_id": identity}
+    try:
+        result = _timed_call(_graph_entry, (source, name, optimizer, settings, limit_regime), seconds)
+    except _Overtime as e:
+        result = {"status": "timed_out", "reason": str(e)}
+    except Exception as e:
+        result = failure_record(e)
+    return {**head, **result}
 
 
 def tasks(sources, seeds) -> list[tuple[str, str]]:
@@ -189,20 +181,54 @@ def tasks(sources, seeds) -> list[tuple[str, str]]:
     return out
 
 
+def code_identity() -> str:
+    """Hash source contents, including uncommitted changes and the fixture builders."""
+    root, digest = Path(__file__).resolve().parents[1], hashlib.sha256()
+    for directory in ("tensor_engine", "experiments", "tests", "tools"):
+        paths = (p for p in (root / directory).rglob("*") if p.is_file() and p.suffix in (".py", ".json", ".toml"))
+        for path in sorted(paths):
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    digest.update((root / "pyproject.toml").read_bytes())
+    return digest.hexdigest()
+
+
+def run_identity(code: str, settings: dict, seconds: float, optimizer) -> str:
+    config = {"code": code, "settings": settings, "seconds": seconds,
+              "optimizer": (type(optimizer).__module__, type(optimizer).__qualname__, repr(vars(optimizer)))}
+    return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+
+
+def record_key(record: dict) -> tuple:
+    return record["source"], record["graph"], record["optimizer"], record.get("run_id")
+
+
+def observations(records: list[dict]) -> list[dict]:
+    """Use the latest identity per graph/optimizer, keeping its success or latest unsuccessful attempt."""
+    current = {record_key(r)[:3]: r.get("run_id") for r in records}
+    unique = {}
+    for record in records:
+        key = record_key(record)
+        if key[3] != current[key[:3]]:
+            continue
+        if key not in unique or unique[key]["status"] != "ran":
+            unique[key] = record
+    return list(unique.values())
+
+
 def sweep(out: Path, sources, seeds, settings: dict, seconds: int, workers: int, skip=frozenset()) -> None:
-    """Run the graphs not yet in ``out`` nor in ``skip`` ("source/graph" names)."""
+    """Retry unsuccessful optimizer tasks; preserve successes under the same code and settings."""
     out.mkdir(parents=True, exist_ok=True)
     path = out / RECORDS
-    done = {(r["source"], r["graph"]) for r in read_lines(path)}
-    todo = [(s, n, settings, seconds) for s, n in tasks(sources, seeds)
-            if (s, n) not in done and f"{s}/{n}" not in skip]
+    done = {record_key(r) for r in read_lines(path) if r["status"] == "ran"}
+    code = code_identity()
+    identities = {o.name: run_identity(code, settings, seconds, o) for o in OPTIMIZERS}
+    todo = [(s, n, o, settings, seconds, identities[o.name], o is MUON) for s, n in tasks(sources, seeds)
+            for o in OPTIMIZERS if (s, n, o.name, identities[o.name]) not in done and f"{s}/{n}" not in skip]
     with path.open("a") as f:
-        for records in _map(run_graph, todo, workers):
-            for r in records:
-                f.write(json.dumps(r) + "\n")
+        for record in _map(run_task, todo, workers):
+            f.write(json.dumps(record) + "\n")
             f.flush()
-            print(records[0]["source"], records[0]["graph"], [(r["optimizer"], r["status"]) for r in records],
-                  flush=True)
+            print(record["source"], record["graph"], record["optimizer"], record["status"], flush=True)
 
 
 # ----- summary -----------------------------------------------------------------------------------------------------
@@ -219,7 +245,7 @@ def summary(records: list[dict]) -> dict:
     onset's fixed point."""
     status, kinds = Counter(), Counter()
     reach, real, open_rows, flagged, short = Counter(), defaultdict(list), [], {}, {}
-    for r in records:
+    for r in observations(records):
         key = (r["source"], r["optimizer"])
         status[(*key, r["status"])] += 1
         if r.get("fixed_point") is not None and r["fixed_point"] > r["settings"]["steps"]:
@@ -274,7 +300,7 @@ def shrink_tasks(records: list[dict]) -> dict[str, dict]:
     """One task per fuzz real group (`real_key`), from its smallest recipe (fewest steps, then lowest seed, then the
     optimizer's order in `OPTIMIZERS`), run for as many steps as its earliest row needs, by its JSON key."""
     best = {}
-    for r in records:
+    for r in observations(records):
         if r["source"] != "fuzz":
             continue
         for row in r.get("rows", ()):

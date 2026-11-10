@@ -58,6 +58,20 @@ def test_mlp_rows_are_compares_at_a_small_limit(optimizer):
     assert_rows_are_compares(run(d, base, base_depth=base_depth, **CHEAP), reference_rows(d, base, base_depth, **CHEAP))
 
 
+def test_sweep_entry_preserves_reference_rows_through_the_disposable_worker():
+    from experiments.tp_reference import entry
+    build, base, base_depth = GRAPHS["mlp"]
+    graph = build()
+    expected = run(derive_for(graph, SGD), base, base_depth=base_depth, **CHEAP)
+    record = entry(graph, base, base_depth, SGD, CHEAP, 120)
+    assert record["status"] == "ran", record
+    assert record["out_of_reach"] == []
+    assert [(r["quantity"], r["name"], r["step"], r["engine"], r["tp"], r["kind"], r["verdict"], r["note"])
+            for r in record["rows"]] == [
+        (r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
+         None if r.tp is None else str(r.tp), r.kind, r.verdict, r.note) for r in expected.rows]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_mlp_rows_are_compares(optimizer):

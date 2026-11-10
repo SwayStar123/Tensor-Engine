@@ -14,13 +14,15 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing
+import pickle
 import random
 import re
-import signal
 import sys
 import time
+import tempfile
+import traceback
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, fields
 from pathlib import Path
 
@@ -44,7 +46,7 @@ RATIOS = gate.extended((1, 2, 4))
 # Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
 GRADIENT_SCALE = "init"
 TP_SETTINGS = {"steps": 3, "robust": 2, "virtual": 32, "sample": 128}
-TP_SECONDS = 120        # wall-clock cap of one limit run (attention, mixing streams): an overrun is recorded as skipped
+TP_SECONDS = 120        # parent-enforced wall-clock deadline of one limit run
 # predicate calls per shrink (a mismatch's is a gate run, a refusal's one derivation); one that runs out is "exhausted"
 SHRINK_BUDGET, REFUSAL_SHRINK_BUDGET = 40, 400
 SEEDS_FILE, SHRINKS_FILE = "seeds.jsonl", "shrinks.jsonl"
@@ -101,47 +103,74 @@ def decode_stat(raw: dict) -> gate.SlopeStat:
     return gate.SlopeStat(**{f.name: tupled(raw[f.name]) for f in fields(gate.SlopeStat)})
 
 
-class _NoTimeCap(BaseException):
-    """No SIGALRM on this platform (a BaseException: not recorded as a TP crash, it stops the sweep)."""
+class _Overtime(TimeoutError):
+    """A disposable worker exceeded its parent's deadline."""
 
 
-class _Overtime(BaseException):
-    """Raised by the `_time_cap` alarm (not an Exception: nothing inside the limit may swallow it)."""
-
-
-@contextmanager
-def _time_cap(seconds: int):
-    if not hasattr(signal, "SIGALRM"):
-        raise _NoTimeCap("the TP cost cap needs SIGALRM (POSIX); run the sweep on Linux or macOS")
-    def stop(*_):
-        raise _Overtime
-    previous = signal.signal(signal.SIGALRM, stop)
-    signal.alarm(seconds)
+def _timed_worker(fn, args, path):
     try:
-        yield
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
+        _one_thread()
+        result = fn(*args)
+        with open(path, "wb") as f:
+            pickle.dump((True, result), f)
+    except BaseException:
+        with open(path, "wb") as f:
+            pickle.dump((False, traceback.format_exc()), f)
+
+
+def _timed_call(fn, args, seconds: float):
+    """Run a picklable task in a fresh process, including startup in its deadline."""
+    if seconds <= 0:
+        raise ValueError("a task deadline must be positive")
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="tp-task-") as directory:
+        path = Path(directory) / "result.pickle"
+        process = multiprocessing.get_context("spawn").Process(target=_timed_worker, args=(fn, args, path))
+        try:
+            process.start()
+            process.join(max(0, seconds - (time.monotonic() - start)))
+            if process.is_alive():
+                raise _Overtime(f"over the {seconds} s deadline")
+            if process.exitcode != 0 or not path.exists():
+                raise RuntimeError(f"timed worker exited with code {process.exitcode} without a result")
+            with path.open("rb") as f:
+                ok, result = pickle.load(f)
+            if not ok:
+                raise RuntimeError(f"timed worker failed:\n{result}")
+            return result
+        finally:
+            if process.pid is not None:
+                if process.is_alive():
+                    process.terminate()
+                    process.join(1)
+                    if process.is_alive():
+                        process.kill()
+                process.join()
+                process.close()
 
 
 def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
-    """`limit_reference` at cheap settings on the derivation the gate judged (`gate.judged`), or, where that one reads
-    a rank regime the limit does not realise, on one derived in the limit's (``rederived``: the parameters that
-    differed); or why it was skipped or failed."""
+    try:
+        return _timed_call(_tp_entry, (recipe, graph, optimizer, kinds), TP_SECONDS)
+    except _Overtime as e:
+        return {"optimizer": optimizer.name, "status": "timed_out", "reason": str(e)}
+    except Exception as e:
+        return {"optimizer": optimizer.name, **failure_record(e)}
+
+
+def _tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
+    """The gate's derivation, rederived in the limit regime when its rank reading differs."""
     mk = measure_kwargs(recipe)
     entry = {"optimizer": optimizer.name}
     try:
-        with _time_cap(TP_SECONDS):
-            _, derivation = gate.judged(graph, optimizer, **mk)
-            mismatched = rank_regime_mismatches(derivation)
-            if mismatched:
-                entry["rederived"] = sorted(mismatched)
-                derivation = derive_in_limit_regime(graph, optimizer, mk["base"], mk["base_depth"],
-                                                    init_independent_of=INIT_INDEPENDENT_OF)
-            result = limit_reference(derivation, mk["base"], base_depth=mk["base_depth"],
-                                     lr=base_lr(derivation.graph, optimizer), **TP_SETTINGS)
-    except _Overtime:
-        return {**entry, "status": "skipped", "reason": f"over the {TP_SECONDS} s cost cap"}
+        _, derivation = gate.judged(graph, optimizer, **mk)
+        mismatched = rank_regime_mismatches(derivation)
+        if mismatched:
+            entry["rederived"] = sorted(mismatched)
+            derivation = derive_in_limit_regime(graph, optimizer, mk["base"], mk["base_depth"],
+                                                init_independent_of=INIT_INDEPENDENT_OF)
+        result = limit_reference(derivation, mk["base"], base_depth=mk["base_depth"],
+                                 lr=base_lr(derivation.graph, optimizer), **TP_SETTINGS)
     except Exception as e:      # the limit failing outside its declared refusals: rejected or crashed
         return {**entry, **failure_record(e)}
     if not result.applicable:
@@ -335,8 +364,11 @@ def _map(fn, items, workers: int):
         _one_thread()
         yield from map(fn, items)
         return
-    with multiprocessing.get_context("spawn").Pool(workers, initializer=_one_thread) as pool:
-        yield from pool.imap_unordered(fn, items)
+    # Executor workers are non-daemonic, so a timed task can own a disposable child.
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=_one_thread) as pool:
+        from concurrent.futures import as_completed
+        yield from (future.result() for future in as_completed([pool.submit(fn, item) for item in items]))
 
 
 def sweep(seeds, optimizers, out: Path, *, workers: int = 1, only_axes=None, budget: int = SHRINK_BUDGET,
