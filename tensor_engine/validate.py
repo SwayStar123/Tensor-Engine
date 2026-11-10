@@ -1485,6 +1485,9 @@ def norm_eps_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, firs
     return Verdict({name: tuple(found) for name, found in margins.items() if found}, unmeasured, partial)
 
 
+norm_eps_dominance.checks = (NORM_EPS_DOMINANCE.name,)
+
+
 # ----- first-step response: the measured counterpart of `step_constants` ---------------------------------------------
 
 @dataclass

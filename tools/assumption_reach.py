@@ -175,7 +175,8 @@ def _table(header: list[str], rows: list[list]) -> list[str]:
 
 
 def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
-    reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in inventory()}
+    seen = {a["family"] for data in dump.values() for a in data.values()}
+    reach = {name: {"rungs": set(), "models": set(), "pairs": set()} for name in (*inventory(), *sorted(seen - set(inventory())))}
     for model, data in dump.items():
         for a in data.values():
             entry = reach[a["family"]]
@@ -183,6 +184,10 @@ def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
             entry["models"].add(model)
             entry["pairs"].update((model, param) for param in a["params"])
     return {name: {**e, "params": len(e["pairs"])} for name, e in reach.items()}
+
+
+def label(name: str) -> str:
+    return name if name in inventory() else f"{name} (removed from the inventory)"
 
 
 def report(dump: dict[str, dict], golden_only: bool) -> str:
@@ -194,7 +199,7 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     out += ["", "## Families", "", "params: distinct (model, parameter) pairs resting on it "
             "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
     out += _table(["family", "rung(s) seen", "models", "params"],
-                  [[f, ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+                  [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
     out += ["", "## Checks not confirmed", "",
             "each refuted op set and unmeasured or partial reason, and the models it holds on.", ""]
     found: dict[tuple, int] = defaultdict(int)
@@ -221,7 +226,7 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
     f0, f1 = family_reach(before), family_reach(after)
     out += ["", "## Families (models resting on it)", ""]
     out += _table(["family", "before", "after"],
-                  [[f, len(f0[f]["models"]) if f in f0 else "-", len(f1[f]["models"]) if f in f1 else "-"]
+                  [[label(f), len(f0[f]["models"]) if f in f0 else "-", len(f1[f]["models"]) if f in f1 else "-"]
                    for f in sorted(set(f0) | set(f1))])
     out += ["", "## Models (unchecked)", ""]
     out += _table(["model", "before", "after"],
